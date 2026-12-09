@@ -26,7 +26,6 @@ DB, TEST_MODE=1 before backend imports. Adoption runs only
 against the fixture DB; no production data exists in this clone.
 """
 import asyncio
-import hashlib
 import json
 import os
 import sqlite3

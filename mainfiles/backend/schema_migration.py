@@ -47,6 +47,10 @@ SETTINGS_TABLE: dict[str, dict] = {
     # only type/default here; the content rules live in the validators.
     "customShortcuts": {"type": "string", "default": "{}"},
     "customThemeTokens": {"type": "string", "default": "{}"},
+    # FIN-2 (D-FIN-2-1): named saved themes, same JSON-string pattern —
+    # content validated by validate_saved_themes below, mirroring
+    # shared/saved_themes.js. The drift test pins the two sides.
+    "savedThemes": {"type": "string", "default": '{"version":1,"themes":[]}'},
     "theme": {"type": "select", "default": "dark",
               "options": ["dark", "light", "system", "contrast"]},
     "density": {"type": "select", "default": "comfortable",
@@ -69,7 +73,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "routingRules": {"type": "string", "default": "[]"},
     "modelCombos": {"type": "string", "default": "[]"},
     "routingCostCapUsd": {"type": "number", "default": 0, "min": 0, "max": 100},
-    "showThinking": {"type": "boolean", "default": True},
+    "showThinking": {"type": "select", "default": "collapse",
+                     "options": ["expand", "collapse", "hide"]},
     "agentMaxSteps": {"type": "number", "default": 8, "min": 1, "max": 15},
     "requireApproval": {"type": "multiselect", "default": ["write_file", "run_bash"],
                         "options": ["write_file", "run_bash", "read_file", "mcp_write"]},
@@ -119,13 +124,37 @@ _RESERVED_BINDINGS = frozenset({
 })
 _FKEY_RE = re.compile(r"^f([1-9]|1[0-2])$")
 
+# FIN-1 (D-FIN-1-1): the full grouped set — 41 tokens. Must match
+# shared/theme_tokens.js THEME_TOKENS key-for-key (kind-for-kind); the
+# drift test pins it. Syntax palette (--hljs-*) stays preset-linked
+# (D-FIN-2); type/spacing/layout tokens stay internal (D-P0X-3).
 _THEME_TOKENS = {
+    # Accent
     "--accent": "color", "--accent-soft": "color", "--on-accent": "color",
+    # Surfaces
     "--bg-base": "color", "--bg-surface": "color", "--bg-elevated": "color",
-    "--bg-elevated-2": "color", "--text-primary": "color",
-    "--text-secondary": "color", "--text-tertiary": "color",
-    "--border": "color", "--border-strong": "color",
-    "--radius-md": "length",
+    "--bg-elevated-2": "color", "--bg-elevated-3": "color",
+    "--bg-hover": "color", "--bg-active": "color",
+    # Text
+    "--text-primary": "color", "--text-secondary": "color",
+    "--text-tertiary": "color", "--text-disabled": "color",
+    # Borders
+    "--border": "color", "--border-strong": "color", "--border-soft": "color",
+    # Semantic
+    "--success": "color", "--success-soft": "color",
+    "--warning": "color", "--warning-soft": "color",
+    "--danger": "color", "--danger-soft": "color",
+    "--info": "color", "--info-soft": "color",
+    "--reasoning": "color", "--reasoning-soft": "color",
+    # Code chrome
+    "--code-block-bg": "color", "--code-block-border-hover": "color",
+    "--code-block-header-bg": "color", "--code-block-header-border": "color",
+    "--code-block-btn-hover-bg": "color",
+    # Corner radius
+    "--radius-xs": "length", "--radius-sm": "length", "--radius-md": "length",
+    "--radius-lg": "length", "--radius-xl": "length",
+    "--radius-4": "length", "--radius-10": "length", "--radius-12": "length",
+    "--radius-pill": "length",
 }
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 _RGB_COLOR_RE = re.compile(
@@ -213,7 +242,8 @@ def _is_valid_length(value) -> bool:
         return False
     amount = float(match.group(1))
     px = amount * 16 if match.group(2) == "rem" else amount
-    return 0 <= px <= 64
+    # D-FIN-1-6: 0-999 px (was 0-64) — --radius-pill's own value is 999px.
+    return 0 <= px <= 999
 
 
 def validate_custom_theme_tokens(value) -> bool:
@@ -238,6 +268,97 @@ def validate_custom_theme_tokens(value) -> bool:
     return True
 
 
+_SAVED_THEME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SAVED_THEME_MODES = ("dark", "light", "system", "contrast")
+# FIN-3 (D-FIN-3-4): the optional accent preset captured in a saved theme.
+_SAVED_THEME_ACCENTS = ("amber", "blue", "teal")
+
+
+def _parse_json_object(value):
+    """Parsed ``value`` as a JSON object, or None when it is not one."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = json.loads(value)
+    except (ValueError, TypeError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _theme_tokens_map_valid(tokens: dict) -> bool:
+    """True when a token map is valid by the customThemeTokens rules."""
+    for token_name, token_value in tokens.items():
+        kind = _THEME_TOKENS.get(token_name)
+        if kind is None:
+            return False
+        if kind == "color":
+            if not _is_valid_color(token_value):
+                return False
+        elif not _is_valid_length(token_value):
+            return False
+    return True
+
+
+def _is_valid_saved_theme(theme, seen_names: set, seen_ids: set) -> bool:
+    """True when one saved-theme object is valid (mirrors
+    shared/saved_themes.js::validateSavedThemeObject). ``seen_names`` /
+    ``seen_ids`` hold the lower-cased names / ids already accepted, so a
+    duplicate name or id fails here."""
+    if not isinstance(theme, dict):
+        return False
+    if set(theme) - {"id", "name", "theme", "tokens", "accent"}:
+        return False
+    theme_id = theme.get("id")
+    name = theme.get("name")
+    tokens = theme.get("tokens")
+    valid = (
+        isinstance(theme_id, str)
+        and bool(_SAVED_THEME_ID_RE.match(theme_id))
+        and theme_id not in seen_ids
+        and isinstance(name, str)
+        and bool(name.strip())
+        and len(name.strip()) <= 64
+        and name.strip().lower() not in seen_names
+        and theme.get("theme") in _SAVED_THEME_MODES
+        # D-FIN-3-4: the accent preset is optional — every FIN-2 theme
+        # lacks the key, and a missing key must stay valid. When the
+        # key is present (even as null) it must be a known preset, so
+        # the check is key presence, not a None default — the JS side
+        # rejects an explicit null the same way.
+        and ("accent" not in theme or theme["accent"] in _SAVED_THEME_ACCENTS)
+        and isinstance(tokens, dict)
+        and _theme_tokens_map_valid(tokens)
+    )
+    if valid:
+        seen_names.add(name.strip().lower())
+        seen_ids.add(theme_id)
+    return valid
+
+
+def validate_saved_themes(value) -> bool:
+    """True when ``value`` is a valid savedThemes JSON string.
+
+    Envelope ``{"version": 1, "themes": [...]}``, at most 50 themes,
+    each ``{id, name, theme, tokens}`` with a unique id, a unique
+    (case-insensitive) 1-64 character name, a known mode, and a token
+    map valid by the same rules as ``customThemeTokens`` — plus the
+    optional ``accent`` preset name (``amber`` / ``blue`` / ``teal``,
+    FIN-3 D-FIN-3-4; a missing field stays valid, a present one must be
+    a known preset). Mirrors
+    shared/saved_themes.js::validateSavedThemes (FIN-2, D-FIN-2-1/2).
+    """
+    parsed = _parse_json_object(value)
+    if (parsed is None or set(parsed) - {"version", "themes"}
+            or parsed.get("version") != 1):
+        return False
+    themes = parsed.get("themes")
+    if not isinstance(themes, list) or len(themes) > 50:
+        return False
+    seen_names: set[str] = set()
+    seen_ids: set[str] = set()
+    return all(_is_valid_saved_theme(t, seen_names, seen_ids) for t in themes)
+
+
 def validate_setting_value(key: str, value) -> bool:
     """True when ``value`` is valid for the schema entry ``key``.
 
@@ -250,12 +371,14 @@ def validate_setting_value(key: str, value) -> bool:
     entry = SETTINGS_TABLE.get(key)
     if entry is None:
         return False
-    # SG-0175: the two JSON-string settings validate their parsed content,
+    # SG-0175 + FIN-2: the JSON-string settings validate their parsed content,
     # not just the string type — an invalid map is a 422, never stored.
     if key == "customShortcuts":
         return validate_custom_shortcuts(value)
     if key == "customThemeTokens":
         return validate_custom_theme_tokens(value)
+    if key == "savedThemes":
+        return validate_saved_themes(value)
     kind = entry["type"]
     if kind == "boolean":
         return isinstance(value, bool)

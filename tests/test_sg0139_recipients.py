@@ -169,7 +169,7 @@ def test_automation_agent_run_without_model_fails_honestly(tmp_path, monkeypatch
 # ---------------------------------------------------------------------------
 
 def _fake_lesson_stream(monkeypatch):
-    async def fake_stream(model_id, messages, db, temperature=0.7, max_tokens=None,
+    async def fake_stream(model_id, messages, db, *, temperature=0.7, max_tokens=None,
                           reasoning_effort=None, **kwargs):
         joined = " ".join(str(m.get("content", "")) for m in (messages or []))
         lowered = joined.lower()
@@ -260,11 +260,10 @@ async def test_debate_job_records_recipient_and_422_without_model(tmp_path, monk
     """Debate jobs record the recipient at creation; with no model
     configured the creation fails fast instead of starting a job
     that can never run."""
-    from httpx import ASGITransport, AsyncClient
-
     from backend.config import settings
     from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
+    from httpx import ASGITransport, AsyncClient
 
     monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/sn-debate.db")
     reset_engine_for_testing()

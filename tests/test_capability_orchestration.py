@@ -9,8 +9,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-
-from backend.capability_orchestration import capability_decide, CapabilityDecision
+from backend.capability_orchestration import capability_decide
 from backend.response_intelligence import classify_query_mode, detect_intent_signals
 from backend.response_intelligence.schema import IntentSignal, QueryMode, ResponseGuidance
 from backend.tools.registry import registry
@@ -270,7 +269,7 @@ def test_capability_decision_structure():
 
 def test_no_regressions_max_tool_rounds():
     """Test: MAX_TOOL_ROUNDS constant unchanged."""
-    from backend.providers import MAX_TOOL_ROUNDS, DEFAULT_TOOL_TIMEOUT
+    from backend.providers import DEFAULT_TOOL_TIMEOUT, MAX_TOOL_ROUNDS
     assert MAX_TOOL_ROUNDS == 10
     assert DEFAULT_TOOL_TIMEOUT == 30.0
 
@@ -340,12 +339,11 @@ def test_selection_matrix_covers_all_modes():
     "user_message,mode,capability,requirement,tools,action", _MATRIX,
     ids=[f"case-{i}" for i in range(len(_MATRIX))],
 )
-def test_selection_matrix(user_message, mode, capability, requirement, tools, action):
+def test_selection_matrix(user_message, mode, capability, requirement, tools, *, action):
     """SG-0463/0466/0467: the real pipeline auto-selects the right
     capability per mode and request type — tool-needing requests trigger
     the right tool, search-needing requests trigger search, and non-tool
     requests get no tools."""
-    import pytest
 
     guidance = _real_guidance(user_message)
     assert guidance.mode.value == mode, f"mode for {user_message!r}"

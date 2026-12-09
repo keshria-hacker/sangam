@@ -32,6 +32,13 @@ Rules (each finding carries file:line evidence):
            tell, checked by hue: a purple stop 260-300deg AND a blue
            stop 210-250deg). A scrim gradient (transparent -> black) is
            not one.
+  SLOP-08  gradient text (D-POL-0b, playbook P-01 extension): any
+           `background-clip: text` (or -webkit- prefixed) in CSS/JS —
+           the gradient-text tell. Plain text colour stays a token.
+  SLOP-09  diagram style (D-POL-0b, playbook P-08 extension): shadow,
+           gradient or glow literals in the diagram renderer files
+           (frontend diagrams.js, backend diagram_ir.py / diagrams.py).
+           Diagram output is 1px hairlines, no shadows/gradients/glow.
   SLOP-07  WARN (never fails the run): the card-radius split — both
            --radius-10 and --radius-12 are in use for card surfaces.
            Recorded as a deliberate non-unification in D-STAB10-3.
@@ -76,6 +83,16 @@ STYLE_ATTR_RE = re.compile(r"""style\s*=\s*("([^"]*)"|'([^']*)')""")
 INTERP_RE = re.compile(r"\$\{[^{}]*\}")
 DISPLAY_ASSIGN_RE = re.compile(r"\.style\.display\s*=")
 GRADIENT_RE = re.compile(r"(?:linear|radial|conic)-gradient\(([^;}{]*)\)")
+GRADIENT_TEXT_RE = re.compile(r"(?:-webkit-)?background-clip\s*:\s*text\b")
+# D-POL-0b (SLOP-09): the diagram renderer files — style literals there
+# are output style, not app chrome.
+DIAGRAM_FILES = (
+    Path("mainfiles/frontend/js/features/create/diagrams.js"),
+    Path("mainfiles/backend/diagram_ir.py"),
+    Path("mainfiles/backend/diagrams.py"),
+)
+DIAGRAM_STYLE_RE = re.compile(
+    r"box-shadow|drop-shadow\(|(?:linear|radial|conic)-gradient\(|text-shadow|filter\s*:\s*[^;]*blur")
 
 
 @dataclass
@@ -204,6 +221,12 @@ def check_css(path: Path, findings: list[Finding]) -> dict:
             if any(260 <= h <= 300 for h in hues) and any(210 <= h <= 250 for h in hues):
                 findings.append(Finding("SLOP-06", "FAIL", str(path), lineno,
                                         f"purple-to-blue gradient ({raw.strip()[:100]})"))
+        # SLOP-08: gradient text. (Mask-image fades use the same
+        # gradient() syntax but carry no colour stops and no
+        # background-clip:text, so they never match here.)
+        if GRADIENT_TEXT_RE.search(stripped):
+            findings.append(Finding("SLOP-08", "FAIL", str(path), lineno,
+                                    f"gradient text via background-clip:text ({raw.strip()[:100]})"))
     return {"radius_tokens": radius_tokens, "radius_used": radius_used}
 
 
@@ -246,6 +269,9 @@ def check_js_file(path: Path, findings: list[Finding]) -> None:
             if any(260 <= h <= 300 for h in hues) and any(210 <= h <= 250 for h in hues):
                 findings.append(Finding("SLOP-06", "FAIL", str(path), lineno,
                                         f"purple-to-blue gradient ({raw.strip()[:100]})"))
+        if GRADIENT_TEXT_RE.search(raw):
+            findings.append(Finding("SLOP-08", "FAIL", str(path), lineno,
+                                    f"gradient text via background-clip:text ({raw.strip()[:100]})"))
 
 
 def check_html(path: Path, findings: list[Finding]) -> None:
@@ -256,6 +282,20 @@ def check_html(path: Path, findings: list[Finding]) -> None:
     for lineno, raw in enumerate(text.splitlines(), 1):
         for m in STYLE_ATTR_RE.finditer(raw):
             _check_inline_style(m.group(2) or m.group(3) or "", path, lineno, findings)
+
+
+def check_diagram_style(root: Path, findings: list[Finding]) -> None:
+    """SLOP-09: no shadow/gradient/glow literals in diagram renderers."""
+    for rel in DIAGRAM_FILES:
+        path = root / rel
+        if not path.is_file():
+            continue
+        for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            m = DIAGRAM_STYLE_RE.search(raw)
+            if m:
+                findings.append(Finding("SLOP-09", "FAIL", str(rel), lineno,
+                                        f"diagram style literal {m.group(0)!r} "
+                                        f"({raw.strip()[:100]})"))
 
 
 def load_waivers(root: Path) -> list[Waiver]:
@@ -305,6 +345,7 @@ def run(root: Path) -> tuple[list[Finding], list[Finding], list[Waiver], str | N
             continue
         check_js_file(js, findings)
     check_html(html, findings)
+    check_diagram_style(root, findings)
     # SLOP-07 (WARN): the card-radius split, recorded in D-STAB10-3.
     used = info["radius_used"]
     if 10 in used and 12 in used:

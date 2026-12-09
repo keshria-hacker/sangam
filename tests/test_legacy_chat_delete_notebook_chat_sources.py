@@ -360,7 +360,7 @@ def test_other_accounts_chat_sources_survive_and_degrade_gracefully(client):
         bob_id = _user_id("bob_chat_src")
         nb_alice = _make_notebook(client, h_alice, "Alice")
         nb_bob = _make_notebook(bob_client, h_bob, "Bob")
-        src_alice = _add_source(client, h_alice, nb_alice, "chat", chat_id)
+        _add_source(client, h_alice, nb_alice, "chat", chat_id)
         src_bob = _add_source(bob_client, h_bob, nb_bob, "chat", chat_id)
         assert len(_chat_source_rows(ref=chat_id)) == 2
         # Claim-then-delete: Alice becomes the effective owner.

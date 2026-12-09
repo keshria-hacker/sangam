@@ -89,7 +89,7 @@ def test_policy_tiers_whitelist_and_defaults():
 # --- hook layer ------------------------------------------------------------
 
 def test_guard_hooks_block_before_execution():
-    import backend.hooks as hooks
+    from backend import hooks
     registry = hooks.default_guard_registry()
     decision = asyncio.run(registry.run_before(
         "write_file", {"path": ".eslintrc.json", "content": "{}"}))
@@ -103,7 +103,7 @@ def test_guard_hooks_block_before_execution():
 
 
 def test_after_hook_redacts_secrets():
-    import backend.hooks as hooks
+    from backend import hooks
     registry = hooks.HookRegistry(after=[hooks.redact_sensitive_hook])
     result = hooks.HookedResult(
         content="key is sk-abcdefghijklmnopqrstuvwx and ok",
@@ -269,17 +269,16 @@ def test_stop_checks_report_only(tmp_path):
 # --- durable approvals -------------------------------------------------------
 
 def _test_engine():
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from backend.database import Base
-    import backend.models  # noqa: F401 — register tables
     import backend.hooks  # noqa: F401 — register AgentApproval
+    import backend.models  # noqa: F401 — register tables
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
 @pytest.mark.asyncio
 async def test_durable_approvals_timeout_distinct_from_denial():
-    import backend.hooks as hooks
+    from backend import hooks
     engine, factory = _test_engine()
     async with engine.begin() as conn:
         await conn.run_sync(hooks.Base.metadata.create_all)
@@ -355,7 +354,7 @@ async def test_run_agent_unparseable_args_never_execute(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["read_file"], max_iterations=3)]
     assert executed == []
@@ -381,7 +380,7 @@ async def test_run_agent_truncated_output_fails_all_calls(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["read_file"], max_iterations=3)]
     assert executed == []
@@ -406,7 +405,7 @@ async def test_run_agent_blacklist_denies_under_automatic(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["run_bash"], max_iterations=3,
         approval_policy="automatic", require_approval=[])]
@@ -431,7 +430,7 @@ async def test_run_agent_loop_detection_stops_and_asks(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["list_files"], max_iterations=10)]
     assert len(executed) == 4  # 5th identical call is stopped, not run
@@ -442,7 +441,7 @@ async def test_run_agent_loop_detection_stops_and_asks(monkeypatch):
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_run_agent_unresolved_approval_never_executes(monkeypatch, cancel):
     import backend.code_agent as ca
-    import backend.hooks as hooks
+    from backend import hooks
     engine, factory = _test_engine()
     async with engine.begin() as conn:
         await conn.run_sync(hooks.Base.metadata.create_all)
@@ -460,7 +459,7 @@ async def test_run_agent_unresolved_approval_never_executes(monkeypatch, cancel)
         raise AssertionError("an unresolved call must not execute")
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     async with factory() as db:
         stream = ca.run_agent(
             "hi", "m", db=db, tool_names=["write_file"], max_iterations=3,
@@ -507,7 +506,7 @@ async def test_run_agent_real_usage_not_estimate(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["list_files"], max_iterations=3,
         on_usage=seen.append, on_usage_detail=snapshots.append)]
@@ -522,13 +521,11 @@ async def test_run_agent_real_usage_not_estimate(monkeypatch):
 
 def test_doctor_endpoint_reports_sections_with_fix_hints():
     import backend.hooks  # noqa: F401 — ensure tables registered
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from sqlalchemy import select
-
     from backend.database import get_db
     from backend.doctor import router as doctor_router
     from backend.models import Automation, ProviderKey
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
 
     engine, factory = _test_engine()
 

@@ -1,5 +1,5 @@
 /**
- * Design Studio tab — generate web prototypes with live preview (Sangam-native).
+ * Design tab — generate web prototypes with live preview (Sangam-native).
  * Uses the Code Agent backend with a design-focused brief; renders the
  * generated index.html in a sandboxed iframe with live refresh.
  */
@@ -8,6 +8,7 @@ import { downloadBlob } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 
@@ -67,7 +68,7 @@ function saveProjectId(key, id) {
 }
 
 /**
- * Render the Design Studio into a tab body.
+ * Render the Design tab into a tab body.
  */
 export function renderDesignTab(bodyEl) {
   const account = getSettingsAccount();
@@ -83,6 +84,12 @@ export function renderDesignTab(bodyEl) {
           <button class="btn-primary" id="dsGenerate" type="button"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate</button>
           <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus"></i> New</button>
           <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
+        </div>
+        <div class="ds-examples" role="group" aria-label="Try an example brief">
+          <span class="settings-hint">Try an example:</span>
+          <button class="btn-secondary btn-sm" type="button" data-ds-example="A landing page for a coffee subscription with pricing tiers">Coffee subscription landing page</button>
+          <button class="btn-secondary btn-sm" type="button" data-ds-example="A dashboard for a small bakery showing today's orders and stock">Bakery dashboard</button>
+          <button class="btn-secondary btn-sm" type="button" data-ds-example="A portfolio page for a photographer with a gallery and contact section">Photographer portfolio</button>
         </div>
         <div class="ds-log" id="dsLog"><div class="no-results">Describe a page above and press Generate. The preview appears on the right.</div></div>
         <p class="sr-only" id="dsRunStatus" role="status"></p>
@@ -110,13 +117,21 @@ export function renderDesignTab(bodyEl) {
         </div>
         <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
         <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
-        <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport">
+        <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport" data-empty="true">
+          <div class="ds-preview-empty" id="dsPreviewEmpty">Your design preview appears here once you generate one — or try an example on the left.</div>
           <iframe id="dsFrame" class="ds-frame" sandbox="allow-scripts" title="Design preview"></iframe>
         </div>
       </div>
     </div>`;
 
   const briefEl = bodyEl.querySelector('#dsBrief');
+  bodyEl.querySelectorAll('[data-ds-example]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      briefEl.value = btn.dataset.dsExample;
+      briefEl.dispatchEvent(new Event('input', { bubbles: true }));
+      briefEl.focus();
+    });
+  });
   const genBtn = bodyEl.querySelector('#dsGenerate');
   const stopBtn = bodyEl.querySelector('#dsStop');
   const logEl = bodyEl.querySelector('#dsLog');
@@ -175,10 +190,17 @@ export function renderDesignTab(bodyEl) {
     previewStatus.textContent = message;
   }
 
+  function syncPreviewEmpty() {
+    const hasContent = frame.hasAttribute('srcdoc')
+      || (frame.src && frame.src !== 'about:blank' && !frame.src.endsWith('about:blank'));
+    previewViewport.dataset.empty = hasContent ? 'false' : 'true';
+  }
+
   function clearPreview() {
     inlinePreview = null;
     frame.removeAttribute('srcdoc');
     frame.src = 'about:blank';
+    syncPreviewEmpty();
   }
 
   async function refreshPreview() {
@@ -214,6 +236,7 @@ export function renderDesignTab(bodyEl) {
       }
       previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
       showPreviewStatus('');
+      syncPreviewEmpty();
     } catch (error) {
       if (signal.aborted || !frame.isConnected) return;
       openBtn.disabled = true;
@@ -305,8 +328,15 @@ export function renderDesignTab(bodyEl) {
   genBtn.addEventListener('click', () => runAgent(briefEl));
   refineBtn.addEventListener('click', () => runAgent(refineEl, true));
   stopBtn.addEventListener('click', () => abort?.abort());
-  newBtn.addEventListener('click', () => {
-    if (bodyEl.dataset.workspaceDraft === 'true' && !window.confirm('Discard unsaved design changes?')) return;
+  newBtn.addEventListener('click', async () => {
+    if (bodyEl.dataset.workspaceDraft === 'true') {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved design changes?',
+        message: 'Your unsaved design changes will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
     previewRequest?.abort();
     previewRequest = null;
     downloadRequest?.abort();

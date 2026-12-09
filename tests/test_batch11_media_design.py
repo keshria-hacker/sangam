@@ -96,7 +96,10 @@ def test_audiobook_plan_deterministic_and_ordered():
 
 def test_subtitle_exports_match_segment_times_and_ass_sums():
     from backend.media_pipeline.audio import (
-        render_ass_word_level, render_srt, render_vtt, validate_segments,
+        render_ass_word_level,
+        render_srt,
+        render_vtt,
+        validate_segments,
     )
     segs = [{"start": 0.0, "end": 2.0, "text": "Hello world", "speaker": "A"},
             {"start": 2.5, "end": 4.5, "text": "Goodbye now"}]
@@ -247,7 +250,10 @@ def test_layout_verifier_and_html_export():
 
 def test_design_contract_critique_transforms():
     from backend.media_pipeline.design import (
-        contrast_ratio, critique_prototype, rebuild_from_css, transform_contract,
+        contrast_ratio,
+        critique_prototype,
+        rebuild_from_css,
+        transform_contract,
     )
     assert contrast_ratio("#000000", "#ffffff") == pytest.approx(21.0, rel=0.01)
     contract = rebuild_from_css(":root{ --color-accent: #C9A227; --font-body: Inter; }",
@@ -301,7 +307,9 @@ def test_overlay_and_storyboard():
 
 def test_image_styles_presets_expansion_and_mask():
     from backend.image_gen.styles import (
-        PERFORMANCE_PRESETS, expand_prompt, list_styles,
+        PERFORMANCE_PRESETS,
+        expand_prompt,
+        list_styles,
     )
     styles = list_styles()
     assert len(styles) == 20
@@ -335,7 +343,7 @@ def test_image_styles_presets_expansion_and_mask():
         "print('FEATHER-OK')"
     )
     proc = subprocess.run([sys.executable, "-c", code], cwd=str(_ROOT),
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0 and "FEATHER-OK" in proc.stdout, proc.stderr[-500:]
 
 
@@ -503,7 +511,7 @@ def test_audiobook_job_and_image_mask_and_sidecar(tmp_path, monkeypatch):
     from backend.image_gen import service as svc
 
     class FakeAtt:
-        def model_dump(self, mode="json"):
+        def model_dump(self, _mode="json"):
             return {"id": "img1"}
 
     class FakeEngine:

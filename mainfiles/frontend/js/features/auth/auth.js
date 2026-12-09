@@ -5,6 +5,7 @@
 import { getApiBaseUrl, apiFetch, apiPost } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount } from '../../shared/settings_store.js';
 import { openSettings } from '../settings/open.js';
@@ -38,6 +39,7 @@ export function initElements() {
     authDescription: $('#authDescription'),
     authUsername: $('#authUsername'),
     authPassword: $('#authPassword'),
+    authPasswordRules: $('#authPasswordRules'),
     authConfirmWrap: $('#authConfirmWrap'),
     authConfirmPassword: $('#authConfirmPassword'),
     authError: $('#authError'),
@@ -72,6 +74,8 @@ export function initElements() {
     logoutBtn: $('#logoutBtn'),
     accountSettingsBtn: $('#accountSettingsBtn'),
     preferencesBtn: $('#preferencesBtn'),
+    usageBtn: $('#usageBtn'),
+    shortcutsBtn: $('#shortcutsBtn'),
   };
 }
 
@@ -173,21 +177,42 @@ export function initProfilePopup() {
   // Logout button
   elements.logoutBtn?.addEventListener('click', async () => {
     hideProfilePopup();
-    if (confirm('Are you sure you want to logout?')) {
+    const approvedLogout = await showConfirmDialog({
+      title: 'Log out?',
+      message: 'Are you sure you want to log out?',
+      confirmLabel: 'Log out',
+      danger: false,
+    });
+    if (approvedLogout) {
       await logout();
     }
   }, { signal: sig });
 
-  // Account settings (stub)
+  // REF-5 (D-REF-5-A6): one Settings destination. Account Settings opens
+  // rail Settings at the most account-like home — Privacy & Data's Data
+  // overview (your data, connected services, draft retention). There is
+  // no account/profile editor anywhere to link to instead.
   elements.accountSettingsBtn?.addEventListener('click', () => {
     hideProfilePopup();
-    showToast({ type: 'info', message: 'Account settings would open here' });
+    import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'privacy-overview')).catch(() => {});
   }, { signal: sig });
 
-  // Preferences opens the schema-driven Settings page.
+  // Preferences opens the schema-driven Settings page (General category).
   elements.preferencesBtn?.addEventListener('click', () => {
     hideProfilePopup();
     openSettings();
+  }, { signal: sig });
+
+  // D-SB-19: Usage and Keyboard shortcuts live behind the profile click
+  // too (Claude/ChatGPT pattern) — same targets as the palette actions,
+  // for mouse-only users. No new destinations.
+  elements.usageBtn?.addEventListener('click', () => {
+    hideProfilePopup();
+    import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'usage')).catch(() => {});
+  }, { signal: sig });
+  elements.shortcutsBtn?.addEventListener('click', () => {
+    hideProfilePopup();
+    window.sangamApp?.openShortcuts?.();
   }, { signal: sig });
 }
 
@@ -352,7 +377,7 @@ export async function initializeAuth() {
     // All retries exhausted
     const detail = lastError.name === 'AbortError'
       ? 'Backend took too long to respond. Make sure the server is running, then click Retry.'
-      : `Unable to connect: ${lastError.message}`;
+      : `Could not connect: ${lastError.message}`;
     showAuthConnectionRetry('Could not reach the backend', detail);
     return;
   }
@@ -402,6 +427,9 @@ export async function initializeAuth() {
     : 'Use your local account to access your providers and conversations.';
   elements.authConfirmWrap.classList.toggle('hidden', !registering);
   elements.authConfirmPassword.required = registering;
+  // REF-3 (M-P22): the password rules are visible on the form before
+  // submit, not discovered from the first failed submit.
+  elements.authPasswordRules?.classList.toggle('hidden', !registering);
   elements.authPassword.autocomplete = registering ? 'new-password' : 'current-password';
   elements.authSubmit.textContent = registering ? 'Create account' : 'Sign in';
   elements.authForm.dataset.mode = registering ? 'register' : 'login';

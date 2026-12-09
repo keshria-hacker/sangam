@@ -10,10 +10,11 @@ sys.path.insert(0, str(ROOT / "mainfiles"))
 
 os.environ["TEST_MODE"] = "1"
 from cryptography.fernet import Fernet
+
 _test_key = Fernet.generate_key().decode()
 os.environ["MASTER_KEY"] = _test_key
 
-import backend.providers as providers  # noqa: E402
+from backend import providers  # noqa: E402
 from backend.providers.base import ProviderStreamChunk  # noqa: E402
 from backend.response_events import (  # noqa: E402
     Errteamstegory,
@@ -177,7 +178,7 @@ class ProviderEventFacadeTests(unittest.IsolatedAsyncioTestCase):
 
         try:
             # Mock the registry to return our fake provider
-            registry.get_provider_class = lambda pid: FakeProvider
+            registry.get_provider_class = lambda _pid: FakeProvider
 
             from unittest.mock import AsyncMock
 
@@ -310,7 +311,13 @@ class ProviderEventFacadeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-1].type, ResponseEventType.MESSAGE_END)
 
     def test_chart_rejects_non_numeric_or_unbounded_data(self):
-        from backend.tools.charts import CHART_TOOL_NAME, LINE_CHART_TOOL_NAME, create_bar_chart, create_line_chart, requested_chart_tool
+        from backend.tools.charts import (
+            CHART_TOOL_NAME,
+            LINE_CHART_TOOL_NAME,
+            create_bar_chart,
+            create_line_chart,
+            requested_chart_tool,
+        )
 
         self.assertEqual(requested_chart_tool("Could you create a bar chart?"), CHART_TOOL_NAME)
         self.assertEqual(requested_chart_tool("Please plot a line chart for the survey."), LINE_CHART_TOOL_NAME)

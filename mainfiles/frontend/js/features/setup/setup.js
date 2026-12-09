@@ -22,6 +22,27 @@
  * exists when the server is started with it (smoke tests), and pretending
  * otherwise would be the same lie the old onboarding card told. The tour
  * path says plainly that chat needs a provider to answer.
+ *
+ * REF-3 (D-REF-19, first-run honesty):
+ * - One persisted dismissal: the banner × IS the wizard dismissal
+ *   (sangam:setup-dismissed). Once dismissed it never returns, on
+ *   reload or otherwise. The skip path shows the banner once as the
+ *   reminder; dismissing the banner ends setup.
+ * - The wizard re-evaluates provider-readiness whenever the chat view
+ *   is shown (sangam:tab-changed) and whenever the model catalogue
+ *   changes, and disappears once a provider is ready — so connecting
+ *   a provider in Settings (not through the wizard) still leaves the
+ *   wizard behind. A working answer implies a ready provider, so the
+ *   wizard is gone by the time the user is chatting.
+ * - A cloud key is TESTED before it is persisted: POST
+ *   /settings/providers/{id}/key/test first; only a key that passes
+ *   is PUT. A rejected key is never stored and never writes an audit
+ *   row. The step links to each provider's keys page and explains
+ *   what a key is, that it is stored locally (encrypted), and that
+ *   use may incur provider charges.
+ * - Ollama failure text names the in-app path (Model Fit to download
+ *   a model, Doctor to check the connection) instead of terminal
+ *   commands alone.
  */
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
@@ -33,12 +54,47 @@ console.log('[Module] setup.js loaded');
 const DONE_KEY = 'sangam:setup-done';
 const DISMISSED_KEY = 'sangam:setup-dismissed';
 
+// Where to get an API key for each cloud provider. These are the
+// providers' own keys/signup pages (public, stable URLs).
+const PROVIDER_KEY_LINKS = {
+  openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://console.anthropic.com/settings/keys',
+  gemini: 'https://aistudio.google.com/app/apikey',
+  deepseek: 'https://platform.deepseek.com/api_keys',
+  groq: 'https://console.groq.com/keys',
+  mistral: 'https://console.mistral.ai/api-keys',
+  openrouter: 'https://openrouter.ai/keys',
+  together: 'https://api.together.xyz/settings/api-keys',
+  nvidia: 'https://build.nvidia.com/account/api-keys',
+};
+
+function keyLinkFor(providerId, label) {
+  const url = PROVIDER_KEY_LINKS[providerId];
+  if (!url) return '';
+  const name = label || providerId;
+  const article = /^[aeiou]/i.test(name) ? 'an' : 'a';
+  return ` <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Get ${article} ${escapeHtml(name)} key</a>`;
+}
+
+/**
+ * REF-3: is chat able to answer yet? A provider is ready when /providers
+ * reports one online/local, OR when the model catalogue lists a model.
+ * The second check matters for the mock provider (smoke tests): it
+ * serves models via /models but never appears in /providers, so
+ * checking /providers alone would keep the wizard pinned over a
+ * working chat. Either signal means a working answer is possible.
+ */
 async function providerReady() {
   try {
     const providers = await (await apiFetch('/providers')).json();
     if (Array.isArray(providers)) {
-      return providers.some((p) => p.state === 'online' || p.state === 'local');
+      if (providers.some((p) => p.state === 'online' || p.state === 'local')) return true;
     }
+  } catch { /* fall through to the models check */ }
+  try {
+    const catalog = await (await apiFetch('/models')).json();
+    const models = Array.isArray(catalog) ? catalog : catalog?.models;
+    if (Array.isArray(models) && models.length) return true;
   } catch { /* offline: setup cannot verify, so it shows */ }
   return false;
 }
@@ -50,6 +106,11 @@ function removeSetup() {
 
 function markDone() {
   try { localStorage.setItem(DONE_KEY, '1'); } catch {}
+  removeSetup();
+}
+
+function dismissSetup() {
+  try { localStorage.setItem(DISMISSED_KEY, '1'); } catch {}
   removeSetup();
 }
 
@@ -66,7 +127,9 @@ function showBanner() {
   banner.querySelector('#setupBannerBtn').addEventListener('click', () => {
     showToolSection('settings', 'models');
   });
-  banner.querySelector('#setupBannerDismiss').addEventListener('click', () => banner.remove());
+  // REF-3: the banner × is the wizard dismissal, persisted — it never
+  // returns after this, on reload or otherwise.
+  banner.querySelector('#setupBannerDismiss').addEventListener('click', dismissSetup);
 }
 
 function skipSetup() {
@@ -81,12 +144,48 @@ function skipSetup() {
   }
 }
 
-export async function maybeShowFirstRunSetup() {
+/**
+ * REF-3: re-evaluate provider-readiness and drop the wizard once a
+ * provider is ready. Called whenever the chat view is shown and
+ * whenever the model catalogue changes, so a provider connected
+ * anywhere else (Settings, Model Fit) still leaves the wizard behind.
+ * If the wizard is absent, not dismissed, and no provider is ready,
+ * it is shown — the same as the first run.
+ */
+export async function recheckFirstRunSetup() {
   try {
-    if (localStorage.getItem(DONE_KEY) || localStorage.getItem(DISMISSED_KEY)) {
-      if (localStorage.getItem(DISMISSED_KEY) && !(await providerReady())) showBanner();
-      return;
+    if (localStorage.getItem(DONE_KEY) || localStorage.getItem(DISMISSED_KEY)) return;
+  } catch { return; }
+  if (await providerReady()) { markDone(); return; }
+  if (!document.getElementById('firstRunSetup') && !document.getElementById('setupBanner')) {
+    await maybeShowFirstRunSetup();
+  }
+}
+
+let recheckWired = false;
+function wireRecheckListeners() {
+  if (recheckWired) return;
+  recheckWired = true;
+  // Chat view shown (pinned Chat or a Chat workspace tab).
+  document.addEventListener('sangam:tab-changed', (event) => {
+    const tabId = event?.detail?.tabId || '';
+    if (tabId === 'main' || tabId.startsWith('chat-workspace')
+      || event?.detail?.destination === 'chat') {
+      void recheckFirstRunSetup();
     }
+  });
+  // A model was selected or the catalogue reloaded (e.g. a key was
+  // saved in Settings, or Ollama came up) — re-evaluate.
+  window.addEventListener('sangam:model-changed', () => void recheckFirstRunSetup());
+  window.addEventListener('sangam:model-catalog-state', () => void recheckFirstRunSetup());
+}
+
+export async function maybeShowFirstRunSetup() {
+  wireRecheckListeners();
+  try {
+    // REF-3: one persisted dismissal — done or dismissed means nothing
+    // is shown again, including the banner on reload.
+    if (localStorage.getItem(DONE_KEY) || localStorage.getItem(DISMISSED_KEY)) return;
   } catch { return; }
   if (await providerReady()) { markDone(); return; }
   const chatColumn = document.getElementById('chatColumn');
@@ -149,33 +248,60 @@ export async function maybeShowFirstRunSetup() {
   function renderStep2(path) {
     setStep(2, `Step 2 of 2 — ${path === 'cloud' ? 'paste one API key' : path === 'ollama' ? 'check Ollama' : 'start exploring'}`);
     if (path === 'cloud') {
+      const labelFor = (pid) => providerOptions.find((k) => k.provider_id === pid)?.label || pid;
       body.innerHTML = `
-        <p class="settings-hint">Paste one API key. Sangam tests it before you continue.</p>
+        <p class="settings-hint">Paste one API key. Sangam tests it before saving it — a key the provider rejects is never stored.</p>
+        <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side.</p>
         <select id="setupProvider" class="provider-key-input" aria-label="Provider">
           ${providerOptions.map((k) => `<option value="${escapeHtml(k.provider_id)}">${escapeHtml(k.label || k.provider_id)}</option>`).join('')}
         </select>
+        <p class="settings-hint" id="setupKeyLink">${keyLinkFor(body.querySelector('#setupProvider')?.value || providerOptions[0]?.provider_id, labelFor(providerOptions[0]?.provider_id))}</p>
         <input type="password" id="setupKey" class="provider-key-input setup-key-input" placeholder="Paste API key…" aria-label="API key">
         <div class="setup-step-actions">
           ${backButton()}
-          <button type="button" class="btn-primary" id="setupSaveKey">Save key &amp; test it</button>
+          <button type="button" class="btn-primary" id="setupSaveKey">Test key &amp; save it</button>
         </div>
-        <p class="settings-hint" id="setupKeyStatus"></p>`;
+        <p class="settings-hint" id="setupKeyStatus" role="status"></p>`;
+      const providerSelect = body.querySelector('#setupProvider');
+      const linkEl = body.querySelector('#setupKeyLink');
+      const refreshLink = () => {
+        linkEl.innerHTML = keyLinkFor(providerSelect.value, labelFor(providerSelect.value))
+          || 'This provider needs no key page — see its own docs for where keys live.';
+      };
+      providerSelect.addEventListener('change', refreshLink);
+      refreshLink();
       body.querySelector('#setupBack').addEventListener('click', renderStep1);
       body.querySelector('#setupSaveKey').addEventListener('click', async () => {
-        const pid = body.querySelector('#setupProvider').value;
+        const pid = providerSelect.value;
         const key = body.querySelector('#setupKey').value.trim();
         const status = body.querySelector('#setupKeyStatus');
         if (!key) { status.textContent = 'Paste a key first.'; return; }
-        status.textContent = 'Saving and testing…';
+        status.textContent = 'Testing the key…';
         try {
+          // REF-3: test BEFORE persisting. A rejected key is never saved.
+          const test = await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key/test`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ api_key: key }),
+          });
+          const result = await test.json().catch(() => ({}));
+          if (!test.ok) throw new Error(result.detail || `Key test failed (${test.status})`);
+          if (result.key_invalid) {
+            status.innerHTML = `That key was rejected by ${escapeHtml(labelFor(pid))}. It was <strong>not saved</strong> — check for a missing character, or get a new key.${keyLinkFor(pid, labelFor(pid))}`;
+            return;
+          }
+          if (!result.success) {
+            status.textContent = `Sangam couldn't reach ${labelFor(pid)} to check the key. It was not saved — check your connection and try again.`;
+            return;
+          }
           const save = await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ api_key: key }),
           });
           if (!save.ok) throw new Error((await save.json().catch(() => ({}))).detail || `Save failed (${save.status})`);
-          const test = await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/models/refresh`);
-          if (!test.ok) throw new Error('The key was saved but the provider rejected it — check for a missing character.');
+          // Reload the model catalogue so the composer enables at once.
+          window.dispatchEvent(new CustomEvent('sangam:models-changed'));
           showToast({ type: 'success', title: 'Provider connected', message: 'You can start chatting.' });
           markDone();
         } catch (err) {
@@ -185,12 +311,23 @@ export async function maybeShowFirstRunSetup() {
     } else if (path === 'ollama') {
       body.innerHTML = `
         <p class="settings-hint">If Ollama is running on this machine with a downloaded model, Sangam uses it — no key, no cloud.</p>
+        <p class="settings-hint">No terminal needed: in Sangam, Settings → Model Fit downloads a model for you, and Doctor checks the connection.</p>
         <div class="setup-step-actions">
           ${backButton()}
           <button type="button" class="btn-primary" id="setupOllama">Check Ollama</button>
         </div>
-        <p class="settings-hint" id="setupOllamaStatus"></p>`;
+        <div class="setup-step-actions">
+          <button type="button" class="btn-secondary" id="setupOllamaFit">Download a model in Sangam</button>
+          <button type="button" class="btn-secondary" id="setupOllamaDoctor">Check connection</button>
+        </div>
+        <p class="settings-hint" id="setupOllamaStatus" role="status"></p>`;
       body.querySelector('#setupBack').addEventListener('click', renderStep1);
+      body.querySelector('#setupOllamaFit').addEventListener('click', () => {
+        showToolSection('settings', 'model-fit');
+      });
+      body.querySelector('#setupOllamaDoctor').addEventListener('click', () => {
+        showToolSection('settings', 'doctor');
+      });
       body.querySelector('#setupOllama').addEventListener('click', async () => {
         const status = body.querySelector('#setupOllamaStatus');
         status.textContent = 'Checking…';
@@ -202,12 +339,12 @@ export async function maybeShowFirstRunSetup() {
             showToast({ type: 'success', title: 'Ollama ready', message: `${models.length} local model(s) found.` });
             markDone();
           } else if (res.ok) {
-            status.textContent = 'Ollama is reachable but has no models yet. Pull one (e.g. ollama pull llama3.1), then check again.';
+            status.textContent = 'Ollama is reachable but has no models yet. Download one in Sangam (Settings → Model Fit), or pull one with `ollama pull llama3.1`, then check again.';
           } else {
-            status.textContent = 'Ollama is not reachable on this machine. Start it with `ollama serve` and download a model, or use a cloud key instead.';
+            status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Model Fit, check the connection in Doctor, or start it with `ollama serve` and download a model — or use a cloud key instead.';
           }
         } catch {
-          status.textContent = 'Ollama is not reachable on this machine. Start it with `ollama serve` and download a model, or use a cloud key instead.';
+          status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Model Fit, check the connection in Doctor, or start it with `ollama serve` and download a model — or use a cloud key instead.';
         }
       });
     } else {
@@ -218,7 +355,13 @@ export async function maybeShowFirstRunSetup() {
           <button type="button" class="btn-primary" id="setupTour">Start exploring</button>
         </div>`;
       body.querySelector('#setupBack').addEventListener('click', renderStep1);
-      body.querySelector('#setupTour').addEventListener('click', skipSetup);
+      // REF-10 (D-REF-16-A / OQ-1): "Look around first" lands on Overview —
+      // the surface that shows what exists without needing a provider —
+      // instead of the (disabled) composer.
+      body.querySelector('#setupTour').addEventListener('click', () => {
+        skipSetup();
+        import('../tabs/tabs.js').then((m) => m.showTool('home'));
+      });
     }
   }
 

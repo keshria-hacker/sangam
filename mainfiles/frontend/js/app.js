@@ -9,7 +9,7 @@ import { initElements as initModelsElements, loadProvidersAndModels, renderModel
 import { openSettings } from './features/settings/open.js';
 import { applyAppearance, initAppearance } from './features/settings/appearance.js';
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth, logout } from './features/auth/auth.js';
-import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, openChatWorkspace } from './features/tabs/tabs.js';
+import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
 import { trapFocus } from './shared/focus_trap.js';
 import { setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
@@ -17,11 +17,11 @@ import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from '
 // SG-0175 (D-EXT-6): registers the built-in palette contributions
 // ("Open Extensions") through the palette extension point.
 import './features/palette/builtin_contributions.js';
-import { renderRail, registerNavHandler } from './core/nav.js';
+import { registerNavHandler } from './core/nav.js';
 import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
 import { initInspector } from './features/inspector/inspector.js';
-import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, toggleSidebarCollapse, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
+import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
 import { getApiBaseUrl } from './shared/http.js';
 import { injectMarkdownCSP } from './shared/markdown.js';
@@ -38,25 +38,19 @@ function initDOM() {
   elements = {
     sidebar: $('#sidebar'),
     sidebarScrim: $('#sidebarScrim'),
-    collapseSidebar: $('#collapseSidebar'),
-    expandSidebar: $('#expandSidebar'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
     searchChats: $('#searchChats'),
     chatHistory: $('#chatHistory'),
-    themeOptions: $('#themeOptions'),
+    // D-SB-10: #themeToggle was a dead reference — the sidebar-footer
+    // theme button is gone (D-SB-2); the mobile topbar toggle is
+    // class-bound by appearance.js, not read from here.
     fontSizeSegmented: $('#fontSizeSegmented'),
     chatWidthSegmented: $('#chatWidthSegmented'),
     codeThemeSelect: $('#codeThemeSelect'),
     animationToggle: $('#animationToggle'),
-    themeToggle: $('#themeToggle'),
     toastContainer: $('#toastContainer'),
-    confirmOverlay: $('#confirmOverlay'),
-    confirmTitle: $('#confirmTitle'),
-    confirmMessage: $('#confirmMessage'),
-    confirmDelete: $('#confirmDelete'),
-    confirmCancel: $('#confirmCancel'),
     modelSelector: $('#modelSelector'),
     modelSelectorBtn: $('#modelSelectorBtn'),
     modelDropdown: $('#modelDropdown'),
@@ -140,13 +134,14 @@ function initDOM() {
  * Set up global event listeners that cross modules.
  */
 /**
- * Initialize the studio rail (intent-grouped navigation).
- * A9: only registers handlers here. The rail itself renders in
- * loadRailFeatures(), called post-auth when /features returns real state.
+ * Register the nav handlers `navigate()` dispatches to (e.g.
+ * `settings/open.js` calls `navigate('settings')`).
+ * D-SB-12: the old initRail() also rendered the sidebar rail
+ * (`renderRail` into `#railNav`) and wired the footer Settings button —
+ * both are gone with the rail, so only the handler registrations remain.
+ * A9: only registers handlers here.
  */
-async function initRail() {
-  const container = document.getElementById('railNav');
-  if (!container) return;
+function initNavHandlers() {
   // Register nav handlers
   registerNavHandler('home', () => {
     openToolTab('home');
@@ -159,28 +154,55 @@ async function initRail() {
   registerNavHandler('settings', () => {
     openToolTab('settings');
   });
-  // Load features and render
-  // (moved to loadRailFeatures — called post-auth from startApplication)
-  // Re-render rail when features change
-  document.addEventListener('sangam:features-changed', async (e) => {
-    renderRail(container, e.detail?.features || {});
-  });
 }
 
 /**
- * A9: Fetch /features and render the rail. Called once post-auth from
- * startApplication, so the rail never shows stale "Turn on" badges.
+ * Shortcuts modal with focus trap — module level, not nested in
+ * initGlobalListeners.
+ *
+ * Genuine finding (sidebar-minimal probe, D-SB-19): the opener used to
+ * live inside initGlobalListeners with a guarded
+ * `if (window.sangamApp) window.sangamApp.openShortcuts = ...` — but
+ * initGlobalListeners runs at page load in init(), while the namespace
+ * is built later, after login, in startApplication's
+ * setupGlobalNamespace() (which overwrites window.sangamApp with a
+ * fresh literal). The guard always failed, so window.sangamApp
+ * .openShortcuts was never set: the palette "Keyboard shortcuts"
+ * action and the profile-popup row were both dead no-ops (only the
+ * Ctrl+/ keybinding worked, via the action dispatch). The modal
+ * functions are hoisted here so setupGlobalNamespace can name the
+ * opener in its literal — one owner, assigned after login.
  */
-async function loadRailFeatures() {
-  const container = document.getElementById('railNav');
-  if (!container) return;
-  try {
-    const { apiFetch } = await import('./shared/http.js');
-    const data = await (await apiFetch('/features')).json();
-    renderRail(container, data.features || {});
-  } catch {
-    renderRail(container, {});
-  }
+// SG-0175 (D-EXT-5): the help modal shows the effective bindings, so a
+// rebind is visible here. Rows carry data-shortcut-action; rows without
+// one (Send, Esc, slash menu, Inspector) are not rebindable and stay static.
+let releaseShortcutsTrap = null;
+function refreshShortcutsModal() {
+  const overlay = elements.shortcutsOverlay;
+  if (!overlay) return;
+  const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
+  overlay.querySelectorAll('[data-shortcut-action]').forEach((row) => {
+    const actionId = row.dataset.shortcutAction;
+    const parts = bindingDisplayParts(effective[actionId]);
+    if (!parts.length) return;
+    row.querySelectorAll('kbd').forEach((kbd) => kbd.remove());
+    const label = row.querySelector('span');
+    for (const part of parts) {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = part;
+      row.insertBefore(kbd, label);
+    }
+  });
+}
+function openShortcutsModal() {
+  refreshShortcutsModal();
+  elements.shortcutsOverlay?.classList.remove('hidden');
+  releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);
+}
+function closeShortcutsModal() {
+  elements.shortcutsOverlay?.classList.add('hidden');
+  releaseShortcutsTrap?.();
+  releaseShortcutsTrap = null;
 }
 
 function initGlobalListeners() {
@@ -195,11 +217,22 @@ function initGlobalListeners() {
     if (document.querySelector('dialog[open]')) return;
     const workspace = getChatWorkspaceActions(e.target);
     const action = matchShortcutEvent(e, getSetting('customShortcuts'));
-    // New chat
+    // New chat (REF-10, D-REF-16-F / M-P23): Ctrl+K on an already-empty
+    // chat says so instead of silently resetting (pinned Chat tab) or
+    // opening another Chat tab (chat workspace). From a tool tab it still
+    // starts a new chat, as before.
     if (action === 'new-chat') {
       e.preventDefault();
-      if (workspace) openChatWorkspace();
-      else chatStartNewChat();
+      if (workspace) {
+        if (!workspace.getActiveChatId() && workspace.getMessages().length === 0) {
+          showToast({ type: 'info', title: "You're already on a new chat." });
+          workspace.focusComposer();
+        } else openChatWorkspace();
+      } else if (getActiveTabId() === 'main' && !getActiveChatId() && getMessages().length === 0
+          && !elements.messageInput?.value) {
+        showToast({ type: 'info', title: "You're already on a new chat." });
+        elements.messageInput?.focus();
+      } else chatStartNewChat();
     }
     // Escape - Close modals, dropdowns
     if (e.key === 'Escape') {
@@ -278,38 +311,6 @@ function initGlobalListeners() {
     }
   });
 
-  // Shortcuts modal with focus trap
-  let releaseShortcutsTrap = null;
-  // SG-0175 (D-EXT-5): the help modal shows the effective bindings, so a
-  // rebind is visible here. Rows carry data-shortcut-action; rows without
-  // one (Send, Esc, slash menu, Inspector) are not rebindable and stay static.
-  function refreshShortcutsModal() {
-    const overlay = elements.shortcutsOverlay;
-    if (!overlay) return;
-    const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
-    overlay.querySelectorAll('[data-shortcut-action]').forEach((row) => {
-      const actionId = row.dataset.shortcutAction;
-      const parts = bindingDisplayParts(effective[actionId]);
-      if (!parts.length) return;
-      row.querySelectorAll('kbd').forEach((kbd) => kbd.remove());
-      const label = row.querySelector('span');
-      for (const part of parts) {
-        const kbd = document.createElement('kbd');
-        kbd.textContent = part;
-        row.insertBefore(kbd, label);
-      }
-    });
-  }
-  function openShortcutsModal() {
-    refreshShortcutsModal();
-    elements.shortcutsOverlay?.classList.remove('hidden');
-    releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);
-  }
-  function closeShortcutsModal() {
-    elements.shortcutsOverlay?.classList.add('hidden');
-    releaseShortcutsTrap?.();
-    releaseShortcutsTrap = null;
-  }
   // Escape closes it (handled globally too, but be explicit)
   elements.shortcutsOverlay?.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeShortcutsModal();
@@ -321,7 +322,7 @@ function initGlobalListeners() {
 
   // UI-simplify Batch A: the old standalone Skills/Design/Code buttons do
   // not exist in index.html, so there is nothing to wire here. Those
-  // destinations stay reachable via the sidebar rail and the palette.
+  // destinations stay reachable via the palette and the workspace tabs.
 
   // New chat buttons, sidebar controls, and search are handled by initSidebar()
 
@@ -335,7 +336,9 @@ function initGlobalListeners() {
       : `<i class="fa-solid fa-chevron-down"></i> Show details`;
   });
 
-  // (Footer Settings button removed in Phase 8 B1 — rail Settings is the single entry.)
+  // (Footer Settings button removed in Phase 8 B1; the sidebar rail that
+  // carried Settings is gone too — D-SB-12/13: Settings lives in the
+  // palette (Ctrl+,) and the profile popup now.)
 
 }
 
@@ -370,13 +373,16 @@ function setupGlobalNamespace() {
     // Sidebar
     openMobileSidebar,
     closeMobileSidebar,
-    toggleSidebarCollapse,
     // Skills
     openSkillsTab: () => showToolSub('library', 'data-libtab', 'skills'),
     // Auth
     initializeAuth,
     // Utils
     showToast,
+    // Shortcuts help (hoisted above initGlobalListeners — see the note
+    // there; the guarded assignment inside initGlobalListeners never
+    // ran because the namespace is built after login).
+    openShortcuts: openShortcutsModal,
   };
 }
 
@@ -419,8 +425,6 @@ export async function startApplication() {
   try {
     await loadProvidersAndModels();
     await sidebarLoadChatList();
-    // A9: render the rail now that /features returns authenticated state.
-    await loadRailFeatures();
     elements.backendDownState?.classList.add('hidden');
     const rememberedChat = takeRememberedChatId();
     const messageLink = /^#chat=([a-f0-9]{12})(?:&message=([a-f0-9]{12}))?$/.exec(window.location.hash);
@@ -449,6 +453,8 @@ export async function startApplication() {
     import('./features/learn/learn.js').then((m) => m.initLearn()).catch(() => {});
     // Analytics: show the usage button only when the flag is on.
     import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => {});
+    // OPT-7 (D-OPT7-6): notifications bell (sidebar footer + mobile topbar).
+    import('./features/notifications/notifications.js').then((m) => m.initNotifications()).catch(() => {});
     // Command palette (Ctrl+P).
     import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => {});
     // Batch 1: guided first-run setup in Chat when no provider is ready.
@@ -498,12 +504,12 @@ async function init() {
   initSidebar();
   initGlobalListeners();
   initTabs();
-  initRail();
+  initNavHandlers();
   initPopovers();
   initInspector();
   // Batch 1: only the 6 consolidated destinations have renderers.
-  // Agents/Code/Workflows/Activity are Work sections; Media is a Create
-  // section; Skills is a Library sub-view; Study is a Knowledge section;
+  // Agents/Code/Workflows/Runs are Work sections; Media is a Create
+  // section; Skills is a Library sub-view; Learn is a Knowledge section;
   // Usage is a Settings section.
   registerTabRenderer('home', async (bodyEl) => {
     const { renderHome } = await import('./features/home/home.js');

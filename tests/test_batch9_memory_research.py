@@ -290,7 +290,7 @@ def test_research_job_run_report_slides_source_graph(client, monkeypatch):
         assert len(fetched) == 2 and len(set(fetched)) == 2
         assert done["sources"][0]["curator_score"] >= done["sources"][-1]["curator_score"]
         assert done["learnings"]
-        # Mirrored into the Runs centre.
+        # Mirrored into Runs.
         r = client.get("/api/runs?kind=research", headers=h)
         assert r.status_code == 200, r.text
         assert any("Sangam" in run.get("title", "") for run in r.json()["runs"])
@@ -372,7 +372,7 @@ def test_research_checks_reviewed_provider_and_account_search_setting(client, mo
         with monkeypatch.context() as failure:
             failure.setattr(websearch, "web_search", failed_search)
             failed = client.post(f"{job_path}/run", json={"expected_search_provider": "brave"}, headers=headers)
-        assert failed.json()["status"] == "failed" and "Temporary search failure." == failed.json()["error"]
+        assert failed.json()["status"] == "failed" and failed.json()["error"] == "Temporary search failure."
         run = client.post(f"{job_path}/run", json={"expected_search_provider": "brave"}, headers=headers)
         assert run.status_code == 200 and run.json()["status"] == "done"
         assert run.json()["error"] is None
@@ -412,7 +412,11 @@ def test_pack_filters_secrets_and_reassembles(client, monkeypatch, tmp_path):
 
 def test_code_memory_refresh_change_impact_hubs_pure(tmp_path):
     from backend.research.code_memory import (
-        change_impact, detect_hubs, refresh_if_stale, surprising_links)
+        change_impact,
+        detect_hubs,
+        refresh_if_stale,
+        surprising_links,
+    )
 
     root = tmp_path / "code"
     (root / "app").mkdir(parents=True)

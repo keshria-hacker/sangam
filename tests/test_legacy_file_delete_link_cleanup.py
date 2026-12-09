@@ -56,7 +56,7 @@ import os
 import secrets
 import sqlite3
 import sys
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -354,7 +354,7 @@ def test_owner_delete_strips_file_ids_on_both_accounts_and_cascades_project_file
 
 def test_non_owner_delete_leaves_file_ids_in_place(client):
     with client:
-        h_alice = _auth_headers(client, "alice_links")
+        _auth_headers(client, "alice_links")
         bob_client, h_bob = _second_client(client, "bob_links")
         alice_id = _user_id("alice_links")
         bob_id = _user_id("bob_links")

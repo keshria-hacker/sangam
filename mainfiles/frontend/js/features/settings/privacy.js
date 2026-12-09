@@ -1,8 +1,9 @@
 import { apiFetch } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { getDraftRecoveryPreference, setDraftRecoveryEnabled } from '../chat/draft_recovery.js';
 import { getDocumentDraftRecoveryPreference, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
-import { showTool, showToolSection } from '../tabs/tabs.js';
+import { showTool, showToolSection, getWorkspaceMemoryPreference, setWorkspaceMemoryEnabled } from '../tabs/tabs.js';
 import { readConnectorStatuses } from './sections.js';
 
 function readJson(path, signal) {
@@ -93,7 +94,12 @@ function wireChatShareReview(details) {
     if (read || revoking) return;
     // SG-0384 (D-SN-2): revoking kills the published URL permanently
     // (re-publish mints a new link), so it confirms first.
-    if (!window.confirm('Revoke this public link? Anyone with the link will lose access. You can publish a new link later.')) return;
+    const approvedRevoke = await showConfirmDialog({
+      title: 'Revoke this public link?',
+      message: 'Anyone with the link will lose access. You can publish a new link later.',
+      confirmLabel: 'Revoke link',
+    });
+    if (!approvedRevoke) return;
     const hadFocus = document.activeElement === button;
     revoking = true;
     details.setAttribute('data-workspace-pending-action', '');
@@ -231,8 +237,10 @@ export function renderPrivacySection(container) {
         <p class="settings-hint">Draft recovery stores text in this browser tab for the signed-in account. Extra Chat tabs also need workspace memory.</p>
         <label><input type="checkbox" data-privacy-draft="chat"> Recover Chat drafts on reload</label>
         <label><input type="checkbox" data-privacy-draft="documents"> Recover Documents drafts on reload</label>
+        <label><input type="checkbox" data-privacy-workspace-memory> Remember open workspaces</label>
+        <p class="settings-hint">Restores open tabs and saved Chat or Documents selections for this account.</p>
         <p class="settings-hint" data-privacy-storage role="status"></p>
-        <p class="settings-hint">Artifact pruning runs when you request it from Activity.</p>
+        <p class="settings-hint">Artifact pruning runs when you request it from Runs.</p>
         <button type="button" class="btn-secondary" data-privacy-open="activity">Review artifact retention</button>
         <details class="privacy-archive-review">
           <summary>Review archived conversations</summary>
@@ -288,6 +296,20 @@ export function renderPrivacySection(container) {
       syncDrafts();
     });
   }
+  // REF-4 (M-P34): workspace memory moved here from the "+" picker —
+  // same store (tabs.js), now next to the draft-recovery toggles.
+  const workspaceMemoryField = wrap.querySelector('[data-privacy-workspace-memory]');
+  function syncWorkspaceMemory() {
+    const { available, enabled } = getWorkspaceMemoryPreference();
+    workspaceMemoryField.disabled = !available;
+    workspaceMemoryField.checked = enabled;
+  }
+  workspaceMemoryField.addEventListener('change', () => {
+    storageNote.textContent = setWorkspaceMemoryEnabled(workspaceMemoryField.checked)
+      ? 'Workspace memory preference updated.' : 'Could not update workspace memory.';
+    syncWorkspaceMemory();
+  });
+  wrap.addEventListener('focusin', syncWorkspaceMemory);
   wrap.addEventListener('focusin', syncDrafts);
   wrap.addEventListener('click', (event) => {
     const destination = event.target.closest('[data-privacy-open]')?.dataset.privacyOpen;
@@ -302,6 +324,7 @@ export function renderPrivacySection(container) {
     current = new AbortController();
     const { signal } = current;
     syncDrafts();
+    syncWorkspaceMemory();
     const read = async (selector, label, get, render) => {
       const target = wrap.querySelector(selector);
       target.textContent = `Loading ${label}…`;

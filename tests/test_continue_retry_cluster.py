@@ -421,8 +421,8 @@ async def test_research_failed_job_reruns_after_search_recovers(auth_client, mon
 
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     frames = []
-    for block in text.split("\n\n"):
-        block = block.strip()
+    for raw_block in text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         ev = None

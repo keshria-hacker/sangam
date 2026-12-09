@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
-import litellm
 
 from backend.response_events import FinishReason, ModelCapabilities, normalize_finish_reason, normalize_usage
 from backend.tools.charts import CHART_MIMES
@@ -18,6 +17,23 @@ from .resilience import (
     provider_stream_connect_timeout,
     provider_stream_timeout,
 )
+
+
+def __getattr__(name: str) -> Any:
+    """OPT-3 (D-OPT3-1): lazy ``litellm`` attribute (PEP 562).
+
+    ``litellm`` (~1.7 s to import) is no longer imported at module top
+    level, so startup does not pay for it; it is imported on first use
+    inside ``stream_completion``. This hook keeps the
+    ``backend.providers.anthropic.litellm`` attribute resolvable for
+    callers/tests that patch ``litellm.acompletion`` through this module.
+    """
+    if name == "litellm":
+        import litellm
+
+        globals()["litellm"] = litellm
+        return litellm
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 _FIXED_SAMPLING_MODELS = frozenset({
@@ -384,6 +400,10 @@ class AnthropicProvider(BaseProvider):
             completion_kwargs["reasoning_effort"] = reasoning_effort
         if kwargs.get("tools"):
             completion_kwargs["tools"] = kwargs["tools"]
+
+        # OPT-3 (D-OPT3-1): litellm is imported lazily — it costs ~1.7 s
+        # at startup and is only needed when a live completion runs.
+        import litellm
 
         response = await litellm.acompletion(**completion_kwargs)
         async for chunk in response:

@@ -21,7 +21,6 @@ from __future__ import annotations
 import importlib
 import json
 import os
-import shutil
 import sys
 import zipfile
 from io import BytesIO
@@ -134,14 +133,14 @@ def _fake_registry(monkeypatch):
         def __init__(self):
             self.skills = skills
 
-    monkeypatch.setattr(reg, "get_registry", lambda: _Reg())
+    monkeypatch.setattr(reg, "get_registry", _Reg)
 
 
 @pytest.mark.asyncio
 async def test_auto_invocation_matches_and_injects(monkeypatch):
     import backend.code_agent as ca
     _fake_registry(monkeypatch)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
     seen_messages = []
 
     async def fake_llm(model_id, messages, tools, db, user_id=None):
@@ -159,7 +158,7 @@ async def test_auto_invocation_matches_and_injects(monkeypatch):
 async def test_auto_invocation_non_matching_fires_nothing(monkeypatch):
     import backend.code_agent as ca
     _fake_registry(monkeypatch)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
     seen = []
 
     async def fake_llm(model_id, messages, tools, db, user_id=None):
@@ -177,7 +176,7 @@ async def test_auto_invocation_non_matching_fires_nothing(monkeypatch):
 async def test_tool_budget_stops_firing(monkeypatch):
     import backend.code_agent as ca
     _fake_registry(monkeypatch)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
     tool_calls = []
 
     async def fake_llm(model_id, messages, tools, db, user_id=None):
@@ -497,7 +496,7 @@ def test_docx_skill_script_generates_zip(tmp_path):
     r = subprocess.run([sys.executable, str(script), "--title", "Script Doc",
                         "--out", str(out), "--sections",
                         '[{"heading": "H", "body": "B"}]'],
-                       capture_output=True, text=True, timeout=30)
+                       capture_output=True, text=True, timeout=30, check=False)
     assert r.returncode == 0, r.stderr
     assert zipfile.is_zipfile(out)
 

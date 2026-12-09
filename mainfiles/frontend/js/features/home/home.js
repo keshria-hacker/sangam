@@ -7,6 +7,7 @@
  * redacted diagnostics export.
  */
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { downloadText } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
@@ -24,9 +25,9 @@ const SUGGESTED_STARTS = [
     desc: 'Ask anything — a fresh conversation.', feature: null },
   { id: 'code', tool: 'code', icon: 'fa-code', title: 'Code agent',
     desc: 'Build, fix, and refactor code with an agent.', feature: null },
-  { id: 'design', tool: 'create', sub: ['data-createsub', 'design'], icon: 'fa-palette', title: 'Design studio',
+  { id: 'design', tool: 'create', sub: ['data-createsub', 'design'], icon: 'fa-palette', title: 'Design',
     desc: 'Generate web prototypes with live preview.', feature: null },
-  { id: 'images', tool: 'create', sub: ['data-createsub', 'image'], icon: 'fa-image', title: 'Image studio',
+  { id: 'images', tool: 'create', sub: ['data-createsub', 'image'], icon: 'fa-image', title: 'Image',
     desc: 'Create images from text prompts.', feature: 'image_gen' },
   { id: 'teams', tool: 'agents', sub: ['data-agentsub', 'teams'], icon: 'fa-users', title: 'Agent teams',
     desc: 'Run parallel specialist agents on a task.', feature: 'multi_agent' },
@@ -60,21 +61,38 @@ export async function renderHome(bodyEl) {
         <div id="homeRecent" class="home-recent"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
-        <h3><i class="fa-solid fa-list-check"></i> Suggested next steps</h3>
+        <h3><i class="fa-solid fa-list-check"></i> Needs attention</h3>
         <div id="homeSuggestions" class="home-recent"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
         <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Suggested starts</h3>
         <div id="homeStarts" class="home-cards"><div class="loading">Loading…</div></div>
       </section>
+      <section class="home-section">
+        <h3><i class="fa-solid fa-compass"></i> Explore Sangam</h3>
+        <div class="home-cards">
+          <button type="button" class="home-card" data-explore="knowledge">
+            <i class="fa-solid fa-book-open"></i>
+            <span class="home-card-title">Knowledge</span>
+            <span class="home-card-desc">Files, memories, research and notes in one place.</span>
+          </button>
+          <button type="button" class="home-card" data-explore="library">
+            <i class="fa-solid fa-layer-group"></i>
+            <span class="home-card-title">Library</span>
+            <span class="home-card-desc">Skills, prompts, templates and automations.</span>
+          </button>
+          <button type="button" class="home-card" data-explore="settings">
+            <i class="fa-solid fa-gear"></i>
+            <span class="home-card-title">Settings</span>
+            <span class="home-card-desc">Providers, appearance, privacy and themes.</span>
+          </button>
+        </div>
+      </section>
     </div>`;
 
   // --- Suggested starts (feature-gated) ---
-  let features = {};
-  try {
-    const data = await (await apiFetch('/features')).json();
-    features = (data && data.features) || {};
-  } catch { /* offline — show the basics */ }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  const features = await getFeatures();
   const startsEl = bodyEl.querySelector('#homeStarts');
   const visible = SUGGESTED_STARTS.filter((s) => !s.feature || features[s.feature]);
   startsEl.innerHTML = visible.map((s) => `
@@ -96,6 +114,10 @@ export async function renderHome(bodyEl) {
     });
   });
 
+  bodyEl.querySelectorAll('[data-explore]').forEach((btn) => {
+    btn.addEventListener('click', () => showTool(btn.dataset.explore));
+  });
+
   // --- Recent chats + jobs ---
   const recentEl = bodyEl.querySelector('#homeRecent');
   let chats = [];
@@ -112,7 +134,7 @@ export async function renderHome(bodyEl) {
       <span class="home-row-meta">${c.updated_at ? timeAgo(new Date(c.updated_at).getTime()) : ''}</span>
     </button>`).join('');
   const jobRows = jobs.map((j) => `
-    <button type="button" class="home-row" data-job="activity" aria-label="Open Work activity">
+    <button type="button" class="home-row" data-job="runs" aria-label="Open Runs">
       <i class="fa-solid ${jobStatusIcon(j.status)}"></i>
       <span class="home-row-title">${escapeHtml(j.title || j.kind || 'Job')}</span>
       <span class="home-row-meta">${escapeHtml(j.status)} · ${timeAgo(j.startedAt)}</span>
@@ -129,14 +151,33 @@ export async function renderHome(bodyEl) {
     });
   });
   recentEl.querySelectorAll('[data-job]').forEach((btn) => {
-    btn.addEventListener('click', () => showToolSection('work', 'activity'));
+    btn.addEventListener('click', () => showTool('work.activity'));
   });
 
-  // --- Suggested next steps (SG-0733): proactive, non-intrusive —
+  // --- Needs attention (SG-0733): proactive, non-intrusive —
   // unfinished work across workflows, eval approvals, and tasks.
   // Dismissal is client-side; a status change re-surfaces the item
   // because the suggestion id includes its status.
   const suggestionsEl = bodyEl.querySelector('#homeSuggestions');
+
+  // D-POL-14 (R-27b, variant B): the two stacked one-line empty states
+  // collapse to one. When recent work AND attention are both empty,
+  // the Continue section carries the single combined line and the
+  // Needs-attention section hides entirely; when either has content,
+  // each section reports its own state as before.
+  function syncHomeEmpty() {
+    const recentEmpty = !recentEl.querySelector('[data-chat], [data-job]');
+    const suggEmpty = !suggestionsEl.querySelector('[data-suggestion]');
+    const suggSection = suggestionsEl.closest('.home-section');
+    if (recentEmpty && suggEmpty) {
+      recentEl.innerHTML = '<p class="home-empty">Nothing yet — your recent chats, runs and anything needing you will land here.</p>';
+      if (suggSection) suggSection.hidden = true;
+    } else {
+      if (suggSection) suggSection.hidden = false;
+      if (recentEmpty) recentEl.innerHTML = '<p class="home-empty">Nothing yet — start a chat or run an agent above.</p>';
+      if (suggEmpty) suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
+    }
+  }
   const dismissedKey = 'sangam-dismissed-suggestions';
   const dismissed = new Set(JSON.parse(localStorage.getItem(dismissedKey) || '[]'));
   try {
@@ -144,6 +185,7 @@ export async function renderHome(bodyEl) {
     const visible = (suggestions || []).filter((s) => !dismissed.has(s.id));
     if (!visible.length) {
       suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
+      syncHomeEmpty();
     } else {
       suggestionsEl.innerHTML = visible.map((s) => `
         <div class="home-row" data-suggestion="${escapeHtml(s.id)}">
@@ -160,7 +202,9 @@ export async function renderHome(bodyEl) {
             if (suggestion?.action?.type === 'open_workflow_run') {
               showTool('work.workflows');
             } else if (suggestion?.action?.type === 'open_eval_task') {
-              showTool('work.agents');
+              // REF-5 (D-REF-5-A4): eval approvals live in Settings →
+              // Providers & routing → Evaluation tasks, not in Agents.
+              showToolSection('settings', 'eval-tasks');
             } else {
               const chat = await import('../chat/chat.js');
               await chat.startNewChatWithText(`Continue this task: ${suggestion?.title || ''}`);
@@ -175,9 +219,7 @@ export async function renderHome(bodyEl) {
             localStorage.setItem(dismissedKey, JSON.stringify([...dismissed]));
           } catch { /* private mode — dismissal lasts for this view only */ }
           row.remove();
-          if (!suggestionsEl.querySelector('[data-suggestion]')) {
-            suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
-          }
+          if (!suggestionsEl.querySelector('[data-suggestion]')) syncHomeEmpty();
         });
       });
     }

@@ -36,7 +36,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 import backend.api_routes.devices_routes  # noqa: E402,F401 — registers routes + tables
-import backend.lan_pairing as lan_pairing  # noqa: E402
+from backend import lan_pairing  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.main import create_app  # noqa: E402
@@ -110,9 +110,8 @@ def _pair_device(client, headers, phone, name="Phone"):
 
 def _db_device(device_id):
     async def _get():
-        from sqlalchemy import select
-
         from backend.lan_pairing import PairedDevice
+        from sqlalchemy import select
 
         async with AsyncSessionLocal() as session:
             return await session.scalar(select(PairedDevice).where(PairedDevice.id == device_id))
@@ -124,9 +123,8 @@ def _expire_db_device(device_id):
     async def _run():
         from datetime import UTC, datetime, timedelta
 
-        from sqlalchemy import select
-
         from backend.lan_pairing import PairedDevice
+        from sqlalchemy import select
 
         async with AsyncSessionLocal() as session:
             device = await session.scalar(select(PairedDevice).where(PairedDevice.id == device_id))

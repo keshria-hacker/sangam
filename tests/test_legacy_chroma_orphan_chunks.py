@@ -48,9 +48,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.api_routes.files_routes as files_routes  # noqa: E402,F401
 import backend.api_routes.chats_routes  # noqa: E402,F401 — registers chat routes incl. delete
 import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
+from backend.api_routes import files_routes  # noqa: E402,F401
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
     AsyncSessionLocal,
@@ -174,21 +174,21 @@ def _seed_file(file_id, key, owner_id=None, deletion_pending=False):
             await db.commit()
 
     asyncio.run(_run())
-    import backend.rag as rag
+    from backend import rag
 
     assert rag.index_document(file_id, text, f"{key}.txt") > 0
 
 
 def _seed_orphan_chunks(file_id, key):
     """Index chunks for a file_id with NO uploaded_files row."""
-    import backend.rag as rag
+    from backend import rag
 
     text = (TEXTS[key] * 80).strip()
     assert rag.index_document(file_id, text, f"{key}.txt") > 0
 
 
 def _chunk_file_ids():
-    import backend.rag as rag
+    from backend import rag
 
     counts = rag.list_chunk_file_ids()
     assert counts is not None, "Chroma store unreachable in test"
@@ -270,7 +270,7 @@ def test_owner_delete_removes_chunks_only_for_deleted_file(client):
 
 
 def test_owner_delete_chroma_outage_503_then_retry_succeeds(client, monkeypatch):
-    import backend.rag as rag
+    from backend import rag
 
     with client:
         h_alice = _auth_headers(client, "alice_outage")
@@ -279,7 +279,7 @@ def test_owner_delete_chroma_outage_503_then_retry_succeeds(client, monkeypatch)
         _seed_file(FILE_B, "b", owner_id=alice_id)
         # The store is down at delete time: chunk deletion fails.
         monkeypatch.setattr(files_routes, "delete_document_chunks",
-                            lambda file_id: False)
+                            lambda _file_id: False)
         r = client.delete(f"/api/files/{FILE_A}", headers=h_alice)
         assert r.status_code == 503, r.text
         assert "file_cleanup_pending" in r.text
@@ -299,7 +299,7 @@ def test_owner_delete_chroma_outage_503_then_retry_succeeds(client, monkeypatch)
 
 
 def test_delete_document_chunks_returns_false_when_store_unavailable(monkeypatch):
-    import backend.rag as rag
+    from backend import rag
 
     def _boom():
         raise RuntimeError("chroma down")

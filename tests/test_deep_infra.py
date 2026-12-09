@@ -23,7 +23,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.cassette as cassette_mod  # noqa: E402
+import backend.image_gen.service as svc  # noqa: E402
 from backend.cassette import (  # noqa: E402
     CassetteMiss,
     CassetteTransport,
@@ -33,21 +33,20 @@ from backend.cassette import (  # noqa: E402
 )
 from backend.image_gen.engines import (  # noqa: E402
     FOOCUSS_CONTROL_FIELDS,
-    PromptControls,
-    LocalDiffusionEngine,
     GeneratedImage,
+    LocalDiffusionEngine,
     LoRARef,
     OpenAIImagesEngine,
+    PromptControls,
     UnsupportedImageControl,
 )
 from backend.image_gen.styles import (  # noqa: E402
     expand_wildcards,
     parse_prompt_weights,
-    prepare_prompt,
 )
 from backend.mdns import (  # noqa: E402
-    MdnsAdvertiser,
     SERVICE_TYPE,
+    MdnsAdvertiser,
     build_announcement,
     instance_name,
     local_advertisement,
@@ -58,8 +57,6 @@ from backend.pack_updates import (  # noqa: E402
     check_pack_updates,
     compare_versions,
 )
-import backend.image_gen.service as svc  # noqa: E402
-
 
 # ---------------------------------------------------------------------------
 # Cassettes
@@ -96,8 +93,9 @@ def test_cassette_record_then_replay_roundtrip(tmp_path):
 def test_cassette_replay_serves_websearch_without_live_network(tmp_path):
     """The flake-retirement proof: web_search through a cassette client
     returns parsed results with no live network (upstream is a mock)."""
-    import backend.websearch as websearch
     from unittest.mock import patch
+
+    from backend import websearch
 
     async def run():
         record = CassetteTransport(tmp_path, mode="record", upstream=_mock_upstream())
@@ -393,7 +391,7 @@ def test_service_forwards_controls_and_strips_weights(monkeypatch):
         def is_available(self):
             return True
 
-        def generate(self, prompt, negative_prompt="", size="1024x1024", n=1, controls=None):
+        def generate(self, prompt, _negative_prompt="", _size="1024x1024", _n=1, controls=None):
             self.seen = (prompt, controls)
             return [GeneratedImage(b"fake-png", "image/png")]
 
@@ -425,7 +423,7 @@ def test_service_forwards_controls_and_strips_weights(monkeypatch):
 
 
 def test_service_weights_on_openai_engine_are_422_not_silent(monkeypatch):
-    monkeypatch.setattr(svc, "_get_engine", lambda: OpenAIImagesEngine())
+    monkeypatch.setattr(svc, "_get_engine", OpenAIImagesEngine)
     svc.reset_image_gen_for_testing()
     try:
         with pytest.raises(UnsupportedImageControl):
@@ -435,7 +433,7 @@ def test_service_weights_on_openai_engine_are_422_not_silent(monkeypatch):
 
 
 def test_service_sampler_on_openai_engine_is_422(monkeypatch):
-    monkeypatch.setattr(svc, "_get_engine", lambda: OpenAIImagesEngine())
+    monkeypatch.setattr(svc, "_get_engine", OpenAIImagesEngine)
     svc.reset_image_gen_for_testing()
     try:
         with pytest.raises(UnsupportedImageControl):

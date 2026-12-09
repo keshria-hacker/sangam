@@ -412,7 +412,7 @@ def test_execute_planned_gathers_nothing_without_mutation(cb_tools, monkeypatch)
     calls: list = []
     monkeypatch.setattr(
         cgq, "gather_edit_context_for_root",
-        lambda root, paths: calls.append(paths) or {"files": {}, "fresh": True})
+        lambda _root, paths: calls.append(paths) or {"files": {}, "fresh": True})
     executor = ToolExecutor(retry_backoff_base=0)
 
     async def run():

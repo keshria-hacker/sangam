@@ -59,7 +59,7 @@ def test_prefilter_clause_drops_stopwords_and_dedupes():
     assert _keyword_where_document("what is the") is None
     clause = _keyword_where_document("dog dog DOG")
     assert clause is not None
-    ors = clause["$or"] if "$or" in clause else [clause]
+    ors = clause.get("$or", [clause])
     assert len({c["$contains"] for c in ors}) == 3  # dog/Dog/DOG once each
 
 
@@ -108,7 +108,7 @@ class _SpyCollection:
         self.calls.append(("count", {}))
         return len(self.pool_rows)
 
-    def query(self, query_texts, include=None, **kwargs):
+    def query(self, query_texts, include=None, **kwargs):  # noqa: ARG002 — _SpyCollection.query: fake Chroma collection; backend calls .query(include=...) by keyword / **kwargs passthrough
         self.calls.append(("query", dict(kwargs)))
         rows = [
             ("vec-a", "General chat about the weather lately", 0.9),
@@ -121,7 +121,7 @@ class _SpyCollection:
             "distances": [[r[2] for r in rows]],
         }
 
-    def get(self, where=None, limit=None, include=None, where_document=None, **kwargs):
+    def get(self, where=None, limit=None, include=None, where_document=None, **_kwargs):
         self.calls.append(("get", {"where": where, "limit": limit,
                                    "include": include, "where_document": where_document}))
         rows = list(self.pool_rows)
@@ -138,9 +138,9 @@ class _SpyCollection:
             out["metadatas"] = [dict(self.meta_by_id.get(r[0], r[2])) for r in rows]
         return out
 
-    def update(self, ids=None, metadatas=None, **kwargs):
+    def update(self, ids=None, metadatas=None, **_kwargs):
         self.updates.append({"ids": ids, "metadatas": metadatas})
-        for rid, meta in zip(ids or [], metadatas or []):
+        for rid, meta in zip(ids or [], metadatas or [], strict=False):
             self.meta_by_id[rid] = dict(meta)
 
 
@@ -235,7 +235,7 @@ async def test_recall_skips_embedding_when_account_has_no_memories(monkeypatch):
         def count(self):
             return 5
 
-        def get(self, where=None, limit=None, include=None, **kwargs):
+        def get(self, where=None, limit=None, include=None, **kwargs):  # noqa: ARG002 — OtherUserOnlyCollection.get: fake Chroma collection; backend calls .get(include=...) by keyword / **kwargs passthrough
             # Scoped probe: user_id == carol matches nothing.
             if where and where.get("user_id") == "carol":
                 return {"ids": []}
@@ -246,7 +246,7 @@ async def test_recall_skips_embedding_when_account_has_no_memories(monkeypatch):
             return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
     monkeypatch.setattr(retrieval_mod, "_get_collection",
-                        lambda: OtherUserOnlyCollection())
+                        OtherUserOnlyCollection)
     assert await recall("anything at all", user_id="carol") == []
     assert query_calls == []
 
@@ -264,14 +264,14 @@ async def test_recall_still_queries_when_account_has_memories(monkeypatch):
         def count(self):
             return 1
 
-        def get(self, where=None, limit=None, include=None, **kwargs):
+        def get(self, where=None, limit=None, include=None, **kwargs):  # noqa: ARG002 — OneRowCollection.get: fake Chroma collection; backend calls .get(include=...) by keyword / **kwargs passthrough
             return {"ids": ["row-1"]}
 
         def query(self, **kwargs):
             calls.append(kwargs)
             return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
-    monkeypatch.setattr(retrieval_mod, "_get_collection", lambda: OneRowCollection())
+    monkeypatch.setattr(retrieval_mod, "_get_collection", OneRowCollection)
     assert await recall("anything at all", user_id="alice") == []
     assert len(calls) == 1
 
@@ -284,7 +284,13 @@ async def test_recall_still_queries_when_account_has_memories(monkeypatch):
 async def test_touch_throttle_first_touch_then_hourly(monkeypatch):
     """A fresh record is touched on first recall; a second recall
     within the hour issues no Chroma write; a stale record is
-    touched again exactly once."""
+    touched again exactly once.
+
+    OPT-4 (D-OPT4-4): touches are DEFERRED — `recall()` stages the
+    write and returns before any Chroma write happens; one batched
+    `update` lands when the staged touches are flushed
+    (`flush_pending_touches()`). The throttle rule itself is
+    unchanged (first touch, then at most once an hour)."""
     import backend.memory.retrieval as retrieval_mod
     import backend.memory.store as store_mod
     from backend.memory import recall
@@ -292,7 +298,7 @@ async def test_touch_throttle_first_touch_then_hourly(monkeypatch):
 
     now = datetime.now(UTC)
     fresh_meta = _meta(access_count=0, last_accessed=now.isoformat())
-    stale_meta = _meta(access_count=3,
+    _meta(access_count=3,
                        last_accessed=(now - timedelta(hours=2)).isoformat())
     spy = _SpyCollection([
         ("vec-a", "General chat about the weather lately", fresh_meta),
@@ -303,10 +309,13 @@ async def test_touch_throttle_first_touch_then_hourly(monkeypatch):
     monkeypatch.setattr(retrieval_mod, "_get_collection", lambda: spy)
     monkeypatch.setattr(store_mod, "_get_collection", lambda: spy)
     await recall("weather lately", user_id="alice", top_k=1)
-    first_writes = len(spy.updates)
-    assert first_writes == 1, f"first recall must touch once, got {first_writes}"
+    assert len(spy.updates) == 0, "recall must return before any Chroma write"
+    flushed = await store_mod.flush_pending_touches()
+    assert flushed == 1, f"flush must write exactly one batched update, got {flushed}"
+    assert len(spy.updates) == 1, f"first recall must touch once, got {len(spy.updates)}"
     await recall("weather lately", user_id="alice", top_k=1)
     assert len(spy.updates) == 1, "second recall within the hour must not write"
+    assert await store_mod.flush_pending_touches() == 0
     # Stale record: direct touch writes exactly once.
     stale = MemoryRecord(id="vec-a", content="General chat about the weather lately",
                          last_accessed=now - timedelta(hours=2), access_count=3)

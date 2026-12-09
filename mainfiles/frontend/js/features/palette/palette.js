@@ -7,12 +7,18 @@
  */
 
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { downloadConversationExport } from '../../shared/downloads.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
 import { listPaletteCommands } from './contributions.js';
+import { FEATURES } from '../tabs/features.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
+import { toggleTheme } from '../settings/appearance.js';
+import {
+  SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, dedupeContentSearchActions, rankContentSearchActions, searchNoResults,
+} from '../../shared/search.js';
 console.log('[Module] palette.js loaded');
 
 let flags = {};
@@ -26,6 +32,7 @@ let contentActions = [];
 let contentStatus = '';
 let contentSources = [];
 const CONTENT_SEARCH_TIMEOUT_MS = 12_000;
+let contentQuery = '';
 let returnFocus;
 let openRequest = 0;
 
@@ -34,19 +41,15 @@ function app() {
 }
 
 async function loadFlags() {
-  try {
-    const data = await (await apiFetch('/features')).json();
-    flags = (data && data.features) || {};
-  } catch {
-    flags = {};
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  flags = await getFeatures();
 }
 
 function buildActions() {
   const a = app();
   const actions = [
     { id: 'new-chat', label: 'New chat', hint: 'Ctrl+K', run: () => a.startNewChat?.() },
-    { id: 'search-content', label: 'Search saved content', hint: 'Ctrl+Shift+F', run: () => openPalette({ searchContent: true }) },
+    { id: 'search-content', label: 'Search everything', hint: 'Ctrl+Shift+F', run: () => openPalette({ searchContent: true }) },
     { id: 'skills', label: 'Open Library', run: () => a.openSkillsTab?.() },
     { id: 'settings', label: 'Open Settings', hint: 'Ctrl+,', run: () => a.openSettings?.() },
     {
@@ -58,9 +61,12 @@ function buildActions() {
       },
     },
     {
-      id: 'export', label: 'Export current chat as Markdown', run: (source) => exportChat(source, 'markdown'),
+      // FIN-5 (M-P41): one export entry with a format choice (below),
+      // matching the share dialog which already offers both downloads.
+      // The two entries ("Export current chat as Markdown" / "…as JSON")
+      // are gone; the formats and the download path are unchanged.
+      id: 'export', label: 'Export current chat', run: (source) => openExportFormatDialog(source),
     },
-    { id: 'export-json', label: 'Export current chat as JSON', run: (source) => exportChat(source, 'json') },
     {
       id: 'import-chat', label: 'Import conversation JSON',
       run: (source) => import('../sidebar/chat_import.js').then(({ openChatImportDialog }) => openChatImportDialog(source)),
@@ -74,7 +80,7 @@ function buildActions() {
   // covered by "New chat"; these land on the destination itself, not a
   // section inside it. No existing action is removed.
   actions.push(
-    { id: 'home', label: 'Open overview', run: () => import('../tabs/tabs.js').then((m) => m.showTool('home')) },
+    { id: 'home', label: 'Open Overview', run: () => import('../tabs/tabs.js').then((m) => m.showTool('home')) },
     { id: 'work', label: 'Open Work', run: () => import('../tabs/tabs.js').then((m) => m.showTool('work')) },
     { id: 'create', label: 'Open Create', run: () => import('../tabs/tabs.js').then((m) => m.showTool('create')) },
     { id: 'knowledge', label: 'Open Knowledge', run: () => import('../tabs/tabs.js').then((m) => m.showTool('knowledge')) },
@@ -88,25 +94,66 @@ function buildActions() {
     run: () => import('../tabs/tabs.js').then((m) => m.showToolSub('agents', 'data-agentsub', 'compare')),
   });
   actions.push({
-    id: 'runs', label: 'Open Activity feed',
-    run: () => import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'activity')),
+    id: 'runs', label: 'Open Runs',
+    run: () => import('../tabs/tabs.js').then((m) => m.openToolTab('work.activity')),
   });
   if (flags.learning) {
     // Batch 1: this used to open the bare Settings landing page. Learn now
-    // lives as the Study section inside Knowledge — go there for real.
+    // lives as the Learn section inside Knowledge — go there for real.
     actions.push({
       id: 'learn', label: 'Open Learn mode',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('knowledge', 'study'); }),
     });
   }
   if (flags.analytics) {
-    // Batch 1: Usage now renders as its own section in Settings > Agents &
-    // Safety instead of landing the user on the Settings front page.
+    // REF-5 (D-REF-5-A3): Usage is its own Settings entry now
+    // (Settings → Usage) instead of landing the user on the Settings
+    // front page.
     actions.push({
       id: 'usage', label: 'Open Usage analytics',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'usage'); }),
     });
   }
+  // REF-5 (D-REF-5-A1/A2): the most-used Settings sections, one keystroke
+  // away. Usage needs no new entry — 'usage' above already covers it.
+  actions.push(
+    { id: 'settings-provider-keys', label: 'Open Provider API keys',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'provider-keys'); }) },
+    { id: 'settings-doctor', label: 'Open Doctor',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'doctor'); }) },
+    { id: 'settings-model-fit', label: 'Open Model Fit',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'model-fit'); }) },
+    { id: 'settings-shortcuts', label: 'Open Shortcuts',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'shortcuts'); }) },
+    { id: 'settings-eval-tasks', label: 'Open Evaluation tasks',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'eval-tasks'); }) },
+    { id: 'settings-writing-cleanup', label: 'Open Writing cleanup',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'quality-preview'); }) },
+  );
+  // REF-10 (D-REF-16-H): every feature tab is palette-reachable. Generated
+  // from the registry so a future feature cannot be palette-invisible.
+  // 'work.activity' already has its dedicated "Open Runs" action above, so
+  // it is skipped here rather than listed twice. Each action routes through
+  // openToolTab, so it focuses the existing tab/section, never duplicates.
+  for (const f of FEATURES) {
+    if (f.id === 'work.activity') continue;
+    actions.push({
+      id: `open-feature-${f.id}`, label: `Open ${f.title}`,
+      run: () => import('../tabs/tabs.js').then((m) => m.openToolTab(f.id)),
+    });
+  }
+  // REF-10 (D-REF-16-E / M-P35): the Inspector and the shortcuts help were
+  // keyboard-only; both are palette actions now.
+  // D-SB-14: Notifications joins them — the sidebar bell is gone, so
+  // this palette action is the desktop entry point to the inbox.
+  actions.push(
+    { id: 'inspector', label: 'Toggle Inspector', hint: 'Ctrl+Shift+I',
+      run: () => import('../inspector/inspector.js').then((m) => m.toggleInspector()) },
+    { id: 'notifications', label: 'Open notifications',
+      run: () => import('../notifications/notifications.js').then((m) => m.openNotificationsPanel()) },
+    { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Ctrl+/',
+      run: () => { app().openShortcuts?.(); } },
+  );
   // SG-0175 (D-EXT-6): commands contributed through the palette extension
   // point (features/palette/contributions.js), not hard-coded here. A
   // contribution whose id collides with a built-in is skipped.
@@ -140,12 +187,31 @@ async function exportChat(source, format) {
   }
 }
 
-function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme');
-  const next = cur === 'dark' ? 'light' : 'dark';
-  import('../../shared/settings_store.js').then((m) => {
-    m.setSetting('theme', next); // appearance re-applies via settings-changed
+// FIN-5 (M-P41): the format choice for the one "Export current chat"
+// palette entry — same dialog pattern and download copy as the share
+// dialog (`features/sidebar/chat_sharing.js`), same `exportChat` path.
+function openExportFormatDialog(source) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'file-preview-dialog chat-share-dialog';
+  dialog.setAttribute('aria-labelledby', 'chatExportTitle');
+  dialog.innerHTML = `
+    <h2 id="chatExportTitle">Export current chat</h2>
+    <p>Choose a format. Both contain the conversation title and full message text. JSON also includes dates and attachment references.</p>
+    <div class="chat-share-actions">
+      <button type="button" class="btn-secondary" data-format="markdown">Markdown</button>
+      <button type="button" class="btn-secondary" data-format="json">JSON</button>
+    </div>
+    <form method="dialog"><button class="btn-secondary" data-close>Close</button></form>`;
+  dialog.querySelectorAll('[data-format]').forEach((button) => {
+    button.addEventListener('click', () => {
+      dialog.close();
+      void exportChat(source, button.dataset.format);
+    });
   });
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  dialog.querySelector('[data-format="markdown"]').focus();
 }
 
 async function toggleWebSearch() {
@@ -176,7 +242,7 @@ function ensurePalette() {
   paletteEl.innerHTML = `
     <div class="modal palette-modal" role="dialog" aria-modal="true" aria-label="Command palette">
       <div class="palette-modes" role="group" aria-label="Search mode">
-        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Saved content</button>
+        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Everything</button>
         <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">Commands</button>
       </div>
       <div class="palette-input-wrap">
@@ -287,9 +353,13 @@ function queueContentSearch(value) {
   contentActions = [];
   contentSources = [];
   const query = value.trim();
-  contentStatus = query.length < 2 ? 'Enter at least two characters.' : 'Searching saved content…';
+  contentQuery = query;
+  // REF-8: one minimum-length rule across the overlapping searches.
+  contentStatus = query.length < SEARCH_MIN_LENGTH
+    ? (query ? SEARCH_MIN_LENGTH_PROMPT : '')
+    : 'Searching everything…';
   renderList();
-  if (query.length < 2) return;
+  if (query.length < SEARCH_MIN_LENGTH) return;
 
   contentDelay = setTimeout(() => {
     const encoded = encodeURIComponent(query);
@@ -323,14 +393,20 @@ function queueContentSearch(value) {
 
 function reportContentSearch() {
   const active = contentActions[selectedIndex]?.id;
-  contentActions = contentSources.flatMap((source) => source.results || []);
+  // REF-8 (M-P21): the same document/chat can arrive from two sources —
+  // show it once, with one label and one click behaviour.
+  // FIN-5 (M-P19): rank the merged, deduped list by the one ranking
+  // (label match quality) instead of concatenating the three sources'
+  // own orders — the scope hint on each row still names its source.
+  contentActions = rankContentSearchActions(
+    dedupeContentSearchActions(contentSources.flatMap((source) => source.results || [])), contentQuery);
   const restored = contentActions.findIndex((item) => item.id === active);
   if (restored >= 0) selectedIndex = restored;
   const failed = contentSources.filter((source) => source.state === 'failed').length;
-  contentStatus = contentSources.some((source) => source.state === 'pending') ? 'Searching saved content…'
-    : failed === contentSources.length ? 'Could not search saved content.'
+  contentStatus = contentSources.some((source) => source.state === 'pending') ? 'Searching everything…'
+    : failed === contentSources.length ? 'Could not search everything.'
       : failed ? 'Some results could not be loaded.'
-        : contentActions.length ? '' : 'No saved content matches.';
+        : contentActions.length ? '' : searchNoResults(contentQuery);
   renderList();
   paletteEl.querySelector('.palette-item.selected')?.scrollIntoView({ block: 'nearest' });
 }
@@ -403,8 +479,8 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
   const input = paletteEl.querySelector('#paletteInput');
   input.value = '';
   input.maxLength = contentSearch ? 150 : 200;
-  input.placeholder = contentSearch ? 'Search saved content…' : 'Type a command…';
-  input.setAttribute('aria-label', contentSearch ? 'Search saved content' : 'Command search');
+  input.placeholder = contentSearch ? 'Search everything…' : 'Type a command…';
+  input.setAttribute('aria-label', contentSearch ? 'Search everything' : 'Command search');
   if (contentSearch) queueContentSearch('');
   else renderList('');
   input.focus();
@@ -425,13 +501,9 @@ export function isPaletteOpen() {
 
 export async function initPalette() {
   await loadFlags();
-  document.getElementById('openContentSearch')?.addEventListener('click', async () => {
-    const { closeMobileSidebar } = await import('../sidebar/sidebar.js');
-    const toggle = document.getElementById('mobileSidebarToggle');
-    const focusOnClose = toggle?.getAttribute('aria-expanded') === 'true' ? toggle : document.activeElement;
-    closeMobileSidebar();
-    await openPalette({ searchContent: true, focusOnClose });
-  });
+  // D-SB-1: the sidebar-footer "Search everything" button is gone — the
+  // palette itself (Ctrl+P / Ctrl+Shift+F / the "Search everything"
+  // command) is the canonical entry point, so there is no button to wire.
   document.addEventListener('keydown', (e) => {
     // SG-0175 (D-EXT-5): the palette openers are rebindable actions; the
     // effective binding comes from the `customShortcuts` setting.

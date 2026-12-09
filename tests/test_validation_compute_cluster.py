@@ -47,7 +47,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 from backend import llm  # noqa: E402
 from backend import ratelimit as _ratelimit  # noqa: E402
-import backend.api_routes.chat_stream_routes as chat_stream_routes  # noqa: E402
+from backend.api_routes import chat_stream_routes  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
     AsyncSessionLocal,
@@ -167,8 +167,8 @@ def effortful_catalog(monkeypatch):
 
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     frames = []
-    for block in text.split("\n\n"):
-        block = block.strip()
+    for raw_block in text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         ev = None
@@ -415,29 +415,6 @@ async def test_prepended_hedge_makes_flat_reply_pass(auth_async_client, stream_t
 
 
 @pytest.mark.asyncio
-async def test_prepended_hedge_makes_flat_reply_pass(auth_async_client, stream_text):
-    # The post-processor prepends its own hedge ("Note: I'm not fully
-    # certain … it may be worth verifying.") to a flat reply when the
-    # request is ambiguous and the mode is factual/analysis — so the
-    # DELIVERED reply hedges and the flag correctly passes. The flag
-    # measures the stored reply the user received, not the raw model
-    # text; this test pins that interaction rather than fighting it.
-    stream_text["text"] = "The answer is definitely the Pro plan."
-    text = await _stream(
-        auth_async_client,
-        "I'm not sure which plan to pick for our team of twenty people "
-        "on annual billing, what do you think?",
-    )
-    frames = _sse_frames(text)
-    details = _generation_details(text)
-    assert details["uncertainty_communication"]["passed"] is True
-    assert not [data for name, data in frames if name == "uncertainty_communication"]
-    saved = await _saved_assistant()
-    assert saved is not None
-    assert "may be worth verifying" in saved.content
-
-
-@pytest.mark.asyncio
 async def test_ragged_table_names_the_bad_row(auth_async_client, stream_text):
     stream_text["text"] = "| Name | Age |\n| --- | --- |\n| Ada | 36 |\n| Grace |\n"
     text = await _stream(auth_async_client, "Show me the results as a table")
@@ -618,9 +595,8 @@ async def test_compare_analyze_endpoint(auth_async_client):
 
 
 def test_new_endpoints_registered():
-    from fastapi.testclient import TestClient
-
     from backend.main import app
+    from fastapi.testclient import TestClient
 
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     assert "/api/output/validate" in paths

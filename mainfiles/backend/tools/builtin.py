@@ -502,20 +502,25 @@ run_bash_tool = ToolDefinition(
 
 
 
-_code_graph_cache: dict | None = None
-
-
 async def code_map_handler(query: str, target: str = "") -> dict[str, Any]:
-    """Query the AST code map: explain a symbol or trace a path between two symbols."""
-    global _code_graph_cache
-    from ..code_graph import build_graph, explain, find_path
-    if _code_graph_cache is None:
-        _code_graph_cache = build_graph()
+    """Query the AST code map: explain a symbol or trace a path between two symbols.
+
+    OPT-1 (D-OPT1-1): the graph comes from the shared
+    ``ensure_fresh_graph_async`` — the old private ``_code_graph_cache``
+    built synchronously on the event loop on first use (~130 s) and
+    never refreshed. Now a cold build runs in a threadpool, a stale
+    graph is served at once while the rebuild runs behind it, and a
+    failed build is an honest error instead of a hang.
+    """
+    from ..code_graph import ensure_fresh_graph_async, explain, find_path
+    graph, warning = await ensure_fresh_graph_async()
+    if graph is None:
+        return {"error": warning or "code graph unavailable"}
     if query == "explain":
-        return explain(target, _code_graph_cache)
+        return explain(target, graph)
     if query == "path" and "->" in target:
         a, b = [s.strip() for s in target.split("->", 1)]
-        return find_path(a, b, _code_graph_cache)
+        return find_path(a, b, graph)
     return {"error": "query must be 'explain' or 'path'; for path use target='A -> B'"}
 
 

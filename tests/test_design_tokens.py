@@ -23,10 +23,13 @@ inline styles to them. The only literals the guard still allows are
 `em` font-sizes (relative-to-parent by design: heading `#` anchors,
 inline code, external-link indicator) and `em` list indents
 (`padding-inline-start`, proportional by design) — both allowlisted
-below with their justification. The 13 overridable THEME_TOKENS in
-`shared/theme_tokens.js` are deliberately NOT extended (D-P0X-3): the
+below with their justification. The 41 overridable THEME_TOKENS in
+`shared/theme_tokens.js` are the grouped set FIN-1 defined (D-FIN-1-1):
+accent, surfaces, text, borders, semantic, code chrome, radius. The
 type/spacing tokens are internal, in `:root`, like `--text-xs`/`--text-sm`
-before them.
+before them — D-P0X-3's "13 tokens are NOT extended" line was superseded
+for the token count only by the plan-delegated FIN-1 decision; its
+substance (type/spacing/layout tokens stay internal) is unchanged.
 """
 from __future__ import annotations
 
@@ -269,8 +272,8 @@ def test_border_radius_outside_token_blocks_is_token_or_pinned():
         if i in token_lines or "border-radius" not in line:
             continue
         for m in RADIUS_RE.finditer(line):
-            for value in m.group(1).split():
-                value = value.strip().rstrip(",")
+            for raw_value in m.group(1).split():
+                value = raw_value.strip().rstrip(",")
                 if value.startswith("var(--radius"):
                     continue
                 if value in RADIUS_ALLOWLIST:

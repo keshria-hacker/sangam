@@ -8,6 +8,8 @@ request an explicit failure rather than download an empty backup.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import re
 import uuid
@@ -15,8 +17,6 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
-
-import chromadb
 
 from ..rag import _get_client  # reuse the persistent client singleton
 from .models import MemoryKind, MemoryRecord
@@ -37,12 +37,35 @@ EXPORT_BATCH_SIZE = 200
 # the throttle costs no extra Chroma read.
 TOUCH_MIN_INTERVAL_SECONDS = 3600
 
+# OPT-4 (D-OPT4-4): deferred batched touches. Recall is a read path
+# and no longer awaits a Chroma write per recalled record; due
+# touches are staged here (id -> metadata to write) and flushed in
+# ONE batched `collection.update` TOUCH_FLUSH_DELAY_SECONDS after
+# the turn, off the `memory_recall_ms` stage and past TTFT. The
+# access signal itself is preserved (see `queue_touch`): removing
+# touches was rejected — `access_count` / `last_accessed` feed
+# `scoring.access_boost` and the `should_prune` "never recalled"
+# guard, so deleting them would silently make old low-importance
+# memories prunable. A flush is best-effort: a process exit inside
+# the delay loses that hour's touches (hour-granular signal, lossy
+# by design already).
+TOUCH_FLUSH_DELAY_SECONDS = 5.0
+_pending_touches: dict[str, dict[str, Any]] = {}
+_flush_task: asyncio.Task | None = None
+
 _collection: Any = None
 
 
 def _get_collection() -> Any:
     global _collection
     if _collection is None:
+        # OPT-3 (D-OPT3-1): lazy import — chromadb costs ~0.4–0.5 s of
+        # startup and is only needed on first memory use (the client
+        # itself is created lazily by rag._get_client).
+        # Deliberately function-level (same tolerance as OPT-1/OPT-2
+        # lazy imports).
+        import chromadb  # noqa: PLC0415
+
         client = _get_client()
         try:
             _collection = client.get_collection(COLLECTION_NAME)
@@ -53,8 +76,18 @@ def _get_collection() -> Any:
 
 def reset_memory_for_testing() -> None:
     """Drop the cached collection handle (tests point CHROMA_DB_PATH at tmp)."""
-    global _collection
+    global _collection, _flush_task  # noqa: PLW0603 — module singleton (cf. _collection)
     _collection = None
+    # A pending deferred flush belongs to the old collection: drop
+    # its staged touches and cancel the task so it cannot write
+    # into whatever collection the next test builds.
+    _pending_touches.clear()
+    if _flush_task is not None and not _flush_task.done():
+        # The task's loop may already be closed: then the task can
+        # never run, so there is nothing to cancel.
+        with contextlib.suppress(RuntimeError):
+            _flush_task.cancel()
+    _flush_task = None
 
 
 async def save_memory(
@@ -86,9 +119,16 @@ async def save_memory(
             linked_memory_ids=list(linked_memory_ids or []),
         )
         col = _get_collection()
-        col.add(
-            documents=[record.content],
+        # OPT-4 (D-OPT4-1): precomputed embedding — the collection's
+        # default EF would rebuild the ONNX session per add. Falls
+        # back to a plain add (collection's own EF embeds) when the
+        # tuned embedding fails.
+        from backend.embeddings import add_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
+
+        add_embedded(
+            col,
             ids=[record.id],
+            documents=[record.content],
             metadatas=[record.to_metadata()],
         )
         return record
@@ -234,6 +274,24 @@ async def claim_memory(memory_id: str, user_id: str) -> MemoryRecord | None:
         return None
 
 
+def _touch_due(record: MemoryRecord) -> bool:
+    """Pure throttle check, factored out of `touch_memory` (D-STAB4-4
+    rule, unchanged): a record is due on its first recall
+    (``access_count == 0``) or when its ``last_accessed`` is older
+    than ``TOUCH_MIN_INTERVAL_SECONDS``. A missing, naive, or
+    unparsable ``last_accessed`` is treated as stale (due) — never a
+    reason to skip the write."""
+    last = record.last_accessed
+    if record.access_count > 0 and last is not None:
+        try:
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=UTC)
+            return (datetime.now(UTC) - last).total_seconds() >= TOUCH_MIN_INTERVAL_SECONDS
+        except Exception:  # noqa: BLE001 — treat as stale, touch below
+            return True
+    return True
+
+
 async def touch_memory(record: MemoryRecord) -> None:
     """Bump access stats after a successful recall (best-effort).
 
@@ -246,26 +304,91 @@ async def touch_memory(record: MemoryRecord) -> None:
     hour granularity. A missing ``last_accessed`` is treated as stale
     (touch), and a naive one is read as UTC — neither ever silently
     skips the write.
+
+    OPT-4 (D-OPT4-4): this is still the IMMEDIATE-write API for
+    direct callers. The recall read path no longer calls it — see
+    `queue_touch`, which stages the same write for a deferred
+    batched flush instead.
     """
     try:
-        # A missing, naive, or unparsable last_accessed is stale
-        # (touch) — never a reason to skip the write.
-        stale = True
-        last = record.last_accessed
-        if record.access_count > 0 and last is not None:
-            try:
-                if last.tzinfo is None:
-                    last = last.replace(tzinfo=UTC)
-                stale = (datetime.now(UTC) - last).total_seconds() >= TOUCH_MIN_INTERVAL_SECONDS
-            except Exception:  # noqa: BLE001 — treat as stale, touch below
-                stale = True
-        if not stale:
+        if not _touch_due(record):
             return
         record.access_count += 1
         record.last_accessed = datetime.now(UTC)
         _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])
     except Exception as exc:  # noqa: BLE001
         logger.debug("touch_memory failed: %s", exc)
+
+
+def queue_touch(record: MemoryRecord) -> None:
+    """Stage a due touch for the deferred batched flush (D-OPT4-4).
+
+    The recall read path calls this instead of awaiting
+    `touch_memory`: the record's in-memory stats are bumped now
+    (same observable state as the old synchronous touch) and the
+    write is staged; one batched `collection.update` flushes all
+    staged touches 5 s later (see `_delayed_flush`). Records not due
+    under the batch-4 throttle are ignored. Never raises.
+    """
+    try:
+        if not _touch_due(record):
+            return
+        record.access_count += 1
+        record.last_accessed = datetime.now(UTC)
+        _pending_touches[record.id] = record.to_metadata()
+        _ensure_flush_scheduled()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("queue_touch failed: %s", exc)
+
+
+def _ensure_flush_scheduled() -> None:
+    """Schedule the deferred flush task once (no-op if one is pending)."""
+    global _flush_task  # noqa: PLW0603 — module singleton (cf. _collection)
+    if _flush_task is not None and not _flush_task.done():
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        # No running loop (non-async caller): the staged touches
+        # wait for the next flush — `flush_pending_touches` drains
+        # them explicitly, and the next queued touch (with a loop)
+        # schedules the task.
+        return
+    _flush_task = loop.create_task(_delayed_flush())
+
+
+async def _delayed_flush() -> None:
+    """Sleep past the turn, then flush the staged touches in one write."""
+    try:
+        await asyncio.sleep(TOUCH_FLUSH_DELAY_SECONDS)
+        await flush_pending_touches()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — best-effort signal
+        logger.debug("deferred touch flush failed: %s", exc)
+
+
+async def flush_pending_touches() -> int:
+    """Write all staged touches in ONE Chroma `update`.
+
+    Returns how many records were written (0 when nothing was
+    staged or the write failed). A failed write drops the staged
+    entries without re-staging — the stored records are untouched,
+    so the next recall re-queues them (same recovery as the old
+    immediate touch's swallowed failure). Awaitable for tests and
+    probes that need the write to have landed.
+    """
+    if not _pending_touches:
+        return 0
+    pending = dict(_pending_touches)
+    _pending_touches.clear()
+    try:
+        _get_collection().update(
+            ids=list(pending), metadatas=list(pending.values()))
+        return len(pending)
+    except Exception as exc:  # noqa: BLE001 — best-effort signal
+        logger.debug("flush_pending_touches failed: %s", exc)
+        return 0
 
 
 async def update_memory(

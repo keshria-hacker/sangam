@@ -12,6 +12,7 @@
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] automations/ui.js loaded');
 
@@ -190,7 +191,12 @@ async function loadAutomations(bodyEl) {
         openForm(bodyEl, auto);
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
-        if (!confirm(`Delete automation "${card.querySelector('strong').textContent}"?`)) return;
+        const approvedDelete = await showConfirmDialog({
+          title: `Delete automation "${card.querySelector('strong').textContent}"?`,
+          message: 'This automation will be permanently removed.',
+          confirmLabel: 'Delete',
+        });
+        if (!approvedDelete) return;
         try {
           await apiFetch(`/automations/${id}`, { method: 'DELETE' });
           showToast({ type: 'success', title: 'Automation deleted' });
@@ -246,11 +252,18 @@ async function renderBriefings(bodyEl, auto) {
   }
 }
 
-function openForm(bodyEl, auto) {
+async function openForm(bodyEl, auto) {
   const wrap = bodyEl.querySelector('#autoFormWrap');
   if (wrap.querySelector('[aria-busy="true"]')) return;
   const previous = wrap.querySelector('form');
-  if (previous?.dataset.workspaceDraft === 'true' && !window.confirm('Discard unsaved automation changes?')) return;
+  if (previous?.dataset.workspaceDraft === 'true') {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved automation changes?',
+      message: 'Your unsaved automation changes will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (!approvedDiscard) return;
+  }
   if (previous) setWorkspaceDraftStatus(previous, false);
   const isEdit = !!auto;
   const cfg = auto?.config || {};
@@ -351,8 +364,15 @@ function openForm(bodyEl, auto) {
     briefingFields.classList.toggle('hidden', actionSel.value !== 'briefing');
   });
   const cancel = wrap.querySelector('#autoFormCancel');
-  cancel.addEventListener('click', () => {
-    if (!saving && (fingerprint() === baseline || window.confirm('Discard unsaved automation changes?'))) closeForm();
+  cancel.addEventListener('click', async () => {
+    if (saving) return;
+    if (fingerprint() === baseline) { closeForm(); return; }
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved automation changes?',
+      message: 'Your unsaved automation changes will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (approvedDiscard) closeForm();
   });
 
   form?.addEventListener('submit', async (e) => {

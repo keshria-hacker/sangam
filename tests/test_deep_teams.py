@@ -23,16 +23,17 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
+from backend import worktrees  # noqa: E402
 from backend.council_mode import (  # noqa: E402
+    CouncilVote,
     OutcomeLedger,
+    anonymize,
     build_verdict,
     check_cross_examination,
-    anonymize,
     deliberate,
     enforcement_scan,
     parse_stance,
     tally,
-    CouncilVote,
 )
 from backend.hive import Breaker, Hive  # noqa: E402
 from backend.hook_monitor import (  # noqa: E402
@@ -57,8 +58,6 @@ from backend.teams.personas import (  # noqa: E402
     validate_personas,
 )
 from backend.teams.threads import TeamThread, ThreadBounds, run_thread  # noqa: E402
-from backend import worktrees  # noqa: E402
-
 
 # ---------------------------------------------------------------- council
 
@@ -169,8 +168,8 @@ async def _council_fake(messages):
         deal = "yes" if lens == "skeptic" else "no"
         return f"Final: {stance}.\nSTANCE: {stance} | CONFIDENCE: {conf} | DEALBREAKER: {deal}"
     if "Anonymized" in user:
-        return (f"I disagree with Member B because its claim is unproven; "
-                f"it strengthened my view by naming a rollback path. Restated: see blind.")
+        return ("I disagree with Member B because its claim is unproven; "
+                "it strengthened my view by naming a rollback path. Restated: see blind.")
     return f"Blind analysis from {lens}."
 
 
@@ -378,10 +377,17 @@ def test_phone_token_single_use_exact_match_and_expiry(tmp_path):
     assert store.consume(issued2["token"], "appr-9", "Bash", "ls /tmp", "allow", "sess-1")["ok"] is False
     # Stored file holds hashes only — never the raw token.
     assert raw not in (tmp_path / "tokens.json").read_text(encoding="utf-8")
-    # Expired token fails.
+    # Expired token fails. D-OPT9-3: expiry is persisted state — the
+    # store file is the source of truth and consume re-reads it, so
+    # expiring means rewriting the file, not poking the private
+    # in-memory list (which consume no longer trusts over the file).
     import time as _time
-    token = store._tokens[-1]
-    token.expires_at = _time.time() - 1
+
+    rows = json.loads((tmp_path / "tokens.json").read_text(encoding="utf-8"))
+    for row in rows:
+        if row["approval_id"] == "appr-2":
+            row["expires_at"] = _time.time() - 1
+    (tmp_path / "tokens.json").write_text(json.dumps(rows), encoding="utf-8")
     assert store.consume(issued2["token"], "appr-2", "Bash", "ls /tmp", "allow", "sess-1")["ok"] is False
     assert request_fingerprint("a", "Bash", "x") != request_fingerprint("a", "Bash", "y")
 
@@ -459,13 +465,14 @@ def test_parse_tool_output_nuclei_and_httpx():
 
 
 def test_security_approve_executes_and_records_passive_only(tmp_path, monkeypatch):
+    import asyncio
+
     import backend.api_routes.security_routes as routes
     from backend.config import settings
     from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from backend.security_guardrails import IsolationResult
     from fastapi.testclient import TestClient
-    import asyncio
 
     monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/deep-sec.db")
     reset_engine_for_testing()
@@ -487,7 +494,7 @@ def test_security_approve_executes_and_records_passive_only(tmp_path, monkeypatc
         # Executed tool: httpx (passive, enabled by default), runner patched.
         httpx_line = json.dumps({"url": "https://app.example.com", "status_code": 200, "title": "Hi"})
         monkeypatch.setattr(routes, "run_isolated_command",
-                            lambda cmd, ws, **kw: IsolationResult(
+                            lambda _cmd, _ws, **_kw: IsolationResult(
                                 isolation="workspace-fallback", warning="fallback warning",
                                 stdout=httpx_line, stderr="", returncode=0))
         r = client.post("/api/security/runs",

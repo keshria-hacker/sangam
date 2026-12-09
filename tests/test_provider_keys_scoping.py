@@ -86,6 +86,13 @@ def _api_client(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DATABASE_URL",
                         "sqlite+aiosqlite:" + "//" + f"/{tmp_path}/test.db")
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
+    # OPT-3 (found by the neighbour run): the module-level
+    # os.environ.setdefault("MASTER_KEY", ...) above only helps if no
+    # earlier-collected file imported backend.config first — settings
+    # is constructed once at import, so a later setdefault leaves
+    # settings.MASTER_KEY None and every key write 503s. Apply the key
+    # to the settings object too, like DATABASE_URL/UPLOAD_DIR.
+    monkeypatch.setattr(settings, "MASTER_KEY", os.environ["MASTER_KEY"])
     (tmp_path / "uploads").mkdir(parents=True, exist_ok=True)
     reset_engine_for_testing()
     assert PROD_DB_MARKER not in str(settings.DATABASE_URL), "SAFETY ABORT"
@@ -319,7 +326,7 @@ def test_legacy_row_never_resolved_and_listed_legacy_only(client):
 
 
 def test_legacy_row_deletable_by_any_account(client):
-    alice = _auth_headers(client, "alice")
+    _auth_headers(client, "alice")
     bob_client, bob = _second_client(client, "bob")
     _seed_key("openai", None, LEGACY_KEY)
     r = bob_client.delete("/api/settings/providers/openai/key", headers=bob)
@@ -423,7 +430,7 @@ class _FakeAsyncClient:
     async def __aexit__(self, *args):
         return False
 
-    async def post(self, *args, **kwargs):
+    async def post(self, *_args, **_kwargs):
         return _FakeTokenResponse()
 
 
@@ -502,10 +509,9 @@ def test_startup_pk_rebuild_upgrades_old_single_column_table(tmp_path):
     """An existing DB with the old single-column PK gains the composite
     PK on startup (``init_db``), so a second account can store a key
     for the same provider. Rows copy verbatim."""
+    from backend.database import _rebuild_provider_keys_pk
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
-
-    from backend.database import _rebuild_provider_keys_pk
 
     db_path = tmp_path / "old.db"
     engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")

@@ -30,7 +30,6 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 import pytest
-
 from backend.browser_agent import (
     BrowserActionError,
     BrowserResult,
@@ -461,7 +460,7 @@ def test_other_account_cannot_serve_download_and_unauthenticated_401(tmp_path, m
     import backend.api_routes.security_routes as routes
 
     monkeypatch.setattr(routes, "run_browser_actions",
-                        lambda mode, actions, profile_dir, **kw: BrowserResult(
+                        lambda mode, _actions, _profile_dir, **_kw: BrowserResult(
                             mode=mode, results=[], screenshot_paths=[]))
     with client, other_client:
         h_owner = _auth(client, "sg0652_owner")

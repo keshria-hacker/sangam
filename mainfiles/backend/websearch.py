@@ -1,18 +1,28 @@
 """Real web search for the chat platform.
 
 Out of the box this uses DuckDuckGo's Lite HTML endpoint (no API key
-required) so web search works immediately. If the operator configures a
-`WEB_SEARCH_PROVIDER` + `WEB_SEARCH_API_KEY` (tavily or brave) in `.env`,
-that higher-quality provider is used instead. Every path degrades gracefully:
-failures raise a clear ``RuntimeError`` rather than silently returning
-nothing.
+required) so web search works immediately, with the DuckDuckGo HTML
+endpoint (`html.duckduckgo.com/html/`) as a keyless fallback when the
+Lite endpoint is unreachable or returns no parseable results — the two
+endpoints are the same provider, so the fallback loses nothing and no
+claim is made that Lite is dead (D-OPT6-1). If the operator configures
+a `WEB_SEARCH_PROVIDER` + `WEB_SEARCH_API_KEY` (tavily or brave) in
+`.env`, that higher-quality provider is used instead. Every path
+degrades gracefully: failures raise a clear ``RuntimeError`` that names
+each endpoint attempted and its cause (D-OPT6-2), rather than silently
+returning nothing or hiding the cause behind a bare message.
 """
 from __future__ import annotations
 
+import asyncio
+import os
 import re
+import time
 from dataclasses import dataclass
 from html import unescape
+from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
@@ -37,10 +47,28 @@ class SearchResult:
 
 
 _DDG_HEADERS = {
+    # A bare User-Agent is not enough: DuckDuckGo's html endpoint
+    # answers httpx's minimal headers with its anomaly/bot-check page
+    # (measured 2026-12-08: UA-only → 15 KB challenge page, 0 results;
+    # full browser headers → 33 KB, 10 results). The header set below
+    # is a plain browser navigation's — no cookie, no fingerprint
+    # spoofing. Accept-Encoding deliberately omits ``br``: httpx
+    # cannot decode brotli (the ``brotli`` package is not installed),
+    # so advertising it returns an undecodable body.
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-    )
+    ),
+    "Accept": ("text/html,application/xhtml+xml,application/xml;q=0.9,"
+               "image/avif,image/webp,*/*;q=0.8"),
+    "Accept-Language": "en-US,en;q=0.5",
+    "Accept-Encoding": "gzip, deflate",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
 }
 
 
@@ -73,26 +101,264 @@ async def web_search(
     return await _search_duckduckgo(query, max_results)
 
 
+def _outbound_proxy() -> str | None:
+    """Explicit egress proxy for search clients (D-OPT6-3).
+
+    Honours the standard proxy env vars, read directly instead of via
+    httpx's ``trust_env``: httpx 0.27.2 crashes at ``AsyncClient()``
+    construction when ``no_proxy`` contains bracketed IPv6 entries
+    (``[::1]`` — ``URLPattern('all://*[::1]')`` fails port parsing with
+    ``InvalidURL: Invalid port: ':1]'``), which in this sandbox turned
+    every search into an instant client-construction failure. With no
+    proxy env set this returns None and the client connects directly
+    (unchanged behaviour). The value is never logged — in this sandbox
+    the proxy URL carries a credential.
+    """
+    for name in ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"):
+        value = os.environ.get(name)
+        if value:
+            return value
+    return None
+
+
+def _search_verify() -> str | bool:
+    """TLS trust for search clients (D-OPT6-3, amended in verification).
+
+    httpx's default ``verify=True`` trusts only its bundled certifi CA
+    store and ignores ``SSL_CERT_FILE`` — but this sandbox's egress
+    proxy terminates TLS with its own CA (``/run/hatch/egress-tls/``),
+    so every search failed with ``ConnectError: CERTIFICATE_VERIFY_FAILED
+    (self-signed certificate in certificate chain)`` even though the
+    proxy itself was reachable. curl/requests/Python-``ssl`` all honour
+    the standard CA-bundle env vars, so the search client does too:
+    when one names an existing file, it is the trust store; otherwise
+    the httpx default (``True``) applies unchanged. Only a path is ever
+    used — the bundle contents are never read or logged here.
+    """
+    for name in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        path = os.environ.get(name)
+        if path and Path(path).is_file():
+            return path
+    return True
+
+
+def _search_client(*, timeout: httpx.Timeout) -> httpx.AsyncClient:
+    """Outbound search client: explicit proxy, no ``trust_env`` (see
+    ``_outbound_proxy``), CA bundle from the standard env vars (see
+    ``_search_verify``). Search only contacts public search hosts, so
+    ignoring ``no_proxy`` bypasses here is inert."""
+    return httpx.AsyncClient(timeout=timeout, trust_env=False,
+                             proxy=_outbound_proxy(), verify=_search_verify())
+
+
+def _failure_cause(error: httpx.HTTPError) -> str:
+    """Short, query-free cause for one failed attempt (D-OPT6-2).
+
+    Never includes ``str(exc)``: ``HTTPStatusError`` embeds the full
+    request URL — including the search query — in its message, and the
+    query must not leak into job errors or logs.
+    """
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"HTTP {error.response.status_code}"
+    if isinstance(error, httpx.TimeoutException):
+        return f"{type(error).__name__} (timed out)"
+    return type(error).__name__
+
+
 def _request_failure(service: str, error: httpx.HTTPError) -> RuntimeError:
-    status = f" (HTTP {error.response.status_code})" if isinstance(error, httpx.HTTPStatusError) else ""
-    # HTTP client errors can include the full request URL and its search query.
-    return RuntimeError(f"{service} search request failed{status}.")
+    # Single-attempt providers (Tavily/Brave): the established message
+    # shape, but now with the cause chained (it was ``from None``, which
+    # hid the cause — H5). Callers raise ``from exc``.
+    return RuntimeError(f"{service} search request failed ({_failure_cause(error)}).")
+
+
+# --- DuckDuckGo endpoints (D-OPT6-1) ---------------------------------------
+# Lite stays the primary endpoint; the HTML endpoint is the same
+# provider's other keyless HTML surface and is tried when Lite is
+# unreachable or returns no parseable results. No claim is made that
+# Lite is dead — it is tried first on every search unless it failed
+# recently (cooldown below).
+_DDG_LITE_URL = "https://lite.duckduckgo.com/lite/"
+_DDG_HTML_URL = "https://html.duckduckgo.com/html/"
+# The Lite attempt is capped below the shared 15 s fetch timeout: Lite
+# answers in <1 s on a working network, so an 8 s cap bounds the
+# dead-wait when the endpoint hangs instead of failing fast.
+_DDG_LITE_TIMEOUT = httpx.Timeout(8.0, connect=5.0)
+# After a Lite failure, skip Lite for 10 minutes: a research job makes
+# ~8 searches, and paying the dead-wait once per process instead of per
+# query is the difference between a ~10 s job and a ~70 s one. The
+# fallback returns the same provider's results, so skipping a failing
+# Lite loses nothing. Mutable dict (not a ``global``) so tests can reset
+# it without a lint exception.
+_DDG_LITE_COOLDOWN_SECONDS = 600.0
+_DDG_LITE_STATE: dict[str, float] = {"cooldown_until": 0.0}
+
+
+def _lite_in_cooldown() -> bool:
+    return time.monotonic() < _DDG_LITE_STATE["cooldown_until"]
+
+
+def _note_lite_failure() -> None:
+    _DDG_LITE_STATE["cooldown_until"] = time.monotonic() + _DDG_LITE_COOLDOWN_SECONDS
+
+
+async def _fetch_ddg_lite(query: str) -> str:
+    async with _search_client(timeout=_DDG_LITE_TIMEOUT) as client:
+        response = await client.post(
+            _DDG_LITE_URL,
+            data={"q": query, "kl": ""},
+            headers=_DDG_HEADERS,
+        )
+        response.raise_for_status()
+        return response.text
+
+
+async def _fetch_ddg_html(query: str) -> str:
+    async with _search_client(timeout=http_fetch_timeout()) as client:
+        response = await client.get(
+            _DDG_HTML_URL,
+            params={"q": query},
+            headers=_DDG_HEADERS,
+        )
+        response.raise_for_status()
+        return response.text
+
+
+async def _fetch_ddg_with_anomaly_retries(fetch_fn, query: str) -> str:
+    """Fetch one DDG endpoint, retrying bot-check pages (D-OPT6-1,
+    amended in verification).
+
+    DuckDuckGo serves its anomaly/challenge page instead of results
+    when the client is flagged — measured 2026-12-08 from this
+    sandbox: the html endpoint returned the challenge page on 2 of 5
+    consecutive requests and lite on 3 of 3, while the very next
+    request returned 10 real results. A challenge page is transient,
+    not a "no results" answer, so it is retried (backoff 1 s, 2 s);
+    a transport error is raised immediately — retrying a hanging
+    endpoint would just re-pay its timeout. After the last attempt a
+    ``_DDGAnomalyError`` reports the exhaustion so the caller can name
+    it instead of claiming "no results".
+    """
+    for attempt in range(_DDG_MAX_ATTEMPTS):
+        html = await fetch_fn(query)  # raises httpx.HTTPError on transport failure
+        if not _is_ddg_anomaly_page(html):
+            return html
+        if attempt + 1 < _DDG_MAX_ATTEMPTS:
+            await asyncio.sleep(_DDG_RETRY_DELAYS[min(attempt, len(_DDG_RETRY_DELAYS) - 1)])
+    raise _DDGAnomalyError
+
+
+class _DDGAnomalyError(RuntimeError):
+    """A DDG endpoint answered only bot-check pages."""
+
+
+def _is_ddg_anomaly_page(html: str) -> bool:
+    """True for DuckDuckGo's bot-check page: it carries a challenge
+    form and no results. A genuine zero-result query returns a normal
+    results page, so the marker — not the absence of results — is the
+    signal."""
+    return 'id="challenge-form"' in html
+
+
+# Retries for anomaly pages (see _fetch_ddg_with_anomaly_retries).
+# Patchable in tests (set to (0.0, 0.0)) so the retry tests don't sleep.
+_DDG_MAX_ATTEMPTS = 3
+_DDG_RETRY_DELAYS = (1.0, 2.0)
 
 
 async def _search_duckduckgo(query: str, max_results: int) -> list[SearchResult]:
+    attempts: list[str] = []
+    last_exc: httpx.HTTPError | None = None
+    diagnosable = False  # a transport error or a bot-check exhaustion:
+    # only a clean "no parseable results" on every endpoint keeps the
+    # old "no results" message (a genuine zero-result query).
+    if not _lite_in_cooldown():
+        try:
+            html = await _fetch_ddg_with_anomaly_retries(_fetch_ddg_lite, query)
+        except _DDGAnomalyError:
+            attempts.append(
+                f"lite.duckduckgo.com: bot-check page ({_DDG_MAX_ATTEMPTS} attempts)")
+            diagnosable = True
+            _note_lite_failure()
+        except httpx.HTTPError as exc:
+            attempts.append(f"lite.duckduckgo.com: {_failure_cause(exc)}")
+            last_exc = exc
+            diagnosable = True
+            _note_lite_failure()
+        else:
+            try:
+                return _parse_duckduckgo(html, max_results)
+            except RuntimeError:
+                # A 200 page with no parseable results (empty page):
+                # fall through to the HTML endpoint rather than
+                # failing outright.
+                attempts.append("lite.duckduckgo.com: no parseable results")
     try:
-        async with httpx.AsyncClient(timeout=http_fetch_timeout()) as client:
-            response = await client.post(
-                "https://lite.duckduckgo.com/lite/",
-                data={"q": query, "kl": ""},
-                headers=_DDG_HEADERS,
-            )
-            response.raise_for_status()
-            html = response.text
+        html = await _fetch_ddg_with_anomaly_retries(_fetch_ddg_html, query)
+    except _DDGAnomalyError:
+        attempts.append(
+            f"html.duckduckgo.com: bot-check page ({_DDG_MAX_ATTEMPTS} attempts)")
+        diagnosable = True
     except httpx.HTTPError as exc:
-        raise _request_failure("Web", exc) from None
+        attempts.append(f"html.duckduckgo.com: {_failure_cause(exc)}")
+        last_exc = exc
+        diagnosable = True
+    else:
+        try:
+            return _parse_duckduckgo_html(html, max_results)
+        except RuntimeError:
+            attempts.append("html.duckduckgo.com: no parseable results")
+    if not diagnosable:
+        # Every endpoint answered but none had parseable results: the
+        # query genuinely has no results (same message as before).
+        raise RuntimeError("Web search returned no results for this query.")
+    raise RuntimeError(
+        "Web search request failed (" + "; ".join(attempts) + ")."
+    ) from last_exc
 
-    return _parse_duckduckgo(html, max_results)
+
+def _unwrap_ddg_redirect(href: str) -> str:
+    """``//duckduckgo.com/l/?uddg=<urlencoded target>&rut=…`` → target.
+
+    The href comes straight from the HTML, so ``&amp;`` is unescaped
+    before parsing; the target itself is percent-encoded (its ``&`` are
+    ``%26``), so unescaping the wrapper cannot corrupt it.
+    """
+    href = unescape(href)
+    if "uddg=" not in href:
+        return _normalize_url(href)
+    targets = parse_qs(urlparse(href).query).get("uddg")
+    if not targets:
+        return _normalize_url(href)
+    return unquote(targets[0])
+
+
+def _parse_duckduckgo_html(html: str, max_results: int) -> list[SearchResult]:
+    # html.duckduckgo.com/html/ markup: each result is
+    # ``<a class="result__a" href="//duckduckgo.com/l/?uddg=…">TITLE</a>``
+    # followed by ``<a class="result__snippet" href="…">SNIPPET</a>``.
+    # The snippet anchor carries the same redirect href, so the shared
+    # ``_snippet_after`` (which looks for a snippet class after the
+    # href) works unchanged.
+    anchors = re.findall(r"<a\b[^>]*class=['\"]result__a['\"][^>]*>.*?</a>", html, re.DOTALL)
+    results: list[SearchResult] = []
+    for anchor in anchors:
+        if len(results) >= max_results:
+            break
+        m = re.search(r"href=['\"]([^'\"]+)['\"]", anchor)
+        if not m:
+            continue
+        raw_href = m.group(1)
+        url = _unwrap_ddg_redirect(raw_href)
+        inner = anchor.split(">", 1)[-1].rsplit("</a>", 1)[0]
+        title = unescape(_strip_tags(inner)).strip()
+        if not title or not url:
+            continue
+        snippet = _snippet_after(html, raw_href)
+        results.append(SearchResult(title=title, url=url, snippet=snippet))
+    if not results:
+        raise RuntimeError("Web search returned no results for this query.")
+    return results
 
 
 def _parse_duckduckgo(html: str, max_results: int) -> list[SearchResult]:
@@ -157,7 +423,7 @@ def _strip_tags(text: str) -> str:
 
 async def _search_tavily(query: str, max_results: int) -> list[SearchResult]:
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
             response = await client.post(
                 "https://api.tavily.com/search",
                 json={
@@ -170,7 +436,7 @@ async def _search_tavily(query: str, max_results: int) -> list[SearchResult]:
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPError as exc:
-        raise _request_failure("Tavily", exc) from None
+        raise _request_failure("Tavily", exc) from exc
 
     results: list[SearchResult] = []
     for item in data.get("results", [])[:max_results]:
@@ -190,7 +456,7 @@ async def _search_tavily(query: str, max_results: int) -> list[SearchResult]:
 
 async def _search_brave(query: str, max_results: int) -> list[SearchResult]:
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
             response = await client.get(
                 "https://api.search.brave.com/res/v1/web/search",
                 params={"q": query, "count": max_results},
@@ -202,7 +468,7 @@ async def _search_brave(query: str, max_results: int) -> list[SearchResult]:
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPError as exc:
-        raise _request_failure("Brave", exc) from None
+        raise _request_failure("Brave", exc) from exc
 
     results: list[SearchResult] = []
     for item in data.get("web", {}).get("results", [])[:max_results]:

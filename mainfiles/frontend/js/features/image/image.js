@@ -7,6 +7,7 @@
  */
 
 import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
@@ -27,27 +28,23 @@ export async function initImage() {
     studioBtn.dataset.wired = '1';
     studioBtn.addEventListener('click', openImageDialog);
   }
-  try {
-    const data = await (await apiFetch('/features')).json();
-    imageGenEnabled = !!(data && data.features && data.features.image_gen);
-  } catch {
-    imageGenEnabled = false;
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  imageGenEnabled = !!(await getFeatures()).image_gen;
   window.__sangamImageGen = imageGenEnabled;
   studioBtn?.classList.toggle('hidden', !imageGenEnabled);
   return imageGenEnabled;
 }
 
 function openImageDialog() {
-  // Composer image button now opens the Image Studio tab (no popup).
+  // Composer image button now opens the Image tab (no popup).
   import('../tabs/tabs.js').then(({ openToolTab }) => openToolTab('images'));
   return;
   // Legacy modal image generator removed (Batch C, UI simplification):
   // it sat after an unconditional `return` above, so it could never run —
-  // openImageDialog now only opens the Image Studio tab.
+  // openImageDialog now only opens the Image tab.
 }
 
-/* ============ Image Studio tab ============ */
+/* ============ Image tab ============ */
 
 const LEGACY_GALLERY_KEY = 'sangam-image-gallery';
 
@@ -116,7 +113,7 @@ function renderGallery(bodyEl, hostedGallery) {
 }
 
 /**
- * Render the Image Studio into a tab body.
+ * Render the Image tab into a tab body.
  */
 export async function renderImageTab(bodyEl) {
   const account = getSettingsAccount();
@@ -158,7 +155,7 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-primary" id="studioGenerate" type="button" disabled>Generate</button>
         </div>
         <div class="image-gen-status hidden" id="studioStatus" role="status">Generating… this can take a minute.</div>
-        <div class="image-gen-row">
+        <div class="image-gen-row image-avail-row">
           <p class="settings-hint" id="studioAvailability" role="status">Checking the image engine…</p>
           <button class="btn-secondary btn-sm" id="studioStatusRetry" type="button" hidden>Check again</button>
         </div>

@@ -65,7 +65,7 @@ def test_workflow_templates_are_valid_and_strict_clean():
     from backend.qa.devqa import WORKFLOW_TEMPLATES, validate_template_variables
     from backend.workflows import validate_definition
 
-    for name, tpl in WORKFLOW_TEMPLATES.items():
+    for _name, tpl in WORKFLOW_TEMPLATES.items():
         validate_definition(tpl["definition"])
         assert validate_template_variables(tpl["definition"]) == []
 
@@ -127,8 +127,13 @@ def test_constitution_check_and_mvp_order():
 # ---------------------------------------------------------- crawl depth
 
 def test_crawl_strategies_filters_chunks_graph():
-    from backend.qa.devqa import (apply_filters, chunk_markdown, link_graph,
-                                  order_frontier, score_url_depth)
+    from backend.qa.devqa import (
+        apply_filters,
+        chunk_markdown,
+        link_graph,
+        order_frontier,
+        score_url_depth,
+    )
 
     scored = [{"url": "a", "score": 1}, {"url": "b", "score": 9}, {"url": "c", "score": 5}]
     assert [d["url"] for d in order_frontier(scored, "bfs")] == ["a", "b", "c"]
@@ -170,8 +175,13 @@ def test_scope_file_wildcard_cidr_and_excluded_wins():
 
 
 def test_finding_dedup_cvss_coverage_gates_checklist():
-    from backend.qa.devqa import (coverage, cvss_guard, dedup_findings,
-                                  sandbox_gates, security_checklist)
+    from backend.qa.devqa import (
+        coverage,
+        cvss_guard,
+        dedup_findings,
+        sandbox_gates,
+        security_checklist,
+    )
 
     findings = [{"title": "Open Port", "tool": "nmap", "target": "h"},
                 {"title": " open port ", "tool": "NMAP", "target": "h"},
@@ -256,10 +266,17 @@ def test_new_writing_rules():
 # ---------------------------------------------------------- platform + chat
 
 def test_platform_helpers_and_chat_parity():
-    from backend.qa.devqa import (EVENT_TAXONOMY, VM_PROFILES, PLATFORM_CHECKS_CATALOG,
-                                  funnel, health_action_catalog, service_status,
-                                  share_preset, uptime_summary, validate_event,
-                                  vm_profiles, webhook_notification)
+    from backend.qa.devqa import (
+        PLATFORM_CHECKS_CATALOG,
+        funnel,
+        health_action_catalog,
+        service_status,
+        share_preset,
+        uptime_summary,
+        validate_event,
+        vm_profiles,
+        webhook_notification,
+    )
 
     assert all(a.get("risk") and a.get("undo") for a in health_action_catalog())
     assert service_status(None, None) == "down" and service_status(503, 10) == "down"

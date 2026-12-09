@@ -50,7 +50,6 @@ to canned empty responses, exactly like verify_workspace_tabs.py. A surface
 that throws during render fails (render errors are evidence, not noise).
 """
 import functools
-import json
 import sys
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -96,6 +95,8 @@ SURFACES = [
     ("create.design", "/js/features/design/design-studio.js", "renderDesignTab"),
     ("create.media", "/js/features/media/media.js", "renderMediaTab"),
     ("create.studio", "/js/features/media/studio.js", "renderStudioSection"),
+    # REF-10 (D-REF-16-B): the promoted Data tab gets a responsive surface.
+    ("create.data", "/js/features/create/data_analysis.js", "renderDataSection"),
     ("knowledge.files", "/js/features/knowledge/files.js", "renderFilesWorkspace"),
     ("knowledge.research", "/js/features/knowledge/research.js", "renderResearchWorkspace"),
     ("knowledge.projects", "/js/features/knowledge/projects.js", "renderProjectsWorkspace"),
@@ -320,7 +321,7 @@ def _render(page, sid, module, export, theme):
     return None
 
 
-def check_surface(page, url, sid, module, export):
+def check_surface(page, url, sid, module, export):  # noqa: PLR0912 — one branch per responsive surface check by design
     """Returns (failures, passes) for one surface."""
     failures = []
     passes = []
