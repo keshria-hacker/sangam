@@ -4,6 +4,7 @@
 
 import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
@@ -23,7 +24,7 @@ import {
   samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
 } from '../composer/popovers.js';
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
-import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts,
+import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
   modelSupportsChatTools, selectModel as chooseChatModel, wireWorkspaceModelPicker } from '../models/models.js';
 import { getActiveTabId, switchTab } from '../tabs/tabs.js';
 import {
@@ -957,10 +958,35 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
+  // REF-3 (D-REF-19a): when no model is available at all, the composer
+  // is disabled in place with its own explanation — send is not the
+  // moment of discovery. "No model" means the catalogue has settled
+  // and lists zero models; a model merely unselected (or still loading)
+  // does not disable typing, so a draft can still be written.
+  const NO_MODEL_MESSAGE = 'Chat can\'t answer yet — connect a provider or start Ollama';
+
+  function updateComposerNoModelState() {
+    const input = elements.messageInput;
+    if (!input) return;
+    const noModel = getModelCatalogState() !== 'loading' && getModels().length === 0;
+    if (noModel) {
+      if (input.dataset.origPlaceholder === undefined) input.dataset.origPlaceholder = input.placeholder;
+      input.disabled = true;
+      input.placeholder = NO_MODEL_MESSAGE;
+      input.setAttribute('aria-disabled', 'true');
+    } else if (input.dataset.origPlaceholder !== undefined) {
+      input.disabled = false;
+      input.placeholder = input.dataset.origPlaceholder;
+      delete input.dataset.origPlaceholder;
+      input.removeAttribute('aria-disabled');
+    }
+  }
+
   function updateSendAvailability() {
     if (!elements.sendBtn) return;
     elements.sendBtn.disabled = getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
-      || (!isPinned && !getWorkspaceModel());
+      || !getWorkspaceModel();
+    updateComposerNoModelState();
   }
 
   /**
@@ -1623,10 +1649,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const from = getProviderDisplayInfo(initialModel.provider).label;
             const to = getProviderDisplayInfo(match.provider).label;
             const contents = draftDeliveryNotes(match, files, source, agentMode || councilMode);
-            const approved = window.confirm(
-              `A routing rule selected ${match.name} (${to}). The draft was set to ${from}.\n\n`
-              + contents.join('\n') + '\n\nSend this reply request?'
-            );
+            const approved = await showConfirmDialog({
+              title: 'Send with a different model?',
+              message: `A routing rule selected ${match.name} (${to}). The draft was set to ${from}.\n\n`
+                + contents.join('\n') + '\n\nSend this reply request?',
+              confirmLabel: 'Send',
+              danger: false,
+            });
             if (!approved || !isCurrentSend()) return;
           }
           expectedModel = match;
@@ -1650,7 +1679,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     let audioInput;
     if (audioFile) {
-      if (!window.confirm('Send the original WAV recording to OpenAI for this Audio reply? Sangam uses the original for this request only and saves the prompt and generated reply in this conversation.')) return;
+      const approvedWav = await showConfirmDialog({
+        title: 'Send the original WAV recording?',
+        message: 'Send the original WAV recording to OpenAI for this Audio reply? Sangam uses the original for this request only and saves the prompt and generated reply in this conversation.',
+        confirmLabel: 'Send',
+        danger: false,
+      });
+      if (!approvedWav) return;
       try {
         audioInput = await encodeChatWav(audioFile);
       } catch {
@@ -1849,7 +1884,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (getChatHistoryLoad() === history && getActiveTabId() === tabId) openArtifactWorkspace(saved.id);
   }
 
-  function editMessage(message, content) {
+  async function editMessage(message, content) {
     const recovery = interruptedReplies.get(message);
     const messages = getMessages();
     if (!recovery || recovery.regenerate || message.id || messages.at(-1) !== message) {
@@ -1869,7 +1904,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     if (recovery.source && recovery.model.provider !== model.provider) {
       const provider = getProviderDisplayInfo(model.provider).label;
-      if (!window.confirm(`Send the edited message and selected project source excerpt to ${provider}?`)) return false;
+      const approvedResend = await showConfirmDialog({
+        title: 'Send to a different provider?',
+        message: `Send the edited message and selected project source excerpt to ${provider}?`,
+        confirmLabel: 'Send',
+        danger: false,
+      });
+      if (!approvedResend) return false;
     }
     setMessages([...messages.slice(0, -1), { ...message, content }]);
     setLastUserText(content);
@@ -2135,7 +2176,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     typingNode.innerHTML = `
       <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
-        <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span><span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span></div>
+        <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span>${model.name.toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}</div>
         <article class="assistant-response" aria-busy="true"><div class="typing-indicator">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
@@ -2879,21 +2920,27 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!tokenCounter || !messageInput) return;
     const draft = composePrompt(messageInput.value, getAttachedFiles());
     const draftTokens = estimateTextTokens(draft);
-    const details = [`~${draftTokens.toLocaleString()} tokens`];
+    // REF-13 (M-P26/C5): an empty draft reads "~0 tokens" with no explanation,
+    // so the counter says so in place instead of leaving the user to guess.
+    const details = [draftTokens === 0 ? '~0 tokens — nothing typed yet' : `~${draftTokens.toLocaleString()} tokens`];
     const notes = ['Estimated draft tokens, including any transcribed audio. The model’s tokenizer determines actual usage.'];
+    if (draftTokens === 0) notes.push('Nothing typed yet — type a message to see an estimate of its size.');
     tokenCounter.classList.remove('warning', 'danger');
     const model = getWorkspaceModel();
     syncReplyMediaControl(model);
     if (providerNotice) {
       const provider = model && getProviderDisplayInfo(model.provider).label;
       const mode = getAgentModeEnabled() ? 'Agent' : isPinned && getMode() === 'council' ? 'Council' : '';
-      providerNotice.hidden = !provider;
+      // REF-3: with no model at all, the notice itself carries the
+      // explanation (the composer is disabled alongside it).
+      const noModelAvailable = !provider && getModelCatalogState() !== 'loading' && getModels().length === 0;
+      providerNotice.hidden = !provider && !noModelAvailable;
       const projectTools = !mode && !projectAllowsModelTools ? ' · Model tools disabled by project' : '';
       const memoryOn = getActiveChatId() ? chatUsesSavedMemory : getSetting('newChatUsesSavedMemory') !== false;
       const projectMemory = mode ? '' : !memoryOn ? ' · Saved memory off'
         : projectUsesMemory ? ' · Includes project memory' : '';
       const mediaCharges = replyMediaChoice ? ' · Media charges may apply' : '';
-      providerNotice.textContent = !provider ? '' : mode ? `${mode} sends to ${provider}`
+      providerNotice.textContent = noModelAvailable ? NO_MODEL_MESSAGE : !provider ? '' : mode ? `${mode} sends to ${provider}`
         : `Sends to ${provider}${projectTools}${projectMemory}${mediaCharges}`;
     }
     if (model && !getAgentModeEnabled() && (!isPinned || getMode() !== 'council')) {
@@ -3101,6 +3148,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       signal.addEventListener('abort', subscribeReasoningEffort(updateTokenCounter), { once: true });
       document.addEventListener('sangam:mode-changed', updateTokenCounter, { signal });
     }
+    // REF-3: re-evaluate the composer's no-model state when the model
+    // catalogue settles or changes (provider linked, Ollama up, key saved).
+    const refreshComposerForModelChange = () => { updateTokenCounter(); updateSendAvailability(); };
+    signal.addEventListener('abort', subscribeModels(refreshComposerForModelChange), { once: true });
+    window.addEventListener('sangam:model-catalog-state', refreshComposerForModelChange, { signal });
+    window.addEventListener('sangam:model-changed', refreshComposerForModelChange, { signal });
     updateTokenCounter();
     const updateCompareBar = () => { if (elements.compareBar) elements.compareBar.hidden = !getActiveChatId(); };
     elements.instructionsBtn?.addEventListener('click', (event) => openChatInstructions(event.currentTarget), { signal });

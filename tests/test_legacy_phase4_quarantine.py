@@ -2095,7 +2095,7 @@ def test_remove_orphan_design_dir_claim_race(seeded, tmp_path):
         uploads_dir=uploads, designs_dir=designs,
     )
     report = _dates_review(seeded, dates_path)
-    dates = load_review_dates(dates_path)
+    load_review_dates(dates_path)
     now = datetime.now(UTC).replace(tzinfo=None).strftime(
         "%Y-%m-%d %H:%M:%S.%f")
 

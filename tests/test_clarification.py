@@ -193,7 +193,7 @@ async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_clien
     monkeypatch.setattr("backend.tools.builtin.is_enabled", lambda name: name == "image_gen")
     image_bytes = b"\x89PNG\r\n\x1a\nfixture"
     engine = SimpleNamespace(
-        name="image-fixture", generate=lambda *args, **kwargs: [GeneratedImage(image_bytes, "image/png")],
+        name="image-fixture", generate=lambda *_args, **_kwargs: [GeneratedImage(image_bytes, "image/png")],
     )
     monkeypatch.setattr("backend.image_gen.service._get_engine", lambda: engine)
     assert "signed-in account" in (await generate_image_handler("Unscoped fixture"))["error"]
@@ -288,8 +288,8 @@ async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_clien
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     """Minimal SSE frame parser for assertions (event line + data)."""
     frames = []
-    for block in text.split("\n\n"):
-        block = block.strip()
+    for raw_block in text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         ev = None
@@ -580,7 +580,7 @@ async def test_catalog_and_cold_chat_agree_on_claude_temperature(auth_client, mo
         ("gemini", "gemini-3.8-flash", 1_048_576, None, 0),
     ],
 )
-async def test_chat_reserves_auto_reply_tokens(auth_client, monkeypatch, provider, slug, window, reply_budget, reserved):
+async def test_chat_reserves_auto_reply_tokens(auth_client, monkeypatch, provider, slug, window, *, reply_budget, reserved):
     from backend import llm
     from backend.context_manager import create_context_manager
     from backend.response_events import ResponseEventBuilder
@@ -665,7 +665,6 @@ async def test_openrouter_cold_chat_looks_up_and_reuses_catalog_limits(auth_clie
     from collections import OrderedDict
 
     import httpx
-
     from backend import llm, providers
     from backend.response_events import ResponseEventBuilder
 
@@ -723,7 +722,6 @@ async def test_openrouter_image_reply_uses_the_hosted_contract_and_saves_bytes(a
     from collections import OrderedDict
 
     import httpx
-
     from backend import providers
     from backend.providers import openai_compatible
 
@@ -838,7 +836,6 @@ async def test_openai_audio_reply_saves_the_transcript_and_wav(auth_client, monk
     import wave
 
     import httpx
-
     from backend import providers
     from backend.providers import openai_compatible
 
@@ -922,7 +919,6 @@ async def test_chat_original_wav_uses_openai_once_and_keeps_the_recording_out_of
     import wave
 
     import httpx
-
     from backend import providers
     from backend.api_routes import chat_stream_routes
     from backend.api_routes.chat_audio import CHAT_AUDIO_CONTENT_TYPE
@@ -1038,12 +1034,11 @@ async def test_chat_wav_limits_chunked_requests_before_validation(auth_client, m
     ("deepseek-v4-pro", "high", 0.97, "high", {}),
 ])
 async def test_deepseek_chat_tuning_reaches_native_wire(
-    auth_client, monkeypatch, model, effort, top_p, expected_effort, expected_sampling,
+    auth_client, monkeypatch, model, effort, top_p, *, expected_effort, expected_sampling,
 ):
     import httpx
-    from openai import AsyncOpenAI
-
     from backend import providers
+    from openai import AsyncOpenAI
 
     requests = []
 
@@ -1132,9 +1127,8 @@ async def test_chat_persists_streamed_citation_metadata(auth_client, monkeypatch
     ("mistral-large-4-0", "off", None, 0.25),
     ("mistral-large-latest", "medium", "medium", None),
 ])
-async def test_mistral_native_chat_applies_exact_controls(auth_client, monkeypatch, slug, effort, wire_effort, temperature):
+async def test_mistral_native_chat_applies_exact_controls(auth_client, monkeypatch, slug, effort, wire_effort, *, temperature):
     import httpx
-
     from backend import providers
 
     model = f"mistral::mistral/{slug}"
@@ -1206,12 +1200,11 @@ async def test_mistral_native_chat_applies_exact_controls(auth_client, monkeypat
     ("openai/gpt-oss-120b", "off", None, None, None, "x_groq"),
 ])
 async def test_groq_native_chat_applies_exact_controls(
-    auth_client, monkeypatch, slug, effort, wire_effort, temperature, max_tokens, usage_location,
+    auth_client, monkeypatch, slug, effort, wire_effort, *, temperature, max_tokens, usage_location,
 ):
     import httpx
-    from openai import AsyncOpenAI
-
     from backend import providers
+    from openai import AsyncOpenAI
 
     model = f"groq::groq/{slug}"
     requests = []
@@ -1280,10 +1273,9 @@ async def test_groq_native_chat_applies_exact_controls(
 ])
 async def test_deepseek_chat_enforces_chart_selection(auth_client, monkeypatch, tool_names, offered, unoffered_call):
     import httpx
-    from openai import AsyncOpenAI
-
     from backend import providers
     from backend.tools.charts import CHART_TOOL_NAME
+    from openai import AsyncOpenAI
 
     data = [
         {"title": "First", "rows": [{"label": "A", "value": 2}]},
@@ -1492,7 +1484,6 @@ async def test_model_catalog_probes_local_and_cloud_concurrently(auth_client, mo
 
 async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected_provider(auth_client, monkeypatch):
     import httpx
-
     from backend import providers
 
     stage = "complete"
@@ -1583,7 +1574,6 @@ async def test_model_catalog_cache_ignores_older_refresh(auth_client, monkeypatc
 
 async def test_claude_adaptive_catalog_and_real_adapter_stream(auth_client, monkeypatch):
     import httpx
-
     from backend import llm, providers
     from backend.providers.base import ModelInfo
     from backend.response_events import ModelCapabilities
@@ -1668,7 +1658,6 @@ async def test_claude_adaptive_catalog_and_real_adapter_stream(auth_client, monk
 @pytest.mark.parametrize("scenario", ["signed", "line", "disabled", "wrong_tool", "unsigned", "truncated"])
 async def test_claude_chart_continuation_stays_private(auth_client, monkeypatch, scenario):
     import httpx
-
     from backend import providers
     from backend.tools.charts import CHART_TOOL_NAME, LINE_CHART_TOOL_NAME
 
@@ -1800,7 +1789,6 @@ async def test_claude_native_path_resumes_after_signed_chart_turn(auth_client, m
     leave the server, so the next turn carries plain-text history), the
     thinking effort stays intact, and the LiteLLM fallback is never used."""
     import httpx
-
     from backend import providers
     from backend.tools.charts import CHART_TOOL_NAME
 
@@ -1982,8 +1970,7 @@ async def test_code_agent_stream_keeps_approval_identifier(auth_client, monkeypa
     from contextlib import suppress
 
     from backend.auth import _hash_password
-    from backend.code_agent import AgentStep
-    from backend.code_agent import create_approval_gate
+    from backend.code_agent import AgentStep, create_approval_gate
     from backend.models import User
 
     secret = "Fixture-Reader-123"
@@ -2129,8 +2116,8 @@ async def test_stream_persists_user_turn_on_clarification(auth_client):
     frames = _sse_frames(resp.text)
     chat_id = next(f[1] for f in frames if f[0] == "chat_id")
 
-    from sqlalchemy import select
     from backend.models import Message
+    from sqlalchemy import select
     async with AsyncSessionLocal() as db:
         rows = (
             await db.execute(select(Message).where(Message.chat_id == chat_id))
@@ -2240,11 +2227,10 @@ async def test_generated_media_is_shared_by_branches_and_read_through_its_messag
     import io
     import wave
 
-    from sqlalchemy import select
-
     from backend import llm
     from backend.models import ChatGeneratedMedia
     from backend.response_events import ResponseEventBuilder
+    from sqlalchemy import select
 
     png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO"
            "+aK1sAAAAASUVORK5CYII=")
@@ -2292,7 +2278,7 @@ async def test_generated_media_is_shared_by_branches_and_read_through_its_messag
     assert reply["media"] == media_event["media"]
     assert [item["filename"] for item in reply["media"]] == ["Generated pixel.png", "Generated clip.wav"]
     urls = [f"{path}/messages/{reply['id']}/attachments/{item['id']}" for item in reply["media"]]
-    for url, mime, content in zip(urls, ["image/png", "audio/wav"], [base64.b64decode(png), audio.getvalue()]):
+    for url, mime, content in zip(urls, ["image/png", "audio/wav"], [base64.b64decode(png), audio.getvalue()], strict=False):
         stored = await auth_client.get(url)
         assert stored.headers["content-type"] == mime
         assert stored.headers["cache-control"] == "no-store"
@@ -2556,9 +2542,8 @@ async def test_deepseek_flash_sends_uploaded_images_and_keeps_replay_scoped(auth
     from io import BytesIO
 
     import httpx
-    from openai import AsyncOpenAI
-
     from backend import providers
+    from openai import AsyncOpenAI
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path)
     monkeypatch.setattr(providers, "resolve_api_key", AsyncMock(return_value="fixture-key"))
@@ -2670,7 +2655,7 @@ async def test_project_upload_stores_original_and_links_searchable_text(auth_cli
 
     upload_dir = tmp_path / "uploads"
     monkeypatch.setattr(files_routes.settings, "UPLOAD_DIR", upload_dir)
-    monkeypatch.setattr(files_routes, "index_document", lambda *args: None)
+    monkeypatch.setattr(files_routes, "index_document", lambda *_args: None)
     file_bytes = b"Project upload reference"
     payload = {"file": ("original.txt", file_bytes, "text/plain")}
 
@@ -2743,9 +2728,9 @@ async def test_project_memory_and_conversation_summaries_stay_scoped(auth_client
     monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
     monkeypatch.setattr(chat_stream_routes, "recall", track_recall)
     monkeypatch.setattr(chat_stream_routes, "extract_from_turn_background",
-                        lambda *args, **kwargs: extracted.append(kwargs))
+                        lambda *_args, **kwargs: extracted.append(kwargs))
     monkeypatch.setattr(chat_stream_routes, "extract_from_turn_llm_background",
-                        lambda *args, **kwargs: llm_extracted.append(kwargs))
+                        lambda *_args, **kwargs: llm_extracted.append(kwargs))
     prompt = {"role": "user", "content": "Explain the release criteria in one short paragraph."}
 
     async def send(chat_id):
@@ -3023,8 +3008,8 @@ async def test_project_reply_saves_one_reusable_document(auth_client):
 
 @pytest.mark.asyncio
 async def test_chat_adopts_existing_project_reply_document(auth_client):
-    from sqlalchemy import select
     from backend.models import Artifact, ArtifactVersion, ProjectSavedReply, User
+    from sqlalchemy import select
 
     project = (await auth_client.post("/api/projects", json={"name": "Earlier project saves"})).json()
     chat = (await auth_client.post("/api/chats", json={"model": "ollama::test-model"})).json()
@@ -3195,7 +3180,11 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     snapshot = exported.json()
     assert snapshot["version"] == 1
     assert [row["id"] for row in snapshot["conversations"]] == [chat["id"]]
-    assert {"role": "assistant", "content": "Fixture answer"} in snapshot["conversations"][0]["messages"]
+    # Project-export messages now carry the shared transcript shape
+    # (REF-11 / D-REF-11-A7: id/model/created_at/file_ids/media alongside
+    # role/content), so match on role+content instead of the whole dict.
+    assert any(row["role"] == "assistant" and row["content"] == "Fixture answer"
+               for row in snapshot["conversations"][0]["messages"])
     assert snapshot["files"] == [{"id": "000000000093", "filename": "glossary.txt"}]
     assert snapshot["documents"] == matching_documents
     assert snapshot["notes"] == candidates["notes"]
@@ -3313,7 +3302,13 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     reexport = (await auth_client.get(f"/api/projects/{imported['id']}/export")).json()
     assert reexport["conversations"][0]["id"] != chat["id"]
     assert reexport["conversations"][0]["instructions"] == conversation_instructions
-    assert reexport["conversations"][0]["messages"] == snapshot["conversations"][0]["messages"]
+    # Round-trip preserves the messages' content, not their server-generated
+    # identity: import mints new ids/created_at (REF-11 / D-REF-11-A7 —
+    # project-export messages now carry the shared transcript shape), so
+    # compare role+content rather than the whole dict.
+    assert [(m["role"], m["content"]) for m in reexport["conversations"][0]["messages"]] == [
+        (m["role"], m["content"]) for m in snapshot["conversations"][0]["messages"]
+    ]
     assert all(not reexport[key] for key in ("files", "documents", "notes", "webpages"))
     copied = await auth_client.post("/api/projects/import", content=portable.content)
     assert copied.status_code == 201, copied.text
@@ -3358,7 +3353,7 @@ async def test_document_followup_reuses_across_providers_same_conversation(auth_
                             extension="txt", size_bytes=17, extracted_text="Specific document fact",
                             owner_id=tester.id))
         await db.commit()
-    monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *args, **kw: [])
+    monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *_args, **_kw: [])
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda model:
                         ModelInfo(model, "Fixture", model.split("::")[0], "Fixture"))
     prompts = []
@@ -3415,7 +3410,7 @@ async def test_overlapping_replies_keep_their_own_prompt_sources(auth_client, mo
                          owner_id=tester.id),
         ])
         await db.commit()
-    monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *a, **k: [])
+    monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *_a, **_k: [])
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda model:
                         ModelInfo(model, "Fixture", "ollama", "Fixture"))
     entered = asyncio.Event()
@@ -3527,11 +3522,11 @@ async def test_original_upload_download_and_retrieval_are_scoped(auth_client, mo
     import secrets
     from pathlib import Path
 
-    from docx import Document
     from backend import rag
     from backend.api_routes import files_routes
     from backend.auth import _hash_password
     from backend.models import Chat, Message, UploadedFile, User
+    from docx import Document
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
     monkeypatch.setattr(files_routes, "index_document", lambda *_: 0)
@@ -3714,8 +3709,8 @@ async def test_project_upload_cleans_uncommitted_data_if_project_disappears(auth
 async def test_chat_history_search_and_rename(auth_client):
     from datetime import datetime
 
-    from sqlalchemy import insert
     from backend.models import Chat, Message
+    from sqlalchemy import insert
 
     async with AsyncSessionLocal() as db:
         db.add_all([
@@ -3787,8 +3782,8 @@ async def test_chat_history_search_and_rename(auth_client):
 async def test_chat_history_pages_keep_filter_scope_and_an_exact_date_boundary(auth_client):
     from datetime import datetime
 
-    from sqlalchemy import select, text
     from backend.models import Chat, User
+    from sqlalchemy import select, text
 
     ids = [f"{index:012x}" for index in range(105)]
     archived = "aaaaaaaaaaaa"
@@ -3835,9 +3830,9 @@ async def test_chat_history_pages_keep_filter_scope_and_an_exact_date_boundary(a
 
 @pytest.mark.asyncio
 async def test_existing_chat_table_accepts_new_nullable_instructions(tmp_path):
+    from backend.database import _add_missing_columns
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
-    from backend.database import _add_missing_columns
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'migration.db').as_posix()}")
     try:
@@ -3856,9 +3851,9 @@ async def test_existing_chat_table_accepts_new_nullable_instructions(tmp_path):
 
 @pytest.mark.asyncio
 async def test_message_history_index_upgrades_existing_sqlite_database(monkeypatch, tmp_path):
+    from backend import database
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
-    from backend import database
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'legacy.db').as_posix()}")
     try:
