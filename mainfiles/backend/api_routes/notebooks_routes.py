@@ -52,6 +52,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, ForeignKey, String, Text, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,15 +60,22 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..auth import get_current_user
 from ..database import Base, get_db
+from ..hybrid_retrieval import tokenize
 from ..ingest_url import fetch_page_text, normalize_url
 from ..memory import extract_llm
 from ..models import Chat, Message, ProjectSourceSettings, UploadedFile
 from ..note_graph import (
+    STRUCTURAL_MAX_TOKENS,
     NoteLinkIndex,
+    check_touch_budget,
+    count_content_blocks,
+    count_title_links,
     expand_retrieval,
     extract_section,
+    find_unrewritten_references,
     index_note_rows,
     rename_note_propagate,
+    structural_expand_labelled,
 )
 from ..rag_visibility import rag_visible_to
 from .common import router, visible_chat_scope
@@ -525,7 +533,8 @@ async def _context_entries(
             if source.summary_text:
                 fitted, note = _fit(source.summary_text, "summary")
                 entry = {"source_id": source.id, "kind": source.kind,
-                         "ref": source.ref, "mode": "summary"}
+                         "ref": source.ref, "mode": "summary",
+                         "origin": "direct"}
                 if fitted is not None:
                     entry["text"] = fitted
                 if note:
@@ -534,7 +543,8 @@ async def _context_entries(
             elif full_text:
                 fitted, note = _fit(full_text[:500], "summary")
                 entry = {"source_id": source.id, "kind": source.kind,
-                         "ref": source.ref, "mode": "summary"}
+                         "ref": source.ref, "mode": "summary",
+                         "origin": "direct"}
                 if fitted is not None:
                     entry["text"] = fitted
                     entry["note"] = "extractive fallback: first 500 characters"
@@ -546,12 +556,13 @@ async def _context_entries(
             else:
                 entries.append({"source_id": source.id, "kind": source.kind,
                                 "ref": source.ref, "mode": "summary",
-                                "note": unavailable})
+                                "origin": "direct", "note": unavailable})
         else:  # full
             if full_text is not None:
                 fitted, note = _fit(full_text, "full")
                 entry = {"source_id": source.id, "kind": source.kind,
-                         "ref": source.ref, "mode": "full"}
+                         "ref": source.ref, "mode": "full",
+                         "origin": "direct"}
                 if fitted is not None:
                     entry["text"] = fitted
                 if note:
@@ -560,7 +571,7 @@ async def _context_entries(
             else:
                 entries.append({"source_id": source.id, "kind": source.kind,
                                 "ref": source.ref, "mode": "full",
-                                "note": unavailable})
+                                "origin": "direct", "note": unavailable})
     notes = (await db.execute(
         select(NotebookNote).where(
             NotebookNote.user_id == user_id,
@@ -570,7 +581,7 @@ async def _context_entries(
     for note in notes:
         fitted, note_text = _fit(note.content or "", "full")
         entry = {"note_id": note.id, "kind": "note", "ref": note.title,
-                 "mode": "full"}
+                 "mode": "full", "origin": "direct"}
         if fitted is not None:
             entry["text"] = fitted
         if note_text:
@@ -756,16 +767,97 @@ async def set_source_context(
 
 
 @router.get("/notebooks/{nb_id}/retrieve")
-async def retrieve_notebook(
+async def retrieve_notebook(  # noqa: PLR0913 — FastAPI route: path + query + deps
     nb_id: str, q: str = Query(min_length=1),
     budget_tokens: int = Query(default=DEFAULT_CONTEXT_BUDGET_TOKENS, ge=0),
+    *, structural: bool = Query(default=False),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    """Retrieve notebook context. With ``structural=true`` (P3-18,
+    D-P318-1/2/3) the context is augmented with graph neighbours of
+    the query-matched seed notes — parents/children/backlinks, bounded
+    (depth 2, 8 notes, 2000 tokens) and labelled ``origin:
+    "structural"`` with ``relation``/``depth``/``seed_note_id``, so the
+    caller can tell structural additions from direct context. Off by
+    default: direct entries carry ``origin: "direct"`` either way."""
     notebook = await _get_notebook(db, user.id, nb_id)
     entries = await _context_entries(db, user.id, notebook, q,
                                      budget_tokens=budget_tokens)
+    structural_summary: dict = {"enabled": False, "seeds": [],
+                                "added": 0, "trimmed": False}
+    if structural:
+        extra, structural_summary = await _structural_entries(
+            db, user.id, notebook, q)
+        entries.extend(extra)
     return {"notebook_id": notebook.id, "query": q,
-            "budget_tokens": budget_tokens, "context": entries}
+            "budget_tokens": budget_tokens, "context": entries,
+            "structural": structural_summary}
+
+
+async def _structural_entries(
+    db: AsyncSession, user_id: str, notebook: Notebook, q: str,
+) -> tuple[list[dict], dict]:
+    """Graph-added context for a retrieve query (P3-18).
+
+    Seeds are notes whose title/content contains a query content
+    term; neighbours come from :func:`structural_expand_labelled`.
+    Seeds themselves are NOT re-added (they are already direct
+    entries) — only graph-added notes, each labelled structural.
+    Structural text shares its own 2000-token budget, fitted with the
+    same truncation notice as direct context.
+    """
+    summary: dict = {"enabled": True, "seeds": [], "added": 0,
+                     "trimmed": False}
+    terms = tokenize(q)
+    if not terms:
+        return [], summary
+    notes = (await db.execute(
+        select(NotebookNote).where(
+            NotebookNote.user_id == user_id,
+            NotebookNote.notebook_id == notebook.id)
+        .order_by(NotebookNote.created_at, NotebookNote.id)
+    )).scalars().all()
+    seeds = [r.id for r in notes
+             if any(t in (r.title or "").lower()
+                    or t in (r.content or "").lower() for t in terms)]
+    if not seeds:
+        return [], summary
+    idx = (await db.execute(
+        select(NoteLinkIndex).where(NoteLinkIndex.notebook_id == notebook.id)
+    )).scalars().all()
+    expanded = structural_expand_labelled(
+        {r.id: {"id": r.id, "title": r.title, "content": r.content or ""}
+         for r in notes},
+        [{"source_note_id": r.source_note_id,
+          "target_note_id": r.target_note_id} for r in idx],
+        seeds=seeds)
+    summary["seeds"] = [next(r.title for r in notes if r.id == s)
+                        for s in expanded["seeds"]]
+    summary["trimmed"] = expanded["trimmed"]
+    remaining = STRUCTURAL_MAX_TOKENS
+    entries: list[dict] = []
+    for doc in expanded["documents"]:
+        if doc["relation"] == "seed":
+            continue
+        entry = {"note_id": doc["note_id"], "kind": "note",
+                 "ref": doc["title"], "mode": "full",
+                 "origin": "structural", "relation": doc["relation"],
+                 "depth": doc["depth"], "seed_note_id": doc["seed_note_id"]}
+        est = _estimate_tokens(doc["content"])
+        if est <= remaining:
+            entry["text"] = doc["content"]
+            remaining -= est
+        elif remaining > 0:
+            notice = f"[truncated to structural token budget: {STRUCTURAL_MAX_TOKENS} tokens]"
+            chars = max(0, (remaining - _estimate_tokens(notice)) * 4)
+            entry["text"] = doc["content"][:chars] + "\n" + notice
+            entry["note"] = notice
+            remaining = 0
+        else:
+            entry["note"] = "omitted: structural token budget exhausted"
+        entries.append(entry)
+    summary["added"] = len(entries)
+    return entries, summary
 
 
 # ------------------------------------------------- saved transforms + insights
@@ -962,20 +1054,95 @@ async def get_note_backlinks(
             "via": "scan"}
 
 
+def _rename_preview_payload(rename_result: dict | None,
+                            rows: list, old_title: str,
+                            dangling: list[dict]) -> dict:
+    """The rename plan for ``?preview=true`` (P3-18): updates with
+    per-note occurrence counts + dangling references. Pure — no writes."""
+    updates = []
+    if rename_result:
+        by_title = {r.id: r.title for r in rows}
+        for upd in rename_result["updates"]:
+            updates.append({
+                "note_id": upd["note_id"],
+                "title": by_title.get(upd["note_id"], ""),
+                "occurrences": count_title_links(upd["old_content"], old_title)})
+    return {"preview": True,
+            "renamed": rename_result["renamed"] if rename_result else None,
+            "updates": updates, "updates_count": len(updates),
+            "dangling": dangling,
+            "total_references": len(updates) + len(dangling)}
+
+
+def _enforce_guarded_write(payload: NoteUpdateIn, target_id: str,
+                           rename_result: dict | None) -> None:
+    """Guarded-write budget check (P3-18, D-P318-7). Raises 409 with
+    the mismatch detail when the actual touch set / block count does
+    not fit the declared budget; returns silently when it fits (or
+    when no guarded-write fields were sent at all)."""
+    guarded = [payload.declared_touch_note_ids, payload.max_documents,
+               payload.max_blocks]
+    if all(v is None for v in guarded):
+        return
+    if any(v is None for v in guarded):
+        raise HTTPException(
+            status_code=422,
+            detail="Guarded write needs declared_touch_note_ids, "
+                   "max_documents and max_blocks together.")
+    actual_ids = {target_id}
+    if rename_result:
+        actual_ids |= {u["note_id"] for u in rename_result["updates"]}
+    actual_blocks = (count_content_blocks(payload.content)
+                     if payload.content is not None else 0)
+    if rename_result:
+        actual_blocks += len(rename_result["updates"])
+    check = check_touch_budget(payload.declared_touch_note_ids,
+                               actual_ids, payload.max_documents,
+                               actual_blocks, payload.max_blocks)
+    if not check["ok"]:
+        raise HTTPException(status_code=409, detail={
+            "error": "guarded write aborted: touch budget mismatch",
+            "reason": check["reason"],
+            "declared": sorted(payload.declared_touch_note_ids),
+            "actual": sorted(actual_ids),
+            "missing": check["missing"],
+            "unexpected": check["unexpected"],
+            "actual_blocks": actual_blocks,
+            "max_documents": payload.max_documents,
+            "max_blocks": payload.max_blocks})
+
+
 class NoteUpdateIn(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     content: str | None = None
+    # P3-18 guarded write (D-P318-7): all three required together.
+    # The actual touch set must EQUAL declared_touch_note_ids, and
+    # |actual| <= max_documents, blocks <= max_blocks, else 409 and
+    # nothing is written. Blocks = content paragraphs + 1 per
+    # rewritten backlink note.
+    declared_touch_note_ids: list[str] | None = None
+    max_documents: int | None = Field(default=None, ge=1)
+    max_blocks: int | None = Field(default=None, ge=0)
 
 
 @router.put("/notebooks/{nb_id}/notes/{note_id}")
-async def update_notebook_note(
+async def update_notebook_note(  # noqa: PLR0913 — FastAPI route: path + body + deps
     nb_id: str, note_id: str, payload: NoteUpdateIn,
+    *, preview: bool = Query(default=False),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """Update a note. A title change renames through
     rename_note_propagate: every linking doc's [[Old Title]] is
     rewritten to [[New Title]] (piped display text preserved), so
-    renames never silently orphan links."""
+    renames never silently orphan links.
+
+    P3-18: ``?preview=true`` returns the rename plan (updates with
+    per-note occurrence counts + ``dangling`` references the rewriter
+    would miss) and writes nothing. Guarded-write fields abort with
+    409 and nothing written when the actual touch set / block count
+    does not fit the declared budget (exact-match touch set, see
+    ``check_touch_budget``). All writes commit once, so a failure
+    before commit leaves zero notes changed (D-P318-6)."""
     notebook = await _get_notebook(db, user.id, nb_id)
     target = await _get_note(db, user.id, nb_id, note_id)
     rows = (await db.execute(
@@ -983,14 +1150,23 @@ async def update_notebook_note(
         .order_by(NotebookNote.created_at, NotebookNote.id)
     )).scalars().all()
     by_id = {r.id: r for r in rows}
-    updates_applied = 0
+    note_dicts = [{"id": r.id, "title": r.title, "content": r.content or ""}
+                  for r in rows]
+    rename_result = None
+    dangling_before: list[dict] = []
     if payload.title is not None and payload.title != target.title:
-        result = rename_note_propagate(
-            [{"id": r.id, "title": r.title, "content": r.content or ""}
-             for r in rows], target.id, payload.title)
-        if "error" in result:
-            raise HTTPException(status_code=404, detail=result["error"])
-        for upd in result["updates"]:
+        rename_result = rename_note_propagate(note_dicts, target.id,
+                                             payload.title)
+        if "error" in rename_result:
+            raise HTTPException(status_code=404, detail=rename_result["error"])
+        dangling_before = find_unrewritten_references(note_dicts, target.title)
+    if preview:
+        return _rename_preview_payload(rename_result, rows, target.title,
+                                       dangling_before)
+    _enforce_guarded_write(payload, target.id, rename_result)
+    updates_applied = 0
+    if rename_result:
+        for upd in rename_result["updates"]:
             by_id[upd["note_id"]].content = upd["new_content"]
             updates_applied += 1
         target.title = payload.title
@@ -999,13 +1175,24 @@ async def update_notebook_note(
     await db.commit()
     await db.refresh(target)
     await _rebuild_note_index(db, notebook.id)
+    dangling_after: list[dict] = []
+    if rename_result:
+        updated_dicts = [
+            {"id": r.id, "title": (payload.title if r.id == target.id else r.title),
+             "content": (by_id[r.id].content or "")} for r in rows]
+        dangling_after = find_unrewritten_references(
+            updated_dicts, rename_result["renamed"]["old_title"])
     return {"note": _note_out(target, with_links=True),
-            "links_rewritten_in": updates_applied}
+            "links_rewritten_in": updates_applied,
+            "dangling_after_rename": dangling_after}
 
 
 class ExtractSectionIn(BaseModel):
     header_title: str = Field(min_length=1)
     new_title: str = Field(min_length=1, max_length=200)
+    # P3-18 (D-P318-5): preview returns the computed result without
+    # writing anything.
+    preview: bool = False
 
 
 @router.post("/notebooks/{nb_id}/notes/{note_id}/extract-section",
@@ -1024,6 +1211,14 @@ async def extract_note_section(
                              payload.new_title)
     if "error" in result:
         raise HTTPException(status_code=422, detail=result["error"])
+    if payload.preview:
+        return JSONResponse(status_code=200, content={
+            "preview": True,
+            "new_note_title": result["new_note_title"],
+            "new_note_content": result["new_note_content"],
+            "updated_source_content": result["updated_source_content"],
+            "blocks_moved": count_content_blocks(
+                result["new_note_content"])})
     target.content = result["updated_source_content"]
     row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id,
                        user_id=user.id, title=payload.new_title,

@@ -257,6 +257,7 @@ async function openNotebook(bodyEl, nbId) {
           <input type="text" id="nbRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about this notebook…" aria-label="Notebook retrieve query">
           <button class="btn-secondary" id="nbRetrieveBtn">Retrieve</button>
         </div>
+        <label class="settings-hint"><input type="checkbox" id="nbStructuralToggle"> Structural context (parents, children, backlinks)</label>
         <div id="nbRetrieveResults" class="kn-mem-list"></div>
       </section>
       <section>
@@ -369,16 +370,20 @@ async function retrieveNotebook(panel, path) {
   if (!q) { box.innerHTML = '<p class="settings-hint">Type a question first.</p>'; return; }
   box.innerHTML = '<p class="settings-hint">Retrieving…</p>';
   try {
-    const data = await (await apiFetch(`${path}/retrieve?q=${encodeURIComponent(q)}`)).json();
+    const structural = el(panel, 'nbStructuralToggle')?.checked;
+    const data = await (await apiFetch(`${path}/retrieve?q=${encodeURIComponent(q)}${structural ? '&structural=true' : ''}`)).json();
     if (!isCurrent()) return;
     const entries = data.context || [];
     if (!entries.length) {
       box.innerHTML = '<p class="settings-hint">Nothing in this notebook matches (excluded sources are skipped).</p>';
       return;
     }
-    box.innerHTML = entries.map((e) => `
+    const summary = data.structural?.enabled
+      ? `<p class="settings-hint" id="nbStructuralSummary">Structural context added: ${data.structural.added} note(s) via links (seeds: ${escapeHtml((data.structural.seeds || []).join(', ') || 'none')})</p>`
+      : '';
+    box.innerHTML = summary + entries.map((e) => `
       <div class="nb-row">
-        <span class="kn-chip">${escapeHtml(e.kind)} · ${escapeHtml(e.mode)}</span>
+        <span class="kn-chip">${e.origin === 'structural' ? `structural · ${escapeHtml(e.relation || '')}` : `${escapeHtml(e.kind)} · ${escapeHtml(e.mode)}`}</span>
         <span class="kn-mem-content">${e.text ? escapeHtml(e.text.slice(0, 400)) : escapeHtml(e.note || e.ref || '')}</span>
       </div>`).join('');
   } catch {
@@ -443,7 +448,48 @@ async function viewNote(panel, path, noteId) {
           <strong>Backlinks (${links.length})</strong>
           ${links.length ? `<ul>${links.map((b) => `<li>${escapeHtml(b.title)}</li>`).join('')}</ul>` : '<p class="settings-hint">No notes link here yet.</p>'}
         </div>
+        <div id="nbRenameBox">
+          <strong>Rename note</strong>
+          <div class="kn-mem-controls">
+            <input type="text" id="nbRenameTitle" class="provider-key-input flex-1" placeholder="New title" aria-label="New note title">
+            <button class="btn-secondary btn-sm" id="nbRenamePreviewBtn">Preview rename</button>
+            <button class="btn-secondary btn-sm" id="nbRenameApplyBtn">Apply rename</button>
+          </div>
+          <div id="nbRenamePreview" class="settings-hint"></div>
+        </div>
       </div>`;
+    const previewBox = el(box, 'nbRenamePreview');
+    el(box, 'nbRenamePreviewBtn').addEventListener('click', async () => {
+      const newTitle = el(box, 'nbRenameTitle').value.trim();
+      if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); return; }
+      try {
+        const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}?preview=true`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: newTitle }),
+        })).json();
+        const dangling = data.dangling || [];
+        previewBox.textContent = `Rename to "${newTitle}": will rewrite links in ${data.updates_count} note(s); ${dangling.length} dangling reference(s)${dangling.length ? ` — e.g. ${dangling[0].raw} in ${dangling[0].note_title}` : ''}.`;
+      } catch (err) {
+        previewBox.textContent = `Rename preview failed: ${errMessage(err)}`;
+      }
+    });
+    el(box, 'nbRenameApplyBtn').addEventListener('click', async () => {
+      const newTitle = el(box, 'nbRenameTitle').value.trim();
+      if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); return; }
+      try {
+        const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: newTitle }),
+        })).json();
+        showToast({ type: 'success', message: `Renamed — links rewritten in ${data.links_rewritten_in} note(s).` });
+        await viewNote(panel, path, noteId);
+        await loadNotes(panel, path);
+      } catch (err) {
+        showToast({ type: 'error', message: `Rename failed: ${errMessage(err)}` });
+      }
+    });
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load note.</p>';
   }

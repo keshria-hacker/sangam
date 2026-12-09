@@ -43,7 +43,18 @@ __all__ = [
     "build_link_index", "backlinks_for", "rename_note_propagate",
     "parse_header_tree", "extract_section", "expand_retrieval",
     "index_note_rows",
+    # P3-18: labelled structural expansion, rename dangling report,
+    # guarded writes.
+    "STRUCTURAL_MAX_NOTES", "STRUCTURAL_MAX_TOKENS",
+    "structural_expand_labelled", "find_unrewritten_references",
+    "count_title_links", "count_content_blocks", "check_touch_budget",
 ]
+
+# P3-18 (D-P318-2): structural-expansion caps. Structural context is
+# auxiliary to the direct context, so it is bounded hard: at most 8
+# graph-added notes and 2000 tokens, depth 2.
+STRUCTURAL_MAX_NOTES = 8
+STRUCTURAL_MAX_TOKENS = 2000
 
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -335,3 +346,189 @@ def expand_retrieval(notes_by_id: dict[str, dict], rows: list[dict],
             break
     return {"documents": docs, "total_tokens": total, "trimmed": trimmed,
             "depth": depth}
+
+
+# ------------------------------------------------------- P3-18 additions
+def _structural_doc(note: dict, relation: str, depth: int,
+                    seed_note_id: str) -> dict:
+    return {"note_id": note["id"], "title": note.get("title", ""),
+            "content": note.get("content", ""),
+            "tokens": _approx_tokens(note.get("content", "")),
+            "relation": relation, "depth": depth,
+            "seed_note_id": seed_note_id}
+
+
+def _structural_neighbours(incoming: dict[str, set[str]],
+                           outgoing: dict[str, set[str]],
+                           node: str) -> list[tuple[str, str]]:
+    """(neighbour, relation) pairs for one node, backlinks first
+    (D-P318-3), sorted, deduped — a two-way link is a backlink."""
+    pairs = [(nb, "backlink") for nb in sorted(incoming.get(node, ()))]
+    seen = {nb for nb, _ in pairs}
+    pairs += [(nb, "child") for nb in sorted(outgoing.get(node, ()))
+              if nb not in seen]
+    return pairs
+
+
+def _trim_structural_docs(docs: list[dict], max_tokens: int) -> tuple[int, bool]:
+    """Drop last non-seed docs until within budget (seeds never
+    trimmed). Returns (total_tokens, trimmed)."""
+    total = sum(d["tokens"] for d in docs)
+    seed_count = len([d for d in docs if d["relation"] == "seed"])
+    trimmed = False
+    while total > max_tokens and len(docs) > seed_count:
+        for i in range(len(docs) - 1, -1, -1):
+            if docs[i]["relation"] != "seed":
+                total -= docs[i]["tokens"]
+                docs.pop(i)
+                trimmed = True
+                break
+        else:
+            break
+    return total, trimmed
+
+
+def structural_expand_labelled(  # noqa: PLR0913 — one expansion call, caps keyword-only
+        notes_by_id: dict[str, dict], rows: list[dict],
+        seeds: list[str], depth: int = 2,
+        *, max_notes: int = STRUCTURAL_MAX_NOTES,
+        max_tokens: int = STRUCTURAL_MAX_TOKENS) -> dict:
+    """Labelled structural expansion (P3-18, D-P318-2/3).
+
+    Like :func:`expand_retrieval` but every document carries its
+    relation to the seeds — ``seed`` (depth 0), ``backlink`` (links TO
+    a seed / to a depth-1 node), ``child`` (linked FROM a seed /
+    depth-1 node), ``related`` (depth 2, either direction) — plus
+    ``seed_note_id`` (the seed it was reached from) and ``depth``.
+    BFS discovers backlinks before children at each level (first
+    discovery wins, so a note reachable both ways is a ``backlink``).
+
+    Only graph-ADDED notes count against ``max_notes`` / the token
+    budget; seeds are never trimmed and never counted. Returns
+    ``{"documents", "total_tokens", "trimmed", "seeds",
+    "structural_count"}``; ``documents`` includes the seeds first so
+    callers can tell seed from structural, and can drop the seeds when
+    they are already present as direct context.
+    """
+    outgoing: dict[str, set[str]] = {}
+    incoming: dict[str, set[str]] = {}
+    for r in rows:
+        tgt = r.get("target_note_id")
+        if not tgt:
+            continue
+        outgoing.setdefault(r["source_note_id"], set()).add(tgt)
+        incoming.setdefault(tgt, set()).add(r["source_note_id"])
+    docs: list[dict] = []
+    seen: dict[str, dict] = {}
+    for s in seeds:
+        if s in notes_by_id and s not in seen:
+            doc = _structural_doc(notes_by_id[s], "seed", 0, s)
+            seen[s] = doc
+            docs.append(doc)
+    frontier = [s for s in seeds if s in seen]
+    seed_of = {s: s for s in frontier}
+    structural = 0
+    for level in range(1, max(depth, 0) + 1):
+        nxt: list[str] = []
+        for node in frontier:
+            for nb, relation in _structural_neighbours(incoming, outgoing, node):
+                if nb in seen or nb not in notes_by_id:
+                    continue
+                if structural >= max_notes:
+                    continue
+                doc = _structural_doc(
+                    notes_by_id[nb],
+                    relation if level == 1 else "related",
+                    level, seed_of[node])
+                seen[nb] = doc
+                docs.append(doc)
+                nxt.append(nb)
+                seed_of[nb] = seed_of[node]
+                structural += 1
+        frontier = nxt
+        if not frontier or structural >= max_notes:
+            break
+    total, trimmed = _trim_structural_docs(docs, max_tokens)
+    return {"documents": docs, "total_tokens": total, "trimmed": trimmed,
+            "seeds": [s for s in seeds if s in seen],
+            "structural_count": len([d for d in docs if d["relation"] != "seed"])}
+
+
+def find_unrewritten_references(notes: list[dict], old_title: str) -> list[dict]:
+    """References to ``old_title`` the exact-match rewriter skips.
+
+    After a rename these stop resolving, so they are dangling — report
+    them, never silently leave them. Only link forms are checked
+    (plain-text mentions are not links): a wikilink or markdown link
+    whose target equals ``old_title`` case-insensitively but not
+    exactly. Each hit: ``{note_id, note_title, raw, form}``.
+    """
+    dangling: list[dict] = []
+    for n in notes:
+        content = n.get("content", "") or ""
+        for m in WIKI_RE.finditer(content):
+            target = m.group(1).strip()
+            if target.lower() == old_title.lower() and target != old_title:
+                dangling.append({"note_id": n["id"], "note_title": n.get("title", ""),
+                                 "raw": m.group(0), "form": "wikilink"})
+        for m in MD_LINK_RE.finditer(content):
+            target = m.group(2).strip()
+            base = target[:-3] if target.endswith(".md") else target
+            base = base.rsplit("/", 1)[-1].strip()
+            if base.lower() == old_title.lower() and base != old_title:
+                dangling.append({"note_id": n["id"], "note_title": n.get("title", ""),
+                                 "raw": m.group(0), "form": "markdown"})
+    return dangling
+
+
+def count_title_links(content: str, old_title: str) -> int:
+    """Link occurrences of ``old_title`` the rename rewriter would
+    rewrite (exact-title wikilinks + markdown links)."""
+    count = sum(1 for m in WIKI_RE.finditer(content or "")
+                if m.group(1).strip() == old_title)
+    for m in MD_LINK_RE.finditer(content or ""):
+        target = m.group(2).strip()
+        base = target[:-3] if target.endswith(".md") else target
+        if base.rsplit("/", 1)[-1].strip() == old_title:
+            count += 1
+    return count
+
+
+def count_content_blocks(content: str | None) -> int:
+    """Paragraph-blocks in note content: blank-line-separated,
+    non-empty paragraphs. Used by the guarded-write budget (P3-18)."""
+    if not content:
+        return 0
+    return sum(1 for para in re.split(r"\n\s*\n", content) if para.strip())
+
+
+def check_touch_budget(declared_ids: list[str], actual_ids: set[str],
+                       max_documents: int, actual_blocks: int,
+                       max_blocks: int) -> dict:
+    """Guarded-write budget check (P3-18, D-P318-7).
+
+    Exact-match semantics: the actual touch set must EQUAL the
+    declared set — an unexpected touch, or a declared note left
+    untouched, is a mismatch and aborts the write. Document and block
+    counts are upper bounds. Returns ``{ok, missing, unexpected,
+    over_documents, over_blocks, reason}``.
+    """
+    declared = set(declared_ids)
+    missing = sorted(declared - actual_ids)
+    unexpected = sorted(actual_ids - declared)
+    over_documents = len(actual_ids) > max_documents
+    over_blocks = actual_blocks > max_blocks
+    ok = not missing and not unexpected and not over_documents and not over_blocks
+    reason = None
+    if missing:
+        reason = f"declared notes untouched: {missing}"
+    elif unexpected:
+        reason = f"undeclared notes would be touched: {unexpected}"
+    elif over_documents:
+        reason = (f"touch set of {len(actual_ids)} exceeds max_documents "
+                  f"{max_documents}")
+    elif over_blocks:
+        reason = f"{actual_blocks} blocks exceed max_blocks {max_blocks}"
+    return {"ok": ok, "missing": missing, "unexpected": unexpected,
+            "over_documents": over_documents, "over_blocks": over_blocks,
+            "reason": reason}
