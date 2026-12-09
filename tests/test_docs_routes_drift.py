@@ -129,8 +129,15 @@ def test_docs_table_matches_live_routes():
     # P3-5 (2026-12-10): +2 routes — GET /api/redteam/probes and POST
     # /api/redteam/run — pin moves 609 -> 611; the table rows were added
     # in the same batch.
-    assert len(live) == 611, f"expected 611 live routes, found {len(live)}"
-    assert len(table) == 611, f"expected 611 §13.2 rows, found {len(table)}"
+    # P3-6 (2026-12-10): +4 routes — POST /api/writing/purge-invisible,
+    # POST /api/writing/citation, POST /api/writing/rewrite, POST
+    # /api/writing/rewrite-comments — pin moves 611 -> 615. The 4 §13.2
+    # table rows are added by the Phase 3 coordinator during doc
+    # consolidation (this batch does not touch ARCHITECTURE.md); until
+    # then the set-equality assertion below reports exactly those 4 rows
+    # missing.
+    assert len(live) == 615, f"expected 615 live routes, found {len(live)}"
+    assert len(table) == 615, f"expected 615 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -168,24 +175,28 @@ def test_ia_counts_match_architecture():
     # sidebar rail that rendered them — they open from the palette +
     # workspace tabs now, and NAV_ITEMS is still the registry);
     # 25 feature tabs (D-TAB-4 added library.reference); 8 Work sections;
-    # 8 Create sub-views; 10 Knowledge sections (D-TAB-2/3/4: reordered
+    # 9 Create sub-views (P3-6 added `writing` — was 8); 10 Knowledge sections (D-TAB-2/3/4: reordered
     # content-first, 'Tools' renamed 'Memory tools', Reference catalogue
     # moved to Library — was 11); 5 Library tabs (D-TAB-4: Reference added
     # — was 4); 12 Settings categories (REF-5 added `usage` + `writing`
     # to the plan-time 10); 19 Settings custom sections (REF-5 added
-    # `eval-tasks` to the plan-time 18); 112 frontend JS files (FIN-2's
-    # shared/saved_themes.js on top of the 111 REF-8 counted — the doc
-    # pin was 107, re-pinned here).
+    # `eval-tasks` to the plan-time 18); 113 frontend JS files (P3-6's
+    # features/create/writing_studio.js on top of the 112 FIN-2 counted
+    # — the doc pin was 107, re-pinned here).
+    # NOTE (P3-6): the ARCHITECTURE.md §4.2 numbers move with these pins
+    # (create_subviews 8 -> 9, frontend_js_files 112 -> 113); the doc
+    # update is the Phase 3 coordinator's consolidation — this batch
+    # does not touch ARCHITECTURE.md.
     expected = {
         "top_level_destinations": 5,
         "feature_tabs": 25,
         "work_sections": 8,
-        "create_subviews": 8,
+        "create_subviews": 9,
         "knowledge_sections": 10,
         "library_tabs": 5,
         "settings_categories": 12,
         "settings_custom_sections": 19,
-        "frontend_js_files": 112,
+        "frontend_js_files": 113,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

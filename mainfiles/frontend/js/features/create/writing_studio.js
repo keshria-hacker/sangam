@@ -1,0 +1,249 @@
+/**
+ * Writing Studio — plain writing aids inside Create (Phase 3 P3-6).
+ *
+ * Four small tools in one section:
+ *  1. Clean pasted text — strip invisible format characters pasted in
+ *     from the web or a PDF, and report how many were removed.
+ *  2. Rewrite in a tone — paraphrase / style rewrite via the configured
+ *     provider (concise / explanatory / formal / friendly).
+ *  3. Citation — build a BibTeX entry from title / authors / year /
+ *     venue / type.
+ *  4. Rewrite code comments — rewrite only the comments and docstrings
+ *     in source code; the backend refuses the result if any code
+ *     outside the comments changed.
+ *
+ * Plain writing-tool language throughout: this is an ordinary writing aid.
+ */
+import { apiPost } from '../../shared/http.js';
+import { escapeHtml } from '../../shared/utils.js';
+
+const TONES = [
+  { id: 'concise', label: 'Concise' },
+  { id: 'explanatory', label: 'Explanatory' },
+  { id: 'formal', label: 'Formal' },
+  { id: 'friendly', label: 'Friendly' },
+];
+
+const PERSONAS = [
+  { id: 'concise', label: 'Concise' },
+  { id: 'explanatory', label: 'Explanatory' },
+  { id: 'tutorial', label: 'Tutorial' },
+];
+
+const LANGUAGES = [
+  { id: 'python', label: 'Python' },
+  { id: 'javascript', label: 'JavaScript / TypeScript' },
+  { id: 'java', label: 'Java' },
+  { id: 'go', label: 'Go' },
+  { id: 'rust', label: 'Rust' },
+  { id: 'generic', label: 'Other' },
+];
+
+const CITATION_TYPES = [
+  { id: 'article', label: 'Journal article' },
+  { id: 'book', label: 'Book' },
+  { id: 'inproceedings', label: 'Conference paper' },
+  { id: 'thesis', label: 'Thesis' },
+  { id: 'misc', label: 'Other' },
+];
+
+async function copyText(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  if (button) {
+    const label = button.textContent;
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = label; }, 1500);
+  }
+}
+
+function showError(out, err) {
+  out.innerHTML = `<p class="team-error">${escapeHtml(err?.message || String(err))}</p>`;
+}
+
+export async function renderWritingStudio(bodyEl) {
+  bodyEl.innerHTML = `
+    <div class="writing-studio">
+      <h3>Writing Studio</h3>
+      <p class="settings-hint">Everyday writing tools: clean up pasted text, rewrite a passage
+        in a different tone, build a citation, or rewrite the comments in a code file.</p>
+
+      <section class="writing-panel" aria-label="Clean pasted text">
+        <h4>Clean pasted text</h4>
+        <p class="settings-hint">Removes invisible format characters (zero-width spaces and
+          friends) that sneak in when text is copied from the web or a PDF.</p>
+        <textarea class="provider-key-input writing-textarea" data-ws-purge-input rows="4"
+          placeholder="Paste text here…" aria-label="Text to clean"></textarea>
+        <div class="writing-actions">
+          <button class="btn-primary btn-sm" type="button" data-ws-purge-run>Clean text</button>
+        </div>
+        <p class="settings-hint" data-ws-purge-count role="status"></p>
+        <pre class="writing-output" data-ws-purge-out hidden></pre>
+      </section>
+
+      <section class="writing-panel" aria-label="Rewrite in a tone">
+        <h4>Rewrite in a tone</h4>
+        <p class="settings-hint">Rewrites a passage in the tone you pick, keeping the meaning,
+          facts and numbers intact. Uses your configured model.</p>
+        <textarea class="provider-key-input writing-textarea" data-ws-rewrite-input rows="4"
+          placeholder="Text to rewrite…" aria-label="Text to rewrite"></textarea>
+        <div class="writing-actions">
+          <select class="provider-key-input" data-ws-rewrite-tone aria-label="Tone">
+            ${TONES.map((t) => `<option value="${t.id}">${t.label}</option>`).join('')}
+          </select>
+          <button class="btn-primary btn-sm" type="button" data-ws-rewrite-run>Rewrite</button>
+        </div>
+        <div data-ws-rewrite-out role="status"></div>
+      </section>
+
+      <section class="writing-panel" aria-label="Citation">
+        <h4>Citation</h4>
+        <p class="settings-hint">Build a BibTeX entry for a source. Authors are comma-separated;
+          the citation key is built from the first author, year and title.</p>
+        <div class="writing-form">
+          <input type="text" class="provider-key-input" data-ws-cite-title placeholder="Title" aria-label="Title">
+          <input type="text" class="provider-key-input" data-ws-cite-authors placeholder="Authors (comma-separated, e.g. Jane Doe, John Smith)" aria-label="Authors">
+          <input type="number" class="provider-key-input" data-ws-cite-year placeholder="Year" aria-label="Year" min="1000" max="2100">
+          <input type="text" class="provider-key-input" data-ws-cite-venue placeholder="Journal / publisher / venue (optional)" aria-label="Venue">
+          <select class="provider-key-input" data-ws-cite-type aria-label="Type">
+            ${CITATION_TYPES.map((t) => `<option value="${t.id}">${t.label}</option>`).join('')}
+          </select>
+        </div>
+        <div class="writing-actions">
+          <button class="btn-primary btn-sm" type="button" data-ws-cite-run>Build citation</button>
+        </div>
+        <div data-ws-cite-out role="status"></div>
+      </section>
+
+      <section class="writing-panel" aria-label="Rewrite code comments">
+        <h4>Rewrite code comments</h4>
+        <p class="settings-hint">Rewrites only the comments and docstrings in a code file — the
+          code itself is checked afterwards and the rewrite is refused if anything
+          outside the comments changed.</p>
+        <textarea class="provider-key-input writing-textarea writing-code" data-ws-comments-input rows="8"
+          placeholder="Paste source code here…" aria-label="Source code"></textarea>
+        <div class="writing-actions">
+          <select class="provider-key-input" data-ws-comments-language aria-label="Language">
+            ${LANGUAGES.map((l) => `<option value="${l.id}">${l.label}</option>`).join('')}
+          </select>
+          <select class="provider-key-input" data-ws-comments-persona aria-label="Comment style">
+            ${PERSONAS.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')}
+          </select>
+          <button class="btn-primary btn-sm" type="button" data-ws-comments-run>Rewrite comments</button>
+        </div>
+        <div data-ws-comments-out role="status"></div>
+      </section>
+    </div>`;
+
+  const $ = (sel) => bodyEl.querySelector(sel);
+
+  // ---- 1. Clean pasted text
+  $('[data-ws-purge-run]').addEventListener('click', async () => {
+    const input = $('[data-ws-purge-input]').value;
+    const countEl = $('[data-ws-purge-count]');
+    const out = $('[data-ws-purge-out]');
+    if (!input) {
+      countEl.textContent = 'Paste some text first.';
+      return;
+    }
+    try {
+      const data = await (await apiPost('/writing/purge-invisible', { text: input })).json();
+      countEl.textContent = data.removed_count === 0
+        ? 'No invisible characters found — the text is already clean.'
+        : `Removed ${data.removed_count} invisible character${data.removed_count === 1 ? '' : 's'}.`;
+      out.hidden = false;
+      out.textContent = data.cleaned_text;
+    } catch (err) {
+      showError(countEl, err);
+    }
+  });
+
+  // ---- 2. Rewrite in a tone
+  $('[data-ws-rewrite-run]').addEventListener('click', async () => {
+    const input = $('[data-ws-rewrite-input]').value;
+    const tone = $('[data-ws-rewrite-tone]').value;
+    const out = $('[data-ws-rewrite-out]');
+    if (!input.trim()) {
+      out.innerHTML = '<p class="team-error">Enter some text to rewrite.</p>';
+      return;
+    }
+    out.innerHTML = '<p class="settings-hint">Rewriting…</p>';
+    try {
+      const data = await (await apiPost('/writing/rewrite', { text: input, tone })).json();
+      out.innerHTML = `
+        <pre class="writing-output">${escapeHtml(data.rewritten_text)}</pre>
+        <div class="writing-actions">
+          <button class="btn-secondary btn-sm" type="button" data-ws-rewrite-copy>Copy</button>
+        </div>`;
+      out.querySelector('[data-ws-rewrite-copy]').addEventListener('click', (ev) => {
+        copyText(data.rewritten_text, ev.currentTarget);
+      });
+    } catch (err) {
+      showError(out, err);
+    }
+  });
+
+  // ---- 3. Citation
+  $('[data-ws-cite-run]').addEventListener('click', async () => {
+    const title = $('[data-ws-cite-title]').value.trim();
+    const authorsRaw = $('[data-ws-cite-authors]').value;
+    const yearRaw = $('[data-ws-cite-year]').value.trim();
+    const venue = $('[data-ws-cite-venue]').value.trim();
+    const type = $('[data-ws-cite-type]').value;
+    const out = $('[data-ws-cite-out]');
+    const authors = authorsRaw.split(',').map((a) => a.trim()).filter(Boolean);
+    const year = yearRaw ? Number(yearRaw) : null;
+    try {
+      const data = await (await apiPost('/writing/citation', {
+        title, authors, year, venue, type,
+      })).json();
+      out.innerHTML = `
+        <pre class="writing-output">${escapeHtml(data.bibtex)}</pre>
+        <div class="writing-actions">
+          <button class="btn-secondary btn-sm" type="button" data-ws-cite-copy>Copy BibTeX</button>
+        </div>`;
+      out.querySelector('[data-ws-cite-copy]').addEventListener('click', (ev) => {
+        copyText(data.bibtex, ev.currentTarget);
+      });
+    } catch (err) {
+      showError(out, err);
+    }
+  });
+
+  // ---- 4. Rewrite code comments
+  $('[data-ws-comments-run]').addEventListener('click', async () => {
+    const code = $('[data-ws-comments-input]').value;
+    const language = $('[data-ws-comments-language]').value;
+    const persona = $('[data-ws-comments-persona]').value;
+    const out = $('[data-ws-comments-out]');
+    if (!code.trim()) {
+      out.innerHTML = '<p class="team-error">Paste some source code first.</p>';
+      return;
+    }
+    out.innerHTML = '<p class="settings-hint">Rewriting comments…</p>';
+    try {
+      const data = await (await apiPost('/writing/rewrite-comments', {
+        code, persona, language,
+      })).json();
+      out.innerHTML = `
+        <p class="settings-hint">Code outside the comments verified unchanged.</p>
+        <pre class="writing-output writing-code">${escapeHtml(data.code)}</pre>
+        <div class="writing-actions">
+          <button class="btn-secondary btn-sm" type="button" data-ws-comments-copy>Copy</button>
+        </div>`;
+      out.querySelector('[data-ws-comments-copy]').addEventListener('click', (ev) => {
+        copyText(data.code, ev.currentTarget);
+      });
+    } catch (err) {
+      showError(out, err);
+    }
+  });
+}

@@ -150,6 +150,10 @@ from .api_routes import run_guardrails_routes  # noqa: F401
 # P3-5: importing the module registers the red-team guardrail-probing
 # endpoints (/redteam/probes, /redteam/run).
 from .api_routes import redteam_routes  # noqa: F401
+# P3-6: importing the module registers the Writing Studio endpoints
+# (/writing/purge-invisible, /writing/citation, /writing/rewrite,
+# /writing/rewrite-comments).
+from .api_routes import writing_routes  # noqa: F401
 # Batch 12: importing the module registers all /devqa/* endpoints.
 from .api_routes import devqa_routes  # noqa: F401
 from .api_routes import eval_routes  # noqa: F401 — SG-0718 eval tasks

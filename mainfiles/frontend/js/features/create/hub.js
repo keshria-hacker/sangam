@@ -747,6 +747,9 @@ const CREATE_SUBVIEWS = [
   // with the document/code editors; datasets, cleaning, statistics
   // and charts live next to them.
   { id: 'data',      label: 'Data',       icon: 'fa-table' },
+  // P3-6: Writing Studio — clean pasted text, tone rewrites, citations,
+  // code-comment rewrites (plain writing aids).
+  { id: 'writing',   label: 'Writing Studio', icon: 'fa-pen' },
 ];
 
 // REF-13 (M-P30/C10): one line per making-surface, stating the job it does,
@@ -761,6 +764,7 @@ const CREATE_SUBVIEW_JOBS = {
   media: 'Create long media work as background jobs and collect the results here.',
   studio: 'Run a staged pipeline — image, audio, diagram and design steps in one job.',
   data: 'Explore CSV data — clean it, analyse it and chart it.',
+  writing: 'Clean pasted text, rewrite in a tone, build citations, rewrite code comments.',
 };
 
 /** Merged Create page — the rail 'Create' entry renders this. */
@@ -883,6 +887,10 @@ async function renderCreateSubview(container, id) {
       const { renderDataSection } = await import('./data_analysis.js');
       if (!container.isConnected) return;
       return renderDataSection(container);
+    } else if (id === 'writing') {
+      const { renderWritingStudio } = await import('./writing_studio.js');
+      if (!container.isConnected) return;
+      await renderWritingStudio(container);
     }
   } catch (err) {
     container.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;

@@ -120,6 +120,7 @@ def test_tab_strip_scrolls_active_tab_into_view():
 def test_ia_counts_after_the_move():
     # D-TAB-4: feature tabs 24 -> 25, Knowledge sections 11 -> 10,
     # Library tabs 4 -> 5 (new library_tabs key).
+    # P3-6: Create sub-views 8 -> 9 (Writing Studio added).
     import count_docs_numbers
     numbers = count_docs_numbers.count()
     assert numbers["feature_tabs"] == 25, numbers["feature_tabs"]
@@ -127,4 +128,4 @@ def test_ia_counts_after_the_move():
     assert numbers["library_tabs"] == 5, numbers["library_tabs"]
     assert numbers["top_level_destinations"] == 5
     assert numbers["work_sections"] == 8
-    assert numbers["create_subviews"] == 8
+    assert numbers["create_subviews"] == 9

@@ -3990,3 +3990,14 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .home-setup-banner{flex-direction:column; align-items:flex-start;}
   .home-setup-banner>div{flex:none; width:100%;}
 }
+
+/* Writing Studio (P3-6): four small writing tools in Create. Token-based
+   only — no hardcoded colours or spacing. */
+.writing-studio{display:flex; flex-direction:column; gap:var(--space-8);}
+.writing-panel{padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md);}
+.writing-panel h4{margin:0 0 var(--space-2);}
+.writing-panel .settings-hint{margin:0 0 var(--space-4);}
+.writing-textarea{width:100%; box-sizing:border-box; font-family:var(--font-mono); font-size:var(--text-sm);}
+.writing-output{white-space:pre-wrap; word-break:break-word; padding:var(--space-4); background:var(--bg-secondary); border:1px solid var(--border-soft); border-radius:var(--radius-sm); font-family:var(--font-mono); font-size:var(--text-sm); margin:var(--space-4) 0 0;}
+.writing-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; align-items:center; margin-top:var(--space-4);}
+.writing-form{display:flex; flex-direction:column; gap:var(--space-4);}
