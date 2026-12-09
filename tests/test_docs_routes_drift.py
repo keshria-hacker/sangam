@@ -171,12 +171,11 @@ def test_docs_table_matches_live_routes():
     # instantiate, GET /api/team-templates, GET /api/team-templates/{slug},
     # POST /api/team-templates/{slug}/instantiate, POST /api/teams/export,
     # POST /api/teams/import/dry-run, POST /api/teams/import — pin moves
-    # 637 -> 646; the §13.2 table rows belong to the coordinator's doc
-    # consolidation (this batch does not touch ARCHITECTURE.md), so the
-    # set-equality assertion below reports exactly those rows missing
-    # until they land.
+    # 637 -> 646.
+    # Coordinator (2026-12-10): all 20 §13.2 rows landed in
+    # ARCHITECTURE.md, so the table pin moves 626 -> 646 too.
     assert len(live) == 646, f"expected 646 live routes, found {len(live)}"
-    assert len(table) == 626, f"expected 626 §13.2 rows, found {len(table)}"
+    assert len(table) == 646, f"expected 646 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

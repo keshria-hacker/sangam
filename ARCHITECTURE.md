@@ -69,9 +69,10 @@
 │   │   ├── models.py           # SQLAlchemy ORM tables
 │   │   ├── schemas.py          # Pydantic request/response models
 │   │   ├── api.py              # API facade — mounts handlers from api_routes/
-│   │   ├── api_routes/         # 63 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
+│   │   ├── api_routes/         # 65 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
 │   │   │   ├── chat_stream_routes.py   # /chat/stream SSE pipeline
 │   │   │   ├── code_agent_routes.py    # /agent/*, /code-agent/*
+│   │   │   ├── agent_templates_routes.py # /agent-templates, /team-templates, /teams/export + import (P3-13)
 │   │   │   ├── agents_routes.py        # /agents CRUD + run
 │   │   │   ├── teams_routes.py         # /teams, /teams/run/stream SSE
 │   │   │   ├── knowledge_routes.py     # /knowledge/graph, /knowledge/search, /knowledge/retrieve, /knowledge/ingest-url
@@ -83,6 +84,7 @@
 │   │   │   ├── learn_routes.py         # /learn/*
 │   │   │   ├── quality_routes.py       # /quality/preview
 │   │   │   ├── spec_routes.py          # /spec/build, /spec/to-task
+│   │   │   ├── spec_workflow_routes.py   # /projects/{id}/specs, /engineering/{id}/chain/* (P3-12)
 │   │   │   ├── runs_routes.py          # /runs history
 │   │   │   ├── settings_routes.py      # /user/settings
 │   │   │   ├── memory_routes.py        # /memory*
@@ -256,6 +258,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | Module | Endpoints |
 |--------|-----------|
 | `agent_runtime_routes.py` | Agent runtime plans, contracts, compaction, branches (`/agent/runtime/*`) |
+| `agent_templates_routes.py` | Agent persona templates + team templates + roster export/import (Phase 3 P3-13): curated template catalogue (`/agent-templates`, `/agent-templates/{slug}`, instantiate), ready-made team templates (`/team-templates`), portable JSON rosters (`/teams/export`, `/teams/import/dry-run`, `/teams/import` — import requires the dry-run preview token) |
 | `agents_routes.py` | Custom agents CRUD (`/agents`) + run (`/agents/{id}/run` SSE) + per-assistant knowledge sources (`/agents/{id}/knowledge-sources`, SG-0720: caller-owned files/projects/notebooks only, excerpts prepended to the run's system prompt) |
 | `analytics_routes.py` | Opt-in analytics (`/analytics/stats`, `/analytics/summary`, `/analytics/my-events`, `/analytics/chat-stream`) |
 | `artifacts_routes.py` | Typed artifacts CRUD (`/artifacts`) + versions |
@@ -314,6 +317,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
 | `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) |
 | `spec_routes.py` | Spec builder (`/spec/build`, `/spec/to-task`) |
+| `spec_workflow_routes.py` | Per-project spec workflow (Phase 3 P3-12): project specs (`/projects/{id}/specs`), convergence loop, bug-fix flow and idea assessment on the engineering chain (`/engineering/{id}/chain/converge`, `/chain/bugs`, `/chain/ideas`) |
 | `suggestions_routes.py` | Proactive suggestions (`/suggestions`, SG-0733: read-only computed view — workflow runs needing attention, unapproved eval tasks, open tasks) |
 | `teams_routes.py` | Multi-agent teams (`/teams`, `/teams/run`, `/teams/run/stream` SSE, `/teams/retry-agent`) |
 | `voice_routes.py` | Voice TTS/STT/VAD/ask (`/voice/*`, incl. `/voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) |
@@ -1521,6 +1525,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/projects/{id}/plan` | Yes | Create a task or milestone |
 | PUT | `/api/projects/{id}/plan/{item_id}` | Yes | Update a task or milestone with an expected revision |
 | DELETE | `/api/projects/{id}/plan/{item_id}` | Yes | Delete a task or milestone with an expected revision |
+| POST | `/api/projects/{pid}/specs` | Yes | Create a project spec: advance constitution → spec → clarify → plan → tasks, publish each stage as a versioned spec artifact (Phase 3 P3-12) |
+| GET | `/api/projects/{pid}/specs` | Yes | List a project's specs with live chain state (Phase 3 P3-12) |
 | PUT | `/api/projects/{id}/files/{file_id}` | Yes | Add or remove a file reference |
 | PUT | `/api/projects/{id}/documents/{artifact_id}` | Yes | Add or remove a saved document reference |
 | GET | `/api/projects/{id}/note-options` | Yes | Find eligible notebook notes by title or notebook name |
@@ -1689,11 +1695,20 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/agents/{id}/knowledge-sources` | Yes | List a custom agent's attached knowledge sources (P1 workspace-features, SG-0720) |
 | POST | `/api/agents/{id}/knowledge-sources` | Yes | Attach a caller-owned file, project, or notebook to a custom agent (P1 workspace-features, SG-0720); idempotent re-attach returns the existing row |
 | DELETE | `/api/agents/{id}/knowledge-sources/{source_id}` | Yes | Detach a knowledge source from a custom agent (P1 workspace-features, SG-0720) |
+| GET | `/api/agent-templates` | Yes | List curated agent templates, optionally filtered by division (Phase 3 P3-13) |
+| GET | `/api/agent-templates/{slug}` | Yes | One agent template with its composed system prompt (Phase 3 P3-13) |
+| POST | `/api/agent-templates/{slug}/instantiate` | Yes | Create a custom agent from a template; idempotent by agent name (Phase 3 P3-13) |
+| GET | `/api/team-templates` | Yes | List ready-made team templates (Phase 3 P3-13) |
+| GET | `/api/team-templates/{slug}` | Yes | One team template with its member template slugs (Phase 3 P3-13) |
+| POST | `/api/team-templates/{slug}/instantiate` | Yes | Create one custom agent per member template; skips members already owned (Phase 3 P3-13) |
 | GET | `/api/teams` | Yes | List agent teams |
 | POST | `/api/teams/run` | Yes | Run team (fan-out/fan-in) |
 | POST | `/api/teams/run/stream` | Yes | Stream team run (SSE per specialist, Phase 6.4a) |
 | POST | `/api/teams/retry-agent` | Yes | Retry single specialist |
 | POST | `/api/teams/stop-agent` | Yes | Stop one specialist in the caller's active team run |
+| POST | `/api/teams/export` | Yes | Export the caller's agents as a portable JSON roster (Phase 3 P3-13) |
+| POST | `/api/teams/import/dry-run` | Yes | Preview a roster import: would-create / already-exists / unknown + preview token; writes nothing (Phase 3 P3-13) |
+| POST | `/api/teams/import` | Yes | Import a roster; requires the dry-run preview token for exactly that roster, refuses unknown entries (Phase 3 P3-13) |
 | GET | `/api/runs` | Yes | Agent run history |
 | POST | `/api/runs` | Yes | Record a completed agent run |
 | GET | `/api/runs/live` | Yes | Current account run records with an active-only filter for Activity |
@@ -1899,6 +1914,15 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/engineering/{spec_id}/chain` | Yes | the spec chain chain state for a spec (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/advance` | Yes | Advance the the spec chain chain stage (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/finish` | Yes | Finish chain; gated on package-referencing review verdicts (Deep-read Wave-2) |
+| POST | `/api/engineering/{pid}/chain/converge` | Yes | Convergence loop: re-run stored checks until converged, round cap 3, stall detection (Phase 3 P3-12) |
+| GET | `/api/engineering/{pid}/chain/converge` | Yes | Latest convergence round report (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/bugs` | Yes | Record a bug (assess) on a pipeline (Phase 3 P3-12) |
+| GET | `/api/engineering/{pid}/chain/bugs` | Yes | List a pipeline's bugs with latest status (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/bugs/{bug_id}/fix` | Yes | Record a bug fix attempt: runs its test command for real, 5-round cap (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/bugs/{bug_id}/verify` | Yes | Record a bug verdict: verified / partial / failed (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/ideas` | Yes | Record an idea (intake) on a pipeline (Phase 3 P3-12) |
+| GET | `/api/engineering/{pid}/chain/ideas` | Yes | List a pipeline's ideas with latest stage (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/ideas/{idea_id}/advance` | Yes | Advance an idea: research → define → shape → decide (go / needs-clarification / kill) (Phase 3 P3-12) |
 | POST | `/api/engineering/{spec_id}/chain/review-package` | Yes | Build a BASE/HEAD diff review package; 422 on empty diff (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/review/{axis}` | Yes | Spec or quality review over a review package (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/review/{axis}/fix` | Yes | Fix loop, 5-round cap, fresh context on rounds 4-5 (Deep-read Wave-2) |
