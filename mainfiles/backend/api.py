@@ -282,6 +282,9 @@ from .api_routes.agents_routes import (  # noqa: F401
     run_custom_agent,
     update_agent,
 )
+# P3-13: importing this module registers the agent-template + team-roster
+# routes on the shared router.
+from .api_routes import agent_templates_routes  # noqa: F401
 from .api_routes.code_agent_routes import (  # noqa: F401
     chat_agent_run,
     code_agent_run,

@@ -93,6 +93,20 @@ export async function renderAgentHub(bodyEl) {
       <div id="hubFormWrap"></div>
       <h4 class="hub-section-title">Built-in agents</h4>
       <div class="hub-grid" id="hubBuiltins"></div>
+      <h4 class="hub-section-title">Agent templates</h4>
+      <p class="settings-hint">Curated starter personas across engineering, testing, security and research. Instantiate one to create a ready-made agent you can edit and run.</p>
+      <div class="lib-prompt-controls">
+        <label>Division
+          <select id="hubTemplateDivision" class="provider-key-input" aria-label="Template division">
+            <option value="">All divisions</option>
+            <option value="engineering">Engineering</option>
+            <option value="testing">Testing</option>
+            <option value="security">Security</option>
+            <option value="research">Research</option>
+          </select>
+        </label>
+      </div>
+      <div class="hub-grid" id="hubTemplates"><p class="settings-hint">Loading…</p></div>
       <h4 class="hub-section-title">My agents</h4>
       <div class="hub-grid" id="hubMine"><p class="settings-hint">Loading…</p></div>
       <div id="hubRunWrap"></div>
@@ -180,6 +194,52 @@ export async function renderAgentHub(bodyEl) {
     }
   });
   await loadMine(bodyEl);
+  await loadTemplates(bodyEl);
+  bodyEl.querySelector('#hubTemplateDivision')?.addEventListener('change', () => loadTemplates(bodyEl));
+}
+
+/** P3-13: curated agent templates — browse by division, instantiate to
+ *  create a ready-made custom agent. */
+async function loadTemplates(bodyEl) {
+  const wrap = bodyEl.querySelector('#hubTemplates');
+  if (!wrap) return;
+  const division = bodyEl.querySelector('#hubTemplateDivision')?.value || '';
+  try {
+    const url = division ? `/agent-templates?division=${encodeURIComponent(division)}` : '/agent-templates';
+    const templates = await (await apiFetch(url)).json();
+    if (!templates.length) {
+      wrap.innerHTML = '<p class="settings-hint">No templates in this division.</p>';
+      return;
+    }
+    wrap.innerHTML = templates.map((t) => `
+      <div class="hub-card" data-template-slug="${escapeHtml(t.slug)}">
+        <div class="hub-card-head"><i class="fa-solid fa-id-card"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <p>${escapeHtml(t.tagline || '')}</p>
+        <div class="settings-hint">${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}</div>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" data-template-instantiate><i class="fa-solid fa-plus"></i> Instantiate</button>
+        </div>
+      </div>`).join('');
+    wrap.querySelectorAll('[data-template-instantiate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const card = btn.closest('[data-template-slug]');
+        const slug = card?.dataset.templateSlug;
+        if (!slug) return;
+        btn.disabled = true;
+        try {
+          const data = await (await apiFetch(`/agent-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
+          showToast({ type: 'success', title: data.created ? `Agent "${data.agent.name}" created` : `Agent "${data.agent.name}" already exists` });
+          if (bodyEl.isConnected) await loadMine(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not instantiate template', message: err?.message });
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (e) {
+    wrap.innerHTML = `<p class="settings-hint">Could not load templates: ${escapeHtml(e?.message || e)}</p>`;
+  }
 }
 
 async function loadMine(bodyEl) {

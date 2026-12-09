@@ -47,6 +47,22 @@ export async function renderTeamsTab(bodyEl) {
       <p class="team-error" data-team-load-error role="alert" hidden></p>
       <button class="btn-secondary btn-sm" data-team-load-retry type="button" hidden>Retry loading teams</button>
       <div class="teams-results hidden" id="teamsResults"></div>
+      <section class="teams-rosters" aria-label="Team templates and rosters">
+        <h3>Team templates &amp; rosters</h3>
+        <p class="settings-hint">Start from a ready-made team, or move a roster of agents between accounts as JSON. Import always previews first: nothing is created until you confirm the preview.</p>
+        <div class="hub-grid" id="teamTemplates"><p class="settings-hint">Loading team templates…</p></div>
+        <div class="lib-prompt-controls">
+          <button class="btn-secondary btn-sm" id="teamRosterExport" type="button">Export my agents as a roster</button>
+        </div>
+        <label class="settings-hint">Roster JSON
+          <textarea id="teamRosterInput" class="provider-key-input" rows="4" placeholder='{"format": "sangam-team-roster", "version": 1, "name": "My team", "agents": [{"slug": "backend-engineer", "name": "Backend Engineer"}]}' aria-label="Roster JSON"></textarea>
+        </label>
+        <div class="lib-prompt-controls">
+          <button class="btn-secondary btn-sm" id="teamRosterDryRun" type="button">Preview import</button>
+          <button class="btn-primary btn-sm" id="teamRosterImport" type="button" disabled>Import roster</button>
+        </div>
+        <div id="teamRosterPreview"><p class="settings-hint">No import previewed yet. Paste a roster above and preview it to see what would be created, what already exists, and what is unknown.</p></div>
+      </section>
       <section class="teams-debate" aria-label="Debate">
         <h3>Debate</h3>
         <p class="settings-hint">Stage a structured debate between personas on one topic, then read the synthesis. Debates run server-side and need a configured model.</p>
@@ -116,6 +132,127 @@ export async function renderTeamsTab(bodyEl) {
   retry.addEventListener('click', loadTeams);
   await loadTeams();
   wireDebate(bodyEl);
+  wireTeamRosters(bodyEl);
+}
+
+/** P3-13: team templates (ready-made rosters) + roster export/import.
+ *  Import is two-step by design: Preview first (dry-run), then Import
+ *  with the preview token — the server refuses an import that skipped
+ *  the preview, or whose roster still has unknown entries. */
+async function wireTeamRosters(bodyEl) {
+  const list = bodyEl.querySelector('#teamTemplates');
+  const input = bodyEl.querySelector('#teamRosterInput');
+  const previewEl = bodyEl.querySelector('#teamRosterPreview');
+  const importBtn = bodyEl.querySelector('#teamRosterImport');
+  const dryRunBtn = bodyEl.querySelector('#teamRosterDryRun');
+  if (!list || !input || !previewEl || !importBtn || !dryRunBtn) return;
+  let previewToken = null;
+  let previewedRoster = null;
+
+  const renderPreview = (preview) => {
+    const section = (label, rows) => (rows?.length
+      ? `<p class="settings-hint">${label}: ${rows.map((r) => escapeHtml(r.name)).join(', ')}</p>`
+      : `<p class="settings-hint">${label}: none</p>`);
+    previewEl.innerHTML = section('Would create', preview.would_create)
+      + section('Already exists', preview.already_exists)
+      + section('Unknown', preview.unknown);
+  };
+  const resetPreview = (message) => {
+    previewToken = null;
+    previewedRoster = null;
+    importBtn.disabled = true;
+    if (message) previewEl.innerHTML = `<p class="settings-hint">${escapeHtml(message)}</p>`;
+  };
+  input.addEventListener('input', () => resetPreview('Roster changed — preview again before importing.'));
+
+  try {
+    const templates = await (await apiFetch('/team-templates')).json();
+    if (!list.isConnected) return;
+    list.innerHTML = templates.length ? templates.map((t) => `
+      <div class="hub-card" data-team-template-slug="${escapeHtml(t.slug)}">
+        <div class="hub-card-head"><i class="fa-solid fa-users"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <p>${escapeHtml(t.description || '')}</p>
+        <div class="settings-hint">${(t.members || []).map((m) => escapeHtml(m.name)).join(', ')}</div>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" data-team-template-instantiate><i class="fa-solid fa-plus"></i> Instantiate team</button>
+        </div>
+      </div>`).join('') : '<p class="settings-hint">No team templates available.</p>';
+    list.querySelectorAll('[data-team-template-instantiate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const slug = btn.closest('[data-team-template-slug]')?.dataset.teamTemplateSlug;
+        if (!slug) return;
+        btn.disabled = true;
+        try {
+          const data = await (await apiFetch(`/team-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
+          showToast({ type: 'success', title: `Team "${slug}" ready`, message: `${data.created.length} agent(s) created, ${data.already_existed.length} already existed.` });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not instantiate team', message: err?.message });
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (err) {
+    if (list.isConnected) list.innerHTML = `<p class="settings-hint">Could not load team templates: ${escapeHtml(err?.message || err)}</p>`;
+  }
+
+  bodyEl.querySelector('#teamRosterExport')?.addEventListener('click', async () => {
+    try {
+      const roster = await (await apiFetch('/teams/export', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent_ids: [] }),
+      })).json();
+      input.value = JSON.stringify(roster, null, 2);
+      resetPreview('Exported your agents as a roster. Preview before importing it anywhere.');
+      showToast({ type: 'success', title: 'Roster exported', message: `${(roster.agents || []).length} agent(s) in the roster.` });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Export failed', message: err?.message });
+    }
+  });
+
+  dryRunBtn.addEventListener('click', async () => {
+    let roster;
+    try {
+      roster = JSON.parse(input.value);
+    } catch {
+      resetPreview('That is not valid JSON. Fix the roster and preview again.');
+      return;
+    }
+    try {
+      const preview = await (await apiFetch('/teams/import/dry-run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roster }),
+      })).json();
+      if (!previewEl.isConnected) return;
+      renderPreview(preview);
+      if ((preview.unknown || []).length) {
+        resetPreview('This roster has unknown entries — remove them and preview again. Nothing was created.');
+        renderPreview(preview);
+        return;
+      }
+      previewToken = preview.preview_token;
+      previewedRoster = roster;
+      importBtn.disabled = false;
+    } catch (err) {
+      resetPreview(`Preview failed: ${err?.message || err}`);
+    }
+  });
+
+  importBtn.addEventListener('click', async () => {
+    if (!previewToken || !previewedRoster) return;
+    importBtn.disabled = true;
+    try {
+      const data = await (await apiFetch('/teams/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roster: previewedRoster, preview_token: previewToken }),
+      })).json();
+      showToast({ type: 'success', title: `Roster "${data.roster_name}" imported`, message: `${data.created.length} agent(s) created, ${data.already_existed.length} already existed.` });
+      resetPreview('Import complete. Paste another roster to import more.');
+    } catch (err) {
+      showToast({ type: 'error', title: 'Import failed', message: err?.message });
+      importBtn.disabled = false;
+    }
+  });
 }
 
 /** SG-0010 (D-UIP2-1): frontend caller for Teams debates. The run
