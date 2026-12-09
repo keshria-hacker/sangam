@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import wave
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -57,6 +57,22 @@ def _audio_fixture():
 
 GENERATED_WAV = _audio_fixture()
 
+def _route_collector(routes):
+    """Playwright route handler that records matching routes.
+
+    A plain function, NOT a bare ``list.append``: Playwright 1.64's
+    ``wrap_handler`` does ``setattr(handler, ...)``, which raises
+    ``AttributeError`` on builtin bound methods. FIN-7's ruff PLW0108
+    auto-fix inlined every recording lambda to a bare ``.append`` and
+    broke the smoke run at startup (and the tabs run at its first such
+    site); FIN-10 (D-FIN10-1) routes every recording handler through
+    here. ``tests/test_smoke_route_handlers.py`` pins it.
+    """
+    def handler(route):
+        routes.append(route)
+    return handler
+
+
 
 class SmokeDirectory(tempfile.TemporaryDirectory):
     def cleanup(self):
@@ -77,11 +93,9 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
     def copyfile(self, source, outputfile):
-        try:
+        # Reload and browser shutdown can cancel an in-flight static response.
+        with suppress(BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
             super().copyfile(source, outputfile)
-        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
-            # Reload and browser shutdown can cancel an in-flight static response.
-            pass
 
 
 class SmokeFrontendServer(ThreadingHTTPServer):
@@ -260,7 +274,10 @@ def verify_file_links(page):
     # End-to-end: Knowledge loads the graph (populating the registry),
     # then a scripted reply mentioning fixture paths renders links,
     # and clicking one opens Knowledge on the file's symbol.
-    page.locator('[data-nav="knowledge"]').click()
+    # D-SB-12: the rail is gone — Knowledge opens from the palette.
+    page.keyboard.press('Control+p')
+    page.locator('#paletteInput').fill('Open Knowledge')
+    page.locator('#paletteInput').press('Enter')
     knowledge = page.locator('#tabbody-tool-knowledge')
     knowledge.locator('#knIncludeCode').check()
     graph = knowledge.locator('#knGraph')
@@ -504,11 +521,11 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
 
     # --- SG-0369: interrupted first turn survives a reload ----------
-    page.locator('#tabAdd').click()
-    recovery = page.get_by_role('menuitemcheckbox', name='Recover Chat drafts on reload')
-    expect(recovery).to_have_attribute('aria-checked', 'false')
-    recovery.click()
-    expect(recovery).to_have_attribute('aria-checked', 'true')
+    # FIN-6 (D-FIN-6-2): the "+" picker toggle moved to Settings ›
+    # Privacy & Data in REF-4 (M-P34); drive the same exported setter
+    # the Settings checkbox calls.
+    assert _chat_draft_recovery_enabled(page) is False
+    _set_chat_draft_recovery(page, True)
     composer.fill('Interrupt this smoke reply')
     page.locator('#sendBtn').click()
     expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
@@ -528,6 +545,13 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
     continue_reply = page.get_by_role('button', name='Continue reply')
     expect(continue_reply).to_be_visible()
+    # FIN-6: the model catalog loads asynchronously after reload, and a
+    # Continue clicked while it is still settling can silently do nothing
+    # (observed once in four focused runs, under parallel load: the click
+    # landed but no stream request followed within 30 s). Wait for the
+    # mock model the same way the first send does above, so late async
+    # restores have settled before the click.
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
     with page.expect_request('**/api/chat/stream') as continuation:
         continue_reply.click()
     request = continuation.value.post_data_json
@@ -875,27 +899,23 @@ def verify_hosted_media_replies(page):
     })
     expect(page.locator('#fileChips')).to_contain_text('original recording.wav')
     prompts = []
-
-    def confirm_audio(dialog, *, accepted):
-        prompts.append(dialog.message)
-        if accepted:
-            dialog.accept()
-        else:
-            dialog.dismiss()
-
+    # REF-9 (D-REF-20): the WAV confirm is the styled overlay now.
     # SG-0429 note (2026-12-05): the old `page.once` + immediate assert
     # raced the confirm dialog — on a fast run the assert ran before
-    # the dialog opened. Wait for the dialog explicitly instead.
-    with page.expect_event('dialog') as first_dialog:
-        page.locator('#sendBtn').click()
-    confirm_audio(first_dialog.value, accepted=False)
+    # the dialog opened. Wait for the overlay explicitly instead.
+    overlay = page.locator('.confirm-overlay')
+    page.locator('#sendBtn').click()
+    expect(overlay).to_be_visible()
+    prompts.append(overlay.inner_text())
+    overlay.get_by_role('button', name='Cancel').click()
     expect(composer_image).to_have_value('Create the hosted audio reply fixture')
     expect(page.locator('#fileChips')).to_contain_text('original recording.wav')
     expect(reply_format).to_have_value('audio')
-    assert prompts and prompts[-1].startswith('Send the original WAV recording to OpenAI')
-    page.once('dialog', lambda dialog: confirm_audio(dialog, accepted=True))
+    assert prompts and 'Send the original WAV recording to OpenAI' in prompts[-1]
     with page.expect_request(stream_route) as hosted_audio:
         page.locator('#sendBtn').click()
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Send').click()
     audio_payload = hosted_audio.value.post_data_json
     assert hosted_audio.value.headers['content-type'] == 'application/vnd.sangam.chat-audio+json'
     assert audio_payload['reply_media'] == 'audio' and audio_payload['allow_tools'] is False
@@ -905,7 +925,9 @@ def verify_hosted_media_replies(page):
     expect(reply_format).to_have_value('')
     expect(generated_reply).to_contain_text('This is the spoken fixture.')
     inline_load = generated_reply.get_by_role('button', name='Load audio', exact=True)
-    rejected_audio = lambda route: route.fulfill(status=503, json={'detail': 'Fixture audio read failure'})
+    def rejected_audio(route):
+        return route.fulfill(status=503, json={'detail': 'Fixture audio read failure'})
+
     page.route(media_path, rejected_audio)
     inline_load.press('Enter')
     expect(generated_reply.locator('[data-audio-status]')).to_have_text('Could not load the audio player. Try again.')
@@ -1041,7 +1063,7 @@ def verify_openrouter_image_studio(app_page):
         assert not errors, errors
     finally:
         page.close()
-    print('PASS: OpenRouter Image Studio refreshes and submits the exact model, keeps newer drafts and restores images only for their account at 320 pixels', flush=True)
+    print('PASS: OpenRouter Image refreshes and submits the exact model, keeps newer drafts and restores images only for their account at 320 pixels', flush=True)
 
 
 def verify_project_chat_sharing(page, backend_url):
@@ -1145,19 +1167,22 @@ def verify_project_chat_sharing(page, backend_url):
         controls.get_by_text('Review public conversation links', exact=True).press('Enter')
         expect(controls).to_contain_text('Snapshot fixture project')
         expect(controls.locator('input, textarea, a[href*="#"]')).to_have_count(0)
-        # D-STAB14-11: revoking confirms first (window.confirm, deliberate
-        # SG-0384 safety) — accept it as a user would, or Playwright's
-        # auto-dismiss aborts the revoke and no DELETE reaches the backend.
-        page.once('dialog', lambda dialog: dialog.accept())
+        # D-STAB14-11: revoking confirms first (REF-9: the styled
+        # overlay, not window.confirm) — accept it as a user would, or
+        # the revoke never fires and no DELETE reaches the backend.
+        overlay = page.locator('.confirm-overlay')
         controls.get_by_role('button', name=re.compile('Revoke link for assistant message in Snapshot fixture conversation')).press('Enter')
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Revoke link').click()
         expect(controls.get_by_role('status')).to_contain_text('1 active links shown.')
         guest_message.reload(wait_until='domcontentloaded')
         expect(guest_message.get_by_role('status')).to_contain_text('invalid or has expired')
         guest.reload(wait_until='domcontentloaded')
         expect(guest.locator('#transcript')).to_contain_text('Added before publishing.')
         revoke = controls.get_by_role('button', name='Revoke link for Snapshot fixture conversation')
-        page.once('dialog', lambda dialog: dialog.accept())
         revoke.press('Enter')
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Revoke link').click()
         expect(controls.get_by_role('status')).to_contain_text('Public link revoked.')
         expect(controls.get_by_role('status')).to_contain_text('No public links are active.')
         expect(controls.get_by_role('button', name='Refresh public links')).to_be_focused()
@@ -1316,7 +1341,7 @@ def _api_request(backend_url, path, token=None, method='GET', data=None):
         return error.code, error.read()
 
 
-def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url, token, db_path):
+def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url, token, *, db_path):
     """Two-account Design ownership in the real app.
 
     The signed-in owner claims the legacy fixture design, a second
@@ -1411,10 +1436,42 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
     if db_path is None:
         print('SKIP: Design ownership browser check needs the isolated database path.', flush=True)
     else:
-        verify_design_ownership_in_browser(page, browser, frontend_url, backend_url, token, db_path)
+        verify_design_ownership_in_browser(page, browser, frontend_url, backend_url, token, db_path=db_path)
 
 
-def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
+def _workspace_memory_enabled(page):
+    return page.evaluate("async () => (await import('/js/features/tabs/tabs.js')).getWorkspaceMemoryPreference().enabled")
+
+
+def _set_workspace_memory(page, enabled):
+    # FIN-6 (D-FIN-6-2): REF-4 (M-P34) moved this toggle from the "+"
+    # picker to Settings › Privacy & Data; drive the same exported setter
+    # the Settings checkbox calls (privacy.js), so the reload assertions
+    # below still prove the behaviour end-to-end.
+    assert page.evaluate("async (next) => (await import('/js/features/tabs/tabs.js')).setWorkspaceMemoryEnabled(next)", enabled) is True
+    assert _workspace_memory_enabled(page) is enabled
+
+
+def _chat_draft_recovery_enabled(page):
+    return page.evaluate("async () => (await import('/js/features/chat/draft_recovery.js')).getDraftRecoveryPreference().enabled")
+
+
+def _set_chat_draft_recovery(page, enabled):
+    # FIN-6 (D-FIN-6-2): same REF-4 move as workspace memory above.
+    assert page.evaluate("async (next) => (await import('/js/features/chat/draft_recovery.js')).setDraftRecoveryEnabled(next)", enabled) is True
+    assert _chat_draft_recovery_enabled(page) is enabled
+
+
+def _document_draft_recovery_enabled(page):
+    return page.evaluate("async () => (await import('/js/features/create/document_drafts.js')).getDocumentDraftRecoveryPreference().enabled")
+
+
+def _set_document_draft_recovery(page, enabled):
+    # FIN-6 (D-FIN-6-2): same REF-4 move as workspace memory above.
+    assert page.evaluate("async (next) => (await import('/js/features/create/document_drafts.js')).setDocumentDraftRecoveryEnabled(next)", enabled) is True
+    assert _document_draft_recovery_enabled(page) is enabled
+
+def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,  # noqa: PLR0912, PLR0911 — run_browser dispatches ~50 check suites by flags; branches are the dispatch table and returns are per-suite early exits, not nested logic
                 media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False,
                 code_completeness_only=False, file_links_only=False, continue_retry_only=False, eval_only=False, db_path=None):
     with sync_playwright() as pw:
@@ -1451,7 +1508,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
-                page.route('**/api/models', lambda route: pending_models.append(route))
+                page.route('**/api/models', _route_collector(pending_models))
             context.add_init_script(f"if (window === window.top) localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});")
             register_smoke_account(backend_url)
             page.goto(frontend_url, wait_until='domcontentloaded', timeout=60000)
@@ -1533,24 +1590,39 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute('**/api/models')
             expect(page.locator('#fileChips')).to_contain_text('early.txt')
             page.get_by_role('button', name='Remove early.txt').click()
-            page.locator('[data-nav="library"]').click()
-            expect(page.locator('[data-nav="home"]')).to_have_count(0)
+            # D-SB-12: the rail is gone — Library opens from the palette;
+            # the second open must still focus the singleton tab, not
+            # create a second one. The aria-current assertion used to
+            # read the rail item's active state; the tab's aria-selected
+            # is the equivalent now.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
+            # Opening Library creates no Home tab (the old assertion
+            # scoped this to the tab strip against the rail button).
+            expect(page.locator('[data-tab-id="tool-home"]')).to_have_count(0)
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'false')
-            page.locator('[data-nav="library"]').click()
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_count(1)
             page.locator('#mainTab').click()
-            expect(page.locator('[data-nav="chat"]')).to_have_count(0)
             expect(page.get_by_role('tab', name='Chat', exact=True)).to_have_attribute('aria-selected', 'true')
             expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(1)
             page.locator('[data-tab-id="tool-library"]').click()
-            expect(page.locator('[data-nav="library"]')).to_have_attribute('aria-current', 'page')
+            expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
             page.locator('#toolViewClose').click()
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_count(0)
             expect(page.locator('#messageInput')).to_have_value('Preserve this unsent draft')
             print('PASS: early startup draft and sidebar/tab identity, selection, close and draft retention', flush=True)
             page.locator('#tabAdd').click()
-            expect(page.locator('[data-tab-page="home"]')).to_have_count(0)
+            # REF-15: REF-10 (D-REF-16-A) made Overview a TOOL_DEFS page
+            # (D-SB-12: the rail entry is gone, but Overview is still a
+            # page), so the '+' picker lists it — this count-0 assertion,
+            # written when 'home' was no page at all, fails at base too.
+            # Assert the intended design instead: Overview is offered once.
+            expect(page.locator('[data-tab-page="home"]')).to_have_count(1)
             page.locator('[data-tab-tool="library.templates"]').click()
             expect(page.locator('#toolView')).to_contain_text('Prompt templates')
             page.locator('#mainTab').click()
@@ -1564,18 +1636,18 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(files_tab).to_have_attribute('aria-selected', 'true')
             files_panel = page.locator('[id="tabbody-feat-knowledge.files"]')
             expect(files_panel.get_by_role('heading', name='Files')).to_be_visible()
-            files_panel.get_by_role('searchbox', name='Filename').fill('not-present.txt')
+            files_panel.get_by_role('searchbox', name='Search files').fill('not-present.txt')
             files_panel.get_by_role('button', name='Search files').click()
-            expect(files_panel.locator('[data-file-status]')).to_have_text('No matching files.')
+            expect(files_panel.locator('[data-file-status]')).to_have_text('No results for "not-present.txt".')
             project_id = page.evaluate('''async () => {
                 const { apiPost } = await import('/js/shared/http.js');
                 const result = await apiPost('/projects', { name: 'Files workspace fixture' });
                 return (await result.json()).id;
             }''')
-            files_panel.get_by_role('button', name='Refresh projects').click()
+            files_panel.get_by_role('button', name='Refresh project list').click()
             project_scope = files_panel.get_by_role('combobox', name='File scope')
             expect(project_scope).to_contain_text('Files workspace fixture')
-            filename = files_panel.get_by_role('searchbox', name='Filename')
+            filename = files_panel.get_by_role('searchbox', name='Search files')
             filename.fill('files-workspace.txt')
             filename.press('Enter')
             files_panel.get_by_text('Upload a file', exact=True).click()
@@ -1586,17 +1658,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             })
             expect(files_tab).to_have_attribute('data-unsaved-workspace', '')
             pending_uploads = []
-            page.route(file_route, lambda route: pending_uploads.append(route))
+            page.route(file_route, _route_collector(pending_uploads))
             with page.expect_request(lambda request: request.url.endswith('/api/files') and request.method == 'POST'):
                 files_panel.get_by_role('button', name='Upload document').click()
             close_prompts = []
-
-            def keep_files_open(dialog):
-                close_prompts.append(dialog.message)
-                dialog.dismiss()
-
-            page.once('dialog', keep_files_open)
+            # REF-9 (D-REF-20): workspace closes confirm through the
+            # styled overlay, not a native dialog.
+            overlay = page.locator('.confirm-overlay')
             page.locator('#toolViewClose').press('Enter')
+            expect(overlay).to_be_visible()
+            close_prompts.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
             assert close_prompts and 'leave submitted server requests running' in close_prompts[0]
             expect(upload_input).to_have_js_property('disabled', True)
             pending_uploads[0].continue_()
@@ -1627,7 +1699,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             project_scope.select_option(project_id)
             row.locator('summary').press('Enter')
             row.get_by_role('button', name='Remove from project').press('Enter')
-            expect(files_panel.locator('[data-file-status]')).to_have_text('No matching files.')
+            expect(files_panel.locator('[data-file-status]')).to_have_text('No results for "files-workspace.txt".')
             expect(project_scope).to_be_focused()
             project_scope.select_option('')
             expect(row).to_be_visible()
@@ -1644,25 +1716,29 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                     route.fallback()
 
             page.route(delete_route, hold_file_deletion)
-            page.once('dialog', lambda dialog: dialog.dismiss())
             delete_file.press('Enter')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             assert not deleting
             expect(delete_file).to_be_focused()
-            page.once('dialog', lambda dialog: dialog.accept())
             with page.expect_request(lambda request: request.method == 'DELETE' and '/api/files/' in request.url):
                 delete_file.press('Enter')
+                expect(overlay).to_be_visible()
+                overlay.get_by_role('button', name='Permanently delete').click()
             expect(files_panel.locator('.files-workspace')).to_have_attribute('data-workspace-pending-action', '')
-            page.once('dialog', lambda dialog: dialog.dismiss())
             files_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(files_tab).to_have_attribute('aria-selected', 'true')
             delete_file.focus()
             deleting[0].fulfill(status=503, json={'detail': 'Temporary service outage'})
             expect(files_panel.locator('[data-file-action-status]')).to_have_text('Temporary service outage')
             expect(original).to_be_visible()
             expect(delete_file).to_be_focused()
-            page.once('dialog', lambda dialog: dialog.accept())
             with page.expect_request(lambda request: request.method == 'DELETE' and '/api/files/' in request.url):
                 delete_file.press('Enter')
+                expect(overlay).to_be_visible()
+                overlay.get_by_role('button', name='Permanently delete').click()
             expect(files_panel.locator('.files-workspace')).to_have_attribute('data-workspace-pending-action', '')
             deleting[1].fulfill(status=503, json={'detail': {
                 'code': 'file_cleanup_pending', 'message': 'Search data is unavailable. Retry deleting this file.',
@@ -1672,10 +1748,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(row).to_contain_text('Deletion is pending.')
             expect(row.get_by_role('button', name='Download original files-workspace.txt')).to_have_count(0)
             page.unroute(delete_route, hold_file_deletion)
-            page.once('dialog', lambda dialog: dialog.accept())
             with page.expect_response(lambda response: response.request.method == 'DELETE'
                                       and '/api/files/' in response.url) as deleted:
                 retry_delete.press('Enter')
+                expect(overlay).to_be_visible()
+                overlay.get_by_role('button', name='Continue deleting').click()
             assert deleted.value.status == 204
             expect(row).to_have_count(0)
             expect(filename).to_be_focused()
@@ -1707,7 +1784,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(files_chat).to_have_value(file_draft)
             page.unroute(model_catalog_route)
             pending_provider_status = []
-            page.route(provider_status_route, lambda route: pending_provider_status.append(route))
+            page.route(provider_status_route, _route_collector(pending_provider_status))
             model_search = page.locator('#modelSearch')
             expect(model_search).to_be_focused()
             with page.expect_response(model_catalog_route) as retry_catalog:
@@ -1723,7 +1800,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             model_search.press('ArrowDown')
             expect(model_option).to_be_focused()
             pending_provider_status[0].fulfill(json=[{'id': 'mock', 'label': 'Mock', 'state': 'local'}])
-            expect(page.locator('.model-group-label')).to_have_text('Mock · Local runtime')
+            expect(page.locator('.model-group-label')).to_have_text('Mock · Local test model')
             expect(page.locator('#connPulse')).to_have_text('Local providers only')
             expect(model_option).to_be_focused()
             page.unroute(provider_status_route)
@@ -1777,14 +1854,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
 
             def keep_pending_project_open():
                 confirmations = []
-
-                def dismiss_close(dialog):
-                    confirmations.append(dialog.message)
-                    dialog.dismiss()
-
-                page.once('dialog', dismiss_close)
-                with page.expect_event('dialog'):
-                    project_tab.press('Delete')
+                # REF-9 (D-REF-20): workspace closes confirm through the
+                # styled overlay, not a native dialog.
+                project_tab.press('Delete')
+                expect(overlay).to_be_visible()
+                confirmations.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Cancel').click()
                 assert 'submitted server requests running' in confirmations[0]
                 expect(projects.get_by_role('heading', name='Projects')).to_be_visible()
 
@@ -1868,18 +1943,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('combobox', name='Add saved document').select_option(value=saved_document)
             membership_route = f'**/api/projects/{settings_project_id}/documents/{saved_document}'
             pending_membership = []
-            page.route(membership_route, lambda route: pending_membership.append(route))
+            page.route(membership_route, _route_collector(pending_membership))
             with page.expect_request(membership_route):
                 projects.get_by_role('button', name='Add document', exact=True).click()
             membership_warnings = []
 
-            def close_pending_projects(dialog):
-                membership_warnings.append(dialog.message)
-                dialog.accept()
-
-            page.once('dialog', close_pending_projects)
-            with page.expect_event('dialog'):
-                project_tab.press('Delete')
+            project_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            membership_warnings.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Close').click()
             assert 'submitted server requests running' in membership_warnings[0]
             expect(project_tab).to_have_count(0)
             with page.expect_response(membership_route) as membership_saved:
@@ -1913,9 +1985,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('combobox', name='Add saved webpage').select_option(value=saved_webpage)
             projects.get_by_role('button', name='Add webpage', exact=True).click()
             expect(projects.get_by_role('button', name='Remove https://example.com/project-brief')).to_be_visible()
-            page.once('dialog', lambda dialog: dialog.accept())
             with page.expect_download() as project_download:
                 projects.get_by_role('button', name='Export project snapshot').click()
+                expect(overlay).to_be_visible()
+                overlay.get_by_role('button', name='Export').click()
             snapshot = json.loads(project_download.value.path().read_text(encoding='utf-8'))
             assert snapshot['version'] == 1
             assert snapshot['project']['name'] == 'Browser project'
@@ -1927,9 +2000,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert snapshot['notes'][0]['id'] == saved_note
             assert snapshot['webpages'][0]['id'] == saved_webpage
             projects.get_by_role('checkbox', name='Include saved source text').check()
-            page.once('dialog', lambda dialog: dialog.accept())
             with page.expect_download() as portable_download:
                 projects.get_by_role('button', name='Export project snapshot').click()
+                expect(overlay).to_be_visible()
+                overlay.get_by_role('button', name='Export').click()
             portable = json.loads(portable_download.value.path().read_text(encoding='utf-8'))
             assert portable['version'] == 2
             assert portable['documents'][0]['content'] == 'Browser document search marker'
@@ -1974,7 +2048,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             })
             import_route = '**/api/projects/import'
             import_writes = []
-            page.route(import_route, lambda route: import_writes.append(route))
+            page.route(import_route, _route_collector(import_writes))
             with page.expect_request(import_route):
                 projects.get_by_role('button', name='Import as new project').click()
             keep_pending_project_open()
@@ -2233,19 +2307,19 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(delivery).to_contain_text('Excerpts from attached documents may be included.')
                 delivery.get_by_role('button', name='Close estimate').press('Enter')
                 confirmations = []
-                def dismiss_routing(dialog):
-                    confirmations.append(dialog.message)
-                    dialog.dismiss()
-                page.once('dialog', dismiss_routing)
-                with page.expect_event('dialog'):
-                    page.locator('#sendBtn').click()
+                # REF-9 (D-REF-20): the routing confirm is the styled
+                # overlay now — Cancel keeps the draft unsent.
+                page.locator('#sendBtn').click()
+                expect(overlay).to_be_visible()
+                confirmations.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Cancel').click()
                 assert 'fixture-provider' in confirmations[0]
                 assert 'Excerpts from attached documents may be included.' in confirmations[0]
                 expect(files_chat).to_have_value('Keep this draft on the selected provider')
                 expect(page.locator('#messages .msg.user')).to_have_count(0)
                 page.unroute(routing_route)
                 routing_checks = []
-                page.route(routing_route, lambda route: routing_checks.append(route))
+                page.route(routing_route, _route_collector(routing_checks))
                 with page.expect_request(routing_route):
                     page.locator('#sendBtn').click()
                 page.evaluate('''async (id) => {
@@ -2255,11 +2329,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                     window.restoreSelectedProvider = () => selectModel(previous, {silent:true});
                     selectModel(getModels().find(model => model.id === id), {silent:true});
                 }''', target_model)
-                page.on('dialog', dismiss_routing)
                 routing_checks[0].fulfill(json={'matched': True, 'model_id': target_model})
+                # REF-9: the old dialog safety net becomes an overlay
+                # safety net — a second routing confirm would stall the
+                # send, so record and Cancel it if one appears. It must
+                # not appear: exactly one routing confirmation happened.
+                page.wait_for_timeout(1000)
+                if overlay.is_visible():
+                    confirmations.append(overlay.inner_text())
+                    overlay.get_by_role('button', name='Cancel').click()
                 expect(page.get_by_text('Model selection changed. Review your draft and send again.')).to_be_visible()
                 assert len(confirmations) == 1
-                page.remove_listener('dialog', dismiss_routing)
                 expect(files_chat).to_have_value('Keep this draft on the selected provider')
                 expect(page.locator('#messages .msg.user')).to_have_count(0)
                 page.evaluate('restoreSelectedProvider()')
@@ -2303,7 +2383,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#mainTab').click()
             expect(files_chat).to_have_value(file_draft)
             print('PASS: global content search opens saved documents and leaves the Chat draft intact', flush=True)
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             page.locator('[data-cat="appearance"]').click()
             page.get_by_role('combobox', name='Accent color').select_option('blue')
             page.get_by_role('combobox', name='Font family').select_option('serif')
@@ -2334,7 +2418,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(settings.get_by_role('combobox', name='Font family')).to_be_visible()
             provider_catalog_url = '**/api/settings/providers'
             pending_catalog = []
-            page.route(provider_catalog_url, lambda route: pending_catalog.append(route))
+            page.route(provider_catalog_url, _route_collector(pending_catalog))
             try:
                 settings_search.fill('Gemini credential')
                 direct_key = settings.get_by_role('button', name='Gemini API key', exact=True)
@@ -2345,7 +2429,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 settings.get_by_role('button', name='Smart gateway endpoint', exact=True).press('Enter')
                 endpoint = settings.get_by_label('Smart gateway endpoint', exact=True)
                 expect(endpoint).to_be_focused()
-                pending_catalog[0].continue_()
+                # FIN-6 (D-FIN-6-5): continue EVERY held catalog request,
+                # not just the first — one navigation can issue two (two
+                # section renders 45 ms apart), and the live section can
+                # be waiting on the second while the first is orphaned;
+                # leaving it held strands the section on "Loading…".
+                for held_catalog in pending_catalog:
+                    held_catalog.continue_()
                 expect(endpoint).to_be_focused()
             finally:
                 page.unroute(provider_catalog_url)
@@ -2354,9 +2444,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(settings.get_by_label('Gemini API key', exact=True)).to_be_focused()
             settings_search.fill('enable analytics')
             settings.get_by_role('button', name='Analytics feature', exact=True).press('Enter')
-            analytics_control = settings.get_by_role('button', name='Analytics', exact=True)
+            # D-POL-16 (R-31): Features rows are switch checkboxes now, not
+            # On/Off buttons — same control, role checkbox + aria-checked.
+            analytics_control = settings.get_by_role('checkbox', name='Analytics', exact=True)
             expect(analytics_control).to_be_focused()
-            expect(analytics_control).to_have_attribute('aria-pressed', 'false')
+            # Native checkbox: the off state is the checked property,
+            # not an aria-checked attribute (the old button used aria-pressed).
+            expect(analytics_control).not_to_be_checked()
             settings_search.fill('example calendar')
             settings.get_by_role('button', name='Example Calendar', exact=True).press('Enter')
             calendar = settings.get_by_role('group', name='Example Calendar', exact=True)
@@ -2374,18 +2468,18 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             studio_voice = '**/api/features/voice'
             preset_requests = []
             preset_warnings = []
-            page.route(studio_voice, lambda route: preset_requests.append(route))
+            page.route(studio_voice, _route_collector(preset_requests))
             try:
                 with page.expect_request(studio_voice):
                     apply_studio.press('Enter')
                 expect(apply_studio).to_be_disabled()
 
-                def keep_presets_open(dialog):
-                    preset_warnings.append(dialog.message)
-                    dialog.dismiss()
-
-                page.once('dialog', keep_presets_open)
+                # REF-9 (D-REF-20): workspace closes confirm through
+                # the styled overlay — Cancel keeps the tab open.
                 page.locator('#toolViewClose').press('Enter')
+                expect(overlay).to_be_visible()
+                preset_warnings.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Cancel').click()
                 assert preset_warnings and 'leave submitted server requests running' in preset_warnings[0].lower(), preset_warnings
                 preset_requests[0].fulfill(status=503, json={'detail': 'Fixture voice unavailable'})
                 expect(settings.locator('[data-preset-status]')).to_have_text(
@@ -2437,8 +2531,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             settings_search.fill('LAN device QR')
             settings.get_by_role('button', name='Device pairing', exact=True).press('Enter')
             expect(settings.get_by_role('region', name='Device pairing', exact=True)).to_be_focused()
-            page.once('dialog', lambda dialog: dialog.dismiss())
             settings_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(settings_tab).to_be_visible()
             settings_search.fill('Gemini credential')
             settings.get_by_role('button', name='Provider API keys', exact=True).press('Enter')
@@ -2446,19 +2541,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(groq_key).to_have_value('synthetic-unsaved-groq-draft')
             pending_provider_key = []
             provider_key_url = '**/api/settings/providers/gemini/key'
-            page.route(provider_key_url, lambda route: pending_provider_key.append(route))
+            page.route(provider_key_url, _route_collector(pending_provider_key))
             with page.expect_request(provider_key_url):
                 provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save key').click()
             expect(provider_section.locator('[data-workspace-pending-action]')).to_have_count(1)
             provider_warnings = []
 
-            def keep_provider_open(dialog):
-                provider_warnings.append(dialog.message)
-                dialog.dismiss()
-
-            page.once('dialog', keep_provider_open)
-            with page.expect_event('dialog'):
-                settings_tab.press('Delete')
+            settings_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            provider_warnings.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
             assert 'submitted server requests running' in provider_warnings[0]
             gemini_key.fill('synthetic-newer-gemini-draft')
             pending_provider_key[0].fulfill(json={'ok': True})
@@ -2499,6 +2591,41 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(privacy.locator('[data-privacy-current]')).to_contain_text('active projects')
             expect(privacy.locator('[data-privacy-archived]')).to_contain_text('archived projects')
             expect(privacy.get_by_role('checkbox', name='Recover Chat drafts on reload')).to_be_enabled()
+            # FIN-6 (D-FIN-6-2): REF-4 (M-P34) moved the workspace-memory
+            # and draft-recovery toggles here from the "+" picker — prove
+            # the three checkboxes actually drive the setters (the smoke
+            # flow elsewhere drives the setters directly). Each toggle is
+            # switched on and back off, so the rest of the run starts from
+            # the defaults (all off on a fresh login).
+            storage_note = privacy.locator('[data-privacy-storage]')
+            memory_setting = privacy.get_by_role('checkbox', name='Remember open workspaces')
+            expect(memory_setting).to_be_enabled()
+            expect(memory_setting).not_to_be_checked()
+            memory_setting.check()
+            expect(memory_setting).to_be_checked()
+            assert _workspace_memory_enabled(page) is True
+            expect(storage_note).to_have_text('Workspace memory preference updated.')
+            memory_setting.uncheck()
+            expect(memory_setting).not_to_be_checked()
+            assert _workspace_memory_enabled(page) is False
+            chat_recovery_setting = privacy.get_by_role('checkbox', name='Recover Chat drafts on reload')
+            expect(chat_recovery_setting).not_to_be_checked()
+            chat_recovery_setting.check()
+            expect(chat_recovery_setting).to_be_checked()
+            assert _chat_draft_recovery_enabled(page) is True
+            expect(storage_note).to_have_text('Draft recovery preference updated.')
+            chat_recovery_setting.uncheck()
+            expect(chat_recovery_setting).not_to_be_checked()
+            assert _chat_draft_recovery_enabled(page) is False
+            document_recovery_setting = privacy.get_by_role('checkbox', name='Recover Documents drafts on reload')
+            expect(document_recovery_setting).not_to_be_checked()
+            document_recovery_setting.check()
+            expect(document_recovery_setting).to_be_checked()
+            assert _document_draft_recovery_enabled(page) is True
+            expect(storage_note).to_have_text('Draft recovery preference updated.')
+            document_recovery_setting.uncheck()
+            expect(document_recovery_setting).not_to_be_checked()
+            assert _document_draft_recovery_enabled(page) is False
             new_chat_memory_default = settings.get_by_role('checkbox', name='Use saved memory in new chats')
             expect(new_chat_memory_default).to_be_checked()
             with page.expect_response(lambda response: response.url.endswith('/api/user/settings')
@@ -2522,7 +2649,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Privacy & Data reads real summaries and opens service controls by keyboard', flush=True)
             page.evaluate("""async () => {
                 const {apiPost} = await import('/js/shared/http.js');
-                await apiPost('/features/analytics', {enabled: true});
+                const res = await apiPost('/features/analytics', {enabled: true});
+                // OPT-10 (D-OPT8-4 follow-up): the OPT-8 shared getFeatures()
+                // cache is only seeded by the UI toggle path (sections.js) —
+                // a direct API enable leaves the cached map stale (analytics
+                // off), so the Usage section keeps its off-state text until
+                // a reload. Seed it from the toggle response, exactly as the
+                // UI toggle does, so the section re-renders enabled below.
+                const { updateFeaturesCache } = await import('/js/shared/features.js');
+                updateFeaturesCache((await res.json()).features);
             }""")
             try:
                 usage = page.evaluate('''async () => {
@@ -2574,7 +2709,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             finally:
                 page.evaluate("""async () => {
                     const {apiPost} = await import('/js/shared/http.js');
-                    await apiPost('/features/analytics', {enabled: false});
+                    const res = await apiPost('/features/analytics', {enabled: false});
+                    // OPT-10: seed the OPT-8 shared features cache from the
+                    // toggle response (as the UI toggle does) — a bare API
+                    // disable leaves the cache stale and later
+                    // initAnalytics() calls read the old value.
+                    const { updateFeaturesCache } = await import('/js/shared/features.js');
+                    updateFeaturesCache((await res.json()).features);
                 }""")
             settings_search.fill('routing rules')
             routes_result = settings.get_by_role('button', name='Routing rules and model combinations', exact=True)
@@ -2713,7 +2854,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Settings serializes server writes and retries the latest values after a rejection', flush=True)
             page.locator('#mainTab').click()
             print('PASS: Settings applies accent, font family and size, code palette and reduced motion', flush=True)
-            page.locator('[data-nav="knowledge"]').click()
+            # D-SB-12: the rail is gone — Knowledge opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Knowledge')
+            page.locator('#paletteInput').press('Enter')
             knowledge = page.locator('#tabbody-tool-knowledge')
             graph = knowledge.locator('#knGraph')
             expect(graph).to_have_attribute('aria-busy', 'false', timeout=30000)
@@ -2726,6 +2870,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # cross-file Python symbol and a JS symbol both appear.
             expect(graph).to_contain_text('compute')
             expect(graph).to_contain_text('formatPrice')
+            # REF-6: notebooks live in the Notebooks tab.
+            knowledge.locator('[data-knsection="notebooks"]').click()
             knowledge.get_by_role('textbox', name='Notebook name').fill('Smoke notebook')
             knowledge.get_by_role('button', name='Create notebook').click()
             knowledge.get_by_role('textbox', name='Note title').fill('Smoke note')
@@ -2739,18 +2885,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(knowledge_tab).to_have_attribute('data-unsaved-note', '')
             notebook_import = '**/api/notebooks/*/notes/from-chat'
             pending_notebook_imports = []
-            page.route(notebook_import, lambda route: pending_notebook_imports.append(route))
+            page.route(notebook_import, _route_collector(pending_notebook_imports))
             with page.expect_request(notebook_import):
                 knowledge.get_by_role('button', name='Save chat message as note').click()
             import_warnings = []
 
-            def keep_notebook_open(dialog):
-                import_warnings.append(dialog.message)
-                dialog.dismiss()
-
-            page.once('dialog', keep_notebook_open)
-            with page.expect_event('dialog'):
-                knowledge_tab.press('Delete')
+            # REF-9 (D-REF-20): workspace closes confirm through the
+            # styled overlay — Cancel keeps the tab open.
+            knowledge_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            import_warnings.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
             assert 'submitted server requests running' in import_warnings[0]
             expect(knowledge.get_by_role('textbox', name='Chat id for note')).to_have_value(project_chat)
             with page.expect_response(notebook_import) as imported_note:
@@ -2760,13 +2905,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(knowledge_tab).not_to_have_attribute('data-unsaved-note', '')
             expect(knowledge).not_to_have_attribute('data-workspace-pending-action', '')
             print('PASS: Knowledge warns before closing during a real notebook chat import', flush=True)
+            # REF-6: Learn lives in the Learn tab.
+            knowledge.locator('[data-knsection="learn"]').click()
             study = knowledge.locator('.learn-tab')
             study_topic = study.get_by_role('textbox', name='Topic')
             study_topic.fill('Explain the isolated fixture lesson')
             expect(knowledge_tab).to_have_attribute('data-unsaved-workspace', '')
             lesson_route = '**/api/learn/lesson'
             pending_lessons = []
-            page.route(lesson_route, lambda route: pending_lessons.append(route))
+            page.route(lesson_route, _route_collector(pending_lessons))
             try:
                 with page.expect_request(lesson_route):
                     study_topic.press('Enter')
@@ -2774,13 +2921,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 study_topic.fill('Keep a newer Study topic')
                 warnings = []
 
-                def keep_study_open(dialog):
-                    warnings.append(dialog.message)
-                    dialog.dismiss()
-
-                page.once('dialog', keep_study_open)
-                with page.expect_event('dialog'):
-                    knowledge_tab.press('Delete')
+                knowledge_tab.press('Delete')
+                expect(overlay).to_be_visible()
+                warnings.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Cancel').click()
                 assert 'unsaved workspace changes' in warnings[0]
                 assert 'submitted server requests running' in warnings[0]
                 with page.expect_response(lesson_route) as lesson_response:
@@ -2799,7 +2943,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messageInput')).to_have_value('Preserve this unsent draft')
             page.locator('[data-tab-id="tool-knowledge"]').click()
             expect(knowledge.locator('#knIncludeCode')).to_be_checked()
-            knowledge_search = knowledge.get_by_role('searchbox', name='Search memories, documents, chats')
+            knowledge_search = knowledge.get_by_role('searchbox', name='Search knowledge (memories, documents, chats)')
             knowledge_search.fill('Follow up without a project source in smoke')
             knowledge_search.press('Enter')
             knowledge_hit = knowledge.get_by_role('region', name='Knowledge search results').get_by_role(
@@ -2825,7 +2969,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             fixture_option = page.locator('.model-option').filter(has_text='Capability fixture')
             expect(fixture_option).to_contain_text('Reasoning · Vision · Tool calling')
             expect(page.locator('.model-group-label').filter(has_text='Fixture provider')).to_contain_text('Connected')
-            expect(page.locator('.model-group-label').filter(has_text='Mock')).to_contain_text('Status unavailable')
+            # OPT-10: OPT-7 (D-OPT7-4) labels the mock 'Local test model'
+            # instead of 'Status unavailable' — it is a built-in local test
+            # provider, never a live one, even when /providers omits it.
+            expect(page.locator('.model-group-label').filter(has_text='Mock')).to_contain_text('Local test model')
             fixture_option.click()
             expect(page.locator('#tokenCounter')).to_contain_text('context')
             expect(page.locator('#tokenCounter')).to_contain_text('est. input')
@@ -2958,10 +3105,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(budget).not_to_contain_text('Check draft length')
             desktop_viewport = page.viewport_size
             page.set_viewport_size({'width': 390, 'height': 844})
+            # D-POL-2 (R-45): at mobile width the composer controls are one
+            # horizontally scrollable row, so the chip need not fit the
+            # visible bar — it must sit in the single row (vertically
+            # inside the bar) and inside the bar's scrollable content.
             assert page.locator('#tokenCounter').evaluate('''counter => {
-                const bar = counter.closest('.composer-controls').getBoundingClientRect();
+                const row = counter.closest('.composer-controls');
+                const bar = row.getBoundingClientRect();
                 const chip = counter.getBoundingClientRect();
-                return chip.width > 0 && chip.left >= bar.left - 1 && chip.right <= bar.right + 1;
+                return chip.width > 0 && chip.top >= bar.top - 1 && chip.bottom <= bar.bottom + 1
+                    && chip.right <= bar.left + row.scrollWidth + 1;
             }''')
             print('PASS: Chat exposes keyboard-accessible context and cost estimates and warns about a large draft', flush=True)
             page.set_viewport_size(desktop_viewport)
@@ -2994,12 +3147,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             sampling.get_by_text('Saved presets', exact=True).click()
             sampling.get_by_label('Preset name').fill('Sampling fixture')
             sampling.get_by_role('button', name='Save current').click()
-            expect(sampling.get_by_role('status')).to_have_text('Saved Sampling fixture.')
+            expect(sampling.locator('.tune-presets').get_by_role('status')).to_have_text('Saved Sampling fixture.')
             top_p.fill('0.3')
             sampling.get_by_role('button', name='Apply').click()
             expect(top_p).to_have_value('0.8')
             sampling.get_by_role('button', name='Remove').click()
-            sampling.get_by_role('button', name='Use provider defaults').click()
+            sampling.get_by_role('button', name='Reset to defaults').click()
             expect(top_p).to_have_value('')
             page.evaluate('''async () => {
                 const {getSelectedModel} = await import('/js/core/state.js');
@@ -3044,7 +3197,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(sampling.get_by_text('Maximum within context: 3,839 tokens')).to_be_visible()
             cap.select_option('3839')
             expect(cap.locator('option:checked')).to_have_text('3,839 (maximum)')
-            sampling.get_by_role('button', name='Use provider defaults').click()
+            sampling.get_by_role('button', name='Reset to defaults').click()
             page.locator('#modelSelectorBtn').click()
             page.locator('.model-option').filter(has_text='Mock (smoke test)').click()
             expect(page.locator('#modeBtn')).to_contain_text('Chat')
@@ -3200,7 +3353,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             image_prompt = image_studio.get_by_role('textbox', name='Image prompt')
             image_prompt.fill('Studio fixture prompt')
             pending_image = []
-            page.route(image_generate_route, lambda route: pending_image.append(route))
+            page.route(image_generate_route, _route_collector(pending_image))
             with page.expect_request(image_generate_route) as studio_request:
                 generate_image.click()
             assert studio_request.value.post_data_json['prompt'] == 'Studio fixture prompt'
@@ -3211,11 +3364,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(image_prompt).to_have_value('Keep this newer Studio prompt')
             studio_tab = page.locator('[data-tab-id="feat-create.image"]')
             expect(studio_tab).to_have_attribute('data-unsaved-workspace', '')
-            page.once('dialog', lambda dialog: dialog.dismiss())
+            # REF-9 (D-REF-20): workspace closes confirm through the
+            # styled overlay — Cancel keeps the draft, Close discards it.
             studio_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(image_prompt).to_have_value('Keep this newer Studio prompt')
-            page.once('dialog', lambda dialog: dialog.accept())
             studio_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Close').click()
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
             expect(page.locator('#modeBtn')).to_contain_text('Chat')
             page.locator('#modeBtn').click()
@@ -3232,7 +3389,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer_image.fill('Keep the Chat draft while opening Studio')
             page.unroute(image_status_route)
             page.unroute(image_generate_route)
-            print('PASS: Image Studio checks availability, preserves new drafts and previews saved images', flush=True)
+            print('PASS: Image checks availability, preserves new drafts and previews saved images', flush=True)
             verify_openrouter_image_studio(page)
             voice_route = '**/api/voice/stt'
             voice_requests = []
@@ -3301,8 +3458,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(code_workspace.locator('[data-spec-output] pre')).to_contain_text('Check focus order')
             code_workspace.get_by_role('button', name='Open in Code Agent').press('Enter')
             expect(code_workspace.get_by_role('textbox', name='Coding task')).to_have_value(re.compile(r'Check focus order'))
-            page.once('dialog', lambda dialog: dialog.accept())
             page.locator('[data-tab-id="feat-work.code"]').press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Close').click()
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
             print('PASS: the Code wizard sends multiline fields to the real spec API and stages a selected task', flush=True)
             verify_design_previews(page, browser, frontend_url, backend_url, db_path=db_path)
@@ -3320,10 +3478,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#modePopover [data-mode="chat"]').press('Enter')
             page.locator('#newChatBtn').click()
             print('PASS: Analyze sends its evidence guidance through the Chat provider path', flush=True)
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             page.get_by_role('searchbox', name='Search settings').fill('Default composer mode')
             default_mode = page.get_by_role('combobox', name='Default composer mode')
-            settings_put = lambda res: res.url.endswith('/api/user/settings') and res.request.method == 'PUT'
+            def settings_put(res):
+                return res.url.endswith('/api/user/settings') and res.request.method == 'PUT'
+
             with page.expect_response(settings_put) as saved_mode:
                 default_mode.select_option('analyze')
             assert saved_mode.value.ok
@@ -3344,7 +3508,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(new_mode_pane.locator('.assistant-response')).to_contain_text('Analyze the fixture decision')
             expect(new_mode_pane.locator('[data-chat-field="stopBtn"]')).to_be_hidden(timeout=30000)
             new_mode_tab.press('Delete')
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             page.get_by_role('searchbox', name='Search settings').fill('Default composer mode')
             with page.expect_response(settings_put) as cleared_mode:
                 default_mode.select_option('chat')
@@ -3575,7 +3743,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Chat opens and downloads the original document from its saved message', flush=True)
             print('PASS: Inspector reloads an account’s failed regeneration without replacing the original reply', flush=True)
             print('PASS: failed regeneration keeps the saved reply and retry replaces only that reply', flush=True)
-            page.locator('[data-nav="library"]').click()
+            # D-SB-12: the rail is gone — Library opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
             page.locator('#chatHistory .chat-item').filter(has_text='Smoke test hello').click()
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
@@ -3721,14 +3892,26 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             history_search.fill('')
             expect(page.locator('#chatHistory .chat-item').nth(1)).to_be_visible()
             print('PASS: chat history search finds saved message text and Find in chat jumps to it', flush=True)
-            archive_toggle = page.get_by_role('button', name='Archived chats')
+            # D-SB-4: the Archived pill is gone — the archived view is the
+            # "Show archived" checkbox in the Filters dialog (same
+            # archivedView state, same /chats?archived=true search).
             archived_item = page.locator(f'#chatHistory [data-chat-id="{active_path}"]')
             archived_item.get_by_role('button', name='More actions').click()
             page.get_by_role('button', name='Archive', exact=True).click()
             expect(archived_item).to_have_count(0)
-            archive_toggle.click()
-            expect(archive_toggle).to_have_attribute('aria-pressed', 'true')
+            filters_btn = page.get_by_role('button', name='Filters', exact=True)
+            filters_btn.click()
+            filters_dialog = page.get_by_role('dialog', name='Chat history filters')
+            archived_box = filters_dialog.get_by_label('Show archived')
+            expect(archived_box).not_to_be_checked()
+            archived_box.check()
+            filters_dialog.get_by_role('button', name='Apply filters').click()
             expect(archived_item).to_be_visible()
+            # The checkbox remembers the view: reopening the dialog shows
+            # it checked while the archived view is on.
+            filters_btn.click()
+            expect(filters_dialog.get_by_label('Show archived')).to_be_checked()
+            filters_dialog.get_by_role('button', name='Cancel').click()
             archived_item.get_by_role('button', name='More actions').press('Enter')
             actions = page.get_by_role('group', name='Conversation actions')
             first_action = actions.get_by_role('button', name='Open in new Chat tab')
@@ -3742,7 +3925,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 page.keyboard.press('Enter')
             assert restored.value.ok, restored.value.text()
             expect(archived_item).to_have_count(0)
-            archive_toggle.click()
+            # Leave the archived view the same way it was entered: uncheck
+            # "Show archived" in the Filters dialog; the conversation is
+            # back in the normal list.
+            filters_btn.click()
+            expect(filters_dialog.get_by_label('Show archived')).to_be_checked()
+            filters_dialog.get_by_label('Show archived').uncheck()
+            filters_dialog.get_by_role('button', name='Apply filters').click()
             expect(archived_item).to_be_visible()
             print('PASS: sidebar archives and restores a conversation through the API', flush=True)
             archived_item.get_by_role('button', name='More actions').click()
@@ -4037,14 +4226,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 else:
                     route.continue_()
 
+            # REF-9 (D-REF-20): the close confirm is the styled
+            # overlay now — its text is appended to close_messages
+            # directly below, not via a dialog handler.
             close_messages = []
-
-            def choose_save_close(dialog, *, accept=False):
-                close_messages.append(dialog.message)
-                if accept:
-                    dialog.accept()
-                else:
-                    dialog.dismiss()
 
             page.route(document_pattern, hold_document_request)
             try:
@@ -4053,13 +4238,23 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                                          and request.method == 'POST'):
                     saving_reply.get_by_role('button', name='Save as document').press('Enter')
                 expect(saving_pane).to_have_attribute('data-workspace-pending-action', '')
-                page.once('dialog', choose_save_close)
+                # REF-9 (D-REF-20): workspace closes confirm through
+                # the styled overlay — Cancel keeps the tab, Close closes it.
                 saving_tab.press('Delete')
+                expect(overlay).to_be_visible()
+                close_messages.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Cancel').click()
                 expect(saving_tab).to_be_visible()
-                page.once('dialog', lambda dialog: choose_save_close(dialog, accept=True))
                 saving_tab.press('Delete')
+                expect(overlay).to_be_visible()
+                close_messages.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Close').click()
                 expect(saving_tab).to_have_count(0)
-                assert close_messages == ['Leave submitted server requests running and close this workspace?'] * 2
+                # REF-9: the overlay text carries the title too, so
+                # assert containment on both close attempts, not equality.
+                assert len(close_messages) == 2 and all(
+                    'Leave submitted server requests running and close this workspace?' in m
+                    for m in close_messages)
                 assert len(held_requests) == 1
                 with page.expect_response(lambda response: response.url.endswith(document_route)
                                           and response.request.method == 'POST') as completed_save:
@@ -4160,7 +4355,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             beta_tune.get_by_text('Saved presets', exact=True).click()
             beta_tune.get_by_label('Preset name').fill('Pane settings')
             beta_tune.get_by_role('button', name='Save current').click()
-            expect(beta_tune.get_by_role('status')).to_have_text('Saved Pane settings.')
+            # FIN-6 (D-FIN-6-1): scope to the presets panel — the Tune
+            # panel also carries the REF-4 divergence status, so the
+            # unscoped role lookup is ambiguous when values diverge.
+            expect(beta_tune.locator('.tune-presets').get_by_role('status')).to_have_text('Saved Pane settings.')
             limit.fill('2048')
             beta_tune.get_by_role('button', name='Apply').click()
             expect(limit).to_have_value('1024')
@@ -4170,16 +4368,20 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             alpha_tune.get_by_text('Saved presets', exact=True).click()
             alpha_tune.get_by_label('Saved preset').select_option(label='Pane settings')
             alpha_tune.get_by_role('button', name='Remove').click()
-            expect(alpha_tune.get_by_role('status')).to_have_text('Preset removed.')
-            alpha_tune.get_by_role('button', name='Use provider defaults').click()
-            expect(alpha_tune.get_by_role('checkbox', name='Use provider temperature')).to_be_checked()
-            expect(alpha_tune.get_by_role('slider', name='Creativity (temperature)')).to_be_disabled()
+            expect(alpha_tune.locator('.tune-presets').get_by_role('status')).to_have_text('Preset removed.')
+            alpha_tune.get_by_role('button', name='Reset to defaults').click()
+            expect(alpha_tune.get_by_role('checkbox', name='Use provider temperature')).not_to_be_checked()
+            expect(alpha_tune.get_by_role('slider', name='Creativity (temperature)')).to_be_enabled()
+            expect(alpha_tune.get_by_role('slider', name='Creativity (temperature)')).to_have_value('0.7')
             alpha_tune.get_by_role('button', name='Tune').press('Escape')
             expect(alpha_tab).to_have_attribute('data-unsaved-workspace', '')
             expect(beta_tab).to_have_attribute('data-unsaved-workspace', '')
             with page.expect_request(stream_route) as alpha_request:
                 alpha.get_by_role('button', name='Send message').click()
-            assert alpha_request.value.post_data_json['temperature'] is None
+            # FIN-6 (D-FIN-6-4): Reset to defaults restores the Settings
+            # default temperature (0.7, REF-4 M-P33) — not provider
+            # automatic (None), which is what the old reset did.
+            assert alpha_request.value.post_data_json['temperature'] == 0.7
             assert alpha_request.value.post_data_json['max_tokens'] is None
             assert 'task_mode' not in alpha_request.value.post_data_json
             expect(alpha.locator('.assistant-response')).to_contain_text('Smoke test reply')
@@ -4204,21 +4406,27 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert parallel_body['replace_response_id']
             expect(beta.get_by_role('button', name='Stop generating')).to_be_hidden(timeout=30000)
             expect(alpha_prompt).to_have_value('Keep this Alpha draft')
-            page.once('dialog', lambda dialog: dialog.dismiss())
             alpha_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(alpha_prompt).to_have_value('Keep this Alpha draft')
-            page.once('dialog', lambda dialog: dialog.accept())
             alpha_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Close').click()
             expect(alpha).to_have_count(0)
             expect(beta.locator('.assistant-response')).to_contain_text('Parallel Beta smoke prompt')
             saved_beta = page.locator('#chatHistory .chat-item').filter(
                 has=page.get_by_text('Parallel Beta smoke prompt', exact=True))
             saved_beta.click()
             expect(beta_tab).to_have_attribute('aria-selected', 'true')
+            # FIN-6 (D-FIN-6-2): the "+" picker toggles moved to Settings ›
+            # Privacy & Data in REF-4 (M-P34); drive the same exported
+            # setters the Settings checkboxes call. Memory was off (the old
+            # picker item read "Remember open workspaces: Off").
+            assert _workspace_memory_enabled(page) is False
+            _set_workspace_memory(page, True)
+            _set_chat_draft_recovery(page, True)
             page.locator('#tabAdd').click()
-            page.get_by_role('menuitemcheckbox', name='Remember open workspaces: Off').click()
-            recovery = page.get_by_role('menuitemcheckbox', name='Recover Chat drafts on reload')
-            recovery.click()
             page.get_by_role('menuitem', name='New Chat tab').click()
             unavailable_model = 'mock::unavailable-after-reload'
             page.evaluate('''async id => {
@@ -4311,15 +4519,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(alpha_tab).to_have_attribute('data-unsaved-workspace', '')
             dismissed_close = []
 
-            def dismiss_alpha_close(dialog):
-                dismissed_close.append(dialog.message)
-                dialog.dismiss()
-
+            # REF-9 (D-REF-20): workspace closes confirm through the
+            # styled overlay — Cancel keeps the tab. The overlay text
+            # carries the title too, so assert containment, not equality.
             alpha_tab.focus()
             expect(alpha_tab).to_be_focused()
-            page.once('dialog', dismiss_alpha_close)
             alpha_tab.press('Delete')
-            assert dismissed_close == ['Discard unsaved workspace changes and close this workspace?']
+            expect(overlay).to_be_visible()
+            dismissed_close.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
+            assert len(dismissed_close) == 1 and 'Discard unsaved workspace changes and close this workspace?' in dismissed_close[0]
             expect(alpha_tab).to_have_count(1)
             alpha_tab.click()
             expect(alpha_prompt).to_have_value('Recover blank Alpha draft')
@@ -4333,28 +4542,32 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(alpha_prompt).to_have_value('Recover blank Alpha draft')
             accepted_close = []
 
-            def accept_alpha_close(dialog):
-                accepted_close.append(dialog.message)
-                dialog.accept()
-
             alpha_tab.focus()
             expect(alpha_tab).to_be_focused()
-            page.once('dialog', accept_alpha_close)
             alpha_tab.press('Delete')
-            assert accepted_close == ['Discard unsaved workspace changes and close this workspace?']
+            expect(overlay).to_be_visible()
+            accepted_close.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Close').click()
+            assert len(accepted_close) == 1 and 'Discard unsaved workspace changes and close this workspace?' in accepted_close[0]
             expect(alpha_tab).to_have_count(0)
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — both toggles
+            # go back off (memory was on, chat recovery was on).
+            _set_chat_draft_recovery(page, False)
+            _set_workspace_memory(page, False)
             page.locator('#tabAdd').click()
-            recovery.click()
-            page.get_by_role('menuitemcheckbox', name='Remember open workspaces: On').click()
             page.get_by_role('menuitem', name='New Chat tab').click()
             expect(alpha_prompt).to_have_value('')
             alpha_tab.press('Delete')
-            page.once('dialog', lambda dialog: dialog.accept())
             beta_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Close').click()
             expect(beta).to_have_count(0)
             print('PASS: independent Chat streams, saved and blank draft recovery, and discard on close', flush=True)
             print('PASS: Additional Chat searches model capabilities and keeps unavailable saved selections isolated', flush=True)
-            page.locator('[data-nav="library"]').click()
+            # D-SB-12: the rail is gone — Library opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
             page.keyboard.press('Control+k')
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#messages')).to_be_empty()
@@ -4453,7 +4666,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             analytics_flag = """async (enabled) => {
                 const {apiPost} = await import('/js/shared/http.js');
                 const {initAnalytics} = await import('/js/features/analytics/analytics.js');
-                await apiPost('/features/analytics', {enabled});
+                const res = await apiPost('/features/analytics', {enabled});
+                // OPT-10: seed the OPT-8 shared features cache from the
+                // toggle response (as the UI toggle does) before asking
+                // initAnalytics(), which reads the cached map.
+                const { updateFeaturesCache } = await import('/js/shared/features.js');
+                updateFeaturesCache((await res.json()).features);
                 return initAnalytics();
             }"""
             assert page.evaluate(analytics_flag, True)
@@ -4556,12 +4774,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             team_task = teams.get_by_role('textbox', name='Team task')
             team_task.fill('Keep this team task')
             expect(team_tab).to_have_attribute('data-unsaved-workspace', '')
-            page.once('dialog', lambda dialog: dialog.dismiss())
+            # REF-9 (D-REF-20): the workspace-close confirm is the
+            # styled overlay — Cancel keeps the team task.
             page.locator('#toolViewClose').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(team_task).to_have_value('Keep this team task')
             team_run_route = '**/api/teams/run/stream'
             pending_team_runs = []
-            page.route(team_run_route, lambda route: pending_team_runs.append(route))
+            page.route(team_run_route, _route_collector(pending_team_runs))
             team_run = teams.get_by_role('button', name='Run team')
             with page.expect_request(team_run_route):
                 team_run.click()
@@ -4585,7 +4806,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(team_run).to_be_visible()
             retry_agent_route = '**/api/teams/retry-agent'
             retry_requests = []
-            page.route(retry_agent_route, lambda route: retry_requests.append(route))
+            page.route(retry_agent_route, _route_collector(retry_requests))
             try:
                 with page.expect_request(retry_agent_route) as specialist_request:
                     researcher.get_by_role('button', name='Retry').click()
@@ -4593,13 +4814,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(teams.locator('#teamsResults')).to_have_attribute('data-workspace-pending-action', '')
                 team_warnings = []
 
-                def keep_team_open(dialog):
-                    team_warnings.append(dialog.message)
-                    dialog.dismiss()
-
-                page.once('dialog', keep_team_open)
-                with page.expect_event('dialog'):
-                    team_tab.press('Delete')
+                # REF-9 (D-REF-20): workspace closes confirm through
+                # the styled overlay — Cancel keeps the tab open.
+                team_tab.press('Delete')
+                expect(overlay).to_be_visible()
+                team_warnings.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Cancel').click()
                 assert 'submitted server requests running' in team_warnings[0]
                 with page.expect_response(retry_agent_route) as specialist_response:
                     retry_requests[0].continue_()
@@ -4626,20 +4846,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(team_tab).not_to_have_attribute('data-unsaved-workspace', '')
             vote_route = '**/api/arena/vote'
             pending_votes = []
-            page.route(vote_route, lambda route: pending_votes.append(route))
+            page.route(vote_route, _route_collector(pending_votes))
             try:
                 with page.expect_request(vote_route) as first_vote:
                     compare.get_by_role('button', name='Pick winner · First fixture model over Second fixture model').press('Enter')
                 expect(compare.locator('#cmpResults')).to_have_attribute('data-workspace-pending-action', '')
                 vote_warnings = []
 
-                def keep_compare_open(dialog):
-                    vote_warnings.append(dialog.message)
-                    dialog.dismiss()
-
-                page.once('dialog', keep_compare_open)
-                with page.expect_event('dialog'):
-                    team_tab.press('Delete')
+                team_tab.press('Delete')
+                expect(overlay).to_be_visible()
+                vote_warnings.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Cancel').click()
                 assert 'submitted server requests running' in vote_warnings[0]
                 with page.expect_response(vote_route) as recorded_vote:
                     pending_votes[0].continue_()
@@ -4663,13 +4880,28 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
             page.locator('#mobileSidebarToggle').click()
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'true')
-            page.locator('[data-nav="library"]').click()
+            # D-SB-12: the rail is gone — Library opens from the palette
+            # (which closes the mobile drawer on run, as the rail did).
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
             expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
             page.locator('#mobileSidebarToggle').click()
-            page.locator('#openContentSearch').click()
-            expect(page.get_by_role('combobox', name='Search saved content')).to_be_focused()
+            # D-SB-1: the sidebar-footer "Search everything" button is
+            # gone — Ctrl+Shift+F opens the palette in content-search
+            # mode directly (same openPalette({searchContent: true})
+            # path, palette.js). The old button closed the mobile drawer
+            # first and passed the toggle as focusOnClose, so close the
+            # drawer with Escape here too — otherwise the palette opens
+            # over the drawer and Escape returns focus to the search field
+            # (where focus actually was — D-SB-15), not the toggle.
+            page.keyboard.press('Escape')
+            expect(page.locator('#mobileSidebarToggle')).to_be_focused()
+            expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
+            page.keyboard.press('Control+Shift+F')
+            expect(page.get_by_role('combobox', name='Search everything')).to_be_focused()
             page.locator('#paletteInput').fill('Smoke test hello')
             expect(page.locator('#paletteList').get_by_role('option').first).to_contain_text('Conversation')
             page.get_by_role('button', name='Commands', exact=True).click()
@@ -4679,23 +4911,40 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             page.locator('#mainTab').click()
             page.locator('#mobileSidebarToggle').click()
-            expect(page.locator('#collapseSidebar')).to_be_focused()
-            expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(1)
+            # D-SB-21 (amends D-SB-15/finding 2): the collapse button's
+            # mobile role — drawer close, "Close menu" — survives as the
+            # dedicated #sidebarDrawerClose button, and opening the drawer
+            # focuses it (the base behaviour). Focus wraps
+            # Close menu <-> profile.
+            expect(page.get_by_role('button', name='Close menu')).to_be_focused()
+            # D-POL-11 (R-44): with the drawer open, the sidebar New chat
+            # button shows too — two "New chat" buttons now (top-bar icon
+            # + drawer top row), and the drawer one is visible.
+            expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(2)
             expect(page.locator('#mobileNewChat')).to_be_visible()
-            expect(page.locator('#newChatBtn')).to_be_hidden()
+            expect(page.locator('#newChatBtn')).to_be_visible()
             page.keyboard.press('Shift+Tab')
             expect(page.locator('#profileSection')).to_be_focused()
             page.keyboard.press('Tab')
-            expect(page.locator('#collapseSidebar')).to_be_focused()
+            expect(page.get_by_role('button', name='Close menu')).to_be_focused()
             page.keyboard.press('Escape')
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
             expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
-            expect(page.get_by_role('heading', name="Let's get your first answer")).to_be_in_viewport(ratio=1)
-            page.get_by_role('button', name="I'll configure later").click()
-            welcome_heading = page.get_by_role('heading', name='Where should we start?')
-            expect(welcome_heading).to_be_focused()
-            expect(welcome_heading).to_be_in_viewport(ratio=1)
+            # FIN-6 (D-FIN-6-6): the first-run wizard only exists while no
+            # provider is ready (REF-3 — it disappears once a provider is
+            # ready); with the smoke mock provider ready it is legitimately
+            # absent, so exercise the wizard steps only when it is shown —
+            # same treatment as the 200% zoom block below. The
+            # mobile-navigation assertions above are the block's purpose and
+            # stay unconditional.
+            wizard_heading = page.get_by_role('heading', name="Let's get your first answer")
+            if wizard_heading.count():
+                expect(wizard_heading).to_be_in_viewport(ratio=1)
+                page.get_by_role('button', name="I'll configure later").click()
+                welcome_heading = page.get_by_role('heading', name='Where should we start?')
+                expect(welcome_heading).to_be_focused()
+                expect(welcome_heading).to_be_in_viewport(ratio=1)
             page.screenshot(path=str(artifacts / 'mobile.png'), full_page=True)
             assert not page_errors, page_errors
             print('PASS: mobile menu navigation, Escape focus, unobscured composer and zero uncaught page errors', flush=True)
@@ -4722,7 +4971,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer.fill(prior_draft)
             print('PASS: composer grows within a short viewport and reflows an existing draft after resize', flush=True)
             page.set_viewport_size({'width': 1280, 'height': 800})
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             expect(page.get_by_text('Sangam 1.0.0. Version 1.10.0 is available.', exact=True)).to_be_visible()
             settings_search = page.get_by_role('searchbox', name='Search settings')
             settings_search.fill('Send message with')
@@ -4745,7 +4998,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert keyboard_request.value.post_data_json['messages'][-1]['content'] == (
                 'Multiline keyboard draft\n\nSecond paragraph')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             expect(send_key).to_have_value('modifier')
             send_key.select_option('enter')
             page.locator('#toolViewClose').click()
@@ -4822,7 +5079,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tuning.get_by_text('Saved presets', exact=True).click()
             tuning.get_by_role('textbox', name='Preset name').fill('Quick <reply>')
             tuning.get_by_role('button', name='Save current').click()
-            expect(tuning.get_by_role('status')).to_have_text('Saved Quick <reply>.')
+            expect(tuning.locator('.tune-presets').get_by_role('status')).to_have_text('Saved Quick <reply>.')
             style.select_option('teacher')
             max_tokens.select_option('1024')
             tuning.get_by_role('button', name='Apply', exact=True).click()
@@ -4838,9 +5095,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             tune.click()
-            tuning.get_by_role('button', name='Use provider defaults').click()
-            expect(tuning.get_by_role('checkbox', name='Use provider temperature')).to_be_checked()
-            expect(tuning.get_by_role('slider', name='Creativity (temperature)')).to_be_disabled()
+            tuning.get_by_role('button', name='Reset to defaults').click()
+            expect(tuning.get_by_role('checkbox', name='Use provider temperature')).not_to_be_checked()
+            expect(tuning.get_by_role('slider', name='Creativity (temperature)')).to_be_enabled()
+            expect(tuning.get_by_role('slider', name='Creativity (temperature)')).to_have_value('0.7')
             expect(max_tokens).to_have_value('auto')
             expect(style).to_have_value('concise')
             style.select_option('formal')
@@ -4894,7 +5152,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert 'Smoke test reply' in guarded_reply
             page.locator('#newChatBtn').click()
             print('PASS: web search applies to the next reply, resets after send and respects the server setting', flush=True)
-            page.locator('[data-nav="work"]').click()
+            # D-SB-12: the rail is gone — Work opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Work')
+            page.locator('#paletteInput').press('Enter')
             work = page.locator('#tabbody-tool-work')
             expect(work.locator('[data-work-panel="agents"]')).to_be_visible()
             work.locator('[data-agentsub="automations"]').click()
@@ -4908,11 +5169,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             automation.get_by_role('checkbox', name=re.compile('Enabled')).uncheck()
             work_tab = page.locator('[data-tab-id="tool-work"]')
             expect(work_tab).to_have_attribute('data-unsaved-workspace', '')
-            page.once('dialog', lambda dialog: dialog.dismiss())
+            # REF-9 (D-REF-20): automation discards and workspace
+            # closes confirm through the styled overlay — Cancel keeps
+            # the draft.
             work.get_by_role('button', name='New automation').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(automation_name).to_have_value('Draft reminder')
-            page.once('dialog', lambda dialog: dialog.dismiss())
             work_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(automation_message).to_have_value('A fixture message')
 
             automations_route = '**/api/automations'
@@ -4953,19 +5219,20 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             automation.get_by_role('button', name='Cancel').click()
             run_route = '**/api/automations/*/run'
             pending_run = []
-            page.route(run_route, lambda route: pending_run.append(route))
+            page.route(run_route, _route_collector(pending_run))
             try:
                 run_automation = automation_card.get_by_role('button', name='Run now')
                 with page.expect_request(run_route):
                     run_automation.click()
                 expect(run_automation).to_be_disabled()
                 close_messages = []
-                def dismiss_running_automation(dialog):
-                    close_messages.append(dialog.message)
-                    dialog.dismiss()
-                page.once('dialog', dismiss_running_automation)
+                # REF-9: the overlay text carries the title too, so
+                # assert containment, not equality.
                 work_tab.press('Delete')
-                assert close_messages == ['Leave submitted server requests running and close this workspace?']
+                expect(overlay).to_be_visible()
+                close_messages.append(overlay.inner_text())
+                overlay.get_by_role('button', name='Cancel').click()
+                assert len(close_messages) == 1 and 'Leave submitted server requests running and close this workspace?' in close_messages[0]
                 pending_run[0].fulfill(json={'ok': False, 'error': 'Fixture automation failed'})
                 expect(page.get_by_text('Fixture automation failed', exact=True)).to_be_visible()
                 expect(run_automation).to_be_enabled()
@@ -4982,25 +5249,28 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/api/agents')):
                 agent_form.get_by_role('button', name='Create', exact=True).click()
             expect(agent_form.get_by_role('textbox', name='Name', exact=True)).to_be_disabled()
-            page.once('dialog', lambda dialog: dialog.accept())
             work.get_by_role('button', name='New agent').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Discard changes').click()
             agent_form.get_by_role('textbox', name='Name', exact=True).fill('Newer agent draft')
             page.unroute(agent_route)
             with page.expect_request(lambda request: request.method == 'GET' and request.url.endswith('/api/agents')):
                 pending_agent[0].fulfill(status=201, json={'id': 'fixture-agent'})
             expect(agent_form.get_by_role('textbox', name='Name', exact=True)).to_have_value('Newer agent draft')
-            page.once('dialog', lambda dialog: dialog.accept())
             agent_form.get_by_role('button', name='Cancel').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Discard changes').click()
             expect(agent_form).to_have_count(0)
             print('PASS: an Agent save response cannot discard a newer form draft', flush=True)
             agent_run_route = '**/api/agent/run'
             pending_runs = []
-            page.route(agent_run_route, lambda route: pending_runs.append(route))
+            page.route(agent_run_route, _route_collector(pending_runs))
             work.locator('[data-builtin="writer"]').click()
             agent_task = work.locator('#hubTask')
             agent_task.fill('Draft a test response')
-            page.once('dialog', lambda dialog: dialog.dismiss())
             work.locator('[data-builtin="researcher"]').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(agent_task).to_have_value('Draft a test response')
             with page.expect_request(agent_run_route):
                 agent_task.press('Enter')
@@ -5024,7 +5294,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             work.locator('#hubRuntime summary').click()
             pending_plan = []
             plan_route = '**/api/agent/runtime/flow'
-            page.route(plan_route, lambda route: pending_plan.append(route))
+            page.route(plan_route, _route_collector(pending_plan))
             work.locator('#hubFlowTasks').fill('Older preview')
             with page.expect_request(plan_route):
                 work.locator('#hubFlowPreview').click()
@@ -5036,7 +5306,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.evaluate('async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); }')
             expect(work.locator('#hubFlowResult')).not_to_contain_text('Older preview')
             work.locator('[data-agentsub="runs"]').click()
-            expect(work.get_by_role('button', name='See all runs in Activity')).to_be_visible()
+            expect(work.get_by_role('button', name='See all runs')).to_be_visible()
             page.evaluate('''async () => {
                 const {apiPost} = await import('/js/shared/http.js');
                 await apiPost('/runs', {kind: 'research', title: 'Activity fixture review', status: 'done',
@@ -5053,8 +5323,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             run_summary = history.locator('summary[aria-label="Details for Activity fixture review"]')
             run_summary.press('Enter')
             expect(history).to_contain_text('Reviewed source notes · done · 2 sources')
-            expect(work.get_by_role('region', name='Workflow runs')).to_contain_text('Activity fixture workflow')
-            print('PASS: Activity searches and opens recorded run steps through the real API', flush=True)
+            # REF-9 (D-REF-17): Runs links to the Workflows tab
+            # instead of mirroring its runs — the fixture workflow
+            # lives in the Workflows section's list.
+            work.get_by_role('button', name='See workflow runs in Workflows').click()
+            expect(work.locator('#wfList')).to_contain_text('Activity fixture workflow')
+            print('PASS: Runs searches and opens recorded run steps through the real API', flush=True)
             work.locator('[data-worksection="agents"]').click()
             work.locator('[data-agentsub="agents"]').click()
             expect(work.locator('#hubFlowTasks')).to_have_value('Keep this agent plan')
@@ -5077,15 +5351,22 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.get_by_role('menuitem', name='Show Prompts beside current tab').press('Enter')
             work_beside = page.locator('[id="tabbody-feat-library.templates"]')
             expect(work_beside).to_have_attribute('data-split-pane', 'secondary')
-            page.once('dialog', lambda dialog: dialog.dismiss())
+            # REF-9 (D-REF-20): the workspace-close confirm is the
+            # styled overlay — Cancel keeps the spec draft.
             page.locator('#toolViewClose').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(work.locator('[data-spec="title"]')).to_have_value('Keep this spec draft')
-            page.once('dialog', lambda dialog: dialog.accept())
             page.locator('#toolViewClose').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Close').click()
             expect(work_beside).to_be_visible()
             expect(work_beside).not_to_have_attribute('data-split-pane', 'secondary')
             print('PASS: real Work and nested Agents/Code sections preserve plan and editor drafts', flush=True)
-            page.locator('[data-nav="create"]').click()
+            # D-SB-12: the rail is gone — Create opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Create')
+            page.locator('#paletteInput').press('Enter')
             create = page.locator('#tabbody-tool-create')
             create.locator('#createNewBtn').click()
             create.locator('[data-newtype="doc"]').click()
@@ -5093,13 +5374,27 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             create.locator('#ceContent').fill('Saved through the real artifact API.')
             create.locator('#ceSave').click()
             expect(create.locator('[data-create-panel="documents"]')).to_have_attribute('data-document-dirty', 'false')
-            create.locator('#ceBack').click()
-            create.get_by_role('button', name='Smoke document').click()
-            expect(create.locator('#ceContent')).to_have_value('Saved through the real artifact API.')
-            page.locator('#tabAdd').click()
-            page.locator('[data-tab-tool="create.documents"]').click()
+            # FIN-6 (D-FIN-6-7): REF-9 (D-REF-17) removed the "My documents"
+            # grid from the Documents view, so the saved document is no
+            # longer a button here — the same staleness the --zoom-only flow
+            # hit (fixed in 472f92d1 via Artifacts → "Open in Documents").
+            # The hub editor stays open as the first copy (the block below
+            # fills it with 'Saved from the first editor.'), so there is no
+            # Back round-trip here; the save is proven by the second editor,
+            # which reads the saved document fresh from the server. Open it
+            # the supported way: Work › Artifacts, then "Open in Documents"
+            # (openToolTab('work.artifacts') is the same call the artifact
+            # search check below uses). The "+" picker step is dropped:
+            # openFeatureTab reuses the feat-create.documents id, so the
+            # picker would just switch to this same editor; the duplicate
+            # step below already provides the second editor for the split
+            # test.
+            page.evaluate('''async () => {
+                const {openToolTab} = await import('/js/features/tabs/tabs.js');
+                openToolTab('work.artifacts');
+            }''')
+            page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
             second_editor = page.locator('[id="tabbody-feat-create.documents"]')
-            second_editor.get_by_role('button', name='Smoke document').click()
             expect(second_editor.locator('#ceContent')).to_have_value('Saved through the real artifact API.')
             second_editor.locator('#ceContent').fill('Keep this conflicting draft.')
             source_tab = page.locator('[data-tab-id="feat-create.documents"]')
@@ -5161,8 +5456,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             split_close.press('Enter')
             expect(prompts).to_be_hidden()
             print('PASS: a Documents draft stays intact beside Prompts during keyboard pane swaps', flush=True)
-            page.locator('[data-nav="knowledge"]').click()
+            # D-SB-12: the rail is gone — Knowledge opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Knowledge')
+            page.locator('#paletteInput').press('Enter')
             knowledge_tab = page.locator('[data-tab-id="tool-knowledge"]')
+            # REF-6: notebook rows live in the Notebooks tab.
+            knowledge.locator('[data-knsection="notebooks"]').click()
             knowledge.locator('[data-nb-open]').first.click()
             knowledge.get_by_role('textbox', name='Note title').fill('Unsaved split notebook note')
             expect(knowledge_tab).to_have_attribute('data-unsaved-note', '')
@@ -5170,11 +5470,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             source_tab.press('Shift+F10')
             page.get_by_role('menuitem', name='Show Knowledge beside current tab').press('Enter')
             expect(knowledge).to_have_attribute('data-split-pane', 'secondary')
-            page.once('dialog', lambda dialog: dialog.dismiss())
             knowledge_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(knowledge.get_by_role('textbox', name='Note title')).to_have_value('Unsaved split notebook note')
-            page.once('dialog', lambda dialog: dialog.accept())
             knowledge_tab.press('Delete')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Close').click()
             expect(knowledge_tab).to_have_count(0)
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
             print('PASS: closing Knowledge beside Documents protects the unsaved notebook note', flush=True)
@@ -5187,11 +5489,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             second_editor.locator('#ceSave').click()
             expect(second_editor.get_by_role('alert')).to_contain_text('Your draft is still here')
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
-            page.once('dialog', lambda dialog: dialog.dismiss())
+            # REF-9 (D-REF-20): loading the latest version
+            # confirms through the styled overlay — Cancel keeps the
+            # draft, "Discard draft" loads the saved version.
             second_editor.get_by_role('button', name='Load latest version').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
-            page.once('dialog', lambda dialog: dialog.accept())
             second_editor.get_by_role('button', name='Load latest version').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Discard draft').click()
             expect(second_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             expect(source_tab).not_to_have_attribute('data-unsaved-document', '')
             second_editor.get_by_role('button', name='History').click()
@@ -5266,21 +5573,26 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(rollback_source).to_be_focused()
 
             choose_previous_source()
-            page.once('dialog', lambda dialog: dialog.dismiss())
+            # REF-9 (D-REF-20): replacing unsaved source confirms
+            # through the styled overlay — Cancel keeps the draft.
             rollback_editor.get_by_role('button', name='Restore source as draft').press('Enter')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(rollback_source).to_have_attribute('readonly', '')
             rollback_editor.get_by_role('button', name='Back to current').click()
             expect(rollback_source).to_have_value('Draft before restoration')
             choose_previous_source()
-            page.once('dialog', lambda dialog: dialog.accept())
             rollback_editor.get_by_role('button', name='Restore source as draft').press('Enter')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Replace').click()
             expect(rollback_source).to_be_focused()
             rollback_editor.get_by_role('button', name='Undo restore').press('Enter')
             expect(rollback_source).to_have_value('Draft before restoration')
             expect(rollback_source).to_be_focused()
             choose_previous_source()
-            page.once('dialog', lambda dialog: dialog.accept())
             rollback_editor.get_by_role('button', name='Restore source as draft').press('Enter')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Replace').click()
             with page.expect_response(lambda response: response.request.method == 'PUT'
                                       and response.url.endswith('/' + rollback['id'])) as saved_rollback:
                 rollback_editor.get_by_role('button', name='Save', exact=True).press('Enter')
@@ -5292,21 +5604,38 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(rollback_source).to_have_value('Second rollback source')
             page.locator('#toolViewClose').click()
             print('PASS: Documents can cancel, undo and save a source restore as a new version', flush=True)
-            page.locator('#tabAdd').click()
-            memory = page.get_by_role('menuitemcheckbox', name='Remember open workspaces')
-            expect(memory).to_have_attribute('aria-checked', 'false')
-            memory.click()
-            document_recovery = page.get_by_role('menuitemcheckbox', name='Recover Documents drafts on reload')
-            expect(document_recovery).to_have_attribute('aria-checked', 'false')
-            document_recovery.click()
-            page.locator('#tabAdd').click()
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — both toggles
+            # were off (memory went off in block B; documents recovery was
+            # never enabled before this point).
+            assert _workspace_memory_enabled(page) is False
+            _set_workspace_memory(page, True)
+            assert _document_draft_recovery_enabled(page) is False
+            _set_document_draft_recovery(page, True)
             copy_tab.click()
+            # FIN-6 (D-FIN-6-7): the copy editor holds the document id on its
+            # root; read it before Back so the reopen below can target this
+            # tab.
+            copy_artifact_id = copy_editor.get_attribute('data-editing-artifact')
             copy_editor.locator('#ceBack').click()
-            copy_editor.get_by_role('button', name='Smoke document').click()
+            # FIN-6 (D-FIN-6-7): REF-9 (D-REF-17) removed the "My documents"
+            # grid, so the saved document is no longer a button here.
+            # Re-open it IN this tab by re-mounting the Documents view for
+            # the artifact — the same exported renderer the tab system uses,
+            # reading the latest saved version from the server. The
+            # Artifacts → "Open in Documents" route cannot target this tab:
+            # openArtifactWorkspace reuses the first existing tab for the
+            # artifact (the second editor above).
+            page.evaluate('''async (artifactId) => {
+                const {renderDocumentsView} = await import('/js/features/create/hub.js');
+                await renderDocumentsView(document.getElementById('tabbody-feat-create.documents--1'), {artifactId});
+            }''', copy_artifact_id)
             expect(copy_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             copy_editor.locator('#ceTitle').fill('Recovered document title')
             copy_editor.locator('#ceContent').fill('Recover this unsaved document text.')
-            page.locator('[data-nav="work"]').click()
+            # D-SB-12: the rail is gone — Work opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Work')
+            page.locator('#paletteInput').press('Enter')
             work_tab = page.locator('[data-tab-id="tool-work"]')
             work_tab.focus()
             order_selector = '#toolTabList [role="tab"]'
@@ -5341,17 +5670,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(copy_editor.get_by_role('alert')).to_contain_text('A saved version changed')
             expect(copy_editor.locator('#ceContent')).to_have_value('Recover this unsaved document text.')
             expect(copy_editor.locator('#ceSave')).to_be_disabled()
-            page.once('dialog', lambda dialog: dialog.accept())
             copy_editor.get_by_role('button', name='Load latest version').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Discard draft').click()
             expect(copy_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             expect(copy_editor.locator('#ceTitle')).to_have_value('Smoke document')
-            page.locator('#tabAdd').click()
-            document_recovery.click()
-            expect(document_recovery).to_have_attribute('aria-checked', 'false')
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A.
+            _set_document_draft_recovery(page, False)
             assert page.evaluate("Object.keys(sessionStorage).filter(key => key.startsWith('sangam:document-drafts:')).length") == 0
             print('PASS: Documents draft restores its title, text and base version and blocks a stale save', flush=True)
-            memory.click()
-            expect(memory).to_have_attribute('aria-checked', 'false')
+            _set_workspace_memory(page, False)
             page.reload()
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
@@ -5367,12 +5695,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tune.click()
             print('PASS: tuning presets save, apply, survive reload and can be removed', flush=True)
 
-            page.locator('#tabAdd').click()
-            recovery = page.get_by_role('menuitemcheckbox', name='Recover Chat drafts on reload')
-            expect(recovery).to_have_attribute('aria-checked', 'false')
-            recovery.click()
-            expect(recovery).to_have_attribute('aria-checked', 'true')
-            page.locator('#tabAdd').click()
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — chat recovery
+            # went off in block B and nothing since has enabled it.
+            assert _chat_draft_recovery_enabled(page) is False
+            _set_chat_draft_recovery(page, True)
             composer.fill('Recover this blank-conversation draft')
             page.wait_for_function("() => Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:') "
                                    "&& sessionStorage.getItem(key).includes('Recover this blank-conversation draft'))")
@@ -5382,7 +5708,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer.fill('Recover this conversation draft')
             feature_requests = []
             features_route = '**/api/features'
-            page.route(features_route, lambda route: feature_requests.append(route))
+            page.route(features_route, _route_collector(feature_requests))
             with page.expect_request(features_route):
                 page.reload()
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
@@ -5390,30 +5716,42 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             saved_chat.click()
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             expect(composer).to_have_value('Recover this conversation draft')
-            with page.expect_request('**/js/features/setup/setup.js'):
+            # Sidebar minimal (D-SB-12): the old setup.js expect_request
+            # relied on loadRailFeatures awaiting GET /api/features in
+            # startApplication, which held the fire-and-forget imports
+            # (including setup.js) until this request was continued. The
+            # rail is gone, so nothing in startup awaits /api/features any
+            # more — the imports fire in the same burst as the first
+            # features request and setup.js is already requested/cached by
+            # the time we continue, so no new setup.js request ever fires.
+            # What this block actually needs is proof the held request
+            # completed, so the init* calls awaiting getFeatures() can
+            # proceed; the response wait is that proof.
+            with page.expect_response(features_route):
                 feature_requests[0].continue_()
             page.unroute(features_route)
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             expect(composer).to_have_value('Recover this conversation draft')
-            page.locator('#tabAdd').click()
-            recovery.click()
-            expect(recovery).to_have_attribute('aria-checked', 'false')
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A.
+            _set_chat_draft_recovery(page, False)
             assert page.evaluate("Object.keys(sessionStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
             expect(composer).to_have_value('Recover this conversation draft')
             assert not page_errors, page_errors
             print('PASS: opt-in Chat text recovers per conversation on reload and clears on disable', flush=True)
-            recovery.click()
+            _set_chat_draft_recovery(page, True)
             page.evaluate("window.dispatchEvent(new Event('pagehide'))")
             assert page.evaluate("Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:'))")
-            page.locator('#tabAdd').click()
             verify_code_document_action(page)
             verify_chat_escalation_suggestions(page)
             composer.fill('')
             page.locator('#newChatBtn').click()
             composer.fill('')
             page.locator('#profileSection').click()
-            page.once('dialog', lambda dialog: dialog.accept())
+            # REF-9 (D-REF-20): signing out confirms through the
+            # styled overlay.
             page.locator('#logoutBtn').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Log out').click()
             expect(page.locator('#authUsername')).to_be_visible(timeout=30000)
             assert page.evaluate("Object.keys(sessionStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
             print('PASS: successful sign-out removes recoverable Chat text from the browser tab', flush=True)
@@ -5498,28 +5836,46 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
                     ]});
                 }''')
             page.locator('#tabAdd').click()
-            page.get_by_role('menuitemcheckbox', name='Remember open workspaces').click()
+            # REF-10: the "+" picker no longer offers workspace memory
+            # (REF-4 moved it to Settings › Privacy & Data); enable it
+            # through the exported setter — the same store the Settings
+            # checkbox writes, so the restart below restores the tabs.
+            assert page.evaluate(
+                "async () => (await import('/js/features/tabs/tabs.js'))"
+                ".setWorkspaceMemoryEnabled(true)")
             page.locator('[data-tab-tool="create.documents"]').click()
-            page.get_by_role('button', name='Smoke document').click()
+            # REF-15: REF-9 (D-REF-17) removed the "My documents" grid
+            # from the Documents view — Work › Artifacts is the canonical
+            # list now, so the seeded artifact is no longer a button
+            # here and this click timed out (same failure at base
+            # cc3bfb17). Reach it the supported way: the view's link to
+            # Artifacts, then "Open in Documents" for the seeded row.
+            page.get_by_role('button', name='See all artifacts', exact=True).click()
+            page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
             expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
-            documents = page.locator('[data-tab-id="feat-create.documents"]')
+            # "Open in Documents" opens a NEW Documents instance for the
+            # artifact (tabs.js openArtifactWorkspace) — the editor tab is
+            # feat-create.documents--1 ("Documents (2)"), not the hub tab
+            # the picker opened. Pin/duplicate/split that editor tab.
+            documents = page.locator('[data-tab-id="feat-create.documents--1"]')
             documents.click(button='right')
             page.get_by_role('menuitem', name='Pin tab').click()
-            expect(documents).to_have_attribute('aria-label', 'Documents, pinned')
+            expect(documents).to_have_attribute('aria-label', 'Documents (2), pinned')
             documents.click(button='right')
             page.get_by_role('menuitem', name='Duplicate Documents tab').click()
             documents.click()
             documents.press('Shift+F10')
-            page.get_by_role('menuitem', name='Show Documents (2) beside current tab').press('Enter')
+            page.get_by_role('menuitem', name='Show Documents (3) beside current tab').press('Enter')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
 
         with open_profile() as context:
             page = context.pages[0]
             page.goto(frontend_url)
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
-            documents = page.locator('[data-tab-id="feat-create.documents"]')
+            # The pinned tab restored is the editor instance, not the hub.
+            documents = page.locator('[data-tab-id="feat-create.documents--1"]')
             expect(documents).to_have_attribute('aria-selected', 'true')
-            expect(documents).to_have_attribute('aria-label', 'Documents, pinned')
+            expect(documents).to_have_attribute('aria-label', 'Documents (2), pinned')
             expect(page.locator('[data-split-pane="primary"] #ceContent')).to_have_value('Saved from the first editor.')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
             print('PASS: a new Chromium process restores pinned Documents panes and their saved selections', flush=True)
@@ -5528,7 +5884,9 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             pinned_chat = page.locator('#mainTab')
             pinned_chat.press('Shift+F10')
-            page.get_by_role('menuitem', name='Show Documents beside current tab', exact=True).press('Enter')
+            # Show the pinned editor instance beside Chat (not the hub —
+            # "Show Documents beside current tab" is the hub tab).
+            page.get_by_role('menuitem', name='Show Documents (2) beside current tab', exact=True).press('Enter')
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'primary')
             documents.click()
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
@@ -5536,7 +5894,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(documents).to_have_attribute('aria-selected', 'true', timeout=30000)
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:', timeout=30000)
-            restored_editor = page.locator('[id="tabbody-feat-create.documents"]')
+            restored_editor = page.locator('[id="tabbody-feat-create.documents--1"]')
             expect(restored_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             secondary_reply = page.locator('#messages .msg.assistant').last
             secondary_reply.get_by_role('button', name='More message actions').press('Enter')
@@ -5600,7 +5958,11 @@ def verify_workspace_browser_zoom(page):
     composer = page.locator('#messageInput')
     page.locator('#tabAdd').click()
     page.locator('[data-tab-tool="knowledge.projects"]').click()
-    project_tab = page.get_by_role('tab', name='Projects')
+    # REF-10: scope to the tab strip — the Projects feature tab's own
+    # content includes the Knowledge section tablist, which has a second
+    # "Projects" tab; both existed at base (masked until now by the
+    # earlier --zoom-only aborts).
+    project_tab = page.locator('#toolTabList').get_by_role('tab', name='Projects')
     project_tab.press('Shift+F10')
     page.get_by_role('menuitem', name='Show Chat beside current tab').press('Enter')
     expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
@@ -5627,7 +5989,12 @@ def verify_workspace_browser_zoom(page):
         assert picker_bounds['x'] + picker_bounds['width'] <= page.evaluate('innerWidth')
         assert picker_bounds['y'] + picker_bounds['height'] <= page.evaluate('innerHeight')
         page.keyboard.press('End')
-        expect(picker.get_by_role('menuitemcheckbox', name=re.compile('^Recover Documents drafts on reload'))).to_be_focused()
+        # REF-10 (D-REF-16-G): End jumps to the last picker item, which is
+        # now the last feature (Reference — D-TAB-4 moved the catalogue into
+        # Library as feature tab 25, after Prompts) — pages come before
+        # features, and the draft-recovery checkboxes REF-4 removed from the
+        # picker are long gone (they live in Settings → Privacy & Data).
+        expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
         expect(add_tab).to_be_focused()
         project_name = page.get_by_role('tabpanel', name='Projects').get_by_role('textbox', name='Name', exact=True)
@@ -5642,9 +6009,16 @@ def verify_workspace_browser_zoom(page):
         expect(composer).to_be_visible()
         expect(composer).to_have_value('Keep this draft after browser zoom')
         expect(page.locator('#sendBtn')).to_be_in_viewport()
+        # REF-10: the first-run wizard's skip link only exists while no
+        # provider is ready (REF-3 — the wizard disappears once a provider
+        # is ready); with the smoke mock provider ready it is legitimately
+        # absent — proven at base, where --zoom-only failed here identically
+        # (masked until now by the stale 5533 checkbox click). Check it
+        # only when it is shown; the send button is always expected.
         setup_action = page.locator('#chatScroll').get_by_role('button', name="I'll configure later")
-        setup_action.focus()
-        expect(setup_action).to_be_in_viewport()
+        if setup_action.count():
+            setup_action.focus()
+            expect(setup_action).to_be_in_viewport()
         expect(page.locator('#sendBtn')).to_be_in_viewport()
         # SG-0086 200% zoom beyond Chat/Projects: the same zoom level must
         # keep the next highest-value surfaces usable — no page-level
@@ -5653,7 +6027,12 @@ def verify_workspace_browser_zoom(page):
         # (flag-gated, so enable it first, as the analytics smoke checks do).
         page.evaluate('''async () => {
             const {apiPost} = await import('/js/shared/http.js');
-            await apiPost('/features/analytics', {enabled: true});
+            const res = await apiPost('/features/analytics', {enabled: true});
+            // OPT-10: seed the OPT-8 shared features cache from the toggle
+            // response (as the UI toggle does) so the flag-gated Usage
+            // sub-page below renders enabled.
+            const { updateFeaturesCache } = await import('/js/shared/features.js');
+            updateFeaturesCache((await res.json()).features);
         }''')
 
         def assert_zoom_surface(label):
@@ -5687,17 +6066,17 @@ def verify_workspace_browser_zoom(page):
         print('PASS: 200% Chromium zoom keeps Research usable with no page overflow', flush=True)
         open_picker_tab('[data-tab-tool="work.activity"]')
         assert_control_fits(
-            page.get_by_role('button', name='Refresh runs and artifacts'), 'Runs Refresh at 200% zoom')
+            page.get_by_role('button', name='Refresh runs'), 'Runs Refresh at 200% zoom')
         assert_control_fits(page.get_by_role('searchbox', name='Search run title'), 'Runs search at 200% zoom')
-        assert_zoom_surface('Runs centre at 200% zoom')
-        print('PASS: 200% Chromium zoom keeps the Runs centre usable with no page overflow', flush=True)
+        assert_zoom_surface('Runs at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps the Runs usable with no page overflow', flush=True)
         open_picker_tab('[data-tab-page="settings"]')
         # #spResetAll, not a name match: in the real app Font Awesome loads,
         # so the reset icon's glyph joins the button's accessible name and
-        # an exact "Reset all" name match finds nothing (the fragment check,
-        # without the icon font, matches by name).
+        # an exact "Reset all settings" name match finds nothing (the
+        # fragment check, without the icon font, matches by name).
         settings_reset = page.locator('#spResetAll')
-        assert_control_fits(settings_reset, 'Settings Reset all at 200% zoom')
+        assert_control_fits(settings_reset, 'Settings Reset all settings at 200% zoom')
         assert_zoom_surface('Settings at 200% zoom')
         print('PASS: 200% Chromium zoom keeps Settings usable with no page overflow', flush=True)
         page.evaluate('''async () => {
@@ -5727,7 +6106,7 @@ def verify_workspace_browser_zoom(page):
     print('PASS: 200% Chromium zoom closes split safely and keeps keyboard navigation and the Chat draft', flush=True)
 
 
-def main():
+def main():  # noqa: PLR0912 — smoke-script main dispatches suites by CLI flags; one branch per suite by design
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--zoom-only', action='store_true')
@@ -6036,7 +6415,7 @@ def main():
                         # The Windows venv launcher owns a child Python process.
                         kill_result = subprocess.run(
                             ['taskkill', '/PID', str(backend.pid), '/T', '/F'],
-                            capture_output=True, timeout=10,
+                            capture_output=True, timeout=10, check=False,
                         )
                     else:
                         backend.terminate()
