@@ -686,6 +686,10 @@ button:active, .model-option:active, .suggestion-card:active,
 .sidebar-inner{width:var(--sidebar-w); height:100%; display:flex; flex-direction:column; padding:var(--space-7) var(--space-6);}
 
 .sidebar-header{display:flex; align-items:center; justify-content:space-between; padding:var(--space-2) var(--space-3) var(--space-7);}
+/* D-SB-21: the mobile drawer's close button — the collapse button's
+   mobile role, nothing more. Hidden on desktop (the sidebar is always
+   visible there); shown in the mobile media query below. */
+.sidebar-drawer-close{display:none;}
 .brand{display:flex; align-items:center; gap:var(--space-5);}
 .brand-name{font-family:var(--font-display); font-weight:700; font-size:var(--text-title); letter-spacing:-.02em;}
 
@@ -3056,6 +3060,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 @media (max-width:900px){
   .mobile-topbar{display:flex;}
   .sidebar .new-chat-btn{display:none;}
+  /* D-SB-21: the drawer-close button lives in the brand row and shows
+     only here; the drawer is off-canvas (translateX(-100%)) when closed,
+     and inert while closed, so it is reachable only with the open drawer. */
+  .sidebar-drawer-close{display:inline-flex;}
   .sidebar-resize{display:none;}
   .app-shell{height:calc(100vh - 52px);}
   .sidebar{

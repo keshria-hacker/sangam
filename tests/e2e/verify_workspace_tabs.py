@@ -1373,6 +1373,7 @@ def verify_sidebar_layout(page, url):
         page.set_content('''
             <link rel="stylesheet" href="/css/style.css">
             <aside class="sidebar" id="sidebar" style="height: 400px;">
+              <button id="sidebarDrawerClose">Close menu</button>
               <button id="newChatBtn">New chat</button>
               <div id="sidebarResize" class="sidebar-resize" role="separator" tabindex="0"
                    aria-label="Resize sidebar" aria-valuenow="280"></div>
@@ -1416,9 +1417,9 @@ def verify_sidebar_layout(page, url):
     expect(page.locator('#sidebar')).to_have_attribute('inert', '')
     toggle = page.get_by_role('button', name='Mobile menu')
     toggle.press('Enter')
-    # D-SB-15: opening the drawer focuses New chat, the first button
-    # left in it (the collapse button used to take this focus).
-    expect(page.locator('#newChatBtn')).to_be_focused()
+    # D-SB-21: opening the drawer focuses the drawer-close button (the
+    # collapse button's mobile role — it used to take this focus).
+    expect(page.locator('#sidebarDrawerClose')).to_be_focused()
     expect(page.locator('#sidebar')).not_to_have_attribute('inert', '')
     page.keyboard.press('Escape')
     expect(toggle).to_be_focused()

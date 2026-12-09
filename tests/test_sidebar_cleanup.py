@@ -132,19 +132,42 @@ def test_brand_is_plain_and_collapse_is_gone():
 
 
 def test_sidebar_keeps_only_three_things():
-    """D-SB-8/D-SB-12..15: the sidebar contains exactly New chat, the
-    Search-chats field (Filters docked in it) and the profile row —
-    nothing else that is a button."""
+    """D-SB-8/D-SB-12..15 + D-SB-21: the sidebar contains exactly New chat,
+    the Search-chats field (Filters docked in it) and the profile row —
+    nothing else that is a FUNCTION button. The one extra <button> in the
+    slice is #sidebarDrawerClose (D-SB-21): the collapse button's mobile
+    drawer-close role, visible only in mobile layout — drawer chrome,
+    not a nav destination. The brand stays a plain span, the rail/footer
+    rows are gone."""
     html = _read("index.html")
     sidebar = html[html.index('<aside class="sidebar"'):html.index('id="sidebarResize"')]
     assert 'id="newChatBtn"' in sidebar
     assert 'id="searchChats"' in sidebar
     assert 'id="chatHistoryFilters"' in sidebar
     assert 'id="profileSection"' in sidebar
-    buttons = re.findall(r"<button[^>]*>", sidebar)
-    # New chat, Filters (docked icon-button), profile row. The brand is
-    # a plain span now, not a button; the rail/footer rows are gone.
-    assert len(buttons) == 3, f"expected 3 sidebar buttons, found {len(buttons)}: {buttons}"
+    buttons = re.findall(r'<button[^>]*id="([^"]+)"', sidebar)
+    assert buttons == ['sidebarDrawerClose', 'newChatBtn', 'chatHistoryFilters',
+                       'profileSection'], f"sidebar buttons: {buttons}"
+    css = _read("css/style.css")
+    assert ".sidebar-drawer-close{display:none;}" in css
+    mobile = css[css.index("@media (max-width:900px){"):]
+    assert ".sidebar-drawer-close{display:inline-flex;}" in mobile
+
+
+def test_drawer_close_button_restores_mobile_close():
+    """D-SB-21 (genuine finding, fixed in-batch): deleting the collapse
+    button removed the mobile drawer's only visible close control — the
+    200%-zoom smoke block caught it ('Close menu' not found). The role
+    survives as #sidebarDrawerClose: wired to closeMobileSidebar, focused
+    on drawer-open (the base behaviour), labelled 'Close menu'."""
+    html = _read("index.html")
+    assert 'id="sidebarDrawerClose"' in html
+    assert 'aria-label="Close menu"' in html
+    sidebar_js = _read("js/features/sidebar/sidebar.js")
+    assert "drawerClose: $('#sidebarDrawerClose')" in sidebar_js
+    assert "elements.drawerClose?.addEventListener('click', closeMobileSidebar)" in sidebar_js
+    assert "elements.drawerClose?.focus();" in sidebar_js
+    assert "collapseSidebar" not in sidebar_js
 
 
 def test_archived_pill_and_pills_row_are_gone():
@@ -225,6 +248,23 @@ def test_profile_popup_is_the_secondary_drawer():
     assert "showToolSection('settings', 'usage')" in auth
     assert "shortcutsBtn" in auth
     assert "openShortcuts" in auth
+
+
+def test_shortcuts_modal_is_reachable_from_namespace():
+    """D-SB-19 (genuine finding, fixed in-batch): the shortcuts modal
+    opener must be assigned in setupGlobalNamespace's literal.
+    It used to be a guarded assignment inside initGlobalListeners —
+    but initGlobalListeners runs at page load, before the namespace
+    exists (setupGlobalNamespace runs after login and overwrites
+    window.sangamApp with a fresh literal), so the guard always failed
+    and window.sangamApp.openShortcuts was never set: the palette
+    "Keyboard shortcuts" action and the profile-popup row were dead
+    no-ops (only Ctrl+/ worked). The opener is hoisted to module level
+    now and named in the literal."""
+    app = _read("js/app.js")
+    assert "openShortcuts: openShortcutsModal" in app
+    assert "\nfunction openShortcutsModal()" in app
+    assert "\n  if (window.sangamApp) window.sangamApp.openShortcuts" not in app
 
 
 def test_dead_expand_sidebar_refs_are_gone():

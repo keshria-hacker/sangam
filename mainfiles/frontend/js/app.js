@@ -156,6 +156,55 @@ function initNavHandlers() {
   });
 }
 
+/**
+ * Shortcuts modal with focus trap — module level, not nested in
+ * initGlobalListeners.
+ *
+ * Genuine finding (sidebar-minimal probe, D-SB-19): the opener used to
+ * live inside initGlobalListeners with a guarded
+ * `if (window.sangamApp) window.sangamApp.openShortcuts = ...` — but
+ * initGlobalListeners runs at page load in init(), while the namespace
+ * is built later, after login, in startApplication's
+ * setupGlobalNamespace() (which overwrites window.sangamApp with a
+ * fresh literal). The guard always failed, so window.sangamApp
+ * .openShortcuts was never set: the palette "Keyboard shortcuts"
+ * action and the profile-popup row were both dead no-ops (only the
+ * Ctrl+/ keybinding worked, via the action dispatch). The modal
+ * functions are hoisted here so setupGlobalNamespace can name the
+ * opener in its literal — one owner, assigned after login.
+ */
+// SG-0175 (D-EXT-5): the help modal shows the effective bindings, so a
+// rebind is visible here. Rows carry data-shortcut-action; rows without
+// one (Send, Esc, slash menu, Inspector) are not rebindable and stay static.
+let releaseShortcutsTrap = null;
+function refreshShortcutsModal() {
+  const overlay = elements.shortcutsOverlay;
+  if (!overlay) return;
+  const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
+  overlay.querySelectorAll('[data-shortcut-action]').forEach((row) => {
+    const actionId = row.dataset.shortcutAction;
+    const parts = bindingDisplayParts(effective[actionId]);
+    if (!parts.length) return;
+    row.querySelectorAll('kbd').forEach((kbd) => kbd.remove());
+    const label = row.querySelector('span');
+    for (const part of parts) {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = part;
+      row.insertBefore(kbd, label);
+    }
+  });
+}
+function openShortcutsModal() {
+  refreshShortcutsModal();
+  elements.shortcutsOverlay?.classList.remove('hidden');
+  releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);
+}
+function closeShortcutsModal() {
+  elements.shortcutsOverlay?.classList.add('hidden');
+  releaseShortcutsTrap?.();
+  releaseShortcutsTrap = null;
+}
+
 function initGlobalListeners() {
   // SG-0150: shell-wide offline indicator (see shared/offline.js).
   initOfflineBanner();
@@ -262,41 +311,6 @@ function initGlobalListeners() {
     }
   });
 
-  // Shortcuts modal with focus trap
-  let releaseShortcutsTrap = null;
-  // SG-0175 (D-EXT-5): the help modal shows the effective bindings, so a
-  // rebind is visible here. Rows carry data-shortcut-action; rows without
-  // one (Send, Esc, slash menu, Inspector) are not rebindable and stay static.
-  function refreshShortcutsModal() {
-    const overlay = elements.shortcutsOverlay;
-    if (!overlay) return;
-    const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
-    overlay.querySelectorAll('[data-shortcut-action]').forEach((row) => {
-      const actionId = row.dataset.shortcutAction;
-      const parts = bindingDisplayParts(effective[actionId]);
-      if (!parts.length) return;
-      row.querySelectorAll('kbd').forEach((kbd) => kbd.remove());
-      const label = row.querySelector('span');
-      for (const part of parts) {
-        const kbd = document.createElement('kbd');
-        kbd.textContent = part;
-        row.insertBefore(kbd, label);
-      }
-    });
-  }
-  function openShortcutsModal() {
-    refreshShortcutsModal();
-    elements.shortcutsOverlay?.classList.remove('hidden');
-    releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);
-  }
-  // REF-10 (D-REF-16-H): the palette "Keyboard shortcuts" action opens
-  // this modal; setupGlobalNamespace already ran, so the namespace exists.
-  if (window.sangamApp) window.sangamApp.openShortcuts = openShortcutsModal;
-  function closeShortcutsModal() {
-    elements.shortcutsOverlay?.classList.add('hidden');
-    releaseShortcutsTrap?.();
-    releaseShortcutsTrap = null;
-  }
   // Escape closes it (handled globally too, but be explicit)
   elements.shortcutsOverlay?.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeShortcutsModal();
@@ -308,7 +322,7 @@ function initGlobalListeners() {
 
   // UI-simplify Batch A: the old standalone Skills/Design/Code buttons do
   // not exist in index.html, so there is nothing to wire here. Those
-  // destinations stay reachable via the sidebar rail and the palette.
+  // destinations stay reachable via the palette and the workspace tabs.
 
   // New chat buttons, sidebar controls, and search are handled by initSidebar()
 
@@ -322,7 +336,9 @@ function initGlobalListeners() {
       : `<i class="fa-solid fa-chevron-down"></i> Show details`;
   });
 
-  // (Footer Settings button removed in Phase 8 B1 — rail Settings is the single entry.)
+  // (Footer Settings button removed in Phase 8 B1; the sidebar rail that
+  // carried Settings is gone too — D-SB-12/13: Settings lives in the
+  // palette (Ctrl+,) and the profile popup now.)
 
 }
 
@@ -363,6 +379,10 @@ function setupGlobalNamespace() {
     initializeAuth,
     // Utils
     showToast,
+    // Shortcuts help (hoisted above initGlobalListeners — see the note
+    // there; the guarded assignment inside initGlobalListeners never
+    // ran because the namespace is built after login).
+    openShortcuts: openShortcutsModal,
   };
 }
 

@@ -4885,8 +4885,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # path, palette.js). The old button closed the mobile drawer
             # first and passed the toggle as focusOnClose, so close the
             # drawer with Escape here too — otherwise the palette opens
-            # over the drawer and Escape returns focus to the New chat
-            # button (where focus actually was — D-SB-15), not the toggle.
+            # over the drawer and Escape returns focus to the search field
+            # (where focus actually was — D-SB-15), not the toggle.
             page.keyboard.press('Escape')
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
@@ -4901,16 +4901,19 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             page.locator('#mainTab').click()
             page.locator('#mobileSidebarToggle').click()
-            # D-SB-15: the collapse button is gone — opening the drawer
-            # focuses New chat, the first button left in it.
-            expect(page.locator('#newChatBtn')).to_be_focused()
+            # D-SB-21 (amends D-SB-15/finding 2): the collapse button's
+            # mobile role — drawer close, "Close menu" — survives as the
+            # dedicated #sidebarDrawerClose button, and opening the drawer
+            # focuses it (the base behaviour). Focus wraps
+            # Close menu <-> profile.
+            expect(page.get_by_role('button', name='Close menu')).to_be_focused()
             expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(1)
             expect(page.locator('#mobileNewChat')).to_be_visible()
             expect(page.locator('#newChatBtn')).to_be_hidden()
             page.keyboard.press('Shift+Tab')
             expect(page.locator('#profileSection')).to_be_focused()
             page.keyboard.press('Tab')
-            expect(page.locator('#newChatBtn')).to_be_focused()
+            expect(page.get_by_role('button', name='Close menu')).to_be_focused()
             page.keyboard.press('Escape')
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
@@ -5700,7 +5703,18 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             saved_chat.click()
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             expect(composer).to_have_value('Recover this conversation draft')
-            with page.expect_request('**/js/features/setup/setup.js'):
+            # Sidebar minimal (D-SB-12): the old setup.js expect_request
+            # relied on loadRailFeatures awaiting GET /api/features in
+            # startApplication, which held the fire-and-forget imports
+            # (including setup.js) until this request was continued. The
+            # rail is gone, so nothing in startup awaits /api/features any
+            # more — the imports fire in the same burst as the first
+            # features request and setup.js is already requested/cached by
+            # the time we continue, so no new setup.js request ever fires.
+            # What this block actually needs is proof the held request
+            # completed, so the init* calls awaiting getFeatures() can
+            # proceed; the response wait is that proof.
+            with page.expect_response(features_route):
                 feature_requests[0].continue_()
             page.unroute(features_route)
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')

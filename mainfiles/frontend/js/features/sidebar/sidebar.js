@@ -63,6 +63,10 @@ export function initElements() {
     sidebarResize: $('#sidebarResize'),
     sidebarScrim: $('#sidebarScrim'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
+    // D-SB-21: the collapse button's mobile role (drawer close) survives
+    // as this dedicated button — mobile-layout only, display:none on
+    // desktop. It is drawer chrome, not a nav destination.
+    drawerClose: $('#sidebarDrawerClose'),
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
     searchChats: $('#searchChats'),
@@ -82,9 +86,13 @@ export function openMobileSidebar() {
   elements.sidebarScrim?.classList.add('show');
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'true');
   releaseDrawerFocus = trapFocus(sidebar, { focusOnOpen: false, restoreFocus: false });
-  // D-SB-15: the collapse button was the drawer's first focusable; with
-  // it gone, focus lands on New chat — the first button left in the drawer.
-  elements.newChatBtn?.focus();
+  // D-SB-21: the drawer-close button is the drawer's first focusable —
+  // the base behaviour (the collapse button, labelled "Close menu" in
+  // mobile layout, took focus on open). This supersedes finding 2's
+  // workaround of focusing the search field: the close button is
+  // visible, first, and closes the drawer. openMobileSidebar only runs
+  // in mobile layout, so no desktop branch is needed.
+  elements.drawerClose?.focus();
 }
 
 export function closeMobileSidebar() {
@@ -853,6 +861,9 @@ export function initSidebar() {
   initSidebarLayout();
   elements.mobileSidebarToggle?.addEventListener('click', openMobileSidebar);
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
+  // D-SB-21: the drawer-close button closes the drawer (the collapse
+  // button's mobile role). The topbar toggle stays open-only.
+  elements.drawerClose?.addEventListener('click', closeMobileSidebar);
   document.addEventListener('sangam:tab-changed', closeMobileSidebar);
   elements.sidebarScrim?.addEventListener('click', closeMobileSidebar);
   elements.searchChats?.addEventListener('input', () => {

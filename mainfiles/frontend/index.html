@@ -96,7 +96,11 @@ if (location.protocol === 'file:') {
       <!-- D-SB-15: the brand is plain, non-interactive branding now —
            the collapse button (#collapseSidebar) is gone: Abhishek's
            instruction keeps only New chat, Search and user as sidebar
-           buttons. Width is still adjustable via #sidebarResize below. -->
+           buttons. Width is still adjustable via #sidebarResize below.
+           D-SB-21: the collapse button's MOBILE role — drawer close,
+           labelled "Close menu" — survives as this dedicated button:
+           mobile-layout only (display:none on desktop), it is drawer
+           chrome, not a nav destination. -->
       <div class="sidebar-header">
         <div class="brand">
           <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
@@ -104,6 +108,9 @@ if (location.protocol === 'file:') {
           </span>
           <span class="brand-name">Sangam</span>
         </div>
+        <button type="button" class="icon-btn sidebar-drawer-close" id="sidebarDrawerClose" title="Close menu" aria-label="Close menu">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
       </div>
 
       <button type="button" class="new-chat-btn" id="newChatBtn" title="Start a new chat (Ctrl K)" aria-keyshortcuts="Control+K Meta+K">
