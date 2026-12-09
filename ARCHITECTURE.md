@@ -311,7 +311,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `run_guardrails_routes.py` | Run guardrails (Phase 3 P3-3): run budgets (`/run-budgets`), run triggers (`/run-triggers`), permission inbox (`/approvals/pending`, `/approvals/{id}/decide`), tool-call journal (`/runs/{run_id}/tool-journal`) |
 | `redteam_routes.py` | Red-team guardrail probing (Phase 3 P3-5): probe list (`/redteam/probes`), run corpus (`/redteam/run`) |
 | `runs_routes.py` | Runs (`/runs`, `/runs/live`, live run board `GET …/runs/{run_id}/board`, pre-run estimate `POST /runs/estimate`) (Phase 3 P3-11) |
-| `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`) |
+| `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`); PoC-validated review (`/security-review/poc-run`, `/security-review/taxonomy`) (Phase 3 P3-14) |
 | `writing_routes.py` | Writing Studio (Phase 3 P3-6): invisible-char purge, BibTeX citations, tone rewrite, comment-only rewrite (`/writing/*`) |
 | `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) |
 | `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
@@ -1726,6 +1726,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/writing/rewrite-comments` | Yes | Rewrite code comments/docstrings only in a chosen persona; refuses with 422 if non-comment code changes (Phase 3 P3-6) |
 | POST | `/api/security-review/scan` | Yes | Scan pasted code for hardcoded secrets, injection sinks, unsafe deserialization and path traversal; findings carry severity + redacted evidence (Phase 3 P3-7) |
 | GET | `/api/security-review/routing-benchmark` | Yes | Run the skill-router regression benchmark; returns pass/fail counts (Phase 3 P3-7) |
+| POST | `/api/security-review/poc-run` | Yes | PoC-validated security review, recon → exploit → validate → report; only validated findings reported, with CVSS + OWASP + fix patch (Phase 3 P3-14) |
+| GET | `/api/security-review/taxonomy` | Yes | OWASP vulnerability taxonomy checklist, automated vs checklist-only (Phase 3 P3-14) |
 | POST | `/api/run-budgets` | Yes | Create a run budget: per-agent / per-project / global token and spend caps with hard stops (Phase 3 P3-3) |
 | GET | `/api/run-budgets` | Yes | List run budgets with their spend ledgers (Phase 3 P3-3) |
 | GET | `/api/run-budgets/{budget_id}` | Yes | Get one run budget (Phase 3 P3-3) |
