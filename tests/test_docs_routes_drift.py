@@ -119,8 +119,15 @@ def test_docs_table_matches_live_routes():
     # (D-REF-19d, test-before-save) but its §13.2 row was missing until
     # this batch surfaced the drift via the affected-test selection; pin
     # moves 588 -> 589, table row added with the pin.
-    assert len(live) == 589, f"expected 589 live routes, found {len(live)}"
-    assert len(table) == 589, f"expected 589 §13.2 rows, found {len(table)}"
+    # Phase 3 Wave 1 (2026-12-09): +20 routes — GET /api/projects/{id}/pack-preview
+    # and GET /api/projects/{id}/pack (P3-1); POST /api/runs/{run_id}/cancel and
+    # POST /api/runs/{run_id}/resume (P3-3); 16 guardrail routes in
+    # run_guardrails_routes.py (6 /run-budgets, 7 /run-triggers, 2 /approvals,
+    # 1 /runs/{id}/tool-journal) (P3-3) — pin moves 589 -> 609; the table rows
+    # were added in the same consolidation (ARCHITECTURE.md §13.2, verified by
+    # scripts/count_docs_numbers.py: endpoint_rows 609).
+    assert len(live) == 609, f"expected 609 live routes, found {len(live)}"
+    assert len(table) == 609, f"expected 609 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

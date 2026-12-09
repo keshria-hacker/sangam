@@ -430,10 +430,16 @@ def test_spacing_outside_token_blocks_is_token():
             # What remains may only be 0, auto, calc(var * -1), or a
             # viewport-relative vh/dvh value (welcome-screen vertical
             # rhythm — proportional by design, like em).
+            # D-POL-2 (R-28, Wave 1 re-pin): an integer multiple of a
+            # spacing token — calc(var(--space-*) * N) — is token-derived
+            # too; the value still comes entirely from the token scale.
+            space_multiple = bool(re.search(r"calc\(var\(--space-", value))
             rest2 = re.sub(r"calc\s*\(", "", rest).replace(")", "")
             rest2 = rest2.replace("*", "")
             for token in rest2.replace(",", " ").split():
                 if token in {"0", "auto", "-1"}:
+                    continue
+                if space_multiple and re.fullmatch(r"\d+", token):
                     continue
                 if re.fullmatch(r"\d+(?:\.\d+)?(?:vh|dvh)", token):
                     continue
@@ -443,7 +449,7 @@ def test_spacing_outside_token_blocks_is_token():
                 )
     assert not violations, (
         "spacing literals outside token blocks (use var(--space-*), 0, "
-        "auto, or calc(var(--space-*) * -1)):\n" + "\n".join(violations)
+        "auto, calc(var(--space-*) * -1), or calc(var(--space-*) * N)):\n" + "\n".join(violations)
     )
 
 

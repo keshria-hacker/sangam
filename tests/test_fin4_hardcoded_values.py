@@ -2,10 +2,10 @@
 
 Pins the per-literal outcome of the FIN-4 audit of
 ``mainfiles/frontend/css/style.css``: 11 waived hex literals outside the token
-definitions (2 tokenised to ``var(--text-primary)`` in FIN-4); the 95
+definitions (2 tokenised to ``var(--text-primary)`` in FIN-4); the 93
 ``rgb()/rgba()`` occurrences with the 8 numeric scrims outside token
 blocks; and the SLOP-07 card-radius split
-(``--radius-10`` 14 sites / ``--radius-12`` 11 sites, KEEP per D-STAB10-3).
+(``--radius-10`` 14 sites / ``--radius-12`` 10 sites, KEEP per D-STAB10-3).
 
 Non-vacuity: on the stashed pre-FIN-4 baseline the two tokenisation
 assertions fail (the baseline has ``color:#fff`` on ``.file-chip-icon``
@@ -16,6 +16,16 @@ scrim value fails the pin, then reverted. Pins re-based in the FIN-9
 final pass (D-FIN9-F-9): FIN-2's Studio CSS insertion shifted every
 pinned line after style.css:302 and FIN-3's 6 swatch hex values took
 the total 117 -> 123 (the swatch block is a token block, lines 319-324).
+Pins re-based again in Phase 3 Wave 1 (2026-12-09, coordinator): the
+polish round + sidebar-minimal moved every pinned line (Studio/preview
+CSS insertions, the collapsed-rail rule deleted with the sidebar
+collapse removal, a focus rule consolidated) and the swatch block moved
+to lines 346-351; the rgb total fell 95 -> 93 when the polish round
+consolidated one focus rule (2 token-derived rgba removed), and the
+--radius-12 count fell 11 -> 10 with the deleted collapsed-rail rule.
+No new hardcoded value was introduced — every change is a line shift,
+a tokenisation, or a deleted rule (verified against the FIN-10..HEAD
+diff).
 """
 import re
 from pathlib import Path
@@ -28,7 +38,7 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # Token-definition blocks (line ranges, 1-based, inclusive): :root,
 # light, dark, high-contrast, accent/font overrides, accent swatch block.
 # Everything else is a usage site.
-TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (319, 324), (1536, 1542), (1660, 1677)]
+TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1557, 1563), (1681, 1698)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -61,17 +71,17 @@ def _contrast(a, b):
 # --- FIN-4 per-literal table -------------------------------------------------
 # Waived (D-FIN-4-1...D-FIN-4-5): (line, literal) that must stay exactly so.
 WAIVED_HEX = [
-    (597, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1577, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1577, "#222"),   # D-FIN-4-1 diagram text
-    (1585, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1586, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1586, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1587, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1588, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3600, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3601, "#fff"),   # D-FIN-4-2 React preview frame
-    (3869, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (641, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1598, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1598, "#222"),   # D-FIN-4-1 diagram text
+    (1606, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1607, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1607, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1608, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1609, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (3661, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3662, "#fff"),   # D-FIN-4-2 React preview frame
+    (3916, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -116,20 +126,23 @@ def test_no_hex_outside_token_blocks_except_waived():
 # Numeric scrims outside token blocks (D-FIN-4-4/D-FIN-4-5): a scrim must
 # darken in both themes, so no theme token applies. (line, literal)
 WAIVED_SCRIMS = [
-    (593, "rgba(0,0,0,.6)"),    # gallery gradient
-    (597, "rgba(0,0,0,.5)"),    # gallery icon button
-    (920, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1034, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2361, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2539, "rgba(10,10,12,.6)"),  # modal overlay
-    (2671, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2681, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (637, "rgba(0,0,0,.6)"),    # gallery gradient
+    (641, "rgba(0,0,0,.5)"),    # gallery icon button
+    (937, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1052, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2382, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2560, "rgba(10,10,12,.6)"),  # modal overlay
+    (2692, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2702, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 
-def test_rgb_total_is_95():
+def test_rgb_total_is_93():
+    # Was 95 at FIN-4; the polish round consolidated one focus rule
+    # (background + inset box-shadow rgba -> a single box-shadow rgba),
+    # removing 2 token-derived rgba() occurrences. No scrim changed.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 95, f"{total} rgb()/rgba() occurrences (expected 95)"
+    assert total == 93, f"{total} rgb()/rgba() occurrences (expected 93)"
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():
@@ -193,7 +206,10 @@ def test_graph_selected_ring_contrast_in_light_mode():
 # --- SLOP-07 distribution pin --------------------------------------------------
 def test_card_radius_split_distribution_is_pinned():
     # D-FIN-4-8 (KEEP, D-STAB10-3): --radius-10 at 14 usage sites,
-    # --radius-12 at 11. A unification must update this pin deliberately.
+    # --radius-12 at 10. A unification must update this pin deliberately.
+    # (Was 11: the 11th site was the collapsed-rail .chat-item rule,
+    # deleted with the sidebar collapse removal in the 2026-12-09
+    # sidebar-minimal round.)
     text = CSS.read_text()
     assert text.count("var(--radius-10)") == 14
-    assert text.count("var(--radius-12)") == 11
+    assert text.count("var(--radius-12)") == 10
