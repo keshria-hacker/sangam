@@ -157,19 +157,22 @@ def test_ia_counts_match_architecture():
     # Chat is the pinned tab, not a destination; D-SB-12 removed the
     # sidebar rail that rendered them — they open from the palette +
     # workspace tabs now, and NAV_ITEMS is still the registry);
-    # 24 feature tabs; 8 Work sections; 8 Create sub-views; 11 Knowledge
-    # sections (REF-15 merged the "Deep research" tab into Research per
-    # the D-REF-2 amendment — was 12); 12 Settings categories (REF-5 added `usage` + `writing`
+    # 25 feature tabs (D-TAB-4 added library.reference); 8 Work sections;
+    # 8 Create sub-views; 10 Knowledge sections (D-TAB-2/3/4: reordered
+    # content-first, 'Tools' renamed 'Memory tools', Reference catalogue
+    # moved to Library — was 11); 5 Library tabs (D-TAB-4: Reference added
+    # — was 4); 12 Settings categories (REF-5 added `usage` + `writing`
     # to the plan-time 10); 19 Settings custom sections (REF-5 added
     # `eval-tasks` to the plan-time 18); 112 frontend JS files (FIN-2's
     # shared/saved_themes.js on top of the 111 REF-8 counted — the doc
     # pin was 107, re-pinned here).
     expected = {
         "top_level_destinations": 5,
-        "feature_tabs": 24,
+        "feature_tabs": 25,
         "work_sections": 8,
         "create_subviews": 8,
-        "knowledge_sections": 11,
+        "knowledge_sections": 10,
+        "library_tabs": 5,
         "settings_categories": 12,
         "settings_custom_sections": 19,
         "frontend_js_files": 112,

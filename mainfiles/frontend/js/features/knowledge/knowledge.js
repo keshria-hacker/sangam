@@ -38,16 +38,20 @@ const TYPE_COLORS = {
 // a labelled tab; nothing is removed, only moved. Files/Research/Projects
 // mount the same leaf renderers the knowledge.* feature tabs use, so
 // there is exactly one implementation of each (the features.js pattern).
+// D-TAB-2 (2026-12-09): content first, utilities last — Graph, Memories,
+// Files, Research, Projects, Notebooks, Learn, then the tools/utilities
+// (Memory tools, Workspace pack, Crawl). D-TAB-4: the Reference catalogue
+// left Knowledge for Library (library.reference); D-TAB-3: 'Tools' is
+// 'Memory tools', matching the panel heading it already had.
 const SECTIONS = [
   { id: 'graph', label: 'Graph', desc: 'A map of your memories, documents, code and chats. Select a node to see its details.' },
   { id: 'memories', label: 'Memories', desc: 'Saved memories, observations and memory notes.' },
-  { id: 'learn', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
-  { id: 'notebooks', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
   { id: 'files', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
   { id: 'research', label: 'Research', desc: 'Start a research report and browse research jobs, sources and cited notes.' },
   { id: 'projects', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
-  { id: 'tools', label: 'Tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
-  { id: 'catalogue', label: 'Reference catalogue', desc: 'Reference entries for MCP servers and AI app patterns.' },
+  { id: 'notebooks', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
+  { id: 'learn', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
+  { id: 'tools', label: 'Memory tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
   { id: 'pack', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
   { id: 'crawl', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
 ];
@@ -79,6 +83,8 @@ export async function renderKnowledgeTab(bodyEl) {
         </div>
         <div class="kn-stats" id="knStats"></div>
         <button class="btn-secondary" id="knBundleExport" type="button">Export knowledge</button>
+        <!-- D-TAB-5: staged here, then moved into the Graph tab panel by
+             the panel assembly below (it only affects the graph). -->
         <label class="kn-toggle">
           <input type="checkbox" id="knIncludeCode"> Include code graph
         </label>
@@ -199,7 +205,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-flask"></i> Memory &amp; Research</h3>
-        <p class="settings-hint">Consolidated beliefs backed by evidence, research jobs with cited reports, workspace packs, and a catalogue of MCP servers and AI app patterns. Nothing here installs or runs remote code on its own.</p>
+        <p class="settings-hint">Consolidated beliefs backed by evidence, research jobs with cited reports, workspace packs, and memory notes. Nothing here installs or runs remote code on its own.</p>
         <h4>Observations</h4>
         <p class="settings-hint">A belief Sangam holds with its evidence attached. Supporting evidence strengthens it; contradicting evidence weakens it without erasing history.</p>
         <form class="kn-mem-controls" id="mrObsForm">
@@ -222,12 +228,6 @@ export async function renderKnowledgeTab(bodyEl) {
           ${RESEARCH_RECIPIENT_DISCLOSURE}
         </form>
         <div id="mrResearchStatus" class="kn-mem-list" role="status"></div>
-        <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
-        <div class="kn-mem-controls">
-          <input type="text" id="mrCatQ" class="provider-key-input flex-1" placeholder="Search the catalogue…" aria-label="Catalogue search">
-          <button class="btn-secondary" id="mrCatBtn">Search</button>
-        </div>
-        <div id="mrCatList" class="kn-mem-list"></div>
         <h4>Workspace pack</h4>
         <p class="settings-hint">Bundle a folder inside your workspace into one AI-ready text pack (file tree + contents, token estimate). Files that look like credentials are left out and listed, never included.</p>
         <div class="kn-mem-controls">
@@ -244,7 +244,8 @@ export async function renderKnowledgeTab(bodyEl) {
   // REF-6: tablist + panels. The sections above are moved into the
   // wireSectionTabs panels (the shared helper Work/Create use); the
   // Memory & Research section is split across Memories / Research /
-  // Reference catalogue / Workspace pack. Nothing is removed.
+  // Workspace pack. (D-TAB-4: the Reference catalogue split out of this
+  // section in the same move lives in Library now.) Nothing is removed.
   const tabListHTML = `<div class="library-tabs" role="tablist" aria-label="Knowledge sections">
         ${SECTIONS.map((s, i) => `
           <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
@@ -310,7 +311,12 @@ export async function renderKnowledgeTab(bodyEl) {
   const graphHint = document.createElement('p');
   graphHint.className = 'settings-hint';
   graphHint.textContent = 'Export knowledge downloads your memories, code graph, notebooks and documents as one file. Include code graph adds code symbols from your workspace files to the graph.';
-  graphPanel.append(graphHint, bodyEl.querySelector('.kn-graph-row'),
+  // D-TAB-5: the "Include code graph" toggle mounts in the Graph tab,
+  // not the page header — it only affects this graph. Same element,
+  // same id, same change handler; it just lives here now.
+  const codeToggle = bodyEl.querySelector('#knIncludeCode')?.closest('.kn-toggle');
+  graphPanel.append(graphHint, ...(codeToggle ? [codeToggle] : []),
+    bodyEl.querySelector('.kn-graph-row'),
     bodyEl.querySelector('#knGraphText'), bodyEl.querySelector('#knGraphEmpty'));
   const templateSections = [...bodyEl.querySelectorAll('.knowledge-view > .kn-section')];
   const sectionBy = (test) => templateSections.find(test);
@@ -322,13 +328,11 @@ export async function renderKnowledgeTab(bodyEl) {
   const notebooksSection = sectionBy((s) => s.querySelector('#nbList'));
   const toolsSection = sectionBy((s) => s.querySelector('#memv2ExtractForm'));
   const mrSection = sectionBy((s) => s.querySelector('#mrObsForm'));
-  // Split the old Memory & Research section across its new homes. Nodes
-  // after the research status (catalogue hint, search, list) belong to
-  // the catalogue; the section heading and intro hint are dissolved —
-  // each tab carries its own one-line description instead.
-  const buckets = { obs: [], research: [], catalogue: [], pack: [], notes: [] };
+  // Split the old Memory & Research section across its new homes. The
+  // section heading and intro hint are dissolved — each tab carries its
+  // own one-line description instead.
+  const buckets = { obs: [], research: [], pack: [], notes: [] };
   let currentBucket = null;
-  let afterResearchStatus = false;
   for (const child of [...mrSection.children]) {
     if (child.tagName === 'H4') {
       const heading = child.textContent.trim();
@@ -336,16 +340,10 @@ export async function renderKnowledgeTab(bodyEl) {
         : heading === 'Start a research report' ? 'research'
         : heading === 'Workspace pack' ? 'pack'
         : heading === 'Memory notes' ? 'notes' : null;
-      afterResearchStatus = false;
       if (currentBucket) buckets[currentBucket].push(child);
       continue;
     }
     if (child.tagName === 'H3') continue;
-    if (currentBucket === 'research' && afterResearchStatus) {
-      buckets.catalogue.push(child);
-      continue;
-    }
-    if (child.id === 'mrResearchStatus') afterResearchStatus = true;
     if (currentBucket) buckets[currentBucket].push(child);
   }
   mrSection.remove();
@@ -374,7 +372,6 @@ export async function renderKnowledgeTab(bodyEl) {
   // "Deep research" tab. The form is appended before the mount div, and
   // loadSection() only replaces the mount div's children, so the form
   // survives the lazy load.
-  panel('catalogue').append(wrapSection('Reference catalogue', buckets.catalogue));
   panel('pack').append(wrapSection('Workspace pack', buckets.pack));
   panel('crawl').append(crawlSection);
   const filesPanel = panel('files');
@@ -1633,7 +1630,6 @@ function initMemoryResearch(bodyEl) {
     }
   });
   wireInlineResearch(bodyEl);
-  bodyEl.querySelector('#mrCatBtn').addEventListener('click', () => loadCatalogue(bodyEl));
   bodyEl.querySelector('#mrPackBtn').addEventListener('click', async () => {
     const box = bodyEl.querySelector('#mrPackStatus');
     box.innerHTML = '<p class="settings-hint">Packing…</p>';
@@ -1651,7 +1647,6 @@ function initMemoryResearch(bodyEl) {
     }
   });
   loadObservations(bodyEl);
-  loadCatalogue(bodyEl);
   loadMemoryNotes(bodyEl);
 }
 
@@ -1737,23 +1732,6 @@ async function loadObservations(bodyEl) {
     box.innerHTML = items.map((o) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(o.kind)}</span><span class="kn-mem-content">${escapeHtml(o.claim)}<br>Proof: ${o.proof_count} evidence item(s) · strength ${o.strength}</span></div>`).join('');
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load observations.</p>';
-  }
-}
-
-async function loadCatalogue(bodyEl) {
-  const box = bodyEl.querySelector('#mrCatList');
-  const q = bodyEl.querySelector('#mrCatQ').value.trim();
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
-  try {
-    const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
-    const items = data.entries || [];
-    if (!items.length) {
-      box.innerHTML = `<p class="settings-hint">${escapeHtml(data.empty_state || 'No catalogue entries match.')}</p>`;
-      return;
-    }
-    box.innerHTML = items.map((e) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(e.kind)}</span><span class="kn-mem-content"><strong>${escapeHtml(e.name)}</strong> — ${escapeHtml(e.description)}<br>Risk: ${escapeHtml(e.risk)}${e.sangam_equivalent ? `<br>Sangam equivalent: ${escapeHtml(e.sangam_equivalent)}` : ''}</span></div>`).join('');
-  } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load the catalogue.</p>';
   }
 }
 

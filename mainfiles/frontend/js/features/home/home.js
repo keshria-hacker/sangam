@@ -61,7 +61,7 @@ export async function renderHome(bodyEl) {
         <div id="homeRecent" class="home-recent"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
-        <h3><i class="fa-solid fa-list-check"></i> Suggested next steps</h3>
+        <h3><i class="fa-solid fa-list-check"></i> Needs attention</h3>
         <div id="homeSuggestions" class="home-recent"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
@@ -130,7 +130,7 @@ export async function renderHome(bodyEl) {
     btn.addEventListener('click', () => showToolSection('work', 'activity'));
   });
 
-  // --- Suggested next steps (SG-0733): proactive, non-intrusive —
+  // --- Needs attention (SG-0733): proactive, non-intrusive —
   // unfinished work across workflows, eval approvals, and tasks.
   // Dismissal is client-side; a status change re-surfaces the item
   // because the suggestion id includes its status.

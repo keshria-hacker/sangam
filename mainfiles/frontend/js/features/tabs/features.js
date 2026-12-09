@@ -23,7 +23,7 @@ export const FEATURES = [
   { id: 'work.artifacts',   dest: 'work',  title: 'Artifacts',   icon: 'fa-box-archive',        desc: 'Browse, preview and download saved outputs.', load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
   { id: 'work.security',    dest: 'work',  title: 'Security',    icon: 'fa-shield-halved',      desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.', load: async () => (await import('../security/security.js')).renderSecurityPage },
   { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'Enforced grill → design → plan → subagent → review → finish pipeline.', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
-  { id: 'work.devqa',       dest: 'work',  title: 'Dev & QA',    icon: 'fa-bug-slash',          desc: 'Workflow starters, writing checks, guarded security helpers, service health.', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
+  { id: 'work.devqa',       dest: 'work',  title: 'Dev & QA',    icon: 'fa-bug-slash',          desc: 'Workflow starters, writing checks, service health, webhook notifications, chat folders.', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
 
   // --- Create ---
   { id: 'create.documents', dest: 'create', title: 'Documents',  icon: 'fa-file-lines',         desc: 'Paragraphs, notes, specs, code files and HTML pages with version history.', load: async () => (await import('../create/hub.js')).renderDocumentsView },
@@ -50,8 +50,11 @@ export const FEATURES = [
   // --- Library ---
   { id: 'library.skills',      dest: 'library', title: 'Skills',     icon: 'fa-wand-magic-sparkles', desc: 'Skills browser: previews, risk scans, pins, recommendations.', load: () => loadLibrarySection('skills') },
   { id: 'library.mcp',         dest: 'library', title: 'MCP Servers', icon: 'fa-plug',             desc: 'Connect tool servers exposed to agents.', load: () => loadLibrarySection('mcp') },
-  { id: 'library.extensions',  dest: 'library', title: 'Extensions',  icon: 'fa-puzzle-piece',     desc: 'Toggle registered capabilities, tools and providers.', load: () => loadLibrarySection('extensions') },
+  { id: 'library.extensions',  dest: 'library', title: 'Extensions',  icon: 'fa-puzzle-piece',     desc: 'Registered capabilities, tools and providers — status only, managed in Settings → Features.', load: () => loadLibrarySection('extensions') },
   { id: 'library.templates',   dest: 'library', title: 'Prompts',     icon: 'fa-file-lines',        desc: 'Starter templates for artifacts and prompts.', load: () => loadLibrarySection('templates') },
+  // D-TAB-4: Reference catalogue moved here from Knowledge — reference
+  // entries for MCP servers and AI app patterns.
+  { id: 'library.reference',   dest: 'library', title: 'Reference',   icon: 'fa-book-open',         desc: 'Reference entries for MCP servers and AI app patterns.', load: () => loadLibrarySection('reference') },
 ];
 
 async function loadLibrarySection(section) {

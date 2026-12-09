@@ -11829,7 +11829,9 @@ def verify_all_registered_tabs_open(page, url):
     feature_ids = page.evaluate('window.__featureIds')
     # REF-10 (D-REF-16-B / OQ-3): 23 -> 24 — Data analysis is a registry
     # tab now (create.data), so the SG-0017 audit covers it too.
-    assert len(feature_ids) == 24, feature_ids
+    # D-TAB-4: 24 -> 25 — Reference catalogue moved Knowledge -> Library
+    # as library.reference, so the SG-0017 audit covers it too.
+    assert len(feature_ids) == 25, feature_ids
     dead = []
     for feature_id in feature_ids:
         tab_id = f'feat-{feature_id}'
@@ -14450,10 +14452,12 @@ def verify_project_members(page, url):
 
 
 def verify_proactive_suggestions(page, url):
-    # D-WF2-14/15 (SG-0733): Home renders "Suggested next steps" from
+    # D-WF2-14/15 (SG-0733): Home renders "Needs attention" from
     # GET /suggestions in workflow > eval > task order, Dismiss removes
     # a row and records it in localStorage, and Open does not crash the
-    # page. Suggestion computation is proven by
+    # page. (D-TAB-1: renamed from "Suggested next steps" — the old name
+    # collided with the "Suggested starts" cards below it.) Suggestion
+    # computation is proven by
     # tests/test_workspace_features_cluster.py.
     page.goto(url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
@@ -14496,7 +14500,7 @@ def verify_proactive_suggestions(page, url):
             await renderHome(document.querySelector('#homeTest'));
         }''')
         root = page.locator('#homeTest')
-        expect(root.get_by_role('heading', name='Suggested next steps')).to_be_visible()
+        expect(root.get_by_role('heading', name='Needs attention')).to_be_visible()
         rows = root.locator('#homeSuggestions [data-suggestion]')
         expect(rows).to_have_count(3)
         assert [r.get_attribute('data-suggestion') for r in rows.all()] == [
@@ -14504,7 +14508,7 @@ def verify_proactive_suggestions(page, url):
             'eval_awaiting_approval:eval-1:unapproved',
             'task_open:task-1:todo',
         ]
-        print('PASS: Home suggests next steps in workflow > eval > task order')
+        print('PASS: Home needs-attention list is in workflow > eval > task order')
         task_row = rows.nth(2)
         task_row.get_by_role('button', name='Dismiss suggestion').click()
         expect(root.locator('#homeSuggestions [data-suggestion]')).to_have_count(2)
@@ -15739,15 +15743,16 @@ def main():
             expect(picker.get_by_role('menuitem', name='Overview', exact=True)).to_be_focused()
             page.keyboard.press('End')
             # REF-10 (D-REF-16-G): the last item is now the last feature
-            # (Prompts), not the last page (Settings).
-            expect(picker.get_by_role('menuitem', name='Prompts', exact=True)).to_be_focused()
+            # (Reference), not the last page (Settings).
+            # D-TAB-4: library.reference is the last registry entry now.
+            expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
             page.keyboard.press('Home')
             expect(first_item).to_be_focused()
             page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
             expect(add_tab).to_be_focused()
             add_tab.press('ArrowUp')
-            expect(picker.get_by_role('menuitem', name='Prompts', exact=True)).to_be_focused()
+            expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
             page.keyboard.press('Shift+Tab')
             expect(picker).to_have_count(0)
             add_tab.press('Enter')
@@ -15756,10 +15761,11 @@ def main():
             expect(picker).to_have_count(0)
             print('PASS: the new-tab picker supports keyboard navigation and deliberate focus transfer')
             for section, text in [('templates', 'Prompt templates'), ('mcp', 'No MCP servers configured.'),
-                                  ('extensions', 'No extensions.'), ('skills', 'No skills registered.')]:
+                                  ('extensions', 'No extensions.'), ('skills', 'No skills registered.'),
+                                  ('reference', 'Documented MCP servers')]:
                 page.evaluate('(section) => tabs.openToolTab(`library.${section}`)', section)
                 expect(page.locator(f'#tabbody-feat-library\\.{section}')).to_contain_text(text)
-            print('PASS: all four Library tabs render real section content')
+            print('PASS: all five Library tabs render real section content')
             page.evaluate("tabs.openToolTab('library.templates')")
             assert page.locator('[data-tab-id="feat-library.templates"]').count() == 1
             page.locator('#mainTab').click()

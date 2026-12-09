@@ -45,7 +45,7 @@ const TOOL_DEFS = {
   work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Runs).' },
   create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio, web pages, media jobs.' },
   knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
-  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Reusable tools — skills, MCP servers, extensions, prompts.' },
+  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Reusable tools — skills, MCP servers, extensions, prompts, reference catalogue.' },
   settings:  { title: 'Settings',  icon: 'fa-gear',               desc: 'Configure the app, providers, features, and devices.' },
 };
 
@@ -646,6 +646,12 @@ function renderTabStrip() {
         .find((el) => el.dataset.tabId === activeTabId);
     focusTarget?.focus({ preventScroll: true });
   }
+  // D-TAB-14: the strip scrolls horizontally with a hidden scrollbar, so
+  // a palette/keyboard switch can leave the active tab out of view.
+  // Keep it visible; nearest-edge so a click-switched tab never jumps.
+  const activeTabEl = activeTabId === 'main'
+    ? mainTab : document.getElementById(`tab-${activeTabId}`);
+  activeTabEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** Arrow-key navigation for the tab strip (WAI-ARIA tabs pattern). */

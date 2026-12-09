@@ -1,5 +1,5 @@
 /**
- * Library view — Skills, MCP Servers, Extensions, Templates (Sangam-native, Phase 4).
+ * Library view — Skills, MCP Servers, Extensions, Templates, Reference (Sangam-native, Phase 4).
  *
  * Data comes from GET /api/extensions (kinds: skill, mcp_server, tool,
  * provider, capability). Enable/disable via POST /api/extensions/{name}/enable|disable.
@@ -9,6 +9,10 @@
  * their on/off state is enforced by feature_flags only, so the registry
  * toggle in this list could never change anything. Flag-backed
  * capabilities link to Settings → Features; the others are always on.
+ * D-TAB-4: Reference is the catalogue that used to live in Knowledge —
+ * reference entries for MCP servers and AI app patterns (GET
+ * /api/knowledge/catalogue). It is reference documentation, not the
+ * user's own material, so Library is its home now.
  */
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
@@ -24,6 +28,10 @@ const TABS = [
   { id: 'mcp', label: 'MCP Servers', icon: 'fa-plug' },
   { id: 'extensions', label: 'Extensions', icon: 'fa-puzzle-piece' },
   { id: 'templates', label: 'Prompts', icon: 'fa-file-lines' },
+  // D-TAB-4: moved here from Knowledge — reference entries for MCP
+  // servers and AI app patterns, with risk notes and the Sangam feature
+  // that already covers each pattern. Reference only; nothing installs.
+  { id: 'reference', label: 'Reference', icon: 'fa-book-open' },
 ];
 
 // DOM-owned state stays collectible when a workspace closes. Only mutation
@@ -171,8 +179,8 @@ async function loadExtensions(bodyEl, state) {
 }
 
 /** Feature-tab entry point: render a single Library section as its own tab.
- *  Used by tabs/features.js so Skills / MCP / Extensions / Prompts are
- *  independently openable tabs — same renderers, no duplicate logic. */
+ *  Used by tabs/features.js so Skills / MCP / Extensions / Prompts /
+ *  Reference are independently openable tabs — same renderers, no duplicate logic. */
 export async function renderLibrarySection(bodyEl, tabId) {
   if (!bodyEl) return;
   const allowed = new Set(TABS.map((t) => t.id));
@@ -188,7 +196,9 @@ export async function renderLibrarySection(bodyEl, tabId) {
 function renderTab(bodyEl, state) {
   const host = bodyEl.querySelector('#libraryBody');
   if (!host || libraryStates.get(host) !== state) return;
-  const needsExtensions = state.activeTab !== 'templates';
+  // D-TAB-4: Prompts and Reference need no extensions data — they render
+  // from static content / their own endpoint, like templates always did.
+  const needsExtensions = !['templates', 'reference'].includes(state.activeTab);
   host.setAttribute('aria-busy', String(needsExtensions && Boolean(state.loading)));
   // Async actions retain their own section target after the user navigates.
   const wrap = document.createElement('div');
@@ -209,6 +219,7 @@ function renderTab(bodyEl, state) {
   } else if (state.activeTab === 'skills') renderSkills(wrap, state);
   else if (state.activeTab === 'mcp') renderMcp(wrap, state);
   else if (state.activeTab === 'extensions') renderExtensions(wrap, state);
+  else if (state.activeTab === 'reference') renderReference(wrap, state);
   else renderTemplates(wrap);
 }
 
@@ -1120,6 +1131,43 @@ async function loadMyPrompts(container) {
     }
   });
   await refresh();
+}
+
+// D-TAB-4: Reference catalogue, moved here from Knowledge
+// (knowledge.js loadCatalogue). Same endpoint
+// (GET /api/knowledge/catalogue), same row shape — only the home changed:
+// these are reference entries for MCP servers and AI app patterns, with
+// risk notes and the Sangam feature that already covers each pattern.
+// Entries are reference only — they never install themselves.
+function renderReference(wrap, state) {
+  wrap.innerHTML = `
+    <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
+    <div class="kn-mem-controls">
+      <input type="text" class="provider-key-input flex-1" data-ref-q placeholder="Search the catalogue…" aria-label="Catalogue search">
+      <button type="button" class="btn-secondary" data-ref-search>Search</button>
+    </div>
+    <div class="kn-mem-list" data-ref-list></div>`;
+  const list = wrap.querySelector('[data-ref-list]');
+  const input = wrap.querySelector('[data-ref-q]');
+  const load = async () => {
+    const q = input.value.trim();
+    list.innerHTML = '<p class="settings-hint">Loading…</p>';
+    try {
+      const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
+      if (!wrap.isConnected) return;
+      const items = data.entries || [];
+      if (!items.length) {
+        list.innerHTML = `<p class="settings-hint">${escapeHtml(data.empty_state || 'No catalogue entries match.')}</p>`;
+        return;
+      }
+      list.innerHTML = items.map((e) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(e.kind)}</span><span class="kn-mem-content"><strong>${escapeHtml(e.name)}</strong> — ${escapeHtml(e.description)}<br>Risk: ${escapeHtml(e.risk)}${e.sangam_equivalent ? `<br>Sangam equivalent: ${escapeHtml(e.sangam_equivalent)}` : ''}</span></div>`).join('');
+    } catch {
+      if (wrap.isConnected) list.innerHTML = '<p class="settings-hint">Could not load the catalogue.</p>';
+    }
+  };
+  wrap.querySelector('[data-ref-search]').addEventListener('click', load);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load(); } });
+  void load();
 }
 
 function renderTemplates(wrap) {

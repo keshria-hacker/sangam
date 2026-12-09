@@ -443,13 +443,13 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). |
 | **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
 | **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
-| **Knowledge** | `knowledge.*` | 11 tabs: Graph, Memories, Learn, Notebooks, Files, Research, Projects, Tools, Reference catalogue, Workspace pack, Crawl. |
-| **Library** | `library.*` | 4 tabs: Skills, MCP Servers, Extensions, Prompts. |
+| **Knowledge** | `knowledge.*` | 10 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4): Graph, Memories, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl. |
+| **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
 Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
 
-**Feature tabs — 24** (`features/tabs/features.js`, one registry; a feature tab
+**Feature tabs — 25** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):
 
 | Destination | Feature tabs |
@@ -458,12 +458,14 @@ opened from inside a destination focuses that destination's section):
 | Create (8) | Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data |
 | Knowledge (3) | Files, Research, Projects |
 | Settings (1) | Models |
-| Library (4) | Skills, MCP Servers, Extensions, Prompts |
+| Library (5) | Skills, MCP Servers, Extensions, Prompts, Reference |
 
 **Knowledge vs Library, stated once** (D-REF-10): Knowledge is the user's own
 material — "Your own material — memories, files, research, projects,
-notebooks." Library is reusable tools — "Reusable tools — skills, MCP servers,
-extensions, prompts." Each destination shows its one-line subtitle under its
+notebooks." Library is reusable tools and reference — "Reusable tools — skills, MCP servers,
+extensions, prompts, reference catalogue." (D-TAB-4: the Reference catalogue moved from
+Knowledge to Library — it is reference documentation for MCP servers and AI app
+patterns, not the user's own material.) Each destination shows its one-line subtitle under its
 heading.
 
 ### 4.3 Module Organization
@@ -1251,7 +1253,7 @@ When a message is sent with `file_ids`, the backend uses **Retrieval-Augmented G
 
 ### 11.4 Data-analysis workspace (2026-12-05, SG-0701–SG-0710)
 
-The **Data workbench** (`mainfiles/frontend/js/features/create/data_analysis.js`, the `data` subview of `features/create/hub.js`, promoted to registry tab `create.data` in Phase 2C REF-10 (OQ-3) so it is palette/slash-reachable — the SG-0017 audit covers 24 tabs from there) works over an owner-scoped dataset created from pasted CSV. The engine (`mainfiles/backend/data_analysis.py`) is pure stdlib with no I/O: `parse_csv` (header row, numeric-vs-text type inference, caps 1 MB / 10,000 rows / 50 columns), declarative cleaning ops (`trim`, `dedup`, `drop_empty`, `fill_missing` mean/median/mode/constant, `normalize_numbers` with re-typing), per-column statistics + Pearson correlation + `verify_claim` recompute, a deterministic bar/line chart recommender (the existing `renderDataChart` supports only bar/line, so scatter is never recommended), and a stepwise runner (`preview → cleaning → statistics → chart → report`) that yields `running`/`done` events with partial results. Runs execute as FastAPI background tasks (the media-jobs pattern) and persist per-step status + partials so the frontend's 1 s poll renders the artifact pane live (SG-0710). Every run stores method, parameters, assumptions, dataset SHA-256 and a deterministic result hash; `POST /runs/{id}/rerun` replays the same spec and must return the identical hash (SG-0707). Reports (Markdown) and transformed datasets (CSV) download from the finished run (SG-0708); "Insert results into a document" creates a doc artifact via `POST /api/artifacts` (SG-0709). Large datasets (rows > 5,000 or cells > 25,000) need `confirmed: true` on the run, otherwise 409 + preview (SG-0706). **Sandboxing boundary (D-DA2): there is no arbitrary Python execution.** User code runs only as declarative ops or as a whitelisted expression subset (`ast`: literals, column names, arithmetic/comparison/boolean/conditional, calls to `abs`/`min`/`max`/`round` only; no Attribute, Subscript, Import, Lambda, comprehension, assignment or dunders; 200-node cap; no builtins/globals/I/O). Full arbitrary Python is out of scope, blocked on a containment proof — no Docker exists in this environment, so `run_isolated_command` would fall back to a host subprocess. Persistence: `data_analysis_datasets` (owner, name, CSV text, SHA-256, row count, columns JSON) and `data_analysis_runs` (owner, dataset, spec/method JSON, status, steps JSON, result JSON + hash, error). File-backed datasets (pick an owned uploaded CSV) are the recorded follow-up, not built here.
+The **Data workbench** (`mainfiles/frontend/js/features/create/data_analysis.js`, the `data` subview of `features/create/hub.js`, promoted to registry tab `create.data` in Phase 2C REF-10 (OQ-3) so it is palette/slash-reachable — the SG-0017 audit covers 25 tabs from there) works over an owner-scoped dataset created from pasted CSV. The engine (`mainfiles/backend/data_analysis.py`) is pure stdlib with no I/O: `parse_csv` (header row, numeric-vs-text type inference, caps 1 MB / 10,000 rows / 50 columns), declarative cleaning ops (`trim`, `dedup`, `drop_empty`, `fill_missing` mean/median/mode/constant, `normalize_numbers` with re-typing), per-column statistics + Pearson correlation + `verify_claim` recompute, a deterministic bar/line chart recommender (the existing `renderDataChart` supports only bar/line, so scatter is never recommended), and a stepwise runner (`preview → cleaning → statistics → chart → report`) that yields `running`/`done` events with partial results. Runs execute as FastAPI background tasks (the media-jobs pattern) and persist per-step status + partials so the frontend's 1 s poll renders the artifact pane live (SG-0710). Every run stores method, parameters, assumptions, dataset SHA-256 and a deterministic result hash; `POST /runs/{id}/rerun` replays the same spec and must return the identical hash (SG-0707). Reports (Markdown) and transformed datasets (CSV) download from the finished run (SG-0708); "Insert results into a document" creates a doc artifact via `POST /api/artifacts` (SG-0709). Large datasets (rows > 5,000 or cells > 25,000) need `confirmed: true` on the run, otherwise 409 + preview (SG-0706). **Sandboxing boundary (D-DA2): there is no arbitrary Python execution.** User code runs only as declarative ops or as a whitelisted expression subset (`ast`: literals, column names, arithmetic/comparison/boolean/conditional, calls to `abs`/`min`/`max`/`round` only; no Attribute, Subscript, Import, Lambda, comprehension, assignment or dunders; 200-node cap; no builtins/globals/I/O). Full arbitrary Python is out of scope, blocked on a containment proof — no Docker exists in this environment, so `run_isolated_command` would fall back to a host subprocess. Persistence: `data_analysis_datasets` (owner, name, CSV text, SHA-256, row count, columns JSON) and `data_analysis_runs` (owner, dataset, spec/method JSON, status, steps JSON, result JSON + hash, error). File-backed datasets (pick an owned uploaded CSV) are the recorded follow-up, not built here.
 
 ### 11.5 Document/artifact capability (2026-12-05, SG-0316–SG-0328, SG-0335–SG-0345, SG-0376)
 

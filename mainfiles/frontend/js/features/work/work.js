@@ -30,7 +30,7 @@ const SECTIONS = [
   { id: 'artifacts', label: 'Artifacts', desc: 'Browse, preview and download saved outputs.' },
   { id: 'security',  label: 'Security',  desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.' },
   { id: 'engineering', label: 'Engineering', desc: 'Enforced grill → design → plan → subagent → two-stage review → finish pipelines.' },
-  { id: 'devqa', label: 'Dev & QA', desc: 'Workflow starters, writing checks, guarded security helpers, service health, chat organisation.' },
+  { id: 'devqa', label: 'Dev & QA', desc: 'Workflow starters, writing checks, service health, webhook notifications, chat folders.' },
 ];
 
 const LOADERS = {

@@ -85,6 +85,10 @@ def count_ia() -> dict:
             js / "features" / "create" / "hub.js", "const CREATE_SUBVIEWS = ["),
         "knowledge_sections": _count_array_ids(
             js / "features" / "knowledge" / "knowledge.js", "const SECTIONS = ["),
+        # D-TAB-4: Reference catalogue moved Knowledge -> Library, so
+        # Library has 5 tabs now (was 4).
+        "library_tabs": _count_array_ids(
+            js / "features" / "library" / "library.js", "const TABS = ["),
         # 12 categories (REF-5 added `usage` + `writing` to the
         # plan-time 10) and 19 custom sections (REF-5 added
         # `eval-tasks` to the plan-time 18).
