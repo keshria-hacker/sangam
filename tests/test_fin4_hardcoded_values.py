@@ -26,6 +26,11 @@ consolidated one focus rule (2 token-derived rgba removed), and the
 No new hardcoded value was introduced — every change is a line shift,
 a tokenisation, or a deleted rule (verified against the FIN-10..HEAD
 diff).
+Pins re-based again in Phase 3 Wave 2 (2026-12-10, coordinator): P3-11
+inserted 12 token-only lines into style.css at line ~569, shifting every
+pinned line and token range after it by +12 (verified: every waived
+literal and scrim present with identical content at its new line; the
+two token ranges after the insertion re-based the same way).
 """
 import re
 from pathlib import Path
@@ -38,7 +43,7 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # Token-definition blocks (line ranges, 1-based, inclusive): :root,
 # light, dark, high-contrast, accent/font overrides, accent swatch block.
 # Everything else is a usage site.
-TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1557, 1563), (1681, 1698)]
+TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1569, 1575), (1693, 1710)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -70,18 +75,22 @@ def _contrast(a, b):
 
 # --- FIN-4 per-literal table -------------------------------------------------
 # Waived (D-FIN-4-1...D-FIN-4-5): (line, literal) that must stay exactly so.
+# P3-11 (2026-12-10): all waived lines re-based +12 — P3-11 inserted
+# 12 token-only lines into style.css at line ~569 (approval-gate
+# fieldset + run board); every waived literal verified present with
+# identical content at its new line number, no new hex/rgba added.
 WAIVED_HEX = [
-    (641, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1598, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1598, "#222"),   # D-FIN-4-1 diagram text
-    (1606, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1607, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1607, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1608, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1609, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3661, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3662, "#fff"),   # D-FIN-4-2 React preview frame
-    (3916, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (653, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1610, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1610, "#222"),   # D-FIN-4-1 diagram text
+    (1618, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1619, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1619, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1620, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1621, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (3673, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3674, "#fff"),   # D-FIN-4-2 React preview frame
+    (3928, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -126,14 +135,14 @@ def test_no_hex_outside_token_blocks_except_waived():
 # Numeric scrims outside token blocks (D-FIN-4-4/D-FIN-4-5): a scrim must
 # darken in both themes, so no theme token applies. (line, literal)
 WAIVED_SCRIMS = [
-    (637, "rgba(0,0,0,.6)"),    # gallery gradient
-    (641, "rgba(0,0,0,.5)"),    # gallery icon button
-    (937, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1052, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2382, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2560, "rgba(10,10,12,.6)"),  # modal overlay
-    (2692, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2702, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (649, "rgba(0,0,0,.6)"),    # gallery gradient
+    (653, "rgba(0,0,0,.5)"),    # gallery icon button
+    (949, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1064, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2394, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2572, "rgba(10,10,12,.6)"),  # modal overlay
+    (2704, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2714, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 
