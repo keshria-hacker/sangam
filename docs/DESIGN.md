@@ -77,10 +77,8 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber â€
 - `aria-modal="true"`, Escape to close
 
 ### Navigation
-- `.sidebar`: Chat-focused sidebar with history, search, and New Chat
-- `.chat-item`: Chat history item; collapsed mode renders compact rounded tiles
-- `.rail-nav` / `.rail-item`: the live tool rail (`.rail-nav` is a flex column in `style.css:3110`; `.rail-item` is a real nav item with hover/active states) â€” the Oct "currently empty by design" line is stale; the rail is unhidden and in use.
-- `data-nav`: Navigation identifier for future tool entries
+- `.sidebar`: Minimal sidebar â€” New chat, Search chats, history, profile row (D-SB-12..15); width via the `#sidebarResize` separator, no collapsed rail
+- `.chat-item`: Chat history item
 
 ### Tabs
 - `role="tablist"`, `role="tab"`, `aria-selected`
@@ -110,9 +108,9 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber â€
 - The Dec-6 voice endpoints (`POST /voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) have no Voice UI yet â€” API-only; see README.
 
 ## Layout
-- Chat-focused sidebar with searchable history and compact collapsed state
+- Chat-focused minimal sidebar (D-SB-12..15): New chat, searchable history, profile row; width via the resize separator
 - Main chat is pinned (never closes)
 - Tool tabs for side-by-side work
-- Settings lives in the sidebar footer (also reachable from the profile menu, the command palette, or `Ctrl+,`); the rail holds only the five destinations
+- Destinations (Overview, Work, Create, Knowledge, Library) open from the command palette (`Ctrl+P`) and the workspace tabs; Settings from the palette (`Ctrl+,`) or the profile popup (Preferences, Account Settings, Usage, Keyboard shortcuts); notifications from the palette ("Open notifications")
 - Right Inspector panel (Ctrl+Shift+I)
 - Runs tab for background jobs

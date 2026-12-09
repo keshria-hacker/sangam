@@ -397,28 +397,35 @@ auto/github/github-dark in any case).
 
 ```
 ┌──────────┬──────────────────────────────────────┬────────────┐
-│ RAIL     │  TAB STRIP                            │ INSPECTOR  │
-│          │  [Chat*] [Overview] [Work] ... [+]    │ (right,    │
-│ Overview │                                       │ Ctrl+Shift │
-│ Work     │  ACTIVE TAB CONTENT                   │ +I)        │
-│ Create   │  (chat, destination page, feature     │ contextual │
-│ Knowledge│   tab, etc.)                          │ details    │
-│ Library  │                                       │            │
-│          ├──────────────────────────────────────┤            │
-│ Settings │  COMPOSER (chat tab only)             │            │
-│ (footer) │  [Attach] [Textarea] [Send] [Mode]    │            │
+│ SIDEBAR  │  TAB STRIP                            │ INSPECTOR  │
+│ (minimal,│  [Chat*] [Overview] [Work] ... [+]    │ (right,    │
+│ D-SB-12..│                                       │ Ctrl+Shift │
+│ 15)      │  ACTIVE TAB CONTENT                   │ +I)        │
+│ New chat │  (chat, destination page, feature     │ contextual │
+│ Search   │   tab, etc.)                          │ details    │
+│ History  │                                       │            │
+│ Profile  │                                       │            │
+│          │  COMPOSER (chat tab only)             │            │
+│          │  [Attach] [Textarea] [Send] [Mode]    │            │
 │          │  [Tools] [Tune]                       │            │
 └──────────┴──────────────────────────────────────┴────────────┘
 ```
 
-The rail (left, `core/nav.js` `NAV_ITEMS`) lists the five
-destinations — Overview first, then Work, Create, Knowledge, Library;
-Chat lives in the pinned tab, not on the rail. Settings lives in the
-sidebar footer, not the rail (sidebar cleanup, D-SB-6) — it opens the
-same `settings.*` destination as the old rail item did. The
+The sidebar is minimal (sidebar minimal, D-SB-12..D-SB-15): brand (plain,
+non-interactive), New chat, the Search-chats field (Filters funnel docked
+in it), the chat history, and the profile row — three buttons total. The
+five top-level destinations (Overview first, then Work, Create, Knowledge,
+Library; `core/nav.js` `NAV_ITEMS` is still the registry) open from the
+command palette (`Ctrl+P`, "Open …") and the top-bar workspace tabs, not
+from the sidebar — the rail that rendered them is gone. Chat lives in the
+pinned tab. Settings lives in the palette (`Ctrl+,`) and the profile popup
+(Preferences, Account Settings — plus Usage and Keyboard shortcuts,
+D-SB-19), not in the sidebar. Notifications live in the palette ("Open
+notifications", D-SB-14); the mobile topbar keeps its own bell. The
 **chat-focused sidebar** provides searchable history, New Chat, profile
-actions, and compact collapsed behavior. The main chat tab is pinned and never
-closes. Clicking a rail item, destination sub-tab, palette action, or slash
+actions, and width resize via the `#sidebarResize` separator (the 60 px
+collapsed rail is gone with the collapse button). The main chat tab is pinned and never
+closes. Clicking a destination sub-tab, palette action, or slash
 command for a surface that is already open focuses the existing tab instead of
 opening a second one (Phase 2C REF-10, D-REF-16: focus, never duplicate). The
 Inspector (right panel) shows contextual details. Runs tracks background jobs
@@ -428,19 +435,19 @@ Inspector (right panel) shows contextual details. Runs tracks background jobs
 
 One canonical home per job (Phase 2C §4 principle 1): every other appearance
 is a labelled link to it, never a second list. Counts below are all from
-`scripts/count_docs_numbers.py` (rail destinations, destination sections,
+`scripts/count_docs_numbers.py` (top-level destinations, destination sections,
 Settings categories/sections — the same pinning as the feature-tab count).
 
-| Rail destination | Opens | Contains |
-|------------------|-------|----------|
+| Top-level destination | Opens | Contains |
+|-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). |
 | **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
 | **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
 | **Knowledge** | `knowledge.*` | 11 tabs: Graph, Memories, Learn, Notebooks, Files, Research, Projects, Tools, Reference catalogue, Workspace pack, Crawl. |
 | **Library** | `library.*` | 4 tabs: Skills, MCP Servers, Extensions, Prompts. |
-| **Chat** (pinned tab, not a rail item) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
+| **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a rail destination — it lives in the sidebar footer as a single row (`#sidebarSettingsBtn`, same `view:settings` action; sidebar cleanup, D-SB-6) and opens `settings.*`: 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
 
 **Feature tabs — 24** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):
@@ -2248,7 +2255,7 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 │                           FRONTEND (port 5500)                          │
 │                                                                         │
 │  ┌──────────────────────────────────────────────────────────────────┐   │
-│  │  app.js → nav.js (intent rail) → state.js (signals)                │   │
+│  │  app.js → nav.js (destination registry) → state.js (signals)     │   │
 │  │  ┌──────────┐┌──────────┐┌──────────┐┌──────────┐┌──────────┐  │   │
 │  │  │ Chat     ││ Agents   ││Knowledge ││ Create   ││ Learn    │  │   │
 │  │  │ (pinned) ││ Hub+Teams││ Graph    ││ Hub      ││ Mode     │  │   │
