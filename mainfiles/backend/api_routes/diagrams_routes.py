@@ -7,12 +7,28 @@ GET  /diagrams/brands           saved brand profiles
 POST /diagrams/brands           create a brand profile
 POST /diagrams/brands/apply     substitute a brand into a template
 POST /diagrams/import           mermaid|drawio|excalidraw -> mermaid + warnings
+GET  /diagrams/types            (P3-10) renderable IR types only, with use-when
+POST /diagrams/import-ir        (P3-10) mermaid|plantuml|drawio|excalidraw
+                                -> diagram_ir doc + layout + verification
+POST /diagrams/export-svg       (P3-10) IR doc -> standalone SVG
+POST /diagrams/export-png       (P3-10) IR doc -> PNG at 2x (Pillow)
 """
+
 from __future__ import annotations
 
 import uuid
 
+from backend.diagram_import import (
+    ACCENT_DEFAULT,
+    RENDERABLE_TYPES,
+    SUPPORTED_FORMATS,
+    export_standalone_svg,
+    import_diagram_ir,
+    render_png_2x,
+)
+from backend.diagram_ir import validate_diagram
 from fastapi import Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +48,15 @@ from .common import router
 @router.get("/diagrams/catalogue")
 async def diagrams_catalogue(user=Depends(get_current_user)):
     return {"diagrams": CATALOGUE}
+
+
+@router.get("/diagrams/types")
+async def diagrams_types(user=Depends(get_current_user)):
+    """P3-10 — the type chooser: only the types ``diagram_ir`` can
+    actually render (the skill's 54-type catalogue reduced to 5), each
+    with a one-line "use when…". The other 49 types are not listed
+    because the renderer cannot draw them."""
+    return {"types": RENDERABLE_TYPES}
 
 
 class LintIn(BaseModel):
@@ -63,22 +88,40 @@ class BrandIn(BaseModel):
 async def list_brands(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     res = await db.execute(select(DiagramBrand).order_by(DiagramBrand.created_at.desc()))
     rows = res.scalars().all()
-    return {"brands": [
-        {"id": r.id, "name": r.name, "accent": r.accent, "font": r.font, "logo_text": r.logo_text}
-        for r in rows
-    ]}
+    return {
+        "brands": [
+            {
+                "id": r.id,
+                "name": r.name,
+                "accent": r.accent,
+                "font": r.font,
+                "logo_text": r.logo_text,
+            }
+            for r in rows
+        ]
+    }
 
 
 @router.post("/diagrams/brands")
-async def create_brand(payload: BrandIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def create_brand(
+    payload: BrandIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)
+):
     row = DiagramBrand(
-        id=uuid.uuid4().hex[:12], name=payload.name, accent=payload.accent,
+        id=uuid.uuid4().hex[:12],
+        name=payload.name,
+        accent=payload.accent,
         font=payload.font or "Inter, system-ui, sans-serif",
         logo_text=payload.logo_text or "",
     )
     db.add(row)
     await db.commit()
-    return {"id": row.id, "name": row.name, "accent": row.accent, "font": row.font, "logo_text": row.logo_text}
+    return {
+        "id": row.id,
+        "name": row.name,
+        "accent": row.accent,
+        "font": row.font,
+        "logo_text": row.logo_text,
+    }
 
 
 class BrandApplyIn(BaseModel):
@@ -90,7 +133,9 @@ class BrandApplyIn(BaseModel):
 
 @router.post("/diagrams/brands/apply")
 async def apply_brand_endpoint(
-    payload: BrandApplyIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+    payload: BrandApplyIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     accent, font = payload.accent, payload.font
     if payload.brand_id:
@@ -114,3 +159,67 @@ async def import_diagram_endpoint(payload: ImportIn, user=Depends(get_current_us
         return import_diagram(payload.format, payload.content)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class ImportIrIn(BaseModel):
+    format: str
+    content: str
+
+
+@router.post("/diagrams/import-ir")
+async def import_diagram_ir_endpoint(payload: ImportIrIn, user=Depends(get_current_user)):
+    """P3-10 — parse Mermaid / PlantUML / draw.io / Excalidraw into the
+    ``diagram_ir`` model (nodes/edges/labels) with a computed layout,
+    the existing ``verify_layout`` result, line-numbered errors, and a
+    Mermaid round-trip for the editor. Errors are fatal: the response
+    carries ``diagram: null`` and nothing is imported. A failed
+    verification (``verification.valid`` false) must not be rendered —
+    the UI gates on it."""
+    fmt = (payload.format or "").lower()
+    if fmt not in SUPPORTED_FORMATS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported import format: {payload.format!r} "
+            f"(expected {', '.join(SUPPORTED_FORMATS)})",
+        )
+    return import_diagram_ir(fmt, payload.content)
+
+
+class DiagramExportIrIn(BaseModel):
+    diagram: dict
+    nodes: list[dict] | None = None
+    accent: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$")
+
+
+def _validated_export_diagram(payload: DiagramExportIrIn) -> dict:
+    diags = validate_diagram(payload.diagram)
+    if diags:
+        raise HTTPException(status_code=422, detail=diags[0]["message"])
+    return payload.diagram
+
+
+@router.post("/diagrams/export-svg")
+async def export_diagram_svg_endpoint(payload: DiagramExportIrIn, user=Depends(get_current_user)):
+    """P3-10 — standalone SVG: styles embedded as concrete attribute
+    values, no external references. The diagram must validate first."""
+    diagram = _validated_export_diagram(payload)
+    return Response(
+        content=export_standalone_svg(
+            diagram, payload.nodes, accent=payload.accent or ACCENT_DEFAULT
+        ),
+        media_type="image/svg+xml",
+        headers={"Content-Disposition": 'attachment; filename="diagram.svg"'},
+    )
+
+
+@router.post("/diagrams/export-png")
+async def export_diagram_png_endpoint(payload: DiagramExportIrIn, user=Depends(get_current_user)):
+    """P3-10 — PNG at exactly 2x the SVG canvas, rendered with Pillow
+    (declared dependency; works offline, no system rasteriser). The
+    diagram must validate first."""
+    diagram = _validated_export_diagram(payload)
+    return Response(
+        content=render_png_2x(diagram, payload.nodes, accent=payload.accent or ACCENT_DEFAULT),
+        media_type="image/png",
+        headers={"Content-Disposition": 'attachment; filename="diagram.png"'},
+    )

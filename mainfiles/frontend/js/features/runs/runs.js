@@ -992,6 +992,44 @@ function populateArtifactPreview(preview, art) {
     exportDiagram.textContent = 'Export diagram as SVG';
     exportDiagram.addEventListener('click', () => saveRenderedDiagram(svg, art.title || 'diagram'));
     details.before(exportDiagram);
+    // P3-10: PNG (2x) export for the same artifact, via the backend
+    // import-ir -> export-png path (standalone, tokens resolved). The
+    // artifact diagram syntax is the small flowchart subset, which
+    // import-ir parses; an unparseable artifact reports the error
+    // instead of downloading a broken file.
+    const exportPng = document.createElement('button');
+    exportPng.type = 'button';
+    exportPng.className = 'btn-secondary';
+    exportPng.textContent = 'Export diagram as PNG (2×)';
+    exportPng.addEventListener('click', async () => {
+      try {
+        const imported = await (await apiPost('/diagrams/import-ir',
+          { format: 'mermaid', content: art.content || '' })).json();
+        if (!imported.diagram) {
+          const first = (imported.errors || [])[0];
+          showToast({ type: 'error', title: 'Could not import diagram for export',
+            message: first ? `${first.line != null ? `line ${first.line}: ` : ''}${first.message}` : 'Unknown import error' });
+          return;
+        }
+        if (imported.verification && !imported.verification.valid) {
+          showToast({ type: 'error', title: 'Diagram failed verification — not exported',
+            message: (imported.verification.findings || []).map((f) => f.message).join('; ') });
+          return;
+        }
+        const res = await apiPost('/diagrams/export-png',
+          { diagram: imported.diagram, nodes: imported.nodes });
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${(art.title || 'diagram').replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 80) || 'diagram'}.png`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        showToast({ type: 'error', title: 'PNG export failed', message: err?.message || String(err) });
+      }
+    });
+    details.before(exportPng);
   }
 }
 

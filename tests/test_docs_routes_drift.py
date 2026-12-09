@@ -150,8 +150,12 @@ def test_docs_table_matches_live_routes():
     # P3-9 (2026-12-10): +2 routes — GET /api/voice/engine and POST
     # /api/voice/engine/test — pin moves 618 -> 620; the §13.2 table
     # rows belong to the coordinator's doc consolidation.
-    assert len(live) == 620, f"expected 620 live routes, found {len(live)}"
-    assert len(table) == 620, f"expected 620 §13.2 rows, found {len(table)}"
+    # P3-10 (2026-12-10): +4 routes — GET /api/diagrams/types, POST
+    # /api/diagrams/import-ir, POST /api/diagrams/export-svg, POST
+    # /api/diagrams/export-png — pin moves 620 -> 624; the §13.2 table
+    # rows belong to the coordinator's doc consolidation.
+    assert len(live) == 624, f"expected 624 live routes, found {len(live)}"
+    assert len(table) == 624, f"expected 624 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

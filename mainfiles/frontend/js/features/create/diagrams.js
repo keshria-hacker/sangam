@@ -22,7 +22,22 @@ console.log('[Module] create/diagrams.js loaded');
 
 let catalogue = [];
 let renderSeq = 0;
+let irTypes = [];
+// Last successful IR import: {diagram, nodes, source}. Standalone
+// export reuses it when the editor still holds the imported source;
+// otherwise the editor source is imported first.
+let lastImport = null;
+// A failed-verification import blocks the preview until the source
+// changes: {source, findings}. A bad import never silently renders.
+let blockedImport = null;
 const previewIds = new WeakMap();
+
+async function loadIrTypes() {
+  if (irTypes.length) return irTypes;
+  const data = await (await apiGet('/diagrams/types')).json();
+  irTypes = (data && data.types) || [];
+  return irTypes;
+}
 
 async function loadCatalogue() {
   if (catalogue.length) return catalogue;
@@ -51,6 +66,14 @@ async function renderPreview(root) {
   const seq = ++renderSeq;
   previewIds.set(root, seq);
   preview.replaceChildren();
+  // A failed-verification import blocks the preview for exactly this
+  // source: the findings are the render, until the user edits it.
+  if (blockedImport && blockedImport.source === code) {
+    preview.innerHTML = `<div class="team-error"><p>Import failed verification — not rendered:</p><ul>${
+      blockedImport.findings.map((f) => `<li>${escapeHtml(f.code)}: ${escapeHtml(f.message)} — ${escapeHtml(f.supportedFixes || '')}</li>`).join('')
+    }</ul></div>`;
+    return;
+  }
   // The text view is derived from the source, not the render, so it is
   // updated before the Mermaid check: it stays available when the CDN is
   // missing and when the source fails to render.
@@ -84,6 +107,9 @@ export async function renderDiagramsSection(bodyEl) {
       <div class="settings-hint diagrams-onboarding">
         <strong>Style guide:</strong> one accent color for the one or two things that matter,
         1px hairlines, no shadows, coordinates on a 4px grid.
+        Import Mermaid, PlantUML, draw.io or Excalidraw below — an import is
+        checked (grid, overlap, clipping, contrast) before it renders, and
+        unparseable lines are reported with line numbers instead of dropped.
       </div>
       <details class="advanced-section"><summary>Advanced: brand style</summary>
       <div class="diagrams-brand-row">
@@ -93,6 +119,14 @@ export async function renderDiagramsSection(bodyEl) {
       </div>
       </details>
       <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
+      <div class="diagrams-type-row">
+        <label>Diagram type
+          <select class="provider-key-input" data-diag-type-chooser aria-label="Diagram type">
+            <option value="">Choose a type…</option>
+          </select>
+        </label>
+        <span class="settings-hint" data-diag-type-use></span>
+      </div>
       <div class="diagrams-editor-row">
         <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="6" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
       </div>
@@ -103,8 +137,17 @@ export async function renderDiagramsSection(bodyEl) {
         <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
+        <button class="btn-secondary btn-sm" type="button" data-diag-export-svg2>Export SVG (standalone)</button>
+        <button class="btn-secondary btn-sm" type="button" data-diag-export-png2>Export PNG (2×)</button>
+        <select class="provider-key-input" data-diag-import-format aria-label="Import format">
+          <option value="mermaid">Mermaid</option>
+          <option value="plantuml">PlantUML</option>
+          <option value="drawio">draw.io</option>
+          <option value="excalidraw">Excalidraw</option>
+        </select>
+        <button class="btn-secondary btn-sm" type="button" data-diag-import-paste>Import pasted source</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-open-import>Import file</button>
-        <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json">
+        <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json,.puml,.plantuml,.txt">
       </div>
       <div data-diag-lint-out role="status"></div>
       <div data-diag-import-out role="status"></div>
@@ -194,6 +237,104 @@ export async function renderDiagramsSection(bodyEl) {
     }
   }
 
+  // P3-10: the type chooser lists only the types diagram_ir can render
+  // (GET /diagrams/types); picking one loads the matching template.
+  async function renderIrTypes() {
+    const sel = bodyEl.querySelector('[data-diag-type-chooser]');
+    const useEl = bodyEl.querySelector('[data-diag-type-use]');
+    try {
+      const types = await loadIrTypes();
+      if (!bodyEl.isConnected) return;
+      sel.innerHTML = '<option value="">Choose a type…</option>' + types.map((t) =>
+        `<option value="${escapeHtml(t.id)}" title="${escapeHtml(t.use)}">${escapeHtml(t.name)}</option>`).join('');
+      sel.addEventListener('change', async () => {
+        const entry = types.find((t) => t.id === sel.value);
+        useEl.textContent = entry ? entry.use : '';
+        if (!entry) return;
+        const cats = await loadCatalogue();
+        const template = cats.find((c) => c.id === entry.template_id);
+        if (template && await confirmReplace()) replaceSource(template.template);
+      });
+    } catch {
+      sel.innerHTML = '<option value="">Type chooser unavailable</option>';
+    }
+  }
+
+  // P3-10: import pasted/file source into the IR model. Returns the
+  // parsed result, or null after showing the line-numbered errors.
+  // Success notes are NOT written here: the caller replaces the
+  // editor source first (which clears the status area) and then
+  // renders them via renderImportNotes.
+  async function importIr(format, content) {
+    const data = await post('/diagrams/import-ir', { format, content });
+    if (data.errors && data.errors.length) {
+      importOut.innerHTML = `<div class="team-error"><p>Import failed — nothing was imported:</p><ul>${
+        data.errors.map((e) => `<li>${e.line != null ? `line ${e.line}: ` : ''}${escapeHtml(e.message)}</li>`).join('')
+      }</ul></div>`;
+      return null;
+    }
+    return data;
+  }
+
+  function renderImportNotes(data) {
+    const notes = [];
+    if (data.warnings && data.warnings.length) {
+      notes.push(...data.warnings.map((w) => `<p class="settings-hint">${escapeHtml(w)}</p>`));
+    }
+    if (data.verification && !data.verification.valid) {
+      notes.push(`<p class="team-error">Import failed verification — not rendered:</p><ul>${
+        data.verification.findings.map((f) => `<li>${escapeHtml(f.code)}: ${escapeHtml(f.message)}</li>`).join('')
+      }</ul>`);
+    } else if (data.diagram) {
+      notes.push('<p class="settings-hint">Import passed verification (4px grid, overlap, clipping, contrast).</p>');
+    }
+    importOut.innerHTML = notes.join('');
+  }
+
+  async function applyImportResult(data) {
+    if (!data || !data.diagram) return;
+    lastImport = { diagram: data.diagram, nodes: data.nodes, source: data.mermaid || '' };
+    if (data.verification && !data.verification.valid) {
+      // Block the preview for exactly this source until it changes.
+      blockedImport = { source: data.mermaid || '', findings: data.verification.findings };
+    } else {
+      blockedImport = null;
+    }
+    replaceSource(data.mermaid || '');
+    if (blockedImport) blockedImport.source = editor.value;
+    if (lastImport) lastImport.source = editor.value;
+    renderImportNotes(data);
+  }
+
+  // P3-10: the IR for the current editor source, for standalone export.
+  // Reuses the last import when the source is unchanged; otherwise the
+  // editor source is imported first (Mermaid flowchart/sequence only).
+  async function currentIr() {
+    if (lastImport && lastImport.source === editor.value) return lastImport;
+    if (!editor.value.trim()) throw new Error('Enter a diagram first');
+    const data = await importIr('mermaid', editor.value);
+    if (!data || !data.diagram) {
+      throw new Error('Could not import this diagram — see the import errors above.');
+    }
+    if (data.verification && !data.verification.valid) {
+      throw new Error('Diagram failed verification — fix the reported issues first.');
+    }
+    lastImport = { diagram: data.diagram, nodes: data.nodes, source: editor.value };
+    return lastImport;
+  }
+
+  async function exportStandalone(kind) {
+    try {
+      const ir = await currentIr();
+      const res = await apiPost(kind === 'png' ? '/diagrams/export-png' : '/diagrams/export-svg',
+        { diagram: ir.diagram, nodes: ir.nodes });
+      const blob = await res.blob();
+      download(kind === 'png' ? 'diagram.png' : 'diagram.svg', blob);
+    } catch (err) {
+      showToast({ type: 'error', title: `Standalone ${kind.toUpperCase()} export failed`, message: err?.message || String(err) });
+    }
+  }
+
   brandCreate.addEventListener('click', async () => {
     const submitted = readBrand();
     const name = brandName.value.trim();
@@ -250,21 +391,39 @@ export async function renderDiagramsSection(bodyEl) {
 
   const importInput = bodyEl.querySelector('[data-diag-import]');
   bodyEl.querySelector('[data-diag-open-import]').addEventListener('click', () => importInput.click());
+  // P3-10: paste import goes through /diagrams/import-ir (IR model +
+  // verification), not the old text passthrough.
+  bodyEl.querySelector('[data-diag-import-paste]').addEventListener('click', async () => {
+    const format = bodyEl.querySelector('[data-diag-import-format]').value;
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Paste a diagram first' }); return; }
+    if (!(await confirmReplace())) return;
+    try {
+      const data = await importIr(format, editor.value);
+      await applyImportResult(data);
+    } catch (err) {
+      importOut.innerHTML = `<p class="team-error">Import failed: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  });
   importInput.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file || !(await confirmReplace())) return;
     const revision = ++sourceRevision;
     const name = file.name.toLowerCase();
-    const format = name.endsWith('.drawio') || name.endsWith('.xml') ? 'drawio'
-      : (name.endsWith('.excalidraw') ? 'excalidraw' : 'mermaid');
+    // P3-10: every file format goes through /diagrams/import-ir. A
+    // .txt file is PlantUML when it starts with @startuml, else Mermaid.
+    let format = 'mermaid';
+    let content = '';
     try {
-      const content = await file.text();
+      content = await file.text();
+      if (name.endsWith('.drawio') || name.endsWith('.xml')) format = 'drawio';
+      else if (name.endsWith('.excalidraw')) format = 'excalidraw';
+      else if (name.endsWith('.puml') || name.endsWith('.plantuml')
+        || content.trimStart().startsWith('@startuml')) format = 'plantuml';
       if (!bodyEl.isConnected || sourceRevision !== revision) return;
-      const data = await post('/diagrams/import', { format, content });
+      const data = await importIr(format, content);
       if (!bodyEl.isConnected || sourceRevision !== revision) return;
-      replaceSource(data.mermaid || '');
-      importOut.innerHTML = (data.warnings || []).map((w) => `<p class="settings-hint">${escapeHtml(w)}</p>`).join('');
+      await applyImportResult(data);
     } catch (err) {
       if (bodyEl.isConnected && sourceRevision === revision) {
         importOut.innerHTML = `<p class="team-error">Import failed: ${escapeHtml(err?.message || String(err))}</p>`;
@@ -286,6 +445,12 @@ export async function renderDiagramsSection(bodyEl) {
     const text = new XMLSerializer().serializeToString(lastSvg);
     download('diagram.svg', new Blob([text], { type: 'image/svg+xml' }));
   });
+
+  // P3-10: standalone exports from the backend (IR model, tokens
+  // resolved, PNG at 2x) — separate from the client-side Mermaid
+  // render exports above.
+  bodyEl.querySelector('[data-diag-export-svg2]').addEventListener('click', () => void exportStandalone('svg'));
+  bodyEl.querySelector('[data-diag-export-png2]').addEventListener('click', () => void exportStandalone('png'));
 
   bodyEl.querySelector('[data-diag-export-png]').addEventListener('click', () => {
     const lastSvg = currentSvg();
@@ -329,7 +494,7 @@ export async function renderDiagramsSection(bodyEl) {
     img.src = url;
   });
 
-  await Promise.all([renderCatalogue(), refreshBrands().catch(() => {
+  await Promise.all([renderCatalogue(), renderIrTypes(), refreshBrands().catch(() => {
     if (bodyEl.isConnected) showToast({ type: 'error', title: 'Could not load brands' });
   })]);
 }
