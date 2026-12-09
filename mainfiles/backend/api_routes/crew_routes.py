@@ -1,0 +1,379 @@
+"""
+api_routes/crew_routes.py — crew mode API (Phase 3 P3-16, reference #6 orca).
+
+A crew is a coordinator run that splits a task into sub-tasks, spawns one
+worker run per sub-task (each in its own git worktree of the target repo),
+and merges the results back into the coordinator's chat with per-worker
+attribution. Routes:
+
+* POST /api/crew/decompose — split a task with the model (strict parse).
+* POST /api/crew/runs — start a crew (explicit sub-tasks, or decompose).
+* GET /api/crew/runs — list the caller's crews, newest first.
+* GET /api/crew/runs/{crew_id} — one crew with workers + worktrees + merge.
+* GET /api/crew/runs/{crew_id}/workers/{worker_id}/diff — the worker's diff.
+* POST /api/crew/runs/{crew_id}/review-notes — line-anchored notes on a
+  worker's diff, optionally re-running the worker in its worktree.
+* POST /api/crew/runs/{crew_id}/cancel — stop spawning further workers.
+
+The start call runs synchronously (teams/run precedent): the crew row +
+worktrees are created up-front, so polling the GET endpoint shows workers
+appearing while the POST is still running. The target repo must live
+inside the workspace root (the deep_routes containment rule).
+"""
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+from backend.api_routes.common import router
+from backend.auth import get_current_user
+from backend.crew import (
+    MAX_WORKERS,
+    CrewError,
+    CrewRun,
+    decompose_task,
+    load_crew_for_user,
+    rerun_worker_with_notes,
+    run_crew,
+    save_workers,
+    worker_diff,
+)
+from backend.database import get_db
+from backend.llm import default_model_id
+from backend.models import AgentRun
+from backend.run_guardrails import check_budget, record_run_spend, tightest_token_cap
+from backend.tools.builtin import _get_workspace_root
+from backend.worktrees import ReviewComment, WorktreeError, annotate_diff, list_worktrees
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+# ---------------------------------------------------------------------------
+# Input shapes
+# ---------------------------------------------------------------------------
+
+class CrewStartIn(BaseModel):
+    task: str = Field(min_length=1, max_length=4000)
+    repo: str = Field(min_length=1, max_length=500)
+    subtasks: list[str] | None = None
+    model: str | None = None
+    token_budget: int = Field(default=0, ge=0)
+    cost_budget_usd: float = Field(default=0.0, ge=0.0)
+    keep_worktrees: bool = False
+
+
+class DecomposeIn(BaseModel):
+    task: str = Field(min_length=1, max_length=4000)
+    model: str | None = None
+
+
+class ReviewNoteIn(BaseModel):
+    file: str = Field(min_length=1, max_length=500)
+    line: int = Field(ge=1)
+    comment: str = Field(min_length=1, max_length=2000)
+
+
+class ReviewNotesIn(BaseModel):
+    worker_id: str = Field(min_length=1)
+    notes: list[ReviewNoteIn] = Field(min_length=1, max_length=20)
+    rerun: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _contained_repo(repo: str) -> Path:
+    """Resolve the target repo inside the workspace root (D-P316-11).
+
+    Relative paths resolve against the workspace root; absolute paths
+    must already sit inside it. Anything else is refused — a crew
+    worktree must never escape the workspace.
+    """
+    root = _get_workspace_root().resolve()
+    cand = Path(repo)
+    cand = cand.resolve() if cand.is_absolute() else (root / cand).resolve()
+    try:
+        cand.relative_to(root)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Repo must stay inside the workspace root.") from None
+    if not cand.is_dir():
+        raise HTTPException(status_code=422, detail=f"Repo not found: {repo}")
+    try:
+        list_worktrees(cand)
+    except WorktreeError as exc:
+        raise HTTPException(
+            status_code=422, detail=f"Not a git repo: {exc}") from exc
+    return cand
+
+
+async def _resolve_model_id(payload_model: str | None, db: AsyncSession,
+                            user_id: str) -> str:
+    model_id = payload_model or await default_model_id(db, user_id=user_id)
+    if not model_id:
+        raise HTTPException(status_code=400, detail="No model available.")
+    return model_id
+
+
+def _worker_or_404(crew: CrewRun, worker_id: str) -> dict:
+    worker = next((w for w in crew.workers() if w.get("id") == worker_id),
+                  None)
+    if worker is None:
+        raise HTTPException(status_code=404, detail="Worker not found")
+    return worker
+
+
+def _worker_diff_text(crew: CrewRun, worker: dict) -> tuple[dict, bool]:
+    """The worker's diff: live from the worktree when it still exists,
+    else the diff captured into the crew record at merge time. Returns
+    ``(diff_dict, live)``."""
+    wt = worker.get("worktree") or {}
+    path = wt.get("path")
+    if path and Path(path).is_dir():
+        try:
+            return worker_diff(crew.repo, path), True
+        except CrewError:
+            pass
+    stored = worker.get("diff") or {}
+    return {"files": stored.get("files") or [],
+            "diff": stored.get("diff") or "",
+            "truncated": bool(stored.get("truncated"))}, False
+
+
+async def _crew_or_404(crew_id: str, user_id: str) -> CrewRun:
+    crew = await load_crew_for_user(crew_id, user_id)
+    if crew is None:
+        raise HTTPException(status_code=404, detail="Crew not found")
+    return crew
+
+
+# ---------------------------------------------------------------------------
+# Decompose
+# ---------------------------------------------------------------------------
+
+@router.post("/crew/decompose")
+async def decompose_crew_task(payload: DecomposeIn,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    """Split a task into sub-tasks with the model (strict numbered parse).
+
+    Returns the parsed sub-tasks + the raw model output. Zero parsed
+    means the model did not produce a numbered list — the caller gets
+    the raw text and decides; nothing is invented here.
+    """
+    model_id = await _resolve_model_id(payload.model, db, user.id)
+    try:
+        result = await decompose_task(payload.task, model_id, db,
+                                      user_id=user.id)
+    except Exception as exc:  # noqa: BLE001 — a failed split is a 502, not a crash
+        raise HTTPException(status_code=502,
+                            detail=f"Decomposition failed: {exc}") from exc
+    return {"task": payload.task, "subtasks": result["subtasks"],
+            "raw": result["raw"], "source": result["source"],
+            "max_workers": MAX_WORKERS}
+
+
+# ---------------------------------------------------------------------------
+# Start / list / get
+# ---------------------------------------------------------------------------
+
+@router.post("/crew/runs", status_code=201)
+async def start_crew_run(payload: CrewStartIn,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """Start a crew: decompose (or take explicit sub-tasks), spawn one
+    worker run per sub-task in its own git worktree, merge the results.
+
+    Synchronous (teams/run precedent) — the crew row + worktrees are
+    created up-front, so polling the GET endpoint shows workers
+    appearing while this POST is still running.
+    """
+    repo = _contained_repo(payload.repo)
+    model_id = await _resolve_model_id(payload.model, db, user.id)
+    # P3-3 budget gate, pre-run: a hard-stopped global budget refuses
+    # the whole crew before any worktree is created.
+    verdict = await check_budget(db, user.id, "global")
+    if not verdict.allowed:
+        raise HTTPException(status_code=409, detail=verdict.reason)
+    subtasks = [s.strip() for s in (payload.subtasks or []) if s.strip()]
+    decomposition = "explicit"
+    if not subtasks:
+        try:
+            split = await decompose_task(payload.task, model_id, db,
+                                         user_id=user.id)
+        except Exception as exc:  # noqa: BLE001 — fall back, don't fail the run
+            split = {"subtasks": [], "source": "fallback", "raw": str(exc)}
+        subtasks = split["subtasks"]
+        decomposition = split["source"]
+        if not subtasks:
+            # LLM yielded nothing usable: one worker on the whole task,
+            # recorded as a fallback (never fake sub-tasks).
+            subtasks = [payload.task]
+            decomposition = "fallback"
+    if len(subtasks) > MAX_WORKERS:
+        raise HTTPException(
+            status_code=422,
+            detail=(f"at most {MAX_WORKERS} workers per crew, got "
+                    f"{len(subtasks)}"))
+    # Per-worker token brake: the tightest of the crew total and the
+    # P3-3 caps (0 = no cap on that axis). The crew total is enforced
+    # by the engine's gate between workers.
+    caps = [c for c in (payload.token_budget,
+                        await tightest_token_cap(db, user.id)) if c > 0]
+    per_worker_max_tokens = min(caps) if caps else 0
+    try:
+        crew = await run_crew(
+            user_id=user.id, task=payload.task, repo=str(repo),
+            subtasks=subtasks, model_id=model_id, db=db,
+            token_budget=payload.token_budget,
+            cost_budget_usd=payload.cost_budget_usd,
+            keep_worktrees=payload.keep_worktrees,
+            per_worker_max_tokens=per_worker_max_tokens,
+            decomposition=decomposition)
+    except CrewError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # Accumulate the crew's reported spend into the P3-3 global ledger
+    # (best-effort; the ledger never breaks the response).
+    await record_run_spend(user.id, "global", None,
+                           int(crew.get("tokens") or 0),
+                           float(crew.get("cost_usd") or 0.0))
+    return crew
+
+
+@router.get("/crew/runs")
+async def list_crew_runs(db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user),
+                         limit: int = 50, offset: int = 0):
+    """List the caller's crews, newest first."""
+    rows = (await db.execute(
+        select(CrewRun).where(CrewRun.user_id == user.id)
+        .order_by(desc(CrewRun.created_at))
+        .limit(max(1, min(100, limit))).offset(max(0, offset))
+    )).scalars().all()
+    return {"crews": [row.to_dict() for row in rows]}
+
+
+@router.get("/crew/runs/{crew_id}")
+async def get_crew_run(crew_id: str, user=Depends(get_current_user)):
+    """One crew: coordinator, workers with worktrees, merge, budget."""
+    crew = await _crew_or_404(crew_id, user.id)
+    return crew.to_dict()
+
+
+# ---------------------------------------------------------------------------
+# Worker diff + review notes
+# ---------------------------------------------------------------------------
+
+@router.get("/crew/runs/{crew_id}/workers/{worker_id}/diff")
+async def get_worker_diff(crew_id: str, worker_id: str,
+                          user=Depends(get_current_user)):
+    """The worker's change set: file list + unified diff vs HEAD.
+
+    Live from the worktree while it exists; the diff captured at merge
+    time after cleanup. The diff is what review notes anchor on.
+    """
+    crew = await _crew_or_404(crew_id, user.id)
+    worker = _worker_or_404(crew, worker_id)
+    diff, live = _worker_diff_text(crew, worker)
+    return {"crew_id": crew_id, "worker_id": worker_id,
+            "worktree": worker.get("worktree") or {},
+            "status": worker.get("status"),
+            "files": diff.get("files") or [],
+            "diff": diff.get("diff") or "",
+            "truncated": bool(diff.get("truncated")),
+            "live": live}
+
+
+@router.post("/crew/runs/{crew_id}/review-notes")
+async def add_review_notes(crew_id: str, payload: ReviewNotesIn,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Line-anchored review notes on a worker's diff (D-P316-9).
+
+    Each note is validated against the worker's diff: kept only when
+    its exact file+line is a new-file line in the diff; anything else
+    is rejected (listed, not silently stored). Kept notes are stored
+    on the worker record. With ``rerun=true`` a follow-up worker run
+    is spawned in the SAME worktree with the kept notes as its
+    instruction, and the synthesis is regenerated — the worktree must
+    still exist (409 when it was cleaned up).
+    """
+    crew = await _crew_or_404(crew_id, user.id)
+    worker = _worker_or_404(crew, worker_id=payload.worker_id)
+    diff, _live = _worker_diff_text(crew, worker)
+    comments = [ReviewComment(file=n.file, line=n.line, comment=n.comment,
+                              author="reviewer") for n in payload.notes]
+    verdict = annotate_diff(diff.get("diff") or "", comments)
+    kept = verdict["kept"]
+    now = datetime.now(UTC).isoformat()
+    workers = crew.workers()
+    target = next((w for w in workers if w.get("id") == worker["id"]), worker)
+    notes = target.setdefault("review_notes", [])
+    for note in kept:
+        notes.append({**note, "ts": now})
+    await save_workers(crew_id, workers)
+    reran = False
+    rerun_tokens = 0
+    rerun_cost = 0.0
+    if payload.rerun and kept:
+        coordinator = await db.get(AgentRun, crew.coordinator_run_id)
+        model_id = (coordinator.model if coordinator is not None
+                    else None) or await _resolve_model_id(None, db, user.id)
+        caps = [c for c in (crew.token_budget,
+                            await tightest_token_cap(db, user.id)) if c > 0]
+        try:
+            rerun = await rerun_worker_with_notes(
+                crew_id=crew_id, worker_id=worker["id"], notes=kept,
+                model_id=model_id, db=db, user_id=user.id,
+                per_worker_max_tokens=min(caps) if caps else 0)
+        except CrewError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        reran = True
+        rerun_tokens = int(rerun.get("tokens") or 0)
+        rerun_cost = float(rerun.get("cost_usd") or 0.0)
+        await record_run_spend(user.id, "global", None,
+                               rerun_tokens, rerun_cost)
+        fresh = await _crew_or_404(crew_id, user.id)
+        return {"crew": fresh.to_dict(), "kept": kept,
+                "rejected": verdict["rejected"], "reran": reran,
+                "rerun_tokens": rerun_tokens, "rerun_cost_usd": rerun_cost}
+    fresh = await _crew_or_404(crew_id, user.id)
+    return {"crew": fresh.to_dict(), "kept": kept,
+            "rejected": verdict["rejected"], "reran": reran,
+            "rerun_tokens": rerun_tokens, "rerun_cost_usd": rerun_cost}
+
+
+# ---------------------------------------------------------------------------
+# Cancel
+# ---------------------------------------------------------------------------
+
+@router.post("/crew/runs/{crew_id}/cancel")
+async def cancel_crew_run(crew_id: str,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Stop a running crew: no further workers spawn.
+
+    The engine checks the flag before each spawn and after each
+    worker; workers already running finish, pending ones are marked
+    skipped, and the crew closes as ``cancelled`` with its worktrees
+    cleaned up per policy. A finished crew cannot be cancelled (409).
+    """
+    crew = await _crew_or_404(crew_id, user.id)
+    if crew.status not in ("running",):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Crew is {crew.status}; only a running crew can be cancelled")
+    crew.status = "cancelling"
+    await db.commit()
+    return {"ok": True, "id": crew_id, "status": "cancelling"}
+
+
+# Re-export for api.py's side-effect import (keeps the names importable).
+__all__ = [
+    "decompose_crew_task", "start_crew_run", "list_crew_runs",
+    "get_crew_run", "get_worker_diff", "add_review_notes",
+    "cancel_crew_run",
+]

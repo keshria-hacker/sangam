@@ -378,6 +378,17 @@ def create_app() -> FastAPI:
                 logger.info("Marked %d agent run(s) interrupted on startup", _interrupted_agents)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Agent-run interruption reconciliation skipped: {exc}")
+        # Phase 3 P3-16: crews left running by a crash are marked
+        # interrupted the same way, with their worktrees listed as
+        # orphaned (never auto-deleted at boot). Best-effort.
+        try:
+            from .crew import reconcile_interrupted_crews
+
+            _interrupted_crews = await reconcile_interrupted_crews()
+            if _interrupted_crews:
+                logger.info("Marked %d crew run(s) interrupted on startup", _interrupted_crews)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Crew interruption reconciliation skipped: {exc}")
         # OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation so
         # the first request after startup does not stall ~2 s building
         # route dependants. Best-effort — startup never fails on it.

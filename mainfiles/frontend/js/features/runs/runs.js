@@ -132,6 +132,27 @@ export function renderRunsTab(bodyEl) {
       <p class="sr-only" id="runsLiveStatus" role="status"></p>
       <h3 id="liveRunsTitle">Live runs</h3>
       <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
+      <h3 id="crewTitle">Crew runs</h3>
+      <div id="crewRuns" role="region" aria-labelledby="crewTitle">
+        <p class="settings-hint">Hand a big task to a coordinator: it splits the work across worker runs, each in its own git worktree of a repo in your workspace, then merges the results back here with per-worker attribution. Worktrees are removed after the merge unless you keep them.</p>
+        <form class="artifact-filters" aria-label="Start a crew run" data-crew-form>
+          <label>Task
+            <input type="text" name="task" id="crewTask" class="provider-key-input" maxlength="4000" required placeholder="Add a farewell helper beside greet">
+          </label>
+          <label>Repo in workspace
+            <input type="text" name="repo" id="crewRepo" class="provider-key-input" maxlength="500" required placeholder="demo-repo">
+          </label>
+          <label>Sub-tasks, one per line
+            <textarea name="subtasks" id="crewSubtasks" class="provider-key-input" rows="3" placeholder="Write the farewell helper&#10;Add a test for it"></textarea>
+          </label>
+          <label><input type="checkbox" name="keep"> Keep worktrees after the merge</label>
+          <button type="button" class="btn-secondary" id="crewSplit">Split with AI</button>
+          <button type="submit" class="btn" id="crewStart">Start crew run</button>
+        </form>
+        <p class="settings-hint" data-crew-status role="status"></p>
+        <div data-crew-list></div>
+        <div data-crew-detail></div>
+      </div>
       <h3 id="needsYouTitle">Needs you</h3>
       <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint">Loading…</p></div>
       <h3 id="historyTitle">Run history</h3>
@@ -145,6 +166,7 @@ export function renderRunsTab(bodyEl) {
             <option value="agent">Agent</option>
             <option value="code-agent">Code agent</option>
             <option value="team">Team</option>
+            <option value="crew">Crew</option>
           </select>
         </label>
         <button type="submit" class="btn-secondary">Search runs</button>
@@ -198,6 +220,12 @@ export function renderRunsTab(bodyEl) {
       });
     });
   });
+  // Phase 3 P3-16: crew runs — coordinator + workers in isolated git
+  // worktrees. The crew list refreshes on the same 5 s poll as live
+  // runs, so a crew started (here or elsewhere) shows its workers
+  // appearing while it runs; an open crew detail refreshes while the
+  // crew is running.
+  initCrewView(bodyEl);
   const snapshot = { runs: [], ready: false, error: '', controller: new AbortController() };
   liveSnapshots.set(bodyEl, snapshot);
   let animationFrame = 0;
@@ -210,7 +238,10 @@ export function renderRunsTab(bodyEl) {
   });
   const timer = window.setInterval(() => {
     if (!bodyEl.isConnected) snapshot.dispose();
-    else if (!document.hidden && bodyEl.getClientRects().length) void loadLive(bodyEl);
+    else if (!document.hidden && bodyEl.getClientRects().length) {
+      void loadLive(bodyEl);
+      void refreshOpenCrewDetail(bodyEl);
+    }
   }, 5000);
   snapshot.dispose = () => {
     window.clearInterval(timer);
@@ -219,6 +250,7 @@ export function renderRunsTab(bodyEl) {
     snapshot.controller.abort();
     history.controller?.abort();
     history.detailController.abort();
+    crewViews.delete(bodyEl);
   };
   renderLive(bodyEl, snapshot);
   void loadAll(bodyEl);
@@ -228,7 +260,259 @@ export function renderRunsTab(bodyEl) {
 async function loadAll(bodyEl) {
   await Promise.all([
     loadLive(bodyEl), loadNeedsYou(bodyEl), loadHistory(bodyEl),
+    loadCrews(bodyEl),
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 P3-16: crew runs — coordinator + workers in isolated git
+// worktrees (reference #6 orca, idea-level). The list + detail read the
+// crew endpoints only; the merge is the coordinator run's transcript,
+// rendered here chat-style (coordinator synthesis first, then one
+// attributed message per worker). Worktrees are shown with their branch;
+// after the merge they read "removed after merge" unless the crew kept
+// them, and a removed worktree's diff still shows from the crew record.
+// ---------------------------------------------------------------------------
+
+const crewViews = new WeakMap();
+
+function crewView(bodyEl) {
+  let view = crewViews.get(bodyEl);
+  if (!view) {
+    view = { openId: null, openStatus: null, busy: false };
+    crewViews.set(bodyEl, view);
+  }
+  return view;
+}
+
+function crewStatusText(bodyEl, message) {
+  const el = bodyEl.querySelector('[data-crew-status]');
+  if (el) el.textContent = message || '';
+}
+
+function initCrewView(bodyEl) {
+  const form = bodyEl.querySelector('[data-crew-form]');
+  if (!form) return;
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submitCrewRun(bodyEl, form);
+  });
+  bodyEl.querySelector('#crewSplit')?.addEventListener('click', () => {
+    void splitCrewTask(bodyEl, form);
+  });
+  bodyEl.querySelector('[data-crew-list]')?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-crew-open]');
+    if (button) void openCrewDetail(bodyEl, button.dataset.crewOpen);
+  });
+  bodyEl.querySelector('[data-crew-detail]')?.addEventListener('click', (event) => {
+    const review = event.target.closest('[data-crew-review]');
+    if (review) {
+      void submitCrewReview(bodyEl, review.dataset.crewReview,
+        review.dataset.crewWorker);
+      return;
+    }
+    const cancel = event.target.closest('[data-crew-cancel]');
+    if (cancel) void cancelCrewRun(bodyEl, cancel.dataset.crewCancel);
+  });
+}
+
+async function splitCrewTask(bodyEl, form) {
+  const task = form.elements.task.value.trim();
+  if (!task) {
+    crewStatusText(bodyEl, 'Type a task first — the split needs something to split.');
+    return;
+  }
+  crewStatusText(bodyEl, 'Asking the coordinator to split the task…');
+  try {
+    const data = await (await apiPost('/crew/decompose', { task })).json();
+    const subtasks = Array.isArray(data.subtasks) ? data.subtasks : [];
+    if (!subtasks.length) {
+      crewStatusText(bodyEl, 'The model did not return a numbered list — type the sub-tasks yourself, one per line.');
+      return;
+    }
+    form.elements.subtasks.value = subtasks.join('\n');
+    crewStatusText(bodyEl, `Split into ${subtasks.length} sub-task(s) — edit them, then start the crew run.`);
+  } catch (err) {
+    crewStatusText(bodyEl, `Split failed: ${err?.message || err}`);
+  }
+}
+
+async function submitCrewRun(bodyEl, form) {
+  const view = crewView(bodyEl);
+  if (view.busy) return;
+  const task = form.elements.task.value.trim();
+  const repo = form.elements.repo.value.trim();
+  const subtasks = form.elements.subtasks.value.split('\n')
+    .map((line) => line.trim()).filter(Boolean);
+  if (!task || !repo) {
+    crewStatusText(bodyEl, 'A crew run needs a task and a repo in the workspace.');
+    return;
+  }
+  view.busy = true;
+  crewStatusText(bodyEl, 'Starting crew run — worktrees are created first, then the workers start…');
+  try {
+    const crew = await (await apiPost('/crew/runs', {
+      task, repo, subtasks: subtasks.length ? subtasks : null,
+      keep_worktrees: form.elements.keep.checked,
+    })).json();
+    crewStatusText(bodyEl, `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${crew.workers?.length || 0} worker(s).`);
+    await loadCrews(bodyEl);
+    if (crew.id) await openCrewDetail(bodyEl, crew.id);
+  } catch (err) {
+    crewStatusText(bodyEl, `Crew run failed: ${err?.message || err}`);
+    showToast({ type: 'error', title: 'Crew run failed', message: err?.message || String(err) });
+  } finally {
+    view.busy = false;
+  }
+}
+
+async function loadCrews(bodyEl) {
+  const list = bodyEl.querySelector('[data-crew-list]');
+  if (!list) return;
+  try {
+    const data = await (await apiGet('/crew/runs?limit=20')).json();
+    const crews = Array.isArray(data.crews) ? data.crews : [];
+    if (!crews.length) {
+      list.innerHTML = '<p class="settings-hint">No crew runs yet.</p>';
+      return;
+    }
+    list.innerHTML = `<ul role="list">${crews.map((crew) => {
+      const workers = Array.isArray(crew.workers) ? crew.workers : [];
+      const done = workers.filter((w) => w.status === 'done').length;
+      return `<li data-crew-item="${escapeHtml(crew.id)}">
+        <button type="button" class="btn-secondary btn-sm" data-crew-open="${escapeHtml(crew.id)}">${escapeHtml(crew.task || 'Crew run')}</button>
+        ${stateBadge(crew.status)} ${done}/${workers.length} worker(s) done
+        ${crew.partial ? `<span class="settings-hint">partial — ${escapeHtml(crew.partial_reason || '')}</span>` : ''}
+      </li>`;
+    }).join('')}</ul>`;
+  } catch (err) {
+    list.innerHTML = `<p class="settings-hint">Could not load crew runs: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
+}
+
+async function openCrewDetail(bodyEl, crewId) {
+  const view = crewView(bodyEl);
+  view.openId = crewId;
+  await loadCrewDetail(bodyEl);
+}
+
+async function loadCrewDetail(bodyEl) {
+  const view = crewView(bodyEl);
+  const detail = bodyEl.querySelector('[data-crew-detail]');
+  if (!detail || !view.openId) return;
+  try {
+    const crew = await (await apiGet(`/crew/runs/${encodeURIComponent(view.openId)}`)).json();
+    view.openStatus = crew.status;
+    detail.innerHTML = crewDetailHtml(crew);
+  } catch (err) {
+    detail.innerHTML = `<p class="settings-hint">Could not load the crew: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
+}
+
+async function refreshOpenCrewDetail(bodyEl) {
+  const view = crewViews.get(bodyEl);
+  if (!view || !view.openId) return;
+  // Only poll a crew that is still running — a finished crew's detail
+  // is static, and re-rendering it would wipe a review form mid-type.
+  if (view.openStatus !== 'running' && view.openStatus !== 'cancelling') return;
+  await loadCrewDetail(bodyEl);
+}
+
+function crewWorkerHtml(crew, worker) {
+  const wt = worker.worktree || {};
+  const cleanup = worker.cleanup || {};
+  const worktreeLine = wt.path
+    ? (cleanup.removed
+      ? `${escapeHtml(wt.rel || wt.path)} — removed after merge`
+      : `${escapeHtml(wt.rel || wt.path)} (branch ${escapeHtml(wt.branch || '')})`)
+    : 'no worktree';
+  const diff = worker.diff || {};
+  const files = Array.isArray(diff.files) ? diff.files : [];
+  const notes = Array.isArray(worker.review_notes) ? worker.review_notes : [];
+  const canReview = (worker.status === 'done' || worker.status === 'error') && files.length > 0;
+  return `<li data-crew-worker="${escapeHtml(worker.id)}">
+    <strong>Worker ${worker.index + 1} — ${escapeHtml(worker.subtask || '')}</strong>
+    ${stateBadge(worker.status)}<br>
+    <span class="settings-hint">Worktree: ${worktreeLine}</span><br>
+    <span class="settings-hint">Changed: ${files.length ? files.map((f) => escapeHtml(f)).join(', ') : 'no file changes'}</span>
+    ${worker.result ? `<p>${escapeHtml(worker.result)}</p>` : ''}
+    ${worker.error ? `<p class="settings-hint">Error: ${escapeHtml(worker.error)}</p>` : ''}
+    ${notes.length ? `<p class="settings-hint">Review notes (${notes.length}): ${notes.map((n) => `${escapeHtml(n.file)}:${escapeHtml(String(n.line))}`).join(', ')}</p>` : ''}
+    ${worker.reruns ? `<p class="settings-hint">Re-ran ${worker.reruns} time(s) after review notes.</p>` : ''}
+    ${canReview ? `<form class="artifact-filters" aria-label="Review notes for worker ${worker.index + 1}" data-crew-review-form>
+      <label>File
+        <input type="text" name="file" class="provider-key-input" maxlength="500" required value="${escapeHtml(files[0])}">
+      </label>
+      <label>Line
+        <input type="number" name="line" class="provider-key-input" min="1" required value="1">
+      </label>
+      <label>Note
+        <input type="text" name="comment" class="provider-key-input" maxlength="2000" required placeholder="What should change on this line?">
+      </label>
+      <label><input type="checkbox" name="rerun"> Re-run this worker in its worktree with the note</label>
+      <button type="button" class="btn-secondary btn-sm" data-crew-review="${escapeHtml(crew.id)}" data-crew-worker="${escapeHtml(worker.id)}">Send review note</button>
+    </form>` : ''}
+  </li>`;
+}
+
+function crewDetailHtml(crew) {
+  const workers = Array.isArray(crew.workers) ? crew.workers : [];
+  const spent = `Tokens ${Number(crew.tokens || 0).toLocaleString()}`
+    + (crew.token_budget > 0 ? ` of ${Number(crew.token_budget).toLocaleString()} budgeted` : '')
+    + (Number(crew.cost_usd || 0) > 0 ? ` · $${Number(crew.cost_usd).toFixed(4)}` : '');
+  return `<div data-crew-detail-body>
+    <h4>Crew — ${escapeHtml(crew.task || '')}</h4>
+    <p>${stateBadge(crew.status)} ${escapeHtml(crew.decomposition || '')} · ${escapeHtml(spent)}</p>
+    ${crew.partial ? `<p class="settings-hint">Partial result — ${escapeHtml(crew.partial_reason || '')}</p>` : ''}
+    ${crew.error ? `<p class="settings-hint">Error: ${escapeHtml(crew.error)}</p>` : ''}
+    ${crew.synthesis ? `<h5>Coordinator merge</h5><p data-crew-synthesis>${escapeHtml(crew.synthesis)}</p>` : ''}
+    <h5>Workers</h5>
+    <ul role="list">${workers.map((w) => crewWorkerHtml(crew, w)).join('')}</ul>
+    ${crew.status === 'running' || crew.status === 'cancelling'
+      ? `<button type="button" class="btn-secondary" data-crew-cancel="${escapeHtml(crew.id)}">Cancel crew</button>` : ''}
+  </div>`;
+}
+
+async function submitCrewReview(bodyEl, crewId, workerId) {
+  const detail = bodyEl.querySelector('[data-crew-detail]');
+  const form = detail?.querySelector(`[data-crew-worker="${workerId}"] [data-crew-review-form]`);
+  if (!form) return;
+  const file = form.elements.file.value.trim();
+  const line = form.elements.line.valueAsNumber;
+  const comment = form.elements.comment.value.trim();
+  if (!file || !Number.isFinite(line) || line < 1 || !comment) {
+    crewStatusText(bodyEl, 'A review note needs a file, a line number, and a note.');
+    return;
+  }
+  crewStatusText(bodyEl, 'Sending review note…');
+  try {
+    const data = await (await apiPost(`/crew/runs/${encodeURIComponent(crewId)}/review-notes`, {
+      worker_id: workerId,
+      notes: [{ file, line, comment }],
+      rerun: form.elements.rerun.checked,
+    })).json();
+    const kept = (data.kept || []).length;
+    const rejected = (data.rejected || []).length;
+    crewStatusText(bodyEl, `Review note: ${kept} kept, ${rejected} rejected${data.reran ? ' — worker re-ran in its worktree.' : '.'}`);
+    if (rejected) {
+      showToast({ type: 'info', title: 'Review note rejected', message: 'The line is not a changed line in the worker diff.' });
+    }
+    await loadCrewDetail(bodyEl);
+  } catch (err) {
+    crewStatusText(bodyEl, `Review note failed: ${err?.message || err}`);
+    showToast({ type: 'error', title: 'Review note failed', message: err?.message || String(err) });
+  }
+}
+
+async function cancelCrewRun(bodyEl, crewId) {
+  try {
+    await apiPost(`/crew/runs/${encodeURIComponent(crewId)}/cancel`, {});
+    crewStatusText(bodyEl, 'Crew cancelling — no further workers will start.');
+    await loadCrewDetail(bodyEl);
+    await loadCrews(bodyEl);
+  } catch (err) {
+    crewStatusText(bodyEl, `Cancel failed: ${err?.message || err}`);
+  }
 }
 
 // P3-3 permission inbox: durable AgentApproval rows for runs that

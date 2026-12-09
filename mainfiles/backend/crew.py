@@ -1,0 +1,1001 @@
+"""crew.py — Phase 3 P3-16: crew mode (coordinator + workers in isolated git worktrees).
+
+Idea-level adaptation of stablyai/orca (MIT, ADAPT P1, credit A46):
+"Hand a big task to one agent. It splits the work, starts worker agents
+in their own workspaces, and brings their results back to you" + Parallel
+Worktrees ("split tasks into isolated environments, so multiple agents can
+work side by side without interfering"). Rebuilt Sangam's way: the
+coordinator is a run, each worker is a real agent-loop run bound to its
+own git worktree of the target repo, and the merge is a coordinator
+synthesis over per-worker attributed results. Line-anchored review notes
+on a worker's diff (Orca's "Review AI Output") feed back into the agent
+loop via a follow-up worker run in the same worktree. No code copied, no
+names/branding in Sangam.
+
+Workers spawn SEQUENTIALLY in sub-task order, not concurrently: the
+budget gate (D-P316-6) must see exactly what earlier workers spent
+before deciding whether the next one may start. Concurrent fan-out would
+let the crew overshoot its budget by up to (MAX_WORKERS - 1) workers'
+spend, and would make "budget exhaustion stops further workers"
+timing-dependent instead of deterministic. Parallel fan-out is a
+follow-up once spend is tracked per token-stream; the worktree isolation
+itself does not depend on spawn order.
+
+What this module does NOT do (recorded, not silently built): remote-server
+pairing, phone steering, desktop-app driving, dictation, multi-account
+switching, nested crews (workers are leaf loops, MAX_DEPTH = 1),
+background/queued execution (the run is synchronous in the request, like
+teams/run), posting the merge into a chat (the coordinator run's steps ARE
+the coordinator chat transcript).
+
+Isolation, stated honestly (D-P316-2): git-worktree isolation only —
+separate checkouts on separate branches under ``<workspace>/worktrees/``.
+The agent loop's file/shell tools are hard-contained to the workspace
+root, so a worktree inside the root is reachable by a worker's
+``write_file`` with a worktree-relative path, and that write lands in
+exactly one checkout. Workers share the OS user, the workspace root, and
+the process: this is NOT container/VM isolation, and a worker that
+ignores its brief and writes another workspace-relative path is not
+blocked by the tool layer. The shell guard + approval policy + per-worker
+caps bound that, and the merge only ever takes each worker's OWN worktree
+diff, so stray writes elsewhere never leak into the merged result.
+
+Persistence (D-P316-3): one new table, ``crew_runs``, defined here on the
+shared Base metadata (the P3-3 precedent — fresh DBs get it from
+``init_db``'s ``create_all``). Workers ride as JSON in ``workers_json``
+(they are never queried independently). NO Alembic revision is created in
+this batch: the coordinator owns the migration chain, and must add the
+revision (P3-3's ``d62db729d582`` is the pattern) or existing databases
+will not have the table.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import logging
+import re
+import subprocess
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Text, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .code_agent import run_code_agent
+from .database import AsyncSessionLocal, Base
+from .llm import stream_completion
+from .models import AgentRun
+from .run_history import (
+    RunOutcome,
+    append_step,
+    begin_run,
+    close_run,
+    step_to_dict,
+)
+from .tools.builtin import _get_workspace_root
+from .worktrees import WorktreeError, create_worktree, remove_worktree
+
+logger = logging.getLogger("sangam.crew")
+
+# ---------------------------------------------------------------------------
+# Caps (D-P316-5)
+# ---------------------------------------------------------------------------
+
+MAX_WORKERS = 5
+MAX_DEPTH = 1  # workers are leaf loops, never coordinators (no nested crews)
+DEFAULT_MAX_ITERATIONS = 8  # run_agent default, per worker
+WORKTREE_PARENT_NAME = "worktrees"
+
+# Diff capture caps: the recorded diff is a review aid, not a backup.
+_DIFF_CHARS_CAP = 20000
+_DIFF_FILES_CAP = 50
+_STATUS_LINES_CAP = 100
+
+_SUBTASK_RE = re.compile(r"^\s*\d+[.)]\s+(.+?)\s*$")
+
+_CREW_STATUSES = ("running", "done", "error", "cancelled", "interrupted",
+                  "cancelling")
+_WORKER_STATUSES = ("pending", "running", "done", "error", "skipped",
+                    "cancelled")
+
+
+class CrewError(RuntimeError):
+    """A crew operation failed in a way the caller can act on."""
+
+
+# ---------------------------------------------------------------------------
+# Table (D-P316-3)
+# ---------------------------------------------------------------------------
+
+class CrewRun(Base):
+    """One crew run: the coordinator's plan, workers, and merge.
+
+    ``workers_json`` is the whole worker list (each worker: id, index,
+    subtask, run_id, worktree {path, rel, branch, name}, status, result,
+    error, tokens, cost_usd, diff {files, diff, truncated}, review_notes,
+    reruns, previous_results). Workers are never queried independently —
+    always via their crew — so a JSON list is the right shape, not a
+    second table.
+    """
+
+    __tablename__ = "crew_runs"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    coordinator_run_id: Mapped[str] = mapped_column(Text, index=True)
+    repo: Mapped[str] = mapped_column(Text)
+    task: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default="running")
+    workers_json: Mapped[str] = mapped_column(Text, default="[]")
+    synthesis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    synthesis_source: Mapped[str] = mapped_column(Text, default="")
+    tokens: Mapped[int] = mapped_column(default=0)
+    cost_usd: Mapped[float] = mapped_column(default=0.0)
+    token_budget: Mapped[int] = mapped_column(default=0)
+    cost_budget_usd: Mapped[float] = mapped_column(default=0.0)
+    decomposition: Mapped[str] = mapped_column(Text, default="explicit")
+    keep_worktrees: Mapped[bool] = mapped_column(default=False)
+    partial: Mapped[bool] = mapped_column(default=False)
+    partial_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC))
+
+    def workers(self) -> list[dict]:
+        try:
+            parsed = json.loads(self.workers_json or "[]")
+        except (ValueError, TypeError):
+            return []
+        return parsed if isinstance(parsed, list) else []
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "coordinator_run_id": self.coordinator_run_id,
+            "repo": self.repo,
+            "task": self.task,
+            "status": self.status,
+            "workers": self.workers(),
+            "synthesis": self.synthesis,
+            "synthesis_source": self.synthesis_source,
+            "tokens": self.tokens,
+            "cost_usd": self.cost_usd,
+            "token_budget": self.token_budget,
+            "cost_budget_usd": self.cost_budget_usd,
+            "decomposition": self.decomposition,
+            "keep_worktrees": self.keep_worktrees,
+            "partial": self.partial,
+            "partial_reason": self.partial_reason,
+            "error": self.error,
+            "created_at": (self.created_at.isoformat()
+                           if self.created_at else None),
+            "updated_at": (self.updated_at.isoformat()
+                           if self.updated_at else None),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Small helpers: git, crew-row CRUD
+# ---------------------------------------------------------------------------
+
+def _git(repo: str | Path, args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(["git", "-C", str(repo)] + args,
+                              capture_output=True, text=True, timeout=timeout,
+                              check=False)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise CrewError(f"git {' '.join(args)} failed: {exc}") from exc
+
+
+async def _load_crew(crew_id: str) -> CrewRun | None:
+    async with AsyncSessionLocal() as db:
+        return await db.get(CrewRun, crew_id)
+
+
+async def load_crew_for_user(crew_id: str, user_id: str) -> CrewRun | None:
+    """The crew row when it belongs to this user, else None (404s)."""
+    row = await _load_crew(crew_id)
+    if row is None or row.user_id != user_id:
+        return None
+    return row
+
+
+async def save_workers(crew_id: str, workers: list[dict]) -> None:
+    """Persist a mutated worker list (review notes, rerun bookkeeping)."""
+    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+
+
+async def _save_crew_fields(crew_id: str, **fields: Any) -> None:
+    """Update crew row fields in a short-lived session (best-effort)."""
+    try:
+        async with AsyncSessionLocal() as db:
+            row = await db.get(CrewRun, crew_id)
+            if row is None:
+                return
+            for key, value in fields.items():
+                setattr(row, key, value)
+            await db.commit()
+    except Exception:  # noqa: BLE001 — recording never breaks the run
+        logger.warning("could not update crew %s", crew_id, exc_info=True)
+
+
+async def _crew_cancel_requested(crew_id: str) -> bool:
+    row = await _load_crew(crew_id)
+    return row is not None and row.status in ("cancelling", "cancelled")
+
+
+async def reconcile_interrupted_crews() -> int:
+    """Startup reconciliation (P3-3 pattern): crews left ``running``
+    when the process died can never still be executing.
+
+    Marks them ``interrupted`` and their live worktrees ``orphaned``
+    (paths kept on the record). Nothing is auto-deleted at boot: an
+    orphaned worktree is removed by hand via the existing
+    ``POST /teams/worktrees/remove`` route. Best-effort, never raises.
+    """
+    try:
+        async with AsyncSessionLocal() as db:
+            rows = (await db.execute(
+                select(CrewRun).where(CrewRun.status == "running")
+            )).scalars().all()
+            for row in rows:
+                row.status = "interrupted"
+                row.error = ("Crew was interrupted by an application "
+                             "restart; review its checkpointed workers or "
+                             "start a fresh crew run.")
+                workers = row.workers()
+                for worker in workers:
+                    wt = worker.get("worktree") or {}
+                    if wt.get("path") and worker.get("status") in (
+                            "pending", "running"):
+                        worker["status"] = "interrupted"
+                        wt["orphaned"] = True
+                row.workers_json = json.dumps(workers)
+            await db.commit()
+            return len(rows)
+    except Exception:  # noqa: BLE001 — reconciliation never breaks startup
+        logger.warning("could not reconcile interrupted crews", exc_info=True)
+        return 0
+
+
+# ---------------------------------------------------------------------------
+# Decomposition (D-P316-7)
+# ---------------------------------------------------------------------------
+
+def parse_subtasks(text: str) -> list[str]:
+    """Strict numbered-line parser: ``1. Do X`` / ``2) Do Y`` only.
+
+    Anything else is ignored — in particular the decomposition prompt
+    itself contains NO example numbered lines, so a provider that echoes
+    the prompt (the mock) parses to zero instead of fake sub-tasks.
+    """
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in (text or "").splitlines():
+        match = _SUBTASK_RE.match(line)
+        if not match:
+            continue
+        item = match.group(1).strip()
+        if item and item not in seen:
+            seen.add(item)
+            out.append(item)
+        if len(out) >= MAX_WORKERS:
+            break
+    return out
+
+
+_DECOMPOSE_SYSTEM = (
+    "You are the coordinator of a crew of worker agents. Split the user's "
+    "task into sub-tasks that can be done in parallel by different workers, "
+    "each in its own git worktree. Reply with NOTHING but one numbered "
+    "sub-task per line, at most {max_workers} lines. No introduction, no "
+    "explanation, no bullet points, no extra text."
+)
+
+
+async def _complete_once(model_id: str, messages: list[dict], db: Any,
+                         user_id: str | None = None) -> str:
+    """Collect a streamed completion into a single string (teams pattern)."""
+    parts: list[str] = []
+    async for chunk in stream_completion(
+        model_id, messages, db, temperature=0.3, max_tokens=1000,
+        user_id=user_id,
+    ):
+        text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+        if text:
+            parts.append(text)
+    return "".join(parts).strip()
+
+
+async def decompose_task(task: str, model_id: str, db: Any,
+                         user_id: str | None = None,
+                         completer: Any = None) -> dict[str, Any]:
+    """Ask the model to split a task; parse strictly, never invent.
+
+    Returns ``{"subtasks", "raw", "source"}`` where source is ``"llm"``
+    (at least one numbered line parsed) or ``"fallback"`` (zero parsed —
+    the caller runs a single worker on the whole task and records that).
+    """
+    complete = completer or _complete_once
+    raw = await complete(
+        model_id,
+        [{"role": "system",
+          "content": _DECOMPOSE_SYSTEM.format(max_workers=MAX_WORKERS)},
+         {"role": "user", "content": task}],
+        db, user_id=user_id)
+    subtasks = parse_subtasks(raw or "")
+    return {"subtasks": subtasks, "raw": raw or "",
+            "source": "llm" if subtasks else "fallback"}
+
+
+# ---------------------------------------------------------------------------
+# Worker diff (status + unified diff, untracked files included)
+# ---------------------------------------------------------------------------
+
+def worker_diff(repo: str | Path, worktree_path: str | Path,
+                cap_chars: int = _DIFF_CHARS_CAP) -> dict[str, Any]:
+    """The worker's change set: file list + unified diff vs HEAD.
+
+    Tracked modifications come from ``git diff HEAD``; untracked files
+    are rendered as proper unified diffs (``+++ b/<file>`` +
+    ``@@ -0,0 +1,N @@``) so the review-note validator
+    (``worktrees.annotate_diff``) can anchor notes on them. Capped:
+    a worker that dumps megabytes does not blow up the crew record.
+    """
+    wt = Path(worktree_path)
+    status_proc = _git(wt, ["status", "--porcelain=v1"])
+    if status_proc.returncode != 0:
+        raise CrewError(
+            f"git status failed in worktree: {status_proc.stderr.strip()[:300]}")
+    status_lines = [ln for ln in status_proc.stdout.splitlines() if ln.strip()]
+    files: list[str] = []
+    untracked: list[str] = []
+    for line in status_lines[:_STATUS_LINES_CAP]:
+        # Porcelain v1: XY + space + path (rename: "R  old -> new").
+        path = line[3:].strip()
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1]
+        files.append(path)
+        if line[:2].strip() == "??":
+            untracked.append(path)
+    diff_proc = _git(wt, ["diff", "HEAD", "--", "."])
+    diff_text = diff_proc.stdout if diff_proc.returncode == 0 else ""
+    for rel in untracked:
+        target = wt / rel
+        try:
+            content = target.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        lines = content.splitlines()
+        hunks = "".join(difflib.unified_diff(
+            [], lines, fromfile="/dev/null", tofile=f"b/{rel}",
+            lineterm="\n"))
+        if hunks:
+            diff_text += hunks if hunks.endswith("\n") else hunks + "\n"
+    truncated = (len(status_lines) > _STATUS_LINES_CAP
+                 or len(files) > _DIFF_FILES_CAP
+                 or len(diff_text) > cap_chars)
+    return {"files": files[:_DIFF_FILES_CAP],
+            "diff": diff_text[:cap_chars],
+            "truncated": truncated}
+
+
+def _diff_stat(diff: dict[str, Any]) -> str:
+    files = diff.get("files") or []
+    if not files:
+        return "no file changes"
+    shown = ", ".join(files[:5])
+    extra = f" (+{len(files) - 5} more)" if len(files) > 5 else ""
+    return f"{len(files)} file(s) changed: {shown}{extra}"
+
+
+# ---------------------------------------------------------------------------
+# Worker execution (D-P316-1)
+# ---------------------------------------------------------------------------
+
+def _worktree_brief(subtask: str, worktree_rel: str, branch: str) -> str:
+    """The worker's task + its worktree brief.
+
+    The brief names the worktree's workspace-relative path so the
+    loop's workspace-contained tools can genuinely reach it, and tells
+    the worker to record its deliverable there. Under the mock provider
+    the deterministic verb heuristic carries the ``write file`` line
+    out with default content; under a real provider the model writes
+    its own words — either way the write lands in the worker's own
+    checkout, which is what the isolation test proves.
+    """
+    return (
+        f"{subtask}\n\n"
+        f"Your worktree is {worktree_rel} (branch {branch}). Do all file "
+        f"work inside it — never outside it. Write file "
+        f"{worktree_rel}/result.md there to record your deliverable."
+    )
+
+
+async def _default_worker_runner(*, subtask: str, worktree_path: str,  # noqa: PLR0913 — one worker invocation, all inputs named
+                                 worktree_rel: str, branch: str,
+                                 model_id: str, db: Any,
+                                 user_id: str | None, run_id: str | None,
+                                 max_tokens: int,
+                                 max_iterations: int = DEFAULT_MAX_ITERATIONS,
+                                 ) -> dict[str, Any]:
+    """One worker: the real code-agent loop, collected (not streamed).
+
+    Returns ``{"result", "steps", "tokens", "cost_usd", "error"}``.
+    Usage comes from the CostMeter snapshot — a provider that reports no
+    usage leaves tokens/cost unknown (0), never estimated (D-P316-6).
+
+    Approval (D-P316-14): workers run with approval_policy="automatic"
+    — the crew start is the authorization for the worker's writes, and
+    a 120 s gate per file write would make workers unusable. The P3-3
+    shell-guard block tier still denies destructive commands under any
+    policy, and ask-tier shell commands still open a gate (backstop
+    approval_timeout 30 s — no human watches a worker's gate, so a
+    gated call fails fast as a skipped tool instead of stalling the
+    crew). A "done" step clears an earlier "error" step: a skipped tool
+    (e.g. an approval timeout) is not a failed worker when the loop
+    goes on to finish.
+    """
+    usage: dict[str, Any] = {}
+    steps: list[dict] = []
+    result = ""
+    error: str | None = None
+    try:
+        async for step in run_code_agent(
+            _worktree_brief(subtask, worktree_rel, branch),
+            model_id=model_id, db=db, user_id=user_id, run_id=run_id,
+            max_tokens=max_tokens, max_iterations=max_iterations,
+            on_usage_detail=usage.update,
+            approval_policy="automatic", approval_timeout=30.0,
+        ):
+            append_step(steps, step_to_dict(step))
+            if step.kind == "done":
+                result = step.content
+                error = None
+            elif step.kind == "error":
+                error = step.content
+    except Exception as exc:  # noqa: BLE001 — per-worker failure, not fatal
+        logger.warning("worker run failed: %s", exc)
+        error = str(exc)
+    if not result and not error:
+        result = "(worker produced no final answer)"
+    return {"result": result, "steps": steps,
+            "tokens": int(usage.get("total_tokens") or 0),
+            "cost_usd": float(usage.get("cost_usd") or 0.0),
+            "error": error}
+
+
+async def _run_single_worker(*, worker: dict, workers: list[dict],  # noqa: PLR0913 — one worker spawn, all inputs named
+                             repo: str, model_id: str,
+                             db: Any, user_id: str,
+                             per_worker_max_tokens: int,
+                             worker_runner: Any,
+                             crew_id: str) -> dict[str, Any]:
+    """Spawn one worker's loop run and record its outcome on the worker.
+
+    Creates the worker's AgentRun row (kind ``crew-worker``) first so a
+    crashed worker still leaves a row, runs the loop, then closes the
+    row. The worktree diff is captured after the loop (the worker's
+    change set is what the merge and the review notes read). The whole
+    ``workers`` list is saved after each mutation — the engine's
+    in-memory list is the source of truth, never a re-read row (a
+    concurrent cancel only flips the crew status, which the engine
+    re-reads separately).
+    """
+    subtask = worker["subtask"]
+    wt = worker["worktree"]
+    run_id = await begin_run(
+        user_id=user_id, kind="crew-worker",
+        title=f"Worker {worker['index'] + 1} — {subtask[:120]}",
+        model=model_id)
+    worker["run_id"] = run_id
+    worker["status"] = "running"
+    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    outcome = await worker_runner(
+        subtask=subtask, worktree_path=wt["path"], worktree_rel=wt["rel"],
+        branch=wt["branch"], model_id=model_id, db=db, user_id=user_id,
+        run_id=run_id, max_tokens=per_worker_max_tokens)
+    worker["result"] = outcome.get("result") or ""
+    worker["error"] = outcome.get("error")
+    worker["tokens"] = int(outcome.get("tokens") or 0)
+    worker["cost_usd"] = float(outcome.get("cost_usd") or 0.0)
+    worker["status"] = "error" if outcome.get("error") else "done"
+    try:
+        worker["diff"] = worker_diff(repo, wt["path"])
+    except CrewError as exc:
+        worker["diff"] = {"files": [], "diff": "", "truncated": False}
+        logger.warning("could not capture diff for %s: %s",
+                       worker["id"], exc)
+    if run_id is not None:
+        await close_run(run_id, user_id, RunOutcome(
+            status="error" if outcome.get("error") else "done",
+            error=outcome.get("error"),
+            steps=outcome.get("steps") or [],
+            tokens=worker["tokens"], cost_usd=worker["cost_usd"]))
+    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    return worker
+
+
+# ---------------------------------------------------------------------------
+# Merge (D-P316-8)
+# ---------------------------------------------------------------------------
+
+_SYNTH_SYSTEM = (
+    "You are the coordinator of a crew of worker agents. Each worker did one "
+    "sub-task in its own git worktree and reported back. Merge their results "
+    "into one coherent answer to the user's task. Keep each worker's "
+    "contribution attributed (say which worker did what). If a worker failed "
+    "or was skipped, say so plainly and say what is missing — never invent "
+    "its result. If review notes were left on a worker's diff, mention "
+    "whether they were addressed."
+)
+
+
+def _merge_prompt(task: str, workers: list[dict]) -> str:
+    sections: list[str] = [f"Task: {task}\n"]
+    for worker in workers:
+        wt = worker.get("worktree") or {}
+        notes = worker.get("review_notes") or []
+        notes_text = ""
+        if notes:
+            notes_text = "\nReview notes on this worker's diff:\n" + "\n".join(
+                f"- {n.get('file')}:{n.get('line')}: {n.get('comment')}"
+                for n in notes)
+        if worker.get("status") == "done":
+            body = worker.get("result") or "(no result text)"
+        elif worker.get("status") == "skipped":
+            body = f"SKIPPED — {worker.get('error') or 'not run'}"
+        elif worker.get("status") == "error":
+            body = (f"FAILED — {worker.get('error') or 'unknown error'}. "
+                    f"Partial result: {worker.get('result') or '(none)'}")
+        else:
+            body = (f"NOT FINISHED (status {worker.get('status')}). "
+                    f"Partial result: {worker.get('result') or '(none)'}")
+        sections.append(
+            f"--- Worker {worker['index'] + 1} — {worker['subtask']} "
+            f"(worktree {wt.get('rel') or wt.get('path') or '?'}, "
+            f"branch {wt.get('branch') or '?'}, "
+            f"{_diff_stat(worker.get('diff') or {})}) ---\n{body}{notes_text}\n")
+    return "\n".join(sections)
+
+
+def _fallback_synthesis(task: str, workers: list[dict]) -> str:
+    """The merge when the synthesis call fails: attributed concatenation.
+
+    Never fails the crew because the synthesis model failed — the
+    workers' results are all there, attributed, in order.
+    """
+    parts = [f"Merged crew result for: {task}\n"]
+    for worker in workers:
+        header = (f"\n--- Worker {worker['index'] + 1} — "
+                  f"{worker['subtask']} ---")
+        if worker.get("status") == "done":
+            parts.append(f"{header}\n{worker.get('result') or ''}")
+        elif worker.get("status") == "skipped":
+            parts.append(f"{header}\n[skipped: {worker.get('error') or ''}]")
+        else:
+            parts.append(
+                f"{header}\n[failed: {worker.get('error') or 'unknown error'}]")
+    return "\n".join(parts)
+
+
+async def _synthesize(task: str, workers: list[dict], model_id: str,  # noqa: PLR0913 — one merge call, all inputs named
+                      db: Any, user_id: str | None,
+                      *, completer: Any = None) -> tuple[str, str]:
+    """Merge worker results into the coordinator synthesis.
+
+    Returns ``(synthesis, source)`` — source ``"llm"`` or
+    ``"fallback-concat"`` (the synthesis call failed; the fallback is
+    attributed concatenation, recorded honestly).
+    """
+    complete = completer or _complete_once
+    try:
+        text = await complete(
+            model_id,
+            [{"role": "system", "content": _SYNTH_SYSTEM},
+             {"role": "user", "content": _merge_prompt(task, workers)}],
+            db, user_id=user_id)
+        if (text or "").strip():
+            return text.strip(), "llm"
+    except Exception:  # noqa: BLE001 — synthesis failure never fails the crew
+        logger.warning("crew synthesis failed, using fallback", exc_info=True)
+    return _fallback_synthesis(task, workers), "fallback-concat"
+
+
+# ---------------------------------------------------------------------------
+# Worktree lifecycle (D-P316-4)
+# ---------------------------------------------------------------------------
+
+def _worktree_parent() -> Path:
+    return _get_workspace_root() / WORKTREE_PARENT_NAME
+
+
+def create_crew_worktree(repo: str | Path, crew_short: str,
+                         index: int) -> dict[str, Any]:
+    """One worker's worktree: new branch, own checkout under the parent.
+
+    Name ``crew-<short>-w<index>`` (plain dir name, no traversal);
+    branch ``crew/<short>/w<index>``. Raises CrewError (via
+    WorktreeError) when git fails.
+    """
+    name = f"crew-{crew_short}-w{index + 1}"
+    branch = f"crew/{crew_short}/w{index + 1}"
+    try:
+        created = create_worktree(repo, _worktree_parent(), name,
+                                  branch=branch)
+    except WorktreeError as exc:
+        raise CrewError(str(exc)) from exc
+    rel = str(Path(created.path).relative_to(_get_workspace_root()))
+    return {"path": created.path, "rel": rel, "branch": branch,
+            "name": name, "head": created.head}
+
+
+def cleanup_crew_worktree(repo: str | Path, worker: dict,
+                          keep: bool = False) -> dict[str, Any]:
+    """Remove one worker's worktree + branch after the merge (D-P316-4).
+
+    The diff is captured into the worker record BEFORE this runs, so
+    uncommitted changes survive only as that recorded diff. ``keep``
+    leaves the worktree + branch in place for inspection / review
+    rerun. Returns ``{"removed": bool, "reason": str}`` — a missing
+    worktree is reported, not an error.
+    """
+    wt = worker.get("worktree") or {}
+    name = wt.get("name")
+    path = wt.get("path")
+    if keep:
+        return {"removed": False, "reason": "kept (keep_worktrees)"}
+    if not name or not path:
+        return {"removed": False, "reason": "no worktree recorded"}
+    if not Path(path).exists():
+        return {"removed": False, "reason": "worktree already gone"}
+    try:
+        remove_worktree(repo, _worktree_parent(), name, force=True)
+    except WorktreeError as exc:
+        return {"removed": False, "reason": str(exc)}
+    branch = wt.get("branch")
+    if branch:
+        proc = _git(repo, ["branch", "-D", branch])
+        if proc.returncode != 0:
+            logger.warning("could not delete branch %s: %s",
+                           branch, proc.stderr.strip()[:200])
+    return {"removed": True, "reason": "removed after merge"}
+
+
+# ---------------------------------------------------------------------------
+# The crew run (D-P316-6, D-P316-8, D-P316-10)
+# ---------------------------------------------------------------------------
+
+async def _create_crew_worktrees(*, repo: str, crew_short: str,
+                                 crew_id: str,
+                                 subtasks: list[str]) -> list[dict]:
+    """One worktree per sub-task, recorded on the crew row as they land.
+
+    A worktree that cannot be created raises CrewError before any
+    worker starts: without its worktree a worker has no isolated
+    checkout, and starting it anyway would lie. The caller records the
+    failure on the crew row and the coordinator run.
+    """
+    workers: list[dict] = []
+    for index, subtask in enumerate(subtasks):
+        wt = create_crew_worktree(repo, crew_short, index)
+        workers.append({
+            "id": f"{crew_id}-w{index + 1}", "index": index,
+            "subtask": subtask, "run_id": None, "worktree": wt,
+            "status": "pending", "result": "", "error": None,
+            "tokens": 0, "cost_usd": 0.0,
+            "diff": {"files": [], "diff": "", "truncated": False},
+            "review_notes": [], "reruns": 0, "previous_results": [],
+        })
+        await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    return workers
+
+
+def _coordinator_steps(*, task: str, repo: str, decomposition: str,  # noqa: PLR0913 — one transcript builder, all inputs named
+                       workers: list[dict], synthesis: str,
+                       partial_reason: str | None) -> list[dict]:
+    """The coordinator chat transcript: decomposition note, one
+    attributed answer step per worker, the merged synthesis, and a
+    partial-result note when the crew did not finish whole."""
+    steps: list[dict] = []
+    append_step(steps, {
+        "kind": "thought",
+        "content": (f"Crew decomposed into {len(workers)} sub-task(s) "
+                    f"({decomposition}); one worker per sub-task, each in "
+                    f"its own git worktree of {repo}."),
+    })
+    for worker in workers:
+        wt = worker.get("worktree") or {}
+        label = (f"[Worker {worker['index'] + 1} · {worker['subtask']} · "
+                 f"worktree {wt.get('rel') or wt.get('path') or '?'} · "
+                 f"{_diff_stat(worker.get('diff') or {})}]")
+        if worker.get("status") == "done":
+            content = f"{label}\n{worker.get('result') or ''}"
+        elif worker.get("status") == "skipped":
+            content = f"{label}\n[skipped: {worker.get('error') or ''}]"
+        else:
+            content = (f"{label}\n[failed: {worker.get('error') or ''}]"
+                       f"\nPartial result: {worker.get('result') or '(none)'}")
+        append_step(steps, {"kind": "answer", "content": content})
+    append_step(steps, {"kind": "done", "content": synthesis})
+    if partial_reason:
+        append_step(steps, {"kind": "thought",
+                            "content": f"Partial crew result: {partial_reason}."})
+    return steps
+
+
+async def _spawn_workers_sequential(*, workers: list[dict], repo: str,  # noqa: PLR0913 — one spawn pass, all inputs named
+                                    model_id: str, db: Any, user_id: str,
+                                    per_worker_max_tokens: int,
+                                    runner: Any, crew_id: str,
+                                    token_budget: int,
+                                    cost_budget_usd: float) -> dict[str, Any]:
+    """Spawn the workers one after another in sub-task order.
+
+    The budget gate is sequential (a later worker must see what the
+    earlier ones spent), and sequential spawn keeps the spend ledger
+    exact — concurrency here would buy wall-clock time and lose the
+    exact budget stop. Returns the spend ledger: ``{"tokens", "cost",
+    "partial", "reason"}``.
+    """
+    ledger: dict[str, Any] = {"tokens": 0, "cost": 0.0,
+                              "partial": False, "reason": None}
+
+    async def _spawn(worker: dict) -> None:
+        """One worker, with the budget gate in front of it (D-P316-6)."""
+        if token_budget > 0 and ledger["tokens"] >= token_budget:
+            worker["status"] = "skipped"
+            worker["error"] = (f"budget exhausted: crew token budget "
+                               f"{token_budget} reached "
+                               f"({ledger['tokens']} spent)")
+            ledger["partial"] = True
+            ledger["reason"] = "crew token budget exhausted"
+            return
+        if cost_budget_usd > 0 and ledger["cost"] >= cost_budget_usd:
+            worker["status"] = "skipped"
+            worker["error"] = (f"budget exhausted: crew cost budget "
+                               f"${cost_budget_usd:.2f} reached "
+                               f"(${ledger['cost']:.2f} spent)")
+            ledger["partial"] = True
+            ledger["reason"] = "crew cost budget exhausted"
+            return
+        if await _crew_cancel_requested(crew_id):
+            worker["status"] = "skipped"
+            worker["error"] = "crew cancelled before this worker started"
+            ledger["partial"] = True
+            ledger["reason"] = "crew cancelled"
+            return
+        await _run_single_worker(
+            worker=worker, workers=workers, repo=repo, model_id=model_id,
+            db=db, user_id=user_id,
+            per_worker_max_tokens=per_worker_max_tokens,
+            worker_runner=runner, crew_id=crew_id)
+        ledger["tokens"] += worker.get("tokens") or 0
+        ledger["cost"] += worker.get("cost_usd") or 0.0
+
+    for worker in workers:
+        await _spawn(worker)
+        if await _crew_cancel_requested(crew_id):
+            for remaining in workers:
+                if remaining.get("status") == "pending":
+                    remaining["status"] = "skipped"
+                    remaining["error"] = "crew cancelled"
+            ledger["partial"] = True
+            ledger["reason"] = "crew cancelled"
+            break
+    failed = [w for w in workers if w.get("status") == "error"]
+    if failed and not ledger["partial"]:
+        ledger["partial"] = True
+        ledger["reason"] = (f"{len(failed)} of {len(workers)} worker(s) failed")
+    return ledger
+
+
+async def run_crew(*, user_id: str, task: str, repo: str,  # noqa: PLR0913 — one crew invocation, all inputs named
+                   subtasks: list[str], model_id: str, db: Any,
+                   token_budget: int = 0, cost_budget_usd: float = 0.0,
+                   keep_worktrees: bool = False,
+                   per_worker_max_tokens: int = 0,
+                   decomposition: str = "explicit",
+                   worker_runner: Any = None,
+                   completer: Any = None) -> dict[str, Any]:
+    """Run a whole crew synchronously (teams/run precedent, D-P316-10).
+
+    Creates the coordinator AgentRun row (kind ``crew``) + the CrewRun
+    row + one worktree per sub-task up-front, so polling
+    ``GET /api/crew/runs/{id}`` shows workers appearing while the POST
+    is still running. Workers spawn sequentially in sub-task order (the
+    budget gate must see exact spend before the next spawn); per-worker
+    failure is reported, never fatal. The merge is recorded as the
+    coordinator run's final ``done`` step with one attributed ``answer``
+    step per worker — the coordinator run's steps ARE the coordinator
+    chat transcript.
+
+    Budget (D-P316-6): before each worker spawn, spent tokens/cost
+    (reported usage only) are checked against the crew budgets; when
+    exhausted, the remaining sub-tasks are marked skipped with the
+    reason and the crew finishes with a partial merge. ``worker_runner``
+    / ``completer`` are injectable for tests (the budget arithmetic is
+    proven with a fake runner that reports declared usage).
+    """
+    if not subtasks:
+        raise CrewError("a crew needs at least one sub-task")
+    if len(subtasks) > MAX_WORKERS:
+        raise CrewError(
+            f"at most {MAX_WORKERS} workers per crew, got {len(subtasks)}")
+    crew_id = f"crew-{uuid.uuid4().hex[:12]}"
+    crew_short = crew_id.removeprefix("crew-")
+    coordinator_run_id = await begin_run(
+        user_id=user_id, kind="crew", title=f"Crew: {task[:160]}",
+        model=model_id)
+    if coordinator_run_id is None:
+        raise CrewError("could not record the coordinator run")
+    # The crew row exists BEFORE any worktree is created, so a
+    # worktree failure is recorded on the crew instead of vanishing.
+    async with AsyncSessionLocal() as session:
+        session.add(CrewRun(
+            id=crew_id, user_id=user_id,
+            coordinator_run_id=coordinator_run_id, repo=str(repo),
+            task=task, status="running", workers_json="[]",
+            token_budget=max(0, int(token_budget)),
+            cost_budget_usd=max(0.0, float(cost_budget_usd)),
+            decomposition=decomposition, keep_worktrees=keep_worktrees))
+        await session.commit()
+    try:
+        workers = await _create_crew_worktrees(
+            repo=repo, crew_short=crew_short, crew_id=crew_id,
+            subtasks=subtasks)
+    except CrewError as exc:
+        # A worktree that cannot be created fails the crew before any
+        # worker starts: without its worktree a worker has no isolated
+        # checkout, and starting it anyway would lie.
+        await _save_crew_fields(crew_id, status="error",
+                                error=f"worktree creation failed: {exc}")
+        await close_run(coordinator_run_id, user_id, RunOutcome(
+            status="error", error=f"worktree creation failed: {exc}",
+            steps=[]))
+        raise
+
+    runner = worker_runner or _default_worker_runner
+    ledger = await _spawn_workers_sequential(
+        workers=workers, repo=repo, model_id=model_id, db=db,
+        user_id=user_id, per_worker_max_tokens=per_worker_max_tokens,
+        runner=runner, crew_id=crew_id, token_budget=token_budget,
+        cost_budget_usd=cost_budget_usd)
+    spent_tokens = ledger["tokens"]
+    spent_cost = ledger["cost"]
+    partial = ledger["partial"]
+    partial_reason = ledger["reason"]
+    synthesis, synthesis_source = await _synthesize(
+        task, workers, model_id, db, user_id, completer=completer)
+    steps = _coordinator_steps(
+        task=task, repo=repo, decomposition=decomposition,
+        workers=workers, synthesis=synthesis,
+        partial_reason=partial_reason if partial else None)
+
+    cancelled = await _crew_cancel_requested(crew_id)
+    crew_status = "cancelled" if cancelled else "done"
+    # Cleanup AFTER the diffs are captured on the workers (D-P316-4).
+    for worker in workers:
+        worker["cleanup"] = cleanup_crew_worktree(
+            repo, worker, keep=keep_worktrees)
+    await _save_crew_fields(
+        crew_id, status=crew_status, workers_json=json.dumps(workers),
+        synthesis=synthesis, synthesis_source=synthesis_source,
+        tokens=spent_tokens, cost_usd=spent_cost,
+        partial=partial, partial_reason=partial_reason)
+    await close_run(coordinator_run_id, user_id, RunOutcome(
+        status="cancelled" if cancelled else "done",
+        steps=steps, tokens=spent_tokens, cost_usd=spent_cost))
+    row = await _load_crew(crew_id)
+    out = row.to_dict() if row is not None else {"id": crew_id}
+    out["spent_tokens"] = spent_tokens
+    out["spent_cost_usd"] = spent_cost
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Review feedback loop (D-P316-9)
+# ---------------------------------------------------------------------------
+
+async def _append_coordinator_steps(coordinator_run_id: str, user_id: str,
+                                    new_steps: list[dict]) -> None:
+    """Append steps to the (already closed) coordinator run's transcript.
+
+    The coordinator chat stays current after a review rerun: the rerun
+    result + the regenerated synthesis land as new steps on the same
+    run row. Best-effort — the crew record is the source of truth.
+    """
+    try:
+        async with AsyncSessionLocal() as db:
+            row = await db.get(AgentRun, coordinator_run_id)
+            if row is None or row.user_id != user_id:
+                return
+            try:
+                steps = json.loads(row.steps_json or "[]")
+            except (ValueError, TypeError):
+                steps = []
+            if not isinstance(steps, list):
+                steps = []
+            steps.extend(new_steps)
+            row.steps_json = json.dumps(steps)[:50000]
+            await db.commit()
+    except Exception:  # noqa: BLE001 — transcript append never breaks the rerun
+        logger.warning("could not append coordinator steps for %s",
+                       coordinator_run_id, exc_info=True)
+
+
+async def rerun_worker_with_notes(*, crew_id: str, worker_id: str,  # noqa: PLR0913 — one rerun invocation, all inputs named
+                                  notes: list[dict], model_id: str,
+                                  db: Any, user_id: str,
+                                  per_worker_max_tokens: int = 0,
+                                  worker_runner: Any = None,
+                                  completer: Any = None) -> dict[str, Any]:
+    """Run a follow-up worker in the SAME worktree (D-P316-9).
+
+    The kept review notes become the worker's instruction. Requires the
+    worktree to still exist — a cleaned-up worktree raises CrewError
+    (its uncommitted changes are gone; only the recorded diff remains).
+    The worker's previous result is kept in ``previous_results``, the
+    diff is recaptured, and the synthesis is regenerated over all
+    workers. Returns ``{"crew", "worker", "tokens", "cost_usd"}``.
+    """
+    row = await _load_crew(crew_id)
+    if row is None:
+        raise CrewError("crew not found")
+    if row.user_id != user_id:
+        raise CrewError("crew not found")
+    workers = row.workers()
+    worker = next((w for w in workers if w.get("id") == worker_id), None)
+    if worker is None:
+        raise CrewError("worker not found")
+    wt = worker.get("worktree") or {}
+    if not wt.get("path") or not Path(wt["path"]).is_dir():
+        raise CrewError(
+            "worktree was cleaned up after the merge; start a new crew "
+            "run to iterate (or start crews with keep_worktrees=true)")
+    notes_text = "\n".join(
+        f"- {n.get('file')}:{n.get('line')}: {n.get('comment')}"
+        for n in notes)
+    original_subtask = worker["subtask"]
+    worker["previous_results"].append(worker.get("result") or "")
+    worker["reruns"] = int(worker.get("reruns") or 0) + 1
+    worker["subtask"] = (
+        f"{original_subtask}\n\nAddress these review notes on your diff:\n"
+        f"{notes_text}")
+    try:
+        await _run_single_worker(
+            worker=worker, workers=workers, repo=row.repo,
+            model_id=model_id, db=db, user_id=user_id,
+            per_worker_max_tokens=per_worker_max_tokens,
+            worker_runner=worker_runner or _default_worker_runner,
+            crew_id=crew_id)
+    finally:
+        worker["subtask"] = original_subtask
+    synthesis, synthesis_source = await _synthesize(
+        row.task, workers, model_id, db, user_id, completer=completer)
+    new_steps: list[dict] = []
+    append_step(new_steps, {
+        "kind": "answer",
+        "content": (f"[Worker {worker['index'] + 1} · rerun "
+                    f"{worker['reruns']} after review notes · "
+                    f"worktree {wt.get('rel') or wt.get('path') or '?'}]\n"
+                    f"{worker.get('result') or ''}"),
+    })
+    append_step(new_steps, {"kind": "done", "content": synthesis})
+    await _append_coordinator_steps(row.coordinator_run_id, user_id,
+                                    new_steps)
+    await _save_crew_fields(
+        crew_id, workers_json=json.dumps(workers),
+        synthesis=synthesis, synthesis_source=synthesis_source,
+        tokens=int(row.tokens or 0) + int(worker.get("tokens") or 0),
+        cost_usd=float(row.cost_usd or 0.0) + float(worker.get("cost_usd") or 0.0))
+    fresh = await _load_crew(crew_id)
+    return {"crew": fresh.to_dict() if fresh is not None else row.to_dict(),
+            "worker": worker,
+            "tokens": int(worker.get("tokens") or 0),
+            "cost_usd": float(worker.get("cost_usd") or 0.0)}

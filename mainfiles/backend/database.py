@@ -280,7 +280,7 @@ async def init_db() -> None:
     database needs its column here AND a new Alembic revision.
     """
     # Import models to register them with Base.metadata
-    from . import hook_monitor, phone_approval  # noqa: F401 — D-STAB6-5
+    from . import crew, hook_monitor, phone_approval  # noqa: F401 — D-STAB6-5
 
     # These two modules define tables (hook_approvals,
     # phone_approval_tokens) but nothing imported them at startup, so
@@ -297,7 +297,7 @@ async def init_db() -> None:
 async def reset_db() -> None:
     """Drop and recreate all tables (for testing)."""
     # Import models to register them with Base.metadata
-    from . import hook_monitor, models, phone_approval  # noqa: F401 — D-STAB6-5
+    from . import crew, hook_monitor, models, phone_approval  # noqa: F401 — D-STAB6-5
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)

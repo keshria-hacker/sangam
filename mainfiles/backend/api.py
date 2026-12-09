@@ -40,6 +40,16 @@ from .api_routes.runs_routes import (  # noqa: F401
     list_runs,
     record_run,
 )
+# Phase 3 P3-16: crew routes register on the shared router (side effect).
+from .api_routes.crew_routes import (  # noqa: F401
+    add_review_notes,
+    cancel_crew_run,
+    decompose_crew_task,
+    get_crew_run,
+    get_worker_diff,
+    list_crew_runs,
+    start_crew_run,
+)
 from .api_routes.artifacts_routes import (  # noqa: F401
     create_artifact,
     delete_artifact,

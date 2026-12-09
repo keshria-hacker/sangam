@@ -1058,8 +1058,18 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                          run_id: str | None = None,
                          max_tokens: int = 0,
                          error_storm_limit: int = 5,
-                         project_id: str | None = None):
-    """Code Agent loop (tab). Yields AgentStep events."""
+                         project_id: str | None = None,
+                         approval_policy: str = "default",
+                         approval_timeout: float = 120.0):
+    """Code Agent loop (tab). Yields AgentStep events.
+
+    Phase 3 P3-16: ``approval_policy`` / ``approval_timeout`` thread
+    through to ``run_agent`` (previously the loop always ran the
+    default policy). Crew workers pass ``"automatic"`` — the crew start
+    is the authorization — while the shell-guard block tier still
+    denies destructive commands under any policy.
+    Phase 3 P3-15: ``project_id`` scopes learnings injection.
+    """
     from .permission_policy import DEFAULT_APPROVAL_TOOLS
 
     approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
@@ -1080,6 +1090,8 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         max_tokens=max_tokens,
         error_storm_limit=error_storm_limit,
         project_id=project_id,
+        approval_policy=approval_policy,
+        approval_timeout=approval_timeout,
     ):
         # Map 'answer' to 'done' for the code-agent UI
         if step.kind == "answer":
