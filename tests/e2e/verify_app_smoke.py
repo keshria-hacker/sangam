@@ -5977,10 +5977,11 @@ def verify_workspace_browser_zoom(page):
         assert picker_bounds['y'] + picker_bounds['height'] <= page.evaluate('innerHeight')
         page.keyboard.press('End')
         # REF-10 (D-REF-16-G): End jumps to the last picker item, which is
-        # now the last feature (Prompts) — pages come before features, and
-        # the draft-recovery checkboxes REF-4 removed from the picker are
-        # long gone (they live in Settings → Privacy & Data).
-        expect(picker.get_by_role('menuitem', name='Prompts', exact=True)).to_be_focused()
+        # now the last feature (Reference — D-TAB-4 moved the catalogue into
+        # Library as feature tab 25, after Prompts) — pages come before
+        # features, and the draft-recovery checkboxes REF-4 removed from the
+        # picker are long gone (they live in Settings → Privacy & Data).
+        expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
         expect(add_tab).to_be_focused()
         project_name = page.get_by_role('tabpanel', name='Projects').get_by_role('textbox', name='Name', exact=True)
