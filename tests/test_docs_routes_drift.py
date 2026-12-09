@@ -141,7 +141,7 @@ def test_docs_table_matches_live_routes():
 def test_ia_counts_match_architecture():
     """Phase 2C REF-14: the ARCHITECTURE.md §4.2 IA-map counts must match
     the tree. The numbers come from scripts/count_docs_numbers.py
-    (count_ia — rail destinations, destination sections, Settings
+    (count_ia — top-level destinations, destination sections, Settings
     categories/sections, read off the same arrays the UI renders from),
     so a doc edit never hand-invents them and a UI change that moves a
     count fails here until the doc AND this pin are updated together —
@@ -153,9 +153,10 @@ def test_ia_counts_match_architecture():
     import count_docs_numbers
 
     numbers = count_docs_numbers.count()
-    # 5 rail destinations (Overview, Work, Create, Knowledge, Library;
-    # Chat is the pinned tab, not a rail item; Settings moved from the
-    # rail to the sidebar footer — D-SB-6, so it is no longer counted);
+    # 5 top-level destinations (Overview, Work, Create, Knowledge, Library;
+    # Chat is the pinned tab, not a destination; D-SB-12 removed the
+    # sidebar rail that rendered them — they open from the palette +
+    # workspace tabs now, and NAV_ITEMS is still the registry);
     # 24 feature tabs; 8 Work sections; 8 Create sub-views; 11 Knowledge
     # sections (REF-15 merged the "Deep research" tab into Research per
     # the D-REF-2 amendment — was 12); 12 Settings categories (REF-5 added `usage` + `writing`
@@ -164,7 +165,7 @@ def test_ia_counts_match_architecture():
     # shared/saved_themes.js on top of the 111 REF-8 counted — the doc
     # pin was 107, re-pinned here).
     expected = {
-        "rail_destinations": 5,
+        "top_level_destinations": 5,
         "feature_tabs": 24,
         "work_sections": 8,
         "create_subviews": 8,

@@ -144,9 +144,13 @@ function buildActions() {
   }
   // REF-10 (D-REF-16-E / M-P35): the Inspector and the shortcuts help were
   // keyboard-only; both are palette actions now.
+  // D-SB-14: Notifications joins them — the sidebar bell is gone, so
+  // this palette action is the desktop entry point to the inbox.
   actions.push(
     { id: 'inspector', label: 'Toggle Inspector', hint: 'Ctrl+Shift+I',
       run: () => import('../inspector/inspector.js').then((m) => m.toggleInspector()) },
+    { id: 'notifications', label: 'Open notifications',
+      run: () => import('../notifications/notifications.js').then((m) => m.openNotificationsPanel()) },
     { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Ctrl+/',
       run: () => { app().openShortcuts?.(); } },
   );

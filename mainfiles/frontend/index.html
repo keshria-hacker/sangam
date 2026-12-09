@@ -93,16 +93,15 @@ if (location.protocol === 'file:') {
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-inner">
 
+      <!-- D-SB-15: the brand is plain, non-interactive branding now —
+           the collapse button (#collapseSidebar) is gone: Abhishek's
+           instruction keeps only New chat, Search and user as sidebar
+           buttons. Width is still adjustable via #sidebarResize below. -->
       <div class="sidebar-header">
         <div class="brand">
-          <button class="sidebar-brand-toggle" id="collapseSidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
-            <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
-              <img src="assets/logo.png" alt="Sangam logo" class="app-logo">
-            </span>
-            <span class="sidebar-toggle-icon" aria-hidden="true">
-              <i class="fa-solid fa-angles-left"></i>
-            </span>
-          </button>
+          <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
+            <img src="assets/logo.png" alt="Sangam logo" class="app-logo">
+          </span>
           <span class="brand-name">Sangam</span>
         </div>
       </div>
@@ -126,34 +125,18 @@ if (location.protocol === 'file:') {
         </button>
       </div>
 
-      <nav class="rail-nav" id="railNav" aria-label="Studio navigation">
-        <!-- Populated by core/nav.js -->
-      </nav>
-
+      <!-- D-SB-12: the rail nav (#railNav, Overview/Work/Create/
+           Knowledge/Library) is gone — the destinations live in the
+           command palette (Ctrl+P) and the top-bar workspace tabs. -->
       <nav class="chat-history" id="chatHistory" aria-label="Chat history">
         <!-- Populated by JS -->
       </nav>
 
       <div class="sidebar-footer">
-        <!-- D-SB-6: Settings moved here from the rail (it is app chrome,
-             not a sixth destination). Same view:settings action the rail
-             item had; data-nav="settings" is kept so palette / Ctrl+,
-             profile-popup and test entry points keep resolving. -->
-        <button class="sidebar-footer-btn" id="sidebarSettingsBtn" type="button" data-nav="settings" aria-label="Settings"
-                title="Settings (Ctrl+,)">
-          <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span>
-        </button>
-        <!-- D-SB-1/2/3: Search everything, Theme and Inspector rows are
-             gone — palette (Ctrl+P / Ctrl+Shift+F), Ctrl+Shift+T and
-             Ctrl+Shift+I cover them; the mobile topbar keeps its own
-             theme toggle + bell. Notifications stays: with no desktop
-             header it is the sole desktop entry to the inbox (D-SB-7). -->
-        <!-- OPT-7 (D-OPT7-6): notifications entry point; panel is #notificationsPanel below. -->
-        <button class="sidebar-footer-btn" id="notificationsBell" type="button" data-notifications-bell aria-label="Notifications"
-                title="Notifications" aria-expanded="false" aria-controls="notificationsPanel">
-          <i class="fa-solid fa-bell" aria-hidden="true"></i><span>Notifications</span>
-          <span class="notif-badge" data-notifications-badge hidden>0</span>
-        </button>
+        <!-- D-SB-13/14: footer Settings and Notifications are gone —
+             Settings lives in the palette (Ctrl+,) + profile popup,
+             Notifications in the palette ("Open notifications"); the
+             profile row is the only footer row left. -->
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false">
           <span class="profile-avatar" id="profileAvatar">N</span>
           <span class="profile-meta">
@@ -186,6 +169,16 @@ if (location.protocol === 'file:') {
       </button>
       <button class="profile-popup-item" id="preferencesBtn">
         <i class="fa-solid fa-paint-brush" aria-hidden="true"></i> Preferences
+      </button>
+      <!-- D-SB-19 (research idea 3): the profile popup is the single
+           drawer for secondary things — Usage and Keyboard shortcuts
+           join Settings/Logout here, on the same paths the palette
+           already offers. -->
+      <button class="profile-popup-item" id="usageBtn">
+        <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Usage
+      </button>
+      <button class="profile-popup-item" id="shortcutsBtn">
+        <i class="fa-solid fa-keyboard" aria-hidden="true"></i> Keyboard shortcuts
       </button>
       <div class="profile-popup-divider"></div>
       <button class="profile-popup-item logout-btn" id="logoutBtn">

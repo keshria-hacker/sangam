@@ -1,29 +1,30 @@
-"""Sidebar cleanup (D-SB-1..D-SB-11) — static regression pins.
+"""Sidebar minimal (D-SB-12..D-SB-20) — static regression pins.
 
-Why: the cleanup removes three footer rows, moves Settings out of the
-rail, consolidates Archived/Filters, and rewords the history empty
-state. Any of those quietly coming back (a re-added button, a rail
-Settings item, the old "Start one below." copy) would re-create the
-clutter Abhishek asked to remove, and no behaviour test would notice
-the extra row — so the cleaned structure is pinned here, against the
-real index.html / JS / CSS, not a fixture.
+Why: the minimal sidebar keeps ONLY New chat, Search chats (+ the
+Filters funnel docked in it) and the user profile row. Everything else
+that was a sidebar button — the five rail destinations, footer
+Settings, the Notifications bell, the collapse button — is gone, and
+the history empty state lost its duplicate "Start a new chat" button.
+Any of those quietly coming back would re-create the clutter Abhishek
+asked to remove, and no behaviour test would notice the extra row — so
+the minimal structure is pinned here, against the real index.html /
+JS / CSS, not a fixture.
 
-These are static pins, not browser tests: the behaviour behind them
-(the theme cycle via Ctrl+Shift+T, the palette search via
-Ctrl+Shift+F, the archived view via the Filters-dialog checkbox, the
-gated Filters button on a zero-chat account, the footer Settings
-action) is covered by the rewritten browser checks in
-tests/test_ref4_controls.py, tests/e2e/verify_app_smoke.py and
-tests/e2e/verify_workspace_tabs.py.
+The surviving paths (palette actions, Ctrl+,, profile popup) are
+covered by the rewritten browser checks in
+tests/e2e/verify_app_smoke.py, tests/e2e/verify_workspace_tabs.py and
+tests/test_ref4_controls.py, plus the focused probe in
+~/workspace/sangam-final/logs/sidebar-minimal/.
 
-Non-vacuity: every test here fails on the pre-cleanup tree (base
-f332694f) — the removed ids / NAV_BOTTOM / old copy are all still
+Non-vacuity: every test here fails on the pre-minimal tree (base
+bf50748f) — the removed ids / renderRail / old copy are all still
 there — and passes after. (Verified by copying this file into a
-pristine worktree at f332694f; see the batch log.)
+pristine worktree at bf50748f; see the batch log.)
 """
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -35,8 +36,8 @@ def _read(rel: str) -> str:
 
 
 def test_removed_footer_rows_are_gone():
-    """D-SB-1/2/3: no Search-everything, Theme or Inspector row in the
-    sidebar footer — and no JS left wiring them."""
+    """D-SB-1/2/3 (kept): no Search-everything, Theme or Inspector row in
+    the sidebar footer — and no JS left wiring them."""
     html = _read("index.html")
     for removed in ("openContentSearch", "themeToggle", "inspectorBtn"):
         assert f'id="{removed}"' not in html, f"{removed} still in index.html"
@@ -49,29 +50,110 @@ def test_removed_footer_rows_are_gone():
         f"found {html.count('data-theme-toggle')}")
 
 
-def test_settings_lives_in_the_footer_not_the_rail():
-    """D-SB-6: Settings is a footer row with the same view:settings
-    action; the rail renders five destinations only."""
+def test_rail_nav_is_gone():
+    """D-SB-12: no rail nav in the sidebar — no #railNav element, no
+    renderRail/markRailActive, no rail CSS, no rail init in app.js.
+    NAV_ITEMS stays as the destination registry (still 5)."""
     html = _read("index.html")
-    assert 'id="sidebarSettingsBtn"' in html
-    footer = html[html.index('class="sidebar-footer"'):html.index('id="profileSection"')]
-    assert 'data-nav="settings"' in footer
+    assert 'id="railNav"' not in html
+    assert "rail-nav" not in html
     nav = _read("js/core/nav.js")
-    assert "export const NAV_BOTTOM" not in nav
-    assert "NAV_BOTTOM = [" not in nav
-    assert "initFooterSettingsButton" in nav
-    assert "navigate('view:settings')" in nav
+    assert "export function renderRail" not in nav
+    assert "export function markRailActive" not in nav
+    assert "function enableAndOpen" not in nav
+    assert "export function setRailBadge" not in nav
+    assert "NAV_ITEMS" in nav
     ids = re.findall(r"\{\s*id: '(\w+)'", nav[nav.index("export const NAV_ITEMS"):nav.index("];", nav.index("export const NAV_ITEMS"))])
     assert ids == ["home", "work", "create", "knowledge", "library"], ids
+    app = _read("js/app.js")
+    assert "\n  initRail();\n" not in app
+    assert "loadRailFeatures" not in app
+    assert "renderRail(" not in app
+    assert "initNavHandlers" in app
+    css = _read("css/style.css")
+    for gone in (".rail-nav", ".rail-item", ".rail-label", ".rail-badge",
+                 ".rail-turnon", ".rail-off"):
+        assert gone not in css, f"{gone} still in style.css"
+
+
+def test_settings_and_notifications_have_no_sidebar_button():
+    """D-SB-13/14: no footer Settings button, no Notifications bell in
+    the sidebar. Settings lives in the palette (Ctrl+,) + profile popup;
+    notifications lives in the palette ("Open notifications")."""
+    html = _read("index.html")
+    assert 'id="sidebarSettingsBtn"' not in html
+    assert 'id="notificationsBell"' not in html
+    assert "sidebar-footer-btn" not in html
+    assert 'data-nav="settings"' not in html
+    assert "initFooterSettingsButton" not in _read("js/core/nav.js")
+    # The notifications panel itself stays (the palette opens it); the
+    # mobile topbar bell stays (its badge keeps working there).
+    assert 'id="notificationsPanel"' in html
+    assert html.count("data-notifications-bell") == 1, (
+        "expected exactly one [data-notifications-bell] (mobile topbar), "
+        f"found {html.count('data-notifications-bell')}")
+    assert "data-notifications-badge" in html
+
+
+def test_notifications_palette_action_exists():
+    """D-SB-14: the palette action that replaces the sidebar bell —
+    "Open notifications" opens the panel via openNotificationsPanel()."""
+    palette = _read("js/features/palette/palette.js")
+    assert "'notifications'" in palette or '"notifications"' in palette
+    assert "Open notifications" in palette
+    assert "openNotificationsPanel" in palette
+    notifications = _read("js/features/notifications/notifications.js")
+    assert "export function openNotificationsPanel" in notifications
+
+
+def test_brand_is_plain_and_collapse_is_gone():
+    """D-SB-15: the brand is non-interactive plain branding (logo +
+    "Sangam", no button); the collapse button, its toggle, its
+    persistence and the whole .sidebar.collapsed CSS block are gone.
+    Width still adjusts via the #sidebarResize separator."""
+    html = _read("index.html")
+    assert 'id="collapseSidebar"' not in html
+    assert "sidebar-brand-toggle" not in html
+    assert "sidebar-toggle-icon" not in html
+    assert 'id="sidebarResize"' in html
+    sidebar_js = _read("js/features/sidebar/sidebar.js")
+    assert "collapseSidebar" not in sidebar_js
+    assert "toggleSidebarCollapse" not in sidebar_js
+    assert "renderSidebarCollapse" not in sidebar_js
+    assert "getSidebarCollapsed" not in sidebar_js
+    assert "setSidebarCollapsed" not in sidebar_js
+    assert "getSidebarCollapsed" not in _read("js/core/state.js")
+    assert "setSidebarCollapsed" not in _read("js/core/state.js")
+    assert "toggleSidebarCollapse" not in _read("js/app.js")
+    css = _read("css/style.css")
+    assert ".sidebar.collapsed" not in css
+    assert "sidebar-w-collapsed" not in css
+    assert ".sidebar-brand-toggle" not in css
+
+
+def test_sidebar_keeps_only_three_things():
+    """D-SB-8/D-SB-12..15: the sidebar contains exactly New chat, the
+    Search-chats field (Filters docked in it) and the profile row —
+    nothing else that is a button."""
+    html = _read("index.html")
+    sidebar = html[html.index('<aside class="sidebar"'):html.index('id="sidebarResize"')]
+    assert 'id="newChatBtn"' in sidebar
+    assert 'id="searchChats"' in sidebar
+    assert 'id="chatHistoryFilters"' in sidebar
+    assert 'id="profileSection"' in sidebar
+    buttons = re.findall(r"<button[^>]*>", sidebar)
+    # New chat, Filters (docked icon-button), profile row. The brand is
+    # a plain span now, not a button; the rail/footer rows are gone.
+    assert len(buttons) == 3, f"expected 3 sidebar buttons, found {len(buttons)}: {buttons}"
 
 
 def test_archived_pill_and_pills_row_are_gone():
-    """D-SB-4/5: no Archived pill, no pills row; Filters is the docked
+    """D-SB-4/5 (kept): no Archived pill, no pills row; Filters is the docked
     icon-button inside the search field."""
     html = _read("index.html")
     assert "showArchivedChats" not in html
     assert "sidebar-history-actions" not in html
-    search = html[html.index('class="sidebar-search"'):html.index('id="railNav"')]
+    search = html[html.index('class="sidebar-search"'):html.index('id="chatHistory"')]
     assert 'id="chatHistoryFilters"' in search
     assert "sidebar-search-filter" in search
     sidebar_js = _read("js/features/sidebar/sidebar.js")
@@ -94,7 +176,7 @@ def test_filters_dialog_fields_stack_vertically():
 
 
 def test_new_chat_has_no_kbd_chip_and_profile_has_a_separator():
-    """D-SB-7: the Ctrl K chip is gone from New chat; the profile row
+    """D-SB-7 (kept): the Ctrl K chip is gone from New chat; the profile row
     gains a hairline above it."""
     html = _read("index.html")
     new_chat = html[html.index('id="newChatBtn"'):html.index('class="sidebar-search"')]
@@ -107,23 +189,22 @@ def test_new_chat_has_no_kbd_chip_and_profile_has_a_separator():
     assert "border-top:1px solid var(--border-soft)" in profile
 
 
-def test_history_empty_state_is_reworded_with_an_action():
-    """D-SB-7: "Start one below." is gone; the empty state reads
-    "No conversations yet." with an inline "Start a new chat" button
-    that stays inside #chatHistory."""
+def test_history_empty_state_is_plain_text():
+    """D-SB-16: the "Start a new chat" inline button is gone (it
+    duplicated New chat); the empty state is plain "No conversations
+    yet." text inside #chatHistory."""
     sidebar_js = _read("js/features/sidebar/sidebar.js")
     assert "No conversations yet. Start one below." not in sidebar_js
     assert "'No conversations yet.'" in sidebar_js
-    assert "'Start a new chat'" in sidebar_js
-    assert "no-results-action" in sidebar_js
-    assert "no-results-message" in sidebar_js
+    assert "'Start a new chat'" not in sidebar_js
+    assert "no-results-action" not in sidebar_js
     css = _read("css/style.css")
-    assert ".no-results-action" in css
-    assert ".no-results-message" in css
+    assert ".no-results-action" not in css
+    assert ".no-results-message" not in css
 
 
 def test_settings_nav_labels_all_settings():
-    """D-SB-9: a divider + "All settings" label separates Most-used
+    """D-SB-9 (kept): a divider + "All settings" label separates Most-used
     from the category list in renderCats."""
     settings_page = _read("js/features/settings/settings_page.js")
     assert "'All settings'" in settings_page
@@ -131,22 +212,35 @@ def test_settings_nav_labels_all_settings():
     assert ".sp-cats-divider" in _read("css/style.css")
 
 
+def test_profile_popup_is_the_secondary_drawer():
+    """D-SB-19 (research idea 3): the profile popup reaches Settings
+    (Preferences + Account Settings), Usage, Keyboard shortcuts and
+    Logout — the single drawer for secondary things."""
+    html = _read("index.html")
+    for row in ("accountSettingsBtn", "preferencesBtn", "usageBtn",
+                "shortcutsBtn", "logoutBtn"):
+        assert f'id="{row}"' in html, f"{row} missing from profile popup"
+    auth = _read("js/features/auth/auth.js")
+    assert "usageBtn" in auth
+    assert "showToolSection('settings', 'usage')" in auth
+    assert "shortcutsBtn" in auth
+    assert "openShortcuts" in auth
+
+
 def test_dead_expand_sidebar_refs_are_gone():
-    """D-SB-10 (opportunistic): #expandSidebar exists nowhere — not in
+    """D-SB-10 (opportunistic, kept): #expandSidebar exists nowhere — not in
     the HTML, not in sidebar.js, not in app.js."""
     assert "expandSidebar" not in _read("index.html")
     assert "expandSidebar" not in _read("js/features/sidebar/sidebar.js")
     assert "expandSidebar" not in _read("js/app.js")
 
 
-def test_rail_count_is_five():
-    """D-SB-6/8: the IA counter reads five rail destinations off the
-    same NAV_ITEMS array the UI renders from."""
-    import sys
-
+def test_top_level_destination_count():
+    """D-SB-12: the IA count still reads 5 top-level destinations off
+    NAV_ITEMS — the destinations exist, only the sidebar rail is gone."""
     scripts_dir = _ROOT / "scripts"
     if str(scripts_dir) not in sys.path:
         sys.path.insert(0, str(scripts_dir))
     import count_docs_numbers
 
-    assert count_docs_numbers.count()["rail_destinations"] == 5
+    assert count_docs_numbers.count()["top_level_destinations"] == 5

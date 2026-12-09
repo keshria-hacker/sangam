@@ -1,6 +1,8 @@
 /**
- * Sidebar module - Chat history, new chat, sidebar collapse, mobile toggle.
- * Enhanced with pin, rename, and context menu.
+ * Sidebar module - Chat history, new chat, mobile drawer, width resize.
+ * D-SB-15: the collapse button is gone (Abhishek keeps only New chat,
+ * Search and the user profile as sidebar buttons) — the 60 px collapsed
+ * rail went with it. Width is still adjustable via #sidebarResize.
  */
 
 import { getApiBaseUrl, apiFetch, apiDelete } from '../../shared/http.js';
@@ -10,7 +12,6 @@ import { CHAT_BUCKETS } from '../../shared/constants.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import {
   getChats, setChats, getActiveChatId, beginChatHistoryLoad,
-  getSidebarCollapsed, setSidebarCollapsed
 } from '../../core/state.js';
 import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
@@ -61,7 +62,6 @@ export function initElements() {
     sidebar: $('#sidebar'),
     sidebarResize: $('#sidebarResize'),
     sidebarScrim: $('#sidebarScrim'),
-    collapseSidebar: $('#collapseSidebar'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
@@ -82,7 +82,9 @@ export function openMobileSidebar() {
   elements.sidebarScrim?.classList.add('show');
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'true');
   releaseDrawerFocus = trapFocus(sidebar, { focusOnOpen: false, restoreFocus: false });
-  elements.collapseSidebar?.focus();
+  // D-SB-15: the collapse button was the drawer's first focusable; with
+  // it gone, focus lands on New chat — the first button left in the drawer.
+  elements.newChatBtn?.focus();
 }
 
 export function closeMobileSidebar() {
@@ -96,30 +98,11 @@ export function closeMobileSidebar() {
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
 }
 
-export function toggleSidebarCollapse() {
-  if (mobileSidebarLayout.matches) {
-    closeMobileSidebar();
-    elements.mobileSidebarToggle?.focus();
-    return;
-  }
-  setSidebarCollapsed(!getSidebarCollapsed());
-  renderSidebarCollapse();
-  saveSidebarLayout();
-}
-
-function renderSidebarCollapse() {
-  const next = getSidebarCollapsed() && !mobileSidebarLayout.matches;
-  const label = mobileSidebarLayout.matches ? 'Close menu' : next ? 'Expand navigation rail' : 'Collapse sidebar';
-  elements.sidebar?.classList.toggle('collapsed', next);
-  elements.collapseSidebar?.setAttribute('aria-expanded', String(!next));
-  elements.collapseSidebar?.setAttribute('aria-label', label);
-  elements.collapseSidebar?.setAttribute('title', label);
-  elements.collapseSidebar?.classList.toggle('rotated', !next);
-}
-
 function saveSidebarLayout() {
   try {
-    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth, collapsed: getSidebarCollapsed() }));
+    // D-SB-15: width only — the collapsed flag died with the collapse
+    // button. Old stored objects with a `collapsed` key are ignored.
+    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth }));
   } catch { /* Layout still works when browser storage is unavailable. */ }
 }
 
@@ -133,13 +116,10 @@ function initSidebarLayout() {
   try {
     const preference = JSON.parse(localStorage.getItem(sidebarPreference));
     if (Number.isFinite(preference?.width)) updateSidebarWidth(preference.width);
-    if (typeof preference?.collapsed === 'boolean') setSidebarCollapsed(preference.collapsed);
   } catch { /* Use the default layout when the stored value cannot be read. */ }
-  renderSidebarCollapse();
   closeMobileSidebar();
   mobileSidebarLayout.addEventListener('change', () => {
     closeMobileSidebar();
-    renderSidebarCollapse();
   });
 
   const handle = elements.sidebarResize;
@@ -552,8 +532,9 @@ export function renderChatHistory(filter) {
     // REF-8: one minimum-length prompt and one empty-state wording across
     // the overlapping searches. (Sidebar box already says "Search chats…".)
     // D-SB-7: "Start one below" was factually wrong (New chat is above),
-    // so the empty state is reworded and gains an inline action that
-    // calls the same startNewChat path as the New chat button.
+    // so the empty state was reworded. D-SB-16: the inline "Start a new
+    // chat" button is gone too — it duplicates the New chat button one
+    // screen above; the empty state is plain text now.
     if (status === 'short') {
       empty.textContent = SEARCH_MIN_LENGTH_PROMPT;
     } else if (q) {
@@ -563,18 +544,7 @@ export function renderChatHistory(filter) {
     } else if (archivedView) {
       empty.textContent = 'No archived chats.';
     } else {
-      const message = document.createElement('p');
-      message.className = 'no-results-message';
-      message.textContent = 'No conversations yet.';
-      const start = document.createElement('button');
-      start.type = 'button';
-      start.className = 'no-results-action';
-      start.textContent = 'Start a new chat';
-      start.addEventListener('click', () => {
-        closeProfilePopup();
-        callChatModule('startNewChat');
-      });
-      empty.append(message, start);
+      empty.textContent = 'No conversations yet.';
     }
     container.appendChild(empty);
   }
@@ -880,7 +850,6 @@ export function initSidebar() {
 
   elements.newChatBtn?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); });
   elements.mobileNewChat?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); closeMobileSidebar(); });
-  elements.collapseSidebar?.addEventListener('click', toggleSidebarCollapse);
   initSidebarLayout();
   elements.mobileSidebarToggle?.addEventListener('click', openMobileSidebar);
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');

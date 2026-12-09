@@ -274,7 +274,10 @@ def verify_file_links(page):
     # End-to-end: Knowledge loads the graph (populating the registry),
     # then a scripted reply mentioning fixture paths renders links,
     # and clicking one opens Knowledge on the file's symbol.
-    page.locator('[data-nav="knowledge"]').click()
+    # D-SB-12: the rail is gone — Knowledge opens from the palette.
+    page.keyboard.press('Control+p')
+    page.locator('#paletteInput').fill('Open Knowledge')
+    page.locator('#paletteInput').press('Enter')
     knowledge = page.locator('#tabbody-tool-knowledge')
     knowledge.locator('#knIncludeCode').check()
     graph = knowledge.locator('#knGraph')
@@ -1587,35 +1590,38 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute('**/api/models')
             expect(page.locator('#fileChips')).to_contain_text('early.txt')
             page.get_by_role('button', name='Remove early.txt').click()
-            page.locator('[data-nav="library"]').click()
-            # REF-15: REF-10 added the Overview rail item (id 'home',
-            # D-REF-16-A "Overview is first"), so a bare
-            # [data-nav="home"] now matches the rail button and this
-            # assertion — written when no such element existed — fails
-            # (identical failure at base cc3bfb17). The intent is that
-            # clicking Library creates no Home *tab*: scope it to the
-            # tab strip, where a stray Home tab would appear.
-            expect(page.locator('#toolTabList [data-nav="home"]')).to_have_count(0)
+            # D-SB-12: the rail is gone — Library opens from the palette;
+            # the second open must still focus the singleton tab, not
+            # create a second one. The aria-current assertion used to
+            # read the rail item's active state; the tab's aria-selected
+            # is the equivalent now.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
+            # Opening Library creates no Home tab (the old assertion
+            # scoped this to the tab strip against the rail button).
+            expect(page.locator('[data-tab-id="tool-home"]')).to_have_count(0)
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'false')
-            page.locator('[data-nav="library"]').click()
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_count(1)
             page.locator('#mainTab').click()
-            expect(page.locator('[data-nav="chat"]')).to_have_count(0)
             expect(page.get_by_role('tab', name='Chat', exact=True)).to_have_attribute('aria-selected', 'true')
             expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(1)
             page.locator('[data-tab-id="tool-library"]').click()
-            expect(page.locator('[data-nav="library"]')).to_have_attribute('aria-current', 'page')
+            expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
             page.locator('#toolViewClose').click()
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_count(0)
             expect(page.locator('#messageInput')).to_have_value('Preserve this unsent draft')
             print('PASS: early startup draft and sidebar/tab identity, selection, close and draft retention', flush=True)
             page.locator('#tabAdd').click()
             # REF-15: REF-10 (D-REF-16-A) made Overview a TOOL_DEFS page
-            # ("Overview is a visible rail entry again"), so the '+'
-            # picker lists it — this count-0 assertion, written when
-            # 'home' was no page at all, fails at base too. Assert the
-            # intended design instead: Overview is offered once.
+            # (D-SB-12: the rail entry is gone, but Overview is still a
+            # page), so the '+' picker lists it — this count-0 assertion,
+            # written when 'home' was no page at all, fails at base too.
+            # Assert the intended design instead: Overview is offered once.
             expect(page.locator('[data-tab-page="home"]')).to_have_count(1)
             page.locator('[data-tab-tool="library.templates"]').click()
             expect(page.locator('#toolView')).to_contain_text('Prompt templates')
@@ -2377,7 +2383,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#mainTab').click()
             expect(files_chat).to_have_value(file_draft)
             print('PASS: global content search opens saved documents and leaves the Chat draft intact', flush=True)
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             page.locator('[data-cat="appearance"]').click()
             page.get_by_role('combobox', name='Accent color').select_option('blue')
             page.get_by_role('combobox', name='Font family').select_option('serif')
@@ -2840,7 +2850,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Settings serializes server writes and retries the latest values after a rejection', flush=True)
             page.locator('#mainTab').click()
             print('PASS: Settings applies accent, font family and size, code palette and reduced motion', flush=True)
-            page.locator('[data-nav="knowledge"]').click()
+            # D-SB-12: the rail is gone — Knowledge opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Knowledge')
+            page.locator('#paletteInput').press('Enter')
             knowledge = page.locator('#tabbody-tool-knowledge')
             graph = knowledge.locator('#knGraph')
             expect(graph).to_have_attribute('aria-busy', 'false', timeout=30000)
@@ -3455,7 +3468,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#modePopover [data-mode="chat"]').press('Enter')
             page.locator('#newChatBtn').click()
             print('PASS: Analyze sends its evidence guidance through the Chat provider path', flush=True)
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             page.get_by_role('searchbox', name='Search settings').fill('Default composer mode')
             default_mode = page.get_by_role('combobox', name='Default composer mode')
             def settings_put(res):
@@ -3481,7 +3498,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(new_mode_pane.locator('.assistant-response')).to_contain_text('Analyze the fixture decision')
             expect(new_mode_pane.locator('[data-chat-field="stopBtn"]')).to_be_hidden(timeout=30000)
             new_mode_tab.press('Delete')
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             page.get_by_role('searchbox', name='Search settings').fill('Default composer mode')
             with page.expect_response(settings_put) as cleared_mode:
                 default_mode.select_option('chat')
@@ -3712,7 +3733,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Chat opens and downloads the original document from its saved message', flush=True)
             print('PASS: Inspector reloads an account’s failed regeneration without replacing the original reply', flush=True)
             print('PASS: failed regeneration keeps the saved reply and retry replaces only that reply', flush=True)
-            page.locator('[data-nav="library"]').click()
+            # D-SB-12: the rail is gone — Library opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
             page.locator('#chatHistory .chat-item').filter(has_text='Smoke test hello').click()
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
@@ -4530,7 +4554,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(beta).to_have_count(0)
             print('PASS: independent Chat streams, saved and blank draft recovery, and discard on close', flush=True)
             print('PASS: Additional Chat searches model capabilities and keeps unavailable saved selections isolated', flush=True)
-            page.locator('[data-nav="library"]').click()
+            # D-SB-12: the rail is gone — Library opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
             page.keyboard.press('Control+k')
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#messages')).to_be_empty()
@@ -4843,7 +4870,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
             page.locator('#mobileSidebarToggle').click()
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'true')
-            page.locator('[data-nav="library"]').click()
+            # D-SB-12: the rail is gone — Library opens from the palette
+            # (which closes the mobile drawer on run, as the rail did).
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Library')
+            page.locator('#paletteInput').press('Enter')
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
             expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
@@ -4854,8 +4885,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # path, palette.js). The old button closed the mobile drawer
             # first and passed the toggle as focusOnClose, so close the
             # drawer with Escape here too — otherwise the palette opens
-            # over the drawer and Escape returns focus to the collapse
-            # button (where focus actually was), not the toggle.
+            # over the drawer and Escape returns focus to the New chat
+            # button (where focus actually was — D-SB-15), not the toggle.
             page.keyboard.press('Escape')
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
@@ -4870,14 +4901,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             page.locator('#mainTab').click()
             page.locator('#mobileSidebarToggle').click()
-            expect(page.locator('#collapseSidebar')).to_be_focused()
+            # D-SB-15: the collapse button is gone — opening the drawer
+            # focuses New chat, the first button left in it.
+            expect(page.locator('#newChatBtn')).to_be_focused()
             expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(1)
             expect(page.locator('#mobileNewChat')).to_be_visible()
             expect(page.locator('#newChatBtn')).to_be_hidden()
             page.keyboard.press('Shift+Tab')
             expect(page.locator('#profileSection')).to_be_focused()
             page.keyboard.press('Tab')
-            expect(page.locator('#collapseSidebar')).to_be_focused()
+            expect(page.locator('#newChatBtn')).to_be_focused()
             page.keyboard.press('Escape')
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
@@ -4922,7 +4955,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer.fill(prior_draft)
             print('PASS: composer grows within a short viewport and reflows an existing draft after resize', flush=True)
             page.set_viewport_size({'width': 1280, 'height': 800})
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             expect(page.get_by_text('Sangam 1.0.0. Version 1.10.0 is available.', exact=True)).to_be_visible()
             settings_search = page.get_by_role('searchbox', name='Search settings')
             settings_search.fill('Send message with')
@@ -4945,7 +4982,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert keyboard_request.value.post_data_json['messages'][-1]['content'] == (
                 'Multiline keyboard draft\n\nSecond paragraph')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
-            page.locator('[data-nav="settings"]').click()
+            # D-SB-13: the footer Settings button is gone — Settings
+            # opens from the palette ("Open Settings").
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Settings')
+            page.locator('#paletteInput').press('Enter')
             expect(send_key).to_have_value('modifier')
             send_key.select_option('enter')
             page.locator('#toolViewClose').click()
@@ -5095,7 +5136,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert 'Smoke test reply' in guarded_reply
             page.locator('#newChatBtn').click()
             print('PASS: web search applies to the next reply, resets after send and respects the server setting', flush=True)
-            page.locator('[data-nav="work"]').click()
+            # D-SB-12: the rail is gone — Work opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Work')
+            page.locator('#paletteInput').press('Enter')
             work = page.locator('#tabbody-tool-work')
             expect(work.locator('[data-work-panel="agents"]')).to_be_visible()
             work.locator('[data-agentsub="automations"]').click()
@@ -5303,7 +5347,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(work_beside).to_be_visible()
             expect(work_beside).not_to_have_attribute('data-split-pane', 'secondary')
             print('PASS: real Work and nested Agents/Code sections preserve plan and editor drafts', flush=True)
-            page.locator('[data-nav="create"]').click()
+            # D-SB-12: the rail is gone — Create opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Create')
+            page.locator('#paletteInput').press('Enter')
             create = page.locator('#tabbody-tool-create')
             create.locator('#createNewBtn').click()
             create.locator('[data-newtype="doc"]').click()
@@ -5393,7 +5440,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             split_close.press('Enter')
             expect(prompts).to_be_hidden()
             print('PASS: a Documents draft stays intact beside Prompts during keyboard pane swaps', flush=True)
-            page.locator('[data-nav="knowledge"]').click()
+            # D-SB-12: the rail is gone — Knowledge opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Knowledge')
+            page.locator('#paletteInput').press('Enter')
             knowledge_tab = page.locator('[data-tab-id="tool-knowledge"]')
             # REF-6: notebook rows live in the Notebooks tab.
             knowledge.locator('[data-knsection="notebooks"]').click()
@@ -5566,7 +5616,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(copy_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             copy_editor.locator('#ceTitle').fill('Recovered document title')
             copy_editor.locator('#ceContent').fill('Recover this unsaved document text.')
-            page.locator('[data-nav="work"]').click()
+            # D-SB-12: the rail is gone — Work opens from the palette.
+            page.keyboard.press('Control+p')
+            page.locator('#paletteInput').fill('Open Work')
+            page.locator('#paletteInput').press('Enter')
             work_tab = page.locator('[data-tab-id="tool-work"]')
             work_tab.focus()
             order_selector = '#toolTabList [role="tab"]'

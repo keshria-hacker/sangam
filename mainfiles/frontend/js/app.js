@@ -17,11 +17,11 @@ import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from '
 // SG-0175 (D-EXT-6): registers the built-in palette contributions
 // ("Open Extensions") through the palette extension point.
 import './features/palette/builtin_contributions.js';
-import { renderRail, registerNavHandler, initFooterSettingsButton } from './core/nav.js';
+import { registerNavHandler } from './core/nav.js';
 import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
 import { initInspector } from './features/inspector/inspector.js';
-import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, toggleSidebarCollapse, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
+import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
 import { getApiBaseUrl } from './shared/http.js';
 import { injectMarkdownCSP } from './shared/markdown.js';
@@ -38,7 +38,6 @@ function initDOM() {
   elements = {
     sidebar: $('#sidebar'),
     sidebarScrim: $('#sidebarScrim'),
-    collapseSidebar: $('#collapseSidebar'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
@@ -135,16 +134,14 @@ function initDOM() {
  * Set up global event listeners that cross modules.
  */
 /**
- * Initialize the studio rail (intent-grouped navigation).
- * A9: only registers handlers here. The rail itself renders in
- * loadRailFeatures(), called post-auth when /features returns real state.
+ * Register the nav handlers `navigate()` dispatches to (e.g.
+ * `settings/open.js` calls `navigate('settings')`).
+ * D-SB-12: the old initRail() also rendered the sidebar rail
+ * (`renderRail` into `#railNav`) and wired the footer Settings button —
+ * both are gone with the rail, so only the handler registrations remain.
+ * A9: only registers handlers here.
  */
-async function initRail() {
-  const container = document.getElementById('railNav');
-  if (!container) return;
-  // D-SB-6: Settings lives in the sidebar footer now — wire its button
-  // to the same view:settings action the rail item used to carry.
-  initFooterSettingsButton();
+function initNavHandlers() {
   // Register nav handlers
   registerNavHandler('home', () => {
     openToolTab('home');
@@ -157,25 +154,6 @@ async function initRail() {
   registerNavHandler('settings', () => {
     openToolTab('settings');
   });
-  // Load features and render
-  // (moved to loadRailFeatures — called post-auth from startApplication)
-  // Re-render rail when features change
-  document.addEventListener('sangam:features-changed', async (e) => {
-    renderRail(container, e.detail?.features || {});
-  });
-}
-
-/**
- * A9: Fetch /features and render the rail. Called once post-auth from
- * startApplication, so the rail never shows stale "Turn on" badges.
- */
-async function loadRailFeatures() {
-  const container = document.getElementById('railNav');
-  if (!container) return;
-  // OPT-8: the shared getter dedupes this with every other startup caller
-  // (voice/image/teams/learn/palette/analytics) — one /features request.
-  const { getFeatures } = await import('./shared/features.js');
-  renderRail(container, await getFeatures());
 }
 
 function initGlobalListeners() {
@@ -379,7 +357,6 @@ function setupGlobalNamespace() {
     // Sidebar
     openMobileSidebar,
     closeMobileSidebar,
-    toggleSidebarCollapse,
     // Skills
     openSkillsTab: () => showToolSub('library', 'data-libtab', 'skills'),
     // Auth
@@ -428,8 +405,6 @@ export async function startApplication() {
   try {
     await loadProvidersAndModels();
     await sidebarLoadChatList();
-    // A9: render the rail now that /features returns authenticated state.
-    await loadRailFeatures();
     elements.backendDownState?.classList.add('hidden');
     const rememberedChat = takeRememberedChatId();
     const messageLink = /^#chat=([a-f0-9]{12})(?:&message=([a-f0-9]{12}))?$/.exec(window.location.hash);
@@ -509,7 +484,7 @@ async function init() {
   initSidebar();
   initGlobalListeners();
   initTabs();
-  initRail();
+  initNavHandlers();
   initPopovers();
   initInspector();
   // Batch 1: only the 6 consolidated destinations have renderers.

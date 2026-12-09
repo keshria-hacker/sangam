@@ -74,6 +74,8 @@ export function initElements() {
     logoutBtn: $('#logoutBtn'),
     accountSettingsBtn: $('#accountSettingsBtn'),
     preferencesBtn: $('#preferencesBtn'),
+    usageBtn: $('#usageBtn'),
+    shortcutsBtn: $('#shortcutsBtn'),
   };
 }
 
@@ -199,6 +201,18 @@ export function initProfilePopup() {
   elements.preferencesBtn?.addEventListener('click', () => {
     hideProfilePopup();
     openSettings();
+  }, { signal: sig });
+
+  // D-SB-19: Usage and Keyboard shortcuts live behind the profile click
+  // too (Claude/ChatGPT pattern) — same targets as the palette actions,
+  // for mouse-only users. No new destinations.
+  elements.usageBtn?.addEventListener('click', () => {
+    hideProfilePopup();
+    import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'usage')).catch(() => {});
+  }, { signal: sig });
+  elements.shortcutsBtn?.addEventListener('click', () => {
+    hideProfilePopup();
+    window.sangamApp?.openShortcuts?.();
   }, { signal: sig });
 }
 

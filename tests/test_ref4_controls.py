@@ -292,7 +292,10 @@ def _set_setting(pg, key, value):
 
 
 def _open_settings(pg, category):
-    pg.locator("[data-nav='settings']").first.click(timeout=10000)
+    # D-SB-13: the footer Settings button is gone — Settings opens via
+    # the Ctrl+, shortcut (same openSettings() path the palette uses).
+    pg.keyboard.press('Control+,')
+    pg.locator(".sp-page").wait_for(state="visible", timeout=10000)
     pg.wait_for_timeout(800)
     cat = pg.locator(f".sp-cat[data-cat='{category}']")
     if cat.count():
@@ -403,7 +406,10 @@ def test_show_thinking_setting_and_tune_share_one_store(page):
 
 def _open_library_extensions(page, kind=None):
     _go_chat(page)
-    page.locator("[data-nav='library']").first.click(timeout=10000)
+    # D-SB-12: the rail is gone — Library opens from the palette.
+    page.keyboard.press('Control+p')
+    page.locator('#paletteInput').fill('Open Library')
+    page.locator('#paletteInput').press('Enter')
     page.wait_for_timeout(800)
     ext = page.locator(".library-tab[data-libtab='extensions']")
     if ext.count():

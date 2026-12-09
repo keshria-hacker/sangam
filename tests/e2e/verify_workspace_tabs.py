@@ -1261,12 +1261,12 @@ def verify_fin5_filters_zero_chats(page, url):
     filters = page.get_by_role('button', name='Filters', exact=True)
     expect(filters).to_be_disabled()
     expect(filters).to_have_attribute('title', 'No conversations to filter yet')
-    # D-SB-5/7: the docked button lives inside the search field, and the
-    # empty state is the reworded "No conversations yet." with an inline
-    # "Start a new chat" action (the old "Start one below." copy is gone).
+    # D-SB-5/16: the docked button lives inside the search field, and the
+    # empty state is plain "No conversations yet." text — the inline
+    # "Start a new chat" button is gone (D-SB-16: it duplicated New chat).
     expect(page.locator('.sidebar-search #chatHistoryFilters')).to_have_count(1)
     expect(page.get_by_text('No conversations yet.', exact=True)).to_be_visible()
-    expect(page.get_by_role('button', name='Start a new chat')).to_be_visible()
+    expect(page.get_by_role('button', name='Start a new chat')).to_have_count(0)
     # Backstop: the dialog itself refuses the form on a zero-chat account.
     page.evaluate("document.querySelector('#chatHistoryFilters').disabled = false")
     filters.press('Enter')
@@ -1373,7 +1373,7 @@ def verify_sidebar_layout(page, url):
         page.set_content('''
             <link rel="stylesheet" href="/css/style.css">
             <aside class="sidebar" id="sidebar" style="height: 400px;">
-              <button id="collapseSidebar">Collapse sidebar</button>
+              <button id="newChatBtn">New chat</button>
               <div id="sidebarResize" class="sidebar-resize" role="separator" tabindex="0"
                    aria-label="Resize sidebar" aria-valuenow="280"></div>
             </aside>
@@ -1403,28 +1403,31 @@ def verify_sidebar_layout(page, url):
     page.mouse.move(x + 40, y)
     page.mouse.up()
     expect(handle).to_have_attribute('aria-valuenow', '272')
-    page.get_by_role('button', name='Collapse sidebar').click()
-    expect(handle).to_be_hidden()
+    # D-SB-15: the collapse button is gone — there is no collapsed rail
+    # any more, so width alone persists: a remount reads the saved 272
+    # and the sidebar never gains the collapsed class.
     mount()
-    expect(page.locator('#sidebar')).to_have_class(re.compile('collapsed'))
-    page.get_by_role('button', name='Expand navigation rail').click()
     expect(handle).to_have_attribute('aria-valuenow', '272')
-    page.get_by_role('button', name='Collapse sidebar').click()
-    page.set_viewport_size({'width': 390, 'height': 800})
     expect(page.locator('#sidebar')).not_to_have_class(re.compile('collapsed'))
-    expect(handle).to_be_hidden()
+    page.set_viewport_size({'width': 390, 'height': 800})
+    # Off-canvas at mobile width (translateX(-100%)); the drawer is
+    # inert until the toggle opens it.
+    expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
     expect(page.locator('#sidebar')).to_have_attribute('inert', '')
     toggle = page.get_by_role('button', name='Mobile menu')
     toggle.press('Enter')
-    expect(page.get_by_role('button', name='Close menu')).to_be_focused()
+    # D-SB-15: opening the drawer focuses New chat, the first button
+    # left in it (the collapse button used to take this focus).
+    expect(page.locator('#newChatBtn')).to_be_focused()
+    expect(page.locator('#sidebar')).not_to_have_attribute('inert', '')
     page.keyboard.press('Escape')
     expect(toggle).to_be_focused()
     expect(page.locator('#sidebar')).to_have_attribute('inert', '')
     page.set_viewport_size({'width': 1280, 'height': 800})
-    expect(page.locator('#sidebar')).to_have_class(re.compile('collapsed'))
     expect(page.locator('#sidebar')).not_to_have_attribute('inert', '')
+    expect(handle).to_have_attribute('aria-valuenow', '272')
     page.evaluate("localStorage.removeItem('sangam-sidebar-layout')")
-    print('PASS: sidebar width and collapse persist, with pointer, keyboard and mobile behavior')
+    print('PASS: sidebar width persists, with pointer, keyboard and mobile behavior')
 
 
 def verify_chat_attachment_drop(page, url):

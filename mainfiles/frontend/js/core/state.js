@@ -190,7 +190,6 @@ document.addEventListener('sangam:settings-changed', (e) => {
     if (all && THINKING_DISPLAY_VALUES.has(all.showThinking)) setThinkingDisplayPref(all.showThinking);
   }
 });
-export const [getSidebarCollapsed, setSidebarCollapsed] = createSignal(false);
 export const [getBackendReachable, setBackendReachable] = createSignal(null);
 export const [getMaxTokens, setMaxTokens, subscribeMaxTokens] = createSignal('auto');
 export const [getReasoningEffort, setReasoningEffort, subscribeReasoningEffort] = createSignal('none');
@@ -321,7 +320,6 @@ export function resetAllState() {
   resetChatState();
   setSelectedModel(null);
   setActiveProviderFilter('all');
-  setSidebarCollapsed(false);
   setBackendReachable(null);
   setWebSearchEnabled(false);
   setTemperature(0.7);

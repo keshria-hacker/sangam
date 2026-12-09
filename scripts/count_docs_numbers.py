@@ -57,7 +57,7 @@ def count_endpoint_rows() -> int:
 def _count_array_ids(path: Path, marker: str) -> int:
     """Count ``{ id: '...' }`` entries in the JS array that starts at
     ``marker`` (REF-14: pins the IA counts the same way the tab count
-    is pinned — rail destinations, destination sections, Knowledge
+    is pinned — top-level destinations, destination sections, Knowledge
     sections, Settings categories/sections). The array ends at the
     first ``];`` after the marker."""
     text = path.read_text(encoding="utf-8")
@@ -67,17 +67,18 @@ def _count_array_ids(path: Path, marker: str) -> int:
 
 
 def count_ia() -> dict:
-    """Phase 2C REF-14: the information-architecture counts (rail,
-    destination sections, Settings) — all read off the same arrays
-    the UI renders from, so a doc edit never hand-invents them."""
+    """Phase 2C REF-14: the information-architecture counts (top-level
+    destinations, destination sections, Settings) — all read off the same
+    arrays the UI renders from, so a doc edit never hand-invents them."""
     js = ROOT / "mainfiles" / "frontend" / "js"
-    rail = _count_array_ids(js / "core" / "nav.js", "export const NAV_ITEMS = [")
+    destinations = _count_array_ids(js / "core" / "nav.js", "export const NAV_ITEMS = [")
     return {
-        # 5 rail destinations: Overview, Work, Create, Knowledge,
-        # Library (Chat is the pinned tab, not a rail item — REF-10,
-        # D-REF-16-A). Settings left the rail for the sidebar footer
-        # (D-SB-6), so NAV_BOTTOM is gone and no longer counted here.
-        "rail_destinations": rail,
+        # 5 top-level destinations: Overview, Work, Create, Knowledge,
+        # Library (Chat is the pinned tab, not a destination — REF-10,
+        # D-REF-16-A). D-SB-12: the sidebar rail that rendered them is
+        # gone — they open from the palette + workspace tabs now — but
+        # NAV_ITEMS is still the registry, so the count is unchanged.
+        "top_level_destinations": destinations,
         "work_sections": _count_array_ids(
             js / "features" / "work" / "work.js", "const SECTIONS = ["),
         "create_subviews": _count_array_ids(

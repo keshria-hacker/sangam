@@ -130,3 +130,15 @@ export function initNotifications() {
     if (panel.isConnected) setBadge((data.notifications || []).length);
   }).catch(() => {});
 }
+
+/** D-SB-14: the sidebar bell is gone, so the command palette is the
+ *  desktop entry point to the inbox ("Open notifications"). Opens the
+ *  panel and loads it, whether or not any bell is visible — the mobile
+ *  topbar bell still exists, so `initNotifications` stays wired. */
+export function openNotificationsPanel() {
+  const panel = document.getElementById('notificationsPanel');
+  if (!panel) return;
+  panel.hidden = false;
+  setExpanded(true);
+  void loadNotifications(panel);
+}
