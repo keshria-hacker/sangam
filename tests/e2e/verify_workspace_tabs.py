@@ -10022,7 +10022,9 @@ def verify_knowledge_state(page, url):
     # the test clicks Run research instead of pressing Enter.
     a.locator('[data-knsection="research"]').click()
     question = a.get_by_role('textbox', name='Research question')
-    research = a.locator('form', has=question)
+    research = a.locator('[data-research-form]')
+    # The status line is a sibling of the form, not inside it.
+    research_status = research.locator('xpath=following-sibling::p[@role="status"]')
     expect(research.locator('[data-search-provider]')).to_contain_text('Tavily receives your question')
     question.fill('First research question')
     research.get_by_role('button', name='Run research').click()
@@ -10036,7 +10038,7 @@ def verify_knowledge_state(page, url):
     expect(research).to_have_attribute('data-workspace-draft', 'true')
     expect(research).to_have_attribute('data-workspace-pending-action', '')
     page.evaluate("knowledgeWrites[6].resolve(new Response('{}', {status:503}))")
-    expect(research.locator('[role="status"]')).to_contain_text('Research could not complete')
+    expect(research_status).to_contain_text('Research could not complete')
     expect(question).to_have_value('New draft while researching')
     question.fill('First research question')
     research.get_by_role('button', name='Run research').click()
@@ -11512,8 +11514,8 @@ def verify_studio_pipeline_job_close(page, url):
           tabs.openToolTab('create.studio');
         }''')
         body = page.locator('#tabbody-feat-create\\.studio')
-        # The pipeline form lives inside a collapsed <details>.
-        body.locator('summary', has_text='Advanced: combine steps').click()
+        # D-POL-5 (R-20): the pipeline form sits above the jobs list now —
+        # no longer hidden in a collapsed <details>.
         expect(body.get_by_role('button', name='Create pipeline job')).to_be_visible()
         body.get_by_role('textbox', name='Pipeline script or prompt').fill('Hello pipeline')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
@@ -12034,9 +12036,7 @@ def verify_no_duplicate_nav_destinations(page, url):
     assert media_body.get_by_role('button', name='Create job', exact=True).count() == 1
     page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.studio')
     studio_body = page.locator('#tabbody-feat-create\\.studio')
-    # The pipeline form lives inside a collapsed <details>.
-    expect(studio_body.locator('summary', has_text='Advanced: combine steps')).to_be_visible()
-    studio_body.locator('summary', has_text='Advanced: combine steps').click()
+    # D-POL-5 (R-20): the pipeline form is visible without opening a disclosure.
     expect(studio_body.get_by_role('button', name='Create pipeline job')).to_be_visible()
     assert studio_body.get_by_role('button', name='Create pipeline job').count() == 1
     assert studio_body.get_by_role('button', name='Validate diagram').count() == 1
@@ -16133,7 +16133,6 @@ def main():
                 page.evaluate("tabs.openToolTab('create')")
                 create.locator('[data-createsub="studio"]').click()
                 studio = create.locator('[data-create-panel="studio"]')
-                studio.get_by_text('Advanced: combine steps').click()
                 script = studio.get_by_role('textbox', name='Pipeline script or prompt')
                 script.fill('A benign audiobook story')
                 studio.locator('#studioKind').select_option('audiobook')

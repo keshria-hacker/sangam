@@ -60,7 +60,7 @@ export async function renderResearchWorkspace(body) {
   body.innerHTML = `
     <section class="library">
       <h2>Research</h2>
-      <form class="field-stack">
+      <form class="field-stack" data-research-form>
         <label>Research question <textarea class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
         <label>Depth <select class="provider-key-input"><option value="1">Quick</option><option value="2" selected>Standard</option><option value="4">Deep</option></select></label>
         ${RESEARCH_RECIPIENT_DISCLOSURE}
