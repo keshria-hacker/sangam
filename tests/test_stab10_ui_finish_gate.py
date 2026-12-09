@@ -1,7 +1,8 @@
 """Tests enforcing the checkable parts of the UI finish gate (batch 10, D-STAB10-6).
 
-The gate itself is docs/planning/UI_FINISH_GATE.md (eight items since
-FIN-2 added the theme contrast check, D-FIN-2-3). The
+The gate itself is docs/planning/UI_FINISH_GATE.md (ten items since
+the polish round added items 9-10 and the 3-round cap, D-POL-0c; eight
+items since FIN-2 added the theme contrast check, D-FIN-2-3). The
 parts a test can judge are asserted here; focus order and empty/error/
 loading states are checklist items verified by reading the rendered page,
 not by assertion — a test that pretended to judge them would be fixture
@@ -60,6 +61,10 @@ def test_gate_doc_exists_and_names_all_eight_items():
         "Empty / error / loading states present",
         "Recorded with browser evidence",
         "Theme contrast check",
+        "Rendered polish check",
+        "Tinted-surface contrast",
+        "Round cap and waivers",
+        "at most **3 rounds**",
     ):
         assert phrase in text, f"gate doc is missing item: {phrase}"
 

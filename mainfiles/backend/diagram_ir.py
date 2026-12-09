@@ -704,13 +704,30 @@ def verify_layout(nodes: list[dict], accent: str | None = None,
     canvas (default 800x600, the export_html_svg viewBox; None
     skips it), a single accent colour, and accent-vs-background
     contrast (WCAG >= 3.0, the non-text/UI-component minimum —
-    the accent draws strokes, not body text).
+    the accent draws strokes, not body text). D-POL-0b (playbook
+    P-08): a style pass — a node carrying shadow/gradient/glow
+    style is a diagnostic; diagram output is 1px hairlines only.
     """
     findings: list[dict] = []
 
     def f(code: str, message: str, fix: str) -> dict:
         return {"code": code, "message": message, "supportedFixes": fix}
 
+    # D-POL-0b (P-08 style pass): no shadows, gradients or glow on nodes.
+    for node in nodes:
+        style = node.get("style") or {}
+        if isinstance(style, dict):
+            bad = sorted(k for k, v in style.items()
+                         if v and k.lower().replace("-", "_") in
+                         {"shadow", "box_shadow", "gradient", "glow",
+                          "drop_shadow"})
+            if bad:
+                findings.append(f("style",
+                                  f"node {node.get('id', '?')!r} uses forbidden style "
+                                  f"{', '.join(bad)} (diagrams are 1px hairlines, no "
+                                  f"shadows/gradients/glow)",
+                                  "Remove the style keys; emphasis comes from the "
+                                  "single accent, not effects."))
     if len(nodes) > MAX_NODES:
         findings.append(f("node-budget", f"{len(nodes)} nodes exceeds the "
                         f"{MAX_NODES}-node budget",

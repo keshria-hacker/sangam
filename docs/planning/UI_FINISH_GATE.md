@@ -1,6 +1,6 @@
 # UI Finish Gate
 
-A UI change in Sangam counts as done only when it passes all eight items
+A UI change in Sangam counts as done only when it passes all ten items
 below. The gate was introduced in stabilisation batch 10 (decisions
 D-STAB10-6, D-STAB10-10, D-STAB10-11 in `docs/planning/RESUME.md`) and is
 enforced where it can be checked mechanically by
@@ -10,7 +10,7 @@ them — a test that pretended to judge focus order or empty states would be
 fixture theatre. Item 8 was added in Phase 2D batch FIN-2 (D-FIN-2-3):
 the Theme Studio's contrast probe.
 
-## The eight items
+## The ten items
 
 1. **Design-slop checker clean.** `scripts/design-slop-check.py` exits 0 on
    the changed files (0 FAIL; the one documented SLOP-07 WARN for the
@@ -42,6 +42,29 @@ the Theme Studio's contrast probe.
    batch's decision record (`docs/planning/RESUME.md` /
    `CODEX_PROGRESS.md`) with its before/after evidence from a real browser
    — rendered values, checker output, or a probe — not a test count alone.
+9. **Rendered polish check (D-POL-0c, playbook P-06/P-07/P-12/P-13).** In the
+   finish-gate renders (1280/768/390): every surface's content column has
+   equal left and right edges; every visual renders (no empty image frame,
+   blank chart area, or placeholder block — a failed asset shows a designed
+   fallback); each section has one unambiguous main action; every
+   interactive element has a visible hover + focus + pressed state. Scroll
+   cues (fade / visible scrollbar / scroll buttons) count as rendered
+   where a strip or list can hide content.
+10. **Tinted-surface contrast (D-POL-0b, playbook P-03).** Every text-on-tint
+    pair — badges, pills, banners, selected states, accent surfaces — clears
+    WCAG AA (4.5:1 normal text, 3:1 large text), measured in a real browser
+    on the rendered surface, not just in the Theme Studio probe. Grey text
+    on a coloured background is a FAIL.
+
+## Round cap and waivers (D-POL-0c, taste-skill `gate.mjs` as adapted)
+
+A finish-gate round runs at most **3 rounds**: if a fixable FAIL remains
+after the third round, the batch stops and the remaining FAIL is recorded
+in the batch record with its reason instead of being waved through or
+fixed by a fourth unreviewed pass. Every waiver (slop or gate) carries a
+written reason and an expiry or a re-check date; a waiver that matches
+nothing is stale and fails the run (the slop checker's stale-waiver rule).
+
 8. **Theme contrast check.** Every saved theme's derived pairs clear
    WCAG AA. The probe is `checkThemeContrastPairs()` in
    `mainfiles/frontend/js/shared/saved_themes.js`: given a theme's

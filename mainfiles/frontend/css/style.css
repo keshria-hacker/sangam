@@ -269,6 +269,18 @@ h1,h2,h3,h4{font-family:var(--font-display); margin:0;}
 p{margin:0;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
+/* D-POL-1 (R-01/R-06/R-07/R-30): base form controls — every input/select/
+   textarea gets the themed treatment, so unclassed controls no longer fall
+   back to native white. Classed controls below still win (later rules). */
+input,select,textarea{
+  background:var(--input-bg); border:1px solid var(--border-soft);
+  border-radius:var(--radius-sm); color:var(--text-primary);
+  padding:var(--space-3) var(--space-5);
+}
+input[type="checkbox"],input[type="radio"],input[type="range"],input[type="color"]{
+  background:none; border:none; padding:0; width:auto;
+}
+input:focus,select:focus,textarea:focus{outline:none; border-color:var(--accent);}
 a{color:var(--accent);}
 ::selection{background:rgba(var(--accent-rgb),.3);}
 
@@ -294,6 +306,18 @@ a{color:var(--accent);}
 .media-result-img{max-width:240px;}
 .diag-source-textarea{width:100%; box-sizing:border-box; font-family:var(--font-mono);}
 .theme-token-input{width:11em;}
+/* D-POL-2 (R-03/R-05): stacked form fields — each label is a block with its
+   field below it, one field per row; tall textareas can no longer stretch an
+   inline flow around them. Checkbox labels keep the box inline. */
+.field-stack label{display:block; margin-bottom:var(--space-6);}
+.field-stack label>input,.field-stack label>select,.field-stack label>textarea{
+  display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
+}
+.field-stack label>input[type="checkbox"]{display:inline-block; width:auto; margin-top:0;}
+.data-form label{display:block; margin-bottom:var(--space-6);}
+.data-form label>input,.data-form label>textarea{
+  display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
+}
 /* Theme Studio (FIN-2, D-FIN-2-6/7): visual token editor + preview strip.
    Every value is a token (var(--...)); no hardcoded colour, spacing or
    radius lives here, so the Studio follows the theme it edits. */
@@ -422,6 +446,15 @@ a{color:var(--accent);}
 }
 
 /* ---------- Buttons ---------- */
+/* D-POL-1 (R-01): plain .btn — the secondary-button look. */
+.btn{
+  background:var(--bg-elevated-2); border:1px solid var(--border); color:var(--text-primary);
+  padding:var(--space-4) var(--space-9); border-radius:var(--radius-sm); font-size:var(--text-sm); font-weight:500; flex:0 0 auto;
+  transition:background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.btn:hover{background:var(--bg-hover); border-color:var(--border-strong);}
+.btn:active{background:var(--bg-active);}
+.btn:disabled{opacity:.55; cursor:not-allowed;}
 .btn-secondary{
   background:var(--bg-elevated-2); border:1px solid var(--border); color:var(--text-primary);
   padding:var(--space-4) var(--space-9); border-radius:var(--radius-sm); font-size:var(--text-sm); font-weight:500; flex:0 0 auto;
@@ -693,15 +726,18 @@ button:active, .model-option:active, .suggestion-card:active,
 .brand{display:flex; align-items:center; gap:var(--space-5);}
 .brand-name{font-family:var(--font-display); font-weight:700; font-size:var(--text-title); letter-spacing:-.02em;}
 
-/* New chat — monochrome ink action */
+/* New chat — accent action (D-POL-18: the single .new-chat-btn definition;
+   the accent look and the compact-sidebar sizing previously overrode this
+   rule from two later blocks; both are merged here, same computed result). */
 .new-chat-btn{
-  display:flex; align-items:center; gap:var(--space-5); width:100%; padding:var(--space-5) var(--space-6);
-  background:var(--text-primary); color:var(--bg-surface); border:none; border-radius:var(--radius-md);
-  font-weight:600; font-size:var(--text-body); margin-bottom:var(--space-6);
-  transition:opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
-  box-shadow:var(--shadow-1);
+  display:flex; align-items:center; gap:var(--space-4); width:100%; padding:var(--space-4) var(--space-6);
+  min-height:38px;
+  background:var(--accent); color:var(--on-accent); border:none; border-radius:var(--radius-10);
+  font-weight:600; font-size:var(--text-sm); margin-bottom:var(--space-4);
+  transition:opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
+  box-shadow:0 4px 14px rgba(var(--accent-rgb),.18);
 }
-.new-chat-btn:hover{opacity:.88;}
+.new-chat-btn:hover{opacity:1; filter:brightness(1.06);}
 .new-chat-btn:active{transform:scale(.98);}
 
 .sidebar-search{
@@ -886,9 +922,10 @@ button[data-notifications-bell]{position:relative;}
   display:flex; align-items:flex-end; gap:var(--space-2);
   padding:var(--space-4) var(--space-6) 0; background:var(--bg-elevated);
   border-bottom:1px solid var(--border-soft);
-  overflow-x:auto; scrollbar-width:none; position:relative;
+  overflow-x:auto; scrollbar-width:thin; position:relative;
+  /* D-POL-7 (R-22): a fade at each cut edge says tabs are hidden there. */
+  mask-image:linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent);
 }
-.tab-strip::-webkit-scrollbar{display:none;}
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px;
   padding:var(--space-5) var(--space-7); font-size:var(--text-sm); font-weight:500; color:var(--text-secondary);
@@ -2918,7 +2955,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .palette-input-wrap input{
   flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-base); color:var(--text-primary);
 }
-.palette-list{max-height:320px; overflow-y:auto; padding:var(--space-3);}
+.palette-list{max-height:320px; overflow-y:auto; padding:var(--space-3); scrollbar-width:thin;
+  /* D-POL-7 (R-26): a fade at the bottom edge says there is more. */
+  mask-image:linear-gradient(180deg, black calc(100% - 24px), transparent);}
 .palette-item{
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-5); width:100%;
   padding:var(--space-5) var(--space-6); border:none; border-radius:var(--radius-sm); background:transparent;
@@ -3513,7 +3552,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .create-card:hover, .create-tpl:hover{border-color:var(--accent);}
 /* editor */
 .create-editor{display:flex; flex-direction:column; gap:var(--space-5);}
-.create-ed-bar{display:flex; align-items:center; gap:var(--space-4);}
+.create-ed-bar{display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-4);}
 .create-saved-revision .create-ed-bar{flex-wrap:wrap;}
 .create-saved-revision h2{font-size:var(--text-title); margin:0; overflow-wrap:anywhere;}
 .create-saved-revision .create-ed-input{min-inline-size:0; box-sizing:border-box;}
@@ -3687,12 +3726,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 }
 
 /* ---------- Warm interaction accents ---------- */
-.new-chat-btn{
-  background:var(--accent);
-  color:var(--on-accent);
-  box-shadow:0 4px 14px rgba(var(--accent-rgb),.18);
-}
-.new-chat-btn:hover{opacity:1; filter:brightness(1.06);}
 .chat-item.active{
   background:rgba(var(--accent-rgb),.12);
 }
@@ -3705,14 +3738,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* ---------- Compact sidebar controls ---------- */
 .sidebar-inner{padding:var(--space-6) var(--space-5);}
 .sidebar-header{padding:var(--space-1) var(--space-3) var(--space-5);}
-.new-chat-btn{
-  min-height:38px;
-  padding:var(--space-4) var(--space-6);
-  border-radius:var(--radius-10);
-  font-size:var(--text-sm);
-  gap:var(--space-4);
-  margin-bottom:var(--space-4);
-}
 .sidebar-search{
   min-height:36px;
   padding:var(--space-4) var(--space-5);
