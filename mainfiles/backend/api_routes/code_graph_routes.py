@@ -280,6 +280,28 @@ async def graph_impact(symbol: str = Query(min_length=1),
     return out
 
 
+@router.get("/code-graph/blast-radius")
+async def graph_blast_radius(file: str = Query(min_length=1),
+                             root: str | None = Query(default=None),
+                             user=Depends(get_current_user)):
+    """Phase 3 P3-15: what depends on one file (callers, caller files,
+    tests, layers) — the blast radius shown right after an agent edit.
+    Reuses Batch 9's change_impact over the fresh graph."""
+    from backend.research.code_memory import change_impact  # noqa: PLC0415 — lazy: research import
+
+    graph, warning = await _graph_or_error(root)
+    out = change_impact(file, graph)
+    symbols = graph.get("symbols") or {}
+    caller_files = sorted({(symbols.get(c) or {}).get("file", "")
+                           for c in out.get("callers", [])} - {""})
+    return {"found": out.get("found", False), "file": file,
+            "callers": out.get("callers", []),
+            "caller_files": caller_files,
+            "tests": out.get("tests", []),
+            "layers": out.get("layers", []),
+            "warning": warning}
+
+
 @router.get("/code-graph/orphans")
 async def graph_orphans(root: str | None = Query(default=None),
                         user=Depends(get_current_user)):

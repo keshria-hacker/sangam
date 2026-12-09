@@ -292,6 +292,9 @@ from .api_routes.code_agent_routes import (  # noqa: F401
 # Batch 5: importing these modules registers their routes (engineering on
 # the shared router; skills v2 on the skills router) and pipeline tables.
 from .api_routes import engineering_routes  # noqa: F401
+# Phase 3 P3-15: learnings-as-files routes (learnings, decision check,
+# overrides) on the shared router.
+from .api_routes import learnings_routes  # noqa: F401
 # Phase 3 P3-12: the per-project spec workflow routes (specs, converge,
 # bug-fix, idea assessment) on the shared router.
 from .api_routes import spec_workflow_routes  # noqa: F401

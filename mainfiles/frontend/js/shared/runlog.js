@@ -53,6 +53,15 @@ export function appendStep(logEl, step, { signal } = {}) {
       + `<strong>${escapeHtml(stageName)}</strong> · ${escapeHtml(label)}`
       + (output ? `<span class="rl-args">${escapeHtml(output.slice(0, 300))}</span>` : '')
       + `</div>`;
+  } else if (step.kind === 'blast_radius') {
+    // Phase 3 P3-15: what depends on the file the run just edited —
+    // callers, dependent files, covering tests. Text, never colour-only.
+    div.innerHTML = `<div class="rl-blast"><i class="fa-solid fa-diagram-project"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+  } else if (step.kind === 'decision_conflict') {
+    // Phase 3 P3-15: the run's change contradicts a recorded learning
+    // and is held until an override is recorded. The conflicting
+    // decision, its reason, and its decider are quoted in the text.
+    div.innerHTML = `<div class="rl-conflict"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'done' || step.kind === 'answer') {
     div.innerHTML = `<div class="rl-done"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'error') {

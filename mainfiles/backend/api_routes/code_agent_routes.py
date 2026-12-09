@@ -55,6 +55,9 @@ class CodeAgentIn(BaseModel):
     # /runs/{id}/resume). Recorded as a RunResumeLink once the new
     # run starts; the old run keeps its checkpointed steps.
     resumed_from: str | None = None
+    # Phase 3 P3-15: project-scoped learnings for this run (injected
+    # into the system prompt; scopes the decision check).
+    project_id: str | None = None
 
 
 @router.post("/code-agent/run")
@@ -183,7 +186,8 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                                         require_approval=approval_tools,
                                         on_usage_detail=lambda snap: latest_usage.update(snap),
                                         run_id=run_id,
-                                        max_tokens=max_tokens)
+                                        max_tokens=max_tokens,
+                                        project_id=payload.project_id)
             async for step in runner:
                 data = step_to_dict(step)
                 append_step(steps, data)

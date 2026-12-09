@@ -178,7 +178,15 @@ def test_docs_table_matches_live_routes():
     # and GET /api/security-review/taxonomy — pin moves 646 -> 648.
     # Coordinator (2026-12-10): both §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 646 -> 648 too.
-    assert len(live) == 648, f"expected 648 live routes, found {len(live)}"
+    # P3-15 (2026-12-10): +9 routes — GET/POST /api/learnings, GET
+    # /api/learnings/{learning_id}, POST /api/learnings/{learning_id}/
+    # supersede, GET /api/learnings/context, POST /api/learnings/check,
+    # GET/POST /api/learnings/overrides, GET /api/code-graph/blast-radius
+    # — pin moves 648 -> 657; the §13.2 table rows belong to the
+    # coordinator's doc consolidation (this batch does not touch
+    # ARCHITECTURE.md), so the set-equality assertion below reports
+    # exactly those rows missing until they land.
+    assert len(live) == 657, f"expected 657 live routes, found {len(live)}"
     assert len(table) == 648, f"expected 648 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
@@ -229,16 +237,19 @@ def test_ia_counts_match_architecture():
     # (create_subviews 8 -> 9, frontend_js_files 112 -> 113); the doc
     # update is the Phase 3 coordinator's consolidation — this batch
     # does not touch ARCHITECTURE.md.
+    # NOTE (P3-15): knowledge_sections 10 -> 11 (Learnings section) and
+    # frontend_js_files 113 -> 114 (learnings.js); same arrangement —
+    # the doc update is the coordinator's.
     expected = {
         "top_level_destinations": 5,
         "feature_tabs": 25,
         "work_sections": 8,
         "create_subviews": 9,
-        "knowledge_sections": 10,
+        "knowledge_sections": 11,
         "library_tabs": 5,
         "settings_categories": 12,
         "settings_custom_sections": 19,
-        "frontend_js_files": 113,
+        "frontend_js_files": 114,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

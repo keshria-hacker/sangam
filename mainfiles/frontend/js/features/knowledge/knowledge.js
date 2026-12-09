@@ -45,6 +45,7 @@ const TYPE_COLORS = {
 const SECTIONS = [
   { id: 'graph', label: 'Graph', desc: 'A map of your memories, documents, code and chats. Select a node to see its details.' },
   { id: 'memories', label: 'Memories', desc: 'Saved memories, observations and memory notes.' },
+  { id: 'learnings', label: 'Learnings', desc: 'Recorded decisions from earlier sessions — the next run starts from these, and a change that contradicts one is held until an override is recorded.' },
   { id: 'files', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
   { id: 'research', label: 'Research', desc: 'Start a research report and browse research jobs, sources and cited notes.' },
   { id: 'projects', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
@@ -260,6 +261,7 @@ export async function renderKnowledgeTab(bodyEl) {
     files: async () => (await import('./files.js')).renderFilesWorkspace,
     research: async () => (await import('./research.js')).renderResearchWorkspace,
     projects: async () => (await import('./projects.js')).renderProjectsWorkspace,
+    learnings: async () => (await import('./learnings.js')).renderLearningsWorkspace,
   };
 
   async function loadSection(container, section) {
@@ -293,7 +295,18 @@ export async function renderKnowledgeTab(bodyEl) {
     const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
     tabs.select(section.id);
     descEl.textContent = section.desc;
-    if (mountedSections.has(section.id)) return;
+    if (mountedSections.has(section.id)) {
+      // Phase 3 P3-15: a lazily-loaded section refreshes on revisit so
+      // a list changed elsewhere (e.g. an override recorded via the
+      // API) is not shown stale. Renderers opt in by stashing a refresh
+      // function on their mount element; a failed refresh keeps the
+      // stale list rather than blanking the section.
+      const mount = tabs.panel(section.id).querySelector('[data-kn-mount]');
+      if (mount && typeof mount._refresh === 'function') {
+        try { await mount._refresh(); } catch { /* keep the stale list */ }
+      }
+      return;
+    }
     mountedSections.add(section.id);
     if (!LOADERS[section.id]) return;
     await loadSection(tabs.panel(section.id).querySelector('[data-kn-mount]'), section);
@@ -376,6 +389,9 @@ export async function renderKnowledgeTab(bodyEl) {
   const projectsMount = document.createElement('div');
   projectsMount.setAttribute('data-kn-mount', '');
   panel('projects').append(projectsMount);
+  const learningsMount = document.createElement('div');
+  learningsMount.setAttribute('data-kn-mount', '');
+  panel('learnings').append(learningsMount);
 
   // REF-6: section activator for palette/aliases/deep links. 'study' is
   // the legacy section id for Learn (ALIASES.learn, palette "Open Learn

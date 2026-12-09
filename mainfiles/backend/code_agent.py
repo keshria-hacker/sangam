@@ -33,6 +33,13 @@ Deep-read Wave 1 (agent core) changes in this module:
 * At a successful stop, the ECC Stop hook runs report-only batch
   checks over files the run touched; failures are reported, never
   auto-fixed.
+* Phase 3 P3-15 (learnings): learnings from earlier sessions are
+  injected into the system prompt at loop start; after each successful
+  file edit a ``blast_radius`` step lists what depends on the edited
+  file (cached code graph only); before finalisation the deterministic
+  decision check runs over the touched files — a conflict holds the
+  run (``decision_conflict`` + error, no final answer) until an
+  override is recorded.
 """
 from __future__ import annotations
 
@@ -136,7 +143,7 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
 
 @dataclass
 class AgentStep:
-    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage'
+    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict'
     content: str
     tool_name: str = ""
     tool_args: dict = field(default_factory=dict)
@@ -445,7 +452,10 @@ async def run_agent(task: str, model_id: str, db: Any,
                     stop_check_budget_s: float = 120.0,
                     run_id: str | None = None,
                     max_tokens: int = 0,
-                    error_storm_limit: int = 5):
+                    error_storm_limit: int = 5,
+                    # Phase 3 P3-15: project-scoped learnings ride in the
+                    # system prompt and scope the decision check.
+                    project_id: str | None = None):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -493,6 +503,18 @@ async def run_agent(task: str, model_id: str, db: Any,
     if instincts:
         system += "\nLearned instincts (apply when relevant):\n" + "\n".join(
             f"- {i}" for i in instincts)
+    # Phase 3 P3-15: learnings from earlier sessions ride in the system
+    # prompt (D-P315-7). Empty when nothing applies, so the prompt is
+    # byte-identical for runs with no learnings. Best-effort: a failure
+    # here never breaks the run.
+    try:
+        from .learnings import learnings_context  # noqa: PLC0415 — lazy: learnings import at call time keeps the loop importable without the store
+        _learnings = learnings_context(user_id=user_id or "",
+                                       project_id=project_id)
+        if _learnings:
+            system += "\n" + _learnings
+    except Exception as exc:  # noqa: BLE001 — injection never breaks a run
+        logger.warning("learnings injection failed: %s", exc)
     # Batch 5 auto-invocation (failures never break the run).
     fired_skills: list[Any] = []
     try:
@@ -570,7 +592,28 @@ async def run_agent(task: str, model_id: str, db: Any,
                              error_storm_limit=error_storm_limit)
     loop_detector = breaker._loop_detector
     touched_files: list[str] = []
+    last_text = ""
     budget_warned = False
+
+    def _decision_hold_step(summary: str) -> AgentStep | None:
+        """Phase 3 P3-15 decision guard (D-P315-6): when the run touched
+        files, check the change against recorded learnings. A conflict
+        returns the step that holds finalisation; None passes silently.
+        Best-effort — a failure here never breaks the run."""
+        if not touched_files:
+            return None
+        try:
+            from .learnings import check_change, format_conflicts  # noqa: PLC0415 — lazy: learnings import at call time keeps the loop importable without the store
+            verdict = check_change(touched_files, summary,
+                                   user_id=user_id or "",
+                                   project_id=project_id, run_id=run_id)
+        except Exception as exc:  # noqa: BLE001 — guard never breaks a run
+            logger.warning("decision check failed: %s", exc)
+            return None
+        if not verdict["blocked"]:
+            return None
+        return AgentStep(kind="decision_conflict",
+                         content=format_conflicts(verdict["conflicts"]))
 
     def _stop_report_step() -> AgentStep | None:
         if not touched_files:
@@ -634,10 +677,23 @@ async def run_agent(task: str, model_id: str, db: Any,
                 pass
 
         if text:
+            last_text = text
             yield AgentStep(kind="thought", content=text)
             messages.append({"role": "assistant", "content": text})
 
         if not tool_calls:
+            # Phase 3 P3-15: the decision check runs at finalisation
+            # (D-P315-6) — a conflict holds the run: no final answer,
+            # no stop report; the user records an override and re-runs.
+            hold = _decision_hold_step(text)
+            if hold is not None:
+                yield hold
+                yield AgentStep(
+                    kind="error",
+                    content="Changes held: this run contradicts a recorded "
+                            "learning. Record an override "
+                            "(POST /api/learnings/overrides) and re-run.")
+                return
             yield AgentStep(kind="answer", content=text or "Done.")
             step = _stop_report_step()
             if step is not None:
@@ -938,6 +994,18 @@ async def run_agent(task: str, model_id: str, db: Any,
                 path = fargs.get("path")
                 if isinstance(path, str) and path:
                     touched_files.append(path)
+                    # Phase 3 P3-15: blast radius right after the edit
+                    # (D-P315-5) — cached graph only, best-effort; when
+                    # there is nothing to show, no step is yielded.
+                    try:
+                        from .learnings import blast_radius_for_file, format_blast_radius  # noqa: PLC0415 — lazy: learnings import at call time keeps the loop importable without the store
+                        br_text = format_blast_radius(
+                            blast_radius_for_file(path))
+                    except Exception as exc:  # noqa: BLE001 — never breaks a run
+                        logger.warning("blast radius failed for %s: %s", path, exc)
+                        br_text = ""
+                    if br_text:
+                        yield AgentStep(kind="blast_radius", content=br_text)
                 if design_project_id and design_owner_id and db is not None:
                     from .design_ownership import claim_design_project as _claim_design_project
                     await _claim_design_project(db, design_project_id, design_owner_id)
@@ -970,6 +1038,15 @@ async def run_agent(task: str, model_id: str, db: Any,
     step = _stop_report_step()
     if step is not None:
         yield step
+    hold = _decision_hold_step(last_text)
+    if hold is not None:
+        yield hold
+        yield AgentStep(
+            kind="error",
+            content="Changes held: this run contradicts a recorded "
+                    "learning. Record an override "
+                    "(POST /api/learnings/overrides) and re-run.")
+        return
     yield AgentStep(kind="done", content="Reached max steps. Stopping.")
 
 
@@ -980,7 +1057,8 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                          user_id: str | None = None,
                          run_id: str | None = None,
                          max_tokens: int = 0,
-                         error_storm_limit: int = 5):
+                         error_storm_limit: int = 5,
+                         project_id: str | None = None):
     """Code Agent loop (tab). Yields AgentStep events."""
     from .permission_policy import DEFAULT_APPROVAL_TOOLS
 
@@ -1001,6 +1079,7 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         run_id=run_id,
         max_tokens=max_tokens,
         error_storm_limit=error_storm_limit,
+        project_id=project_id,
     ):
         # Map 'answer' to 'done' for the code-agent UI
         if step.kind == "answer":
