@@ -79,11 +79,11 @@ def _make_video(tmp_path: Path, name: str, *, with_audio: bool) -> Path:
         cmd = ["ffmpeg", "-v", "error", "-y",
                "-f", "lavfi", "-i", "color=c=blue:s=64x48:d=2",
                "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
     if proc.returncode != 0:
         # Fall back to the native mpeg4 encoder when libx264 is absent.
         cmd = [c if c != "libx264" else "mpeg4" for c in cmd]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, f"ffmpeg fixture failed: {proc.stderr}"
     assert out.exists() and out.stat().st_size > 0
     return out
@@ -259,7 +259,7 @@ class _FakeSTT:
     def is_available(self):
         return True
 
-    def transcribe(self, audio, filename="audio.webm"):
+    def transcribe(self, _audio, _filename="audio.webm"):
         return self.text
 
 

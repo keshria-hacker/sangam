@@ -65,11 +65,10 @@ def _auth_other(client, username="wf_other"):
     — sharing one client's cookie jar would rotate the first
     account's session and invalidate its CSRF token.
     Returns (other_client, headers)."""
-    from fastapi.testclient import TestClient
-
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from fastapi.testclient import TestClient
 
     async def _seed():
         async with AsyncSessionLocal() as db:
@@ -89,7 +88,7 @@ def _make_workflow(client, h, definition, name="controlled"):
     return r.json()["id"]
 
 
-def _poll_run(client, wid, run_id, h, timeout=15.0, want=("succeeded", "failed", "cancelled")):
+def _poll_run(client, wid, run_id, h, *, timeout=15.0, want=("succeeded", "failed", "cancelled")):
     """Poll the single-run GET until a wanted status (or timeout)."""
     deadline = time.monotonic() + timeout
     last = None
@@ -103,7 +102,7 @@ def _poll_run(client, wid, run_id, h, timeout=15.0, want=("succeeded", "failed",
     raise AssertionError(f"run {run_id} did not reach {want} in {timeout}s; last={last}")
 
 
-def _poll_until(client, wid, run_id, h, predicate, timeout=15.0):
+def _poll_until(client, wid, run_id, h, predicate, *, timeout=15.0):
     """Poll until predicate(run_json) is true — for mid-flight checks."""
     deadline = time.monotonic() + timeout
     last = None
@@ -141,7 +140,7 @@ class _SlowClient:
     async def __aexit__(self, *a):
         return False
 
-    async def get(self, *a, **k):
+    async def get(self, *_a, **_k):
         type(self).calls += 1
         await asyncio.sleep(4)
         return MagicMock(status_code=200, content=b"slow page")
@@ -161,7 +160,7 @@ class _OkClient:
     async def __aexit__(self, *a):
         return False
 
-    async def get(self, *a, **k):
+    async def get(self, *_a, **_k):
         type(self).calls += 1
         return MagicMock(status_code=200, content=b"fetched page")
 
@@ -169,7 +168,7 @@ class _OkClient:
 def _patch_fetch(monkeypatch, client_cls):
     monkeypatch.setattr("httpx.AsyncClient", client_cls)
     monkeypatch.setattr("backend.ingest_url.socket.getaddrinfo",
-                        lambda *a, **k: [(2, None, None, None, ("93.184.216.34", 0))])
+                        lambda *_a, **_k: [(2, None, None, None, ("93.184.216.34", 0))])
 
 
 # ------------------------------------------------------------ SG-0637 / 0634
@@ -247,11 +246,10 @@ def test_replay_runs_in_background_and_links(tmp_path, monkeypatch):
 
 @pytest.fixture
 async def aclient(tmp_path, monkeypatch):
-    from httpx import ASGITransport, AsyncClient
-
     from backend.config import settings
     from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
+    from httpx import ASGITransport, AsyncClient
 
     monkeypatch.setattr(settings, "DATABASE_URL",
                         f"sqlite+aiosqlite:///{tmp_path}/wf-controls-async.db")
@@ -287,7 +285,7 @@ async def _auser_id(username):
 async def _seed_running_run(wid, user_id, run_input):
     """Insert a run row in 'running' state (as the /run route does
     before queueing background execution) and return its id."""
-    from datetime import datetime, UTC
+    from datetime import UTC, datetime
 
     from backend.database import AsyncSessionLocal
     from backend.models import WorkflowRun
@@ -301,7 +299,7 @@ async def _seed_running_run(wid, user_id, run_input):
     return run_id
 
 
-async def _apoll_run(ac, wid, run_id, h, timeout=20.0,
+async def _apoll_run(ac, wid, run_id, h, *, timeout=20.0,
                      want=("succeeded", "failed", "cancelled")):
     deadline = time.monotonic() + timeout
     last = None
@@ -602,7 +600,7 @@ def test_interrupted_runs_reconciled_and_resumable(tmp_path, monkeypatch):
         {"id": "greet", "type": "text", "config": {"template": "Hi {{input.name}}"}}]})
 
     async def _seed():
-        from datetime import datetime, UTC
+        from datetime import UTC, datetime
 
         from backend.models import User
 

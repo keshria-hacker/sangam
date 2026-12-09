@@ -107,7 +107,7 @@ def test_retry_policies_cover_all_operations():
 def test_backoff_delay_grows_exponentially_and_caps(monkeypatch):
     """SG-0403: delay = min(max, base * 2**attempt) + 0-25% jitter."""
     monkeypatch.setattr(
-        "backend.providers.resilience.random.uniform", lambda low, high: 0.0)
+        "backend.providers.resilience.random.uniform", lambda _low, _high: 0.0)
     assert [_backoff_delay(a, 0.5, 8.0) for a in range(7)] == [
         0.5, 1.0, 2.0, 4.0, 8.0, 8.0, 8.0,
     ]
@@ -249,7 +249,7 @@ async def test_stream_with_resilience_applies_policy_backoff(monkeypatch):
     from backend import providers as providers_pkg
 
     monkeypatch.setattr(
-        "backend.providers.resilience.random.uniform", lambda low, high: 0.0)
+        "backend.providers.resilience.random.uniform", lambda _low, _high: 0.0)
     sleeps: list[float] = []
 
     async def capture_sleep(delay):
@@ -416,7 +416,7 @@ class _CatalogResponse:
 class _CatalogClient:
     """Minimal httpx.AsyncClient stand-in dispatching to a handler."""
 
-    def __init__(self, handler, *args, **kwargs):
+    def __init__(self, handler, *_args, **_kwargs):
         self._handler = handler
 
     async def __aenter__(self):
@@ -446,7 +446,7 @@ def _run_catalog_fetch(handler):
 def test_catalog_fetch_retries_transient_page_failure(monkeypatch):
     """SG-0402: one 503 blip is retried in place; the models arrive."""
     monkeypatch.setattr(
-        "backend.providers.resilience.random.uniform", lambda low, high: 0.0)
+        "backend.providers.resilience.random.uniform", lambda _low, _high: 0.0)
     calls = {"n": 0}
 
     def handler(url, **kwargs):
@@ -749,12 +749,11 @@ async def test_hung_ollama_stream_fails_within_table_bound(monkeypatch):
         provider = OllamaProvider(_make_ollama_config())
         started = time.monotonic()
         with patch("backend.providers.ollama._try_start_ollama",
-                   new_callable=AsyncMock):
-            with pytest.raises(RuntimeError) as exc_info:
-                async for _ in provider.stream_completion(
-                        "ollama/fixture", [{"role": "user", "content": "Hello"}],
-                        temperature=None):
-                    pass
+                   new_callable=AsyncMock), pytest.raises(RuntimeError) as exc_info:
+            async for _ in provider.stream_completion(
+                    "ollama/fixture", [{"role": "user", "content": "Hello"}],
+                    temperature=None):
+                pass
         elapsed = time.monotonic() - started
         # httpx.ReadTimeout carries an empty message in this httpx
         # version, so assert on the cause type, not the text.

@@ -40,7 +40,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import pytest  # noqa: E402
 
 from backend.browser_agent import (  # noqa: E402
     BrowserResult,
@@ -295,9 +294,8 @@ def test_pause_then_resume_runs_only_remaining_actions(tmp_path, monkeypatch):
     """D-BR2-4: pause stops after the current action, holds the
     remainder, skips profile cleanup; resume runs exactly the
     remaining actions in the same profile, then cleanup runs."""
-    from fastapi.testclient import TestClient
-
     import backend.api_routes.security_routes as routes
+    from fastapi.testclient import TestClient
 
     client, app = _api_client(tmp_path, monkeypatch)
     poll_client = TestClient(app)
@@ -378,9 +376,8 @@ def test_pause_then_resume_runs_only_remaining_actions(tmp_path, monkeypatch):
 def test_cancel_wins_over_pause(tmp_path, monkeypatch):
     """D-BR2-4: when both pause and cancel are requested mid-run, the
     run is cancelled (not paused) and holds no paused session."""
-    from fastapi.testclient import TestClient
-
     import backend.api_routes.security_routes as routes
+    from fastapi.testclient import TestClient
 
     client, app = _api_client(tmp_path, monkeypatch)
     poll_client = TestClient(app)
@@ -487,9 +484,8 @@ def test_pause_during_downloads_then_resume_fetches_rest(tmp_path, monkeypatch):
 def test_resume_abandon_clears_session_and_cleans_profile(tmp_path, monkeypatch):
     """D-BR2-4: abandoning a paused run drops the session, cleans the
     profile, and audits the abandon — the remaining actions never run."""
-    from fastapi.testclient import TestClient
-
     import backend.api_routes.security_routes as routes
+    from fastapi.testclient import TestClient
 
     client, app = _api_client(tmp_path, monkeypatch)
     poll_client = TestClient(app)
@@ -535,9 +531,8 @@ def test_resume_abandon_clears_session_and_cleans_profile(tmp_path, monkeypatch)
 def test_resume_queues_actions_after_remaining(tmp_path, monkeypatch):
     """D-BR2-4 (bounded steering): actions queued on resume run AFTER
     the remaining paused plan, never before it and never mid-run."""
-    from fastapi.testclient import TestClient
-
     import backend.api_routes.security_routes as routes
+    from fastapi.testclient import TestClient
 
     client, app = _api_client(tmp_path, monkeypatch)
     poll_client = TestClient(app)
@@ -588,9 +583,8 @@ def test_resume_with_consequential_combined_list_needs_review(
     """D-BR2-4: a resumed list containing a consequential action needs
     a matching review for the COMBINED list (remaining + queued),
     else 403 before anything runs."""
-    from fastapi.testclient import TestClient
-
     import backend.api_routes.security_routes as routes
+    from fastapi.testclient import TestClient
 
     client, app = _api_client(tmp_path, monkeypatch)
     poll_client = TestClient(app)
@@ -650,9 +644,8 @@ def test_fresh_browser_post_supersedes_paused_session(tmp_path, monkeypatch):
     """D-BR2-4: a fresh browser POST on a run with a paused session
     supersedes it (a later POST is a new list, not a resume) and the
     supersede is audited; the old plan can no longer resume."""
-    from fastapi.testclient import TestClient
-
     import backend.api_routes.security_routes as routes
+    from fastapi.testclient import TestClient
 
     client, app = _api_client(tmp_path, monkeypatch)
     poll_client = TestClient(app)
@@ -711,11 +704,10 @@ def test_pause_and_resume_are_owner_checked(tmp_path, monkeypatch):
     on the owner's client would lose to its session cookie."""
     import secrets
 
-    from fastapi.testclient import TestClient
-
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from fastapi.testclient import TestClient
 
     async def _insert_other():
         async with AsyncSessionLocal() as db:

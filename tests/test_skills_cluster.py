@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-import json
 import os
 import re
 import sys
@@ -127,7 +126,10 @@ def _fake_registry(skills):
 def _skill_def(skill_id, params=None, dependencies=None, allowed_tools=None,
                template="Do {{value}}"):
     from backend.skills.registry import (
-        InvocationType, SkillCategory, SkillDefinition, SkillParameter,
+        InvocationType,
+        SkillCategory,
+        SkillDefinition,
+        SkillParameter,
     )
     return SkillDefinition(
         id=skill_id, name=skill_id, category=SkillCategory.MISC,
@@ -153,7 +155,7 @@ def _executor_with(monkeypatch, skills, **executor_kw):
 # ================================================================== SG-0101
 def test_update_remove_round_trip(client, tmp_path, monkeypatch):
     """Install -> update (changed, version bumped) -> remove (gone)."""
-    from backend.skills.verify import compute_skill_hash, verify_lock
+    from backend.skills.verify import verify_lock
     root = _patch_skill_roots(monkeypatch, tmp_path)
     h = _auth_headers(client)
     src = _skill_source(tmp_path, "sk-roundtrip")
@@ -635,7 +637,6 @@ def test_skill_retry_cap_counts_attempts(monkeypatch):
     """A transient model failure is retried exactly RETRY_ATTEMPTS times, then errors."""
     import backend.llm as llm_mod
     import backend.skills.executor as ex_mod
-    from backend.skills.executor import SkillExecutor
 
     skill = _skill_def("flaky", template="Flaky task")
     executor = _executor_with(monkeypatch, [skill])
@@ -650,7 +651,7 @@ def test_skill_retry_cap_counts_attempts(monkeypatch):
         async def __aexit__(self, *args):
             return False
 
-    monkeypatch.setattr(ex_mod, "AsyncSessionLocal", lambda: _FakeSession())
+    monkeypatch.setattr(ex_mod, "AsyncSessionLocal", _FakeSession)
 
     async def fake_model_id(db):
         return "model-x"
@@ -658,7 +659,7 @@ def test_skill_retry_cap_counts_attempts(monkeypatch):
     async def failing_stream(*args, **kwargs):
         attempts["n"] += 1
         raise ConnectionError("boom")
-        yield  # noqa: unreachable — makes this an async generator
+        yield  # unreachable — makes this an async generator
 
     monkeypatch.setattr(llm_mod, "default_model_id", fake_model_id)
     monkeypatch.setattr(llm_mod, "stream_completion", failing_stream)

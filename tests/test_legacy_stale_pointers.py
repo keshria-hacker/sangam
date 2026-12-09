@@ -57,7 +57,7 @@ import os
 import secrets
 import sqlite3
 import sys
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -466,7 +466,7 @@ def _seed_indexed_file(file_id, kind, owner_id, text):
             await db.commit()
 
     asyncio.run(_run())
-    import backend.rag as rag
+    from backend import rag
 
     assert rag.index_document(file_id, text, f"{kind}.txt") > 0
 

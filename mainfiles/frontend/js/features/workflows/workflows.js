@@ -9,6 +9,7 @@
  * status, including the failed node (dead letter) on a failed run.
  */
 import { apiFetch } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
@@ -29,7 +30,7 @@ export async function renderWorkflowsTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
       <h2>Workflows</h2>
-      <p class="settings-hint">Typed DAG nodes: text, transform, retrieve, memory_save, http_fetch. No arbitrary code nodes. Runs execute in the background and are idempotent by key; pause, resume, cancel, or redirect them from the runs list below, and resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p>
+      <p class="settings-hint">Build step-by-step automations from typed nodes. The code node runs restricted expressions only — no arbitrary code execution. Runs execute in the background; pause, resume, cancel, or redirect them from the runs list below.</p>
       <section data-workflow-create>
         <h3>Create workflow</h3>
         <div class="kn-mem-controls">
@@ -47,7 +48,7 @@ export async function renderWorkflowsTab(bodyEl) {
       </section>
       <section>
         <h3>Canvas</h3>
-        <div id="wfCanvas"><details class="advanced-section"><summary>How workflows work</summary><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result.</p></details></div>
+        <div id="wfCanvas"><details class="advanced-section"><summary>How workflows work</summary><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result. Nodes (16): text, transform, retrieve, memory_save, http_fetch, llm, agent, tool, code, condition, loop, crawl, extract, prompt_transform, human_input, skill. Runs are idempotent by key; resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p></details></div>
       </section>
       <section aria-labelledby="wfRunsTitle">
         <h3 id="wfRunsTitle">Workflow runs</h3>
@@ -215,7 +216,13 @@ async function loadWorkflows(bodyEl) {
       row.querySelector('.wf-runs-btn').addEventListener('click', () => loadRuns(bodyEl, workflow));
       row.querySelector('.wf-canvas-btn').addEventListener('click', () => openCanvas(bodyEl, id));
       row.querySelector('.wf-del-btn').addEventListener('click', async () => {
-        if (state.pending.has(id) || !confirm('Delete this workflow and its runs?')) return;
+        if (state.pending.has(id)) return;
+        const approvedDelete = await showConfirmDialog({
+          title: 'Delete this workflow?',
+          message: 'This workflow and its runs will be permanently removed.',
+          confirmLabel: 'Delete',
+        });
+        if (!approvedDelete) return;
         try {
           await apiFetch(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' });
           state.drafts.delete(id);
@@ -336,7 +343,8 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       // failed and interrupted runs resume from their checkpoint;
       // awaiting-input runs resume with the value the node asked for;
       // paused / awaiting-input runs redirect with a new input patch.
-      let controls = `<button class="btn-secondary wf-replay-btn" data-run="${escapeHtml(r.id)}">Replay</button>`;
+      let controls = `<button class="btn-secondary wf-replay-btn" data-run="${escapeHtml(r.id)}">Replay</button>`
+        + ` <button class="btn-secondary wf-export-btn" data-run="${escapeHtml(r.id)}">Export</button>`;
       if (r.status === 'running') {
         controls += ` <button class="btn-secondary wf-pause-btn" data-run="${escapeHtml(r.id)}">Pause</button>`
           + ` <button class="btn-secondary wf-cancel-btn" data-run="${escapeHtml(r.id)}">Cancel</button>`;
@@ -358,7 +366,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       </div>`;
     }).join('');
     box.innerHTML = `<p class="settings-hint wf-history-status" data-wf-history-status></p>
-      ${markup || '<p class="settings-hint">No runs yet.</p>'}`;
+      ${markup || '<p class="settings-hint">No runs yet — run this workflow to see them here.</p>'}`;
     syncRunControls(state);
     if (focusedReplay) {
       title.tabIndex = -1;
@@ -366,10 +374,20 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
     }
     // Live refresh (D-WF-1, SG-0634): while any run is executing,
     // reload the list so node status updates without a manual refresh.
+    // D-OPT6-5: never swap the buttons under an in-flight control
+    // action — while a pause/cancel/resume is pending, re-arm the
+    // timer instead of re-rendering (a click retried across a
+    // re-render was the plausible cause of a doubled pause POST).
     if (runs.some((r) => r.status === 'running')) {
-      setTimeout(() => {
-        if (ownsHistory()) void loadRuns(bodyEl, workflow);
-      }, 3000);
+      const refreshLater = () => {
+        if (!ownsHistory()) return;
+        if (state.pending.has(workflowId)) {
+          setTimeout(refreshLater, 3000);
+          return;
+        }
+        void loadRuns(bodyEl, workflow);
+      };
+      setTimeout(refreshLater, 3000);
     }
     const controlAction = async (btn, path, body, verb) => {
       const release = beginWorkflowRun(state, workflowId, `${verb}…`);
@@ -410,6 +428,31 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
           release();
         }
         if (box.isConnected && state.selection?.id === workflowId) void loadRuns(bodyEl, workflow, { restoreReplay: true });
+      });
+    });
+    box.querySelectorAll('.wf-export-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const runId = btn.dataset.run;
+        try {
+          const res = await apiFetch(
+            `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}/export`,
+            { method: 'GET' },
+            false,
+          );
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `workflow-run-${runId}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          setRunStatus(state, workflowId, 'Run exported.');
+        } catch (err) {
+          setRunStatus(state, workflowId, `Export request failed: ${err?.message || String(err)}`);
+        }
       });
     });
     box.querySelectorAll('.wf-pause-btn').forEach((btn) => {
@@ -492,12 +535,25 @@ const CANVAS_NODE_TYPES = {
   crawl: { url: 'https://example.com', max_pages: 5, max_depth: 1 },
   extract: { pattern: '(?P<word>[a-z]+)' },
   prompt_transform: { system: 'You are helpful.', user: '{{input.q}}' },
+  // D-OPT6-6: the palette used to stop at 14 — human_input and skill
+  // are real API node types and belong here too. A skill node needs a
+  // real skill id before it can run (an empty id fails the node with
+  // a dead letter until the user fills one in).
+  human_input: { prompt: 'Provide a value' },
+  skill: { skill: '', params: {} },
 };
 
 async function openCanvas(bodyEl, workflowId) {
   const box = bodyEl.querySelector('#wfCanvas');
   if (box.hasAttribute('data-workspace-pending-action')) return;
-  if (box.dataset.workspaceDraft === 'true' && !confirm('Discard unsaved workflow canvas changes?')) return;
+  if (box.dataset.workspaceDraft === 'true') {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved workflow canvas changes?',
+      message: 'Your unsaved workflow canvas changes will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (!approvedDiscard) return;
+  }
   const state = workflowViews.get(bodyEl);
   box.dataset.workflowId = workflowId;
   setWorkspaceDraftStatus(box, false);

@@ -57,6 +57,89 @@ install_redacting_filter()
 logger.configure(patcher=redact_loguru_record)
 
 
+# OPT-3 (D-OPT3-3): /health never blocks on Ollama. A background task
+# started in lifespan probes Ollama every 30 s and caches the status
+# string; /health serves only the last-known value ("unknown" until the
+# first probe completes — the same initial value the handler used
+# before). This also removes the blackhole tail-risk: today a firewall
+# that blackholes instead of refusing would stall /health for the full
+# probe timeout on every uncached call.
+_OLLAMA_STATUS_TTL_SECONDS = 30.0
+_ollama_status_cache: dict[str, object] = {"value": "unknown", "probed_at": 0.0}
+
+
+# D-OPT9-7 (P2-6): extension registrations that fail at startup used
+# to vanish into a log line, leaving a silently-missing feature with
+# no user-visible signal. Each failure is recorded here (name +
+# truncated exception class/message only — no paths or secrets) and
+# surfaced in /health under ``extensions.skipped``. Cleared at the
+# start of lifespan, so the list describes THIS startup; a skipped
+# extension never flips /health to degraded — startup never failing
+# on a broken extension is deliberate, visibility is the fix.
+EXTENSION_REGISTRATION_SKIPPED: list[dict[str, str]] = []
+
+
+def _record_skipped_extension(name: str, exc: BaseException) -> None:
+    """Remember a failed extension registration for /health."""
+    EXTENSION_REGISTRATION_SKIPPED.append({
+        "name": name,
+        "error": f"{type(exc).__name__}: {exc}"[:200],
+    })
+
+
+async def _probe_ollama_status() -> str:
+    """One Ollama reachability probe; returns the /health status string."""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
+            resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
+            return "connected" if resp.status_code == 200 else f"http_{resp.status_code}"
+    except Exception:
+        return "unreachable"
+
+
+async def _ollama_status_refresher() -> None:
+    """Refresh the cached Ollama status forever (started in lifespan)."""
+    import asyncio as _asyncio
+
+    while True:
+        try:
+            _ollama_status_cache["value"] = await _probe_ollama_status()
+            _ollama_status_cache["probed_at"] = time.monotonic()
+        except Exception as exc:  # noqa: BLE001 — a failed probe must never kill the refresher
+            logger.debug(f"Ollama status probe failed: {exc}")
+        await _asyncio.sleep(_OLLAMA_STATUS_TTL_SECONDS)
+
+
+def _warm_included_routers(app: FastAPI) -> int:
+    """OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation.
+
+    FastAPI 0.141.1 keeps ``include_router`` results lazy: the first
+    request to ANY route materialises all 8 included routers (~580
+    routes — dependency analysis + pydantic TypeAdapters, ~1.8 s).
+    Calling ``effective_candidates()`` here, in lifespan, pays that
+    cost once at startup instead of stalling the first user request.
+    Spawn-to-first-/health total is unchanged by placement (verified by
+    measurement); the win is that the first request and the readiness
+    probe answer fast once serving starts. Best-effort and version
+    tolerant: if a future FastAPI drops these internals, startup
+    proceeds and the first request pays the cost as before.
+    """
+    warmed = 0
+    for route in app.router.routes:
+        if type(route).__name__ != "_IncludedRouter":
+            continue
+        candidates = getattr(route, "effective_candidates", None)
+        if callable(candidates):
+            candidates()
+            warmed += 1
+        low_priority = getattr(route, "effective_low_priority_routes", None)
+        if callable(low_priority):
+            low_priority()
+    return warmed
+
+
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """Log every request/response with timing and request ID for traceability."""
 
@@ -139,6 +222,11 @@ def create_app() -> FastAPI:
     _csp_connect = " ".join(["'self'", "http://127.0.0.1:8001", "http://localhost:8001", "ws:", *_extra_origins])
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # D-OPT9-7: a fresh startup reports only its own skipped
+        # registrations (create_app can run more than once per process
+        # in tests; without this the list would accumulate across
+        # startups and blame this boot for an earlier boot's failure).
+        EXTENSION_REGISTRATION_SKIPPED.clear()
         # Ensure required directories exist
         settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         (BASE_DIR / "history").mkdir(parents=True, exist_ok=True)
@@ -175,6 +263,7 @@ def create_app() -> FastAPI:
             logger.info("Extensions initialized")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Extension init skipped: {exc}")
+            _record_skipped_extension("extensions", exc)
         # Memory++: project long-term memory into the extension registry.
         try:
             from .memory import register_memory_extension
@@ -182,6 +271,7 @@ def create_app() -> FastAPI:
                 logger.info("Memory extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Memory extension skipped: {exc}")
+            _record_skipped_extension("memory", exc)
         # Voice: project voice I/O into the extension registry.
         try:
             from .voice import register_voice_extension
@@ -189,6 +279,7 @@ def create_app() -> FastAPI:
                 logger.info("Voice extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Voice extension skipped: {exc}")
+            _record_skipped_extension("voice", exc)
         # Image generation: project into the extension registry.
         try:
             from .image_gen import register_image_gen_extension
@@ -196,6 +287,7 @@ def create_app() -> FastAPI:
                 logger.info("Image-gen extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Image-gen extension skipped: {exc}")
+            _record_skipped_extension("image-gen", exc)
         # Skill packs: project bundled packs into the extension registry.
         try:
             from .skills.packs import register_pack_extensions
@@ -204,6 +296,7 @@ def create_app() -> FastAPI:
                 logger.info("Registered %d skill packs", count)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Skill pack registration skipped: {exc}")
+            _record_skipped_extension("skill packs", exc)
         # Multi-agent teams: project into the extension registry.
         try:
             from .teams import register_teams_extension
@@ -211,6 +304,7 @@ def create_app() -> FastAPI:
                 logger.info("Teams extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Teams extension skipped: {exc}")
+            _record_skipped_extension("teams", exc)
         # Learning mode: project into the extension registry.
         try:
             from .learn import register_learn_extension
@@ -218,6 +312,7 @@ def create_app() -> FastAPI:
                 logger.info("Learn extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Learn extension skipped: {exc}")
+            _record_skipped_extension("learn", exc)
         # Response quality: project into the extension registry.
         try:
             from .response_quality import register_quality_extension
@@ -225,6 +320,7 @@ def create_app() -> FastAPI:
                 logger.info("Response-quality extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Response-quality extension skipped: {exc}")
+            _record_skipped_extension("response-quality", exc)
         # Analytics: project into the extension registry.
         try:
             from .analytics import register_analytics_extension
@@ -232,6 +328,7 @@ def create_app() -> FastAPI:
                 logger.info("Analytics extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Analytics extension skipped: {exc}")
+            _record_skipped_extension("analytics", exc)
         # Foundation F3: connect configured MCP servers (best-effort).
         if settings.FEATURE_MCP:
             try:
@@ -259,9 +356,35 @@ def create_app() -> FastAPI:
                 logger.info("Marked %d workflow run(s) interrupted on startup", _interrupted)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Workflow interruption reconciliation skipped: {exc}")
+        # OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation so
+        # the first request after startup does not stall ~2 s building
+        # route dependants. Best-effort — startup never fails on it.
+        try:
+            _warmed = _warm_included_routers(app)
+            if _warmed:
+                logger.info("Included routers warmed: %d", _warmed)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"Router warm-up skipped: {exc}")
+        # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
+        # serves the cached value and never blocks on the probe.
+        _ollama_task = _asyncio.create_task(_ollama_status_refresher())
+        # OPT-1 (D-OPT1-4): warm the code graph in the background so
+        # the first user request after a restart usually finds a ready
+        # graph. Best-effort daemon thread — never delays or fails
+        # startup. Off in tests (TEST_MODE=1) so the suite pays no
+        # background-build CPU.
+        try:
+            import os as _os
+            if _os.environ.get("TEST_MODE") != "1":
+                from .code_graph import request_background_build
+                request_background_build()
+                logger.info("Code-graph background build started")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Code-graph warm-up skipped: {exc}")
         logger.info("Application startup complete")
         yield
         _scheduler_task.cancel()
+        _ollama_task.cancel()
         # Cleanup auto-started Ollama process (if any)
         from .llm import _cleanup_ollama
         _cleanup_ollama()
@@ -447,7 +570,6 @@ def create_app() -> FastAPI:
     @app.get("/health")
     async def health_check():
         """Comprehensive health check with dependency status."""
-        import httpx
         from sqlalchemy import text
 
         from .database import engine
@@ -482,16 +604,10 @@ def create_app() -> FastAPI:
             checks["database"] = f"error: {exc}"
             checks["status"] = "degraded"
 
-        # Check Ollama (if configured)
-        try:
-            async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
-                resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
-                if resp.status_code == 200:
-                    checks["ollama"] = "connected"
-                else:
-                    checks["ollama"] = f"http_{resp.status_code}"
-        except Exception:
-            checks["ollama"] = "unreachable"
+        # Check Ollama (if configured) — OPT-3 (D-OPT3-3): serve the
+        # last-known status from the background refresher; /health never
+        # blocks on the probe. "unknown" until the first probe completes.
+        checks["ollama"] = _ollama_status_cache["value"]
 
         # Foundation: extension registry status
         try:
@@ -499,6 +615,12 @@ def create_app() -> FastAPI:
             checks["extensions"] = {
                 "registered": len(_extensions.list_all()),
                 "enabled": len(_extensions.list_enabled()),
+                # D-OPT9-7 (P2-6): registrations that failed at startup
+                # are listed here (copied, never aliased) so a broken
+                # extension is visible instead of a silent log line.
+                # A skipped extension does NOT flip /health to
+                # degraded — startup never failing on them is deliberate.
+                "skipped": [dict(entry) for entry in EXTENSION_REGISTRATION_SKIPPED],
             }
         except Exception:
             checks["extensions"] = "unavailable"

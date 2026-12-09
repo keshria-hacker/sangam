@@ -22,28 +22,17 @@ from cryptography.fernet import Fernet  # noqa: E402
 os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
-import os
-
-import sys
-
-import unittest
-
-import json
-
 import asyncio
-
+import importlib
+import json
+import os
+import sys
+import unittest
 from pathlib import Path
-
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import base64
-
 from cryptography.fernet import Fernet
-
-import importlib
-
 from fastapi.testclient import TestClient
-
 
 # --- tests ---
 
@@ -57,31 +46,29 @@ class LifespanTests(unittest.TestCase):
         """Test lifespan startup sequence (lines 101-106)."""
         # init_db is imported into main's namespace: from backend.database import init_db
         # Patch at the source to ensure lifespan captures it
-        with patch("backend.database.init_db", new_callable=AsyncMock) as mock_init_db:
-            with patch("backend.main.logger"):
-                # Also need to patch main.settings since SecurityHeadersMiddleware captures it
-                with patch("backend.main.settings") as mock_settings:
-                    # Use a real Path for UPLOAD_DIR but mock mkdir
-                    mock_settings.UPLOAD_DIR = MagicMock()
-                    mock_settings.UPLOAD_DIR.mkdir = MagicMock()
-                    mock_settings.ENV = "development"  # ensure no HSTS
-                    mock_settings.APP_NAME = "UniversalAI"
-                    mock_settings.DEBUG = False
-                    mock_settings.API_PREFIX = "/api"
-                    mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
+        with patch("backend.database.init_db", new_callable=AsyncMock) as mock_init_db, patch("backend.main.logger"), patch("backend.main.settings") as mock_settings:
+            # Also need to patch main.settings since SecurityHeadersMiddleware captures it
+            # Use a real Path for UPLOAD_DIR but mock mkdir
+            mock_settings.UPLOAD_DIR = MagicMock()
+            mock_settings.UPLOAD_DIR.mkdir = MagicMock()
+            mock_settings.ENV = "development"  # ensure no HSTS
+            mock_settings.APP_NAME = "UniversalAI"
+            mock_settings.DEBUG = False
+            mock_settings.API_PREFIX = "/api"
+            mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
 
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                    app = create_app()
-                    # Use context manager to trigger lifespan
-                    with TestClient(app) as client:
-                        response = client.get("/health")
-                        self.assertEqual(response.status_code, 200)
+            app = create_app()
+            # Use context manager to trigger lifespan
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
 
-                    # Verify init_db was called during startup
-                    mock_init_db.assert_called_once()
+            # Verify init_db was called during startup
+            mock_init_db.assert_called_once()
 
     def test_lifespan_shutdown(self):
         """Test lifespan shutdown sequence (lines 108-114)."""
@@ -90,33 +77,29 @@ class LifespanTests(unittest.TestCase):
         mock_cleanup_ollama = MagicMock()
         mock_close_redis = AsyncMock()
 
-        with patch("backend.llm._cleanup_ollama", mock_cleanup_ollama):
-            with patch("backend.ratelimit_redis.close_rate_limit_store", mock_close_redis):
-                with patch("backend.database.init_db", new_callable=AsyncMock):
-                    with patch("backend.main.logger"):
-                        with patch("backend.main.settings") as mock_settings:
-                            mock_settings.UPLOAD_DIR = MagicMock()
-                            mock_settings.UPLOAD_DIR.mkdir = MagicMock()
-                            mock_settings.ENV = "development"
-                            mock_settings.APP_NAME = "UniversalAI"
-                            mock_settings.DEBUG = False
-                            mock_settings.API_PREFIX = "/api"
-                            mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
+        with patch("backend.llm._cleanup_ollama", mock_cleanup_ollama), patch("backend.ratelimit_redis.close_rate_limit_store", mock_close_redis), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"), patch("backend.main.settings") as mock_settings:
+            mock_settings.UPLOAD_DIR = MagicMock()
+            mock_settings.UPLOAD_DIR.mkdir = MagicMock()
+            mock_settings.ENV = "development"
+            mock_settings.APP_NAME = "UniversalAI"
+            mock_settings.DEBUG = False
+            mock_settings.API_PREFIX = "/api"
+            mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
 
-                            import backend.main as main
-                            importlib.reload(main)
-                            from backend.main import create_app
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                            app = create_app()
-                            # Use context manager to trigger lifespan startup AND shutdown
-                            with TestClient(app) as client:
-                                response = client.get("/health")
-                                self.assertEqual(response.status_code, 200)
-                            # Lifespan shutdown happens when context exits
+            app = create_app()
+            # Use context manager to trigger lifespan startup AND shutdown
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+            # Lifespan shutdown happens when context exits
 
-                            # Check if cleanup was called during shutdown
-                            mock_cleanup_ollama.assert_called_once()
-                            mock_close_redis.assert_called_once()
+            # Check if cleanup was called during shutdown
+            mock_cleanup_ollama.assert_called_once()
+            mock_close_redis.assert_called_once()
 
 
 class HealthCheckTests(unittest.TestCase):
@@ -140,7 +123,7 @@ class HealthCheckTests(unittest.TestCase):
         mock_client_instance.get.return_value = mock_resp
         mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -165,7 +148,7 @@ class HealthCheckTests(unittest.TestCase):
             mock_client_instance.get.return_value = mock_resp
             mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-            import backend.main as main
+            from backend import main
             importlib.reload(main)
             from backend.main import create_app
 
@@ -190,7 +173,7 @@ class HealthCheckTests(unittest.TestCase):
             mock_client_instance.get.return_value = mock_resp
             mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-            import backend.main as main
+            from backend import main
             importlib.reload(main)
             from backend.main import create_app
 
@@ -214,7 +197,7 @@ class HealthCheckTests(unittest.TestCase):
             mock_client_instance.get.return_value = mock_resp
             mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-            import backend.main as main
+            from backend import main
             importlib.reload(main)
             from backend.main import create_app
 
@@ -236,7 +219,7 @@ class HealthCheckTests(unittest.TestCase):
             mock_client_instance.get.side_effect = Exception("Connection refused")
             mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-            import backend.main as main
+            from backend import main
             importlib.reload(main)
             from backend.main import create_app
 
@@ -265,19 +248,17 @@ class SecurityHeadersTests(unittest.TestCase):
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
 
         # Patch backend.config.settings (the module-level instance)
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.logger"):
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"):
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                    app = create_app()
-                    with TestClient(app) as client:
-                        response = client.get("/health")
-                        self.assertEqual(response.status_code, 200)
-                        self.assertIn("Strict-Transport-Security", response.headers)
-                        self.assertEqual(response.headers["Strict-Transport-Security"], "max-age=31536000; includeSubDomains; preload")
+            app = create_app()
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("Strict-Transport-Security", response.headers)
+                self.assertEqual(response.headers["Strict-Transport-Security"], "max-age=31536000; includeSubDomains; preload")
 
     def test_security_headers_development_no_hsts(self):
         """Test security headers in development does NOT include HSTS."""
@@ -290,18 +271,16 @@ class SecurityHeadersTests(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.logger"):
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"):
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                    app = create_app()
-                    with TestClient(app) as client:
-                        response = client.get("/health")
-                        self.assertEqual(response.status_code, 200)
-                        self.assertNotIn("Strict-Transport-Security", response.headers)
+            app = create_app()
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("Strict-Transport-Security", response.headers)
 
     def test_security_headers_other_security_headers(self):
         """Test other security headers are always present."""
@@ -314,25 +293,23 @@ class SecurityHeadersTests(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.logger"):
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"):
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                    app = create_app()
-                    with TestClient(app) as client:
-                        response = client.get("/health")
-                        self.assertEqual(response.status_code, 200)
-                        # Check CSP
-                        self.assertIn("Content-Security-Policy", response.headers)
-                        # Check other headers
-                        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
-                        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
-                        self.assertEqual(response.headers["X-XSS-Protection"], "1; mode=block")
-                        self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
-                        self.assertIn("Permissions-Policy", response.headers)
+            app = create_app()
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                # Check CSP
+                self.assertIn("Content-Security-Policy", response.headers)
+                # Check other headers
+                self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+                self.assertEqual(response.headers["X-XSS-Protection"], "1; mode=block")
+                self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
+                self.assertIn("Permissions-Policy", response.headers)
 
 
 class CSRFMiddlewareTests(unittest.TestCase):
@@ -343,7 +320,7 @@ class CSRFMiddlewareTests(unittest.TestCase):
         """Test CSRF middleware passes when valid."""
         mock_verify_csrf.return_value = None
 
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -355,9 +332,8 @@ class CSRFMiddlewareTests(unittest.TestCase):
     def test_csrf_middleware_invalid(self):
         """Test CSRF middleware returns JSONResponse on failure (lines 186-189)."""
         # Test verify_csrf function directly since it's imported from backend.auth
+        from backend import main
         from fastapi import HTTPException
-
-        import backend.main as main
         importlib.reload(main)
 
         # Test verify_csrf function directly
@@ -432,7 +408,7 @@ class RootEndpointTests(unittest.TestCase):
 
     def test_root_endpoint(self):
         """Test root endpoint returns basic info."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -458,7 +434,7 @@ class RequestLoggingMiddlewareTests(unittest.TestCase):
     """Tests for RequestLoggingMiddleware (lines 67-76)."""
 
     @patch("backend.main.logger")
-    def test_request_logging_middleware_success(self, mock_logger):
+    def test_request_logging_middleware_success(self, _mock_logger):
         """RequestLoggingMiddleware logs successful request."""
         from backend.main import RequestLoggingMiddleware
         from starlette.requests import Request
@@ -491,8 +467,8 @@ class RequestLoggingMiddlewareTests(unittest.TestCase):
     def test_request_logging_middleware_exception(self, mock_logger):
         """RequestLoggingMiddleware handles exceptions (lines 67-76)."""
         from backend.main import RequestLoggingMiddleware
-        from starlette.requests import Request
         from fastapi.responses import JSONResponse
+        from starlette.requests import Request
 
         mock_request = MagicMock(spec=Request)
         mock_request.method = "GET"
@@ -502,7 +478,7 @@ class RequestLoggingMiddlewareTests(unittest.TestCase):
         mock_request.state.request_id = "test-req-id"
 
         async def call_next(request):
-            raise Exception("Test error")
+            raise RuntimeError("Test error")
 
         middleware = RequestLoggingMiddleware(None)
 
@@ -536,29 +512,27 @@ class LifespanTestsNew(unittest.TestCase):
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock) as mock_init_db:
-                with patch("backend.main.BASE_DIR") as mock_base_dir:
-                    mock_history_dir = MagicMock()
-                    mock_history_dir.mkdir = MagicMock()
-                    mock_logs_dir = MagicMock()
-                    mock_logs_dir.mkdir = MagicMock()
-                    mock_base_dir.__truediv__.side_effect = lambda x: mock_history_dir if x == "history" else mock_logs_dir
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock) as mock_init_db, patch("backend.main.BASE_DIR") as mock_base_dir:
+            mock_history_dir = MagicMock()
+            mock_history_dir.mkdir = MagicMock()
+            mock_logs_dir = MagicMock()
+            mock_logs_dir.mkdir = MagicMock()
+            mock_base_dir.__truediv__.side_effect = lambda x: mock_history_dir if x == "history" else mock_logs_dir
 
-                    with patch("backend.main.logger"):
-                        import backend.main as main
-                        importlib.reload(main)
-                        from backend.main import create_app
+            with patch("backend.main.logger"):
+                from backend import main
+                importlib.reload(main)
+                from backend.main import create_app
 
-                        app = create_app()
-                        from fastapi.testclient import TestClient
-                        with TestClient(app):
-                            pass  # lifespan startup happens on enter, shutdown on exit
+                app = create_app()
+                from fastapi.testclient import TestClient
+                with TestClient(app):
+                    pass  # lifespan startup happens on enter, shutdown on exit
 
-                        mock_settings.UPLOAD_DIR.mkdir.assert_called_once_with(parents=True, exist_ok=True)
-                        # BASE_DIR.mkdir calls might not be made due to mock setup
-                        # The key thing is that the code paths execute
-                        mock_init_db.assert_called_once()
+                mock_settings.UPLOAD_DIR.mkdir.assert_called_once_with(parents=True, exist_ok=True)
+                # BASE_DIR.mkdir calls might not be made due to mock setup
+                # The key thing is that the code paths execute
+                mock_init_db.assert_called_once()
 
     def test_lifespan_shutdown_cleanup(self):
         """Lifespan runs cleanup on shutdown (lines 108-114)."""
@@ -571,28 +545,24 @@ class LifespanTestsNew(unittest.TestCase):
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.BASE_DIR") as mock_base_dir:
-                    mock_dir = MagicMock()
-                    mock_dir.mkdir = MagicMock()
-                    mock_base_dir.__truediv__.return_value = mock_dir
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.BASE_DIR") as mock_base_dir:
+            mock_dir = MagicMock()
+            mock_dir.mkdir = MagicMock()
+            mock_base_dir.__truediv__.return_value = mock_dir
 
-                    with patch("backend.llm._cleanup_ollama", new_callable=MagicMock) as mock_cleanup:
-                        with patch("backend.ratelimit_redis.close_rate_limit_store", new_callable=AsyncMock) as mock_close_redis:
+            with patch("backend.llm._cleanup_ollama", new_callable=MagicMock) as mock_cleanup, patch("backend.ratelimit_redis.close_rate_limit_store", new_callable=AsyncMock) as mock_close_redis, patch("backend.main.logger"):
 
-                            with patch("backend.main.logger"):
-                                import backend.main as main
-                                importlib.reload(main)
-                                from backend.main import create_app
+                from backend import main
+                importlib.reload(main)
+                from backend.main import create_app
 
-                                app = create_app()
-                                from fastapi.testclient import TestClient
-                                with TestClient(app):
-                                    pass  # lifespan shutdown happens on exit
+                app = create_app()
+                from fastapi.testclient import TestClient
+                with TestClient(app):
+                    pass  # lifespan shutdown happens on exit
 
-                                mock_cleanup.assert_called_once()
-                                mock_close_redis.assert_called_once()
+                mock_cleanup.assert_called_once()
+                mock_close_redis.assert_called_once()
 
 
 class SecurityHeadersMiddlewareTests(unittest.TestCase):
@@ -610,23 +580,21 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.logger"):
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"):
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                    # Create app to instantiate the SecurityHeadersMiddleware class
-                    app = create_app()
+            # Create app to instantiate the SecurityHeadersMiddleware class
+            app = create_app()
 
-                    # The middleware is registered with the app, test via TestClient
-                    from fastapi.testclient import TestClient
-                    with TestClient(app) as client:
-                        response = client.get("/health")
-                        self.assertEqual(response.status_code, 200)
-                        self.assertIn("Strict-Transport-Security", response.headers)
-                        self.assertEqual(response.headers["Strict-Transport-Security"], "max-age=31536000; includeSubDomains; preload")
+            # The middleware is registered with the app, test via TestClient
+            from fastapi.testclient import TestClient
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("Strict-Transport-Security", response.headers)
+                self.assertEqual(response.headers["Strict-Transport-Security"], "max-age=31536000; includeSubDomains; preload")
 
     def test_security_headers_development_no_hsts(self):
         """Development mode does not include HSTS header."""
@@ -639,19 +607,17 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.logger"):
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"):
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                    app = create_app()
-                    from fastapi.testclient import TestClient
-                    with TestClient(app) as client:
-                        response = client.get("/health")
-                        self.assertEqual(response.status_code, 200)
-                        self.assertNotIn("Strict-Transport-Security", response.headers)
+            app = create_app()
+            from fastapi.testclient import TestClient
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("Strict-Transport-Security", response.headers)
 
     def test_security_headers_content_security_policy(self):
         """CSP header is set correctly."""
@@ -664,21 +630,19 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.logger"):
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"):
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                    app = create_app()
-                    from fastapi.testclient import TestClient
-                    with TestClient(app) as client:
-                        response = client.get("/health")
-                        self.assertEqual(response.status_code, 200)
-                        self.assertIn("Content-Security-Policy", response.headers)
-                        self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
-                        self.assertIn("script-src 'self'", response.headers["Content-Security-Policy"])
+            app = create_app()
+            from fastapi.testclient import TestClient
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("Content-Security-Policy", response.headers)
+                self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
+                self.assertIn("script-src 'self'", response.headers["Content-Security-Policy"])
 
     def test_security_headers_other_security_headers(self):
         """Other security headers are set."""
@@ -691,23 +655,21 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.logger"):
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"):
+            from backend import main
+            importlib.reload(main)
+            from backend.main import create_app
 
-                    app = create_app()
-                    from fastapi.testclient import TestClient
-                    with TestClient(app) as client:
-                        response = client.get("/health")
-                        self.assertEqual(response.status_code, 200)
-                        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
-                        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
-                        self.assertEqual(response.headers["X-XSS-Protection"], "1; mode=block")
-                        self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
-                        self.assertIn("Permissions-Policy", response.headers)
+            app = create_app()
+            from fastapi.testclient import TestClient
+            with TestClient(app) as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+                self.assertEqual(response.headers["X-XSS-Protection"], "1; mode=block")
+                self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
+                self.assertIn("Permissions-Policy", response.headers)
 
 
 class CSRFMiddlewareTestsNew(unittest.TestCase):
@@ -718,7 +680,7 @@ class CSRFMiddlewareTestsNew(unittest.TestCase):
         """CSRF middleware passes when valid."""
         mock_verify_csrf.return_value = None
 
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -729,15 +691,13 @@ class CSRFMiddlewareTestsNew(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
 
     @patch("backend.main.verify_csrf")
-    def test_csrf_middleware_invalid_returns_json_response(self, mock_verify_csrf):
+    def test_csrf_middleware_invalid_returns_json_response(self, _mock_verify_csrf):
         """CSRF middleware returns JSONResponse on HTTPException (lines 185-186)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
-        from backend.main import create_app
-        from fastapi import HTTPException
-
         # Can't easily test the inline middleware - test verify_csrf directly
         from backend.auth import verify_csrf
+        from fastapi import HTTPException
         from starlette.requests import Request
 
         mock_request = MagicMock(spec=Request)
@@ -767,7 +727,7 @@ class HealthCheckTestsNew(unittest.TestCase):
     @patch("httpx.AsyncClient")
     def test_health_check_database_connected(self, mock_client_class, mock_engine):
         """Database connected returns healthy status (line 221)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -795,7 +755,7 @@ class HealthCheckTestsNew(unittest.TestCase):
     @patch("httpx.AsyncClient")
     def test_health_check_database_error(self, mock_client_class, mock_engine):
         """Database error returns degraded status (lines 222-224)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -822,7 +782,7 @@ class HealthCheckTestsNew(unittest.TestCase):
     @patch("httpx.AsyncClient")
     def test_health_check_ollama_http_error(self, mock_client_class, mock_engine):
         """Ollama HTTP error status (lines 232-233)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -848,7 +808,7 @@ class HealthCheckTestsNew(unittest.TestCase):
     @patch("httpx.AsyncClient")
     def test_health_check_ollama_unreachable(self, mock_client_class, mock_engine):
         """Ollama unreachable (lines 234-235)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -873,7 +833,7 @@ class RootEndpointTestsNew(unittest.TestCase):
 
     def test_root_endpoint(self):
         """Root endpoint returns app info."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -904,27 +864,24 @@ class MiddlewareOrderTests(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
 
-        with patch("backend.config.settings", mock_settings):
-            with patch("backend.database.init_db", new_callable=AsyncMock):
-                with patch("backend.main.logger"):
-                    import backend.main as main
-                    importlib.reload(main)
-                    from backend.main import create_app
-                    from backend.main import RequestLoggingMiddleware
-                    from backend.middleware.request_id import RequestIDMiddleware
-                    from backend.ratelimit import RateLimitMiddleware
-                    from fastapi.middleware.cors import CORSMiddleware
+        with patch("backend.config.settings", mock_settings), patch("backend.database.init_db", new_callable=AsyncMock), patch("backend.main.logger"):
+            from backend import main
+            importlib.reload(main)
+            from backend.main import RequestLoggingMiddleware, create_app
+            from backend.middleware.request_id import RequestIDMiddleware
+            from backend.ratelimit import RateLimitMiddleware
+            from fastapi.middleware.cors import CORSMiddleware
 
-                    app = create_app()
+            app = create_app()
 
-                    # Check that middleware classes are registered
-                    middleware_classes = [m.cls for m in app.user_middleware]
+            # Check that middleware classes are registered
+            middleware_classes = [m.cls for m in app.user_middleware]
 
-                    # Just verify they're all present
-                    self.assertIn(RequestIDMiddleware, middleware_classes)
-                    self.assertIn(RequestLoggingMiddleware, middleware_classes)
-                    self.assertIn(RateLimitMiddleware, middleware_classes)
-                    self.assertIn(CORSMiddleware, middleware_classes)
+            # Just verify they're all present
+            self.assertIn(RequestIDMiddleware, middleware_classes)
+            self.assertIn(RequestLoggingMiddleware, middleware_classes)
+            self.assertIn(RateLimitMiddleware, middleware_classes)
+            self.assertIn(CORSMiddleware, middleware_classes)
 
 
 if __name__ == "__main__":

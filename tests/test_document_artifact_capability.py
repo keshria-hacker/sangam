@@ -614,7 +614,7 @@ def test_api_import_external_ssrf_guard_and_mocked_import(tmp_path, monkeypatch)
     monkeypatch.setattr("backend.config.settings.UPLOAD_DIR", tmp_path / "uploads")
     monkeypatch.setattr(
         artifacts_routes, "_fetch_external",
-        lambda url: ("image/png", "chart.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64))
+        lambda _url: ("image/png", "chart.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64))
     r = client.post("/api/artifacts/import-external",
                     json={"url": "https://example.com/chart.png"}, headers=headers)
     assert r.status_code == 201, r.text
@@ -688,7 +688,6 @@ def _sse_frames(text):
 
 @pytest.mark.asyncio
 async def test_follow_up_reuses_attached_file_across_providers(tmp_path, monkeypatch):
-    import secrets
 
     from backend import llm
     from backend.config import settings

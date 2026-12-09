@@ -45,11 +45,13 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-from backend import llm  # noqa: E402
-from backend import ratelimit as _ratelimit  # noqa: E402
-from backend import websearch  # noqa: E402
 import backend.api_routes.memory_research_routes as research_routes  # noqa: E402
 import backend.api_routes.notebooks_routes  # noqa: E402,F401 — registers tables
+from backend import (
+    llm,  # noqa: E402
+    websearch,  # noqa: E402
+)
+from backend import ratelimit as _ratelimit  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
     AsyncSessionLocal,
@@ -564,8 +566,8 @@ def fixture_search(monkeypatch):
 
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     frames = []
-    for block in text.split("\n\n"):
-        block = block.strip()
+    for raw_block in text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         ev = None

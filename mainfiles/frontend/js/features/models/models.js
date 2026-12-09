@@ -43,6 +43,11 @@ function setCatalogState(state) {
   window.dispatchEvent(new Event('sangam:model-catalog-state'));
 }
 
+/** REF-3: current model-catalog load state ('loading' | 'ready' | 'partial' | 'stale' | 'error'). */
+export function getModelCatalogState() {
+  return catalogState;
+}
+
 /**
  * Initialize DOM element references.
  */
@@ -130,6 +135,11 @@ export async function loadProvidersAndModels() {
 
     renderProviderFilters();
     renderModelList(elements.modelSearch?.value);
+    // OPT-7 (D-OPT7-4): the pulse is rendered when the provider list
+    // resolves, which can precede the model catalog — re-render it now
+    // that getModels() is populated, or "Local test model only" never
+    // replaces the "No reachable providers" rendered a moment earlier.
+    renderConnPulse();
 
     // Chat list is loaded by app.js via sidebarLoadChatList()
   } catch (err) {
@@ -181,15 +191,23 @@ function clearSelectedModel(name, description) {
 
 /**
  * Get provider display info.
+ *
+ * OPT-7 (D-OPT7-4): the mock is a built-in local test provider, never a
+ * live one — /providers only lists key-linked + endpoint-up providers,
+ * so the mock is absent there and used to fall through to state
+ * 'unknown' → 'Status unavailable' even though it is the only working
+ * model. Label it honestly as a local test model instead.
  */
 export function getProviderInfo(providerId) {
   const status = getProviders().find((p) => p.id === providerId);
-  const state = status?.state || 'unknown';
+  const isMock = providerId === 'mock';
+  const state = isMock && !status ? 'local' : (status?.state || 'unknown');
   return {
-    label: status?.label || providerId || 'Other models',
+    label: isMock ? 'Mock' : (status?.label || providerId || 'Other models'),
     state,
-    statusLabel: { online: 'Connected', local: 'Local runtime', offline: 'Not linked' }[state]
-      || (providerState === 'loading' ? 'Checking connection' : 'Status unavailable'),
+    statusLabel: isMock ? 'Local test model'
+      : ({ online: 'Connected', local: 'Local runtime', offline: 'Not linked' }[state]
+      || (providerState === 'loading' ? 'Checking connection' : 'Status unavailable')),
     color: PROVIDER_COLORS[providerId] || '#9AA1AC',
   };
 }
@@ -317,6 +335,9 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
     .filter((m) => {
       const info = getProviderInfo(m.provider);
       const fields = [m.name, m.id, m.litellm_id, info.label, ...getModelCapabilityLabels(m)]
+        // FIN-5 (M-P51): the slug/id stay searchable (power users can type
+        // them) but are never displayed — the option line below shows the
+        // display name and provider label only.
         .filter((value) => typeof value === 'string').map((value) => value.toLocaleLowerCase());
       return (providerFilter === 'all' || m.provider === providerFilter)
         && terms.every((term) => fields.some((value) => value.includes(term)));
@@ -356,7 +377,7 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
         <span class="provider-dot" style="--dot-color:${info.color}"></span>
         <span class="model-option-meta">
           <span class="model-option-name">${escapeHtml(m.name || m.id)}</span>
-          <small><span data-model-provider-name>${escapeHtml(info.label)}</span>${m.litellm_id ? ` · <code>${escapeHtml(m.litellm_id)}</code>` : ''}${m.catalogStale ? ' · Last listed' : ''}</small>
+          <small><span data-model-provider-name>${escapeHtml(info.label)}</span>${m.catalogStale ? ' · Last listed' : ''}</small>
           ${capabilities.length ? `<small>${capabilities.join(' · ')}</small>` : ''}
         </span>
         <span class="model-option-context">${ctxStr}</span>
@@ -545,7 +566,12 @@ function updateSelectedProvider() {
   if (!model) return;
   const info = getProviderInfo(model.provider);
   button.querySelector('.provider-dot').style.setProperty('--dot-color', info.color);
-  button.querySelector('.model-provider').textContent = info.label;
+  const providerEl = button.querySelector('.model-provider');
+  providerEl.textContent = info.label;
+  // D-POL-15 (R-24): one model label only - when the model name already
+  // contains the provider label ("Mock (smoke test)"), the second label
+  // adds nothing, so hide it.
+  providerEl.hidden = model.name.toLowerCase().includes(info.label.toLowerCase());
   dot.className = `status-dot ${info.state}`;
   dot.title = info.statusLabel;
   dot.setAttribute('aria-label', info.statusLabel);
@@ -610,12 +636,15 @@ export function renderConnPulse() {
   // Fully replace connPulse content — clears the stale "Checking providers"
   // text node from the HTML so we don't get duplicate text.
   if (elements.connPulse) {
+    // OPT-7 (D-OPT7-4): with no live provider linked, the mock is still a
+    // working local test model — say so instead of "No reachable providers".
+    const hasLocalTestModel = getModels().some((m) => getProviderInfo(m.provider).state === 'local');
     const statusText = providerState === 'loading' ? 'Checking providers…'
       : providerState === 'unreachable' ? 'Backend connection failed'
       : providerState === 'error' ? 'Provider status unavailable'
       : online ? `${online} online · ${local} local`
-      : local ? 'Local providers only' : 'No reachable providers';
-    const dotColor = providerState === 'ready' && online + local ? 'var(--success)' : 'var(--text-tertiary)';
+      : local ? 'Local providers only' : hasLocalTestModel ? 'Local test model only' : 'No reachable providers';
+    const dotColor = providerState === 'ready' && (online + local || hasLocalTestModel) ? 'var(--success)' : 'var(--text-tertiary)';
     elements.connPulse.innerHTML = `<span class="pulse-dot" aria-hidden="true" style="background:${dotColor}"></span> ${statusText}`;
   }
 }
@@ -629,8 +658,12 @@ export async function renderProviderStatusList() {
 
   const providers = getProviders();
   if (!providers.length) {
+    // OPT-7 (D-OPT7-4): "No reachable providers." reads as "nothing can
+    // answer" when the local test model is in fact listed and working.
     const text = providerState === 'unreachable' ? 'Could not reach the backend.'
-      : providerState === 'error' ? 'Could not check provider status.' : 'No reachable providers.';
+      : providerState === 'error' ? 'Could not check provider status.'
+      : getModels().length ? 'No live providers linked. The local test model is available in the model list.'
+      : 'No reachable providers.';
     list.innerHTML = `<div class="no-results">${text}</div>`;
     return;
   }

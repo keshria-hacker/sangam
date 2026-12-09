@@ -20,7 +20,6 @@ never claimed from these tests.
 from __future__ import annotations
 
 import pytest
-
 from backend.hooks import LoopDetector
 from backend.response_intelligence import (
     analyze_request,

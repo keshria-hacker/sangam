@@ -56,16 +56,64 @@ async def _visible_memories(db: AsyncSession, user_id: str, limit: int, query: s
     return await list_memories(limit=limit, text_query=query, **scope)
 
 
+def label_match_score(label: str, query: str) -> int:
+    """One search ranking (FIN-5, M-P19): match quality on the displayed
+    label — exact match (3) > label starts with the query (2) > label
+    contains the query (1) > match only in content, label does not contain
+    the query (0). The same rule, with the same fixture, is implemented in
+    ``mainfiles/frontend/js/shared/search.js`` (``searchMatchScore``) for
+    the palette's merged list, so the backend and the merged UI rank by
+    one rule. Case-insensitive; an empty query scores 0."""
+    text = (label or "").strip().lower()
+    needle = (query or "").strip().lower()
+    if not needle:
+        return 0
+    if text == needle:
+        return 3
+    if text.startswith(needle):
+        return 2
+    if needle in text:
+        return 1
+    return 0
+
+
 # ---------------------------------------------------------- corrective RAG
 
-def grade_results(results: list[dict], threshold: float = 0.35) -> tuple[str, float]:
+def grade_results(results: list[dict], threshold: float = 0.35,
+                  query: str | None = None) -> tuple[str, float]:
     """Deterministic evidence grade: the top hybrid score against
-    the threshold. Empty results grade "weak" with score 0.0 —
-    absence of evidence is weak evidence, not an error."""
+    the threshold, PLUS (OPT-4, D-OPT4-5) a keyword-overlap floor
+    when *query* is given. Empty results grade "weak" with score
+    0.0 — absence of evidence is weak evidence, not an error.
+
+    The floor: "strong" additionally requires the top-scored result
+    to cover a strict majority (> 0.5) of the query's content terms
+    (``hybrid_retrieval.query_term_coverage``). The hybrid score's
+    keyword component is BM25 max-normalised per call, so any
+    single-term match maxes it — without the floor, a query sharing
+    one generic term with an unrelated document ("zebra-striped
+    quantum widgets" vs teal widgets: only "widgets" matches) scores
+    ~0.64 and grades "strong". With the floor it grades "weak"
+    (coverage 0.25) while on-topic queries (coverage 1.0) still grade
+    "strong". The floor changes only the grade label: ranking and
+    returned results are untouched. When *query* is None (or has no
+    content terms) the floor is skipped and the grade is by score
+    alone, as before.
+    """
     if not results:
         return "weak", 0.0
-    top = max((float(r.get("score") or 0.0) for r in results), default=0.0)
-    return ("strong" if top >= threshold else "weak"), top
+    top_result = max(results, key=lambda r: float(r.get("score") or 0.0))
+    top = float(top_result.get("score") or 0.0)
+    if top < threshold:
+        return "weak", top
+    if query is not None:
+        from backend.hybrid_retrieval import GRADE_MIN_COVERAGE, query_term_coverage  # noqa: PLC0415 — function-level import (file convention)
+
+        text = top_result.get("text") or (
+            top_result.get("citation") or {}).get("excerpt") or ""
+        if query_term_coverage(query, text) <= GRADE_MIN_COVERAGE:
+            return "weak", top
+    return "strong", top
 
 
 def rewrite_query(query: str) -> str:
@@ -227,7 +275,7 @@ async def retrieve_knowledge(
     ids = list(await rag_visible_file_ids(
         db, user.id, ids or None, limit=None if ids else 200))
     results = retrieve_hybrid_chunks(q, ids, top_k=top_k) if ids else []
-    grade, top_score = grade_results(results, threshold=grade_threshold)
+    grade, top_score = grade_results(results, threshold=grade_threshold, query=q)
     if llm_grade and results:
         llm_score = await llm_grade_evidence(db, q, results, user_id=user.id)
         if llm_score is not None:
@@ -243,7 +291,8 @@ async def retrieve_knowledge(
                 results = retried
                 used_query = rewritten
                 fallback_used = "query-rewrite"
-                grade, top_score = grade_results(results, threshold=grade_threshold)
+                grade, top_score = grade_results(
+                    results, threshold=grade_threshold, query=rewritten)
     web_results: list[dict] = []
     if grade == "weak" and web_fallback:
         try:
@@ -556,7 +605,8 @@ async def search_knowledge(
     conversations = []
     if "memory" in selected:
         memories = [
-            {"type": "memory", "id": record.id, "label": record.content[:120], "score": 1.0}
+            {"type": "memory", "id": record.id, "label": record.content[:120],
+             "score": label_match_score(record.content[:120], q)}
             for record in await _visible_memories(db, user.id, limit, q)
         ]
     if "document" in selected:
@@ -564,14 +614,25 @@ async def search_knowledge(
             select(UserFile).where(UserFile.visible_to(user.id), UserFile.filename.icontains(q, autoescape=True))
             .order_by(UserFile.filename, UserFile.id).limit(limit)
         )
-        documents = [{"type": "document", "id": file.id, "label": file.filename, "score": 0.8} for file in files]
+        documents = [{"type": "document", "id": file.id, "label": file.filename,
+                      "score": label_match_score(file.filename, q)} for file in files]
     if "chat" in selected:
         chats = await db.scalars(
             select(Chat).where(visible_chat_scope(user.id), chat_text_matches(q))
             .order_by(Chat.updated_at.desc(), Chat.id).limit(limit)
         )
-        conversations = [{"type": "chat", "id": chat.id, "label": chat.title, "score": 0.6} for chat in chats]
+        conversations = [{"type": "chat", "id": chat.id, "label": chat.title,
+                          "score": label_match_score(chat.title, q)} for chat in chats]
+    # FIN-5 (M-P19): one ranking, not three. The old code gave every result
+    # a hardcoded score by type (memory 1.0 / document 0.8 / chat 0.6), so a
+    # memory always outranked a document that matched better. Scores are now
+    # the label match quality above, and the list is stable-sorted by score
+    # over the round-robin (zip_longest) base order — so within a score band
+    # each type keeps its representation, and across bands the better match
+    # wins regardless of type. Python's sort is stable, so equal scores keep
+    # the round-robin order.
     results = [item for group in zip_longest(memories, documents, conversations) for item in group if item]
+    results.sort(key=lambda item: item["score"], reverse=True)
     return JSONResponse({"query": q, "results": results[:limit]}, headers={"Cache-Control": "no-store"})
 
 

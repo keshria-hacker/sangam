@@ -32,6 +32,8 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
+from backend.hive import BREAKER_LEVELS, Breaker
+from backend.json_store import atomic_update
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -159,27 +161,29 @@ def _breaker_state_path() -> Path:
 
 
 def _breaker_level(unhealthy: bool, reason: str) -> dict[str, Any]:
-    import json
-
-    from ..hive import Breaker
-
+    # D-OPT9-3: this was a plain read_text + plain write_text on every
+    # tick — two concurrent ticks could interleave and lose a beat
+    # (same lost-update class as the hook queue / phone tokens). The
+    # beat is now a locked read-modify-write via json_store: the level
+    # advances exactly once per call, from the freshly-read state.
     path = _breaker_state_path()
-    level = "healthy"
-    hard_stop = False
-    if path.exists():
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            level = raw.get("level", "healthy")
-            hard_stop = bool(raw.get("hard_stop", False))
-        except (json.JSONDecodeError, OSError):
-            level = "healthy"
-    breaker = Breaker(hard_stop=hard_stop, level=level)
-    new_level = breaker.beat(unhealthy=unhealthy, reason=reason)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"level": new_level, "hard_stop": hard_stop,
-                                "last_reason": reason,
-                                "at": datetime.now(UTC).isoformat()}), encoding="utf-8")
-    return {"level": new_level, "action": breaker.action, "stopped": breaker.stopped}
+
+    def _mutate(raw: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        data = raw if isinstance(raw, dict) else {}
+        level = data.get("level", "healthy")
+        if level not in BREAKER_LEVELS:
+            level = "healthy"  # garbage level: same fallback as a corrupt file
+        hard_stop = bool(data.get("hard_stop", False))
+        breaker = Breaker(hard_stop=hard_stop, level=level)
+        new_level = breaker.beat(unhealthy=unhealthy, reason=reason)
+        new_data = {"level": new_level, "hard_stop": hard_stop,
+                    "last_reason": reason,
+                    "at": datetime.now(UTC).isoformat()}
+        return new_data, {"level": new_level, "action": breaker.action,
+                          "stopped": breaker.stopped}
+
+    _, result = atomic_update(path, _mutate, default={})
+    return result
 
 
 # ---------------------------------------------------------------- council
@@ -195,7 +199,13 @@ class DeliberateIn(BaseModel):
 
 @router.post("/teams/council/deliberate")
 async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), user: Any = Depends(get_current_user)):
-    from ..council_mode import COUNCIL_MODES, OutcomeLedger, deliberate, lock_domain_seat, select_panel
+    from ..council_mode import (
+        COUNCIL_MODES,
+        OutcomeLedger,
+        deliberate,
+        lock_domain_seat,
+        select_panel,
+    )
     from ..teams.definitions import get_council_lenses
 
     try:
@@ -543,8 +553,12 @@ async def phone_consume(payload: PhoneConsumeIn, user: Any = Depends(get_current
     if not consumed.get("ok"):
         raise HTTPException(400, consumed.get("error", "Token consume failed."))
     # Apply through the normal queue path so the head (stale-click) guard still applies.
+    # OPT-5 (D-OPT5-3): consume runs first so the token's fingerprint
+    # check authorises the exact request before any side effect — but a
+    # failed decide must not burn the token, so release it for retry.
     decided = _queue().decide(payload.approval_id, payload.decision)
     if not decided.get("ok"):
+        _phone_store().release(payload.token)
         raise HTTPException(400, decided.get("error", "Queue decision failed."))
     return {"ok": True, "token": consumed, "queue": decided}
 
@@ -796,7 +810,6 @@ def _lesson_narrate(player_id: str, text: str, owner_id: str) -> dict | None:
         return None
 
     from ..voice import service as voice_service
-
     from .media_routes import save_media_file
 
     try:

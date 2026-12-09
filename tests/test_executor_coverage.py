@@ -6,18 +6,18 @@ Tests for skills/executor.py branch coverage - targeting uncovered lines:
 - 269: No model available error
 - 302: Empty response from model raises ValueError
 """
+import asyncio
 import os
 import sys
 import unittest
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "mainfiles"))
+ROOT = str(Path(__file__).resolve().parent.parent)
+sys.path.insert(0, str(Path(ROOT) / "mainfiles"))
 
 # Enable test mode
 os.environ["TEST_MODE"] = "1"
-import base64
 from cryptography.fernet import Fernet
 
 # Generate test master key dynamically - never hardcode
@@ -26,9 +26,15 @@ os.environ["MASTER_KEY"] = _test_key
 
 
 # Import the required classes
-from backend.skills.registry import SkillCategory, InvocationType, SkillDefinition, SkillParameter, get_registry
-from backend.skills.executor import SkillExecutor, ExecutionResult, _build_validation_model
 import backend.skills.executor as skills_executor_module
+from backend.skills.executor import ExecutionResult, SkillExecutor, _build_validation_model
+from backend.skills.registry import (
+    InvocationType,
+    SkillCategory,
+    SkillDefinition,
+    SkillParameter,
+    get_registry,
+)
 
 
 class BuildValidationModelTests(unittest.TestCase):
@@ -41,7 +47,6 @@ class BuildValidationModelTests(unittest.TestCase):
     def test_unknown_param_type_defaults_to_str_with_warning(self):
         """Unknown param type logs warning and defaults to str (lines 89-90)."""
         import logging
-        from backend.skills.executor import _build_validation_model
 
         # Capture log output
         with self.assertLogs(level=logging.WARNING) as cm:
@@ -73,7 +78,6 @@ class SkillExecutorValidationTests(unittest.TestCase):
     def setUp(self):
         """Set up executor with mocked registry."""
         # Get the existing registry and clear it
-        from backend.skills.registry import get_registry
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
@@ -132,7 +136,6 @@ class SkillExecutorExecuteTests(unittest.TestCase):
     """Tests for SkillExecutor.execute method."""
 
     def setUp(self):
-        from backend.skills.registry import get_registry
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
@@ -179,10 +182,10 @@ class SkillExecutorExecuteTests(unittest.TestCase):
 
     @patch("backend.skills.executor.SkillExecutor._build_prompt_with_deps", return_value="test prompt")
     @patch("backend.skills.executor.SkillExecutor._execute_with_retry")
-    def test_execute_timeout_returns_error(self, mock_retry, mock_build_prompt):
+    def test_execute_timeout_returns_error(self, mock_retry, _mock_build_prompt):
         """Timeout returns structured error result (lines 221-229)."""
 
-        mock_retry.side_effect = asyncio.TimeoutError()
+        mock_retry.side_effect = TimeoutError()
 
         async def test():
             result = await self.executor.execute("test_skill", {"prompt": "test"}, timeout=1.0)
@@ -195,7 +198,7 @@ class SkillExecutorExecuteTests(unittest.TestCase):
 
     @patch("backend.skills.executor.SkillExecutor._build_prompt_with_deps", return_value="test prompt")
     @patch("backend.skills.executor.SkillExecutor._execute_with_retry")
-    def test_execute_generic_exception_categorized(self, mock_retry, mock_build_prompt):
+    def test_execute_generic_exception_categorized(self, mock_retry, _mock_build_prompt):
         """Generic exception is categorized (lines 230-239)."""
 
         mock_retry.side_effect = Exception("Some error")
@@ -211,7 +214,6 @@ class BuildPromptWithDepsTests(unittest.TestCase):
     """Tests for _build_prompt_with_deps (lines 199-200, 253-258)."""
 
     def setUp(self):
-        from backend.skills.registry import get_registry
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
@@ -251,7 +253,6 @@ class BuildPromptWithDepsTests(unittest.TestCase):
     @patch("backend.skills.executor.SkillExecutor.execute", new_callable=AsyncMock)
     def test_build_prompt_with_deps_dependency_error_stored(self, mock_execute):
         """Dependency error is stored in context (lines 256-258)."""
-        from backend.skills.executor import ExecutionResult
 
         # Dependency returns error
         mock_execute.return_value = ExecutionResult(
@@ -270,7 +271,6 @@ class BuildPromptWithDepsTests(unittest.TestCase):
     @patch("backend.skills.executor.SkillExecutor.execute", new_callable=AsyncMock)
     def test_build_prompt_with_deps_dependency_result_stored(self, mock_execute):
         """Dependency result is stored in context (lines 255-256)."""
-        from backend.skills.executor import ExecutionResult
 
         mock_execute.return_value = ExecutionResult(
             skill_id="dep_skill",
@@ -302,7 +302,6 @@ class ExecuteWithRetryTests(unittest.TestCase):
     """Tests for _execute_with_retry (lines 269, 302)."""
 
     def setUp(self):
-        from backend.skills.registry import get_registry
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
@@ -397,12 +396,11 @@ class CategorizeErrorTests(unittest.TestCase):
     """Tests for _categorize_error method."""
 
     def setUp(self):
-        from backend.skills.executor import SkillExecutor
         self.executor = SkillExecutor()
 
     def test_categorize_timeout_error(self):
         """asyncio.TimeoutError categorized as timeout."""
-        error = self.executor._categorize_error(asyncio.TimeoutError("Timed out"))
+        error = self.executor._categorize_error(TimeoutError("Timed out"))
         self.assertIn("Timeout:", error)
 
     def test_categorize_connection_error(self):
@@ -446,7 +444,6 @@ class ExecuteChainTests(unittest.TestCase):
     """Tests for execute_chain method."""
 
     def setUp(self):
-        from backend.skills.registry import get_registry
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
@@ -478,7 +475,7 @@ class ExecuteChainTests(unittest.TestCase):
         self.executor = SkillExecutor()
 
     @patch("backend.skills.executor.SkillExecutor.execute")
-    def test_execute_chain_missing_skill_field(self, mock_execute):
+    def test_execute_chain_missing_skill_field(self, _mock_execute):
         """Missing 'skill' in chain step returns error result (lines 344-348)."""
 
         chain = [
@@ -504,7 +501,6 @@ class ExecuteChainTests(unittest.TestCase):
             # skills cluster (SG-0102); the stub ignores it.
             nonlocal call_count
             call_count += 1
-            from backend.skills.executor import ExecutionResult
             return ExecutionResult(
                 skill_id=skill_id,
                 skill_name=skill_id,
@@ -531,7 +527,6 @@ class ExecuteSuccessfulPathTests(unittest.TestCase):
     """Tests for successful execution path (lines 213-214)."""
 
     def setUp(self):
-        from backend.skills.registry import get_registry
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
@@ -586,7 +581,6 @@ class ExecuteValueErrorFromDepsTests(unittest.TestCase):
     """Tests for ValueError from _build_prompt_with_deps in execute (lines 199-200)."""
 
     def setUp(self):
-        from backend.skills.registry import get_registry
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
@@ -627,7 +621,6 @@ class ExecuteChainErrorContextTests(unittest.TestCase):
     """Tests for execute_chain error context storage (line 357)."""
 
     def setUp(self):
-        from backend.skills.registry import get_registry
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
@@ -650,7 +643,6 @@ class ExecuteChainErrorContextTests(unittest.TestCase):
     @patch("backend.skills.executor.SkillExecutor.execute")
     def test_execute_chain_error_stored_in_context(self, mock_execute):
         """Error from skill execution is stored in context (line 357)."""
-        from backend.skills.executor import ExecutionResult
 
         mock_execute.return_value = ExecutionResult(
             skill_id="skill1",
@@ -676,10 +668,9 @@ class GetExecutorTests(unittest.TestCase):
 
     def test_get_executor_returns_singleton(self):
         """get_executor returns the same instance on multiple calls."""
-        from backend.skills.executor import get_executor, SkillExecutor
-
         # Reset global
         import backend.skills.executor as skills_executor
+        from backend.skills.executor import get_executor
         skills_executor._executor = None
 
         executor1 = get_executor()
@@ -690,9 +681,8 @@ class GetExecutorTests(unittest.TestCase):
 
     def test_get_executor_creates_new_if_none(self):
         """get_executor creates new executor if global is None."""
-        from backend.skills.executor import get_executor, SkillExecutor
-
         import backend.skills.executor as skills_executor
+        from backend.skills.executor import get_executor
         skills_executor._executor = None
 
         executor = get_executor()

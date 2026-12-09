@@ -7,6 +7,7 @@ Merged from:
 
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 # --- Test environment (must run before backend imports) ---------------------
@@ -23,38 +24,27 @@ os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
 import os
-
 import sys
-
+import tempfile
 import unittest
-
-from unittest.mock import AsyncMock, MagicMock, patch
-
-from cryptography.fernet import Fernet
-
 from pathlib import Path
-
 from tempfile import TemporaryDirectory
-
 from unittest.mock import MagicMock, patch
 
-import tempfile
-
+from backend import rag
 from backend.rag import (
-    chunk_text,
-    index_document,
-    retrieve_relevant_chunks,
-    delete_document_chunks,
-    reset_vector_index,
-    close_client,
-    CHUNK_SIZE,
-    CHUNK_OVERLAP,
-    TOP_K,
     CHROMA_DB_DIR,
+    CHUNK_OVERLAP,
+    CHUNK_SIZE,
+    TOP_K,
+    chunk_text,
+    close_client,
+    delete_document_chunks,
+    index_document,
+    reset_vector_index,
+    retrieve_relevant_chunks,
 )
-
-import backend.rag as rag
-
+from cryptography.fernet import Fernet
 
 # --- tests ---
 
@@ -66,7 +56,7 @@ class GetClientTests(unittest.TestCase):
 
     def test_get_client_creates_client(self):
         """_get_client creates PersistentClient when not exists."""
-        import backend.rag as rag
+        from backend import rag
 
         # Reset global state
         rag._client = None
@@ -83,7 +73,7 @@ class GetClientTests(unittest.TestCase):
 
     def test_get_client_returns_existing(self):
         """_get_client returns existing client if already created."""
-        import backend.rag as rag
+        from backend import rag
 
         mock_client = MagicMock()
         rag._client = mock_client
@@ -98,7 +88,7 @@ class GetCollectionTests(unittest.TestCase):
 
     def test_get_collection_existing(self):
         """_get_collection returns existing collection."""
-        import backend.rag as rag
+        from backend import rag
 
         mock_collection = MagicMock()
         rag._collection = mock_collection
@@ -109,7 +99,7 @@ class GetCollectionTests(unittest.TestCase):
 
     def test_get_collection_value_error_creates_new(self):
         """ValueError when getting collection triggers create_collection (lines 87-88)."""
-        import backend.rag as rag
+        from backend import rag
 
         rag._collection = None
 
@@ -118,15 +108,15 @@ class GetCollectionTests(unittest.TestCase):
         mock_client.create_collection.return_value = MagicMock()
 
         with patch("backend.rag._get_client", return_value=mock_client):
-            collection = rag._get_collection()
+            rag._get_collection()
 
             mock_client.get_collection.assert_called_once_with("document_chunks")
             mock_client.create_collection.assert_called_once_with("document_chunks")
 
     def test_get_collection_not_found_error_creates_new(self):
         """NotFoundError when getting collection triggers create_collection (lines 89-91)."""
-        import backend.rag as rag
         import chromadb.errors
+        from backend import rag
 
         rag._collection = None
 
@@ -135,7 +125,7 @@ class GetCollectionTests(unittest.TestCase):
         mock_client.create_collection.return_value = MagicMock()
 
         with patch("backend.rag._get_client", return_value=mock_client):
-            collection = rag._get_collection()
+            rag._get_collection()
 
             mock_client.get_collection.assert_called_once_with("document_chunks")
             mock_client.create_collection.assert_called_once_with("document_chunks")
@@ -227,7 +217,7 @@ class IndexDocumentCoverageTests(unittest.TestCase):
 
     def test_index_document_empty_chunks_returns_zero(self):
         """Empty chunks returns 0 (line 202-203)."""
-        import backend.rag as rag
+        from backend import rag
 
         with patch("backend.rag.chunk_text", return_value=[]):
             result = rag.index_document("file1", "text", "test.txt")
@@ -235,25 +225,23 @@ class IndexDocumentCoverageTests(unittest.TestCase):
 
     def test_index_document_success(self):
         """Successful indexing returns chunk count."""
-        import backend.rag as rag
+        from backend import rag
 
         mock_collection = MagicMock()
         mock_collection.add = MagicMock()
 
-        with patch("backend.rag.chunk_text", return_value=["chunk1", "chunk2"]):
-            with patch("backend.rag._get_collection", return_value=mock_collection):
-                result = rag.index_document("file1", "text content", "test.txt")
-                self.assertEqual(result, 2)
-                mock_collection.add.assert_called_once()
+        with patch("backend.rag.chunk_text", return_value=["chunk1", "chunk2"]), patch("backend.rag._get_collection", return_value=mock_collection):
+            result = rag.index_document("file1", "text content", "test.txt")
+            self.assertEqual(result, 2)
+            mock_collection.add.assert_called_once()
 
     def test_index_document_exception_returns_minus_one(self):
         """Exception during indexing returns -1 (lines 222-224)."""
-        import backend.rag as rag
+        from backend import rag
 
-        with patch("backend.rag.chunk_text", return_value=["chunk1"]):
-            with patch("backend.rag._get_collection", side_effect=Exception("DB error")):
-                result = rag.index_document("file1", "text", "test.txt")
-                self.assertEqual(result, -1)
+        with patch("backend.rag.chunk_text", return_value=["chunk1"]), patch("backend.rag._get_collection", side_effect=Exception("DB error")):
+            result = rag.index_document("file1", "text", "test.txt")
+            self.assertEqual(result, -1)
 
 
 class RetrieveRelevantChunksCoverageTests(unittest.TestCase):
@@ -273,7 +261,7 @@ class RetrieveRelevantChunksCoverageTests(unittest.TestCase):
 
     def test_retrieve_empty_doc_skipped(self):
         """Empty document in results is skipped (line 272-273)."""
-        import backend.rag as rag
+        from backend import rag
 
         mock_results = {
             "documents": [["doc1", "", "doc3"]],  # Empty doc in middle
@@ -293,7 +281,7 @@ class RetrieveRelevantChunksCoverageTests(unittest.TestCase):
 
     def test_retrieve_missing_metadata_handled(self):
         """Missing metadata handled gracefully."""
-        import backend.rag as rag
+        from backend import rag
 
         mock_results = {
             "documents": [["doc1"]],
@@ -313,7 +301,7 @@ class RetrieveRelevantChunksCoverageTests(unittest.TestCase):
 
     def test_retrieve_exception_returns_empty(self):
         """Exception during retrieval returns empty list (lines 286-288)."""
-        import backend.rag as rag
+        from backend import rag
 
         with patch("backend.rag._get_collection", side_effect=Exception("Query failed")):
             result = rag.retrieve_relevant_chunks("query", ["file1"])
@@ -325,7 +313,7 @@ class DeleteDocumentChunksTests(unittest.TestCase):
 
     def test_delete_document_chunks_success(self):
         """Successful deletion returns True."""
-        import backend.rag as rag
+        from backend import rag
 
         mock_collection = MagicMock()
         mock_collection.delete = MagicMock()
@@ -337,7 +325,7 @@ class DeleteDocumentChunksTests(unittest.TestCase):
 
     def test_delete_document_chunks_exception_returns_false(self):
         """Exception returns False (lines 301-303)."""
-        import backend.rag as rag
+        from backend import rag
 
         with patch("backend.rag._get_collection", side_effect=Exception("Delete failed")):
             result = rag.delete_document_chunks("file1")
@@ -349,7 +337,7 @@ class ResetVectorIndexTests(unittest.TestCase):
 
     def test_reset_vector_index_value_error(self):
         """ValueError during delete_collection is caught (line 312-313)."""
-        import backend.rag as rag
+        from backend import rag
 
         mock_client = MagicMock()
         mock_client.delete_collection.side_effect = ValueError("Didn't exist")
@@ -360,8 +348,8 @@ class ResetVectorIndexTests(unittest.TestCase):
 
     def test_reset_vector_index_not_found_error(self):
         """NotFoundError during delete_collection is caught (line 314-315)."""
-        import backend.rag as rag
         import chromadb.errors
+        from backend import rag
 
         mock_client = MagicMock()
         mock_client.delete_collection.side_effect = chromadb.errors.NotFoundError("Not found")
@@ -376,7 +364,7 @@ class CloseClientTests(unittest.TestCase):
 
     def test_close_client_resets_globals(self):
         """close_client resets both client and collection to None."""
-        import backend.rag as rag
+        from backend import rag
 
         rag._client = MagicMock()
         rag._collection = MagicMock()
@@ -576,8 +564,18 @@ class RetrieveRelevantChunksTests(unittest.TestCase):
         self.assertEqual(result, [])
 
     @patch("backend.rag._get_collection")
-    def test_retrieve_chunks_success(self, mock_get_collection):
-        """Successful retrieval returns formatted chunks."""
+    @patch("backend.embeddings.embed_texts", return_value=[[0.0] * 384])
+    def test_retrieve_chunks_success(self, mock_embed, mock_get_collection):
+        """Successful retrieval returns formatted chunks.
+
+        OPT-4 (D-OPT4-1): the query embedding is computed once by
+        the tuned function and passed precomputed
+        (``query_embeddings=``), not via ``query_texts`` — the
+        collection's default EF would rebuild the ONNX session per
+        query. The embedding itself is stubbed here (a fixed 384-dim
+        vector); the real tuned embedding is covered by the bench
+        and `tests/test_opt4_recall_rag.py`.
+        """
         mock_collection = MagicMock()
         mock_get_collection.return_value = mock_collection
 
@@ -598,10 +596,12 @@ class RetrieveRelevantChunksTests(unittest.TestCase):
         self.assertEqual(result[1]["text"], "Chunk 2 text")
         self.assertEqual(result[1]["score"], 0.2)
 
+        mock_embed.assert_called_once_with(["test query"])
         mock_collection.query.assert_called_once_with(
-            query_texts=["test query"],
+            query_embeddings=[[0.0] * 384],
             n_results=5,
-            where={"file_id": {"$in": ["file1"]}}
+            where={"file_id": {"$in": ["file1"]}},
+            include=["documents", "metadatas", "distances"],
         )
 
     @patch("backend.rag._get_collection")
@@ -792,17 +792,12 @@ class IntegrationTests(unittest.TestCase):
     def tearDownClass(cls):
         """Cleanup temp directory."""
         # Ensure client is closed before cleanup
-        try:
+        with suppress(BaseException):
             rag.close_client()
-        except:
-            pass
         import time
         time.sleep(0.5)  # Give Windows time to release file handles
-        try:
+        with suppress(PermissionError):
             cls.temp_dir.cleanup()
-        except PermissionError:
-            # Best effort on Windows
-            pass
 
     def setUp(self):
         rag.reset_vector_index()

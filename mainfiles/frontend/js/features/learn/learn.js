@@ -6,9 +6,11 @@
  * `learning` feature flag is on.
  */
 
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiPost } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
 import { trapFocus } from '../../shared/focus_trap.js';
 import { mountLessonNarration } from './lesson_narration.js';
@@ -19,13 +21,8 @@ const studyStates = new WeakMap();
 
 export async function initLearn() {
   // Navigation via studio rail (core/nav.js) — no per-button wiring needed.
-  let enabled = false;
-  try {
-    const data = await (await apiFetch('/features')).json();
-    enabled = !!(data && data.features && data.features.learning);
-  } catch {
-    enabled = false;
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  const enabled = !!(await getFeatures()).learning;
   if (!enabled) return false;
   // Navigation via studio rail — nothing to unhide.
   return true;
@@ -166,7 +163,14 @@ async function startLesson(root, outline) {
   const state = studyStates.get(root);
   const topic = outline ? state.outlineTopic : root.querySelector('#learnTopic').value.trim();
   if (state.pending || !topic) return;
-  if (hasAnswerDraft(root, state) && !confirm('Discard your unfinished answers and start another lesson?')) return;
+  if (hasAnswerDraft(root, state)) {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard your unfinished answers?',
+      message: 'Your unfinished answers will be permanently removed and another lesson started.',
+      confirmLabel: 'Discard answers',
+    });
+    if (!approvedDiscard) return;
+  }
   const answer = root.querySelector('#learnAnswer');
   const quiz = [...root.querySelectorAll('#learnQuizWrap input')];
   answer.readOnly = true;
@@ -220,7 +224,16 @@ async function generateOutline(root) {
   }
   const wrap = root.querySelector('#learnOutlineWrap');
   const previous = JSON.stringify(outlineSections(root));
-  if (state.pending || (previous !== state.outlineBaseline && !confirm('Replace your edited outline?'))) return;
+  if (state.pending) return;
+  if (previous !== state.outlineBaseline) {
+    const approvedReplace = await showConfirmDialog({
+      title: 'Replace your edited outline?',
+      message: 'Your edited outline will be permanently removed.',
+      confirmLabel: 'Replace',
+      danger: false,
+    });
+    if (!approvedReplace) return;
+  }
   await runStudyRequest(root, 'Generating outline…', 'Outline failed', async () => {
     const data = await (await apiPost('/learn/outline', { topic })).json();
     if (!root.isConnected) return;
@@ -295,8 +308,15 @@ async function generateQuiz(root) {
     return;
   }
   const previousAnswers = quizAnswers(root);
-  if (state.pending || (previousAnswers.some(Boolean) && JSON.stringify(previousAnswers) !== state.gradedAnswers
-    && !confirm('Discard your unfinished quiz and generate another?'))) return;
+  if (state.pending) return;
+  if (previousAnswers.some(Boolean) && JSON.stringify(previousAnswers) !== state.gradedAnswers) {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard your unfinished quiz?',
+      message: 'Your unfinished quiz will be permanently removed and another generated.',
+      confirmLabel: 'Discard quiz',
+    });
+    if (!approvedDiscard) return;
+  }
   const wrap = root.querySelector('#learnQuizWrap');
   await runStudyRequest(root, 'Generating quiz…', 'Quiz failed', async () => {
     const data = await (await apiPost('/learn/quiz', { topic, lesson, num_questions: 5 })).json();
@@ -383,10 +403,17 @@ function breakIntoScenes(root) {
   wrap.scrollIntoView({ block: 'nearest' });
 }
 
-function openLessonPassage(root, markdown, { scene = false } = {}) {
+async function openLessonPassage(root, markdown, { scene = false } = {}) {
   const state = studyStates.get(root);
   if (state.pending) return;
-  if (hasAnswerDraft(root, state) && !confirm('Discard your unfinished answers and change the lesson view?')) return;
+  if (hasAnswerDraft(root, state)) {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard your unfinished answers?',
+      message: 'Your unfinished answers will be permanently removed and another lesson started.',
+      confirmLabel: 'Discard answers',
+    });
+    if (!approvedDiscard) return;
+  }
   showLesson(root, markdown, { scene });
   const passage = root.querySelector('[data-lesson-content]');
   passage.tabIndex = -1;
@@ -479,8 +506,15 @@ export function openSkillImporter(hostEl) {
   let edits = 0;
   const syncDraft = () => setWorkspaceDraftStatus(modal,
     Boolean(contentEl.value.trim() || urlInput.value.trim() || pending));
-  const close = (saved = false) => {
-    if (!saved && modal.dataset.workspaceDraft === 'true' && !confirm('Discard this skill draft?')) return;
+  const close = async (saved = false) => {
+    if (!saved && modal.dataset.workspaceDraft === 'true') {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard this skill draft?',
+        message: 'Your skill draft will be permanently removed.',
+        confirmLabel: 'Discard draft',
+      });
+      if (!approvedDiscard) return;
+    }
     pending?.abort();
     releaseTrap();
     modal.remove();

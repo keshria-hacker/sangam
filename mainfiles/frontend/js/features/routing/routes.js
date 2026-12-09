@@ -9,6 +9,7 @@
  */
 import { getSetting, getSettingsAccount, getSettingsSaveState, setSetting } from '../../shared/settings_store.js';
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
@@ -124,10 +125,8 @@ export async function renderRoutesTab(bodyEl) {
 
       <section class="routes-section">
         <h4>Evaluation tasks</h4>
-        <p class="settings-hint">User-approved tasks that score models on the same prompt. A task only runs after you approve it.</p>
-        <div id="routeEvalTasks"><p class="settings-hint">Loading…</p></div>
-        <div id="routeEvalResults"><p class="settings-hint">Loading…</p></div>
-        <button class="btn-secondary btn-sm" id="evalTaskAdd">+ Add evaluation task</button>
+        <p class="settings-hint">Evaluation tasks now live in Settings → Providers &amp; routing → Evaluation tasks, where you approve them and see the scores.</p>
+        <button class="btn-secondary btn-sm" id="evalTasksOpen" type="button">Open Evaluation tasks</button>
       </section>
 
       <section class="routes-section">
@@ -142,10 +141,14 @@ export async function renderRoutesTab(bodyEl) {
   loadQuota(bodyEl);
   loadPresets(bodyEl);
   loadPerformance(bodyEl);
-  loadEvalTasks(bodyEl);
 
   bodyEl.querySelector('#routeAdd')?.addEventListener('click', () => showRouteForm(bodyEl));
   bodyEl.querySelector('#comboAdd')?.addEventListener('click', () => showComboForm(bodyEl));
+  // REF-5 (D-REF-5-A4): eval tasks moved out — this is a labelled link to
+  // their new home, not a second copy.
+  bodyEl.querySelector('#evalTasksOpen')?.addEventListener('click', () => {
+    import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'eval-tasks')).catch(() => {});
+  });
   // UI-simplify: Quota was a second, smaller copy of Settings → Usage.
   // The numbers stay here on the card; the full view lives in Settings.
   bodyEl.querySelector('#quotaOpen')?.addEventListener('click', () => {
@@ -481,6 +484,26 @@ async function loadPerformance(bodyEl) {
   }
 }
 
+/**
+ * REF-5 (D-REF-5-A4): evaluation tasks as their own Settings section
+ * (Settings → Providers & routing → Evaluation tasks). The same markup
+ * and wiring the Routes tab used to host; the Routes tab keeps a link.
+ */
+export function renderEvalTasksSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-clipboard-check"></i> Evaluation tasks</h3>
+    <div class="sp-section-body">
+      <p class="settings-hint">User-approved tasks that score models on the same prompt. A task only runs after you approve it.</p>
+      <div id="routeEvalTasks"><p class="settings-hint">Loading…</p></div>
+      <div id="routeEvalResults"><p class="settings-hint">Loading…</p></div>
+      <button class="btn-secondary btn-sm" id="evalTaskAdd">+ Add evaluation task</button>
+    </div>`;
+  container.appendChild(wrap);
+  loadEvalTasks(wrap);
+}
+
 async function refreshEvalTasks(bodyEl) {
   const view = bodyEl.querySelector('#routeEvalTasks');
   const resultsView = bodyEl.querySelector('#routeEvalResults');
@@ -601,8 +624,9 @@ function showEvalTaskForm(bodyEl) {
 async function loadQuota(bodyEl) {
   const view = bodyEl.querySelector('#quotaView');
   try {
-    const availability = await (await apiFetch('/features')).json();
-    if (!availability.features?.analytics) {
+    // OPT-8: shared getter — one /features request for the whole startup.
+    const features = await getFeatures();
+    if (!features?.analytics) {
       view.textContent = 'Turn on Analytics in Settings to see usage.';
       return;
     }
@@ -617,7 +641,7 @@ async function loadQuota(bodyEl) {
         <span class="memory-stat"><strong>Estimated cost</strong>${cost}</span>
       </div>
       <p class="settings-hint">Opted-in usage for the last ${Number(data.days || 14)} days.</p>
-      <p class="settings-hint">Set per-run cost caps in Settings → Agents & Safety.</p>`;
+      <p class="settings-hint">Set the per-run cost cap above, under Model performance.</p>`;
   } catch {
     view.textContent = 'Could not load usage.';
   }

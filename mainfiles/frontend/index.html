@@ -16,13 +16,13 @@
 <!-- Vendored (stabilisation batch 8): highlight.js 11.11.0, no CDN dependency -->
 <link id="hljs-theme" rel="stylesheet" href="js/vendor/highlight/github-dark.min.css">
 
-<!-- KaTeX for math rendering (vendored 0.16.9 — no CDN dependency) -->
-<link rel="stylesheet" href="js/vendor/katex/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous">
-<script defer src="js/vendor/katex/katex.min.js" integrity="sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8" crossorigin="anonymous"></script>
-<script defer src="js/vendor/katex/auto-render.min.js" integrity="sha384-+VBxd3r6XgURycqtZ117nYw44OOcIax56Z4dCRWbxyPt0Koah1uHoK0o4+/RRE05" crossorigin="anonymous"></script>
-
-<!-- Mermaid.js for diagram rendering (vendored 10.6.1 — no CDN dependency) -->
-<script defer src="js/vendor/mermaid.min.js"></script>
+<!-- KaTeX for math rendering (vendored 0.16.9 — no CDN dependency).
+     OPT-8: lazy-loaded by shared/markdown.js on first use (ensureKaTeX),
+     not fetched on first load — math is rare, the lib is 277 KB + fonts. -->
+<!-- Mermaid.js for diagram rendering (vendored 10.6.1 — no CDN dependency).
+     OPT-8: lazy-loaded by shared/markdown.js on first use (ensureMermaid),
+     not fetched on first load — the lib is 2.9 MB and only needed when a
+     message actually contains a diagram. -->
 
 <!-- App styles (cache-busting v3 for Paper/Ink design system) -->
 <link rel="stylesheet" href="css/style.css?v=8">
@@ -75,6 +75,14 @@ if (location.protocol === 'file:') {
   <button type="button" class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat">
     <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
   </button>
+  <!-- OPT-7 (D-OPT7-5/D-OPT7-6): theme toggle + notifications bell, mobile header parity with the sidebar footer. -->
+  <button type="button" class="icon-btn" data-theme-toggle title="Toggle theme (Ctrl+Shift+T)" aria-label="Toggle theme">
+    <i class="fa-solid fa-moon" aria-hidden="true"></i>
+  </button>
+  <button type="button" class="icon-btn" data-notifications-bell title="Notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notificationsPanel">
+    <i class="fa-solid fa-bell" aria-hidden="true"></i>
+    <span class="notif-badge" data-notifications-badge hidden>0</span>
+  </button>
 </header>
 
 <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
@@ -85,48 +93,57 @@ if (location.protocol === 'file:') {
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-inner">
 
+      <!-- D-SB-15: the brand is plain, non-interactive branding now —
+           the collapse button (#collapseSidebar) is gone: Abhishek's
+           instruction keeps only New chat, Search and user as sidebar
+           buttons. Width is still adjustable via #sidebarResize below.
+           D-SB-21: the collapse button's MOBILE role — drawer close,
+           labelled "Close menu" — survives as this dedicated button:
+           mobile-layout only (display:none on desktop), it is drawer
+           chrome, not a nav destination. -->
       <div class="sidebar-header">
         <div class="brand">
-          <button class="sidebar-brand-toggle" id="collapseSidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
-            <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
-              <img src="assets/logo.png" alt="Sangam logo" class="app-logo">
-            </span>
-            <span class="sidebar-toggle-icon" aria-hidden="true">
-              <i class="fa-solid fa-angles-left"></i>
-            </span>
-          </button>
+          <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
+            <img src="assets/logo.png" alt="Sangam logo" class="app-logo">
+          </span>
           <span class="brand-name">Sangam</span>
         </div>
+        <button type="button" class="icon-btn sidebar-drawer-close" id="sidebarDrawerClose" title="Close menu" aria-label="Close menu">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
       </div>
 
       <button type="button" class="new-chat-btn" id="newChatBtn" title="Start a new chat (Ctrl K)" aria-keyshortcuts="Control+K Meta+K">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
         <span>New chat</span>
-        <kbd class="kbd-hint" aria-hidden="true">Ctrl K</kbd>
       </button>
 
       <div class="sidebar-search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
         <input type="search" id="searchChats" placeholder="Search chats…" maxlength="200" autocomplete="off" aria-label="Search chat history">
-      </div>
-      <div class="sidebar-history-actions">
-        <button type="button" id="showArchivedChats" class="btn-secondary btn-sm" aria-pressed="false">Archived chats</button>
-        <button type="button" id="chatHistoryFilters" class="btn-secondary btn-sm" aria-haspopup="dialog">Filters</button>
+        <!-- D-SB-5: Filters is a single funnel icon-button docked in the
+             search field (was a full-width pill row shared with Archived).
+             The (n) count rides in the badge + aria-label; the FIN-5
+             zero-chat gate still disables it (sidebar.js syncFilterButton).
+             Archived lives in the dialog now (D-SB-4). -->
+        <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
+          <i class="fa-solid fa-filter" aria-hidden="true"></i>
+          <span class="sidebar-search-filter-count" hidden>0</span>
+        </button>
       </div>
 
-      <nav class="rail-nav" id="railNav" aria-label="Studio navigation">
-        <!-- Populated by core/nav.js -->
-      </nav>
-
+      <!-- D-SB-12: the rail nav (#railNav, Overview/Work/Create/
+           Knowledge/Library) is gone — the destinations live in the
+           command palette (Ctrl+P) and the top-bar workspace tabs. -->
       <nav class="chat-history" id="chatHistory" aria-label="Chat history">
         <!-- Populated by JS -->
       </nav>
 
       <div class="sidebar-footer">
-        <button class="sidebar-footer-btn" id="openContentSearch" type="button" aria-label="Search saved content"
-                title="Search saved content (Ctrl+Shift+F)">
-          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Search saved content</span>
-        </button>
+        <!-- D-SB-13/14: footer Settings and Notifications are gone —
+             Settings lives in the palette (Ctrl+,) + profile popup,
+             Notifications in the palette ("Open notifications"); the
+             profile row is the only footer row left. -->
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false">
           <span class="profile-avatar" id="profileAvatar">N</span>
           <span class="profile-meta">
@@ -160,10 +177,44 @@ if (location.protocol === 'file:') {
       <button class="profile-popup-item" id="preferencesBtn">
         <i class="fa-solid fa-paint-brush" aria-hidden="true"></i> Preferences
       </button>
+      <!-- D-SB-19 (research idea 3): the profile popup is the single
+           drawer for secondary things — Usage and Keyboard shortcuts
+           join Settings/Logout here, on the same paths the palette
+           already offers. -->
+      <button class="profile-popup-item" id="usageBtn">
+        <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Usage
+      </button>
+      <button class="profile-popup-item" id="shortcutsBtn">
+        <i class="fa-solid fa-keyboard" aria-hidden="true"></i> Keyboard shortcuts
+      </button>
       <div class="profile-popup-divider"></div>
       <button class="profile-popup-item logout-btn" id="logoutBtn">
         <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Logout
       </button>
+    </div>
+  </div>
+
+  <!-- ============ NOTIFICATIONS PANEL (OPT-7, D-OPT7-6: entry point for the notifications API) ============ -->
+  <!-- OPT-10: role="region", not "dialog" — this is a non-modal popover
+       (click-outside / Escape close, no focus trap, page stays usable
+       behind it). A dialog role would require aria-modal="true" (D-A11Y-1
+       audit) and modal behaviour; claiming it would mislead screen
+       readers. The bell exposes it via aria-expanded + aria-controls. -->
+  <div class="notifications-panel" id="notificationsPanel" role="region" aria-label="Notifications" hidden>
+    <div class="notifications-panel-card">
+      <div class="notifications-panel-header">
+        <strong>Notifications</strong>
+        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile title="Re-check every notification against its source and clear ones that no longer apply" aria-label="Reconcile notifications — re-check each one against its source">Reconcile</button>
+        <button type="button" class="icon-btn" data-notifications-close aria-label="Close notifications">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <p role="status" data-notifications-status>Loading…</p>
+      <ul data-notifications-list></ul>
+      <!-- FIN-5 (M-P53): cross-link to briefing deliveries — briefings live
+           in Agents › Automations, where each briefing automation has its
+           Deliveries list. -->
+      <p class="notifications-panel-footer"><button type="button" class="btn-secondary btn-sm" data-notifications-briefings title="Scheduled briefings are delivered by automations — see each automation's Deliveries list in Agents › Automations" aria-label="View briefing deliveries in Agents, Automations">View briefing deliveries</button></p>
     </div>
   </div>
 
@@ -237,7 +288,7 @@ if (location.protocol === 'file:') {
               <span>Explain temperature vs. token limit</span>
             </button>
           </div>
-          <p class="welcome-keyhints"><kbd>Ctrl+K</kbd> New chat · <kbd>Ctrl+P</kbd> Commands · <kbd>Ctrl+Shift+C</kbd> Copy response · <kbd>Ctrl+Shift+R</kbd> Regenerate · <kbd>Alt+W</kbd> Toggle web search</p>
+          <p class="welcome-keyhints"><span class="keyhint"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint"><kbd>Ctrl+Shift+C</kbd> Copy response</span><span class="keyhint"><kbd>Ctrl+Shift+R</kbd> Regenerate</span><span class="keyhint"><kbd>Alt+W</kbd> Toggle web search</span></p>
         </div>
 
         <!-- Messages render here -->
@@ -325,7 +376,7 @@ if (location.protocol === 'file:') {
 
         <div class="composer-controls">
           <div class="model-selector" id="modelSelector">
-            <button type="button" class="model-selector-btn" id="modelSelectorBtn" aria-expanded="false" aria-controls="modelDropdown">
+            <button type="button" class="model-selector-btn" id="modelSelectorBtn" aria-expanded="false" aria-controls="modelDropdown" title="Model — the AI that answers your next message. Click to switch models or providers.">
               <span class="provider-dot" style="--dot-color:#D97757"></span>
               <span class="model-name">Loading models…</span>
               <span class="model-provider">Checking providers</span>
@@ -346,25 +397,25 @@ if (location.protocol === 'file:') {
           </div>
 
           <div class="composer-popover-wrap">
-            <button type="button" class="pill-control" id="modeBtn" title="Composer mode" aria-expanded="false" aria-controls="modePopover">
+            <button type="button" class="pill-control" id="modeBtn" title="Mode — how the next reply is made: plain chat, reasoning, tools, research, or open another workspace" aria-expanded="false" aria-controls="modePopover">
               <i class="fa-solid fa-comment" aria-hidden="true"></i><span>Chat</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="toolsBtn" title="Tools for this message" aria-controls="toolsPopover" aria-expanded="false">
+            <button class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
               <i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="toolsPopover" role="group" aria-label="Tools for this message"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="tuneBtn" title="Tune generation" aria-controls="tunePopover" aria-expanded="false">
+            <button class="pill-control" id="tuneBtn" title="Tune generation — reply length, creativity and style for the next reply" aria-controls="tunePopover" aria-expanded="false">
               <i class="fa-solid fa-sliders" aria-hidden="true"></i><span data-tune-summary>Tune</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="runsBtn" title="Open Runs centre" aria-label="Open Runs centre">
+            <button class="pill-control" id="runsBtn" title="Runs — see your finished and running jobs" aria-label="Open Runs">
               <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Runs</span>
             </button>
           </div>
@@ -470,10 +521,13 @@ if (location.protocol === 'file:') {
     <!-- Tool tab view -->
     <div class="tool-view hidden" id="toolView">
       <div class="tool-view-header" id="toolViewHeader">
-        <h2 id="toolViewTitle">Tool</h2>
+        <div class="tool-view-title-wrap">
+          <h2 id="toolViewTitle">Tool</h2>
+          <p class="tool-view-subtitle hidden" id="toolViewSubtitle"></p>
+        </div>
         <div class="tool-view-actions">
           <button type="button" class="btn-secondary btn-sm hidden" id="toolViewSplitClose">Close split</button>
-          <button class="icon-btn ghost" id="toolViewClose" title="Close tab" aria-label="Close tab">
+          <button class="icon-btn ghost" id="toolViewClose" title="Close tab — closes this view; reopen it from the rail, the + menu, or the palette" aria-label="Close tab">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
           </button>
         </div>
@@ -488,18 +542,6 @@ if (location.protocol === 'file:') {
   </main>
 </div>
 
-
-<!-- ============ CONFIRM DIALOG ============ -->
-<div class="confirm-overlay hidden" id="confirmOverlay">
-  <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
-    <h3 id="confirmTitle">Delete chat?</h3>
-    <p id="confirmMessage">This action cannot be undone.</p>
-    <div class="confirm-actions">
-      <button class="btn-secondary" id="confirmCancel">Cancel</button>
-      <button class="btn-danger" id="confirmDelete">Delete</button>
-    </div>
-  </div>
-</div>
 
 <!-- ============ TOAST CONTAINER ============ -->
 <div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
@@ -538,6 +580,7 @@ if (location.protocol === 'file:') {
     <input id="authUsername" name="username" autocomplete="username" minlength="3" required>
     <label for="authPassword">Password</label>
     <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" required>
+    <p class="auth-note hidden" id="authPasswordRules">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
     <label class="auth-confirm hidden" id="authConfirmWrap" for="authConfirmPassword">Confirm password
       <input id="authConfirmPassword" type="password" autocomplete="new-password" minlength="10">
     </label>
@@ -578,6 +621,7 @@ if (location.protocol === 'file:') {
     <input id="authResetToken" required>
     <label for="authResetPassword">New password</label>
     <input id="authResetPassword" type="password" autocomplete="new-password" minlength="10" required>
+    <p class="auth-note">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
     <label for="authResetConfirm">Confirm new password</label>
     <input id="authResetConfirm" type="password" minlength="10" required>
     <p class="auth-error hidden" id="authResetError" role="alert"></p>

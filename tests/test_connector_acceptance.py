@@ -41,7 +41,6 @@ from backend.connector_service import (
 )
 from backend.connectors import validate_manifest
 
-
 # ---------------------------------------------------------------------------
 # Local mock OAuth server (D-CONN-1): stands in for the provider.
 # ---------------------------------------------------------------------------
@@ -93,10 +92,9 @@ def mock_oauth_server():
 
 @pytest.fixture(autouse=True)
 def _master_key(monkeypatch):
-    from cryptography.fernet import Fernet
-
     from backend.config import settings as _settings
     from backend.security import _get_fernet
+    from cryptography.fernet import Fernet
 
     monkeypatch.setattr(_settings, "MASTER_KEY", Fernet.generate_key().decode())
     _get_fernet.cache_clear()

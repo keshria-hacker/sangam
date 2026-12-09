@@ -31,7 +31,6 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-
 from backend.capability_orchestration import capability_decide
 from backend.config import settings
 from backend.research.deep_research import (
