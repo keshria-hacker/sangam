@@ -1137,14 +1137,16 @@ function renderToolPanes() {
   if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}"></i> ${visibleTool.title}`;
   // D-REF-10: Knowledge and Library state in one line what they hold,
   // under the heading, whichever of their tabs is open.
+  // D-TAB-4 (follow-up fix): the subtitle is read from TOOL_DEFS, not
+  // hardcoded a second time — the hardcoded copy went stale the moment
+  // the Library desc gained "reference catalogue", so the Library tab
+  // showed the old line while the registry said the new one.
   const subtitle = $('#toolViewSubtitle');
   if (subtitle) {
     const dest = visibleTool?.tool || (visibleTool?.featId ? resolveFeature(visibleTool.featId)?.dest : null);
-    const subtitleText = dest === 'knowledge'
-      ? 'Your own material — memories, files, research, projects, notebooks.'
-      : dest === 'library'
-        ? 'Reusable tools — skills, MCP servers, extensions, prompts.'
-        : '';
+    const subtitleText = (dest === 'knowledge' || dest === 'library')
+      ? (TOOL_DEFS[dest]?.desc || '')
+      : '';
     subtitle.textContent = subtitleText;
     subtitle.classList.toggle('hidden', !subtitleText);
   }
