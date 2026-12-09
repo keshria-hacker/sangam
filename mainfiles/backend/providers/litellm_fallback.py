@@ -3,10 +3,26 @@ LiteLLM fallback provider - catches any provider not explicitly implemented.
 """
 from typing import Any
 
-import litellm
-
 from .base import BaseProvider, ModelInfo, parse_litellm_stream_chunk
 from .resilience import provider_stream_timeout
+
+
+def __getattr__(name: str) -> Any:
+    """OPT-3 (D-OPT3-1): lazy ``litellm`` attribute (PEP 562).
+
+    ``litellm`` (~1.7 s to import) is no longer imported at module top
+    level, so startup does not pay for it; it is imported on first use
+    inside ``stream_completion``. This hook keeps the
+    ``backend.providers.litellm_fallback.litellm`` attribute resolvable
+    for callers/tests that patch ``litellm.acompletion`` through this
+    module.
+    """
+    if name == "litellm":
+        import litellm
+
+        globals()["litellm"] = litellm
+        return litellm
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class LiteLLMProvider(BaseProvider):
@@ -47,6 +63,10 @@ class LiteLLMProvider(BaseProvider):
             completion_kwargs["reasoning_effort"] = reasoning_effort
         if kwargs.get("tools"):
             completion_kwargs["tools"] = kwargs["tools"]
+
+        # OPT-3 (D-OPT3-1): litellm is imported lazily — it costs ~1.7 s
+        # at startup and is only needed when a live completion runs.
+        import litellm
 
         response = await litellm.acompletion(**completion_kwargs)
         include_metadata = bool(kwargs.get("include_metadata"))

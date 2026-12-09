@@ -14,7 +14,6 @@ guidance.
 from __future__ import annotations
 
 import pytest
-
 from backend.response_intelligence.classification import (
     analyze_request,
     build_conversation_profile,

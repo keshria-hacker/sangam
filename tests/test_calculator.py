@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from backend.capability_orchestration import capability_decide
 from backend.tools.calculator import arithmetic_tool, calculate_arithmetic
 from backend.tools.executor import ToolExecutor

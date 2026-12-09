@@ -1,11 +1,10 @@
 """Compare real Chat shell screenshots with reviewed platform baselines."""
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from PIL import Image, ImageChops
 from playwright.sync_api import expect
-
 
 BASELINES = Path(__file__).resolve().parent / 'visual-baselines' / sys.platform
 VIEWPORTS = {

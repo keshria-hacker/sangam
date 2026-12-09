@@ -16,13 +16,13 @@ _MAINFILES = Path(__file__).resolve().parents[1]
 if str(_MAINFILES) not in sys.path:
     sys.path.insert(0, str(_MAINFILES))
 
-from backend.response_postprocessor import (  # noqa: E402
-    post_process_response,
-)
 from backend.response_intelligence.schema import (  # noqa: E402
     IntentSignal,
     QueryMode,
     ResponseGuidance,
+)
+from backend.response_postprocessor import (  # noqa: E402
+    post_process_response,
 )
 
 TEXT = "The Eiffel Tower is 330 metres tall."

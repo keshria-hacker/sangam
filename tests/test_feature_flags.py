@@ -63,9 +63,8 @@ import pytest
 @pytest.fixture()
 def api_client(monkeypatch, tmp_path):
     """Self-contained app client with fresh DB and isolated flag overrides."""
-    from fastapi.testclient import TestClient
-
     import backend.feature_flags as ff
+    from fastapi.testclient import TestClient
 
     monkeypatch.setattr(ff, "OVERRIDES_PATH", tmp_path / "feature_flags.json")
     ff.reset_for_testing()
@@ -131,3 +130,102 @@ def test_features_api_roundtrip(api_client):
 
     # Restore for other tests.
     api_client.post("/api/features/voice", json={"enabled": True}, headers=h)
+
+
+# ---------------------------------------------------------------- FIN-8 (D-FIN8-2)
+# feature_flags.json used to be a plain write_text + forever-cached
+# in-memory map: two processes toggling different flags lost one
+# (last writer wins on its stale cache), and a reader process never saw
+# another process's toggles. These tests fail on that pattern by
+# construction — each child loads + caches the empty map before either
+# writes, exactly like two long-lived uvicorn workers.
+
+
+def _ff_child_set(path, flag, enabled, ready, go, *, delay=0.1):
+    import backend.feature_flags as ff
+
+    ff.OVERRIDES_PATH = Path(path)
+    ff.reset_for_testing()
+    ff.get_overrides()  # load + cache the (empty) map, as a worker does
+    ready.set()
+    go.wait(timeout=10)
+    import time
+
+    time.sleep(delay)
+    ff.set_override(flag, enabled)
+
+
+def _ff_child_read(path, ready, go, result_q):
+    import backend.feature_flags as ff
+
+    ff.OVERRIDES_PATH = Path(path)
+    ff.reset_for_testing()
+    ff.get_overrides()  # cache the (empty) map, as a worker does
+    ready.set()
+    go.wait(timeout=10)
+    import time
+
+    time.sleep(0.6)  # the writer lands its toggle in this window
+    # "analytics" defaults False (opt-in), so True here proves the reader
+    # saw the other process's toggle — "voice" defaults True and would
+    # pass even on a stale cache.
+    result_q.put(ff.is_enabled("analytics"))
+
+
+def test_cross_process_set_override_loses_nothing(monkeypatch, tmp_path):
+    """Two processes toggling different flags: both overrides survive."""
+    import multiprocessing as mp
+
+    import backend.feature_flags as ff
+
+    path = tmp_path / "feature_flags.json"
+    monkeypatch.setattr(ff, "OVERRIDES_PATH", path)
+    ff.reset_for_testing()
+    ctx = mp.get_context("fork")
+    ready_a, ready_b = ctx.Event(), ctx.Event()
+    go = ctx.Event()
+    pa = ctx.Process(target=_ff_child_set,
+                     args=(str(path), "voice", True, ready_a, go),
+                     kwargs={"delay": 0.1})
+    pb = ctx.Process(target=_ff_child_set,
+                     args=(str(path), "analytics", True, ready_b, go),
+                     kwargs={"delay": 0.3})
+    pa.start()
+    pb.start()
+    assert ready_a.wait(timeout=10) and ready_b.wait(timeout=10)
+    go.set()
+    pa.join(timeout=10)
+    pb.join(timeout=10)
+    assert pa.exitcode == 0 and pb.exitcode == 0, (pa.exitcode, pb.exitcode)
+    ff.reset_for_testing()
+    overrides = ff.get_overrides()
+    assert overrides.get("voice") is True, overrides
+    assert overrides.get("analytics") is True, overrides
+
+
+def test_cross_process_toggle_visible_to_cached_reader(monkeypatch, tmp_path):
+    """A process that cached the empty map sees a toggle another lands."""
+    import multiprocessing as mp
+
+    import backend.feature_flags as ff
+
+    path = tmp_path / "feature_flags.json"
+    monkeypatch.setattr(ff, "OVERRIDES_PATH", path)
+    ff.reset_for_testing()
+    ctx = mp.get_context("fork")
+    ready_r, ready_w = ctx.Event(), ctx.Event()
+    go = ctx.Event()
+    result_q = ctx.SimpleQueue()
+    pr = ctx.Process(target=_ff_child_read,
+                     args=(str(path), ready_r, go, result_q))
+    pw = ctx.Process(target=_ff_child_set,
+                     args=(str(path), "analytics", True, ready_w, go),
+                     kwargs={"delay": 0.1})
+    pr.start()
+    pw.start()
+    assert ready_r.wait(timeout=10) and ready_w.wait(timeout=10)
+    go.set()
+    pr.join(timeout=10)
+    pw.join(timeout=10)
+    assert pr.exitcode == 0 and pw.exitcode == 0, (pr.exitcode, pw.exitcode)
+    assert result_q.get() is True

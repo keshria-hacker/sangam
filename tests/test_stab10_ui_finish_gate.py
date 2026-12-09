@@ -1,6 +1,8 @@
 """Tests enforcing the checkable parts of the UI finish gate (batch 10, D-STAB10-6).
 
-The gate itself is docs/planning/UI_FINISH_GATE.md (seven items). The
+The gate itself is docs/planning/UI_FINISH_GATE.md (ten items since
+the polish round added items 9-10 and the 3-round cap, D-POL-0c; eight
+items since FIN-2 added the theme contrast check, D-FIN-2-3). The
 parts a test can judge are asserted here; focus order and empty/error/
 loading states are checklist items verified by reading the rendered page,
 not by assertion — a test that pretended to judge them would be fixture
@@ -44,11 +46,11 @@ REQUIRED_GROUPS = {
 
 def test_slop_checker_runs_clean():
     proc = subprocess.run([sys.executable, "scripts/design-slop-check.py"],
-                          cwd=ROOT, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
-def test_gate_doc_exists_and_names_all_seven_items():
+def test_gate_doc_exists_and_names_all_eight_items():
     text = GATE_DOC.read_text()
     for phrase in (
         "Design-slop checker clean",
@@ -58,8 +60,24 @@ def test_gate_doc_exists_and_names_all_seven_items():
         "Focus order sane",
         "Empty / error / loading states present",
         "Recorded with browser evidence",
+        "Theme contrast check",
+        "Rendered polish check",
+        "Tinted-surface contrast",
+        "Round cap and waivers",
+        "at most **3 rounds**",
     ):
         assert phrase in text, f"gate doc is missing item: {phrase}"
+
+
+def test_gate_item_eight_contrast_probe_exists():
+    """FIN-2 (D-FIN-2-3): the gate's 8th item names the probe function,
+    and the shared module exports it."""
+    text = GATE_DOC.read_text()
+    assert "checkThemeContrastPairs()" in text
+    module = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
+    assert "export function checkThemeContrastPairs" in module
+    assert "export function checkSavedThemeContrast" in module
+    assert "CONTRAST_AA_MIN = 4.5" in module
 
 
 def test_exactly_one_reduced_motion_block_and_attribute_rule():
@@ -101,7 +119,7 @@ def test_responsive_checker_lists_all_twelve_surface_groups():
 def test_review_checklist_skill_carries_the_gate():
     text = SKILL.read_text()
     assert "Design-slop gate" in text, "review-checklist SKILL.md has no Design-slop gate section"
-    assert "version: 1.1.0" in text, "review-checklist skill version was not bumped to 1.1.0"
+    assert "version: 1.3.0" in text, "review-checklist skill version was not bumped to 1.3.0 (FIN-9 final pass, D-FIN9-F-4)"
     assert "design-slop-check.py" in text
     assert "docs/planning/UI_FINISH_GATE.md" in text
     assert len(text.splitlines()) <= 500, "SKILL.md exceeds the 500-line cap"

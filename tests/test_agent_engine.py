@@ -44,7 +44,7 @@ def test_instincts_record_and_reinforce(tmp_path, monkeypatch):
 # --- code graph -----------------------------------------------------------
 
 def test_code_graph_build_and_explain(tmp_path):
-    from backend.code_graph import build_graph, explain, find_path
+    from backend.code_graph import build_graph, explain
     (tmp_path / "a.py").write_text("def foo():\n    bar()\n\ndef bar():\n    pass\n")
     (tmp_path / "b.py").write_text("from a import foo\ndef baz():\n    foo()\n")
     g = build_graph(tmp_path)
@@ -105,7 +105,7 @@ async def test_run_agent_tool_loop(monkeypatch):
         assert name == "web_search"
         return {"results": ["r1"]}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None,
                                            tool_names=["web_search"], max_iterations=5)]
@@ -123,7 +123,7 @@ async def test_run_agent_llm_error(monkeypatch):
     async def boom(model_id, messages, tools, db, user_id=None):
         raise RuntimeError("no key")
     monkeypatch.setattr(ca, "_llm_with_tools", boom)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None, max_iterations=2)]
     assert steps[-1].kind == "error"
@@ -143,7 +143,7 @@ async def test_run_agent_max_iterations(monkeypatch):
     async def _ok_tool(n, a):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", _ok_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None,
                                            tool_names=["web_search"], max_iterations=3)]
@@ -154,8 +154,8 @@ async def test_run_agent_max_iterations(monkeypatch):
 # --- new endpoints ----------------------------------------------------------
 
 def _openapi_paths():
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     c = TestClient(app)
     return list(c.get("/openapi.json").json()["paths"].keys())
 

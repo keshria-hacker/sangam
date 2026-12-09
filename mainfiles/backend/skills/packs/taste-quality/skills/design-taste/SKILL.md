@@ -6,8 +6,8 @@ invocation: both
 description: "Frontend taste discipline: remove ornaments and add substance \u2014 larger type, fields of colour, real content \u2014 so a page reads as designed, not decorated. Check the result against a short rubric before shipping. Use when reviewing or polishing frontend design before shipping."
 tags: [design, frontend, taste, critique]
 triggers: ["design this page", "make it look good", "frontend design", "improve the ui"]
-version: 1.0.0
-last_reviewed: 2026-10-26
+version: 1.2.0
+last_reviewed: 2026-12-08
 ---
 
 # Design Taste
@@ -32,6 +32,36 @@ thin; adding decoration alone leaves it cluttered.
   nothing about understanding, remove it.
 - No generic gradient blobs, no stock icon soup, no border for the
   sake of a border.
+
+## Theme rules (Phase 2D, FIN-1 — 2026-12-08)
+
+- **Tokens first.** Colour, spacing and radii come from the token set in
+  `style.css`, never from a hardcoded literal. A new hardcoded colour,
+  spacing or px value is a design failure, not a shortcut (enforced by
+  the design-slop checker, SLOP-01…SLOP-07).
+- **The 41 overridable tokens are the customisation boundary.**
+  Only the allowlist in `shared/theme_tokens.js` (Accent 3, Surfaces 7,
+  Text 4, Borders 3, Semantic 10, Code chrome 5, Corner radius 9 —
+  contract `docs/extensions/CONTRACT.md`) may be overridden per user.
+  Type/spacing/layout scales, shadows and the syntax-highlight palette
+  stay internal and preset-linked.
+- **Contrast is measured, not eyeballed.** A derived accent pair
+  (`--accent` → `--accent-soft` / `--on-accent`) must clear WCAG AA
+  (4.5:1) by computed-style probe; an explicit `--on-accent` override
+  is the user's own choice and is never silently "fixed".
+- **No arbitrary CSS injection, ever.** No free-form stylesheet field:
+  a stored stylesheet runs in every surface, breaks the slop checker
+  and makes the breakage unreproducible (D-FIN-4). The token set is
+  the customisation boundary.
+- **Presets are the four modes.** Paper (light), Ink (dark), System
+  (follows OS), High contrast — no invented fifth house style. The
+  visual Theme Studio (colour pickers, preview strip, named saved
+  themes, import/export) and the free accent picker are live (Phase 2D
+  FIN-2/FIN-3): the Studio is the editor, with plain-language labels
+  and no raw CSS variable names; the Accent section is the single
+  `--accent` control (picker + hex/rgb + the 3 fixed accents as
+  swatches), and a saved theme captures the accent preset active at
+  save time.
 
 ## Before shipping — the rubric
 

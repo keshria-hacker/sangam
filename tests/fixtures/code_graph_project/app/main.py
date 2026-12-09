@@ -1,7 +1,7 @@
 """Entry point."""
 
-from app.services import serve
 from app.core import compute
+from app.services import serve
 
 
 def main():

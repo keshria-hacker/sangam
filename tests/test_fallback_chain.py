@@ -12,6 +12,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
+import contextlib
+
 import pytest
 
 
@@ -59,7 +61,6 @@ async def test_fallback_chain_fallback():
 @pytest.mark.asyncio
 async def test_circuit_breaker_opens():
     from backend.providers.fallback_chain import FallbackChain
-    from backend.providers.resilience import CircuitOpenError
 
     chain = FallbackChain()
     chain.configure(["flaky"])
@@ -69,10 +70,8 @@ async def test_circuit_breaker_opens():
 
     # Trip the breaker with multiple failures
     for _ in range(5):
-        try:
+        with contextlib.suppress(RuntimeError):
             await chain.execute(_always_fail, "flaky")
-        except RuntimeError:
-            pass
 
     # Breaker should now be open
     states = chain.get_states()

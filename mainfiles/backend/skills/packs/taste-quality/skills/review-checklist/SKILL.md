@@ -6,8 +6,8 @@ invocation: both
 description: "Severity-tiered code review: report every finding as blocker, suggestion, or nit on one shared scale, so reviews from different reviewers are comparable and blockers can never hide in prose. Use when reviewing a change and findings must be severity-tiered and comparable."
 tags: [review, checklist, severity, code-review]
 triggers: ["review this", "check this change", "review the diff"]
-version: 1.1.0
-last_reviewed: 2026-12-07
+version: 1.3.0
+last_reviewed: 2026-12-08
 ---
 
 # Review Checklist
@@ -41,10 +41,11 @@ Write findings as tiered lines, one per line:
 ## Design-slop gate
 
 A UI change is not done until it passes the finish gate in
-`docs/planning/UI_FINISH_GATE.md` (seven items: slop checker clean,
+`docs/planning/UI_FINISH_GATE.md` (eight items: slop checker clean,
 rendered consistency checker passes, tokens used, reduced motion
 respected, focus order sane, empty/error/loading states present,
-recorded with browser evidence). Enforce the checkable parts, don't
+theme contrast check on every saved theme, recorded with browser
+evidence). Enforce the checkable parts, don't
 just read them:
 
 - Run the design-slop checker (`design-slop-check.py`, in the repo
@@ -59,3 +60,29 @@ just read them:
   missing at the narrow width; dialogs fit the viewport.
 - A change that passes the tests but looks wrong in the rendered page
   still fails — behaviour wins over counts. Read the rendered page.
+
+## Theme rules (Phase 2D, FIN-1 — 2026-12-08)
+
+A UI change that touches theming is also judged on these (contract:
+`docs/extensions/CONTRACT.md`; token set: `shared/theme_tokens.js`):
+
+- A theme-token change outside the 41-token allowlist is a
+  🔴 blocker — the allowlist is the customisation boundary; type/spacing/
+  layout tokens, shadows and the syntax-highlight palette stay internal.
+- A derived accent pair (`--accent` → `--accent-soft` / `--on-accent`)
+  that fails WCAG AA (4.5:1) on the computed-style probe is a
+  🔴 blocker — the guard guarantees derived pairs by construction, so a
+  failing probe means the derivation itself is broken, not the choice.
+- An explicit `--on-accent` override with low contrast is a
+  🟡 suggestion, never a blocker — the guard covers derived pairs only
+  and an explicit override is the user's own choice (D-FIN-1-3).
+- Any free-form stylesheet field / arbitrary CSS injection is a
+  🔴 blocker (D-FIN-4) — stored styles run in every surface and make
+  breakage unreproducible. The token set is the boundary.
+- The theme-contrast check is the 8th finish-gate item (Phase 2D FIN-2,
+  D-FIN-2-3): every saved theme's effective accent/on-accent and
+  text/background pairs are probed against WCAG AA (4.5:1) by
+  `checkThemeContrastPairs()` in `shared/saved_themes.js`, live in the
+  Theme Studio. A derived pair that fails AA is a 🔴 blocker (the guard
+  guarantees derived pairs by construction); an explicit low-contrast
+  pair only warns live and is a 🟡 suggestion, never a blocker.

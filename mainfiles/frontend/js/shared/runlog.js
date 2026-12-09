@@ -1,7 +1,7 @@
 /**
  * RunLog — shared live execution log component (Sangam-native).
  *
- * Used by Code Agent, Design Studio, Agent mode, and (later) Teams/Learn.
+ * Used by Code Agent, Design, Agent mode, and (later) Teams/Learn.
  * Renders thought / tool_call / tool_result / done / error steps.
  * One implementation, no copy-paste.
  */

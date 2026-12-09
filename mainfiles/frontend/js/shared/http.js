@@ -156,6 +156,17 @@ export async function apiPut(path, body, throwOnError = true) {
 }
 
 /**
+ * PATCH request helper with JSON body (OPT-7: file rename).
+ */
+export async function apiPatch(path, body, throwOnError = true) {
+  return apiFetch(path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }, throwOnError);
+}
+
+/**
  * DELETE request helper.
  */
 export async function apiDelete(path, throwOnError = true) {

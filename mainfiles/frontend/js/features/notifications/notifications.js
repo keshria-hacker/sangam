@@ -1,0 +1,144 @@
+/**
+ * Notifications — header bell + popup panel for the notifications API
+ * (OPT-7, D-OPT7-6).
+ *
+ * The API (GET /notifications, POST /notifications/{id}/read,
+ * POST /notifications/reconcile) already worked; there was no UI entry
+ * point. The bell lives in the sidebar footer and the mobile topbar
+ * ([data-notifications-bell]); the panel is #notificationsPanel in
+ * index.html, styled on the profile-popup pattern.
+ */
+import { apiFetch, apiPost } from '../../shared/http.js';
+
+console.log('[Module] notifications.js loaded');
+
+let wired = false;
+
+function setBadge(unread) {
+  for (const badge of document.querySelectorAll('[data-notifications-badge]')) {
+    badge.hidden = !(unread > 0);
+    badge.textContent = String(unread);
+  }
+}
+
+function setExpanded(open) {
+  for (const bell of document.querySelectorAll('[data-notifications-bell]')) {
+    bell.setAttribute('aria-expanded', String(open));
+  }
+}
+
+function renderList(panel, notes) {
+  const list = panel.querySelector('[data-notifications-list]');
+  const status = panel.querySelector('[data-notifications-status]');
+  if (!list || !status) return;
+  const unread = notes.filter((n) => !n.read).length;
+  setBadge(unread);
+  status.textContent = notes.length
+    ? `${notes.length} notification${notes.length === 1 ? '' : 's'} · ${unread} unread`
+    : 'No notifications yet.';
+  list.replaceChildren(...notes.map((note) => {
+    const item = document.createElement('li');
+    item.className = 'notif-item' + (note.read ? '' : ' notif-unread');
+    const title = document.createElement('strong');
+    title.textContent = note.title || note.kind || 'Notification';
+    const body = document.createElement('p');
+    body.textContent = note.body || '';
+    item.append(title, body);
+    if (!note.read) {
+      const mark = document.createElement('button');
+      mark.type = 'button';
+      mark.className = 'btn-secondary btn-sm';
+      mark.textContent = 'Mark read';
+      mark.setAttribute('aria-label', `Mark “${note.title || note.kind || 'notification'}” read`);
+      mark.addEventListener('click', async () => {
+        mark.setAttribute('aria-disabled', 'true');
+        try {
+          await apiPost(`/notifications/${encodeURIComponent(note.id)}/read`, {});
+          await loadNotifications(panel);
+        } catch (error) {
+          status.textContent = `Could not mark the notification read. ${error.message}`;
+        } finally {
+          mark.removeAttribute('aria-disabled');
+        }
+      });
+      item.append(mark);
+    }
+    return item;
+  }));
+}
+
+async function loadNotifications(panel) {
+  const status = panel.querySelector('[data-notifications-status]');
+  try {
+    const data = await (await apiFetch('/notifications')).json();
+    if (!panel.isConnected) return;
+    renderList(panel, Array.isArray(data.notifications) ? data.notifications : []);
+  } catch (error) {
+    if (panel.isConnected && status) status.textContent = `Could not load notifications. ${error.message}`;
+  }
+}
+
+export function initNotifications() {
+  if (wired) return;
+  wired = true;
+  const panel = document.getElementById('notificationsPanel');
+  if (!panel) return;
+  const bells = [...document.querySelectorAll('[data-notifications-bell]')];
+  if (!bells.length) return;
+
+  const close = () => {
+    panel.hidden = true;
+    setExpanded(false);
+  };
+  const toggle = () => {
+    const willOpen = panel.hidden;
+    panel.hidden = !willOpen;
+    setExpanded(willOpen);
+    if (willOpen) void loadNotifications(panel);
+  };
+  for (const bell of bells) bell.addEventListener('click', toggle);
+  panel.querySelector('[data-notifications-close]')?.addEventListener('click', close);
+  // FIN-5 (M-P53): inbox cross-link — briefings live in Agents ›
+  // Automations, where each briefing automation has its Deliveries list.
+  panel.querySelector('[data-notifications-briefings]')?.addEventListener('click', () => {
+    close();
+    import('../tabs/tabs.js').then(({ showToolSub }) =>
+      showToolSub('agents', 'data-agentsub', 'automations'));
+  });
+  panel.querySelector('[data-notifications-reconcile]')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const status = panel.querySelector('[data-notifications-status]');
+    button.setAttribute('aria-disabled', 'true');
+    try {
+      await apiPost('/notifications/reconcile', {});
+      await loadNotifications(panel);
+    } catch (error) {
+      if (status) status.textContent = `Could not reconcile notifications. ${error.message}`;
+    } finally {
+      button.removeAttribute('aria-disabled');
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (!panel.hidden && !panel.contains(event.target)
+      && !event.target.closest('[data-notifications-bell]')) close();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !panel.hidden) close();
+  });
+  // Badge count on load (quiet failure: a badge that cannot load stays hidden).
+  apiFetch('/notifications?unread_only=true').then((r) => r.json()).then((data) => {
+    if (panel.isConnected) setBadge((data.notifications || []).length);
+  }).catch(() => {});
+}
+
+/** D-SB-14: the sidebar bell is gone, so the command palette is the
+ *  desktop entry point to the inbox ("Open notifications"). Opens the
+ *  panel and loads it, whether or not any bell is visible — the mobile
+ *  topbar bell still exists, so `initNotifications` stays wired. */
+export function openNotificationsPanel() {
+  const panel = document.getElementById('notificationsPanel');
+  if (!panel) return;
+  panel.hidden = false;
+  setExpanded(true);
+  void loadNotifications(panel);
+}

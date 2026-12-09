@@ -61,7 +61,7 @@ mentioned-only, 30 not-reviewed — see the inventory's `review_status` field).
   activation, focus and panel relationships inform the local repair — master
   report). No example source copied.
 - **Adopted:** Library tablist automatic activation
-  (`mainfiles/frontend/js/features/library/library.js:123`, SG-0033 decision
+  (`mainfiles/frontend/js/features/library/library.js:129`, SG-0033 decision
   2026-12-04); tab focus restored by stable tab identity
   (`mainfiles/frontend/js/features/tabs/tabs.js`). See `ADAPTED_CODE_REGISTER.md` A5.
 

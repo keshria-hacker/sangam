@@ -7,6 +7,7 @@
  * don't change.
  */
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
@@ -30,12 +31,8 @@ export async function initVoice() {
     micBtn.dataset.wired = '1';
     micBtn.addEventListener('click', toggleRecording);
   }
-  try {
-    const data = await (await apiFetch('/features')).json();
-    voiceEnabled = !!(data && data.features && data.features.voice);
-  } catch {
-    voiceEnabled = false;
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  voiceEnabled = !!(await getFeatures()).voice;
   if (!voiceEnabled) return false;
   window.__sangamVoice = true;
   try {
@@ -110,16 +107,20 @@ export async function renderVoiceSettings(host) {
   const ttsEngine = status.tts_engine;
   const sttEngine = status.stt_engine;
 
-  let voicesHtml = '<span class="memory-stat">default voice</span>';
+  // D-POL-10 (R-38): an empty voice list must say so — a bare
+  // "default voice" chip reads as a blank control. The install hint
+  // for the engines=none case already sits below this block.
+  let voicesHtml = '<span class="memory-stat">default voice</span>'
+    + '<span class="settings-hint">No other voices installed.</span>';
   try {
     const voices = await (await apiFetch('/voice/voices')).json();
     if (Array.isArray(voices) && voices.length) {
       voicesHtml = `<select data-voice-select class="provider-key-input" aria-label="TTS voice">` +
         `<option value="">Default voice</option>` +
-        voices.map((v) => `<option value="${escapeHtml(v.id)}"${voiceId === v.id ? ' selected' : ''}>${escapeHtml(v.name)} (${escapeHtml(v.engine)})</option>`).join('') +
+        voices.map((v) => `<option value="${escapeHtml(v.id)}"${getSetting('voiceId') === v.id ? ' selected' : ''}>${escapeHtml(v.name)} (${escapeHtml(v.engine)})</option>`).join('') +
         `</select>`;
     }
-  } catch { /* keep default */ }
+  } catch { /* keep the explanatory default */ }
 
   host.innerHTML = `
     <div class="memory-stats">
@@ -130,7 +131,7 @@ export async function renderVoiceSettings(host) {
     <div class="voice-settings-row">
       <span class="switch-label">Read responses aloud automatically</span>
       <label class="switch">
-        <input type="checkbox" data-voice-autospeak${voiceAutoSpeak ? ' checked' : ''}>
+        <input type="checkbox" data-voice-autospeak${getSetting('voiceAutoSpeak') ? ' checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
     </div>

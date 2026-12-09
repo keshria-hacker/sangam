@@ -3,20 +3,19 @@
 Test script for enhanced provider routing system
 """
 import sys
-import os
+from pathlib import Path
 
 # Add the project root to Python path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 def test_enhanced_strategies():
     """Test the enhanced routing strategies in isolation"""
     # Import only our enhanced strategies module
     from backend.providers.enhanced.strategies import (
-        create_example_candidates,
         EnhancedRouter,
         RoutingContext,
         TaskType,
-        ProviderCandidate
+        create_example_candidates,
     )
 
     print("=== Testing Enhanced Provider Routing System ===\n")

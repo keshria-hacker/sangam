@@ -1,0 +1,180 @@
+"""json_store.py — locked, atomic read-modify-write for small JSON stores
+(D-OPT9-3).
+
+Three stores had the same lost-update race: the hook approval queue
+(``hook_monitor.ApprovalQueue``), the phone-approval tokens
+(``phone_approval.PhoneApprovalStore``), and the hive breaker state
+(``api_routes.deep_routes._breaker_level``). Each loaded its file once,
+mutated an in-memory copy, and persisted a whole-file tmp+replace — and
+the HTTP routes build a FRESH store per request, so two concurrent
+requests (or the hook-monitor CLI process vs the server) each loaded,
+mutated their own copy, and persisted: last writer wins, the other's
+approval / token / breaker beat is silently lost. The breaker writer
+was worse still: plain ``read_text`` + plain ``write_text``, no
+tmp+rename at all.
+
+This module is the one fix for all three. ``atomic_update`` serialises
+writers at two levels and makes the read-modify-write one indivisible
+step:
+
+- In-process: one ``threading.RLock`` per resolved path, so threads in
+  this process (two concurrent HTTP requests) cannot interleave.
+- Cross-process: an ``fcntl.flock`` exclusive lock on a ``<path>.lock``
+  sidecar, so the hook-monitor CLI process and the server cannot
+  interleave either. Unix-only by nature; where ``fcntl`` is
+  unavailable the thread lock still applies and the cross-process
+  half is skipped (documented, not silent — see ``_flock``).
+- Inside both locks the file is re-read fresh, the caller's mutation
+  runs against that fresh state, and the result is written to a
+  unique tmp file in the same directory + ``fsync`` + ``os.replace``
+  + directory ``fsync`` — so a reader (or a crash mid-write) sees
+  the old complete file or the new complete file, never a torn one,
+  and two writers can never share a tmp name.
+
+Readers need no lock: ``os.replace`` is atomic, so a plain read sees
+one complete generation or the other. A missing file yields the
+caller's ``default``; a corrupt (unparseable / wrong-shape) file also
+yields ``default`` — the stores' existing "corrupt store starts
+empty" behaviour, preserved deliberately.
+
+The lock file is created on demand next to the store and never
+deleted (it is tiny and re-used by every later writer). Locks are
+always released (``try/finally``); a failure to create the lock file
+(e.g. a read-only directory) degrades to the thread lock alone rather
+than failing the write.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import uuid
+from collections.abc import Callable
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-Unix platforms
+    fcntl = None  # type: ignore[assignment]
+
+# Per-path process-wide locks, keyed by resolved absolute path.
+_registry_lock = threading.Lock()
+_path_locks: dict[str, threading.RLock] = {}
+
+
+def _lock_for(path: Path) -> threading.RLock:
+    """The process-wide lock for one store path (created once)."""
+    # resolve() is non-strict: the same key before and after the file
+    # is created, so two lock objects can never guard one store.
+    key = str(Path(path).resolve())
+    with _registry_lock:
+        lock = _path_locks.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _path_locks[key] = lock
+        return lock
+
+
+def read_json(path: str | Path, default: Any) -> Any:
+    """Read a JSON store file; missing or corrupt yields ``default``.
+
+    Safe for concurrent readers: writers publish via atomic rename,
+    so this sees one complete generation or the other, never a torn
+    file. Returns ``default`` (not a copy) when the file is absent
+    or unparseable — callers treat that as "empty store".
+    """
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError, ValueError):
+        return default
+
+
+def read_json_locked(path: str | Path, default: Any) -> Any:
+    """Like :func:`read_json`, but under the path's process-wide lock.
+
+    For long-lived store instances refreshing their in-memory state:
+    the lock orders the read against a concurrent in-process
+    ``atomic_update`` (whose tmp+replace is already atomic for
+    readers, so this is ordering, not torn-read protection).
+    """
+    store_path = Path(path)
+    with _lock_for(store_path):
+        return read_json(store_path, default)
+
+
+def _fsync_dir(directory: Path) -> None:
+    """Best-effort directory fsync so the rename itself is durable."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        with suppress(OSError):
+            os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_update(
+    path: str | Path, mutate: Callable[[Any], tuple[Any, Any]], default: Any = None
+) -> tuple[Any, Any]:
+    """Atomically read-modify-write a JSON store.
+
+    ``mutate(current)`` receives the freshly-read store contents (or
+    ``default`` when the file is missing/corrupt) and returns
+    ``(new_data, result)``; ``new_data`` is persisted and ``result``
+    is returned to the caller alongside it, so the mutation and its
+    outcome are computed from the same fresh state, inside the lock.
+
+    Returns ``(new_data, result)``. The store file's parent directory
+    is created if needed. The tmp file carries pid + thread id + a
+    random suffix, so two writers can never share one even if the
+    file lock were somehow bypassed.
+    """
+    store_path = Path(path)
+    lock = _lock_for(store_path)
+    with lock:
+        lock_path = store_path.with_name(store_path.name + ".lock")
+        lock_fd = None
+        if fcntl is not None:
+            try:
+                store_path.parent.mkdir(parents=True, exist_ok=True)
+                lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
+                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            except OSError:
+                # Read-only directory, deleted parent, etc.: degrade to
+                # the thread lock alone rather than failing the write.
+                if lock_fd is not None:
+                    with suppress(OSError):
+                        os.close(lock_fd)
+                    lock_fd = None
+        try:
+            current = read_json(store_path, default)
+            new_data, result = mutate(current)
+            store_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = store_path.with_name(
+                f".{store_path.name}.{os.getpid()}."
+                f"{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp"
+            )
+            try:
+                with tmp.open("w", encoding="utf-8") as fh:
+                    fh.write(json.dumps(new_data, indent=2))
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                tmp.replace(store_path)
+            finally:
+                with suppress(OSError):
+                    tmp.unlink(missing_ok=True)
+            _fsync_dir(store_path.parent)
+            return new_data, result
+        finally:
+            if lock_fd is not None:
+                try:
+                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                finally:
+                    os.close(lock_fd)

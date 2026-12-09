@@ -32,12 +32,13 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 from unittest.mock import AsyncMock  # noqa: E402
 
-from backend import llm  # noqa: E402
+from backend import (
+    llm,  # noqa: E402
+    websearch,  # noqa: E402
+)
 from backend import ratelimit as _ratelimit  # noqa: E402
-from backend import websearch  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
-    AsyncSessionLocal,
     Base,
     get_engine,
     reset_engine_for_testing,
@@ -91,8 +92,8 @@ async def auth_client(client):
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     """Minimal SSE frame parser for assertions (event line + data)."""
     frames = []
-    for block in text.split("\n\n"):
-        block = block.strip()
+    for raw_block in text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         ev = None

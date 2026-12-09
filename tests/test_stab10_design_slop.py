@@ -143,14 +143,14 @@ def test_waiver_count_is_capped():
 
 def test_checker_is_clean_on_the_fixed_tree():
     proc = subprocess.run([sys.executable, str(CHECKER)], cwd=ROOT,
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "0 FAIL" in proc.stdout
 
 
 def test_checker_json_output_parses():
     proc = subprocess.run([sys.executable, str(CHECKER), "--json"], cwd=ROOT,
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     data = json.loads(proc.stdout)
     assert data["findings"] is not None

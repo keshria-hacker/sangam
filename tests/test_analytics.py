@@ -62,16 +62,16 @@ async def test_record_event_stores(tmp_path):
     async with maker() as db:
         uid = await _make_user(db, "analytics_u1")
         # Phase 8 C: analyticsOptIn must be set for events to record.
-        from backend.models import UserPreference
         import json as _json
+
+        from backend.models import UserPreference
         db.add(UserPreference(user_id=uid, settings_json=_json.dumps({'analyticsOptIn': True})))
         await db.commit()
         assert await record_event(db, uid, ae.MESSAGE_SENT, {"model": "m1"}) is True
         assert await record_event(db, uid, ae.TEAM_RUN, {"team_id": "research"}) is True
 
-        from sqlalchemy import func, select
-
         from backend.models import AnalyticsEvent
+        from sqlalchemy import func, select
 
         count = await db.scalar(select(func.count()).select_from(AnalyticsEvent))
         assert count == 2
@@ -123,8 +123,9 @@ async def test_get_stats_aggregates(tmp_path):
         uid = await _make_user(db, "analytics_u2")
         other = await _make_user(db, "analytics_u3")
         # Phase 8 C: analyticsOptIn must be set for events to record.
-        from backend.models import UserPreference
         import json as _json
+
+        from backend.models import UserPreference
         for u in (uid, other):
             db.add(UserPreference(user_id=u, settings_json=_json.dumps({'analyticsOptIn': True})))
         await db.commit()

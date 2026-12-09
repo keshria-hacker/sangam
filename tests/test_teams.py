@@ -43,7 +43,7 @@ def test_list_teams():
 
 # --- runner ----------------------------------------------------------------
 
-async def _fake_complete(model_id, messages, db, temperature=0.7, max_tokens=2000, user_id=None):
+async def _fake_complete(model_id, messages, db, *, temperature=0.7, max_tokens=2000, user_id=None):
     system = messages[0]["content"]
     if "coordinator" in system.lower():
         return "SYNTHESIS of specialists"
@@ -59,9 +59,9 @@ async def _fake_complete(model_id, messages, db, temperature=0.7, max_tokens=200
 async def test_run_team_fan_out_fan_in(monkeypatch):
     calls = []
 
-    async def tracking(model_id, messages, db, temperature=0.7, max_tokens=2000, user_id=None):
+    async def tracking(model_id, messages, db, *, temperature=0.7, max_tokens=2000, user_id=None):
         calls.append(messages[0]["content"][:40])
-        return await _fake_complete(model_id, messages, db, temperature, max_tokens)
+        return await _fake_complete(model_id, messages, db, temperature=temperature, max_tokens=max_tokens)
 
     monkeypatch.setattr(runner_mod, "_complete_once", tracking)
     result = await run_team("research", "test task", "model-x", db=None)
@@ -75,10 +75,10 @@ async def test_run_team_fan_out_fan_in(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_run_team_specialist_failure_isolated(monkeypatch):
-    async def flaky(model_id, messages, db, temperature=0.7, max_tokens=2000, user_id=None):
+    async def flaky(model_id, messages, db, *, temperature=0.7, max_tokens=2000, user_id=None):
         if "fact-checking" in messages[0]["content"].lower():
             raise RuntimeError("boom")
-        return await _fake_complete(model_id, messages, db, temperature, max_tokens)
+        return await _fake_complete(model_id, messages, db, temperature=temperature, max_tokens=max_tokens)
 
     monkeypatch.setattr(runner_mod, "_complete_once", flaky)
     result = await run_team("research", "test task", "model-x", db=None)
@@ -150,7 +150,7 @@ def test_teams_api_404_when_flag_off(tmp_path, monkeypatch):
 
 
 def test_teams_api_list_and_run(tmp_path, monkeypatch):
-    async def fake_run(team_id, task, model_id, db, max_tokens=2000, user_id=None):
+    async def fake_run(team_id, task, model_id, db, *, max_tokens=2000, user_id=None):
         from backend.teams import TeamResult
 
         return TeamResult(team_id, task, synthesis="done", specialists=[])

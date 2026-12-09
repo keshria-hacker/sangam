@@ -69,9 +69,8 @@ def test_all_route_type_hints_resolvable():
 
 def test_no_request_param_shadow():
     """No endpoint may declare a `request` param that isn't starlette's Request."""
-    from fastapi import Request
-
     from backend.main import create_app
+    from fastapi import Request
 
     app = create_app()
     failures = []

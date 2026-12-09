@@ -20,8 +20,9 @@ import pytest
 @pytest.mark.asyncio
 async def test_budget_stop():
     """Agent stops when max_cost_usd is exceeded."""
-    from backend.code_agent import run_agent
     from unittest.mock import AsyncMock, patch
+
+    from backend.code_agent import run_agent
 
     # Mock _llm_with_tools to simulate token usage
     steps = []
@@ -63,8 +64,9 @@ def test_settings_export_import_roundtrip():
 # --- Automations scheduler ---
 def test_automation_scheduler_next_run():
     """Scheduler computes correct next run times."""
-    from backend.automations import parse_schedule, validate_automation
-    from datetime import datetime, UTC, timedelta
+    from datetime import UTC, datetime, timedelta
+
+    from backend.automations import parse_schedule
 
     now = datetime.now(UTC)
 
@@ -106,10 +108,10 @@ def test_1000_node_graph_performance():
 
     start = time.time()
     try:
-        result = build_knowledge_graph(nodes)
+        build_knowledge_graph(nodes)
         elapsed = time.time() - start
         assert elapsed < 1.0, f"Graph build took {elapsed:.2f}s, expected < 1s"
-    except (TypeError, AttributeError) as e:
+    except (TypeError, AttributeError):
         # If signature differs, test the core linking logic
         from backend.knowledge_graph import _link_by_keywords
         edges = []

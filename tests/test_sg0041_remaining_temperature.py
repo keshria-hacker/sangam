@@ -25,7 +25,6 @@ for _p in (str(ROOT), str(ROOT / "mainfiles")):
 os.environ["TEST_MODE"] = "1"
 
 import httpx  # noqa: E402
-
 from backend.providers import _ensure_initialized  # noqa: E402
 from backend.providers.registry import registry  # noqa: E402
 
@@ -73,13 +72,13 @@ class RemainingTemperatureTests(unittest.IsolatedAsyncioTestCase):
 
         for temperature, expected in ((0.0, 0.0), (None, None)):
             with self.subTest(temperature=temperature):
-                def respond(request):
+                def respond(request, _expected=expected):
                     self.assertEqual(str(request.url), f"{base_url}/chat/completions")
                     body = json.loads(request.content)
-                    if expected is None:
+                    if _expected is None:
                         self.assertNotIn("temperature", body)
                     else:
-                        self.assertEqual(body["temperature"], expected)
+                        self.assertEqual(body["temperature"], _expected)
                     chunk = {"choices": [{"delta": {"content": "Reply"}, "finish_reason": "stop"}]}
                     return httpx.Response(
                         200, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n"
@@ -89,7 +88,7 @@ class RemainingTemperatureTests(unittest.IsolatedAsyncioTestCase):
                 client = httpx.AsyncClient
                 with mock.patch("backend.providers.nvidia.settings") as settings, mock.patch(
                     "backend.providers.nvidia.httpx.AsyncClient",
-                    side_effect=lambda **kwargs: client(transport=transport, **kwargs),
+                    side_effect=lambda _client=client, _transport=transport, **kwargs: _client(transport=_transport, **kwargs),
                 ):
                     settings.NVIDIA_NIM_BASE_URL = base_url
                     chunks = [chunk async for chunk in provider.stream_completion(

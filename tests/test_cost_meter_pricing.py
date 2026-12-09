@@ -109,11 +109,11 @@ async def test_run_agent_reports_real_cost_for_priced_model(monkeypatch):
 
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "openai::gpt-4o-mini", db=None, tool_names=[],
         max_iterations=3,
-        on_usage_detail=lambda snap: seen.append(snap))]
+        on_usage_detail=seen.append)]
     assert seen, "on_usage_detail must receive a snapshot"
     snap = seen[-1]
     assert snap["cost_known"] is True
@@ -144,7 +144,7 @@ async def test_run_agent_budget_now_enforceable(monkeypatch):
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     # First iteration costs 100000 * 1.5e-07 = $0.015, so a $0.01
     # budget must stop the run at the second iteration check, before
     # a second model call. (A run that answers in one iteration
@@ -172,10 +172,10 @@ async def test_run_agent_unknown_model_stays_unknown(monkeypatch):
 
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     [s async for s in ca.run_agent(
         "hi", "openai::no-such-model-xyz", db=None, tool_names=[],
         max_iterations=3,
-        on_usage_detail=lambda snap: seen.append(snap))]
+        on_usage_detail=seen.append)]
     assert seen and seen[-1]["cost_known"] is False
     assert seen[-1]["cost_usd"] is None

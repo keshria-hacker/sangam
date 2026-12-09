@@ -110,9 +110,8 @@ def test_stats_and_summary():
 
 
 def test_compare_analyze_endpoint_registered():
-    from fastapi.testclient import TestClient
-
     from backend.main import app
+    from fastapi.testclient import TestClient
 
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     assert "/api/compare/analyze" in paths

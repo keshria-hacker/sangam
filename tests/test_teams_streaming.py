@@ -17,7 +17,7 @@ import pytest
 
 def test_streaming_module_exists():
     """Streaming module can be imported."""
-    from backend.teams.streaming import stream_team_run, format_sse
+    from backend.teams.streaming import format_sse, stream_team_run
     assert callable(stream_team_run)
     assert callable(format_sse)
 
@@ -36,8 +36,8 @@ def test_sse_format():
 
 def test_teams_stream_endpoint_registered():
     """SSE streaming endpoint is registered."""
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     assert "/api/teams/run/stream" in paths
     assert "/api/teams/retry-agent" in paths
@@ -46,8 +46,9 @@ def test_teams_stream_endpoint_registered():
 @pytest.mark.asyncio
 async def test_stream_team_run_disabled():
     """Streaming returns error when teams are disabled."""
-    from backend.teams.streaming import stream_team_run
     from unittest.mock import patch
+
+    from backend.teams.streaming import stream_team_run
 
     with patch('backend.teams.streaming.is_enabled', return_value=False):
         events = []
@@ -79,8 +80,8 @@ async def test_only_run_owner_can_stop_specialist_and_closing_stream_cleans_up(m
         finally:
             finished.add(spec.id)
 
-    monkeypatch.setattr(streaming, "is_enabled", lambda feature: True)
-    monkeypatch.setattr(teams_routes, "is_enabled", lambda feature: True)
+    monkeypatch.setattr(streaming, "is_enabled", lambda _feature: True)
+    monkeypatch.setattr(teams_routes, "is_enabled", lambda _feature: True)
     monkeypatch.setattr(streaming, "_stream_specialist", specialist)
     monkeypatch.setattr(streaming, "_LIVE_TASKS", {})
     stream = streaming.stream_team_run("research", "Review two sources", "fixture", None,

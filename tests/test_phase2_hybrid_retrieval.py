@@ -16,8 +16,6 @@ os.environ["TEST_MODE"] = "1"
 
 import sys
 
-import pytest
-
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
@@ -135,9 +133,9 @@ def test_retrieve_vector_output_now_carries_provenance():
 
 def test_eval_dataset_recall_at_3_meets_threshold():
     data = json.loads(Path(_ROOT / "tests/data/retrieval_eval.json").read_text())
-    corpus = {d["id"]: d["text"] for d in data["corpus"]}
+    {d["id"]: d["text"] for d in data["corpus"]}
     hits = 0
-    for qi, item in enumerate(data["queries"]):
+    for _qi, item in enumerate(data["queries"]):
         expected = item["expected_id"]
         # Simulate an embedding ranking that puts the expected doc at
         # vector rank 3: rotate the corpus so two others come first.

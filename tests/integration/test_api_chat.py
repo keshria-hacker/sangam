@@ -1,8 +1,8 @@
 """
 Integration tests for chat streaming and file endpoints.
 """
-import sys
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +10,7 @@ from pathlib import Path
 # Enable test mode to disable rate limiting and set test master key
 os.environ["TEST_MODE"] = "1"
 from cryptography.fernet import Fernet
+
 _test_key = Fernet.generate_key().decode()
 os.environ["MASTER_KEY"] = _test_key
 
@@ -25,15 +26,17 @@ if TEST_DB_PATH.exists():
     TEST_DB_PATH.unlink()
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_PATH}"
 
-from backend.config import reset_settings, settings as config_settings
+from backend.config import reset_settings
+from backend.config import settings as config_settings
+
 reset_settings()
 config_settings.DATABASE_URL = os.environ["DATABASE_URL"]
 
-from httpx import ASGITransport, AsyncClient
+from backend.database import reset_db
 from backend.main import app
-from backend.database import init_db, reset_db
 from backend.ratelimit_redis import reset_rate_limit_store_for_testing
 from backend.response_events import ResponseEventBuilder
+from httpx import ASGITransport, AsyncClient
 
 
 def _capturing_stream(captured):

@@ -1,5 +1,6 @@
 import { apiFetch } from '../../shared/http.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 const fields = ['content', 'importance', 'room', 'drawer'];
 
@@ -29,8 +30,15 @@ export function mountMemoryEditor(bodyEl, refresh) {
     target.focus();
   }
 
-  function editMemory(record, field = 'content') {
-    if (isDirty() && !window.confirm('Discard your unsaved memory edits?')) return;
+  async function editMemory(record, field = 'content') {
+    if (isDirty()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard your unsaved memory edits?',
+        message: 'Your unsaved memory edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
     ++editor;
     originalId = target.value = record.id;
     target.readOnly = true;
@@ -38,7 +46,8 @@ export function mountMemoryEditor(bodyEl, refresh) {
     original = read();
     status.textContent = '';
     update();
-    bodyEl.querySelector('#knMemToolsAdvanced').open = true;
+    // REF-6: the editor is no longer inside a collapsed block — it is
+    // the Tools tab, and knowledge.js switches to it before calling here.
     controls[field].focus();
   }
 

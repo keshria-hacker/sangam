@@ -13,7 +13,6 @@ not by the catalog heuristic that gives Ollama tools=False.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import sys
 from pathlib import Path

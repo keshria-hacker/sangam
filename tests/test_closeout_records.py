@@ -47,7 +47,7 @@ def test_module_areas_are_separated():
     for area, paths in MODULE_AREAS.items():
         for path in paths:
             assert path.exists(), f"module area {area!r} missing at {path}"
-    test_files = [p for p in (_ROOT / "tests").glob("test_*.py")]
+    test_files = list((_ROOT / "tests").glob("test_*.py"))
     assert len(test_files) >= 100, f"expected >=100 test modules, found {len(test_files)}"
     providers = _BACKEND / "providers"
     assert any(providers.glob("*.py")), "providers area has no provider modules"
