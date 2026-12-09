@@ -2570,7 +2570,8 @@ def verify_ref9_canonical_lists(page, url):
     page.wait_for_timeout(800)
     assert body.locator('#createGrid').count() == 0
     assert 'REF-9 probe document' not in body.inner_text()
-    expect(body.get_by_role('button', name='See all artifacts in Artifacts')).to_be_visible()
+    # D-POL-2 (R-52): the Documents link reads "See all artifacts" now.
+    expect(body.get_by_role('button', name='See all artifacts', exact=True)).to_be_visible()
     assert 'start from a template' in body.inner_text().lower()
     print('PASS: REF-9 canonical lists — each probe item once in its home, other surfaces link to it')
 
@@ -2615,7 +2616,8 @@ def verify_ref9_empty_states(page, url):
     page.evaluate("tabs.openToolTab('create.documents')")
     page.wait_for_timeout(800)
     assert body.locator('#createGrid').count() == 0
-    expect(body.get_by_role('button', name='See all artifacts in Artifacts')).to_be_visible()
+    # D-POL-2 (R-52): the Documents link reads "See all artifacts" now.
+    expect(body.get_by_role('button', name='See all artifacts', exact=True)).to_be_visible()
     print('PASS: REF-9 empty states — each list teaches its one filling action, no stacked wordings')
 
 
@@ -2748,7 +2750,7 @@ def verify_files_recovery(page, url):
     page.evaluate("finishRead(7, {projects:[{id:'project',name:'A'.repeat(80)}]})")
     scope = files.get_by_role('combobox', name='File scope')
     expect(scope).to_contain_text('A' * 80)
-    expect(files.get_by_role('button', name='Refresh projects')).to_be_focused()
+    expect(files.get_by_role('button', name='Refresh project list')).to_be_focused()
     files.get_by_text('Upload a file', exact=True).click()
     oversized = page.evaluate('''() => [...document.querySelectorAll('#files-test *')]
         .filter(el => el.getBoundingClientRect().right > innerWidth)
@@ -13853,6 +13855,71 @@ def verify_about_section(page, url):
         page.unroute('**/api/**', route_about)
 
 
+def verify_usage_flag_off_offers_enable(page, url):
+    # D-POL-9 (R-02, re-checked with usage data): with Analytics off,
+    # Settings > Usage must show the off-state message + an in-place
+    # "Turn on Analytics" button — never a blank page (the old bug: the
+    # status text sat inside a host left hidden by the flag-off branch).
+    # Clicking the button enables Analytics and renders real usage data.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <main id="settings-test"></main>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    features = {}
+
+    def route_usage(route):
+        path = route.request.url.split('/api', 1)[1].split('?')[0]
+        method = route.request.method
+        if path == '/features' and method == 'GET':
+            route.fulfill(json={'features': dict(features)})
+        elif path == '/features/analytics' and method == 'POST':
+            features['analytics'] = True
+            route.fulfill(json={'enabled': True, 'features': dict(features)})
+        elif path == '/analytics/stats':
+            route.fulfill(json={'enabled': True, 'days': 7, 'total_events': 3,
+                                'per_day': [{'day': '2026-12-08', 'count': 2},
+                                            {'day': '2026-12-09', 'count': 1}],
+                                'by_type': [{'type': 'chat', 'count': 3}],
+                                'top_models': [{'model': 'Mock', 'count': 3}],
+                                'summary': {'messages': 3, 'tokens': 1200},
+                                'by_provider': [], 'stream_health': None})
+        elif path == '/arena/leaderboard':
+            route.fulfill(json={'entries': []})
+        elif path == '/user/settings':
+            route.fulfill(json={'settings': {}, 'migrated': False, 'migration': None})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_usage)
+    try:
+        page.evaluate('''async () => {
+            const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
+            renderSettingsPage(document.getElementById('settings-test'));
+        }''')
+        root = page.locator('#settings-test')
+        # Two "Usage" buttons exist (MOST USED quick link + the category
+        # button); the category button is the navigation target.
+        root.locator('[data-cat="usage"]').click()
+        usage = root.locator('[data-settings-section="usage"]')
+        expect(usage).to_contain_text('Usage analytics is off.', timeout=10000)
+        enable = usage.get_by_role('button', name='Turn on Analytics', exact=True)
+        expect(enable).to_be_visible()
+        # The host must be visible: the old bug rendered this text inside
+        # a hidden host, so the page looked blank.
+        assert usage.evaluate("el => el.offsetParent !== null"), 'Usage host must be visible with Analytics off'
+        enable.click()
+        expect(usage).to_contain_text('Chat usage', timeout=10000)
+        # The total renders as <strong>3</strong><span>events in 7 days</span>,
+        # so the two halves are asserted separately.
+        expect(usage.locator('.astat-total')).to_contain_text('events in 7 days')
+        expect(usage.locator('.astat-total strong')).to_have_text('3')
+        assert 'Usage analytics is off.' not in usage.inner_text()
+        print('PASS: Usage with Analytics off shows the message + enable button, and enabling renders real usage data')
+    finally:
+        page.unroute('**/api/**', route_usage)
+
+
 def verify_custom_shortcuts(page, url):
     # D-EXT-5 (SG-0175a): the Shortcuts settings section lists the 11
     # rebindable actions with their defaults; capturing a new binding
@@ -14532,6 +14599,59 @@ def verify_proactive_suggestions(page, url):
         print('PASS: opening a suggestion does not crash the page')
     finally:
         page.unroute('**/api/**', route_home)
+
+
+def verify_overview_tab_survives_many_tabs(page, url):
+    # D-POL-12 (R-50, UNRESOLVED in the review): after the run-2 palette
+    # sequence (Overview, Agents, Documents, Knowledge, Skills, Runs,
+    # Design, Voice) the final strip showed no Overview tab. Re-check:
+    # the strip scrolls (.tab-list overflow-x:auto), so the earliest tab
+    # can scroll out of the visible strip while still existing. The
+    # probe proves the tab survives in the DOM and is reachable by
+    # clicking it — it must NOT have failed to open or been dropped.
+    # The review ran at 1280px with the 280px sidebar open, so the
+    # strip is ~1000px wide — narrow enough for eight tabs to overflow
+    # and scroll. Reproduce that width here.
+    page.set_viewport_size({'width': 1000, 'height': 800})
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip" class="tab-strip" role="tablist">
+        <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
+        <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
+        <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
+        <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
+        <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
+    # The probe's /api route must be unrouted afterwards: main()'s
+    # global fixture route feeds the later checks, and a lingering
+    # catch-all returning {} breaks the Library extensions load
+    # ("Invalid extensions response" in verify_library_empty_and_no_results).
+    def route_api(route):
+        route.fulfill(content_type='application/json', body=json.dumps({}))
+    page.route('**/api/**', route_api)
+    try:
+        # Destination renderers are registered by app.js at startup; the
+        # minimal shell must do the same for 'home' or its tab renders the
+        # "temporarily unavailable" boundary.
+        page.evaluate("async () => { window.tabs = await import('/js/features/tabs/tabs.js'); tabs.registerTabRenderer('home', async (bodyEl) => { const { renderHome } = await import('/js/features/home/home.js'); renderHome(bodyEl); }); tabs.initTabs(); }")
+        sequence = ['home', 'work.agents', 'create.documents', 'knowledge.files',
+                    'library.skills', 'work.activity', 'create.design', 'create.voice']
+        for feat in sequence:
+            tab_id = page.evaluate("(f) => { try { return window.tabs.openToolTab(f); } catch (e) { return 'ERR:' + e.message; } }", feat)
+            assert isinstance(tab_id, str) and tab_id and not tab_id.startswith('ERR'), (feat, tab_id)
+            page.wait_for_timeout(150)
+        overview = page.locator('[data-tab-id="tool-home"]')
+        assert overview.count() == 1, 'Overview tab must survive the eight-tab sequence'
+        strip_box = page.locator('#toolTabList').bounding_box()
+        tab_box = overview.bounding_box()
+        in_view = bool(strip_box and tab_box and tab_box['x'] >= strip_box['x']
+                       and tab_box['x'] + tab_box['width'] <= strip_box['x'] + strip_box['width'])
+        print(f'NOTE: Overview tab in strip viewport after sequence: {in_view} (scrolled out is expected — the strip scrolls)')
+        overview.click()
+        expect(overview).to_have_attribute('aria-selected', 'true')
+        expect(page.locator('#toolViewBody')).to_contain_text('Pick up where you left off')
+        print('PASS: Overview tab survives an eight-tab sequence and re-activates from the strip')
+    finally:
+        page.unroute('**/api/**', route_api)
 
 
 def verify_code_file_tree(page, url):
@@ -16343,6 +16463,7 @@ def main():
             verify_scheduled_briefings(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_members(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_proactive_suggestions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_overview_tab_survives_many_tabs(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_code_file_tree(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_code_edit_diff(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_runs_history_kind_filter(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -16351,6 +16472,7 @@ def main():
             verify_hub_run_panel_model_picker(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_tasks_knowledge(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_about_section(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_usage_flag_off_offers_enable(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_custom_shortcuts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_contributions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_theme_tokens(page, f'http://127.0.0.1:{server.server_port}/package.json')

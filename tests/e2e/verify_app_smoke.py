@@ -1644,7 +1644,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const result = await apiPost('/projects', { name: 'Files workspace fixture' });
                 return (await result.json()).id;
             }''')
-            files_panel.get_by_role('button', name='Refresh projects').click()
+            files_panel.get_by_role('button', name='Refresh project list').click()
             project_scope = files_panel.get_by_role('combobox', name='File scope')
             expect(project_scope).to_contain_text('Files workspace fixture')
             filename = files_panel.get_by_role('searchbox', name='Search files')
@@ -2444,9 +2444,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(settings.get_by_label('Gemini API key', exact=True)).to_be_focused()
             settings_search.fill('enable analytics')
             settings.get_by_role('button', name='Analytics feature', exact=True).press('Enter')
-            analytics_control = settings.get_by_role('button', name='Analytics', exact=True)
+            # D-POL-16 (R-31): Features rows are switch checkboxes now, not
+            # On/Off buttons — same control, role checkbox + aria-checked.
+            analytics_control = settings.get_by_role('checkbox', name='Analytics', exact=True)
             expect(analytics_control).to_be_focused()
-            expect(analytics_control).to_have_attribute('aria-pressed', 'false')
+            # Native checkbox: the off state is the checked property,
+            # not an aria-checked attribute (the old button used aria-pressed).
+            expect(analytics_control).not_to_be_checked()
             settings_search.fill('example calendar')
             settings.get_by_role('button', name='Example Calendar', exact=True).press('Enter')
             calendar = settings.get_by_role('group', name='Example Calendar', exact=True)
@@ -3101,10 +3105,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(budget).not_to_contain_text('Check draft length')
             desktop_viewport = page.viewport_size
             page.set_viewport_size({'width': 390, 'height': 844})
+            # D-POL-2 (R-45): at mobile width the composer controls are one
+            # horizontally scrollable row, so the chip need not fit the
+            # visible bar — it must sit in the single row (vertically
+            # inside the bar) and inside the bar's scrollable content.
             assert page.locator('#tokenCounter').evaluate('''counter => {
-                const bar = counter.closest('.composer-controls').getBoundingClientRect();
+                const row = counter.closest('.composer-controls');
+                const bar = row.getBoundingClientRect();
                 const chip = counter.getBoundingClientRect();
-                return chip.width > 0 && chip.left >= bar.left - 1 && chip.right <= bar.right + 1;
+                return chip.width > 0 && chip.top >= bar.top - 1 && chip.bottom <= bar.bottom + 1
+                    && chip.right <= bar.left + row.scrollWidth + 1;
             }''')
             print('PASS: Chat exposes keyboard-accessible context and cost estimates and warns about a large draft', flush=True)
             page.set_viewport_size(desktop_viewport)
@@ -4907,9 +4917,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # focuses it (the base behaviour). Focus wraps
             # Close menu <-> profile.
             expect(page.get_by_role('button', name='Close menu')).to_be_focused()
-            expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(1)
+            # D-POL-11 (R-44): with the drawer open, the sidebar New chat
+            # button shows too — two "New chat" buttons now (top-bar icon
+            # + drawer top row), and the drawer one is visible.
+            expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(2)
             expect(page.locator('#mobileNewChat')).to_be_visible()
-            expect(page.locator('#newChatBtn')).to_be_hidden()
+            expect(page.locator('#newChatBtn')).to_be_visible()
             page.keyboard.press('Shift+Tab')
             expect(page.locator('#profileSection')).to_be_focused()
             page.keyboard.press('Tab')
@@ -5837,7 +5850,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             # here and this click timed out (same failure at base
             # cc3bfb17). Reach it the supported way: the view's link to
             # Artifacts, then "Open in Documents" for the seeded row.
-            page.get_by_role('button', name='See all artifacts in Artifacts').click()
+            page.get_by_role('button', name='See all artifacts', exact=True).click()
             page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
             expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
             # "Open in Documents" opens a NEW Documents instance for the
