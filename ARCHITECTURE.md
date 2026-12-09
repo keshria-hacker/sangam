@@ -69,9 +69,11 @@
 │   │   ├── models.py           # SQLAlchemy ORM tables
 │   │   ├── schemas.py          # Pydantic request/response models
 │   │   ├── api.py              # API facade — mounts handlers from api_routes/
-│   │   ├── api_routes/         # 65 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
+│   │   ├── api_routes/         # 67 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
 │   │   │   ├── chat_stream_routes.py   # /chat/stream SSE pipeline
 │   │   │   ├── code_agent_routes.py    # /agent/*, /code-agent/*
+│   │   │   ├── crew_routes.py          # /crew/* (P3-16)
+│   │   │   ├── learnings_routes.py     # /learnings/*, /code-graph/blast-radius (P3-15)
 │   │   │   ├── agent_templates_routes.py # /agent-templates, /team-templates, /teams/export + import (P3-13)
 │   │   │   ├── agents_routes.py        # /agents CRUD + run
 │   │   │   ├── teams_routes.py         # /teams, /teams/run/stream SSE
@@ -272,6 +274,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `code_graph_routes.py` | Code-graph queries (`/code-graph/*`, `/knowledge/graph/check`) |
 | `common.py` | SSE framing helpers, upload MIME validation, shared routers |
 | `compare_routes.py` | Model compare (`/compare`) + Arena (`/arena/vote`, `/arena/leaderboard`) + analysis (`/compare/analyze`) |
+| `crew_routes.py` | Crew mode (Phase 3 P3-16): coordinator + workers in isolated git worktrees (`/crew/decompose`, `/crew/runs`, per-worker diff, review-notes, cancel) |
 | `connectors_routes.py` | Connector platform (`/connectors`, search/items/actions/permissions/health/audit) |
 | `data_analysis_routes.py` | Datasets + runs (`/data-analysis/*`) |
 | `deep_routes.py` | Council/debate/hive/hooks/worktrees/personas/lessons (`/teams/council/*`, `/teams/debate/*`) |
@@ -289,6 +292,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `goals_routes.py` | Goals + tasks (`/goals`, `/tasks`) |
 | `image_routes.py` | Image generation + analysis/edit (`/image/*`, incl. `/image/analyze`, `/image/edit`) |
 | `knowledge_routes.py` | Knowledge graph (`/knowledge/graph`, `/knowledge/search`, `/knowledge/retrieve`, `/knowledge/ingest-url`, crawl) |
+| `learnings_routes.py` | Learnings library (Phase 3 P3-15): file-backed recorded decisions (`/learnings`, context, decision check, overrides) + code-graph blast radius (`/code-graph/blast-radius`) |
 | `learn_routes.py` | Learning mode (`/learn/*`) |
 | `media_jobs_routes.py` | Media jobs (`/media-jobs`, approve/cancel/retry) |
 | `media_pipeline_routes.py` | Media pipeline: voice dub/chunked TTS/audiobook + diagram validate/verify/export (`/voice/dub`, `/voice/tts/chunked`, `/diagrams/*`) |
@@ -451,7 +455,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
 | **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
 | **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
-| **Knowledge** | `knowledge.*` | 10 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4): Graph, Memories, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl. |
+| **Knowledge** | `knowledge.*` | 11 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl. |
 | **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
@@ -1336,7 +1340,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 113 frontend JS files (1 `app.js` + 3 `core/` + 80 `features/` + 22 `shared/` + 7
+all 114 frontend JS files (1 `app.js` + 3 `core/` + 81 `features/` + 22 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1580,6 +1584,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/settings/providers/{id}/key` | Yes | Remove the signed-in account's key, or a legacy (ownerless) key (audited `provider_key.delete` when a row is deleted) |
 | GET | `/api/settings/providers/{id}/models/refresh` | Yes | Re-fetch models for one provider using the signed-in account's key (400 when none); when the fetch returns zero models the key is probed (`providers/model_discovery.py::probe_provider_key`, per-shape auth-error code) and a rejected key returns success=false with `key_invalid: true` instead of a silent empty success |
 | GET | `/api/knowledge/graph` | Yes | Unified knowledge graph (Phase 3) |
+| GET | `/api/learnings` | Yes | List learnings (recorded decisions, gotchas, ruled-out approaches) with scope filters (Phase 3 P3-15) |
+| POST | `/api/learnings` | Yes | Save a learning as a file-backed Markdown record; defense scan refuses credentials (Phase 3 P3-15) |
+| GET | `/api/learnings/{learning_id}` | Yes | One learning with its overrides (Phase 3 P3-15) |
+| POST | `/api/learnings/{learning_id}/supersede` | Yes | Supersede a learning (derived, never rewrites the file) (Phase 3 P3-15) |
+| GET | `/api/learnings/context` | Yes | Learnings injected into the next run's context, scoped per-user / per-project / per-team (Phase 3 P3-15) |
+| POST | `/api/learnings/check` | Yes | Decision check: does a change contradict a recorded learning (deterministic glob/symbol + keyword match, no LLM in the gate) (Phase 3 P3-15) |
+| GET | `/api/learnings/overrides` | Yes | List recorded decision-check overrides (Phase 3 P3-15) |
+| POST | `/api/learnings/overrides` | Yes | Record an explicit override for one run (Phase 3 P3-15) |
 | GET | `/api/knowledge/search` | Yes | Search visible saved memories, document filenames and conversation text |
 | GET | `/api/knowledge/memory/{memory_id}` | Yes | Preview a saved memory visible to the current account |
 | GET | `/api/knowledge/retrieve` | Yes | Hybrid retrieval over documents (Phase 2) |
@@ -1718,6 +1730,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/runs/{run_id}/tool-journal` | Yes | Tool-call journal for a run — exactly-once execution record (Phase 3 P3-3) |
 | GET | `/api/runs/{run_id}/board` | Yes | Live run board derived from the run's recorded steps — lifecycle or loop shape, stage cards with provider/cost/quality, waiting gate, replay timeline (Phase 3 P3-11) |
 | POST | `/api/runs/estimate` | Yes | Pre-run cost estimate + scored provider decision log from the real routing scores; unknown price/latency stays null, never invented (Phase 3 P3-11) |
+| POST | `/api/crew/decompose` | Yes | Decompose a task into sub-tasks for a crew run (Phase 3 P3-16) |
+| POST | `/api/crew/runs` | Yes | Start a crew run: coordinator + one worker run per sub-task, each in its own git worktree (Phase 3 P3-16) |
+| GET | `/api/crew/runs` | Yes | List crew runs (Phase 3 P3-16) |
+| GET | `/api/crew/runs/{crew_id}` | Yes | Crew run detail with per-worker status + merged synthesis (Phase 3 P3-16) |
+| GET | `/api/crew/runs/{crew_id}/workers/{worker_id}/diff` | Yes | One worker's diff (tracked + untracked, capped) (Phase 3 P3-16) |
+| POST | `/api/crew/runs/{crew_id}/review-notes` | Yes | Line-anchored review note on a worker diff, fed back into the agent loop (Phase 3 P3-16) |
+| POST | `/api/crew/runs/{crew_id}/cancel` | Yes | Cancel a crew run (Phase 3 P3-16) |
 | GET | `/api/redteam/probes` | Yes | List red-team guardrail probes by category — metadata only, no probe text and no canary value (Phase 3 P3-5) |
 | POST | `/api/redteam/run` | Yes | Run the red-team probe corpus against Sangam's guardrail + mock provider; returns the score report (Phase 3 P3-5) |
 | POST | `/api/writing/purge-invisible` | Yes | Strip invisible format characters from pasted text; returns cleaned text + removed count (Phase 3 P3-6) |
@@ -1904,6 +1923,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/code-graph/trace` | Yes | Trace calls in/out/both for a symbol (Deep-read Wave-2) |
 | GET | `/api/code-graph/affected` | Yes | Blast radius for a symbol (Deep-read Wave-2); Batch 13 adds an evidence block (sources + limitations) |
 | GET | `/api/code-graph/impact` | Yes | Cross-file impact analysis: callers, files touched, risk note, evidence (Batch 13) |
+| GET | `/api/code-graph/blast-radius` | Yes | Blast radius for an edited file from the code graph, shown right after an agent edit (Phase 3 P3-15) |
 | GET | `/api/code-graph/orphans` | Yes | Dead-code candidates (no caller, not exported, not main); candidates only, nothing deleted (Batch 13) |
 | POST | `/api/code-graph/explain-change` | Yes | Explain a unified diff via the graph: files, symbols, per-symbol impact (Batch 13) |
 | GET | `/api/code-graph/export` | Yes | Graph export, JSON or standalone HTML (Deep-read Wave-2) |
