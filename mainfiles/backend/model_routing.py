@@ -205,6 +205,12 @@ def select_model(
         "estimate_tokens": {"input": est_input_tokens, "output": est_output_tokens},
         "excluded": excluded,
         "candidates_considered": len(scored),
+        # P3-11: the scored audit log — every considered candidate
+        # with its dimension values, in rank order (filled below).
+        # These are the same numbers the ranking itself used, so a
+        # pre-run estimate can show the choice AND its audit log
+        # without re-scoring (and without inventing a score).
+        "scores": [],
     }
     if not scored:
         base["refused"] = True
@@ -228,6 +234,7 @@ def select_model(
 
     scored.sort(key=lambda row: (-row["capability_matches"], prefer_key(row), row["model"]))
     best = scored[0]
+    base["scores"] = [dict(row) for row in scored]
     base.update({
         "model_id": best["model"],
         "estimated_cost_usd": best["estimated_cost_usd"],

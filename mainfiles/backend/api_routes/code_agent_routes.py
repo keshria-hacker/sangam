@@ -46,6 +46,11 @@ class CodeAgentIn(BaseModel):
     mode: str = "build"
     lifecycle: bool = False
     skip_stages: list[str] | None = Field(default=None, max_length=7)
+    # P3-11: approval gates — lifecycle stages to pause BEFORE for a
+    # human decision (stage-gate approvals in the P3-3 inbox; the run
+    # board shows what is waiting and why). Lifecycle-only: a plain
+    # loop has no stage boundaries to gate on.
+    approval_gates: list[str] | None = Field(default=None, max_length=7)
     # P3-3: the id of the run this run resumes (from POST
     # /runs/{id}/resume). Recorded as a RunResumeLink once the new
     # run starts; the old run keeps its checkpointed steps.
@@ -56,14 +61,13 @@ class CodeAgentIn(BaseModel):
 async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
                          user=Depends(get_current_user)):
     """Run the Code Agent on a task. Streams SSE events: thought, tool_call, tool_result, done, error."""
+    from fastapi import HTTPException  # noqa: PLC0415 — one import for this function's raise sites
     task = (payload.task or "").strip()
     if not task:
-        from fastapi import HTTPException
         raise HTTPException(status_code=422, detail="Task is required")
 
     model_id = payload.model or await llm.default_model_id(db, user_id=user.id)
     if not model_id:
-        from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="No model available")
 
     max_iter = max(1, min(int(payload.max_iterations or 12), 25))
@@ -73,10 +77,8 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     # (a review run already IS the review stage, in its own shape).
     mode = (payload.mode or "build").strip().lower()
     if mode not in ("build", "review", "audit"):
-        from fastapi import HTTPException
         raise HTTPException(status_code=422, detail=f"Unknown mode: {mode!r}")
     if payload.lifecycle and mode != "build":
-        from fastapi import HTTPException
         raise HTTPException(
             status_code=422,
             detail="The run lifecycle applies to build runs only; "
@@ -85,10 +87,21 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     skip_stages = list(payload.skip_stages or [])
     unknown_stages = sorted(set(skip_stages) - set(STAGE_IDS))
     if unknown_stages:
-        from fastapi import HTTPException
         raise HTTPException(
             status_code=422,
             detail=f"Unknown lifecycle stages to skip: {unknown_stages}")
+    # P3-11: approval gates are lifecycle-only and name real stages.
+    approval_gates = list(payload.approval_gates or [])
+    if approval_gates and not payload.lifecycle:
+        raise HTTPException(
+            status_code=422,
+            detail="Approval gates apply to lifecycle runs only; "
+                   "a plain run has no stage boundaries to gate on")
+    unknown_gates = sorted(set(approval_gates) - set(STAGE_IDS))
+    if unknown_gates:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown lifecycle stages for approval gates: {unknown_gates}")
     preference = await db.get(UserPreference, user.id)
     if preference and preference.settings_json:
         try:
@@ -110,7 +123,6 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
 
     _verdict = await check_budget(db, user.id, "global", None)
     if not _verdict.allowed:
-        from fastapi import HTTPException
         raise HTTPException(status_code=429, detail=_verdict.reason)
     max_tokens = await tightest_token_cap(db, user.id)
 
@@ -147,7 +159,10 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     max_iterations_per_stage=max(1, min(max_iter, 6)),
                     skip_stages=skip_stages,
                     require_approval=approval_tools,
-                    on_usage_detail=lambda snap: latest_usage.update(snap))
+                    on_usage_detail=lambda snap: latest_usage.update(snap),
+                    # P3-11: the run link (inbox attribution for the
+                    # lifecycle's approvals) + the configured gates.
+                    run_id=run_id, approval_gates=approval_gates)
             elif mode == "review":
                 runner = run_review_agent(
                     task, model_id=model_id, db=db, user_id=user.id,
@@ -186,6 +201,15 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                         cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
                     status = "error"
+                    error = step.content
+                # P3-11: a run denied at an approval gate ends as
+                # "denied"; a run cancelled while waiting at a gate
+                # ends as "cancelled" (not overwritten to "done").
+                elif step.kind == "denied":
+                    status = "denied"
+                    error = step.content
+                elif step.kind == "cancelled":
+                    status = "cancelled"
                     error = step.content
                 yield f"data: {json.dumps(data)}\n\n"
             if latest_usage:

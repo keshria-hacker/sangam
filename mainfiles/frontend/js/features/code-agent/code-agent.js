@@ -54,9 +54,21 @@ async function renderCodeAgentView(bodyEl) {
             </select>
           </label>
           <label class="ca-lifecycle"><input type="checkbox" id="caLifecycle"> Guided run lifecycle <span class="settings-hint">clarify → design → plan → build → test → review → finish</span></label>
+          <fieldset class="ca-gates hidden" id="caGates">
+            <legend>Pause for approval before…</legend>
+            <label><input type="checkbox" data-gate-stage="clarify"> Clarify</label>
+            <label><input type="checkbox" data-gate-stage="design"> Design</label>
+            <label><input type="checkbox" data-gate-stage="plan"> Plan</label>
+            <label><input type="checkbox" data-gate-stage="build"> Build</label>
+            <label><input type="checkbox" data-gate-stage="test"> Test</label>
+            <label><input type="checkbox" data-gate-stage="review"> Review</label>
+            <label><input type="checkbox" data-gate-stage="finish"> Finish</label>
+          </fieldset>
+          <button class="btn-secondary" id="caEstimate" type="button">Estimate cost</button>
           <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play"></i> Run agent</button>
           <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
         </div>
+        <div id="caEstimateOut" class="settings-hint" role="status"></div>
       </div>
       <div class="ca-log" id="caLog">
         <div class="no-results">The agent will inspect your workspace, edit files, and run commands here. Nothing runs until you press Run.</div>
@@ -198,18 +210,55 @@ async function renderCodeAgentView(bodyEl) {
   const tddEl = bodyEl.querySelector('#caTdd');
   const modeEl = bodyEl.querySelector('#caMode');
   const lifecycleEl = bodyEl.querySelector('#caLifecycle');
+  const gatesEl = bodyEl.querySelector('#caGates');
+  const estimateBtn = bodyEl.querySelector('#caEstimate');
+  const estimateOut = bodyEl.querySelector('#caEstimateOut');
+  const selectedGates = () => [...bodyEl.querySelectorAll('#caGates [data-gate-stage]:checked')]
+    .map((box) => box.dataset.gateStage);
+  const syncGates = () => gatesEl.classList.toggle('hidden', !lifecycleEl.checked || (modeEl.value || 'build') !== 'build');
   if (pendingCodeTask) {
     taskEl.value = pendingCodeTask;
     pendingCodeTask = null;
   }
-  const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, lifecycleEl.checked]);
+  const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, lifecycleEl.checked, selectedGates()]);
   let completedSignature = null;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, Boolean(taskEl.value.trim()) && signature() !== completedSignature);
   taskEl.addEventListener('input', syncDraft);
   iterationsEl.addEventListener('change', syncDraft);
   tddEl.addEventListener('change', syncDraft);
   modeEl.addEventListener('change', syncDraft);
+  modeEl.addEventListener('change', syncGates);
   lifecycleEl.addEventListener('change', syncDraft);
+  lifecycleEl.addEventListener('change', syncGates);
+  gatesEl.addEventListener('change', syncDraft);
+  syncGates();
+  // P3-11 pre-run estimate: the scored provider choice + its audit
+  // log (POST /runs/estimate — the real routing scores, never a
+  // silent default), shown before the run starts.
+  estimateBtn.addEventListener('click', async () => {
+    estimateBtn.disabled = true;
+    estimateOut.textContent = 'Estimating…';
+    try {
+      const res = await apiPost('/runs/estimate', { task: 'coding' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (data.refused || !data.model_id) {
+        estimateOut.textContent = `No provider fits: ${data.reason || 'selection refused'}.`;
+        return;
+      }
+      const cost = typeof data.estimated_cost_usd === 'number'
+        ? `$${Number(data.estimated_cost_usd).toFixed(4)}` : 'cost unknown';
+      const scores = Array.isArray(data.scores) ? data.scores : [];
+      const rows = scores.map((s) => `${s.model}: ${typeof s.estimated_cost_usd === 'number' ? `$${Number(s.estimated_cost_usd).toFixed(4)}` : 'cost unknown'}`
+        + `${typeof s.avg_duration_ms === 'number' ? `, ${Math.round(s.avg_duration_ms)} ms avg` : ', latency not recorded'}`
+        + `, ${s.capability_matches ?? 0} capability matches, ${s.runs ?? 0} runs`).join(' | ');
+      estimateOut.textContent = `Provider ${data.model_id} · estimated ${cost} per run. Scored: ${rows || 'no candidates scored'}.`;
+    } catch (err) {
+      estimateOut.textContent = `Could not estimate: ${err?.message || err}`;
+    } finally {
+      estimateBtn.disabled = false;
+    }
+  });
   let abort = null;
 
   runBtn.addEventListener('click', async () => {
@@ -252,7 +301,7 @@ async function renderCodeAgentView(bodyEl) {
       const res = await apiFetch('/code-agent/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, require_approval: requireApproval }),
+        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined }),
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 200) throw new Error(`HTTP ${res.status}`);

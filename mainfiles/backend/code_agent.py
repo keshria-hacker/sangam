@@ -36,14 +36,25 @@ Deep-read Wave 1 (agent core) changes in this module:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from anyio import move_on_after
+
 from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
+from .hooks import transition_approval_row
 from .resource_limits import truncate_tool_result
+from .run_board import (
+    EDITED_PREFIX,
+    gate_reason,
+    record_stage_gate_row,
+    wait_for_stage_gate,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -397,14 +408,22 @@ def create_approval_gate(approval_id: str, *, owner_id: str | None = None) -> di
 
 
 def resolve_approval(approval_id: str, approved: bool,
-                     reason: str | None = None, *, owner_id: str | None = None) -> bool:
-    """Resolve a pending approval from its owning account or local caller."""
+                     reason: str | None = None, *, owner_id: str | None = None,
+                     edited_instruction: str | None = None) -> bool:
+    """Resolve a pending approval from its owning account or local caller.
+
+    ``edited_instruction`` (P3-11) is reviewer direction supplied
+    with an approval — the waiting stage gate reads it off the gate
+    dict and passes it into the stage as direction. It is only
+    honoured on approval; a denial wins over any edit.
+    """
     gate = _approval_gates.get(approval_id)
     if gate is None or gate["owner_id"] != owner_id:
         return False
     _approval_gates.pop(approval_id)
     gate["decision"] = approved
     gate["reason"] = reason
+    gate["edited_instruction"] = edited_instruction
     gate["event"].set()
     return True
 
@@ -991,12 +1010,121 @@ async def run_code_agent(task: str, model_id: str, db: Any,
 
 
 # ------------------------------------------------- Phase 3 P3-4: lifecycle
+async def _open_stage_gate(*, stage_id: str, run_id: str | None,
+                           user_id: str | None, db: Any,
+                           previous_output: str | None) -> tuple[str, dict]:
+    """Create a stage gate: the live gate + the durable inbox row.
+
+    Returns ``(approval_id, gate)``. The row is the P3-3
+    ``AgentApproval`` row (tool ``"stage_gate"``) — the board's gate
+    panel and the "Needs you" inbox read the same row.
+    """
+    approval_id = f"appr-{uuid.uuid4().hex[:12]}"
+    gate = create_approval_gate(approval_id, owner_id=user_id)
+    await record_stage_gate_row(
+        db, approval_id, run_id=run_id, stage=stage_id,
+        reason=gate_reason(stage_id), previous_output=previous_output)
+    return approval_id, gate
+
+
+async def _await_stage_gate_decision(*, approval_id: str, gate: dict,
+                                     db: Any, run_id: str | None,
+                                     gate_poll_interval_s: float) -> dict:
+    """Wait out a stage gate and record its outcome on the row.
+
+    Returns the outcome dict (``decision`` / ``edited_instruction`` /
+    ``reason``). A disconnect while waiting transitions the row to
+    ``cancelled`` and re-raises, mirroring the tool-gate path. The
+    row transition here uses the same reason the decide endpoint
+    used, so the edit marker survives a live wake.
+    """
+    try:
+        outcome = await wait_for_stage_gate(
+            gate, approval_id, db=db, run_id=run_id,
+            check_interval_s=gate_poll_interval_s)
+    except (asyncio.CancelledError, GeneratorExit):
+        _approval_gates.pop(approval_id, None)
+        if db is not None:
+            with move_on_after(1, shield=True):
+                await transition_approval_row(
+                    db, approval_id, "cancelled",
+                    "The run stopped during review.")
+        raise
+    finally:
+        _approval_gates.pop(approval_id, None)
+    if db is not None:
+        row_reason = outcome.get("reason")
+        if outcome["decision"] == "approved" and outcome.get("edited_instruction"):
+            row_reason = EDITED_PREFIX + outcome["edited_instruction"]
+        await transition_approval_row(
+            db, approval_id, outcome["decision"], row_reason)
+    return outcome
+
+
+def _plan_tasks_from_output(output: str) -> list[str]:
+    """Listable plan tasks from a plan stage's output (best-effort).
+
+    Lines starting with a number or "- " become tasks; a plan with
+    no listable lines still records as one "carry out the plan" task
+    rather than vanishing.
+    """
+    lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
+    items = []
+    for ln in lines:
+        stripped = re.sub(r"^(\d+[.)]|[-*])\s+", "", ln)
+        if stripped and stripped != ln:
+            items.append(stripped[:200])
+    if not items and lines:
+        items = ["Carry out the plan as written"]
+    return items[:25]
+
+
+def _lifecycle_summary_step(lifecycle: Any, plan_graph: Any) -> AgentStep:
+    """The final ``done`` step: per-stage statuses + the plan note."""
+    summary = lifecycle.finish()
+    plan_note = ""
+    if plan_graph is not None:
+        plan_note = (f" Plan tasks: {len(plan_graph.tasks)} "
+                     f"({sum(1 for t in plan_graph.tasks.values() if t.status == 'done')} done).")
+    return AgentStep(
+        kind="done",
+        content=("Lifecycle finished: "
+                 + ", ".join(f"{s['id']}={s['status']}"
+                             for s in summary["stages"])
+                 + f".{plan_note}"),
+    )
+
+
+def _gate_terminal_step(outcome: dict, stage_id: str) -> AgentStep | None:
+    """The terminal step for a denied / cancelled gate, else None.
+
+    A denied gate ends the run as denied; a run cancelled while
+    waiting ends as cancelled. Any other outcome means continue.
+    """
+    decision = outcome["decision"]
+    if decision == "denied":
+        return AgentStep(
+            kind="denied",
+            content=f"Run stopped at the {stage_id} gate — denied by user"
+                    + (f": {outcome.get('reason')}"
+                       if outcome.get("reason") else ""))
+    if decision == "cancelled":
+        return AgentStep(
+            kind="cancelled",
+            content=f"Run stopped at the {stage_id} gate — "
+                    f"{outcome.get('reason') or 'cancelled'}")
+    return None
+
+
 async def run_lifecycle_agent(task: str, model_id: str, db: Any,
                               max_iterations_per_stage: int = 4,
                               skip_stages: list[str] | None = None,
                               on_usage_detail: Any = None,
                               require_approval: list[str] | None = None,
-                              user_id: str | None = None):
+                              user_id: str | None = None,
+                              run_id: str | None = None,
+                              approval_gates: list[str] | None = None,
+                              gate_poll_interval_s: float = 5.0):
     """Run a task through the agent-run lifecycle (opt-in).
 
     One bounded ``run_agent`` turn per enabled stage, in lifecycle
@@ -1007,12 +1135,27 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
     ends in error records "(no output recorded)" for that stage and the
     lifecycle continues to the next stage — a failed stage is recorded,
     never silently dropped. Skipped stages cost no model call.
+
+    P3-11 approval gates: ``approval_gates`` names stages to pause
+    BEFORE (a stage-gate approval in the P3-3 inbox — the same durable
+    ``AgentApproval`` row, the same decide endpoint; no second inbox).
+    The pause yields an ``approval_needed`` step (so the run board
+    derives the wait from the step records too) and waits on the live
+    gate, re-checking the durable row every ``gate_poll_interval_s``
+    so an out-of-band decision or a run cancelled via the API is
+    honoured. Approve continues the stage (an ``edited_instruction``
+    supplied with the approval is passed in as reviewer direction);
+    deny yields a ``denied`` step and ends the run; a cancel while
+    waiting yields a ``cancelled`` step. ``run_id`` ties the run's
+    tool approvals to its durable record (P3-3 inbox attribution —
+    lifecycle runs previously had no run link at all).
     """
     from .agent_runtime.lifecycle import (
         RunLifecycle, STAGE_IDS, stage_prompt,
     )
     from .agent_runtime.orchestration import TaskGraph
 
+    gates = set(approval_gates or [])
     lifecycle = RunLifecycle(skip_stages=skip_stages)
     first = lifecycle.start()
     yield AgentStep(kind="stage", content=f"Lifecycle started: {first.id}",
@@ -1032,6 +1175,34 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
         if current is None:
             break
         stage_id = current.id
+        # P3-11: approval gate — pause BEFORE a gated stage. The
+        # gate is the P3-3 approval row (tool "stage_gate") + the
+        # live gate; the board and the inbox decide it through the
+        # same endpoint.
+        edit_note = ""
+        if stage_id in gates:
+            approval_id, gate = await _open_stage_gate(
+                stage_id=stage_id, run_id=run_id, user_id=user_id,
+                db=db, previous_output=context[-1][1] if context else None)
+            yield AgentStep(
+                kind="approval_needed",
+                content=f"Approval gate before the {stage_id} stage: "
+                        f"{gate_reason(stage_id)}",
+                tool_name="stage_gate",
+                tool_args={"stage": stage_id},
+                approval_id=approval_id,
+                stage=stage_id, stage_status="waiting")
+            outcome = await _await_stage_gate_decision(
+                approval_id=approval_id, gate=gate, db=db, run_id=run_id,
+                gate_poll_interval_s=gate_poll_interval_s)
+            terminal = _gate_terminal_step(outcome, stage_id)
+            if terminal is not None:
+                yield terminal
+                return
+            if outcome.get("edited_instruction"):
+                edit_note = (
+                    f"\n\nReviewer direction before the {stage_id} "
+                    f"stage: {outcome['edited_instruction']}")
         if stage_id != first.id:
             yield AgentStep(kind="stage", content=f"Stage started: {stage_id}",
                             stage=stage_id, stage_status="started")
@@ -1040,6 +1211,7 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
             + ("\n".join(f"Earlier stage — {title}: {output}"
                          for title, output in context)
                if context else "")
+            + edit_note
         )
         extra = ""
         if stage_id == "test":
@@ -1056,6 +1228,9 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
             extra_system=extra,
             require_approval=approval_tools,
             on_usage_detail=on_usage_detail,
+            # P3-11: the run link, so this stage's tool approvals
+            # appear in the P3-3 inbox (lifecycle runs had none).
+            run_id=run_id,
         ):
             if step.kind == "answer":
                 final_answer = step.content
@@ -1069,36 +1244,15 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
         context.append((completed.id, completed.output))
         if stage_id == "plan":
             # The plan stage's output lists tasks; track them in the
-            # task graph so the run carries the plan shape. Parsing is
-            # best-effort: lines starting with a number or "- " become
-            # tasks; a plan with no listable lines still records as one
-            # "carry out the plan" task rather than vanishing.
-            lines = [ln.strip() for ln in completed.output.splitlines()
-                     if ln.strip()]
-            items = []
-            for ln in lines:
-                stripped = re.sub(r"^(\d+[.)]|[-*])\s+", "", ln)
-                if stripped and stripped != ln:
-                    items.append(stripped[:200])
-            if not items and lines:
-                items = ["Carry out the plan as written"]
-            plan_graph = TaskGraph([{"id": f"task-{i + 1}", "title": t}
-                                    for i, t in enumerate(items[:25])])
+            # task graph so the run carries the plan shape.
+            plan_graph = TaskGraph([
+                {"id": f"task-{i + 1}", "title": t}
+                for i, t in enumerate(
+                    _plan_tasks_from_output(completed.output))])
         yield AgentStep(kind="stage",
                         content=f"Stage completed: {stage_id} — {completed.output[:500]}",
                         stage=stage_id, stage_status="completed")
-    summary = lifecycle.finish()
-    plan_note = ""
-    if plan_graph is not None:
-        plan_note = (f" Plan tasks: {len(plan_graph.tasks)} "
-                     f"({sum(1 for t in plan_graph.tasks.values() if t.status == 'done')} done).")
-    yield AgentStep(
-        kind="done",
-        content=("Lifecycle finished: "
-                 + ", ".join(f"{s['id']}={s['status']}"
-                             for s in summary["stages"])
-                 + f".{plan_note}"),
-    )
+    yield _lifecycle_summary_step(lifecycle, plan_graph)
 
 
 async def run_review_agent(task: str, model_id: str, db: Any,

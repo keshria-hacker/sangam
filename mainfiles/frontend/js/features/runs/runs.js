@@ -688,6 +688,168 @@ function runDate(value) {
     ? `<time datetime="${timestamp.toISOString()}">${escapeHtml(runDateFormat.format(timestamp))}</time>` : '';
 }
 
+// P3-11 live run board: stage cards derived from the run's recorded
+// steps (the same derivation the backend does in run_board.py), the
+// open approval gate, and a replay slider over the recorded step
+// timestamps. The backend board is authoritative for the full run;
+// the slider re-derives stages client-side from the already-fetched
+// steps so scrubbing needs no per-position request.
+const BOARD_STAGE_ORDER = ['clarify', 'design', 'plan', 'build', 'test', 'review', 'finish'];
+const BOARD_LOOP_ORDER = ['think', 'act', 'answer'];
+const BOARD_TERMINAL = new Set(['done', 'error', 'cancelled', 'denied', 'interrupted']);
+const BOARD_LOOP_KIND = { thought: 'think', tool_call: 'act', tool_result: 'act', answer: 'answer', done: 'answer' };
+
+function boardStripOutput(text) {
+  return String(text || '')
+    .replace(/^Stage (started|completed|skipped):\s*\S+\s*—?\s*/, '')
+    .replace(/^Lifecycle started:\s*\S+\s*/, '').trim().slice(0, 500);
+}
+
+function boardStageItems(stages) {
+  return stages.map((s) => `<li data-board-stage="${escapeHtml(s.id)}" data-board-status="${escapeHtml(s.status)}">`
+    + `<strong>${escapeHtml(s.title)}</strong> · ${escapeHtml(s.status)}`
+    + (s.provider ? ` · ${escapeHtml(s.provider)}` : '')
+    + (typeof s.cost_usd_so_far === 'number' && s.cost_usd_so_far > 0 ? ` · $${Number(s.cost_usd_so_far).toFixed(4)} so far` : '')
+    + (s.quality && s.quality.test_status ? ` · tests ${escapeHtml(String(s.quality.test_status))}` : '')
+    + (s.inputs ? `<br><span class="settings-hint">In: ${escapeHtml(String(s.inputs).slice(0, 300))}</span>` : '')
+    + (s.outputs ? `<br><span class="settings-hint">Out: ${escapeHtml(String(s.outputs).slice(0, 300))}</span>` : '')
+    + '</li>').join('');
+}
+
+// Stages as of the first `upTo` recorded steps — the replay view.
+// Mirrors backend run_board.py: lifecycle stages from the latest
+// stage step, loop stages from the loop step kinds. The SHAPE comes
+// from the full run (a lifecycle run stays a lifecycle board even at
+// position 0, where the prefix holds no stage step yet); only the
+// statuses come from the prefix.
+function deriveReplayStages(steps, upTo, run, band) {
+  const slice = steps.slice(0, upTo);
+  const terminal = BOARD_TERMINAL.has((run.status || '').toLowerCase()) && upTo >= steps.length;
+  const isLifecycle = steps.some((s) => s?.kind === 'stage' && typeof s?.stage === 'string' && s.stage);
+  const cost = Number(run.cost_usd) || 0;
+  if (isLifecycle) {
+    const latest = new Map();
+    for (const step of slice) {
+      if (step?.kind === 'stage' && typeof step?.stage === 'string') latest.set(step.stage, step);
+    }
+    let previousOutput = null;
+    return BOARD_STAGE_ORDER.map((id) => {
+      const step = latest.get(id);
+      let status = 'pending';
+      let outputs = null;
+      if (step) {
+        const stageStatus = step.stage_status || 'started';
+        if (stageStatus === 'completed') { status = 'done'; outputs = boardStripOutput(step.content) || null; }
+        else if (stageStatus === 'skipped') { status = 'skipped'; outputs = boardStripOutput(step.content) || null; }
+        else status = terminal ? 'interrupted' : 'active';
+      }
+      const quality = id === 'test' && band && band.test_status && band.test_status !== 'unknown'
+        ? { test_status: band.test_status } : null;
+      const card = { id, title: id.charAt(0).toUpperCase() + id.slice(1), status, inputs: previousOutput, outputs, provider: run.model, cost_usd_so_far: cost, quality };
+      if (outputs) previousOutput = outputs;
+      return card;
+    });
+  }
+  const appeared = new Map();
+  let lastStage = null;
+  for (const step of slice) {
+    const stage = BOARD_LOOP_KIND[step?.kind];
+    if (stage) { appeared.set(stage, step); lastStage = stage; }
+  }
+  return BOARD_LOOP_ORDER.map((id) => {
+    const last = appeared.get(id);
+    let status = 'pending';
+    let outputs = null;
+    if (last) {
+      outputs = String(last.content || '').slice(0, 500) || null;
+      status = terminal || id !== lastStage ? 'done' : 'active';
+    }
+    return { id, title: id.charAt(0).toUpperCase() + id.slice(1), status, inputs: null, outputs, provider: run.model, cost_usd_so_far: cost, quality: null };
+  });
+}
+
+function gatePanelHtml(waiting) {
+  return `<div data-board-gate>
+    <p><strong>Waiting for approval</strong>${waiting.stage ? ` before the ${escapeHtml(waiting.stage)} stage` : ''}${waiting.reason ? `: ${escapeHtml(String(waiting.reason).slice(0, 500))}` : ''}</p>
+    ${waiting.detail ? `<p class="settings-hint">Previous stage: ${escapeHtml(String(waiting.detail).slice(0, 300))}</p>` : ''}
+    <label>Edit before continuing
+      <textarea data-gate-edit rows="2" class="provider-key-input" placeholder="Optional direction for the next stage…"></textarea>
+    </label>
+    <button type="button" class="btn-primary btn-sm" data-gate-decide="approve">Approve</button>
+    <button type="button" class="btn-secondary btn-sm" data-gate-decide="approve-edits">Approve with edits</button>
+    <button type="button" class="btn-secondary btn-sm" data-gate-decide="reject">Reject</button>
+  </div>`;
+}
+
+function boardSectionHtml(board, run) {
+  const stages = Array.isArray(board.stages) ? board.stages : [];
+  const waiting = board.waiting && typeof board.waiting === 'object' ? board.waiting : null;
+  const timeline = Array.isArray(board.timeline) ? board.timeline : [];
+  const replayable = board.replayable === true && timeline.length > 0;
+  return `<div class="run-board" data-run-board>
+    <h4>Run board</h4>
+    <p>${run.model ? `Model ${escapeHtml(run.model)} · ` : ''}${Number(board.cost_usd) > 0 ? `$${Number(board.cost_usd).toFixed(4)} so far · ` : ''}${Number(board.tokens) > 0 ? `${Number(board.tokens).toLocaleString()} tokens` : 'tokens unknown'}</p>
+    <ol data-board-stages>${boardStageItems(stages)}</ol>
+    ${waiting ? gatePanelHtml(waiting) : ''}
+    ${replayable ? `<div data-board-replay>
+      <label>Replay <input type="range" min="0" max="${timeline.length}" step="1" value="${timeline.length}" data-replay-slider aria-label="Replay run timeline"></label>
+      <span data-replay-label>Step ${timeline.length} of ${timeline.length}</span>
+    </div>` : ''}
+    <button type="button" class="btn-secondary btn-sm" data-board-refresh>Refresh board</button>
+  </div>`;
+}
+
+// Wire the gate buttons, replay slider, and refresh on one rendered
+// board section. `reload` re-renders the section from a fresh board
+// fetch (used after a decision, when the wait is over).
+function attachBoardControls(boardEl, { id, run, board, steps, signal, reload }) {
+  const refresh = boardEl.querySelector('[data-board-refresh]');
+  refresh?.addEventListener('click', () => void reload());
+  for (const button of boardEl.querySelectorAll('[data-gate-decide]')) {
+    button.addEventListener('click', async () => {
+      const mode = button.dataset.gateDecide;
+      const waiting = board.waiting || {};
+      if (!waiting.approval_id) return;
+      const editEl = boardEl.querySelector('[data-gate-edit]');
+      const edited = (editEl?.value || '').trim();
+      if (mode === 'approve-edits' && !edited) {
+        showToast({ type: 'info', title: 'Write the edit first', message: 'Add direction for the next stage, or use Approve.' });
+        editEl?.focus();
+        return;
+      }
+      button.disabled = true;
+      try {
+        const body = mode === 'reject'
+          ? { approved: false }
+          : mode === 'approve-edits'
+            ? { approved: true, edited_instruction: edited }
+            : { approved: true };
+        const res = await apiPost(`/approvals/${encodeURIComponent(waiting.approval_id)}/decide`, body);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        showToast({ type: 'success', title: mode === 'reject' ? 'Rejected — run stopped' : 'Approved', message: data.live_run_woken ? 'The waiting run was woken.' : 'Recorded.' });
+        await reload();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not record the decision', message: err?.message || String(err) });
+        button.disabled = false;
+      }
+    });
+  }
+  const slider = boardEl.querySelector('[data-replay-slider]');
+  if (slider) {
+    const label = boardEl.querySelector('[data-replay-label]');
+    const list = boardEl.querySelector('[data-board-stages]');
+    const timeline = Array.isArray(board.timeline) ? board.timeline : [];
+    slider.addEventListener('input', () => {
+      const upTo = Number(slider.value) || 0;
+      list.innerHTML = boardStageItems(deriveReplayStages(steps, upTo, run, board.band));
+      const at = upTo > 0 ? timeline[upTo - 1] : null;
+      const when = at?.ts ? ` · ${escapeHtml(new Date(at.ts).toLocaleTimeString())}` : '';
+      label.innerHTML = `Step ${upTo} of ${timeline.length}${when}`;
+    });
+  }
+}
+
 async function loadRunDetails(details, id, signal) {
   if (details.dataset.loaded || details.getAttribute('aria-busy') === 'true') return;
   details.setAttribute('aria-busy', 'true');
@@ -695,6 +857,16 @@ async function loadRunDetails(details, id, signal) {
   body.innerHTML = '<p class="settings-hint" role="status">Loading run details…</p>';
   try {
     const run = await (await apiFetch(`/runs/${encodeURIComponent(id)}`, { signal })).json();
+    if (signal.aborted || !details.isConnected) return;
+    // P3-11: the live run board, derived from the recorded steps.
+    // A failed board fetch falls back to the step-derived stage
+    // list below — the detail never goes blank for a board error.
+    let board = null;
+    try {
+      board = await (await apiFetch(`/runs/${encodeURIComponent(id)}/board`, { signal })).json();
+    } catch {
+      board = null;
+    }
     if (signal.aborted || !details.isConnected) return;
     const steps = Array.isArray(run.steps) ? run.steps : [];
     // Phase 3 P3-4: run lifecycle + cost/reuse band, rendered from the
@@ -737,9 +909,36 @@ async function loadRunDetails(details, id, signal) {
       ${run.resumed_from ? `<p>Resumed from run ${escapeHtml(String(run.resumed_from))} — the original run keeps its checkpointed steps.</p>` : ''}
       ${Array.isArray(run.resumed_to) && run.resumed_to.length ? `<p>Resumed by ${run.resumed_to.map((id) => escapeHtml(String(id))).join(', ')}</p>` : ''}
       ${bandLine}
-      ${stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : ''}
+      ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
       ${steps.length > 100 ? `<p class="settings-hint">Showing 100 of ${steps.length} steps.</p>` : ''}`;
+    // P3-11: wire the board's gate buttons, replay slider, and
+    // refresh. The reload closure re-fetches the board AND the run
+    // (the replay slider derives from the run's steps, so a stale
+    // snapshot would cap replay at the steps seen when the detail
+    // first opened) and swaps the section in place — used after a
+    // gate decision, when the run has moved on.
+    const boardEl = body.querySelector('[data-run-board]');
+    if (boardEl && board) {
+      const reloadBoard = async () => {
+        if (signal.aborted) return;
+        try {
+          const [freshRun, fresh] = await Promise.all([
+            (await apiFetch(`/runs/${encodeURIComponent(id)}`, { signal })).json(),
+            (await apiFetch(`/runs/${encodeURIComponent(id)}/board`, { signal })).json(),
+          ]);
+          if (signal.aborted || !details.isConnected) return;
+          const wrap = body.querySelector('[data-run-board]');
+          if (!wrap) return;
+          wrap.outerHTML = boardSectionHtml(fresh, freshRun);
+          const next = body.querySelector('[data-run-board]');
+          if (next) attachBoardControls(next, { id, run: freshRun, board: fresh, steps: Array.isArray(freshRun.steps) ? freshRun.steps : steps, signal, reload: reloadBoard });
+        } catch {
+          if (!signal.aborted) showToast({ type: 'error', title: 'Could not refresh the board' });
+        }
+      };
+      attachBoardControls(boardEl, { id, run, board, steps, signal, reload: reloadBoard });
+    }
     details.dataset.loaded = 'true';
   } catch (error) {
     if (signal.aborted || !details.isConnected) return;
@@ -792,6 +991,13 @@ async function loadHistory(bodyEl, trigger) {
     const focused = document.activeElement;
     const resultHadFocus = results.contains(focused);
     const focusedRun = resultHadFocus ? focused.closest('[data-run-detail]')?.dataset.runDetail : null;
+    // P3-11: a run detail the user opened stays open across a history
+    // re-render. Tab init + Refresh can render twice in a row; without
+    // this the opened node is discarded mid-load (its detail fetch is
+    // aborted by the new detailController) and the replacement body
+    // stays empty with no retry. Restored below, after listeners.
+    const openRuns = [...results.querySelectorAll('[data-run-detail][open]')]
+      .map((details) => details.dataset.runDetail).filter(Boolean);
     if (!runs.length && !query) {
       // REF-9 (M-P20/D1, principle 4): the empty history state carries
       // the action that fills it, in the empty state itself — the old
@@ -835,6 +1041,12 @@ async function loadHistory(bodyEl, trigger) {
       details.addEventListener('toggle', () => {
         if (details.open) void loadRunDetails(details, details.dataset.runDetail, state.detailController.signal);
       });
+    }
+    // P3-11: re-open details the user had open before this render —
+    // setting .open fires toggle, so the listener above loads them.
+    for (const runId of openRuns) {
+      const details = results.querySelector(`[data-run-detail="${CSS.escape(runId)}"]`);
+      if (details) details.open = true;
     }
     for (const button of results.querySelectorAll('[data-run-resume]')) {
       button.addEventListener('click', () => void resumeRun(bodyEl, button.dataset.runResume, button));

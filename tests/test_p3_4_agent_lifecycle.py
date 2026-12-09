@@ -357,8 +357,12 @@ def test_append_step_records_stage_steps_and_tool_args():
         tool_name="read_file", tool_args={"path": "greet.py"})))
     append_step(steps, {"kind": "usage", "content": ""})  # not a step: dropped
     assert len(steps) == 2
-    assert steps[0] == {"kind": "stage", "content": "Stage completed: build — done",
-                        "stage": "build", "stage_status": "completed"}
+    # P3-11: recorded steps carry their timestamp ("ts") for replay;
+    # the rest of the recorded shape is unchanged.
+    assert steps[0]["ts"] and steps[0]["ts"].endswith("+00:00")
+    assert {k: v for k, v in steps[0].items() if k != "ts"} == {
+        "kind": "stage", "content": "Stage completed: build — done",
+        "stage": "build", "stage_status": "completed"}
     assert steps[1]["tool_args"] == {"path": "greet.py"}
 
 

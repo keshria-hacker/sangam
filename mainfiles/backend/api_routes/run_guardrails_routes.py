@@ -19,6 +19,7 @@ import secrets
 import uuid
 from datetime import datetime, UTC
 
+from backend.run_board import EDITED_PREFIX
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -364,6 +365,10 @@ async def list_pending_approvals(db: AsyncSession = Depends(get_db),
 class DecideIn(BaseModel):
     approved: bool
     reason: str = ""
+    # P3-11: reviewer direction supplied with an approval
+    # (edit-and-continue). Only honoured on approval and only
+    # consumed by a waiting stage gate; a denial wins over any edit.
+    edited_instruction: str = ""
 
 
 @router.post("/approvals/{approval_id}/decide")
@@ -389,12 +394,20 @@ async def decide_approval(approval_id: str, payload: DecideIn,
     if row.status != "pending":
         raise HTTPException(status_code=409,
                             detail=f"Approval already {row.status}; decisions apply once")
+    # P3-11: an approved-with-edits decision records the edit in the
+    # row reason under the shared prefix, so a gate wait that only
+    # sees the durable row (out-of-band decision) can recover it.
+    edited = (payload.edited_instruction or "").strip()
     live = resolve_approval(approval_id, payload.approved,
-                            reason=payload.reason or None, owner_id=user.id)
+                            reason=payload.reason or None, owner_id=user.id,
+                            edited_instruction=edited or None)
+    row_reason = payload.reason or None
+    if payload.approved and edited:
+        row_reason = f"{EDITED_PREFIX}{edited[:500]}"
     await transition_approval_row(
         db, approval_id,
         "approved" if payload.approved else "denied",
-        payload.reason or None)
+        row_reason)
     return {"ok": True, "id": approval_id,
             "status": "approved" if payload.approved else "denied",
             "live_run_woken": live}

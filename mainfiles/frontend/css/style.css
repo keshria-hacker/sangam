@@ -566,7 +566,19 @@ a{color:var(--accent);}
   padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:70px;
 }
 .ca-input-row textarea:focus{outline:none; border-color:var(--accent);}
-.ca-controls{display:flex; gap:var(--space-5); align-items:center;}
+.ca-controls{display:flex; gap:var(--space-5); align-items:center; flex-wrap:wrap;}
+/* P3-11: approval-gate fieldset on the Code Agent view (shown only
+   with the lifecycle checkbox) and the live run board in the Runs
+   tab. Token-based only — no hardcoded colours. */
+.ca-gates{display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center; border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5); font-size:var(--text-meta); color:var(--text-secondary);}
+.ca-gates legend{font-size:var(--text-meta); color:var(--text-secondary); padding:0 var(--space-3);}
+.ca-gates label{display:flex; align-items:center; gap:var(--space-3); cursor:pointer;}
+.run-board{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); background:var(--surface-raised); margin-block:var(--space-5);}
+.run-board [data-board-stage][data-board-status="done"]{color:var(--success);}
+.run-board [data-board-stage][data-board-status="active"]{color:var(--accent);}
+.run-board [data-board-stage][data-board-status="interrupted"]{color:var(--danger);}
+.run-board [data-board-gate]{border-top:1px solid var(--border-soft); margin-top:var(--space-5); padding-top:var(--space-5);}
+.run-board [data-board-gate] textarea{width:100%; margin-block:var(--space-3);}
 .ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
 /* D-POL-2 (R-11): baseline alignment so the TDD tag sits on the
    text baseline instead of floating above the checkbox line. */

@@ -5,9 +5,12 @@ Stores completed agent runs for search, review, and re-run.
 """
 import json
 import uuid
+from contextlib import suppress
 from datetime import datetime, UTC
 
-from fastapi import Depends
+from backend.api_routes.routing_routes import RoutingSelectIn, routing_select
+from backend.run_board import derive_run_board, pending_approvals_for_run
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -231,6 +234,56 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         "recoverable": run.status == "interrupted",
         "resumed_from": resumed_from, "resumed_to": resumed_to,
         "created_at": run.created_at.isoformat() if run.created_at else None,
+    }
+
+
+@router.get("/runs/{run_id}/board")
+async def get_run_board(run_id: str, db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """The live run board for one run (P3-11).
+
+    Stages are derived from the run's recorded steps — never from a
+    separate reporting channel — plus the run's pending approvals
+    (the open gate, if any). A finished run's timeline is its
+    recorded step timestamps, in order, for replay.
+    """
+    run = await db.get(AgentRun, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    steps = []
+    with suppress(ValueError, TypeError):
+        steps = json.loads(run.steps_json or "[]")
+    pending = await pending_approvals_for_run(db, run_id)
+    return derive_run_board(
+        steps, run_id=run.id, kind=run.kind, title=run.title,
+        model=run.model, status=run.status, tokens=run.tokens,
+        cost_usd=run.cost_usd,
+        created_at=run.created_at.isoformat() if run.created_at else None,
+        pending_approvals=pending)
+
+
+@router.post("/runs/estimate")
+async def estimate_run(payload: RoutingSelectIn,
+                       db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Pre-run estimate (P3-11): the scored provider choice + its audit log.
+
+    Delegates to the real routing selection (``POST /routing/select``)
+    — the scores here ARE the routing scores, not a second scoring.
+    Unknown price → unknown cost (null), unknown latency → null;
+    never a silent default, never an invented score.
+    """
+    decision = await routing_select(payload, db, user)
+    return {
+        "model_id": decision.get("model_id"),
+        "estimated_cost_usd": decision.get("estimated_cost_usd"),
+        "refused": decision.get("refused", False),
+        "reason": decision.get("reason", ""),
+        "scores": decision.get("scores", []),
+        "excluded": decision.get("excluded", []),
+        "candidates_considered": decision.get("candidates_considered", 0),
+        "estimate_tokens": decision.get("estimate_tokens", {}),
+        "decision": decision,
     }
 
 

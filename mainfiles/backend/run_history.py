@@ -47,21 +47,27 @@ _ERROR_CAP = 2000
 # "usage" / "end" markers are not loop steps (tokens/cost come from
 # the CostMeter snapshot instead). "stage" is the P3-4 lifecycle step:
 # its stage id / status travel with the step so the Runs UI can render
-# the lifecycle from the stored steps alone.
+# the lifecycle from the stored steps alone. "denied" / "cancelled"
+# are the P3-11 gate outcomes: a run stopped at an approval gate
+# (denied by the reviewer) or cancelled while waiting at one.
 _RECORDED_STEP_KINDS = frozenset({
     "thought", "tool_call", "tool_result", "answer", "done", "error",
-    "approval_needed", "recipient", "stage",
+    "approval_needed", "recipient", "stage", "denied", "cancelled",
 })
 
 _RUNNING = "running"
 _DONE = "done"
 _ERROR = "error"
 _CANCELLED = "cancelled"
+_DENIED = "denied"
 
 _LIVE_STATE = {
     _DONE: RunState.SUCCEEDED,
     _ERROR: RunState.FAILED,
     _CANCELLED: RunState.CANCELLED,
+    # P3-11: a run denied at an approval gate is a user-stopped run
+    # on the live plane (CANCELLED); the durable row keeps "denied".
+    _DENIED: RunState.CANCELLED,
 }
 
 
@@ -98,6 +104,10 @@ def append_step(steps: list[dict], data: dict) -> None:
     entry: dict[str, Any] = {
         "kind": data.get("kind"),
         "content": str(data.get("content") or "")[:_STEP_CONTENT_CAP],
+        # P3-11: the recorded timestamp. Replay scrubs over these;
+        # steps recorded before this batch have no "ts" and replay
+        # falls back to index order for them (never invented times).
+        "ts": datetime.now(UTC).isoformat(),
     }
     if data.get("tool"):
         entry["tool"] = data["tool"]
