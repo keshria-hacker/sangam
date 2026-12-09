@@ -5,7 +5,7 @@ Sangam-native; no external product names in the API.
 import asyncio
 import json
 from dataclasses import replace
-from backend.run_history import RunOutcome, append_step, begin_run, close_run
+from backend.run_history import RunOutcome, append_step, begin_run, close_run, step_to_dict
 from fastapi import Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -14,7 +14,15 @@ from starlette.concurrency import run_in_threadpool
 
 from .. import llm
 from ..auth import get_current_user
-from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent, run_code_agent
+from ..code_agent import (
+    CHAT_AGENT_TOOLS,
+    CODE_AGENT_TOOLS,
+    run_agent,
+    run_audit_agent,
+    run_code_agent,
+    run_lifecycle_agent,
+    run_review_agent,
+)
 from ..database import get_db
 from ..design_preview import prepare_design_preview
 from ..models import UserPreference
@@ -30,6 +38,14 @@ class CodeAgentIn(BaseModel):
     max_iterations: int = 12
     tdd_mode: bool = False
     require_approval: list[str] | None = Field(default=None, max_length=32)
+    # Phase 3 P3-4: run modes + the opt-in run lifecycle.
+    # mode: 'build' (default) | 'review' | 'audit'. lifecycle runs the
+    # task through the seven-stage run lifecycle (clarify → design →
+    # plan → build → test → review → finish); stages are skippable per
+    # run via skip_stages (validated stage ids, unknown → 422).
+    mode: str = "build"
+    lifecycle: bool = False
+    skip_stages: list[str] | None = Field(default=None, max_length=7)
 
 
 @router.post("/code-agent/run")
@@ -48,6 +64,27 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
 
     max_iter = max(1, min(int(payload.max_iterations or 12), 25))
     requested_approvals = set(payload.require_approval or [])
+    # Phase 3 P3-4: mode + lifecycle validation. Review/audit are
+    # separate run modes, not lifecycle stages; lifecycle is build-only
+    # (a review run already IS the review stage, in its own shape).
+    mode = (payload.mode or "build").strip().lower()
+    if mode not in ("build", "review", "audit"):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=422, detail=f"Unknown mode: {mode!r}")
+    if payload.lifecycle and mode != "build":
+        from fastapi import HTTPException
+        raise HTTPException(
+            status_code=422,
+            detail="The run lifecycle applies to build runs only; "
+                   "review and audit runs are single-purpose.")
+    from ..agent_runtime.lifecycle import STAGE_IDS
+    skip_stages = list(payload.skip_stages or [])
+    unknown_stages = sorted(set(skip_stages) - set(STAGE_IDS))
+    if unknown_stages:
+        from fastapi import HTTPException
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown lifecycle stages to skip: {unknown_stages}")
     preference = await db.get(UserPreference, user.id)
     if preference and preference.settings_json:
         try:
@@ -65,25 +102,50 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
         # OPT-5 (D-OPT5-2): record the run in the durable run history
         # (Activity) from the start, so a run that fails mid-way is
-        # visible too. Recording never breaks the stream.
+        # visible too. Recording never breaks the stream. Review/audit
+        # runs carry a title prefix so history stays readable.
+        run_title = task
+        if mode == "review":
+            run_title = f"Review: {task}"
+        elif mode == "audit":
+            run_title = f"Audit: {task}"
+        elif payload.lifecycle:
+            run_title = f"Lifecycle: {task}"
         run_id = await begin_run(
-            user_id=user.id, kind="code-agent", title=task, model=model_id)
+            user_id=user.id, kind="code-agent", title=run_title, model=model_id)
         steps: list[dict] = []
         status = "done"
         error: str | None = None
         latest_usage: dict = {}
         try:
-            async for step in run_code_agent(task, model_id=model_id, db=db,
-                                             user_id=user.id,
-                                             max_iterations=max_iter,
-                                             tdd_mode=payload.tdd_mode,
-                                             require_approval=approval_tools,
-                                             on_usage_detail=lambda snap: latest_usage.update(snap)):
-                data = {"kind": step.kind, "content": step.content}
-                if step.tool_name:
-                    data["tool"] = step.tool_name
-                if step.approval_id:
-                    data["approval_id"] = step.approval_id
+            if payload.lifecycle:
+                runner = run_lifecycle_agent(
+                    task, model_id=model_id, db=db, user_id=user.id,
+                    max_iterations_per_stage=max(1, min(max_iter, 6)),
+                    skip_stages=skip_stages,
+                    require_approval=approval_tools,
+                    on_usage_detail=lambda snap: latest_usage.update(snap))
+            elif mode == "review":
+                runner = run_review_agent(
+                    task, model_id=model_id, db=db, user_id=user.id,
+                    max_iterations=max_iter,
+                    require_approval=approval_tools,
+                    on_usage_detail=lambda snap: latest_usage.update(snap))
+            elif mode == "audit":
+                runner = run_audit_agent(
+                    task, model_id=model_id, db=db, user_id=user.id,
+                    max_iterations=max_iter,
+                    require_approval=approval_tools,
+                    on_usage_detail=lambda snap: latest_usage.update(snap))
+            else:
+                runner = run_code_agent(task, model_id=model_id, db=db,
+                                        user_id=user.id,
+                                        max_iterations=max_iter,
+                                        tdd_mode=payload.tdd_mode,
+                                        require_approval=approval_tools,
+                                        on_usage_detail=lambda snap: latest_usage.update(snap))
+            async for step in runner:
+                data = step_to_dict(step)
                 append_step(steps, data)
                 if step.kind == "error":
                     status = "error"
@@ -203,11 +265,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                                         tool_names=tool_names,
                                         max_iterations=max_steps,
                                         on_usage_detail=lambda snap: latest_usage.update(snap)):
-                data = {"kind": step.kind, "content": step.content}
-                if step.tool_name:
-                    data["tool"] = step.tool_name
-                if step.approval_id:
-                    data["approval_id"] = step.approval_id
+                data = step_to_dict(step)
                 append_step(steps, data)
                 if step.kind == "error":
                     status = "error"

@@ -42,6 +42,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
 from .resource_limits import truncate_tool_result
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,10 @@ Rules:
 6. If blocked (missing credentials, ambiguous requirements), explain clearly and stop.
 """
 
+# Phase 3 P3-4: the reuse-first ladder is part of the code agent's
+# standing instructions (chat turns keep the plain CHAT_AGENT_SYSTEM).
+CODE_AGENT_SYSTEM += "\n" + REUSE_FIRST + "\n"
+
 CHAT_AGENT_SYSTEM = """You are Sangam's Agent, a helpful assistant that can use tools.
 You work in a loop: think, call tools, observe results, then answer.
 
@@ -120,11 +125,16 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
 
 @dataclass
 class AgentStep:
-    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed'
+    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage'
     content: str
     tool_name: str = ""
     tool_args: dict = field(default_factory=dict)
     approval_id: str = ""
+    # Phase 3 P3-4: lifecycle stage steps carry the stage id and its
+    # status ('started' | 'completed' | 'skipped'); other kinds leave
+    # both empty.
+    stage: str = ""
+    stage_status: str = ""
 
 
 def _tools_schema(names: list[str]) -> list[dict]:
@@ -808,6 +818,169 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         on_usage_detail=on_usage_detail,
     ):
         # Map 'answer' to 'done' for the code-agent UI
+        if step.kind == "answer":
+            yield AgentStep(kind="done", content=step.content)
+        else:
+            yield step
+
+
+# ------------------------------------------------- Phase 3 P3-4: lifecycle
+async def run_lifecycle_agent(task: str, model_id: str, db: Any,
+                              max_iterations_per_stage: int = 4,
+                              skip_stages: list[str] | None = None,
+                              on_usage_detail: Any = None,
+                              require_approval: list[str] | None = None,
+                              user_id: str | None = None):
+    """Run a task through the agent-run lifecycle (opt-in).
+
+    One bounded ``run_agent`` turn per enabled stage, in lifecycle
+    order, each guided by that stage's prompt and carrying the recorded
+    outputs of the stages before it as context. Yields ``stage`` steps
+    (started / completed / skipped) plus the underlying loop steps, and
+    a final ``done`` step with the lifecycle summary. A stage whose turn
+    ends in error records "(no output recorded)" for that stage and the
+    lifecycle continues to the next stage — a failed stage is recorded,
+    never silently dropped. Skipped stages cost no model call.
+    """
+    from .agent_runtime.lifecycle import (
+        RunLifecycle, STAGE_IDS, stage_prompt,
+    )
+    from .agent_runtime.orchestration import TaskGraph
+
+    lifecycle = RunLifecycle(skip_stages=skip_stages)
+    first = lifecycle.start()
+    yield AgentStep(kind="stage", content=f"Lifecycle started: {first.id}",
+                    stage=first.id, stage_status="started")
+    for skipped in lifecycle.stages:
+        if skipped.status == "skipped":
+            yield AgentStep(kind="stage",
+                            content=f"Stage skipped: {skipped.id} ({skipped.skip_reason})",
+                            stage=skipped.id, stage_status="skipped")
+    from .permission_policy import DEFAULT_APPROVAL_TOOLS
+
+    approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
+    context: list[str] = []
+    plan_graph: TaskGraph | None = None
+    while True:
+        current = lifecycle.current
+        if current is None:
+            break
+        stage_id = current.id
+        if stage_id != first.id:
+            yield AgentStep(kind="stage", content=f"Stage started: {stage_id}",
+                            stage=stage_id, stage_status="started")
+        stage_task = (
+            f"{stage_prompt(stage_id)}\n\nTask: {task}\n"
+            + ("\n".join(f"Earlier stage — {title}: {output}"
+                         for title, output in context)
+               if context else "")
+        )
+        extra = ""
+        if stage_id == "test":
+            extra = ("TDD MODE: Write a failing test FIRST (RED), then "
+                     "implement until it passes (GREEN), then refactor. "
+                     "Show test evidence.")
+        final_answer = ""
+        async for step in run_agent(
+            stage_task, model_id, db,
+            user_id=user_id,
+            tool_names=CODE_AGENT_TOOLS,
+            system_prompt=CODE_AGENT_SYSTEM,
+            max_iterations=max_iterations_per_stage,
+            extra_system=extra,
+            require_approval=approval_tools,
+            on_usage_detail=on_usage_detail,
+        ):
+            if step.kind == "answer":
+                final_answer = step.content
+                yield AgentStep(kind="done", content=step.content)
+            elif step.kind == "error" and not final_answer:
+                final_answer = ""
+                yield step
+            else:
+                yield step
+        completed = lifecycle.complete_stage(stage_id, final_answer)
+        context.append((completed.id, completed.output))
+        if stage_id == "plan":
+            # The plan stage's output lists tasks; track them in the
+            # task graph so the run carries the plan shape. Parsing is
+            # best-effort: lines starting with a number or "- " become
+            # tasks; a plan with no listable lines still records as one
+            # "carry out the plan" task rather than vanishing.
+            lines = [ln.strip() for ln in completed.output.splitlines()
+                     if ln.strip()]
+            items = []
+            for ln in lines:
+                stripped = re.sub(r"^(\d+[.)]|[-*])\s+", "", ln)
+                if stripped and stripped != ln:
+                    items.append(stripped[:200])
+            if not items and lines:
+                items = ["Carry out the plan as written"]
+            plan_graph = TaskGraph([{"id": f"task-{i + 1}", "title": t}
+                                    for i, t in enumerate(items[:25])])
+        yield AgentStep(kind="stage",
+                        content=f"Stage completed: {stage_id} — {completed.output[:500]}",
+                        stage=stage_id, stage_status="completed")
+    summary = lifecycle.finish()
+    plan_note = ""
+    if plan_graph is not None:
+        plan_note = (f" Plan tasks: {len(plan_graph.tasks)} "
+                     f"({sum(1 for t in plan_graph.tasks.values() if t.status == 'done')} done).")
+    yield AgentStep(
+        kind="done",
+        content=("Lifecycle finished: "
+                 + ", ".join(f"{s['id']}={s['status']}"
+                             for s in summary["stages"])
+                 + f".{plan_note}"),
+    )
+
+
+async def run_review_agent(task: str, model_id: str, db: Any,
+                           max_iterations: int = 8,
+                           on_usage_detail: Any = None,
+                           require_approval: list[str] | None = None,
+                           user_id: str | None = None):
+    """Review a change (P3-4 review mode): reads the touched code, not just the diff.
+
+    Findings carry what the code does, what goes wrong, the fix, and
+    what happens if skipped, severity-ranked with critical blocking.
+    """
+    from .permission_policy import DEFAULT_APPROVAL_TOOLS
+
+    approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
+    async for step in run_agent(
+        task, model_id, db,
+        user_id=user_id,
+        tool_names=CODE_AGENT_TOOLS,
+        system_prompt=REVIEW_SYSTEM,
+        max_iterations=max_iterations,
+        require_approval=approval_tools,
+        on_usage_detail=on_usage_detail,
+    ):
+        if step.kind == "answer":
+            yield AgentStep(kind="done", content=step.content)
+        else:
+            yield step
+
+
+async def run_audit_agent(task: str, model_id: str, db: Any,
+                          max_iterations: int = 8,
+                          on_usage_detail: Any = None,
+                          require_approval: list[str] | None = None,
+                          user_id: str | None = None):
+    """Audit the whole workspace (P3-4 audit mode): findings most-important-first."""
+    from .permission_policy import DEFAULT_APPROVAL_TOOLS
+
+    approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
+    async for step in run_agent(
+        task, model_id, db,
+        user_id=user_id,
+        tool_names=CODE_AGENT_TOOLS,
+        system_prompt=AUDIT_SYSTEM,
+        max_iterations=max_iterations,
+        require_approval=approval_tools,
+        on_usage_detail=on_usage_detail,
+    ):
         if step.kind == "answer":
             yield AgentStep(kind="done", content=step.content)
         else:

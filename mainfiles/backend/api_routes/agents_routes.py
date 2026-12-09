@@ -6,7 +6,7 @@ Sangam-native; no external product names in the API.
 import asyncio
 import json
 
-from backend.run_history import RunOutcome, append_step, begin_run, close_run
+from backend.run_history import RunOutcome, append_step, begin_run, close_run, step_to_dict
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -420,11 +420,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
                                         tool_names=tool_names,
                                         max_iterations=max_steps,
                                         **kwargs):
-                data = {"kind": step.kind, "content": step.content}
-                if step.tool_name:
-                    data["tool"] = step.tool_name
-                if step.approval_id:
-                    data["approval_id"] = step.approval_id
+                data = step_to_dict(step)
                 append_step(steps, data)
                 if step.kind == "error":
                     status = "error"

@@ -46,6 +46,14 @@ async function renderCodeAgentView(bodyEl) {
             </select>
           </label>
           <label class="ca-tdd"><input type="checkbox" id="caTdd"> Write the test first <span class="settings-hint">TDD</span></label>
+          <label class="ca-mode">Mode
+            <select id="caMode" class="provider-key-input" aria-label="Run mode">
+              <option value="build" selected>Build</option>
+              <option value="review">Review</option>
+              <option value="audit">Audit</option>
+            </select>
+          </label>
+          <label class="ca-lifecycle"><input type="checkbox" id="caLifecycle"> Guided run lifecycle <span class="settings-hint">clarify → design → plan → build → test → review → finish</span></label>
           <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play"></i> Run agent</button>
           <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
         </div>
@@ -188,16 +196,20 @@ async function renderCodeAgentView(bodyEl) {
   void loadCodeFiles();
   const iterationsEl = bodyEl.querySelector('#caIters');
   const tddEl = bodyEl.querySelector('#caTdd');
+  const modeEl = bodyEl.querySelector('#caMode');
+  const lifecycleEl = bodyEl.querySelector('#caLifecycle');
   if (pendingCodeTask) {
     taskEl.value = pendingCodeTask;
     pendingCodeTask = null;
   }
-  const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked]);
+  const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, lifecycleEl.checked]);
   let completedSignature = null;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, Boolean(taskEl.value.trim()) && signature() !== completedSignature);
   taskEl.addEventListener('input', syncDraft);
   iterationsEl.addEventListener('change', syncDraft);
   tddEl.addEventListener('change', syncDraft);
+  modeEl.addEventListener('change', syncDraft);
+  lifecycleEl.addEventListener('change', syncDraft);
   let abort = null;
 
   runBtn.addEventListener('click', async () => {
@@ -207,6 +219,10 @@ async function renderCodeAgentView(bodyEl) {
     const submittedSignature = signature();
     const maxIterations = parseInt(iterationsEl.value, 10) || 12;
     const tddMode = tddEl.checked;
+    // Phase 3 P3-4: lifecycle is build-only; the backend 422s a
+    // lifecycle review/audit run, so the checkbox is ignored there.
+    const runMode = modeEl.value || 'build';
+    const lifecycleMode = lifecycleEl.checked && runMode === 'build';
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
@@ -236,7 +252,7 @@ async function renderCodeAgentView(bodyEl) {
       const res = await apiFetch('/code-agent/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, require_approval: requireApproval }),
+        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, require_approval: requireApproval }),
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 200) throw new Error(`HTTP ${res.status}`);
@@ -256,6 +272,8 @@ async function renderCodeAgentView(bodyEl) {
         stepCount += 1;
         if (step.kind === 'tool_call') {
           setPhase(`Step ${stepCount}/${maxIterations} · Running ${step.tool || 'tool'}…`);
+        } else if (step.kind === 'stage') {
+          setPhase(`Lifecycle · ${step.stage || 'stage'} ${step.stage_status || ''}`);
         } else if (step.kind === 'thought') {
           setPhase(`Step ${stepCount}/${maxIterations} · Thinking…`);
         } else if (step.kind === 'done') {

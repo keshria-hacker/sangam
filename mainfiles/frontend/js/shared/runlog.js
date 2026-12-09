@@ -39,6 +39,20 @@ export function appendStep(logEl, step, { signal } = {}) {
     div.innerHTML = `<div class="rl-usage"><i class="fa-solid fa-coins"></i> `
       + `${u.total_tokens ?? 0} tokens`
       + ` (${u.prompt_tokens ?? 0} in / ${u.completion_tokens ?? 0} out) · ${escapeHtml(cost)}</div>`;
+  } else if (step.kind === 'stage') {
+    // Phase 3 P3-4: run-lifecycle stage line — stage name, status, and
+    // the recorded output excerpt. Status is text, never colour-only.
+    const stageName = (step.stage || 'stage').replace(/-/g, ' ');
+    const status = step.stage_status || '';
+    const label = status === 'started' ? 'started'
+      : status === 'completed' ? 'done'
+      : status === 'skipped' ? 'skipped' : status;
+    const output = text.replace(/^Stage (started|completed|skipped):\s*\S+\s*—?\s*/, '')
+      .replace(/^Lifecycle started:\s*\S+\s*/, '');
+    div.innerHTML = `<div class="rl-stage"><i class="fa-solid fa-list-check"></i> `
+      + `<strong>${escapeHtml(stageName)}</strong> · ${escapeHtml(label)}`
+      + (output ? `<span class="rl-args">${escapeHtml(output.slice(0, 300))}</span>` : '')
+      + `</div>`;
   } else if (step.kind === 'done' || step.kind === 'answer') {
     div.innerHTML = `<div class="rl-done"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'error') {

@@ -578,6 +578,34 @@ async function loadRunDetails(details, id, signal) {
     const run = await (await apiFetch(`/runs/${encodeURIComponent(id)}`, { signal })).json();
     if (signal.aborted || !details.isConnected) return;
     const steps = Array.isArray(run.steps) ? run.steps : [];
+    // Phase 3 P3-4: run lifecycle + cost/reuse band, rendered from the
+    // stored steps and the band the endpoint computed — never estimated.
+    // A stage's latest step wins (started → completed/skipped); the
+    // output is the text after the "Stage …: <id> — " prefix.
+    const stageOrder = ['clarify', 'design', 'plan', 'build', 'test', 'review', 'finish'];
+    const latestStage = new Map();
+    for (const step of steps) {
+      if (step?.kind !== 'stage' || typeof step?.stage !== 'string') continue;
+      latestStage.set(step.stage, step);
+    }
+    const stageRows = stageOrder.filter((id) => latestStage.has(id)).map((id) => {
+      const step = latestStage.get(id);
+      const status = typeof step?.stage_status === 'string' && step.stage_status
+        ? step.stage_status : 'started';
+      const output = String(step?.content || '')
+        .replace(/^Stage (started|completed|skipped):\s*\S+\s*—?\s*/, '')
+        .replace(/^Lifecycle started:\s*\S+\s*/, '').slice(0, 500);
+      return `<li><strong>${escapeHtml(id)}</strong> · ${escapeHtml(status)}`
+        + (output ? ` — ${escapeHtml(output)}` : '') + '</li>';
+    }).join('');
+    const band = run.band && typeof run.band === 'object' ? run.band : null;
+    const bandLine = band ? `<p>Cost/reuse: `
+      + `${Number(band.cost_usd) > 0 ? `$${Number(band.cost_usd).toFixed(4)}` : 'cost unknown'}`
+      + ` · ${Number(band.tokens) > 0 ? `${Number(band.tokens).toLocaleString()} tokens` : 'tokens unknown'}`
+      + ` · ${band.agent_time_s == null ? 'time not recorded' : `${Number(band.agent_time_s).toFixed(0)}s`}`
+      + ` · ${band.reuse_rate == null ? 'no code written' : `${Math.round(Number(band.reuse_rate) * 100)}% reused (${Number(band.files_reused) || 0}/${Number(band.files_written) || 0} files)`}`
+      + ` · ${Number(band.reuse_seeking_calls) || 0} reuse-seeking calls`
+      + ` · tests ${escapeHtml(String(band.test_status || 'unknown'))}</p>` : '';
     const summaries = steps.slice(0, 100).map((step, index) => {
       const label = [step?.name, step?.tool, step?.type].find((value) => typeof value === 'string' && value.trim());
       const status = typeof step?.status === 'string' ? step.status.slice(0, 80) : '';
@@ -587,6 +615,8 @@ async function loadRunDetails(details, id, signal) {
     body.innerHTML = `
       ${run.model ? `<p>Model ${escapeHtml(run.model)}</p>` : ''}
       ${run.error ? `<p>Error: ${escapeHtml(String(run.error).slice(0, 500))}</p>` : ''}
+      ${bandLine}
+      ${stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : ''}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
       ${steps.length > 100 ? `<p class="settings-hint">Showing 100 of ${steps.length} steps.</p>` : ''}`;
     details.dataset.loaded = 'true';

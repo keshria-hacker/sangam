@@ -41,10 +41,12 @@ _ERROR_CAP = 2000
 
 # Step kinds worth keeping in the durable record. The routes' own
 # "usage" / "end" markers are not loop steps (tokens/cost come from
-# the CostMeter snapshot instead).
+# the CostMeter snapshot instead). "stage" is the P3-4 lifecycle step:
+# its stage id / status travel with the step so the Runs UI can render
+# the lifecycle from the stored steps alone.
 _RECORDED_STEP_KINDS = frozenset({
     "thought", "tool_call", "tool_result", "answer", "done", "error",
-    "approval_needed", "recipient",
+    "approval_needed", "recipient", "stage",
 })
 
 _RUNNING = "running"
@@ -57,6 +59,26 @@ _LIVE_STATE = {
     _ERROR: RunState.FAILED,
     _CANCELLED: RunState.CANCELLED,
 }
+
+
+def step_to_dict(step: Any) -> dict:
+    """Build the SSE + recording dict for one loop step.
+
+    Shared by the three agent-loop stream sites so stage steps and
+    tool arguments travel identically to the client and the recorder.
+    """
+    data: dict[str, Any] = {"kind": step.kind, "content": step.content}
+    if getattr(step, "tool_name", ""):
+        data["tool"] = step.tool_name
+    if getattr(step, "tool_args", None):
+        data["tool_args"] = step.tool_args
+    if getattr(step, "approval_id", ""):
+        data["approval_id"] = step.approval_id
+    if getattr(step, "stage", ""):
+        data["stage"] = step.stage
+    if getattr(step, "stage_status", ""):
+        data["stage_status"] = step.stage_status
+    return data
 
 
 def append_step(steps: list[dict], data: dict) -> None:
@@ -75,8 +97,14 @@ def append_step(steps: list[dict], data: dict) -> None:
     }
     if data.get("tool"):
         entry["tool"] = data["tool"]
+    if data.get("tool_args"):
+        entry["tool_args"] = data["tool_args"]
     if data.get("approval_id"):
         entry["approval_id"] = data["approval_id"]
+    if data.get("stage"):
+        entry["stage"] = data["stage"]
+    if data.get("stage_status"):
+        entry["stage_status"] = data["stage_status"]
     steps.append(entry)
 
 

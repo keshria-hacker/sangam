@@ -195,9 +195,22 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         steps = json.loads(run.steps_json or "[]")
     except (ValueError, TypeError):
         pass
+    # Phase 3 P3-4: the cost/reuse band, computed from the stored steps
+    # (never estimated). Agent time comes from the live run record when
+    # this process still holds it; otherwise it is reported as unknown.
+    from ..agent_runtime.lifecycle import compute_run_band
+    agent_time_s: float | None = None
+    try:
+        record = run_store.get(run_id)
+        if record is not None:
+            agent_time_s = (record.updated_at - record.created_at).total_seconds()
+    except Exception:  # noqa: BLE001 — band time is best-effort
+        agent_time_s = None
+    band = compute_run_band(steps, tokens=run.tokens, cost_usd=run.cost_usd,
+                            agent_time_s=agent_time_s)
     return {
         "id": run.id, "kind": run.kind, "title": run.title, "model": run.model,
         "status": run.status, "tokens": run.tokens, "cost_usd": run.cost_usd,
-        "error": run.error, "steps": steps,
+        "error": run.error, "steps": steps, "band": band,
         "created_at": run.created_at.isoformat() if run.created_at else None,
     }

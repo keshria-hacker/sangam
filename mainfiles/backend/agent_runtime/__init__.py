@@ -28,5 +28,9 @@ mechanism only, ported from source-level reading, never a second engine:
   supervised external agents (detect / start / health / kill / log-tail).
   Spawning is a library capability, deliberately NOT exposed as an
   arbitrary-command API endpoint (that would be unrestricted execution).
+* ``lifecycle`` — Phase 3 P3-4: the run lifecycle state machine
+  (clarify → design → plan → build → test → review → finish, skippable
+  per run), the reuse-first prompt, review/audit prompt builders, and
+  the per-run cost/reuse band. Pure core, no model calls.
 """
 from __future__ import annotations
