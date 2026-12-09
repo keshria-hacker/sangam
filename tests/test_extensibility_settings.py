@@ -26,11 +26,46 @@ os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 import pytest  # noqa: E402
 from backend.schema_migration import (  # noqa: E402
+    _THEME_TOKENS,
     migrate_settings,
     validate_custom_shortcuts,
     validate_custom_theme_tokens,
     validate_settings,
 )
+
+
+# ----------------------------------------------------------------------------
+# FIN-1 drift: the Python theme-token table mirrors shared/theme_tokens.js
+# ----------------------------------------------------------------------------
+def _parse_theme_tokens_js() -> dict[str, str]:
+    """name -> kind for every entry in THEME_TOKENS (shared/theme_tokens.js)."""
+    import re  # noqa: PLC0415
+
+    text = (ROOT / "mainfiles/frontend/js/shared/theme_tokens.js").read_text(encoding="utf-8")
+    entries = re.findall(r"name:\s*'(--[\w-]+)'[^}]*?kind:\s*'(color|length)'", text)
+    assert entries, "no THEME_TOKENS entries parsed from theme_tokens.js"
+    assert len(entries) == len({n for n, _ in entries}), "duplicate token in theme_tokens.js"
+    return dict(entries)
+
+
+class TestThemeTokenDrift:
+    def test_theme_token_table_matches_js(self) -> None:
+        """FIN-1: _THEME_TOKENS == THEME_TOKENS in shared/theme_tokens.js.
+
+        The two sides validate the same rules; a token added in JS fails
+        loudly here until the Python table is updated (and vice versa).
+        """
+        js_tokens = _parse_theme_tokens_js()
+        assert set(js_tokens) == set(_THEME_TOKENS), (
+            f"tokens only in JS: {sorted(set(js_tokens) - set(_THEME_TOKENS))}; "
+            f"tokens only in Python: {sorted(set(_THEME_TOKENS) - set(js_tokens))}")
+        for name, kind in js_tokens.items():
+            assert _THEME_TOKENS[name] == kind, name
+
+    def test_token_count_is_41_grouped(self) -> None:
+        """FIN-1 (D-FIN-1-1): the full grouped set — 13 → 41."""
+        assert len(_THEME_TOKENS) == 41
+        assert len(_parse_theme_tokens_js()) == 41
 
 
 # ----------------------------------------------------------------------------
@@ -113,11 +148,11 @@ class TestValidateCustomThemeTokens:
     def test_invalid_colors(self, value) -> None:
         assert validate_custom_theme_tokens(json.dumps({"--accent": value})) is False
 
-    @pytest.mark.parametrize("value", ["0px", "14px", "64px", "1.5rem", "4rem", "0rem"])
+    @pytest.mark.parametrize("value", ["0px", "14px", "64px", "65px", "999px", "1.5rem", "4rem", "0rem"])
     def test_valid_lengths(self, value: str) -> None:
         assert validate_custom_theme_tokens(json.dumps({"--radius-md": value})) is True
 
-    @pytest.mark.parametrize("value", ["65px", "4.5rem", "14", "1em", "-2px", "14pt"])
+    @pytest.mark.parametrize("value", ["1000px", "63rem", "14", "1em", "-2px", "14pt"])
     def test_invalid_lengths(self, value: str) -> None:
         assert validate_custom_theme_tokens(json.dumps({"--radius-md": value})) is False
 
@@ -131,6 +166,48 @@ class TestValidateCustomThemeTokens:
     def test_not_json_or_not_object(self) -> None:
         assert validate_custom_theme_tokens("nope") is False
         assert validate_custom_theme_tokens('["--accent"]') is False
+
+    # FIN-1 (D-FIN-1-1): the 28 new tokens validate with the same rules.
+    @pytest.mark.parametrize("name", [
+        "--bg-elevated-3", "--bg-hover", "--bg-active",
+        "--text-disabled", "--border-soft",
+        "--success", "--success-soft", "--warning", "--warning-soft",
+        "--danger", "--danger-soft", "--info", "--info-soft",
+        "--reasoning", "--reasoning-soft",
+        "--code-block-bg", "--code-block-border-hover",
+        "--code-block-header-bg", "--code-block-header-border",
+        "--code-block-btn-hover-bg",
+    ])
+    def test_new_color_tokens_accept_colors(self, name: str) -> None:
+        assert validate_custom_theme_tokens(json.dumps({name: "#1E7D2D"})) is True
+        assert validate_custom_theme_tokens(json.dumps({name: "14px"})) is False
+
+    @pytest.mark.parametrize("name", [
+        "--radius-xs", "--radius-sm", "--radius-lg", "--radius-xl",
+        "--radius-4", "--radius-10", "--radius-12", "--radius-pill",
+    ])
+    def test_new_radius_tokens_accept_lengths(self, name: str) -> None:
+        assert validate_custom_theme_tokens(json.dumps({name: "10px"})) is True
+        assert validate_custom_theme_tokens(json.dumps({name: "#fff"})) is False
+
+    def test_old_tokens_unchanged(self) -> None:
+        """FIN-1 (D-FIN-1-4): the original 13 tokens keep their rules."""
+        old = {
+            "--accent": "#2F6FB3", "--accent-soft": "#7A4212",
+            "--on-accent": "#FFF9F0", "--bg-base": "#F4F1EA",
+            "--bg-surface": "#F8F6F1", "--bg-elevated": "#FBFAF6",
+            "--bg-elevated-2": "#E8E2D3", "--text-primary": "#201D17",
+            "--text-secondary": "#5F594F", "--text-tertiary": "#5F594D",
+            "--border": "#E3DED1", "--border-strong": "#CFC5B4",
+            "--radius-md": "14px",
+        }
+        assert validate_custom_theme_tokens(json.dumps(old)) is True
+
+    def test_full_41_token_map_valid(self) -> None:
+        full = {name: ("10px" if kind == "length" else "#112233")
+                for name, kind in _THEME_TOKENS.items()}
+        assert len(full) == 41
+        assert validate_custom_theme_tokens(json.dumps(full)) is True
 
 
 # ----------------------------------------------------------------------------
@@ -245,6 +322,27 @@ class TestExtensibilitySettingsApi:
         assert resp.status_code == 422, resp.text
         stored = api_client.get("/api/user/settings", headers=headers).json()["settings"]
         assert "customThemeTokens" not in stored
+
+    def test_put_new_fin1_tokens_stores_them(self, api_client) -> None:
+        """FIN-1: the 28 new tokens pass the same PUT validation."""
+        headers = self._auth_headers(api_client)
+        tokens = {"--bg-elevated-3": "#DED7C8", "--text-disabled": "#827A6D",
+                  "--success-soft": "rgba(30,125,45,.13)",
+                  "--code-block-bg": "#F0EDE6", "--radius-pill": "999px"}
+        resp = api_client.put("/api/user/settings", json={
+            "settings": {"customThemeTokens": json.dumps(tokens)},
+        }, headers=headers)
+        assert resp.status_code == 200, resp.text
+        stored = api_client.get("/api/user/settings", headers=headers).json()["settings"]
+        assert stored["customThemeTokens"] == json.dumps(tokens)
+
+    def test_put_unknown_fin1_token_422(self, api_client) -> None:
+        """FIN-1: a token outside the 41 (e.g. the syntax palette) is refused."""
+        headers = self._auth_headers(api_client)
+        resp = api_client.put("/api/user/settings", json={
+            "settings": {"customThemeTokens": json.dumps({"--hljs-keyword": "#d73a49"})},
+        }, headers=headers)
+        assert resp.status_code == 422, resp.text
 
     def test_put_duplicate_shortcuts_422(self, api_client) -> None:
         headers = self._auth_headers(api_client)

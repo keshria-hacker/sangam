@@ -21,7 +21,6 @@ export async function renderStudioSection(container) {
       <p class="settings-hint">Build a staged job: stages run in order, and a stage set to
         pause waits for your approval before the next stage runs. Nothing here clones
         a voice, makes video, or uses face identity — those requests are refused.</p>
-      <details class="advanced-section"><summary>Advanced: combine steps</summary>
       <div class="studio-form">
         <label class="settings-hint">Job kind
           <select id="studioKind" class="provider-key-input">
@@ -36,7 +35,6 @@ export async function renderStudioSection(container) {
           Pause for my approval between steps</label>
         <button class="btn-primary btn-sm" id="studioCreate">Create pipeline job</button>
       </div>
-      </details>
       <div id="studioJobs"><p class="settings-hint">No pipeline jobs yet — create one above.</p></div>
       <h4 class="hub-section-title">Diagram check</h4>
       <p class="settings-hint">Paste a typed diagram (architecture, ERD, sequence, workflow,

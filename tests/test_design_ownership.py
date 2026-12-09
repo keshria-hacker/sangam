@@ -39,6 +39,7 @@ _MAINFILES = Path(__file__).resolve().parents[1]
 if str(_MAINFILES) not in sys.path:
     sys.path.insert(0, str(_MAINFILES))
 
+import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
 from backend import ratelimit as _ratelimit  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
@@ -48,7 +49,6 @@ from backend.database import (  # noqa: E402
     reset_engine_for_testing,
 )
 from backend.main import create_app  # noqa: E402
-import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
 
 _ratelimit.TEST_MODE = True
 
@@ -234,7 +234,7 @@ async def test_code_agent_write_claims_design_and_other_account_is_denied(auth_c
     from backend.design_ownership import get_design_owner_id
 
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root", lambda: tmp_path)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     class _Msg(dict):
         def get(self, key, default=None):

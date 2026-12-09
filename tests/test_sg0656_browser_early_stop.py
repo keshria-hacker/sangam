@@ -31,14 +31,12 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import pytest
 
 from backend.browser_agent import (
     BrowserResult,
     detect_access_barrier,
     run_browser_actions,
 )
-
 
 # ------------------------------------------------- driver function vectors
 
@@ -81,7 +79,7 @@ def test_driver_barrier_signal_vectors():
         + "console.log('driver barrier vectors OK');\n"
     )
     proc = subprocess.run(["node", "--input-type=module", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout
 
 

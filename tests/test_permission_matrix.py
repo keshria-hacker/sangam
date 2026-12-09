@@ -17,8 +17,6 @@ os.environ["TEST_MODE"] = "1"
 
 import sys
 
-import pytest
-
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
@@ -107,11 +105,10 @@ def _auth_other(client, username="perm_other"):
     SEPARATE TestClient — sharing one client's cookie jar would
     rotate the first account's session and invalidate its CSRF token.
     Returns (other_client, headers)."""
-    from fastapi.testclient import TestClient
-
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from fastapi.testclient import TestClient
 
     async def _seed():
         async with AsyncSessionLocal() as db:
@@ -204,7 +201,7 @@ def _run_agent_with_choice(tmp_path, monkeypatch, choice, username, tool="write_
         return {"ok": True}
 
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
     steps = []
 
     async def collect():

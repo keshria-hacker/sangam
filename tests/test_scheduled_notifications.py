@@ -139,7 +139,7 @@ def test_automation_agent_failure_still_records_notification(tmp_path, monkeypat
 
     async def _boom(*args, **kwargs):
         raise RuntimeError("boom from fixture agent")
-        yield  # noqa: unreachable — makes this an async generator
+        yield  # unreachable — makes this an async generator
 
     with patch("backend.code_agent.run_agent", _boom):
         r = client.post(f"/api/automations/{auto_id}/run", headers=h)
@@ -329,11 +329,10 @@ async def test_scheduler_exception_records_slot_notification(tmp_path, monkeypat
     The 30s tick is fast-forwarded by patching asyncio.sleep; the
     loop is cancelled in a finally block so it never outlives the test.
     """
-    from httpx import ASGITransport, AsyncClient
-
     from backend.config import settings
     from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
+    from httpx import ASGITransport, AsyncClient
 
     monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/sn-scheduler.db")
     monkeypatch.setenv("SANGAM_WORKFLOW_SCHEDULER", "1")

@@ -2,8 +2,10 @@
 api_routes/code_agent_routes.py — Code Agent (autonomous coding) endpoints.
 Sangam-native; no external product names in the API.
 """
+import asyncio
 import json
 from dataclasses import replace
+from backend.run_history import RunOutcome, append_step, begin_run, close_run
 from fastapi import Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -31,7 +33,7 @@ class CodeAgentIn(BaseModel):
 
 
 @router.post("/code-agent/run")
-async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db),
+async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
                          user=Depends(get_current_user)):
     """Run the Code Agent on a task. Streams SSE events: thought, tool_call, tool_result, done, error."""
     task = (payload.task or "").strip()
@@ -61,22 +63,47 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         # SG-0139: recipient disclosure first — the client learns which
         # provider/model receives the task before any dispatch happens.
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
+        # OPT-5 (D-OPT5-2): record the run in the durable run history
+        # (Activity) from the start, so a run that fails mid-way is
+        # visible too. Recording never breaks the stream.
+        run_id = await begin_run(
+            user_id=user.id, kind="code-agent", title=task, model=model_id)
+        steps: list[dict] = []
+        status = "done"
+        error: str | None = None
         latest_usage: dict = {}
-        async for step in run_code_agent(task, model_id=model_id, db=db,
-                                         user_id=user.id,
-                                         max_iterations=max_iter,
-                                         tdd_mode=payload.tdd_mode,
-                                         require_approval=approval_tools,
-                                         on_usage_detail=lambda snap: latest_usage.update(snap)):
-            data = {"kind": step.kind, "content": step.content}
-            if step.tool_name:
-                data["tool"] = step.tool_name
-            if step.approval_id:
-                data["approval_id"] = step.approval_id
-            yield f"data: {json.dumps(data)}\n\n"
-        if latest_usage:
-            yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
-        yield "data: {\"kind\": \"end\"}\n\n"
+        try:
+            async for step in run_code_agent(task, model_id=model_id, db=db,
+                                             user_id=user.id,
+                                             max_iterations=max_iter,
+                                             tdd_mode=payload.tdd_mode,
+                                             require_approval=approval_tools,
+                                             on_usage_detail=lambda snap: latest_usage.update(snap)):
+                data = {"kind": step.kind, "content": step.content}
+                if step.tool_name:
+                    data["tool"] = step.tool_name
+                if step.approval_id:
+                    data["approval_id"] = step.approval_id
+                append_step(steps, data)
+                if step.kind == "error":
+                    status = "error"
+                    error = step.content
+                yield f"data: {json.dumps(data)}\n\n"
+            if latest_usage:
+                yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
+            yield "data: {\"kind\": \"end\"}\n\n"
+        except (asyncio.CancelledError, GeneratorExit):
+            status = "cancelled"
+            error = "Run stopped (client disconnected)"
+            raise
+        except Exception as exc:  # noqa: BLE001 — the loop raising still ends the run
+            status = "error"
+            error = str(exc)
+            raise
+        finally:
+            await close_run(run_id, user.id,
+                            RunOutcome(status=status, error=error, steps=steps),
+                            latest_usage)
 
     return StreamingResponse(_stream(), media_type="text/event-stream")
 
@@ -113,7 +140,7 @@ async def _resolve_agent_model(model_id, db, user_id=None):
 
 
 @router.post("/agent/run")
-async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db),
+async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
                          user=Depends(get_current_user)):
     """Chat Agent mode: tool-using loop. Streams SSE: thought, tool_call, tool_result, answer, done, error."""
     from fastapi import HTTPException
@@ -160,21 +187,47 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     async def _stream():
         # SG-0139: recipient disclosure first (see code_agent_run above).
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
+        # OPT-5 (D-OPT5-2): record the run in the durable run history
+        # (Activity) from the start — the same loop as the custom-agent
+        # run, under the same Runs-tab claim. Recording never breaks
+        # the stream.
+        run_id = await begin_run(
+            user_id=user.id, kind="agent", title=message, model=model_id)
+        steps: list[dict] = []
+        status = "done"
+        error: str | None = None
         latest_usage: dict = {}
-        async for step in run_agent(message, model_id, db,
-                                    user_id=user.id,
-                                    tool_names=tool_names,
-                                    max_iterations=max_steps,
-                                    on_usage_detail=lambda snap: latest_usage.update(snap)):
-            data = {"kind": step.kind, "content": step.content}
-            if step.tool_name:
-                data["tool"] = step.tool_name
-            if step.approval_id:
-                data["approval_id"] = step.approval_id
-            yield f"data: {json.dumps(data)}\n\n"
-        if latest_usage:
-            yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
-        yield "data: {\"kind\": \"end\"}\n\n"
+        try:
+            async for step in run_agent(message, model_id, db,
+                                        user_id=user.id,
+                                        tool_names=tool_names,
+                                        max_iterations=max_steps,
+                                        on_usage_detail=lambda snap: latest_usage.update(snap)):
+                data = {"kind": step.kind, "content": step.content}
+                if step.tool_name:
+                    data["tool"] = step.tool_name
+                if step.approval_id:
+                    data["approval_id"] = step.approval_id
+                append_step(steps, data)
+                if step.kind == "error":
+                    status = "error"
+                    error = step.content
+                yield f"data: {json.dumps(data)}\n\n"
+            if latest_usage:
+                yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
+            yield "data: {\"kind\": \"end\"}\n\n"
+        except (asyncio.CancelledError, GeneratorExit):
+            status = "cancelled"
+            error = "Run stopped (client disconnected)"
+            raise
+        except Exception as exc:  # noqa: BLE001 — the loop raising still ends the run
+            status = "error"
+            error = str(exc)
+            raise
+        finally:
+            await close_run(run_id, user.id,
+                            RunOutcome(status=status, error=error, steps=steps),
+                            latest_usage)
 
     return StreamingResponse(_stream(), media_type="text/event-stream")
 

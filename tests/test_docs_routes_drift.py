@@ -23,7 +23,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _norm(path: str) -> str:
-    path = path.split("?")[0].rstrip("/")
+    path = path.split("?", maxsplit=1)[0].rstrip("/")
     return re.sub(r"\{[^}]+\}", "{}", path) or "/"
 
 
@@ -104,8 +104,23 @@ def test_docs_table_matches_live_routes():
     # drift. A legitimate route addition updates the table AND this pin
     # together; the set-equality assertion below is what catches drift,
     # the pin is what catches a miscount.
-    assert len(live) == 582, f"expected 582 live routes, found {len(live)}"
-    assert len(table) == 582, f"expected 582 §13.2 rows, found {len(table)}"
+    # OPT-1 (D-OPT1-3/D-OPT1-1): +2 routes — GET /api/code-graph/files
+    # and GET /api/code-graph/status — pin moves 582 -> 584; the table
+    # rows were added in the same batch.
+    # OPT-7: +3 routes — GET /api/files/{id}/view, PATCH /api/files/{id},
+    # POST /api/files/{id}/move — pin moves 584 -> 587; the table rows
+    # were added in the same batch.
+    # OPT-6 (merge-time fix, 2026-12-08): +1 route — GET
+    # /api/workflows/{id}/runs/{run_id}/export — the route landed in
+    # OPT-6 but its §13.2 row was missing until the merge; pin moves
+    # 587 -> 588, table row added with the pin.
+    # REF-10 (2026-12-08): +1 route — POST
+    # /api/settings/providers/{id}/key/test — the route landed in REF-3
+    # (D-REF-19d, test-before-save) but its §13.2 row was missing until
+    # this batch surfaced the drift via the affected-test selection; pin
+    # moves 588 -> 589, table row added with the pin.
+    assert len(live) == 589, f"expected 589 live routes, found {len(live)}"
+    assert len(table) == 589, f"expected 589 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -121,3 +136,50 @@ def test_docs_table_matches_live_routes():
     assert not missing and not stale, (
         "ARCHITECTURE.md §13.2 drifted from the code:\n" + detail
     )
+
+
+def test_ia_counts_match_architecture():
+    """Phase 2C REF-14: the ARCHITECTURE.md §4.2 IA-map counts must match
+    the tree. The numbers come from scripts/count_docs_numbers.py
+    (count_ia — top-level destinations, destination sections, Settings
+    categories/sections, read off the same arrays the UI renders from),
+    so a doc edit never hand-invents them and a UI change that moves a
+    count fails here until the doc AND this pin are updated together —
+    the same pinning as the 24-tab assertion in
+    verify_workspace_tabs.py (REF-10, D-REF-16-B)."""
+    scripts_dir = _ROOT / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import count_docs_numbers
+
+    numbers = count_docs_numbers.count()
+    # 5 top-level destinations (Overview, Work, Create, Knowledge, Library;
+    # Chat is the pinned tab, not a destination; D-SB-12 removed the
+    # sidebar rail that rendered them — they open from the palette +
+    # workspace tabs now, and NAV_ITEMS is still the registry);
+    # 25 feature tabs (D-TAB-4 added library.reference); 8 Work sections;
+    # 8 Create sub-views; 10 Knowledge sections (D-TAB-2/3/4: reordered
+    # content-first, 'Tools' renamed 'Memory tools', Reference catalogue
+    # moved to Library — was 11); 5 Library tabs (D-TAB-4: Reference added
+    # — was 4); 12 Settings categories (REF-5 added `usage` + `writing`
+    # to the plan-time 10); 19 Settings custom sections (REF-5 added
+    # `eval-tasks` to the plan-time 18); 112 frontend JS files (FIN-2's
+    # shared/saved_themes.js on top of the 111 REF-8 counted — the doc
+    # pin was 107, re-pinned here).
+    expected = {
+        "top_level_destinations": 5,
+        "feature_tabs": 25,
+        "work_sections": 8,
+        "create_subviews": 8,
+        "knowledge_sections": 10,
+        "library_tabs": 5,
+        "settings_categories": 12,
+        "settings_custom_sections": 19,
+        "frontend_js_files": 112,
+    }
+    for key, want in expected.items():
+        assert numbers[key] == want, (
+            f"IA count {key}: count_docs_numbers.py says {numbers[key]}, "
+            f"ARCHITECTURE.md §4.2 says {want} — update the doc and this "
+            "pin together"
+        )

@@ -3,9 +3,9 @@
  * the same way run_smoke.sh runs smoke.spec.ts, against a fresh mock
  * backend).
  *
- * - Library > Skills shows the engineering pack (and the Skills v2
- *   sections: recommendations, packs, individual skills).
- * - Run checks on one individual skill and see results.
+ * - Library > Skills shows the engineering pack (and the recommendations
+ *   and repository-inventory sections of the one unified skills list).
+ * - Run checks on one skill and see results.
  * - Create an engineering pipeline, advance grill -> brainstorm, see stages.
  * - Generate a docx via the generate endpoint with the browser session
  *   (no Library generate button exists in v1, so the endpoint is
@@ -13,6 +13,9 @@
  *
  * FAILS on console.error / pageerror, or on HTTP >= 400 after login
  * (401 before login and 403 on duplicate register are allowed).
+ * REF-7: the backend must allow the frontend origin (CORS) — start it
+ * with SANGAM_EXTRA_ORIGINS=http://127.0.0.1:<frontend-port>; without it
+ * the auth-status fetch is blocked and the login form never appears.
  */
 import { test, expect, Page } from '@playwright/test';
 
@@ -50,11 +53,15 @@ function attachGuards(page: Page) {
 
 async function register(page: Page) {
   const api = page.request;
-  let resp = await api.post(`${BACKEND_URL}/api/auth/register`, {
+  // Login first: /api/auth/register allows only 3 calls/IP/hour, and
+  // each of the 4 tests calls register(), so registering every time
+  // guarantees a 429 on the 4th test. Login-first registers only once
+  // (test 1, when the user does not exist yet) and logs in after that.
+  let resp = await api.post(`${BACKEND_URL}/api/auth/login`, {
     data: { username: USER, password: PASS },
   });
-  if (resp.status() === 403) {
-    resp = await api.post(`${BACKEND_URL}/api/auth/login`, {
+  if (resp.status() === 401) {
+    resp = await api.post(`${BACKEND_URL}/api/auth/register`, {
       data: { username: USER, password: PASS },
     });
   }
@@ -64,6 +71,8 @@ async function register(page: Page) {
     if (body.csrf_token) ctx.csrfToken = body.csrf_token;
   } catch { /* session token comes from localStorage instead */ }
   await page.goto(FRONTEND_URL);
+  // NOTE: the second positional arg to waitForFunction is the function's
+  // arg, not options — pass undefined there so the 20 s timeout applies.
   await page.waitForFunction(
     () => {
       const form = document.querySelector('#authForm');
@@ -71,6 +80,7 @@ async function register(page: Page) {
       return (form && !form.classList.contains('hidden')) ||
              (overlay && overlay.classList.contains('hidden'));
     },
+    undefined,
     { timeout: 20000 },
   );
   if (await page.locator('#authOverlay.hidden').count()) {
@@ -88,25 +98,33 @@ async function register(page: Page) {
 
 async function openLibrary(page: Page) {
   await page.locator('#tabAdd').click();
-  await page.locator('[data-tab-tool="library"]').click();
+  // "Library" is a destination page (data-tab-page), not a leaf feature
+  // (data-tab-tool) — the grouped picker (REF-1) lists library.skills /
+  // library.mcp / library.extensions / library.templates as features and
+  // Library itself under Pages.
+  await page.locator('[data-tab-page="library"]').click();
   await page.waitForTimeout(3000);
 }
 
 async function openEngineering(page: Page) {
   await page.locator('#tabAdd').click();
-  await page.locator('[data-tab-tool="work"]').click();
+  // Same grouped-picker note as openLibrary: "Work" is a page.
+  await page.locator('[data-tab-page="work"]').click();
   await page.waitForTimeout(2000);
   await page.locator('[data-worksection="engineering"]').click();
   await page.waitForTimeout(2000);
 }
 
-test('Library Skills shows the engineering pack and Skills v2 sections', async ({ page }) => {
+test('Library Skills shows the engineering pack and the recommendations/inventory sections', async ({ page }) => {
   test.setTimeout(180000);
   attachGuards(page);
   await register(page);
   await openLibrary(page);
 
-  await expect(page.getByRole('heading', { name: 'Skills v2 — server scan, lockfile, checks, packs, recommendations' })).toBeVisible({ timeout: 20000 });
+  // REF-7: one unified skills list — the "Skills v2" heading this spec used
+  // to assert was already stale at base (no such heading in the product);
+  // the section heading is now the recommendations/inventory one.
+  await expect(page.getByRole('heading', { name: 'Skill recommendations and repository inventory' })).toBeVisible({ timeout: 20000 });
   // The engineering pack card (registered into the extension registry).
   await expect(page.locator('[data-pack="engineering"]')).toBeVisible({ timeout: 20000 });
   await expect(page.locator('#libRecommend')).toContainText('Detected stack', { timeout: 20000 });
@@ -121,10 +139,10 @@ test('Run checks on one skill and see results', async ({ page }) => {
   await register(page);
   await openLibrary(page);
 
-  const firstCard = page.locator('[data-ind-skill]').first();
+  const firstCard = page.locator('[data-skill]').first();
   await expect(firstCard).toBeVisible({ timeout: 20000 });
   await firstCard.locator('[data-skill-checks]').click();
-  await expect(firstCard.locator('[data-ind-detail]')).toContainText('passed', { timeout: 20000 });
+  await expect(firstCard.locator('[data-detail]')).toContainText('passed', { timeout: 20000 });
   expect(ctx.badResponses, `HTTP >= 400: ${JSON.stringify(ctx.badResponses)}`).toEqual([]);
   expect(ctx.pageErrors, `pageerror: ${JSON.stringify(ctx.pageErrors)}`).toEqual([]);
 });

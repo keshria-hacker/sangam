@@ -131,9 +131,9 @@ def test_detect_ignores_node_modules(tmp_path):
 def _fake_fetcher_factory(commit="abc123def456", files=None):
     def fetcher(owner, repo, skill, ref):
         return {"commit": commit, "files": dict(files or {
-            "SKILL.md": ("---\nid: imported-skill\nname: Imported\n"
-                         "category: misc\ninvocation: both\n"
-                         "description: imported for tests\n---\n\n# Hi\n").encode(),
+            "SKILL.md": (b"---\nid: imported-skill\nname: Imported\n"
+                         b"category: misc\ninvocation: both\n"
+                         b"description: imported for tests\n---\n\n# Hi\n"),
         })}
     return fetcher
 
@@ -165,8 +165,8 @@ def test_curated_install_refuses_bulk_and_hash_drift(tmp_path, monkeypatch):
         install_curated([{"skill": "x"}])
     preview = preview_curated_import("o", "r", "s", fetcher=_fake_fetcher_factory())
     drifted = _fake_fetcher_factory(files={"SKILL.md": (
-        "---\nid: s\nname: S\ncategory: misc\ninvocation: both\n"
-        "description: changed\n---\n\n# X\n").encode()})
+        b"---\nid: s\nname: S\ncategory: misc\ninvocation: both\n"
+        b"description: changed\n---\n\n# X\n")})
     with pytest.raises(ValueError, match="changed since preview"):
         install_curated(preview, fetcher=drifted)
     with pytest.raises(ValueError, match="upstream commit"):
@@ -269,18 +269,18 @@ def test_science_review_pack_contract_and_script(tmp_path):
                      "[1] Alpha (2020). Study. doi:10.1000/a\n")
     import subprocess
     r = subprocess.run([sys.executable, str(skill / "scripts" / "verify_citations.py"),
-                        "--text", str(draft)], capture_output=True, text=True, timeout=30)
+                        "--text", str(draft)], capture_output=True, text=True, timeout=30, check=False)
     assert r.returncode == 0 and "unresolved=0" in r.stdout
     bad = tmp_path / "bad.txt"
     bad.write_text("Claim [9].\n\n## References\n[1] Uncited. doi:bad\n")
     r = subprocess.run([sys.executable, str(skill / "scripts" / "verify_citations.py"),
-                        "--text", str(bad)], capture_output=True, text=True, timeout=30)
+                        "--text", str(bad)], capture_output=True, text=True, timeout=30, check=False)
     assert r.returncode == 1 and "unresolved: citation [9]" in r.stdout
 
 
 # ------------------------------------------------------- 7. persona registry
 def test_persona_roster_valid_and_seeded():
-    from backend.persona_registry import assert_roster_valid, load_personas
+    from backend.persona_registry import assert_roster_valid
     personas = assert_roster_valid()
     assert len(personas) >= 12
     assert personas["coder"].division == "engineering"

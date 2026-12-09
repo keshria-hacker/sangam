@@ -97,7 +97,7 @@ def test_node_timeout():
         async def __aexit__(self, *a):
             return False
 
-        async def get(self, *a, **k):
+        async def get(self, *_a, **_k):
             await asyncio.sleep(5)
             return MagicMock(status_code=200, content=b"late")
 

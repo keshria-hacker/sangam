@@ -1,5 +1,7 @@
 # UI Simplification — UI-only run (2026-10-26)
 
+> **Status note (2026-12-08, Phase 2D batch FIN-9, Pass 1):** this is the Oct-26 run record; its history stays as written. Superseded counts: Settings is now **12 categories × 19 custom sections** (was 9 categories, §0/§5); Knowledge is an **11-section tablist** (was one scrolling page, §0); Work / Create have 8 destination sections each (counted from the rendered IA, §0 said 7); the palette reaches **6 rail destinations + pinned Chat** (was "7 destinations", §3); frontend modules are **111** (was 65, §4); the suite is **3,631 passed / 108 skipped** reconciled at REF-15 (was 1623/101, §4). Closed since Oct 26: `devices.js` `window.confirm`, the palette focus trap + mousemove re-render, and the workflows-canvas mobile handling — all fixed Oct-29 (`FIX_LOG.md` rows 17–18); native `prompt()`/`confirm()` calls are now **0** in frontend JS (REF-9). "Runs centre" / "Activity Tray" / "Work → Activity" labels in §1–§2 are now **Runs** (D-REF-1); the moved-controls table's destinations are unchanged apart from those labels. §5's "Settings is still broad" and the deliberately-kept collapsed memory browser were resolved by REF-5's Settings de-maze (12 categories, canonical lists, one confirmation).
+
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new
 destinations, no new tabs, no theme change, no React rewrite. Vanilla JS stays.

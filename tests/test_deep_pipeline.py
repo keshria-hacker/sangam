@@ -29,8 +29,8 @@ from backend.config import settings  # noqa: E402
 from backend.database import Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.main import create_app  # noqa: E402
 from backend.spec_chain import (  # noqa: E402
-    apply_clarifications,
     analyze_coverage,
+    apply_clarifications,
     render_plan,
     render_spec,
     render_tasks,
@@ -140,7 +140,7 @@ def _fake_agent(monkeypatch, diff_for=("src/auth.py", "src/export.py")):
     import backend.pipeline_agents as pagents
     from backend.pipeline_agents import TaskAgentResult
 
-    async def fake_run(task_id, brief, model_id, db, files=None,
+    async def fake_run(task_id, brief, model_id, db, *, files=None,
                        fresh_context=False):
         diff = ""
         for f in (files or []):
@@ -275,7 +275,7 @@ def test_tdd_halt_and_sequential_halt(client, monkeypatch):
     pid = _pipe(client, h)
     _chain_to_tasks(client, h, pid, tasks=TASKS_SEQ)
     pagents = _fake_agent(monkeypatch)
-    monkeypatch.setattr(pagents, "run_tests", lambda cmd, timeout=300: (False, "FAILED"))
+    monkeypatch.setattr(pagents, "run_tests", lambda _cmd, _timeout=300: (False, "FAILED"))
     # Sequential task T2 cannot run before T1 passes.
     r = _run_task(client, h, pid, "T2")
     assert r.status_code == 422, r.text
@@ -292,7 +292,7 @@ def test_chain_full_path_review_package_and_finish_gate(client, monkeypatch):
     pid = _pipe(client, h)
     _chain_to_tasks(client, h, pid)
     pagents = _fake_agent(monkeypatch)
-    monkeypatch.setattr(pagents, "run_tests", lambda cmd, timeout=300: (True, "ok"))
+    monkeypatch.setattr(pagents, "run_tests", lambda _cmd, _timeout=300: (True, "ok"))
     for tid in ("T1", "T2"):
         r = _run_task(client, h, pid, tid)
         assert r.status_code == 200, r.text
@@ -347,10 +347,10 @@ def test_fix_loop_cap_and_fresh_context_rounds(client, monkeypatch):
     pid = _pipe(client, h)
     _chain_to_tasks(client, h, pid)
     pagents = _fake_agent(monkeypatch)
-    monkeypatch.setattr(pagents, "run_tests", lambda cmd, timeout=300: (False, "FAILED"))
+    monkeypatch.setattr(pagents, "run_tests", lambda _cmd, _timeout=300: (False, "FAILED"))
     r = _run_task(client, h, pid, "T1")
     assert r.status_code == 200
-    monkeypatch.setattr(pagents, "run_tests", lambda cmd, timeout=300: (True, "ok"))
+    monkeypatch.setattr(pagents, "run_tests", lambda _cmd, _timeout=300: (True, "ok"))
     r = client.post(f"/api/engineering/{pid}/chain/review-package", json={},
                     headers=h)
     assert r.status_code == 200, r.text
@@ -388,7 +388,7 @@ def test_legacy_subagent_runs_real_per_task_agents(client, monkeypatch):
         return "test-model"
     monkeypatch.setattr(llm_mod, "default_model_id", fake_default)
 
-    async def fake_run(task_id, brief, model_id, db, files=None,
+    async def fake_run(task_id, brief, model_id, db, *, files=None,
                        fresh_context=False):
         return TaskAgentResult(task_id=task_id,
                                diff=f"--- a/{(files or ['x'])[0]}\n"

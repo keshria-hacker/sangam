@@ -70,6 +70,46 @@ export function getSetting(key) {
   return settings[key];
 }
 
+// REF-4 (D-REF-12): the thinking-display pref is the same store as the
+// showThinking setting. When the Tune popover writes the pref (via
+// setThinkingDisplayPref in core/state.js), persist it as the setting;
+// the equality guard stops the settings-changed echo (state.js listens
+// for it and applies it back to the live pref) from looping.
+document.addEventListener('sangam:thinking-display-changed', (e) => {
+  const v = e.detail?.value;
+  if (!v || settings.showThinking === v) return;
+  settings.showThinking = v;
+  cacheSettings();
+  document.dispatchEvent(new CustomEvent('sangam:settings-changed', { detail: { key: 'showThinking', value: v } }));
+  queueSettingsSave();
+});
+
+/**
+ * REF-4 (D-REF-12): reconcile the server showThinking value with the live
+ * thinking-display pref after a settings load. The pref is the control the
+ * user actually used (Tune popover); when it exists it wins and is
+ * persisted back to the server. When it does not exist, the server value
+ * is adopted as the live pref (via the settings-changed event state.js
+ * listens for). A stored boolean never reaches here: it fails select
+ * validation in mergeServerSettings / migrate_settings and becomes the
+ * 'collapse' default, which is also the behaviour the dead boolean
+ * always produced.
+ */
+function syncThinkingDisplayPref() {
+  let localPref = null;
+  try { localPref = localStorage.getItem('sangam:thinking-display'); } catch {}
+  const valid = (v) => v === 'expand' || v === 'collapse' || v === 'hide';
+  if (valid(localPref)) {
+    if (settings.showThinking !== localPref) {
+      settings.showThinking = localPref;
+      cacheSettings();
+      queueSettingsSave();
+    }
+    return;
+  }
+  if (valid(settings.showThinking)) emitSettingsChanged('showThinking');
+}
+
 export function getAllSettings() {
   return { ...settings };
 }
@@ -176,6 +216,76 @@ async function saveNow() {
   showToast({ type: 'error', title: 'Settings not saved', message: 'Open Settings to retry the save.' });
 }
 
+/** Merge validated server settings into the store; returns changed keys. */
+function mergeServerSettings(serverSettings) {
+  const changed = [];
+  for (const [k, v] of Object.entries(serverSettings)) {
+    if (validate(k, v) && settings[k] !== v) {
+      settings[k] = v;
+      changed.push(k);
+    }
+  }
+  return changed;
+}
+
+function emitSettingsChanged(key) {
+  document.dispatchEvent(new CustomEvent('sangam:settings-changed', { detail: { key, value: settings[key] } }));
+}
+
+/**
+ * OPT-7 (D-OPT7-5): re-read settings from the server and apply any
+ * change live. An out-of-band PUT (another tab, an API client) is
+ * otherwise invisible to the running page: the store only learns of
+ * changes made through setSetting() in this tab. Skipped while a save
+ * is pending (revision !== savedRevision) so a refresh can never
+ * clobber an unsaved local edit; returns true when a key changed.
+ */
+let refreshing = false;
+export async function refreshSettingsFromServer() {
+  if (!accountController || revision !== savedRevision || refreshing) return false;
+  refreshing = true;
+  try {
+    const data = await (await apiFetch('/user/settings', { signal: accountController.signal })).json();
+    if (accountController.signal.aborted || revision !== savedRevision) return false;
+    const changed = mergeServerSettings(data.settings || {});
+    if (!changed.length) return false;
+    cacheSettings();
+    for (const key of changed) emitSettingsChanged(key);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    refreshing = false;
+  }
+}
+
+let syncStarted = false;
+
+/**
+ * OPT-7 (D-OPT7-5): keep the running page in sync with server settings.
+ * Refreshes on window focus, when the tab becomes visible, when another
+ * tab writes the settings cache (storage event), and every 30 s while
+ * the page is visible — the interval is what makes an out-of-band PUT
+ * apply live in the same tab. One tiny GET per trigger; no polling
+ * while hidden, and refreshSettingsFromServer() itself skips while a
+ * save is pending.
+ */
+export function startSettingsSync() {
+  if (syncStarted) return;
+  syncStarted = true;
+  const refresh = () => { void refreshSettingsFromServer(); };
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refresh();
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.key === cacheKey) refresh();
+  });
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') refresh();
+  }, 30_000);
+}
+
 /** Load settings: server first, cache fallback. */
 export async function loadSettings() {
   if (!accountController || revision !== savedRevision) return getAllSettings();
@@ -196,9 +306,8 @@ export async function loadSettings() {
     if (signal.aborted || revision !== loadRevision) return getAllSettings();
     serverSettings = data.settings || {};
     serverRead = true;
-    for (const [k, v] of Object.entries(serverSettings)) {
-      if (validate(k, v)) settings[k] = v;
-    }
+    mergeServerSettings(serverSettings);
+    syncThinkingDisplayPref();
     cacheSettings();
   } catch (e) {
     if (signal.aborted) return getAllSettings();

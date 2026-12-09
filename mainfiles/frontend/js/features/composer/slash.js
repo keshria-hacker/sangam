@@ -26,7 +26,7 @@ const MODE_COMMANDS = [
   { cmd: 'research', label: 'Research', desc: 'Web research with citations',
     available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
   { cmd: 'analyze', label: 'Analyze', desc: 'Examine evidence, assumptions and uncertainty', run: () => setMode('analyze') },
-  { cmd: 'council', label: 'Council', desc: 'Ask a panel of AI helpers for an agreed answer',
+  { cmd: 'council', label: 'Council (multi-model discussion)', desc: 'Ask a panel of AI helpers for an agreed answer — a one-off discussion, not a team',
     available: () => !modeUnavailableReason('council'), run: () => setMode('council') },
   { cmd: 'search', label: 'Search the web', desc: 'Switch to Research mode',
     available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
@@ -39,13 +39,15 @@ const NAVIGATION_COMMANDS = [
   } },
   { cmd: 'code', label: 'Open Code', desc: 'Open the Code workspace', run: () => openTool('work.code') },
   { cmd: 'write', label: 'Open Documents', desc: 'Draft and revise a document', run: () => openTool('create.documents') },
-  { cmd: 'image', label: 'Open Image Studio', desc: 'Generate and edit images', run: () => openTool('create.image') },
-  { cmd: 'runs', label: 'Open Runs', desc: 'Live runs, history, and artifacts (Work → Activity)', run: () => openSection('work', 'activity') },
+  { cmd: 'image', label: 'Open Image', desc: 'Generate and edit images', run: () => openTool('create.image') },
+  // REF-10 (D-REF-16-B): the promoted Data tab is slash-reachable too.
+  { cmd: 'data', label: 'Open Data', desc: 'Analyse CSVs and tables (Create → Data)', run: () => openTool('create.data') },
+  { cmd: 'runs', label: 'Open Runs', desc: 'Live runs, history, and artifacts (Work → Runs)', run: () => openTool('work.activity') },
   { cmd: 'artifacts', label: 'Artifacts', desc: 'Browse and download saved outputs', run: () => openTool('work.artifacts') },
-  { cmd: 'workflows', label: 'Open Workflows', desc: 'Build and run automations (Work → Workflows)', run: () => openSection('work', 'workflows') },
-  { cmd: 'agents', label: 'Open Agents', desc: 'Agent teams and runs (Work → Agents)', run: () => openSection('work', 'agents') },
+  { cmd: 'workflows', label: 'Open Workflows', desc: 'Build and run automations (Work → Workflows)', run: () => openTool('work.workflows') },
+  { cmd: 'agents', label: 'Open Agents', desc: 'Agent teams and runs (Work → Agents)', run: () => openTool('work.agents') },
   { cmd: 'library', label: 'Open Library', desc: 'Skills, tools, extensions, templates', run: () => openTool('library') },
-  { cmd: 'templates', label: 'Prompt templates', desc: 'Browse ready-to-edit prompts', run: () => openTool('library.templates') },
+  { cmd: 'templates', label: 'Prompts', desc: 'Browse ready-to-edit prompts', run: () => openTool('library.templates') },
   { cmd: 'knowledge', label: 'Open Knowledge', desc: 'Memory, files, and retrieval', run: () => openTool('knowledge') },
   { cmd: 'files', label: 'Open Files', desc: 'Browse uploaded documents', run: () => openTool('knowledge.files') },
   { cmd: 'projects', label: 'Open Projects', desc: 'Organize conversations and files', run: () => openTool('knowledge.projects') },
@@ -59,11 +61,6 @@ const COMMANDS = [...MODE_COMMANDS, ...NAVIGATION_COMMANDS];
 async function setMode(mode) {
   const { setMode: apply } = await import('./popovers.js');
   return apply(mode);
-}
-
-async function openSection(tool, section) {
-  const { showToolSection } = await import('../tabs/tabs.js');
-  showToolSection(tool, section);
 }
 
 async function openTool(tool) {

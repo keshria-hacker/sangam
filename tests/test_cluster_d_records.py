@@ -136,13 +136,13 @@ def test_acceptance_coverage_is_current_and_implemented_have_tests():
 def test_historical_reports_retrievable_from_git():
     """SG-0129/D2: every deleted report path reads back from git history."""
     proc = subprocess.run(["git", "rev-parse", "--git-dir"], cwd=_ROOT,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         import pytest
 
         pytest.skip("not a git checkout")
     proc = subprocess.run(["git", "cat-file", "-t", "8d2f4ee^"], cwd=_ROOT,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         import pytest
 
@@ -150,7 +150,7 @@ def test_historical_reports_retrievable_from_git():
     missing = []
     for path in DELETED_REPORT_PATHS:
         proc = subprocess.run(["git", "show", f"8d2f4ee^:{path}"], cwd=_ROOT,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, check=False)
         if proc.returncode != 0 or not proc.stdout.strip():
             missing.append(path)
     assert missing == [], f"deleted reports NOT recoverable from git history: {missing}"

@@ -15,8 +15,6 @@ os.environ["TEST_MODE"] = "1"
 
 import sys
 
-import pytest
-
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
@@ -126,7 +124,7 @@ def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch)
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
     monkeypatch.setattr(settings, "FEATURE_IMAGE_GEN", True)
-    monkeypatch.setattr("backend.feature_flags.is_enabled", lambda name: True)
+    monkeypatch.setattr("backend.feature_flags.is_enabled", lambda _name: True)
     client = _api_client(tmp_path, monkeypatch)
     owner_headers = _auth(client)
 
@@ -183,7 +181,7 @@ def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch)
         return "Fixture audio transcript"
 
     monkeypatch.setattr("backend.voice.transcribe", transcribe)
-    monkeypatch.setattr("backend.voice.synthesize", lambda *args: (samples, "audio/wav"))
+    monkeypatch.setattr("backend.voice.synthesize", lambda *_args: (samples, "audio/wav"))
     payload = {"kind": "transcribe", "media_id": uploaded_audio["id"]}
     for job_body in (
         payload,
@@ -217,9 +215,9 @@ def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch)
     assert reader.get(output["result"]["url"], headers=reader_headers).status_code == 404
 
     image = GeneratedImage(picture, "image/png")
-    engine = SimpleNamespace(name="fixture-image", generate=lambda *args, **kwargs: [image])
+    engine = SimpleNamespace(name="fixture-image", generate=lambda *_args, **_kwargs: [image])
     monkeypatch.setattr("backend.image_gen.service._get_engine", lambda: engine)
-    monkeypatch.setattr("backend.api_routes.image_routes.vary", lambda *args: ([image], "fixture"))
+    monkeypatch.setattr("backend.api_routes.image_routes.vary", lambda *_args: ([image], "fixture"))
     outputs = []
     for path, body in (
         ("/api/image/generate", {"prompt": "Fixture image"}),

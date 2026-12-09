@@ -91,6 +91,69 @@ class ExtractIn(BaseModel):
     transcript_id: str | None = None
 
 
+async def _run_extraction(  # noqa: PLR0913 — the two endpoints' options
+    # (chat threading, entity upsert, heuristic fallback) are the
+    # function's whole job; splitting them would re-create the duplication.
+    db: AsyncSession, user_id: str, text: str, transcript_id: str | None,
+    chat_id: str = "", *, upsert_entities: bool, heuristic_fallback: bool,
+) -> dict:
+    """One LLM-extraction implementation for both on-demand endpoints
+    (REF-11, D-REF-11-A2).
+
+    Resolves the text (explicit text wins, else the transcript's full
+    text), calls ``extract_facts_llm`` exactly once, and — when
+    ``upsert_entities`` — upserts the returned entities/relations into
+    the graph. When no model is configured and ``heuristic_fallback``
+    is set, Capitalized phrases are upserted instead and the result
+    says so (never fake LLM output). Returns the full result
+    (facts/entities/relations/saved/model_used/recipient, plus
+    ``fallback`` when the heuristic ran); the two handlers only shape
+    this into their existing response contracts, which differ — the
+    facts endpoint returns the facts list, the entities endpoint
+    returns upserted entities/relations — so neither path subsumes
+    the other and both keep resolving.
+    """
+    resolved = await _resolve_text(db, user_id, text, transcript_id)
+    if not resolved:
+        raise HTTPException(status_code=422, detail="text or transcript_id is required")
+    result = await extract_llm.extract_facts_llm(
+        resolved, db, chat_id=chat_id, user_id=user_id)
+    if not result["model_used"]:
+        if not heuristic_fallback:
+            return result
+        names = extract_llm.extract_capitalized_entities(resolved)
+        entities = []
+        for name in names:
+            row = await upsert_entity(db, user_id, name, kind="other")
+            entities.append(entity_out(row))
+        await db.commit()
+        return {
+            **result, "entities": entities, "relations": [],
+            "fallback": "heuristic-capitalized",
+            "note": ("No model is configured, so entities were extracted "
+                     "heuristically (Capitalized phrases only) — this is "
+                     "not LLM output."),
+        }
+    if not upsert_entities:
+        return result
+    entities: dict[str, dict] = {}
+    for ent in result["entities"]:
+        row = await upsert_entity(db, user_id, ent["name"], kind=ent["kind"])
+        entities[row.name] = entity_out(row)
+    relations = []
+    for rel in result["relations"]:
+        # Subjects/objects become entities too, so timelines resolve.
+        for side in (rel["subject"], rel["object"]):
+            if side not in entities:
+                row = await upsert_entity(db, user_id, side, kind="other")
+                entities[row.name] = entity_out(row)
+        row = await add_relation(
+            db, user_id, rel["subject"], rel["predicate"], rel["object"])
+        relations.append(relation_out(row))
+    await db.commit()
+    return {**result, "entities": list(entities.values()), "relations": relations}
+
+
 @router.post("/memory/extract")
 async def extract_memory_llm(
     payload: ExtractIn, db: AsyncSession = Depends(get_db),
@@ -98,11 +161,9 @@ async def extract_memory_llm(
 ):
     """On-demand LLM fact extraction. Saves facts as semantic memories
     and returns them. No model -> empty facts + model_used=false."""
-    text = await _resolve_text(db, user.id, payload.text, payload.transcript_id)
-    if not text:
-        raise HTTPException(status_code=422, detail="text or transcript_id is required")
-    result = await extract_llm.extract_facts_llm(
-        text, db, chat_id=payload.chat_id, user_id=user.id)
+    result = await _run_extraction(
+        db, user.id, payload.text, payload.transcript_id,
+        chat_id=payload.chat_id, upsert_entities=False, heuristic_fallback=False)
     return {
         "facts": result["facts"], "entities": result["entities"],
         "relations": result["relations"], "saved": result["saved"],
@@ -149,19 +210,12 @@ async def extract_entities(
     """LLM extraction + entity/relation upsert. Without a configured
     model, falls back to Capitalized-phrase entities only and says so
     (``fallback: "heuristic-capitalized"``) — never fake LLM output."""
-    text = await _resolve_text(db, user.id, payload.text, payload.transcript_id)
-    if not text:
-        raise HTTPException(status_code=422, detail="text or transcript_id is required")
-    result = await extract_llm.extract_facts_llm(text, db, user_id=user.id)
+    result = await _run_extraction(
+        db, user.id, payload.text, payload.transcript_id,
+        upsert_entities=True, heuristic_fallback=True)
     if not result["model_used"]:
-        names = extract_llm.extract_capitalized_entities(text)
-        entities = []
-        for name in names:
-            row = await upsert_entity(db, user.id, name, kind="other")
-            entities.append(entity_out(row))
-        await db.commit()
         return {
-            "entities": entities, "relations": [],
+            "entities": result["entities"], "relations": [],
             "fallback": "heuristic-capitalized",
             "note": ("No model is configured, so entities were extracted "
                      "heuristically (Capitalized phrases only) — this is "
@@ -169,22 +223,7 @@ async def extract_entities(
             "model_used": False,
             "recipient": None,
         }
-    entities: dict[str, dict] = {}
-    for ent in result["entities"]:
-        row = await upsert_entity(db, user.id, ent["name"], kind=ent["kind"])
-        entities[row.name] = entity_out(row)
-    relations = []
-    for rel in result["relations"]:
-        # Subjects/objects become entities too, so timelines resolve.
-        for side in (rel["subject"], rel["object"]):
-            if side not in entities:
-                row = await upsert_entity(db, user.id, side, kind="other")
-                entities[row.name] = entity_out(row)
-        row = await add_relation(
-            db, user.id, rel["subject"], rel["predicate"], rel["object"])
-        relations.append(relation_out(row))
-    await db.commit()
-    return {"entities": list(entities.values()), "relations": relations,
+    return {"entities": result["entities"], "relations": result["relations"],
             "saved_facts": result["saved"], "model_used": True,
             "recipient": result.get("recipient")}
 

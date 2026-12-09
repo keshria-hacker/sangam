@@ -24,7 +24,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.voice.service as svc  # noqa: E402
 from backend.voice import reset_voice_for_testing  # noqa: E402
 from backend.voice.langdetect import detect_language  # noqa: E402
 from backend.voice.vad import detect_voice_activity  # noqa: E402
@@ -146,7 +145,7 @@ class _FakeTTS:
     def is_available(self):
         return True
 
-    def synthesize(self, text, voice_id=None):
+    def synthesize(self, _text, _voice_id=None):
         return b"RIFFfake-wav", "audio/wav"
 
     def list_voices(self):
@@ -165,7 +164,7 @@ class _FakeSTT:
     def is_available(self):
         return True
 
-    def transcribe(self, audio, filename="audio.webm"):
+    def transcribe(self, _audio, _filename="audio.webm"):
         return self.text
 
 
@@ -176,7 +175,7 @@ class _FakeSTTWithLanguage(_FakeSTT):
         super().__init__(text)
         self.language = language
 
-    def transcribe_with_language(self, audio, filename="audio.webm"):
+    def transcribe_with_language(self, _audio, _filename="audio.webm"):
         return self.text, self.language
 
 

@@ -64,7 +64,16 @@ async def get_hardware(user=Depends(get_current_user)):
 
 @router.get("/models/catalogue")
 async def get_catalogue(user=Depends(get_current_user)):
-    return {"models": CATALOGUE, "note": "Catalogue estimates from public model-card sizes, not live measurements."}
+    """Static model catalogue (estimates, not live measurements).
+
+    REF-11 (D-REF-11-A4): this is the *catalogue* — built-in estimates
+    from public model-card sizes, for fit advice and hardware
+    planning. It is not the live list: for models your linked
+    providers can actually serve right now, see GET /models.
+    """
+    return {"models": CATALOGUE,
+            "note": ("Catalogue estimates from public model-card sizes, not live measurements. "
+                     "For live models from your linked providers, see GET /models.")}
 
 
 class RecommendIn(BaseModel):

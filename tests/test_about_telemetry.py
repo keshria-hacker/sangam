@@ -197,9 +197,8 @@ def test_about_doc_allowlist(tmp_path, monkeypatch):
     assert fresh.get("/api/about/doc/credits").status_code == 401
     # A ".." name never reaches the route through HTTP (clients normalize
     # dot segments), so pin the handler directly: it must refuse it.
-    from fastapi import HTTPException as _HTTPException
-
     from backend.api_routes.providers_routes import about_document
+    from fastapi import HTTPException as _HTTPException
 
     with pytest.raises(_HTTPException) as excinfo:
         asyncio.run(about_document(".."))
@@ -278,9 +277,8 @@ async def test_record_event_off_by_default(tmp_path, monkeypatch):
                               settings_json=json.dumps({"analyticsOptIn": False})))
         await db.commit()
         assert await record_event(db, uid, ae.MESSAGE_SENT, {"model": "m1"}) is False
-        from sqlalchemy import func, select
-
         from backend.models import AnalyticsEvent
+        from sqlalchemy import func, select
 
         assert await db.scalar(select(func.count()).select_from(AnalyticsEvent)) == 0
 
@@ -303,9 +301,8 @@ async def test_record_event_opted_in_stores_only_declared_fields(tmp_path, monke
         await db.commit()
         props = {"model": "m1", "input_tokens": 12, "output_tokens": 3}
         assert await record_event(db, uid, ae.MESSAGE_SENT, props) is True
-        from sqlalchemy import select
-
         from backend.models import AnalyticsEvent
+        from sqlalchemy import select
 
         row = (await db.execute(select(AnalyticsEvent))).scalars().one()
         assert row.user_id == uid
@@ -343,9 +340,8 @@ async def test_stream_telemetry_gate_resolves_opt_in(tmp_path):
 
 def test_chat_stream_sample_rejects_undeclared_fields():
     """SG-0174: the persisted performance sample accepts only declared counts."""
-    from pydantic import ValidationError
-
     from backend.api_routes.analytics_routes import ChatStreamSample
+    from pydantic import ValidationError
 
     ok = ChatStreamSample(missing_events=None, render_updates=10,
                           slow_render_updates=1, frame_samples=5, delayed_frames=1)

@@ -86,7 +86,10 @@ test('Devices: section renders, pairing QR + code, approve/claim/revoke', async 
   await register(page);
 
   await page.locator('#tabAdd').click();
-  await page.locator('[data-tab-tool="settings"]').click();
+  // REF-15: Settings is a destination page, not a feature tab — the
+  // picker lists it under data-tab-page (same pre-existing bug REF-5
+  // fixed in fit.spec.ts; data-tab-tool="settings" matches nothing).
+  await page.locator('[data-tab-page="settings"]').click();
   await expect(page.locator('.sp-cat[data-cat="devices"]')).toBeVisible({ timeout: 20000 });
   await page.locator('.sp-cat[data-cat="devices"]').click();
   await expect(page.locator('[data-devices-section]')).toBeVisible({ timeout: 20000 });
@@ -104,9 +107,13 @@ test('Devices: section renders, pairing QR + code, approve/claim/revoke', async 
 
   // Re-open the Devices section so it re-reads the toggled setting.
   await page.locator('.sp-cat[data-cat="devices"]').click();
-  await expect(page.locator('[data-devices-pair]')).toBeVisible({ timeout: 20000 });
-
-  await page.locator('[data-devices-pair]').click();
+  // REF-15: pairing is a form now, not a "Pair" button — the
+  // [data-devices-pair] button this spec clicked no longer exists
+  // (devices.js renders .devices-pair-form with a device-name input;
+  // submitting it renders the pair card with code + QR canvas).
+  // The LAN toggle already unhid the form via syncPairAvailability.
+  await page.locator('[data-pair-name]').fill('Test phone');
+  await page.locator('.devices-pair-form button[type="submit"]').click();
   const codeEl = page.locator('[data-pair-code]');
   await expect(codeEl).toBeVisible({ timeout: 20000 });
   const code = (await codeEl.textContent())?.trim() || '';

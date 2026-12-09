@@ -22,6 +22,11 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
+from backend.browser_agent import (  # noqa: E402
+    BrowserActionError,
+    run_browser_actions,
+    validate_actions,
+)
 from backend.security_catalog import CATALOG, EXCLUSIONS, catalog_entry, list_catalog  # noqa: E402
 from backend.security_guardrails import (  # noqa: E402
     WORKSPACE_FALLBACK_WARNING,
@@ -32,12 +37,6 @@ from backend.security_guardrails import (  # noqa: E402
     run_passive_recon,
     severity_from_cvss,
 )
-from backend.browser_agent import (  # noqa: E402
-    BrowserActionError,
-    run_browser_actions,
-    validate_actions,
-)
-
 
 # ------------------------------------------------------------------ scope
 
@@ -116,9 +115,9 @@ def test_docker_path_records_image_even_when_daemon_absent(tmp_path):
 
 def test_passive_recon_uses_injected_fetchers(monkeypatch):
     from backend import security_guardrails as sg
-    monkeypatch.setitem(sg.RECON_FETCHERS, "headers", lambda url: {"Server": "x"})
-    monkeypatch.setitem(sg.RECON_FETCHERS, "text", lambda url: "body")
-    monkeypatch.setitem(sg.RECON_FETCHERS, "dns", lambda host: ["93.184.216.34"])
+    monkeypatch.setitem(sg.RECON_FETCHERS, "headers", lambda _url: {"Server": "x"})
+    monkeypatch.setitem(sg.RECON_FETCHERS, "text", lambda _url: "body")
+    monkeypatch.setitem(sg.RECON_FETCHERS, "dns", lambda _host: ["93.184.216.34"])
     out = run_passive_recon("https://example.com")
     assert out["sections"]["headers"]["ok"] is True
     assert out["sections"]["robots.txt"]["data"] == "body"

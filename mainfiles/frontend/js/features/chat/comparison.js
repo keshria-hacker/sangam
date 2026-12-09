@@ -265,6 +265,7 @@ export function openChatComparison(chatId, trigger) {
       <h2 id="chatCompareTitle">Compare conversations</h2>
       <form method="dialog"><button type="submit" class="btn-secondary btn-sm" autofocus>Close</button></form>
     </header>
+    <p class="settings-hint">Compares the text of two saved conversations, message by message — model, attachments, saved evidence and length — and jumps to the first difference. No model call; nothing is generated here.</p>
     <div class="chat-compare-controls">
       <label>Compare with <select class="provider-key-input" disabled></select></label>
       <button type="button" class="btn-secondary btn-sm" data-jump-difference hidden>Jump to difference</button>

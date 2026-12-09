@@ -25,13 +25,12 @@ export function renderDevQaPage(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
       <h2>Dev &amp; QA</h2>
-      <p class="settings-hint">Starter workflow templates, writing checks, guarded security
-      helpers, service health, and chat organisation — all in one place.</p>
       <section>
         <h3>Workflow starters</h3>
-        <p class="settings-hint">Pick a starter graph, then create it as a workflow in the
-        Workflows section. Starter graphs use only real node types.</p>
+        <p class="settings-hint">Copy a starter's JSON, then paste it into Create workflow in
+        the Workflows section. Starter graphs use only real node types.</p>
         <div id="dqTemplates" class="kn-mem-list">${EMPTY('Loading starter templates…')}</div>
+        <p class="settings-hint" id="dqCopyStatus" role="status"></p>
       </section>
       <section>
         <h3>Writing check</h3>
@@ -40,13 +39,6 @@ export function renderDevQaPage(bodyEl) {
         <button type="button" class="btn-secondary" id="dqLintBtn" style="margin-top:var(--space-4)" disabled>Check writing</button>
         <p class="settings-hint" id="dqLintStatus" role="status"></p>
         <div id="dqLintOut" class="kn-mem-list">${EMPTY('No text checked yet.')}</div>
-      </section>
-      <section>
-        <h3>Security scope check</h3>
-        <p class="settings-hint">Security tools only ever run against systems you own, with
-        per-run approval. The scope check lives with the real security runs
-        in Work &gt; Security.</p>
-        <button class="btn-primary btn-sm" id="dqGoSecurity" type="button">Open Security</button>
       </section>
       <section>
         <h3>Service health</h3>
@@ -62,14 +54,17 @@ export function renderDevQaPage(bodyEl) {
         <button type="button" class="btn-secondary btn-sm" id="dqSvcRetry" hidden>Retry loading services</button>
       </section>
       <section>
-        <h3>Notifications</h3>
-        <div id="dqNotifOut" class="kn-mem-list">${EMPTY('No notifications yet.')}</div>
+        <h3>Webhook notifications</h3>
+        <p class="settings-hint">Notifications sent to Sangam by your services via webhook —
+        not the notification inbox (command palette: Open notifications).</p>
+        <div id="dqNotifOut" class="kn-mem-list">${EMPTY('No webhook notifications yet.')}</div>
       </section>
       <section>
         <h3>Chat organisation</h3>
-        <p class="settings-hint">Prompt templates to reuse, folders to group chats, and
-        shareable model presets (settings only — never keys or history).</p>
-        <div id="dqChatOut" class="kn-mem-list">${EMPTY('Loading chat organisation…')}</div>
+        <p class="settings-hint">Chat folders group chats — they never move chat history.
+        Prompts live in Library › Prompts.</p>
+        <p><button type="button" class="btn-secondary btn-sm" id="dqSeePrompts">See prompts in Library</button></p>
+        <div id="dqChatOut" class="kn-mem-list">${EMPTY('Loading chat folders…')}</div>
       </section>
     </div>`;
 
@@ -110,8 +105,10 @@ export function renderDevQaPage(bodyEl) {
   serviceUrl.addEventListener('input', syncDraft);
   syncDraft();
 
-  find('#dqGoSecurity').addEventListener('click', () => {
-    import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'security'));
+  find('#dqSeePrompts').addEventListener('click', () => {
+    // D-TAB-9 (D-REF-17): prompts live in Library › Prompts — this is
+    // the labelled link to the canonical home, not a second list.
+    import('../tabs/tabs.js').then((m) => m.showToolSection('library', 'templates'));
   });
 
   lintButton.addEventListener('click', async () => {
@@ -211,11 +208,28 @@ export function renderDevQaPage(bodyEl) {
 
   void get('/devqa/workflow-templates').then((tpl) => {
     const list = tpl.templates || [];
-    show('#dqTemplates', list.length ? list.map((t) => `
+    // D-TAB-7: each starter gets a Copy button — the copy names the real
+    // flow (paste into Create workflow in Workflows); the raw JSON stays
+    // visible in the <details> for inspection.
+    show('#dqTemplates', list.length ? list.map((t, i) => `
       <div class="kn-mem-row"><strong>${escapeHtml(t.label)}</strong>
       <p class="settings-hint">${escapeHtml(t.desc)}</p>
+      <button type="button" class="btn-secondary btn-sm" data-copy-starter="${i}">Copy definition</button>
       <details><summary>Starter graph (JSON)</summary><pre>${escapeHtml(JSON.stringify(t.definition, null, 2))}</pre></details></div>`).join('')
       : EMPTY('No starter templates are available right now.'));
+    root.querySelectorAll('[data-copy-starter]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const status = find('#dqCopyStatus');
+        const definition = JSON.stringify(list[Number(btn.dataset.copyStarter)].definition, null, 2);
+        try {
+          if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+          await navigator.clipboard.writeText(definition);
+          status.textContent = 'Definition copied — paste it into Create workflow in Workflows.';
+        } catch {
+          status.textContent = 'Could not copy. Open the starter graph (JSON) below and copy it manually.';
+        }
+      });
+    });
   }).catch(() => show('#dqTemplates', EMPTY('Could not load starter templates.')));
   void loadServices();
 
@@ -224,13 +238,14 @@ export function renderDevQaPage(bodyEl) {
     show('#dqNotifOut', list.length ? list.map((n) => `
       <div class="kn-mem-row"><strong>${escapeHtml(n.title)}</strong>
       <p class="settings-hint">${escapeHtml(n.body || '')} — ${escapeHtml(n.source)}${n.read ? ' (read)' : ''}</p></div>`).join('')
-      : EMPTY('No notifications yet. Webhook notifications need a secret configured on the server first.'));
+      : EMPTY('No webhook notifications yet. Webhook notifications need a secret configured on the server first.'));
   }).catch(() => show('#dqNotifOut', EMPTY('Could not load notifications.')));
 
-  void Promise.all([get('/devqa/chat/prompt-templates'), get('/devqa/chat/folders')]).then(([tpls, folders]) => {
-    const pt = (tpls.templates || []).map((t) => `<div class="kn-mem-row"><strong>${escapeHtml(t.title)}</strong><p class="settings-hint">${escapeHtml(t.prompt)}</p></div>`).join('');
+  // D-TAB-9: chat folders only — the prompt-templates list used to live
+  // here as a read-only duplicate of Library › Prompts; the button above
+  // is the labelled link to that canonical home instead.
+  void get('/devqa/chat/folders').then((folders) => {
     const fl = (folders.folders || []).map((f) => `<div class="kn-mem-row"><strong>Folder: ${escapeHtml(f.name)}</strong><p class="settings-hint">${(f.chat_ids || []).length} chat(s)</p></div>`).join('');
-    show('#dqChatOut', `<h4>Prompt templates</h4>${pt || EMPTY('No prompt templates.')}
-      <h4>Chat folders</h4>${fl || EMPTY('No chat folders yet — create one from the API or here later; folders group chats, they never move chat history.')}`);
-  }).catch(() => show('#dqChatOut', EMPTY('Could not load chat organisation.')));
+    show('#dqChatOut', fl || EMPTY('No chat folders yet — create one from the API or here later; folders group chats, they never move chat history.'));
+  }).catch(() => show('#dqChatOut', EMPTY('Could not load chat folders.')));
 }

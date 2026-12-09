@@ -19,24 +19,29 @@ export const FEATURES = [
   { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              desc: 'Run agents and teams, compare models, schedule automations.', load: async () => (await import('../agents/hub.js')).renderAgentsPage },
   { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               desc: 'The code agent: describe a task, review the diff.', load: async () => (await import('../code-agent/code-agent.js')).renderCodePage },
   { id: 'work.workflows',   dest: 'work',  title: 'Workflows',   icon: 'fa-diagram-project',    desc: 'Build and run step-by-step workflows; replay and inspect nodes.', load: async () => (await import('../workflows/workflows.js')).renderWorkflowsTab },
-  { id: 'work.activity',    dest: 'work',  title: 'Activity',    icon: 'fa-wave-square',        desc: 'Live runs, run history, media jobs, workflow runs, artifacts.', load: async () => (await import('../runs/runs.js')).renderRunsTab },
+  { id: 'work.activity',    dest: 'work',  title: 'Runs',    icon: 'fa-wave-square',        desc: 'Live runs and run history.', load: async () => (await import('../runs/runs.js')).renderRunsTab },
   { id: 'work.artifacts',   dest: 'work',  title: 'Artifacts',   icon: 'fa-box-archive',        desc: 'Browse, preview and download saved outputs.', load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
   { id: 'work.security',    dest: 'work',  title: 'Security',    icon: 'fa-shield-halved',      desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.', load: async () => (await import('../security/security.js')).renderSecurityPage },
   { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'Enforced grill → design → plan → subagent → review → finish pipeline.', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
-  { id: 'work.devqa',       dest: 'work',  title: 'Dev & QA',    icon: 'fa-bug-slash',          desc: 'Workflow starters, writing checks, guarded security helpers, service health.', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
+  { id: 'work.devqa',       dest: 'work',  title: 'Dev & QA',    icon: 'fa-bug-slash',          desc: 'Workflow starters, writing checks, service health, webhook notifications, chat folders.', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
 
   // --- Create ---
   { id: 'create.documents', dest: 'create', title: 'Documents',  icon: 'fa-file-lines',         desc: 'Paragraphs, notes, specs, code files and HTML pages with version history.', load: async () => (await import('../create/hub.js')).renderDocumentsView },
   { id: 'create.diagrams',  dest: 'create', title: 'Diagrams',   icon: 'fa-shapes',             desc: 'Catalogue, lint, brand profiles, import and export.', load: async () => (await import('../create/diagrams.js')).renderDiagramsSection },
   { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              desc: 'Generate images with style presets; vary, upscale, inpaint.', load: async () => (await import('../image/image.js')).renderImageTab },
-  { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         desc: 'Text-to-speech and speech-to-text studio.', load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
-  { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Design studio: generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
-  { id: 'create.media',     dest: 'create', title: 'Media jobs', icon: 'fa-photo-film',         desc: 'Plan audio/video jobs step by step; track them in Activity.', load: async () => (await import('../media/media.js')).renderMediaTab },
-  { id: 'create.studio',    dest: 'create', title: 'Studio',     icon: 'fa-clapperboard',       desc: 'One pipeline panel for image/audio/diagram/design stages.', load: async () => (await import('../media/studio.js')).renderStudioSection },
+  { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         desc: 'Text-to-speech and speech-to-text playground.', load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
+  { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
+  { id: 'create.media',     dest: 'create', title: 'Media jobs', icon: 'fa-photo-film',         desc: 'Plan audio/video jobs step by step; create and track them here.', load: async () => (await import('../media/media.js')).renderMediaTab },
+  { id: 'create.studio',    dest: 'create', title: 'Pipeline',   icon: 'fa-clapperboard',       desc: 'One pipeline panel for image/audio/diagram/design stages.', load: async () => (await import('../media/studio.js')).renderStudioSection },
+  // REF-10 (D-REF-16-B / OQ-3): Data analysis promoted from a Create
+  // sub-view to a registry tab, so the workbench is palette/slash
+  // reachable. The Create destination keeps its Data sub-view on the same
+  // renderer, exactly like every other feature/destination pair.
+  { id: 'create.data',      dest: 'create', title: 'Data',       icon: 'fa-table',               desc: 'Explore CSV data — clean it, analyse it and chart it.', load: async () => (await import('../create/data_analysis.js')).renderDataSection },
 
   // --- Knowledge ---
   { id: 'knowledge.files',    dest: 'knowledge', title: 'Files', icon: 'fa-folder-open', desc: 'Search and inspect uploaded documents.', load: async () => (await import('../knowledge/files.js')).renderFilesWorkspace },
-  { id: 'knowledge.research', dest: 'knowledge', title: 'Research', icon: 'fa-magnifying-glass', desc: 'Browse research jobs, sources and cited notes.', load: async () => (await import('../knowledge/research.js')).renderResearchWorkspace },
+  { id: 'knowledge.research', dest: 'knowledge', title: 'Research', icon: 'fa-magnifying-glass', desc: 'Start a research report and browse research jobs, sources and cited notes.', load: async () => (await import('../knowledge/research.js')).renderResearchWorkspace },
   { id: 'knowledge.projects', dest: 'knowledge', title: 'Projects', icon: 'fa-folder-tree', desc: 'Organize project instructions, conversations and files.', load: async () => (await import('../knowledge/projects.js')).renderProjectsWorkspace },
 
   // --- Settings ---
@@ -45,8 +50,11 @@ export const FEATURES = [
   // --- Library ---
   { id: 'library.skills',      dest: 'library', title: 'Skills',     icon: 'fa-wand-magic-sparkles', desc: 'Skills browser: previews, risk scans, pins, recommendations.', load: () => loadLibrarySection('skills') },
   { id: 'library.mcp',         dest: 'library', title: 'MCP Servers', icon: 'fa-plug',             desc: 'Connect tool servers exposed to agents.', load: () => loadLibrarySection('mcp') },
-  { id: 'library.extensions',  dest: 'library', title: 'Extensions',  icon: 'fa-puzzle-piece',     desc: 'Toggle registered capabilities, tools and providers.', load: () => loadLibrarySection('extensions') },
+  { id: 'library.extensions',  dest: 'library', title: 'Extensions',  icon: 'fa-puzzle-piece',     desc: 'Registered capabilities, tools and providers — status only, managed in Settings → Features.', load: () => loadLibrarySection('extensions') },
   { id: 'library.templates',   dest: 'library', title: 'Prompts',     icon: 'fa-file-lines',        desc: 'Starter templates for artifacts and prompts.', load: () => loadLibrarySection('templates') },
+  // D-TAB-4: Reference catalogue moved here from Knowledge — reference
+  // entries for MCP servers and AI app patterns.
+  { id: 'library.reference',   dest: 'library', title: 'Reference',   icon: 'fa-book-open',         desc: 'Reference entries for MCP servers and AI app patterns.', load: () => loadLibrarySection('reference') },
 ];
 
 async function loadLibrarySection(section) {

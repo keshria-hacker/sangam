@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     ALLOWED_UPLOAD_EXTENSIONS: set[str] = {
         "pdf", "docx", "txt", "csv", "xlsx", "pptx", "json", "html", "xml",
         "py", "java", "js", "c", "cpp", "cs", "go", "rs", "php", "sql", "r", "md",
+        # OPT-7 (D-OPT7-1): common images are Files too, with a rendered
+        # viewer (GET /files/{id}/view). /api/media/upload stays the
+        # chat-attachment surface; it is not a file store.
+        "png", "jpg", "jpeg", "gif", "webp",
     }
 
     # --- Workspace ---

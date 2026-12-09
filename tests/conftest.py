@@ -7,8 +7,8 @@ for integration tests against the FastAPI application.
 import asyncio
 import sys
 import types
+from collections.abc import AsyncGenerator
 from pathlib import Path
-from typing import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -87,7 +87,7 @@ async def app():
 
 
 @pytest_asyncio.fixture
-async def client(app) -> AsyncGenerator[AsyncClient, None]:
+async def client(app) -> AsyncGenerator[AsyncClient]:
     """Async HTTP client backed by the FastAPI app (ASGI transport)."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:

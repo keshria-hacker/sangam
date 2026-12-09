@@ -4,11 +4,27 @@ Gemini provider implementation.
 from typing import Any
 
 import httpx
-import litellm
 from openai import AsyncOpenAI
 
 from .base import BaseProvider, ModelInfo, parse_litellm_stream_chunk
 from .resilience import CATALOG_FETCH_TIMEOUT_SECONDS, provider_stream_timeout
+
+
+def __getattr__(name: str) -> Any:
+    """OPT-3 (D-OPT3-1): lazy ``litellm`` attribute (PEP 562).
+
+    ``litellm`` (~1.7 s to import) is no longer imported at module top
+    level, so startup does not pay for it; it is imported on first use
+    inside ``stream_completion``. This hook keeps the
+    ``backend.providers.gemini.litellm`` attribute resolvable for
+    callers/tests that patch ``litellm.acompletion`` through this module.
+    """
+    if name == "litellm":
+        import litellm
+
+        globals()["litellm"] = litellm
+        return litellm
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 _GOOGLE_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -219,6 +235,10 @@ class GeminiProvider(BaseProvider):
                     async for chunk in _gemini_chunks(response, include_metadata):
                         yield chunk
             return
+
+        # OPT-3 (D-OPT3-1): litellm is imported lazily — it costs ~1.7 s
+        # at startup and is only needed when a live completion runs.
+        import litellm
 
         response = await litellm.acompletion(**completion_kwargs)
         async for chunk in _gemini_chunks(response, include_metadata):

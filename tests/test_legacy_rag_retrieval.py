@@ -170,7 +170,7 @@ def _seed_file(file_id, kind, owner_id=None, deletion_pending=False):
             await db.commit()
 
     asyncio.run(_run())
-    import backend.rag as rag
+    from backend import rag
 
     assert rag.index_document(file_id, text, f"{kind}.txt") > 0
 
@@ -255,7 +255,7 @@ def test_owner_retrieves_own_file_chunks(client):
 def test_other_account_gets_nothing_from_owned_file(client):
     file_id = "b2c3d4e5f6a7"
     with client:
-        h_alice = _auth_headers(client, "alice_rag")
+        _auth_headers(client, "alice_rag")
         bob_client, h_bob = _second_client(client, "bob_rag")
         alice_id = _user_id("alice_rag")
         _seed_file(file_id, "owned", owner_id=alice_id)
@@ -380,7 +380,7 @@ def test_helper_selects_exactly_owned_and_linked_files(client):
     legacy_id = "b7b7b7b7b7b7"
     linked_id = "c7c7c7c7c7c7"
     with client:
-        h_alice = _auth_headers(client, "alice_rag")
+        _auth_headers(client, "alice_rag")
         _second_client(client, "bob_rag")
         alice_id = _user_id("alice_rag")
         bob_id = _user_id("bob_rag")

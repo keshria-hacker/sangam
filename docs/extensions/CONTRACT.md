@@ -92,11 +92,81 @@ change needed):
 ## Theme tokens
 
 The overridable CSS custom properties are the allowlist in
-`mainfiles/frontend/js/shared/theme_tokens.js` (13 tokens: 12 colors
-plus `--radius-md`). An advanced user overrides them in Settings >
-Appearance > Theme tokens; overrides apply as inline custom properties
-on the document root. Every other custom property in `style.css` is
-internal.
+`mainfiles/frontend/js/shared/theme_tokens.js` (**41 tokens**, grouped:
+Accent 3, Surfaces 7, Text 4, Borders 3, Semantic 10, Code chrome 5,
+Corner radius 9). Since FIN-2 they are edited in Settings >
+Appearance > Theme Studio — a visual editor with colour pickers, a
+preview strip, named saved themes and import/export — not the old
+text-input-only section; overrides still apply as inline custom
+properties on the document root. Every other custom property in
+`style.css` is internal — including the syntax-highlight palette
+(`--hljs-*`, which stays linked to the code theme), the type/spacing/layout
+scales, shadows, and the derived `--accent-rgb` / `--danger-strong` /
+`--on-danger` variants.
+
+| Group | Tokens |
+| --- | --- |
+| Accent | `--accent`, `--accent-soft`, `--on-accent` |
+| Surfaces | `--bg-base`, `--bg-surface`, `--bg-elevated`, `--bg-elevated-2`, `--bg-elevated-3`, `--bg-hover`, `--bg-active` |
+| Text | `--text-primary`, `--text-secondary`, `--text-tertiary`, `--text-disabled` |
+| Borders | `--border`, `--border-strong`, `--border-soft` |
+| Semantic | `--success`, `--success-soft`, `--warning`, `--warning-soft`, `--danger`, `--danger-soft`, `--info`, `--info-soft`, `--reasoning`, `--reasoning-soft` |
+| Code chrome | `--code-block-bg`, `--code-block-border-hover`, `--code-block-header-bg`, `--code-block-header-border`, `--code-block-btn-hover-bg` |
+| Corner radius | `--radius-xs`, `--radius-sm`, `--radius-md`, `--radius-lg`, `--radius-xl`, `--radius-4`, `--radius-10`, `--radius-12`, `--radius-pill` |
+
+**Validation rules** (identical in the frontend module and in
+`backend/schema_migration.py::validate_custom_theme_tokens`, which 422s
+an invalid map; the drift test
+`tests/test_extensibility_settings.py::test_theme_token_table_matches_js`
+pins the token set key-for-key, so the two sides cannot diverge):
+
+- Colors: `#rgb` / `#rrggbb` / `#rrggbbaa` / `rgb()` / `rgba()` / `hsl()` /
+  `hsla()`. Named colors are not accepted. Unknown token names are refused.
+- Lengths (radius tokens only): `px` or `rem`, 0–999 px. (Was 0–64 px
+  before FIN-1: `--radius-pill`'s own theme value is 999px, so the cap
+  had to move for the pill token to accept its own default.)
+- A token given the wrong kind of value (e.g. a length for `--accent`) is
+  refused.
+
+**Accent auto-derivation + contrast guard.** When `--accent` is
+overridden and `--accent-soft` / `--on-accent` are not explicitly
+overridden, they are derived from the accent: `--accent-soft` shifts HSL
+lightness 10 points away from the theme background (darker in light
+themes, lighter in dark ones), same hue/saturation, clamped to [5%, 95%];
+`--on-accent` is `#FFFFFF` or `#000000`, whichever has the higher WCAG
+2.1 contrast ratio against the accent — the better of the two always
+clears AA (4.5:1; worst case 4.58:1). An explicit `--accent-soft` /
+`--on-accent` override always wins over the derived value, and derivation
+applies only to fully-opaque accents. A parseable `--accent` also derives
+`--accent-rgb` (used by the focus ring). Explicit `--on-accent` overrides
+are accepted as-is — the guard guarantees derived pairs, it does not
+second-guess an explicit user choice. Old `customThemeTokens` maps migrate
+forward unchanged: the original 13 tokens keep their names, kinds and
+rules, and the new tokens are purely additive.
+
+**Saved themes + import/export (FIN-2, FIN-3).** A saved theme is
+`{ id, name, theme, tokens }` — `tokens` is a token map validated by
+the rules above, `theme` is the stored mode captured at creation —
+plus the optional `accent` field (FIN-3, D-FIN-3-4): the `accentColor`
+preset name (`amber` / `blue` / `teal`) active when the theme was
+saved. A theme without `accent` (every FIN-2 theme) is valid and
+applying it leaves the current accent preset untouched; a custom
+accent needs no extra field — it already lives in `tokens['--accent']`
+and wins over the preset on apply. Saved themes live in the
+`savedThemes` setting (JSON string,
+`{"version":1,"themes":[...]}`, at most 50, names unique
+case-insensitively), validated server-side by
+`backend/schema_migration.py::validate_saved_themes`, which 422s an
+invalid store; the drift test `tests/test_saved_themes.py` pins the
+frontend and server validators. Import/export uses the envelope
+`{"kind":"sangam-theme","version":1,"name","theme","tokens"}` — an
+unknown or extra field is refused with a named error, never silently
+dropped — and the envelope may also carry the optional `accent`
+preset name, carried through import and export exactly like the
+saved-theme field. The Studio also probes every saved theme's effective
+accent/on-accent and text/background pairs against WCAG AA (4.5:1)
+and warns live on an explicit low-contrast pair; it never rejects an
+explicit value.
 
 ## Custom shortcuts
 

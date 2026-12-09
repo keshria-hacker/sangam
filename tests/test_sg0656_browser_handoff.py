@@ -176,11 +176,10 @@ def test_barrier_endpoint_is_owner_checked(tmp_path, monkeypatch):
     to its session cookie."""
     import secrets
 
-    from fastapi.testclient import TestClient
-
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from fastapi.testclient import TestClient
 
     async def _insert_other():
         async with AsyncSessionLocal() as db:

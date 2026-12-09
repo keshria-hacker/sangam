@@ -41,7 +41,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import pytest
 
 from backend.providers.base import ProviderConfig, ProviderStreamChunk
 from backend.providers.enhanced import integration
@@ -99,7 +98,7 @@ def _fake_router(selected_provider_id):
         def register_provider(self, provider_id, config, is_local=False):
             pass
 
-        async def select_provider(self, context):
+        async def select_provider(self, _context):
             return selected_provider_id
 
     return FakeRouter
@@ -111,7 +110,7 @@ def _patch_common(monkeypatch, *, enabled=True, api_keys=None,
     monkeypatch.setattr(integration, "get_routing_config",
                         lambda: _routing_config(enabled))
     monkeypatch.setattr(integration, "_resolve_model",
-                        lambda model_id: ("orig-provider", "orig::test-model"))
+                        lambda _model_id: ("orig-provider", "orig::test-model"))
     keys = {"orig-provider": "fake-key", **(api_keys or {})}
 
     async def fake_resolve_api_key(provider_id, db, user_id=None):
@@ -143,14 +142,14 @@ class _FakeLiteLLMProvider:
     no litellm import or network is involved.
     """
 
-    instances: list["_FakeLiteLLMProvider"] = []
+    instances: list[_FakeLiteLLMProvider] = []
 
     def __init__(self, config, api_key=None):
         self.config = config
         self.api_key = api_key
         type(self).instances.append(self)
 
-    async def stream_completion(self, **kwargs):
+    async def stream_completion(self, **_kwargs):
         yield "hello "
         yield ProviderStreamChunk(text="world")
 
@@ -260,7 +259,7 @@ class _ChunkOnlyProvider:
         self.config = config
         self.api_key = api_key
 
-    async def stream_completion(self, **kwargs):
+    async def stream_completion(self, **_kwargs):
         yield "Hello "
         yield ProviderStreamChunk(text="world")
         yield ProviderStreamChunk(text=None)  # must be skipped, not crash

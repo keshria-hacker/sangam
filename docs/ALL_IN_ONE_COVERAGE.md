@@ -74,7 +74,7 @@ Single-user, vanilla JS, SQLite, modular monolith throughout.
 | 41 | ranked-findings | shipped | Ranked must-fix report contract in `/quality/check` + original `smallest-change-review` skill |
 | 42 | council-mode | shipped | `council_mode.py` panel selection, seat locking, restate gate, Chairman synthesis, enforcement re-prompts; duo/triad modes (batch 12: duo tie broken only by a pre-locked domain seat, triad "Strongest argument per option") |
 | 43 | sandbox-preflight | native-equivalent | Failing-closed pre-flight gates + documented VM profiles; VM launch, hypervisor claims, OS images excluded |
-| 44 | runs-mirror | shipped | Research jobs mirrored into the Runs centre; no task-board shape |
+| 44 | runs-mirror | shipped | Research jobs mirrored into Runs; no task-board shape |
 | 45 | observation-ledger | shipped | Claim + verbatim quote evidence + proof count + refinement history + expiry; standing pages not built |
 | 46 | eval-proposer | shipped | `agent_runtime/orchestration.py` `propose_from_eval`: propose (never silently apply) with eval delta evidence |
 | 47 | skill-recommend | shipped | `skills/recommend.py` stack detection + importer + SHA-256 lockfile verify; no new installer |

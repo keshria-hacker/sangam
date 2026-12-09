@@ -3,11 +3,15 @@ api_routes/common.py — SSE framing and upload-content validation helpers
 shared by the route modules.
 """
 import asyncio
+import copy
 import json
 import logging
+import re
+from pathlib import Path
 
 from fastapi import (
     APIRouter,  # All route modules register onto this shared router pair. The package
+    HTTPException,
 )
 from sqlalchemy import or_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,8 +35,57 @@ def visible_chat_scope(user_id: str):
     return Chat.visible_to(user_id)
 
 
-async def account_allows_web_search(db: AsyncSession, user_id: str) -> bool:
+async def get_user_preference(
+    db: AsyncSession, user_id: str, request=None,
+) -> "UserPreference | None":
+    """OPT-3 (D-OPT3-4): per-request cached ``UserPreference`` row.
+
+    A chat turn reads the same row up to 6 times (style override, ADHD
+    style, telemetry opt-in, uncertainty post-processing, memory
+    extraction, new-chat saved-memory flag — plus web-search gating when
+    search is on), each a separate SELECT on a different session
+    (request-scoped ``db`` vs the stream generator's ``stream_db``).
+    The first read per request hits the DB; later reads return the
+    cached row, so a turn pays 1 SELECT instead of 6.
+
+    The row is returned as a detached shallow copy (``copy.copy``):
+    the session's own instance stays attached, so a caller holding it
+    can still mutate and commit it — the first version expunged the
+    session's instance instead, which silently broke exactly that
+    (``test_stream_telemetry_gate_resolves_opt_in``: the test updates
+    the row it holds and commits, but the expunged instance never
+    persisted the change). Attribute reads on the copy never trigger
+    a lazy refresh for the scalar columns the call sites read (all
+    loaded by the fetch); the ``user`` relationship is never touched.
+    ``None`` (no row) is cached too. ``request`` is optional: callers
+    without one (non-chat paths) get the old uncached behaviour.
+
+    Recorded trade-off: a settings save landing mid-turn is visible
+    only from the next turn (same-turn staleness, style flags only).
+    The settings WRITE path (``settings_routes.py``) must NOT use this
+    helper — it mutates the row and needs it attached to its session.
+    """
+    cache = None
+    if request is not None:
+        cache = getattr(request.state, "_user_preference_cache", None)
+        if cache is None:
+            cache = {}
+            request.state._user_preference_cache = cache
+        if user_id in cache:
+            return cache[user_id]
     preference = await db.get(UserPreference, user_id)
+    if preference is not None:
+        # Detached copy, NOT db.expunge(preference): expunging the
+        # session's own instance silently breaks a caller that holds
+        # it and later mutates/commits it (see docstring).
+        preference = copy.copy(preference)
+    if cache is not None:
+        cache[user_id] = preference
+    return preference
+
+
+async def account_allows_web_search(db: AsyncSession, user_id: str, request=None) -> bool:
+    preference = await get_user_preference(db, user_id, request)
     if preference and preference.settings_json:
         try:
             values = json.loads(preference.settings_json)
@@ -113,6 +166,14 @@ ALLOWED_MIME_TYPES = {
     "php": ["application/x-php", "text/plain"],
     "sql": ["application/sql", "text/plain"],
     "r": ["text/plain"],
+    # OPT-7 (D-OPT7-1): images are accepted as Files, with a rendered
+    # viewer (GET /files/{id}/view). libmagic reports these MIME types
+    # for the corresponding bytes.
+    "png": ["image/png"],
+    "jpg": ["image/jpeg"],
+    "jpeg": ["image/jpeg"],
+    "gif": ["image/gif"],
+    "webp": ["image/webp"],
 }
 
 # Optional dependency: python-magic requires the system libmagic shared
@@ -121,13 +182,25 @@ ALLOWED_MIME_TYPES = {
 # (already enforced above) instead of crashing the whole app at import time —
 # same pattern used for OCR in document.py.
 _magic = None
+_magic_tried = False
 MAGIC_AVAILABLE = False
 
+
 def _get_magic():
-    """Lazy initialization of python-magic to avoid import-time crashes on Windows."""
-    global _magic, MAGIC_AVAILABLE
-    if _magic is not None or MAGIC_AVAILABLE is False:
+    """Lazy initialization of python-magic to avoid import-time crashes on Windows.
+
+    REF-11 (D-REF-11-A1): the old guard (``MAGIC_AVAILABLE is False``)
+    returned early while ``MAGIC_AVAILABLE`` was still its initial
+    ``False``, so this could never return an instance and the magic-byte
+    step of both upload pipelines was dead code. The tri-state flag
+    below (``_magic_tried``) separates "never attempted" from "attempt
+    failed": the first call really tries the import, later calls return
+    the cached instance (or ``None`` when unavailable).
+    """
+    global _magic, _magic_tried, MAGIC_AVAILABLE
+    if _magic_tried:
         return _magic
+    _magic_tried = True
     try:
         import magic
         _magic = magic.Magic(mime=True)
@@ -141,3 +214,113 @@ def _get_magic():
             "validated by extension."
         )
     return _magic
+
+
+async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
+    # validation pipeline; the branches ARE the pipeline steps, and the
+    # keyword-only options keep each call site to one line per choice.
+    request, file, *, allowed_extensions, allowed_mimes, surface: str,
+    kind: str, max_mb: int, reject_empty: bool = False,
+    content_check=None, hint: str | None = None,
+):
+    """Shared upload validation for POST /files and POST /media/upload.
+
+    REF-11 (D-REF-11-A6): one pipeline, so the same file gets the same
+    verdict in both places. Steps, in order:
+
+    1. filename sanitise (``[a-zA-Z0-9._-]``, anything else becomes
+       ``_``); an empty/``.`` name is 400 "A valid filename is required".
+    2. extension allowlist → 415 ``Unsupported {kind} type: .{ext}.
+       {surface} accepts {accepted}.`` plus the optional ``hint``.
+    3. strict Content-Length pre-check (D-STAB6-4, now on both
+       endpoints): malformed or negative → 400 "Content-Length header
+       is not a valid integer"; declared over the limit → 413
+       "File exceeds {max_mb} MB limit". Runs before any bytes are read.
+    4. read (capped at limit + 1) → over the limit is 413, same wording.
+    5. empty body → 400 "Empty file", only when ``reject_empty``
+       (media only — an empty ``.txt`` is a valid empty document).
+    6. optional ``content_check(contents, extension)`` → its returned
+       detail is a 415 (media's image-header check lives here).
+    7. magic-byte check → 415 "File content does not match extension
+       .{ext}. Detected: {mime}"; skipped gracefully when libmagic is
+       unavailable. A ``text/*`` detection is accepted for any extension
+       whose allowlist contains a ``text/*`` MIME: libmagic's verdicts
+       for source-text files vary by content and version
+       (``text/x-script.python``, ``text/x-c++``, ``text/x-php`` …),
+       so exact-matching them would 415 legit code/markdown uploads;
+       binary extensions (pdf, office, images, audio, video) still need
+       an exact allowlist hit, so binary bytes behind a text extension
+       — and text bytes behind a binary extension — still 415.
+
+    Returns ``(filename, extension, contents, detected_mime)`` where
+    ``detected_mime`` is the libmagic verdict (``None`` when libmagic is
+    unavailable — callers fall back to the allowlist's first MIME).
+    Raises HTTPException. The endpoints keep their own allowlists,
+    storage, and processing (documents vs media) — only the validation
+    pipeline is shared.
+    """
+    filename = Path(file.filename or "upload").name
+    if not filename or filename == ".":
+        raise HTTPException(status_code=400, detail="A valid filename is required")
+    # Prevent path traversal via ..\ or ../ sequences in the filename.
+    filename = re.sub(r"[^a-zA-Z0-9._-]", "_", filename)
+
+    extension = (filename.rsplit(".", 1)[-1] if "." in filename else "").lower()
+    if extension not in allowed_extensions:
+        accepted = ", ".join(f".{ext}" for ext in sorted(allowed_extensions))
+        detail = f"Unsupported {kind} type: .{extension}. {surface} accepts {accepted}."
+        if hint:
+            detail += f" {hint}"
+        raise HTTPException(status_code=415, detail=detail)
+
+    # Early size check via Content-Length — reject before reading into memory.
+    max_bytes = max_mb * 1024 * 1024
+    content_length = request.headers.get("content-length")
+    if content_length:
+        # D-STAB6-4: a malformed (non-numeric or negative) Content-Length
+        # is a client error — 400, not a silent fall-through to the
+        # read-based check (which would accept a request whose declared
+        # length disagrees with its body). Oversize stays 413.
+        try:
+            declared = int(content_length)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Content-Length header is not a valid integer") from None
+        if declared < 0:
+            raise HTTPException(status_code=400, detail="Content-Length header is not a valid integer")
+        if declared > max_bytes:
+            raise HTTPException(status_code=413, detail=f"File exceeds {max_mb} MB limit")
+
+    contents = await file.read(max_bytes + 1)
+    if len(contents) > max_bytes:
+        raise HTTPException(status_code=413, detail=f"File exceeds {max_mb} MB limit")
+
+    if reject_empty and not contents:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    if content_check is not None:
+        detail = content_check(contents, extension)
+        if detail:
+            raise HTTPException(status_code=415, detail=detail)
+
+    # Magic byte validation — skipped gracefully when libmagic is unavailable,
+    # and skipped for empty bodies: libmagic reports "inode/x-empty" for
+    # zero bytes, which is not a content verdict (an empty file's type is
+    # established by its extension alone — an empty .txt stays valid).
+    magic = _get_magic() if contents else None
+    detected = None
+    if magic:
+        try:
+            detected = (magic.from_buffer(contents) or "").split(";")[0].strip() or None
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Could not determine file type") from exc
+        allowed = allowed_mimes.get(extension, [])
+        if detected is not None and allowed and detected not in allowed:
+            text_ok = detected.startswith("text/") and any(
+                mime.startswith("text/") for mime in allowed)
+            if not text_ok:
+                raise HTTPException(
+                    status_code=415,
+                    detail=f"File content does not match extension .{extension}. Detected: {detected}",
+                )
+
+    return filename, extension, contents, detected

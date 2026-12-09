@@ -30,7 +30,7 @@ export async function renderSecurityPage(bodyEl) {
       <p class="settings-hint" aria-label="Security steps">1 Allow &rarr; 2 Create &rarr; 3 Approve &rarr; 4 Report</p>
       <p class="settings-hint">Test only systems you own: add the target to the allowlist, create a run (it stays pending), then approve it. High-risk catalog tools are disabled by default and are data only — Sangam does not install or run them for you.</p>
       <h3>Allowlist</h3>
-      <form id="secAllowForm">
+      <form id="secAllowForm" class="field-stack">
         <label>Host pattern <input type="text" id="secAllowHost" placeholder="example.com or *.example.com" aria-label="Allowlist host pattern" required></label>
         <label>Note <input type="text" id="secAllowNote" placeholder="My own staging site" aria-label="Allowlist note"></label>
         <button type="submit" class="btn" aria-label="Add allowlist target">Add target</button>
@@ -48,7 +48,7 @@ export async function renderSecurityPage(bodyEl) {
       <h3>Tool catalog (data only)</h3>
       <div id="secCatalog" role="region" aria-label="Security tool catalog"><p class="settings-hint">Loading…</p></div>
       <h3>New run</h3>
-      <form id="secRunForm">
+      <form id="secRunForm" class="field-stack">
         <label>Target <input type="text" id="secRunTarget" class="provider-key-input" placeholder="https://staging.example.com" aria-label="Run target" required></label>
         <label>Scope <input type="text" id="secRunScope" class="provider-key-input" placeholder="Staging only, no production" aria-label="Run scope"></label>
         <label>Tool class
@@ -124,10 +124,10 @@ export async function renderSecurityPage(bodyEl) {
       catalogEl.innerHTML = `<ul>${(data.tools || []).map((t) => `
         <li><strong>${escapeHtml(t.name)}</strong> (${escapeHtml(t.category)}, risk ${escapeHtml(t.risk)})
         — ${escapeHtml(t.description)}
-        <button type="button" class="btn" data-cat="${escapeHtml(t.name)}" data-enabled="${t.enabled ? 'false' : 'true'}" aria-label="${t.enabled ? 'Disable' : 'Enable'} ${escapeHtml(t.name)}">${t.enabled ? 'Disable' : 'Enable'}</button></li>`).join('')}</ul>
+        <button type="button" class="btn" data-tool-cat="${escapeHtml(t.name)}" data-enabled="${t.enabled ? 'false' : 'true'}" aria-label="${t.enabled ? 'Disable' : 'Enable'} ${escapeHtml(t.name)}">${t.enabled ? 'Disable' : 'Enable'}</button></li>`).join('')}</ul>
         <p class="settings-hint">Never offered here: ${(data.exclusions || []).join(', ')}.</p>`;
-      catalogEl.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', async () => {
-        await apiPost(`/security/catalog/${b.dataset.cat}/enable`, { enabled: b.dataset.enabled === 'true' });
+      catalogEl.querySelectorAll('[data-tool-cat]').forEach((b) => b.addEventListener('click', async () => {
+        await apiPost(`/security/catalog/${b.dataset.toolCat}/enable`, { enabled: b.dataset.enabled === 'true' });
         await loadCatalog();
       }));
     } catch (err) { catalogEl.innerHTML = `<p class="settings-hint">${escapeHtml(errText(err))}</p>`; }

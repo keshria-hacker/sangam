@@ -167,11 +167,29 @@ export const [getActiveProviderFilter, setActiveProviderFilter] = createSignal('
 // Think mode: how to display the Thinking block — 'expand' | 'collapse' | 'hide'
 const _thinkPref = localStorage.getItem('sangam:thinking-display') || 'collapse';
 export const [getThinkingDisplay, setThinkingDisplay] = createSignal(_thinkPref);
+const THINKING_DISPLAY_VALUES = new Set(['expand', 'collapse', 'hide']);
 export function setThinkingDisplayPref(v) {
+  if (!THINKING_DISPLAY_VALUES.has(v) || getThinkingDisplay() === v) return;
   setThinkingDisplay(v);
   try { localStorage.setItem('sangam:thinking-display', v); } catch {}
+  // REF-4 (D-REF-12): the Tune popover and the Settings "Show thinking"
+  // row share this one store. The settings store listens for this event
+  // and persists the value as the showThinking setting (server-side).
+  document.dispatchEvent(new CustomEvent('sangam:thinking-display-changed', { detail: { value: v } }));
 }
-export const [getSidebarCollapsed, setSidebarCollapsed] = createSignal(false);
+// REF-4 (D-REF-12): the other direction of the same bridge — the Settings
+// row writes through the settings store, which emits
+// 'sangam:settings-changed'; apply it to the live pref so a Settings
+// change takes effect without a reload. The early return in
+// setThinkingDisplayPref above keeps the two listeners from ping-ponging.
+document.addEventListener('sangam:settings-changed', (e) => {
+  const key = e.detail?.key;
+  if (key === 'showThinking') setThinkingDisplayPref(e.detail?.value);
+  else if (key === '*') {
+    const all = getAllSettings();
+    if (all && THINKING_DISPLAY_VALUES.has(all.showThinking)) setThinkingDisplayPref(all.showThinking);
+  }
+});
 export const [getBackendReachable, setBackendReachable] = createSignal(null);
 export const [getMaxTokens, setMaxTokens, subscribeMaxTokens] = createSignal('auto');
 export const [getReasoningEffort, setReasoningEffort, subscribeReasoningEffort] = createSignal('none');
@@ -187,11 +205,18 @@ export const [getProviderMeta, setProviderMeta] = createSignal({});
 
 /**
  * Get provider metadata (label, state, color) for a provider ID.
+ *
+ * OPT-7 (D-OPT7-4): same mock truth as features/models getProviderInfo —
+ * the built-in test provider is a local model, not an offline one, and
+ * its label is "Mock", not the bare id.
  */
 export function getProviderInfo(providerId) {
   const meta = getProviderMeta()[providerId];
   if (meta) return meta;
 
+  if (providerId === 'mock') {
+    return { label: 'Mock', state: 'local', color: PROVIDER_COLORS[providerId] || '#9AA1AC' };
+  }
   return {
     label: providerId,
     state: 'offline',
@@ -295,7 +320,6 @@ export function resetAllState() {
   resetChatState();
   setSelectedModel(null);
   setActiveProviderFilter('all');
-  setSidebarCollapsed(false);
   setBackendReachable(null);
   setWebSearchEnabled(false);
   setTemperature(0.7);

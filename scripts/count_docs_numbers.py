@@ -30,6 +30,75 @@ def table_inventory() -> dict[str, str]:
     return tables
 
 
+def _norm_path(path: str) -> str:
+    """Same normalisation as tests/test_docs_routes_drift.py: drop any
+    query string and trailing slash, collapse ``{param}`` to ``{}``."""
+    path = path.split("?", maxsplit=1)[0].rstrip("/")
+    return re.sub(r"\{[^}]+\}", "{}", path) or "/"
+
+
+def count_endpoint_rows() -> int:
+    """D-OPT9-5: the ARCHITECTURE.md §13.2 data-row count, parsed the
+    same way the drift test parses it (unique (method, path) pairs),
+    so the pinned count (584 at OPT-9) is script-checkable and not
+    hand-counted. The drift test remains the enforcement; this is
+    the second pair of eyes."""
+    text = ARCH.read_text(encoding="utf-8")
+    start = text.index("### 13.2 API Endpoints Summary")
+    end = text.index("### 13.3", start)
+    rows: set[tuple[str, str]] = set()
+    for line in text[start:end].splitlines():
+        m = re.match(r"\|\s*([A-Z]+)\s*\|\s*`(/api[^`]*)`", line)
+        if m:
+            rows.add((m.group(1), _norm_path(m.group(2))))
+    return len(rows)
+
+
+def _count_array_ids(path: Path, marker: str) -> int:
+    """Count ``{ id: '...' }`` entries in the JS array that starts at
+    ``marker`` (REF-14: pins the IA counts the same way the tab count
+    is pinned — top-level destinations, destination sections, Knowledge
+    sections, Settings categories/sections). The array ends at the
+    first ``];`` after the marker."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index(marker)
+    end = text.index("];", start)
+    return len(re.findall(r"\{\s*id: '", text[start:end]))
+
+
+def count_ia() -> dict:
+    """Phase 2C REF-14: the information-architecture counts (top-level
+    destinations, destination sections, Settings) — all read off the same
+    arrays the UI renders from, so a doc edit never hand-invents them."""
+    js = ROOT / "mainfiles" / "frontend" / "js"
+    destinations = _count_array_ids(js / "core" / "nav.js", "export const NAV_ITEMS = [")
+    return {
+        # 5 top-level destinations: Overview, Work, Create, Knowledge,
+        # Library (Chat is the pinned tab, not a destination — REF-10,
+        # D-REF-16-A). D-SB-12: the sidebar rail that rendered them is
+        # gone — they open from the palette + workspace tabs now — but
+        # NAV_ITEMS is still the registry, so the count is unchanged.
+        "top_level_destinations": destinations,
+        "work_sections": _count_array_ids(
+            js / "features" / "work" / "work.js", "const SECTIONS = ["),
+        "create_subviews": _count_array_ids(
+            js / "features" / "create" / "hub.js", "const CREATE_SUBVIEWS = ["),
+        "knowledge_sections": _count_array_ids(
+            js / "features" / "knowledge" / "knowledge.js", "const SECTIONS = ["),
+        # D-TAB-4: Reference catalogue moved Knowledge -> Library, so
+        # Library has 5 tabs now (was 4).
+        "library_tabs": _count_array_ids(
+            js / "features" / "library" / "library.js", "const TABS = ["),
+        # 12 categories (REF-5 added `usage` + `writing` to the
+        # plan-time 10) and 19 custom sections (REF-5 added
+        # `eval-tasks` to the plan-time 18).
+        "settings_categories": _count_array_ids(
+            js / "shared" / "settings_schema.js", "export const SETTING_CATEGORIES = ["),
+        "settings_custom_sections": _count_array_ids(
+            js / "features" / "settings" / "settings_page.js", "const CUSTOM_SECTIONS = ["),
+    }
+
+
 def count() -> dict:
     route_modules = sorted(
         p.name
@@ -61,7 +130,7 @@ def count() -> dict:
     )
     features_js = (ROOT / "mainfiles" / "frontend" / "js" / "features" / "tabs" / "features.js").read_text(encoding="utf-8")
     tabs = len(re.findall(r"\{\s*id: '", features_js))
-    return {
+    numbers = {
         "route_modules": len(route_modules),
         "route_module_names": route_modules,
         "test_files": len(test_files),
@@ -73,7 +142,10 @@ def count() -> dict:
         "alembic_revisions": len(revisions),
         "skill_md_files": len(skill_files),
         "feature_tabs": tabs,
+        "endpoint_rows": count_endpoint_rows(),
     }
+    numbers.update(count_ia())
+    return numbers
 
 
 def check_arch(numbers: dict) -> list[str]:

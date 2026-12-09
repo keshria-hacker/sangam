@@ -25,8 +25,10 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.api_routes.deep_routes as deep_routes  # noqa: E402
-import backend.api_routes.fit_routes as fit_routes  # noqa: E402
+from backend.api_routes import (
+    deep_routes,  # noqa: E402
+    fit_routes,  # noqa: E402
+)
 from backend.auth import _hash_password  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing  # noqa: E402
@@ -176,7 +178,7 @@ def test_ollama_pull_dedup_is_per_owner(client, monkeypatch):
     workers = []
 
     class FixtureWorker:
-        def __init__(self, target, args, daemon):
+        def __init__(self, target, args, daemon):  # noqa: ARG002 — FixtureWorker.__init__: stands in for threading.Thread; backend constructs Thread(target=..., daemon=True) by keyword
             workers.append(args)
 
         def start(self):
@@ -187,7 +189,7 @@ def test_ollama_pull_dedup_is_per_owner(client, monkeypatch):
         "pull-other": {"id": "pull-other", "model": "fixture", "status": "pulling",
                        "detail": "", "user_id": other_id},
     })
-    monkeypatch.setattr(fit_routes.httpx, "get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr(fit_routes.httpx, "get", lambda *_a, **_k: httpx.Response(
         200, request=httpx.Request("GET", "http://test/api/tags")))
     monkeypatch.setattr(fit_routes, "threading",
                         type("FixtureThreading", (), {"Thread": FixtureWorker}))

@@ -4,18 +4,17 @@ Unit tests for the ResponsePolicy module - Phase 4 Adaptive Response Intelligenc
 These tests define the expected behavior BEFORE implementation (TDD Red phase).
 """
 
-import pytest
 from dataclasses import FrozenInstanceError
-from typing import List
+
+import pytest
 
 from tests.conftest import (
-    ResponsePolicy,
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    ResponsePolicy,
     StreamChunk,
 )
-
 
 # =============================================================================
 # ResponsePolicy Tests

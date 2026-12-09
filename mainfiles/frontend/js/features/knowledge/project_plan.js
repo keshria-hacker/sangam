@@ -1,10 +1,12 @@
 import { apiFetch, apiGet, apiPost, apiPut } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 const STATE_LABELS = { todo: 'To do', in_progress: 'In progress', done: 'Done' };
 
 export function createProjectPlan(section, onDraftChanged) {
   section.innerHTML = `
     <h3>Project plan</h3>
+    <p class="settings-hint">Tasks and milestones for this project, with checkpoints — the plan itself, not the conversation about it.</p>
     <p data-progress></p>
     <p role="status"></p>
     <div class="project-plan-actions">
@@ -102,8 +104,16 @@ export function createProjectPlan(section, onDraftChanged) {
     onDraftChanged();
   }
 
-  function openEditor(item) {
-    if (busy || loading || (hasDraft() && !window.confirm('Discard unsaved plan edits?'))) return;
+  async function openEditor(item) {
+    if (busy || loading) return;
+    if (hasDraft()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved plan edits?',
+        message: 'Your unsaved plan edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
     showEditor(item);
     status.textContent = '';
     title.focus();
@@ -269,14 +279,26 @@ export function createProjectPlan(section, onDraftChanged) {
     event.preventDefault();
     submitChange();
   });
-  part('cancel').addEventListener('click', () => {
-    if (!hasDraft() || window.confirm('Discard unsaved plan edits?')) {
-      closeEditor();
-      addTask.focus();
+  part('cancel').addEventListener('click', async () => {
+    if (hasDraft()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved plan edits?',
+        message: 'Your unsaved plan edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
     }
+    closeEditor();
+    addTask.focus();
   });
-  part('delete').addEventListener('click', () => {
-    if (editing?.id && window.confirm(`Delete this ${editing.kind}?`)) submitChange(true);
+  part('delete').addEventListener('click', async () => {
+    if (!editing?.id) return;
+    const approvedDelete = await showConfirmDialog({
+      title: `Delete this ${editing.kind}?`,
+      message: `This ${editing.kind} will be permanently removed.`,
+      confirmLabel: 'Delete',
+    });
+    if (approvedDelete) submitChange(true);
   });
 
   return {

@@ -121,6 +121,41 @@ def tokenize(text: str) -> list[str]:
     return [t for t in _TOKEN_RE.findall(text.lower()) if t not in _STOPWORDS]
 
 
+def query_term_coverage(query: str, text: str) -> float:
+    """Fraction of the query's distinct content terms present in *text*.
+
+    OPT-4 (D-OPT4-5): the keyword-overlap floor for a "strong" grade.
+    The hybrid score's keyword component is BM25 max-normalised per
+    call, so ANY single-term match scores ``kw_norm = 1.0`` and maxes
+    the 0.4 keyword component — a query sharing one generic term with
+    an unrelated document ("zebra-striped quantum widgets" vs teal
+    widgets: only "widgets" matches) still clears the "strong" bar.
+    Coverage asks the stricter question: how much of the query does
+    the top evidence actually cover? Terms are the same ``tokenize``
+    content terms BM25 uses. A query with no content terms
+    (stopwords-only) has nothing to evidence: returns 1.0 so the
+    caller grades it by score alone (the floor is skipped, not
+    failed). An empty text covers 0.0.
+    """
+    terms = set(tokenize(query))
+    if not terms:
+        return 1.0
+    if not text:
+        return 0.0
+    present = set(tokenize(text))
+    return len(terms & present) / len(terms)
+
+
+# OPT-4 (D-OPT4-5): "strong" requires the top evidence to cover a
+# STRICT majority of the query's content terms. Measured on the H2
+# fixture (probe-grade.py): zebra 0.25, zebra/purple widgets,
+# photosynthesis carbon, foxes in winter 0.50 -> weak; teal widgets
+# revenue 0.67, teal widgets / photosynthesis / red foxes 1.00 ->
+# strong. >= 0.5 was rejected: it leaves "purple widgets" grading
+# strong on a teal-widgets document (the exact H2 miscalibration).
+GRADE_MIN_COVERAGE = 0.5
+
+
 def bm25_scores(query: str, documents: list[str]) -> list[float]:
     """Standard BM25 scores, one per document, in input order.
 

@@ -41,8 +41,8 @@ non-overwriting, not a claim:
 
 | Surface | Code | Kind | Browser check |
 | --- | --- | --- | --- |
-| Chat export button | `downloads.js::downloadConversationExport` (palette, chat sharing) | Browser download | `verify_export_download_surfaces` |
-| Project snapshot export | `projects.js` Export button — shows `window.confirm("Export …? Review the downloaded file before sharing it.")` first | Browser download + pre-export sharing confirm | `verify_export_download_surfaces` (confirm accepted, file downloaded) |
+| Chat export button | `downloads.js::downloadConversationExport` (palette, chat sharing) — one palette entry "Export current chat" opening a Markdown/JSON format-choice dialog (FIN-5, M-P41; the two old per-format entries are gone, the download path is unchanged) | Browser download | `verify_export_download_surfaces` |
+| Project snapshot export | `projects.js` Export button — shows the canonical confirm overlay ("Review the downloaded file before sharing it.", `features/knowledge/projects.js:1314`) first | Browser download + pre-export sharing confirm | `verify_export_download_surfaces` (confirm accepted, file downloaded) |
 | Original file download | `downloads.js::originalFileDownload` (chat attachments, Files) | Browser download | `verify_export_download_surfaces` |
 | Code block download | `markdown.js` "Download code" | Browser download | `verify_rich_chat_replies` (existing) |
 | Table / chart CSV | `markdown.js` "Download CSV", `data_chart.js` | Browser download | `verify_rich_chat_replies` (existing) |
@@ -83,7 +83,9 @@ edit saves, it starts from this list.
 
 No new confirmation dialog was added: no surface silently overwrites
 existing in-app content, so there is nothing for a dialog to guard. The
-Projects pre-export `window.confirm` is a sharing warning ("Review the
+Projects pre-export confirm is a sharing warning ("Review the
 downloaded file before sharing it"), not an overwrite guard, and stays
-as-is. A confirm on every browser download would be theatre — the browser
+as-is — since Phase 2C REF-9 it goes through the canonical confirm overlay
+(`shared/confirm.js`), not a native `window.confirm` (no native `confirm()`
+call remains in user-facing code). A confirm on every browser download would be theatre — the browser
 already owns the file-collision decision.

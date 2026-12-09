@@ -1,0 +1,270 @@
+"""Phase 2B batch OPT-8 — frontend performance regressions.
+
+Covers what the batch changed, at the level each change can be pinned
+without a browser:
+
+- ``scripts/serve_frontend.py`` serves gzip (brotli when installed) for the
+  frontend's compressible files, keeps ``no-store`` on index.html, leaves
+  already-compressed assets alone, and preserves 304 revalidation.
+- mermaid/KaTeX are lazy: no eager tag in index.html, loaders in
+  ``shared/markdown.js``, vendored files still on disk.
+- the logo is the resized 256 px asset, not the 1.4 MB original.
+- ``GET /api/features`` has exactly one call site (shared/features.js);
+  every former caller goes through ``getFeatures()``.
+- ``start.py`` launches the compression server, not plain ``http.server``.
+
+The browser-level proofs (first-load MB/requests/DCL, single /api/features
+request at startup, no mermaid/katex fetch on a plain-text chat load,
+mermaid/katex rendering on demand, every tab still loading) live in the
+Playwright probe ``~/workspace/sangam-optimise/opt8/probe_frontend.py`` and
+its before/after JSON; this file pins the same contracts statically so the
+suite catches a re-introduction.
+"""
+
+from __future__ import annotations
+
+import gzip
+import http.client
+import os
+import struct
+import sys
+import threading
+from pathlib import Path
+
+os.environ["TEST_MODE"] = "1"
+
+_ROOT = Path(__file__).resolve().parents[1]
+for _p in (str(_ROOT / "scripts"),):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import serve_frontend  # noqa: E402
+
+FRONTEND = _ROOT / "mainfiles" / "frontend"
+INDEX_HTML = FRONTEND / "index.html"
+MARKDOWN_JS = FRONTEND / "js" / "shared" / "markdown.js"
+FEATURES_JS = FRONTEND / "js" / "shared" / "features.js"
+START_PY = _ROOT / "start.py"
+
+
+# ---------------------------------------------------------------------------
+# Compression server (live, in-process, ephemeral port)
+# ---------------------------------------------------------------------------
+
+
+class _LiveServer:
+    def __enter__(self):
+        self.server = serve_frontend.build_server("127.0.0.1", 0, FRONTEND)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        return self.port
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+        return False
+
+
+def _get(port, path, headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request("GET", path, headers=headers or {})
+    resp = conn.getresponse()
+    body = resp.read()
+    conn.close()
+    return resp, body
+
+
+def test_serve_frontend_gzips_text_assets():
+    with _LiveServer() as port:
+        resp, body = _get(port, "/css/style.css", {"Accept-Encoding": "gzip"})
+        assert resp.status == 200
+        assert resp.getheader("Content-Encoding") == "gzip"
+        assert resp.getheader("Vary") == "Accept-Encoding"
+        assert gzip.decompress(body) == (FRONTEND / "css" / "style.css").read_bytes()
+        # gzip -6 lands within a few hundred bytes of gzip -9 (41,030 B).
+        assert len(body) < 45_000, f"style.css gzipped to {len(body)} B"
+
+
+def test_serve_frontend_gzips_mermaid_below_1mb():
+    with _LiveServer() as port:
+        resp, body = _get(port, "/js/vendor/mermaid.min.js", {"Accept-Encoding": "gzip"})
+        assert resp.status == 200
+        assert resp.getheader("Content-Encoding") == "gzip"
+        assert len(body) < 1_000_000, f"mermaid gzipped to {len(body)} B"
+        assert gzip.decompress(body) == (FRONTEND / "js" / "vendor" / "mermaid.min.js").read_bytes()
+
+
+def test_serve_frontend_identity_without_accept_encoding():
+    with _LiveServer() as port:
+        resp, body = _get(port, "/css/style.css")
+        assert resp.status == 200
+        assert resp.getheader("Content-Encoding") is None
+        assert body == (FRONTEND / "css" / "style.css").read_bytes()
+
+
+def test_serve_frontend_leaves_png_uncompressed():
+    with _LiveServer() as port:
+        resp, body = _get(port, "/assets/logo.png", {"Accept-Encoding": "gzip"})
+        assert resp.status == 200
+        assert resp.getheader("Content-Encoding") is None
+        assert body == (FRONTEND / "assets" / "logo.png").read_bytes()
+
+
+def test_serve_frontend_index_is_no_store_and_compressed():
+    with _LiveServer() as port:
+        resp, body = _get(port, "/", {"Accept-Encoding": "gzip"})
+        assert resp.status == 200
+        assert resp.getheader("Content-Encoding") == "gzip"
+        assert resp.getheader("Cache-Control") == "no-store, must-revalidate"
+        assert gzip.decompress(body) == (FRONTEND / "index.html").read_bytes()
+
+
+def test_serve_frontend_honours_if_modified_since():
+    with _LiveServer() as port:
+        resp, _ = _get(port, "/css/style.css")
+        last_modified = resp.getheader("Last-Modified")
+        assert last_modified
+        resp2, body2 = _get(
+            port, "/css/style.css", {"If-Modified-Since": last_modified, "Accept-Encoding": "gzip"}
+        )
+        assert resp2.status == 304, f"expected 304, got {resp2.status}"
+        assert body2 == b""
+
+
+def test_serve_frontend_small_files_not_compressed():
+    # Files under 1 KB are not worth the CPU: served identity.
+    # (js/shared/offline.js is 731 B; manifest.json is 1,032 B, so it
+    # correctly compresses — do not use it as the small fixture.)
+    with _LiveServer() as port:
+        resp, body = _get(port, "/js/shared/offline.js", {"Accept-Encoding": "gzip"})
+        assert resp.status == 200
+        assert resp.getheader("Content-Encoding") is None
+        assert body == (FRONTEND / "js" / "shared" / "offline.js").read_bytes()
+
+
+# ---------------------------------------------------------------------------
+# Lazy vendor loading
+# ---------------------------------------------------------------------------
+
+
+def test_index_html_has_no_eager_mermaid_or_katex():
+    text = INDEX_HTML.read_text(encoding="utf-8")
+    assert "mermaid.min.js" not in text
+    assert "katex.min.js" not in text
+    assert "auto-render.min.js" not in text
+    assert "katex.min.css" not in text
+    # The eager libs that must stay eager are still there.
+    assert "js/vendor/marked.min.js" in text
+    assert "js/vendor/highlight.min.js" in text
+    assert "js/vendor/purify.min.js" in text
+
+
+def test_lazy_loaders_reference_vendored_files():
+    text = MARKDOWN_JS.read_text(encoding="utf-8")
+    assert "export function ensureMermaid()" in text
+    assert "export function ensureKaTeX()" in text
+    assert "await ensureMermaid()" in text  # renderMermaidSvg loads on use
+    assert "ensureKaTeX()" in text  # enhanceMath upgrades on use
+    for rel in (
+        "js/vendor/mermaid.min.js",
+        "js/vendor/katex/katex.min.js",
+        "js/vendor/katex/katex.min.css",
+    ):
+        assert (FRONTEND / rel).is_file(), f"lazy loader target missing: {rel}"
+
+
+def test_diagrams_editor_has_no_mermaid_dead_end():
+    text = (FRONTEND / "js" / "features" / "create" / "diagrams.js").read_text(encoding="utf-8")
+    assert "Mermaid is not loaded yet" not in text
+    assert "window.mermaid" not in text
+
+
+# ---------------------------------------------------------------------------
+# Logo
+# ---------------------------------------------------------------------------
+
+
+def test_logo_is_resized_not_the_1_4mb_original():
+    # PNG IHDR parsed directly: tests/conftest.py installs empty fake PIL
+    # modules into sys.modules, so `from PIL import Image` cannot open the
+    # real file here (OPT-3 precedent). IHDR: width/height big-endian at
+    # bytes 16-24, colour type at byte 25 (6 = RGBA).
+    logo = FRONTEND / "assets" / "logo.png"
+    assert logo.stat().st_size < 100_000, f"logo.png is {logo.stat().st_size} B"
+    with logo.open("rb") as handle:
+        header = handle.read(33)
+    assert header[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = struct.unpack(">II", header[16:24])
+    assert (width, height) == (256, 256), f"logo.png is {width}x{height}, expected 256x256"
+    assert header[25] == 6, "logo.png is not RGBA (transparency lost)"
+
+
+# ---------------------------------------------------------------------------
+# /api/features dedup
+# ---------------------------------------------------------------------------
+
+
+def test_features_fetched_from_exactly_one_call_site():
+    offenders = []
+    for path in sorted(FRONTEND.rglob("*.js")):
+        if "vendor" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "apiFetch('/features')" in text or 'apiFetch("/features")' in text:
+            offenders.append(str(path.relative_to(_ROOT)))
+    assert offenders == [str(FEATURES_JS.relative_to(_ROOT))], (
+        f"GET /api/features must live only in shared/features.js, found in: {offenders}"
+    )
+
+
+def test_shared_features_module_contract():
+    text = FEATURES_JS.read_text(encoding="utf-8")
+    assert "export function getFeatures(signal)" in text
+    assert "export function invalidateFeatureCache()" in text
+    assert "export function updateFeaturesCache(features)" in text
+    # One in-flight request shared by concurrent callers.
+    assert "inflightFeatures" in text
+    assert "Promise.race" in text  # AbortSignal callers race, never cancel
+
+
+def test_former_features_callers_use_the_shared_getter():
+    expected = {
+        "js/app.js": "getFeatures",
+        "js/features/tabs/tabs.js": "getFeatures",
+        "js/features/analytics/stream_metrics.js": "getFeatures",
+        "js/features/home/home.js": "getFeatures",
+        "js/features/image/image.js": "getFeatures",
+        "js/features/learn/learn.js": "getFeatures",
+        "js/features/palette/palette.js": "getFeatures",
+        "js/features/routing/routes.js": "getFeatures",
+        "js/features/settings/sections.js": "getFeatures",
+        "js/features/settings/settings_page.js": "getFeatures",
+        "js/features/teams/teams.js": "getFeatures",
+        "js/features/voice/voice.js": "getFeatures",
+    }
+    for rel, symbol in expected.items():
+        text = (FRONTEND / rel).read_text(encoding="utf-8")
+        assert symbol in text, f"{rel} no longer uses the shared {symbol}"
+        assert "shared/features.js" in text, f"{rel} does not import shared/features.js"
+
+
+def test_toggle_posts_seed_the_shared_cache():
+    for rel in (
+        "js/core/nav.js",
+        "js/features/presets/presets.js",
+        "js/features/settings/sections.js",
+    ):
+        text = (FRONTEND / rel).read_text(encoding="utf-8")
+        assert "updateFeaturesCache" in text, f"{rel} toggle does not seed the cache"
+
+
+# ---------------------------------------------------------------------------
+# Launcher wiring
+# ---------------------------------------------------------------------------
+
+
+def test_start_py_uses_compression_server():
+    text = START_PY.read_text(encoding="utf-8")
+    assert "serve_frontend.py" in text
+    assert '"-m", "http.server"' not in text and "'-m', 'http.server'" not in text

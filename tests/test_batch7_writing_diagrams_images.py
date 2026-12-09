@@ -13,8 +13,6 @@ labelled Pillow resize, describe with no vision model returns 503).
 from __future__ import annotations
 
 import asyncio
-import base64
-import io
 import os
 import sys
 from pathlib import Path
@@ -27,8 +25,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.api_routes.image_routes as image_routes  # noqa: E402
-import backend.image_ops as image_ops  # noqa: E402
+from backend import image_ops  # noqa: E402
+from backend.api_routes import image_routes  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.image_gen.engines import GeneratedImage  # noqa: E402
@@ -144,7 +142,7 @@ def test_adhd_list_cap_7_to_5_plus_note():
 
 def test_adhd_schema_no_longer_claims_answer_first_or_numbered_steps():
     schema = (_ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text(encoding="utf-8")
-    line = next(l for l in schema.splitlines() if "adhdFriendly" in l)
+    line = next(line for line in schema.splitlines() if "adhdFriendly" in line)
     assert "Answer-first" not in line
     assert "numbered steps" not in line
     assert "caps lists at 5" in line
@@ -245,10 +243,10 @@ def test_brand_apply_substitutes_accent(client):
 class _FakeEngine:
     name = "fake"
 
-    def variations(self, image_bytes):
+    def variations(self, _image_bytes):
         return [GeneratedImage(b"fake-varied", "image/png")]
 
-    def edits(self, image_bytes, prompt, mask_bytes=None):
+    def edits(self, _image_bytes, _prompt, _mask_bytes=None):
         return [GeneratedImage(b"fake-edited", "image/png")]
 
 
@@ -269,7 +267,7 @@ def _png_bytes():
 
 def test_image_vary_with_fake_engine_returns_artifact(client, monkeypatch):
     h = _auth_headers(client)
-    monkeypatch.setattr(image_ops, "get_engine", lambda: _FakeEngine())
+    monkeypatch.setattr(image_ops, "get_engine", _FakeEngine)
     r = client.post("/api/image/vary", json={"image_b64": _png_bytes(), "strength": "strong"}, headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["images"]
@@ -277,7 +275,7 @@ def test_image_vary_with_fake_engine_returns_artifact(client, monkeypatch):
 
 def test_image_unsupported_op_returns_422_not_fake_image(client, monkeypatch):
     h = _auth_headers(client)
-    monkeypatch.setattr(image_ops, "get_engine", lambda: _BareEngine())
+    monkeypatch.setattr(image_ops, "get_engine", _BareEngine)
     r = client.post("/api/image/vary", json={"image_b64": _png_bytes()}, headers=h)
     assert r.status_code == 422, r.text
     assert "not supported" in r.text.lower()
@@ -289,7 +287,7 @@ def test_image_unsupported_op_returns_422_not_fake_image(client, monkeypatch):
 
 def test_image_upscale_pillow_fallback_is_labelled(client, monkeypatch, real_pil):
     h = _auth_headers(client)
-    monkeypatch.setattr(image_ops, "get_engine", lambda: _BareEngine())
+    monkeypatch.setattr(image_ops, "get_engine", _BareEngine)
     r = client.post("/api/image/upscale", json={"image_b64": _png_bytes(), "factor": 2.0}, headers=h)
     assert r.status_code == 200, r.text
     body = r.json()

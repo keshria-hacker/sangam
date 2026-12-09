@@ -21,17 +21,15 @@ if str(MAINFILES) not in sys.path:
 
 os.environ.setdefault("TEST_MODE", "1")
 
-from sqlalchemy import delete, select  # noqa: E402
-from sqlalchemy.event import listen  # noqa: E402
-
 from backend import llm  # noqa: E402
 from backend.api_routes.chats_routes import chat_history_revision, read_chat_history_revision  # noqa: E402
-from backend.auth import _hash_password  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.main import create_app  # noqa: E402
 from backend.models import Chat, Message, User  # noqa: E402
 from backend.response_events import ResponseEventBuilder  # noqa: E402
+from sqlalchemy import delete, select  # noqa: E402
+from sqlalchemy.event import listen  # noqa: E402
 
 MODEL = "ollama::test-model"
 
@@ -89,8 +87,8 @@ async def _seed_chat(owner_id, count, title="Paged history", saved_memory=False)
         for off in range(0, len(rows), 500):
             await db.execute(Message.__table__.insert(), rows[off:off + 500])
         await db.commit()
-        ids = [row for row in await db.scalars(
-            select(Message.id).where(Message.chat_id == chat.id).order_by(Message.created_at))]
+        ids = list(await db.scalars(
+            select(Message.id).where(Message.chat_id == chat.id).order_by(Message.created_at)))
         return chat.id, ids
 
 
@@ -216,7 +214,7 @@ async def test_revision_is_one_aggregate_query(auth_client):
     statements = []
     engine = get_engine()
 
-    def _record(conn, cursor, statement, parameters, context, executemany):
+    def _record(conn, cursor, statement, parameters, context, executemany):  # noqa: PLR0917 — SQLAlchemy before_cursor_execute listener signature is fixed by the framework; all six positional args required
         statements.append(statement)
 
     listen(engine.sync_engine, "before_cursor_execute", _record)
@@ -280,8 +278,8 @@ async def test_stream_turn_revision_event_matches_history(auth_client, monkeypat
     })
     assert streamed.status_code == 200, streamed.text
     frames = {}
-    for block in streamed.text.split("\n\n"):
-        block = block.strip()
+    for raw_block in streamed.text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         event = data = None

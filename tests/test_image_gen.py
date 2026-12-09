@@ -25,8 +25,8 @@ from backend.image_gen import (  # noqa: E402
     reset_image_gen_for_testing,
 )
 from backend.image_gen.engines import (  # noqa: E402
-    LocalDiffusionEngine,
     GeneratedImage,
+    LocalDiffusionEngine,
     OpenAIImagesEngine,
     resolve_image_engine,
 )
@@ -106,7 +106,7 @@ class _FakeEngine:
     def is_available(self):
         return True
 
-    def generate(self, prompt, negative_prompt="", size="1024x1024", n=1):
+    def generate(self, prompt, _negative_prompt="", _size="1024x1024", n=1):
         assert "best quality" in prompt  # style enhancement applied
         return [GeneratedImage(b"\x89PNGfake", "image/png") for _ in range(n)]
 
@@ -242,8 +242,8 @@ def openrouter_image_fixture(monkeypatch, real_pil):
     import base64
     import io
 
-    import httpx
     import backend.image_gen.openrouter as hosted_images
+    import httpx
     monkeypatch.setattr(hosted_images, "Image", real_pil)
 
     class Provider:
@@ -383,9 +383,8 @@ def test_openrouter_submission_requires_the_tab_key_and_catalog_model(tmp_path, 
 def test_openrouter_rejects_unusable_output_without_an_extra_submission(
     tmp_path, monkeypatch, openrouter_image_fixture, failure,
 ):
-    import httpx
-
     import backend.image_gen.openrouter as hosted_images
+    import httpx
 
     provider = openrouter_image_fixture
     if failure == "redirect":

@@ -192,11 +192,11 @@ def _fake_http(monkeypatch, body=b"<html><body>DEDUP-PAGE-TEXT</body></html>"):
         async def __aexit__(self, *args):
             return False
 
-        async def get(self, url, headers=None):
+        async def get(self, url, headers=None):  # noqa: ARG002 — FakeClient.get: fake httpx client; backend calls client.get(url, headers=...) with headers as keyword
             return FakeResp()
 
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
-    monkeypatch.setattr("backend.ingest_url.validate_url", lambda url: "example.com")
+    monkeypatch.setattr("backend.ingest_url.validate_url", lambda _url: "example.com")
 
 
 def _fixture_server():

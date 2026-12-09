@@ -31,10 +31,10 @@ the tooling around them. Everything lives behind one browser-style tab system:
 - **Chat** is the pinned home tab — streaming, every provider, RAG, web search, voice,
   images, multi-model compare, Council deliberation mode, agent and team runs.
 - **Independent feature tabs** — every tool is its own closable tab (like browser tabs):
-  no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*, *Activity*,
+  no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*, *Runs*,
   *Security*, *Engineering*, *Dev & QA*, *Documents*, *Diagrams*, *Image*, *Voice*,
-  *Design*, *Media jobs*, *Studio*, *Skills*, *MCP*, *Extensions*, *Prompts* — each one
-  directly, mounted once, state surviving switches. Plus destination pages (Home, Work,
+  *Design*, *Media jobs*, *Pipeline*, *Data*, *Skills*, *MCP Servers*, *Extensions*, *Prompts* — each one
+  directly, mounted once, state surviving switches. Plus destination pages (Overview, Work,
   Create, Knowledge, Library, Settings) when you want to browse the whole area.
 - **"+" new-tab picker** groups all features by destination, plus destination pages.
 - Middle-click closes tabs; the pinned Chat tab never closes.
@@ -114,7 +114,9 @@ per-project equivalent: `GET /projects/{id}/plan`, `POST /projects/{id}/plan`,
 and project tasks live at `POST /projects/{id}/tasks` (owner-only create,
 members read; delete detaches the task). In the UI, the Agents page has a Tasks
 sub-view (tasks across goals and projects, with per-row status advance — changing
-a status never starts a run), and project plans render in the Knowledge project
+a status never starts a run) with a Goals list/create section inside it (list
+goals with open/total task counts, create a goal, select a goal to see only its
+tasks; each task row links its goal to that goal), and project plans render in the Knowledge project
 view. See `docs/planning/RESUME.md` for the goal model; the API contract is
 `ARCHITECTURE.md` §13.2.
 
@@ -142,12 +144,28 @@ docker compose -f docker-compose.all.yml up -d
 
 Settings → General shows the running version. The version is `APP_VERSION` in
 `mainfiles/backend/config.py` (currently `1.0.0` — the same value `GET /api/about`
-reports). **Version story:** v1.0.0 is the shipped version now that the
+reports). **Version story:** v1.0.0 is the shipped stable version now that the
 implementation programme is complete (729 of 733 requirements Implemented, 4
-honestly Partially implemented — see the changelog) and Phase 2 stabilisation is
-under way. A self-hosted deployment can set
+honestly Partially implemented — see the changelog), Phase 2 stabilisation,
+optimisation and refinement are complete, and Phase 2D is the final
+customisation + stable-version pass. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
 announce a newer approved release. Sangam reads the value locally.
+
+**Appearance / themes:** four modes — Dark (Ink), Light (Paper), System (follows
+the OS), High contrast — plus font family (Sangam / system / serif), font size 11–20, density (comfortable /
+compact) and code theme, all in Settings → Appearance and applied live with no
+reload. Advanced users can override **41 theme tokens** (accent, surfaces, text,
+borders, semantic colours, code chrome, corner radii) in the visual **Theme Studio**
+(Settings → Appearance → Theme Studio): colour pickers with hex fields, radius
+sliders, a live preview strip, named saved themes, JSON import/export and a
+labelled reset ladder. The Studio has a dedicated **Accent** section — a free
+colour picker (hex/rgb input too) with Amber, Blue and Teal as one-click swatches;
+an overridden accent auto-derives its soft/on-accent pair with a
+WCAG AA contrast guard (`docs/extensions/CONTRACT.md`), and a saved theme also
+captures the accent preset active when it was saved. Density stays at two steps
+(a third Roomy step is a planned follow-up, not in this build) and there is no
+line-height choice yet.
 
 **Tabs tip:** press `Ctrl+P` for the command palette. The pinned Chat tab is always
 open; use the "+" picker (or the sidebar) to open any feature as an independent tab.
@@ -201,8 +219,8 @@ of the document reach the model's context.
 | Conversation | Share or export in Chat History | UTF-8 Markdown or version 1 Sangam JSON. JSON includes ordered messages, model identifiers, timestamps and attachment references. |
 | Message | More message actions, then Download Markdown | UTF-8 Markdown with the saved text. |
 | Project | Projects, then Export project | Versioned JSON. Version 1 includes project settings, plan and linked metadata. Use the source-text option for version 2, which includes supported source excerpts and document content. Import creates a new project. |
-| Saved artifact | Activity → Artifacts, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
-| Saved memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
+| Saved artifact | Work → Artifacts, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
+| Memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
 | Preferences | Settings, then Export | `sangam-settings.json` is a UTF-8 JSON object keyed by preference name. Import previews differences and applies the reviewed values together. Provider keys and credentials are stored separately. |
 
 New documents uploaded through Files or Chat can be downloaded with their original bytes under **Download original**. Older uploads without a recorded owner still offer their extracted-text preview.

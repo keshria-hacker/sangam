@@ -10,21 +10,61 @@
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { showToolSection } from '../tabs/tabs.js';
+import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] media.js loaded');
 
-export async function renderMediaTab(bodyEl) {
+// REF-9 (D-REF-17): media-job tracking lives here, in the Track tab —
+// creation and tracking in one surface. The Runs tab keeps only a
+// labelled link to this tab.
+export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
   bodyEl.innerHTML = `
     <div class="library">
       <h2>Media jobs</h2>
-      <p class="settings-hint">Long media work runs as a background job: create it, watch it in this list and in the Runs centre, and collect the result when it finishes.</p>
+      <p class="settings-hint">Long media work runs as a background job — start one below, watch it under Track, and collect the result when it finishes.</p>
+      <div class="library-tabs" role="tablist" aria-label="Media job sections">
+        <button class="library-tab${initialTab === 'create' ? ' active' : ''}" role="tab"
+          data-mediatab="create" aria-selected="${initialTab === 'create'}">Create</button>
+        <button class="library-tab${initialTab === 'track' ? ' active' : ''}" role="tab"
+          data-mediatab="track" aria-selected="${initialTab === 'track'}">Track</button>
+      </div>
+      <div id="mjTabHost"></div>
+    </div>`;
+
+  const host = bodyEl.querySelector('#mjTabHost');
+  const panels = new Map();
+  const show = (id) => {
+    tabs.select(id);
+    if (id === 'track' && panels.has('track')) loadJobs(bodyEl);
+    return panels.get(id);
+  };
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), host, 'mediatab', show);
+  const createPanel = document.createElement('div');
+  createPanel.dataset.mediaPanel = 'create';
+  tabs.panel('create').append(createPanel);
+  panels.set('create', createPanel);
+  const trackPanel = document.createElement('div');
+  trackPanel.dataset.mediaPanel = 'track';
+  tabs.panel('track').append(trackPanel);
+  panels.set('track', trackPanel);
+  renderCreatePanel(bodyEl, createPanel, () => tabs.select('track'));
+  renderTrackPanel(bodyEl, trackPanel, () => tabs.select('create'));
+  if (initialTab === 'track') {
+    tabs.select('track');
+    loadJobs(bodyEl);
+  } else {
+    loadJobs(bodyEl);
+  }
+}
+
+function renderCreatePanel(bodyEl, panel, goTrack) {
+  panel.innerHTML = `
       <section>
         <h3>Create media job</h3>
         <div class="kn-mem-controls">
           <select id="mjKind" class="provider-key-input" aria-label="Media job kind">
             <option value="tts">Text to speech</option>
-            <option value="dub">Voice a script (subtitles are in Studio)</option>
+            <option value="dub">Voice a script (subtitles are in Pipeline)</option>
             <option value="transcribe">Transcribe audio</option>
             <option value="image">Generate image</option>
           </select>
@@ -34,20 +74,17 @@ export async function renderMediaTab(bodyEl) {
         <div id="mjCreateStatus" class="settings-hint" role="status"></div>
       </section>
       <section>
-        <h3>Jobs</h3>
-        <p class="settings-hint"><button class="btn-secondary btn-sm" type="button" id="mjActivityLink">Track all jobs in Work → Activity</button> Creation stays here; tracking lives in Activity.</p>
-        <div id="mjList" class="kn-mem-list"></div>
-      </section>
-    </div>`;
+        <h3>Recent jobs</h3>
+        <div id="mjRecentList" class="kn-mem-list"><p class="settings-hint">Loading…</p></div>
+        <button class="btn-secondary btn-sm" type="button" data-mj-track>See all jobs in Track</button>
+      </section>`;
 
-  bodyEl.querySelector('#mjActivityLink').addEventListener('click', () => {
-    showToolSection('work', 'activity');
-  });
+  panel.querySelector('[data-mj-track]')?.addEventListener('click', () => goTrack());
 
-  const kindInput = bodyEl.querySelector('#mjKind');
-  const textInput = bodyEl.querySelector('#mjText');
-  const create = bodyEl.querySelector('#mjCreateBtn');
-  const status = bodyEl.querySelector('#mjCreateStatus');
+  const kindInput = panel.querySelector('#mjKind');
+  const textInput = panel.querySelector('#mjText');
+  const create = panel.querySelector('#mjCreateBtn');
+  const status = panel.querySelector('#mjCreateStatus');
   const readDraft = () => JSON.stringify([kindInput.value, textInput.value]);
   let saved = readDraft();
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, readDraft() !== saved);
@@ -90,6 +127,10 @@ export async function renderMediaTab(bodyEl) {
       status.textContent = `Job ${data.id} created (${data.status}).`;
       showToast({ type: 'success', title: 'Media job created' });
       loadJobs(bodyEl);
+      // REF-9 (D-REF-17): creation and tracking share this surface —
+      // a created job opens on the Track tab so the user watches it
+      // where it lives, instead of staying on the form.
+      goTrack();
       if (createdJobId) watchJob(bodyEl, status, createdJobId);
     } catch (err) {
       status.textContent = `Create failed: ${err?.message || String(err)}`;
@@ -101,8 +142,20 @@ export async function renderMediaTab(bodyEl) {
       if (!createdJobId) bodyEl.removeAttribute('data-workspace-pending-action');
     }
   });
+}
 
-  loadJobs(bodyEl);
+function renderTrackPanel(bodyEl, panel, goCreate) {
+  panel.innerHTML = `
+      <section>
+        <h3>Jobs</h3>
+        <div id="mjList" class="kn-mem-list"></div>
+      </section>`;
+  // The empty state (rendered by loadJobs) carries its own action —
+  // a button back to the Create tab. It is re-created on every list
+  // render, so the click is handled by delegation on the panel.
+  panel.addEventListener('click', (event) => {
+    if (event.target.closest('[data-mj-create]')) goCreate();
+  });
 }
 
 const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed']);
@@ -182,6 +235,25 @@ function watchJob(bodyEl, statusEl, jobId) {
   }, 2000);
 }
 
+// D-POL-2 (R-53): the Create sub-tab shows the existing jobs too,
+// as a compact read-only list - the Track tab keeps the full list
+// with Retry/Refresh. Refreshed whenever loadJobs runs.
+async function loadRecentJobs(bodyEl) {
+  const box = bodyEl.querySelector('#mjRecentList');
+  if (!box || !box.isConnected) return;
+  try {
+    const data = await (await apiFetch('/media-jobs')).json();
+    const jobs = (data.jobs || []).slice(0, 5);
+    if (!jobs.length) {
+      box.innerHTML = '<p class="settings-hint">No media jobs yet.</p>';
+      return;
+    }
+    box.innerHTML = jobs.map((j) => `<div class="kn-mem"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}</span></div>`).join('');
+  } catch {
+    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not load recent jobs.</p>';
+  }
+}
+
 async function loadJobs(bodyEl) {
   const box = bodyEl.querySelector('#mjList');
   const current = String(Number(box.dataset.loadVersion || '0') + 1);
@@ -204,7 +276,11 @@ async function loadJobs(bodyEl) {
     if (!bodyEl.isConnected || box.dataset.loadVersion !== current) return;
     const jobs = data.jobs || [];
     if (!jobs.length) {
-      box.innerHTML = '<p class="settings-hint">No media jobs yet.</p>';
+      // REF-9 (principle 4): the empty state names the job, the one
+      // action that fills it, and where that action lives — in the
+      // empty state itself. One wording: the Runs mirror is gone.
+      box.innerHTML = '<p class="settings-hint">No media jobs yet — create one in the Create tab.</p>'
+        + '<button class="btn-primary btn-sm" type="button" data-mj-create>Create a media job</button>';
       restoreListFocus(bodyEl, box);
       return;
     }
@@ -256,6 +332,7 @@ async function loadJobs(bodyEl) {
       restoreListFocus(bodyEl, box);
     }
   }
+  void loadRecentJobs(bodyEl);
 }
 
 // SG-0033: after a list re-render, return focus to the same job's

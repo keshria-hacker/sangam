@@ -1,0 +1,291 @@
+/**
+ * Saved themes — named, per-account themes for the Theme Studio (Phase 2D
+ * batch FIN-2, D-FIN-2-1…D-FIN-2-5).
+ *
+ * Pure module: no DOM at import time. A saved theme is
+ * `{ id, name, theme, tokens }` — `tokens` is a `customThemeTokens` map
+ * (validated by `shared/theme_tokens.js`), `theme` is the stored mode
+ * (`dark` / `light` / `system` / `contrast`) captured when the theme was
+ * created, so applying a saved theme restores the mode as well as the
+ * overrides. Since FIN-3 (D-FIN-3-4) a saved theme may also carry an
+ * optional `accent` field — the `accentColor` preset name
+ * (`amber` / `blue` / `teal`) active when the theme was saved. A custom
+ * accent needs no extra field: it already lives in `tokens['--accent']`
+ * and wins over the preset on apply exactly as FIN-1 explicit-wins
+ * dictates. A theme without `accent` (every FIN-2 theme) says nothing
+ * about the accent: applying it leaves the current preset untouched.
+ *
+ * Storage is the `savedThemes` setting (a JSON string, default
+ * `'{"version":1,"themes":[]}'`), same user_preferences row as every
+ * other setting. The server mirrors these rules in
+ * `backend/schema_migration.py::validate_saved_themes` and 422s an
+ * invalid map; the drift test `tests/test_saved_themes.py` pins the two
+ * sides. Import/export uses the `sangam-theme` envelope
+ * `{ kind: "sangam-theme", version: 1, name, theme, tokens }` — an
+ * unknown or extra field is refused with a named error, never silently
+ * dropped (D-FIN-2-5). Since FIN-3 (D-FIN-3-4) the envelope may also
+ * carry the optional `accent` preset name, carried through import and
+ * export exactly like the saved-theme field.
+ *
+ * Contrast probe (gate item 8, D-FIN-2-3 — extends D-FIN-1-3): the
+ * validator accepts explicit values as-is, so a low-contrast explicit
+ * pair can exist; `checkThemeContrastPairs()` measures the effective
+ * accent/on-accent and text/background pairs and the Studio warns live
+ * instead of rejecting. The derived on-accent (used when `--on-accent`
+ * is not explicitly overridden) always clears WCAG AA by construction
+ * (D-FIN-1-3, worst case 4.58:1).
+ */
+
+import {
+  THEME_TOKEN_NAMES,
+  contrastRatio,
+  deriveOnAccent,
+  parseColorToRgb,
+  validateThemeTokens,
+} from './theme_tokens.js';
+
+export const SAVED_THEMES_DEFAULT = '{"version":1,"themes":[]}';
+export const SAVED_THEMES_VERSION = 1;
+export const MAX_SAVED_THEMES = 50;
+export const MAX_THEME_NAME_LENGTH = 64;
+export const THEME_MODES = ['dark', 'light', 'system', 'contrast'];
+export const ACCENT_PRESETS = ['amber', 'blue', 'teal'];
+export const THEME_IMPORT_KIND = 'sangam-theme';
+export const MAX_THEME_IMPORT_BYTES = 256 * 1024;
+
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A fresh saved-theme id (UUID where available, safe fallback otherwise). */
+export function newSavedThemeId() {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+  } catch { /* fall through to the fallback below */ }
+  return `theme-${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffffff).toString(16)}`;
+}
+
+/**
+ * `#RRGGBB` for a colour value in any accepted form, or null when it
+ * does not parse. The alpha channel is dropped — the Studio colour
+ * picker holds opaque colours only (D-FIN-2-6: the picker shows the
+ * opaque equivalent of a translucent value, and changing the picker
+ * writes opaque hex; the hex field stays the precise path).
+ */
+export function colorToPickerHex(value) {
+  const parsed = parseColorToRgb(value);
+  if (!parsed) return null;
+  return `#${parsed.slice(0, 3).map((n) => Math.max(0, Math.min(255, n))
+    .toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function checkNoExtraFields(obj, allowed, what) {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) return { ok: false, error: `Unknown ${what} field: ${key}.` };
+  }
+  return { ok: true };
+}
+
+/**
+ * Validate one saved-theme object. Returns `{ ok: true, theme }` with
+ * the normalised theme, or `{ ok: false, error }` with a named error.
+ * `existingNames` (lower-cased names already stored) makes a duplicate
+ * name a refusal (D-FIN-2-2); pass an empty set when the name is not
+ * being checked against a store (import validates the name shape only
+ * and the editor checks the duplicate itself — see
+ * `validateThemeImport`).
+ */
+export function validateSavedThemeObject(value, existingNames = new Set()) {
+  if (!isPlainObject(value)) return { ok: false, error: 'Saved theme must be an object.' };
+  const extra = checkNoExtraFields(value, new Set(['id', 'name', 'theme', 'tokens', 'accent']), 'saved-theme');
+  if (!extra.ok) return extra;
+  if (typeof value.id !== 'string' || !ID_RE.test(value.id)) {
+    return { ok: false, error: 'Saved theme id must be 1-64 letters, digits, "-" or "_".' };
+  }
+  if (typeof value.name !== 'string' || !value.name.trim()
+      || value.name.trim().length > MAX_THEME_NAME_LENGTH) {
+    return { ok: false, error: `Saved theme name must be 1-${MAX_THEME_NAME_LENGTH} characters.` };
+  }
+  const name = value.name.trim();
+  if (existingNames.has(name.toLowerCase())) {
+    return { ok: false, error: `Duplicate saved theme name: ${name}.` };
+  }
+  if (!THEME_MODES.includes(value.theme)) {
+    return { ok: false, error: 'Saved theme "theme" must be one of dark, light, system, contrast.' };
+  }
+  // D-FIN-3-4: the optional accent preset, captured at save time. A
+  // missing field is not an error — every FIN-2 theme lacks it, and
+  // applying such a theme leaves the current preset untouched.
+  if (value.accent !== undefined && !ACCENT_PRESETS.includes(value.accent)) {
+    return { ok: false, error: 'Saved theme "accent" must be one of amber, blue, teal.' };
+  }
+  const tokens = validateThemeTokens(value.tokens);
+  if (!tokens.ok) return tokens;
+  const theme = { id: value.id, name, theme: value.theme, tokens: tokens.map };
+  if (value.accent !== undefined) theme.accent = value.accent;
+  return { ok: true, theme };
+}
+
+/**
+ * Validate a parsed `savedThemes` store object. Returns
+ * `{ ok: true, store: { version, themes } }` or `{ ok: false, error }`.
+ */
+export function validateSavedThemes(value) {
+  if (!isPlainObject(value)) {
+    return { ok: false, error: 'Saved themes must be an object with "version" and "themes".' };
+  }
+  const extra = checkNoExtraFields(value, new Set(['version', 'themes']), 'saved-themes');
+  if (!extra.ok) return extra;
+  if (value.version !== SAVED_THEMES_VERSION) {
+    return { ok: false, error: `Unsupported saved-themes version: ${JSON.stringify(value.version)}.` };
+  }
+  if (!Array.isArray(value.themes)) {
+    return { ok: false, error: 'Saved themes must be a list.' };
+  }
+  if (value.themes.length > MAX_SAVED_THEMES) {
+    return { ok: false, error: `Too many saved themes (maximum ${MAX_SAVED_THEMES}).` };
+  }
+  const themes = [];
+  const names = new Set();
+  const ids = new Set();
+  for (const raw of value.themes) {
+    const checked = validateSavedThemeObject(raw, names);
+    if (!checked.ok) return checked;
+    if (ids.has(checked.theme.id)) {
+      return { ok: false, error: `Duplicate saved theme id: ${checked.theme.id}.` };
+    }
+    ids.add(checked.theme.id);
+    names.add(checked.theme.name.toLowerCase());
+    themes.push(checked.theme);
+  }
+  return { ok: true, store: { version: SAVED_THEMES_VERSION, themes } };
+}
+
+/** Parse the stored `savedThemes` JSON string into a validated store. */
+export function parseStoredSavedThemes(stored) {
+  if (typeof stored !== 'string' || !stored.trim()) {
+    return { ok: true, store: { version: SAVED_THEMES_VERSION, themes: [] } };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(stored);
+  } catch {
+    return { ok: false, error: 'Saved themes must be valid JSON.' };
+  }
+  return validateSavedThemes(parsed);
+}
+
+/** The export envelope for one saved theme (D-FIN-2-5, D-FIN-3-4). */
+export function themeExportObject(theme) {
+  const exported = {
+    kind: THEME_IMPORT_KIND,
+    version: SAVED_THEMES_VERSION,
+    name: theme.name,
+    theme: theme.theme,
+    tokens: theme.tokens,
+  };
+  // The accent preset rides along only when the theme captured one —
+  // a FIN-2 theme (or one without an accent) exports without the field
+  // and imports back without it.
+  if (theme.accent !== undefined) exported.accent = theme.accent;
+  return exported;
+}
+
+/**
+ * Validate a parsed theme-import object. Returns `{ ok: true, theme }`
+ * with a fresh id, or `{ ok: false, error }` with a named error.
+ * Unknown/extra fields are refused, never silently dropped (D-FIN-2-5).
+ */
+export function validateThemeImport(value) {
+  if (!isPlainObject(value)) return { ok: false, error: 'Theme import must be an object.' };
+  const extra = checkNoExtraFields(value, new Set(['kind', 'version', 'name', 'theme', 'tokens', 'accent']), 'theme');
+  if (!extra.ok) return extra;
+  if (value.kind !== THEME_IMPORT_KIND) {
+    return { ok: false, error: `Theme import kind must be "${THEME_IMPORT_KIND}".` };
+  }
+  if (value.version !== SAVED_THEMES_VERSION) {
+    return { ok: false, error: `Unsupported theme version: ${JSON.stringify(value.version)}.` };
+  }
+  const checked = validateSavedThemeObject({
+    id: newSavedThemeId(),
+    name: value.name,
+    theme: value.theme,
+    tokens: value.tokens,
+    ...(value.accent !== undefined ? { accent: value.accent } : {}),
+  });
+  if (!checked.ok) return checked;
+  return { ok: true, theme: checked.theme };
+}
+
+/** Parse + validate a theme-import JSON string. */
+export function parseThemeImport(text) {
+  if (typeof text !== 'string' || !text.trim()) {
+    return { ok: false, error: 'Theme import must be valid JSON.' };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'Theme import must be valid JSON.' };
+  }
+  return validateThemeImport(parsed);
+}
+
+// ------------------------------------------------------- contrast probe (FIN-2)
+// Gate item 8: every saved theme's derived pairs must clear WCAG AA.
+// The probe measures EFFECTIVE values (theme defaults + overrides, as
+// the Studio reads them from computed styles after applying a theme),
+// so it covers derived and explicit pairs alike.
+
+export const CONTRAST_AA_MIN = 4.5;
+
+/**
+ * Measure the contrast pairs of a theme from its effective colour
+ * values. `values` is `{ accent, onAccent, textPrimary, bgBase }`
+ * (CSS colour strings; a missing value skips that pair). Returns one
+ * entry per measurable pair: `{ pair, ratio, passes, derived }`.
+ * `derived` is true when the on-accent was derived from the accent
+ * (D-FIN-1-2) rather than explicitly set — a derived pair always
+ * passes by construction, and the entry says so.
+ */
+export function checkThemeContrastPairs(values) {
+  const out = [];
+  const accentRgb = parseColorToRgb(values?.accent);
+  if (accentRgb) {
+    const onRgb = parseColorToRgb(values?.onAccent);
+    if (onRgb) {
+      const ratio = contrastRatio(accentRgb.slice(0, 3), onRgb.slice(0, 3));
+      out.push({ pair: 'accent', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: false });
+    } else {
+      // No explicit on-accent: the derived value (D-FIN-1-2) is used.
+      const derived = deriveOnAccent(accentRgb.slice(0, 3));
+      const derivedRgb = derived === '#FFFFFF' ? [255, 255, 255] : [0, 0, 0];
+      const ratio = contrastRatio(accentRgb.slice(0, 3), derivedRgb);
+      out.push({ pair: 'accent', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: true });
+    }
+  }
+  const textRgb = parseColorToRgb(values?.textPrimary);
+  const bgRgb = parseColorToRgb(values?.bgBase);
+  if (textRgb && bgRgb) {
+    const ratio = contrastRatio(textRgb.slice(0, 3), bgRgb.slice(0, 3));
+    out.push({ pair: 'text', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: false });
+  }
+  return out;
+}
+
+/**
+ * The gate-8 probe for one saved theme, from its effective values
+ * (see `checkThemeContrastPairs`): `{ theme, pairs, passes }`.
+ * `passes` is false when any measurable pair is below WCAG AA.
+ */
+export function checkSavedThemeContrast(theme, effectiveValues) {
+  const pairs = checkThemeContrastPairs(effectiveValues);
+  return { theme: theme?.name ?? '', pairs, passes: pairs.every((p) => p.passes) };
+}
+
+// Re-exported for callers that only import this module.
+export { THEME_TOKEN_NAMES };

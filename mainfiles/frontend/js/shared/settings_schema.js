@@ -11,7 +11,12 @@ export const SETTING_CATEGORIES = [
   { id: 'general',     label: 'General',            icon: 'fa-gear' },
   { id: 'appearance',  label: 'Appearance',         icon: 'fa-palette' },
   { id: 'chat',        label: 'Chat & Composer',    icon: 'fa-comment' },
-  { id: 'models',      label: 'Models & Routing',   icon: 'fa-server' },
+  // REF-5 (D-REF-5-A5): writing has its own home — the five output/writing
+  // keys and the Writing cleanup preview live here, not in Voice & Output.
+  { id: 'writing',     label: 'Writing',            icon: 'fa-pen' },
+  { id: 'models',      label: 'Providers & routing',   icon: 'fa-server' },
+  // REF-5 (D-REF-5-A3): Usage is its own entry, not a section of Agents & Safety.
+  { id: 'usage',       label: 'Usage',              icon: 'fa-chart-line' },
   { id: 'agents',      label: 'Agents & Safety',    icon: 'fa-robot' },
   { id: 'knowledge',   label: 'Knowledge & Memory', icon: 'fa-brain' },
   { id: 'research',    label: 'Research & Web',     icon: 'fa-globe' },
@@ -60,8 +65,10 @@ export const SETTINGS_SCHEMA = [
   { key: 'codeTheme', label: 'Code theme', description: 'Color scheme for syntax highlighting.', type: 'select',
     options: [{ v: 'auto', l: 'Follow app theme' }, { v: 'github', l: 'GitHub light' }, { v: 'github-dark', l: 'GitHub dark' }],
     default: 'auto', category: 'appearance' },
-  { key: 'customThemeTokens', label: 'Custom theme tokens', description: 'Theme token overrides as JSON (token → value, e.g. {"--accent": "#2F6FB3"}). The Theme tokens section below is the easier way to edit these.', type: 'string',
+  { key: 'customThemeTokens', label: 'Custom theme tokens', description: 'Theme token overrides as JSON (token → value, e.g. {"--accent": "#2F6FB3"}). The Theme Studio below is the easier way to edit these.', type: 'string',
     default: '{}', category: 'appearance' },
+  { key: 'savedThemes', label: 'Saved themes', description: 'Named saved themes as JSON ({"version": 1, "themes": [...]}). The Theme Studio below is the easier way to edit these.', type: 'string',
+    default: '{"version":1,"themes":[]}', category: 'appearance' },
   { key: 'reduceMotion', label: 'Reduce motion', description: 'Minimize animations.', type: 'boolean',
     default: false, category: 'appearance' },
 
@@ -87,10 +94,19 @@ export const SETTINGS_SCHEMA = [
     default: '[]', category: 'models' },
   { key: 'modelCombos', label: 'Model combos', description: 'Named model chains (JSON array). The Combos section below is the easier way to edit these.', type: 'string',
     default: '[]', category: 'models' },
-  { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection (SG-0715). Models whose estimated cost exceeds it are excluded from preset selection; 0 = no limit. The Routes tab edits this.', type: 'number',
+  { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection. The cap excludes models whose estimated run cost exceeds it from preset selection; 0 = no limit.', type: 'number',
     default: 0, min: 0, max: 100, category: 'models' },
-  { key: 'showThinking', label: 'Show thinking', description: 'Show the Thinking block by default.', type: 'boolean',
-    default: true, category: 'chat' },
+  // REF-4 (D-REF-12): the Thinking block control is a 3-way select that
+  // shares the Tune popover's store (localStorage 'sangam:thinking-display'
+  // via setThinkingDisplayPref in core/state.js) — the settings store
+  // bridges the two (see settings_store.js). The old boolean form is gone:
+  // a stored boolean fails select validation and migrates to the
+  // 'collapse' default, which is also the behaviour the dead boolean
+  // always produced (the live Tune default was 'collapse'), so no
+  // existing user sees a behaviour change.
+  { key: 'showThinking', label: 'Show thinking', description: 'How the Thinking block appears in replies. Same setting as the Tune popover’s Thinking block control.', type: 'select',
+    options: [{ v: 'expand', l: 'Show' }, { v: 'collapse', l: 'Collapse' }, { v: 'hide', l: 'Hide' }],
+    default: 'collapse', category: 'chat' },
 
   // ---- Agents & Safety ----
   { key: 'agentMaxSteps', label: 'Default max steps', description: 'Max tool steps per Chat Agent run (1–15). Saved custom agents can use up to 25 steps in the Agents Hub.', type: 'number',
@@ -116,31 +132,31 @@ export const SETTINGS_SCHEMA = [
   { key: 'voiceAutoSpeak', label: 'Auto-speak responses', type: 'boolean',
     default: false, category: 'voice_output', description: 'Read responses aloud automatically.' },
   { key: 'voiceId', label: 'Voice', description: 'TTS voice.', type: 'string',
-    default: '', category: 'voice_output' },
+    default: '', category: 'voice_output', placeholder: 'Pick a voice in the Voice section below' },
   { key: 'voiceSpeed', label: 'Speech speed', type: 'number',
     default: 1.0, min: 0.5, max: 2.0, step: 0.1, category: 'voice_output',
     description: 'Playback speed multiplier.' },
 
-  // ---- Output ----
+  // ---- Writing (REF-5, D-REF-5-A5) ----
   { key: 'outputStyle', label: 'Output style', description: 'Default response style.', type: 'select',
     options: OUTPUT_STYLE_OPTIONS,
-    default: 'normal', category: 'voice_output' },
+    default: 'normal', category: 'writing' },
   { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time. Edit only — use the Clean up AI clichés preview Detect mode to audit without rewriting.', type: 'boolean',
-    default: false, category: 'voice_output' },
+    default: false, category: 'writing' },
   { key: 'adhdFriendly', label: 'ADHD-friendly formatting', description: 'Short sections, short lists (caps lists at 5), no throat-clearing openers.', type: 'boolean',
-    default: false, category: 'voice_output' },
+    default: false, category: 'writing' },
   { key: 'formality', label: 'Formality', description: 'How formal replies should read.', type: 'select',
     options: [{ v: 'casual', l: 'Casual' }, { v: 'neutral', l: 'Neutral' }, { v: 'formal', l: 'Formal' }],
-    default: 'neutral', category: 'voice_output' },
+    default: 'neutral', category: 'writing' },
   { key: 'expertise', label: 'Technical depth', description: 'Match answers to your expertise.', type: 'select',
     options: [{ v: 'beginner', l: 'Beginner' }, { v: 'general', l: 'General' }, { v: 'expert', l: 'Expert' }],
-    default: 'general', category: 'voice_output' },
+    default: 'general', category: 'writing' },
 
   // ---- Privacy ----
   { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
     description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
     type: 'boolean', default: true, category: 'privacy' },
-  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys. See Privacy & Data for the full statement.', type: 'boolean',
+  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys.', type: 'boolean',
     default: false, category: 'privacy' },
 
   // ---- Devices & LAN (Batch 6) ----
@@ -151,6 +167,18 @@ export const SETTINGS_SCHEMA = [
     description: 'Off by default. Only turn on if a phone browser rejects the self-signed certificate. While on, anyone on this Wi-Fi can read your traffic.',
     type: 'boolean', default: false, category: 'devices' },
 ];
+
+/**
+ * REF-4 (D-REF-15): schema keys whose only editor is a friendly custom
+ * section — the Settings page never renders a schema row for them (the
+ * key, its value and its server persistence are unchanged). routingRules
+ * and modelCombos are NOT in this list: their rows live in the collapsed
+ * "Advanced: edit as JSON" block on the Models & Routing page, the single
+ * JSON escape hatch.
+ */
+export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
+  'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
+]);
 
 /** Get the default value for a key. */
 export function getDefault(key) {

@@ -193,11 +193,10 @@ async def test_debate_stop_control_ends_a_running_debate(tmp_path, monkeypatch):
     between requests, so this test drives it on the same event loop
     via httpx ASGITransport (Pattern A, as in test_design_ownership.py).
     """
-    from httpx import ASGITransport, AsyncClient
-
     from backend.config import settings
     from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
+    from httpx import ASGITransport, AsyncClient
 
     settings.DATABASE_URL = f"sqlite+aiosqlite:///{tmp_path}/sg0009-debate.db"
     reset_engine_for_testing()

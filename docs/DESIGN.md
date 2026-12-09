@@ -1,13 +1,34 @@
 # DESIGN.md — Sangam Design Systems
 
 **Date:** 2026-12-07 (rewritten from `mainfiles/frontend/css/style.css` — stabilisation batch 13, D-STAB13-10; the 2026-10-09 version predated the SG-0031 token migration and the batch-10 radius work)
+**Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — the Theme Studio (FIN-2) and free accent picker (FIN-3) are live and documented as shipped below; finish gate 7 → 8 items; Roomy density + line-height choice recorded as carried open items, not implemented; density setting noted as stored-but-unconsumed. Pass 1 (same day) rewrote the token section from the FIN-1 41-token set + accent derivation and AA guard; responsive checker 29 → 30 surfaces; font scale 9–24px → 9–32px.)
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
 
-All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark).
+All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the shared scale, `[data-theme="light"]` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark). Four modes: Dark, Light, System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`) — `mainfiles/frontend/js/features/settings/appearance.js`, setting `theme`, default Dark. The header toggle cycles all four in stored-value order with a toast naming the new theme.
 
-### Colors
+### Overridable tokens (41, Phase 2D FIN-1)
+
+An advanced user overrides these in Settings → Appearance → Theme Studio (Phase 2D FIN-2): a visual editor with a colour picker + hex field per colour token, a px number input + range slider per radius token, grouped sections with plain-language labels (no raw `--variable` names), a live preview strip (button, card, chat bubble, code block, badge), named saved themes (create/rename/delete/apply/duplicate, up to 50 per account), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to preset, everything to defaults — saved themes are kept). Overrides apply as inline custom properties on the document root, so they survive theme switches; the server validates the same rules and 422s invalid maps (`backend/schema_migration.py::validate_custom_theme_tokens`; the drift test pins JS ↔ Python key-for-key). Every other custom property in `style.css` is internal — including the syntax-highlight palette (`--hljs-*`, linked to the code theme), the type/spacing/layout scales, shadows, and the derived `--accent-rgb` / `--danger-strong` / `--on-danger` variants. Full contract: `docs/extensions/CONTRACT.md`.
+
+| Group | Tokens |
+|---|---|
+| Accent (3) | `--accent`, `--accent-soft`, `--on-accent` |
+| Surfaces (7) | `--bg-base`, `--bg-surface`, `--bg-elevated`, `--bg-elevated-2`, `--bg-elevated-3`, `--bg-hover`, `--bg-active` |
+| Text (4) | `--text-primary`, `--text-secondary`, `--text-tertiary`, `--text-disabled` |
+| Borders (3) | `--border`, `--border-strong`, `--border-soft` |
+| Semantic (10) | `--success`, `--success-soft`, `--warning`, `--warning-soft`, `--danger`, `--danger-soft`, `--info`, `--info-soft`, `--reasoning`, `--reasoning-soft` |
+| Code chrome (5) | `--code-block-bg`, `--code-block-border-hover`, `--code-block-header-bg`, `--code-block-header-border`, `--code-block-btn-hover-bg` |
+| Corner radius (9) | `--radius-xs`, `--radius-sm`, `--radius-md`, `--radius-lg`, `--radius-xl`, `--radius-4`, `--radius-10`, `--radius-12`, `--radius-pill` |
+
+Validation: colours `#rgb` / `#rrggbb` / `#rrggbbaa` / `rgb()` / `rgba()` / `hsl()` / `hsla()` (named colours refused, unknown tokens refused); lengths (radius only) `px`/`rem`, 0–999px (the cap moved from 64px in FIN-1 because `--radius-pill`'s own theme value is 999px); a token given the wrong kind of value is refused.
+
+### Accent derivation + contrast guard (FIN-1)
+
+The accent setting offers 3 fixed choices (amber / blue / teal, default amber — `accentColor`), now as one-click swatches in the Theme Studio's dedicated Accent section (Phase 2D FIN-3), plus a free accent colour picker (native colour input + hex/rgb text input) that writes the `--accent` token — so the FIN-1 auto-derivation and AA guard apply unchanged, and the section shows the derived soft/on-accent values with their measured contrast ratio live. The `--accent` row no longer appears in the token-group list (the Accent group keeps `--accent-soft` / `--on-accent`); the token set is unchanged at 41. A saved theme captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4); a theme without it (every FIN-2 theme) leaves the current preset untouched on apply, and a custom accent already lives in `tokens['--accent']` and wins over the preset. When `--accent` is overridden and `--accent-soft` / `--on-accent` are not explicitly overridden, they are derived: `--accent-soft` shifts HSL lightness 10 points away from the theme background (darker in light, lighter in dark), same hue/saturation, clamped to [5%, 95%]; `--on-accent` is `#FFFFFF` or `#000000`, whichever contrasts higher — the better of the two always clears WCAG AA (4.5:1; worst case 4.58:1 over a 17-step RGB grid). An explicit `--accent-soft` / `--on-accent` always wins, and derivation applies only to fully-opaque accents. A parseable `--accent` also derives `--accent-rgb` (focus ring). Measured in real Chromium: light `#96501A` → soft `#6B3912`, on-accent `#FFFFFF` (house pair 5.80:1); dark `#D99A62` → soft `#E3B48B`, on-accent `#000000` (house pair 7.10:1). Explicit `--on-accent` overrides are accepted as-is — the guard guarantees derived pairs, it does not second-guess an explicit user choice. High-contrast mode ignores accent overrides (existing rule, kept).
+
+### Colours
 - `--bg-base`: page ground — light `#F4F1EA` (`style.css:120`), dark `#1E1D1B` (`style.css:190`). The old `--bg` dark `#121315` / light `#ffffff` values from the Oct version no longer exist.
 - `--surface-page: var(--bg-base)` — page ground alias (`style.css:100`).
 - `--surface`: Card/panel background; `--bg-elevated`: hover/focus states.
@@ -18,9 +39,10 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 - `--focus-ring`: Focus outline (2px, consistent).
 
 ### Typography
-- Font scale: 9px to 24px (whole numbers only)
+- Font scale: 9px to 32px (whole numbers only) — `--text-micro:9px` … `--text-display:24px`, `--text-hero:32px` (`style.css:53-63`)
 - `--font-mono`: Monospace for code
 - System font stack for UI
+- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density comfortable / compact — the setting is stored and applied as `body[data-density]`, but no stylesheet rule reads the attribute yet, so the two steps do not change spacing today (D-FIN9-F-2). A third Roomy step was planned (D-FIN-6) but not implemented in Phase 2D — carried as an open item, not silently dropped. No line-height choice exists yet either (plan §2.1 "if trivial in FIN-2, else carried" — carried, D-FIN-2-7: it needs a new setting + density interplay); code theme auto / github / github-dark (auto follows the effective theme)
 
 ### Spacing & Radii
 - **2px grid, not 8px:** `--space-N` = N×2px (`--space-1:2px`, `style.css:75`; `--space-16:32px`). The Oct "Consistent 8px grid" line was wrong after the token migration.
@@ -28,13 +50,14 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 - Visibility toggles use the `.hidden` class, never inline `display` styles (the one exception is the `utils.js` show/hide helper, which must restore `table-row`/`table-cell`).
 
 ### Gates
-- Deterministic design-slop checker `scripts/design-slop-check.py` (rules SLOP-01…SLOP-07; exit 0 clean / 2 findings / 1 unscannable or stale waiver; waivers in `scripts/design-slop-waivers.json`, max 15 with a reason).
-- Rendered multi-viewport checker `tests/e2e/verify_responsive.py` (29 surfaces + project-delete dialog at 1280/768/390, dark + fresh-light render).
-- Seven-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10).
+- Deterministic design-slop checker `scripts/design-slop-check.py` (rules SLOP-01…SLOP-09 — SLOP-08 gradient text and SLOP-09 diagram style added by the 2026-12-09 self-review polish round; exit 0 clean / 2 findings / 1 unscannable or stale waiver; waivers in `scripts/design-slop-waivers.json`, max 15 with a reason).
+- Rendered multi-viewport checker `tests/e2e/verify_responsive.py` (30 surfaces + project-delete dialog at 1280/768/390, dark + fresh-light render).
+- Ten-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10; item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 9–10, rendered polish check + tinted-surface contrast, added by the polish round; max 3 rounds, waivers carry reasons).
 
 ## Components
 
 ### Buttons
+- `.btn`: Base button — the secondary-button look (polish round D-POL-1: plain `.btn` had no rule, so 19 buttons rendered as white native controls; the base rule themes it like `.btn-secondary`)
 - `.btn-primary`: Primary action (theme-aware text)
 - `.btn-secondary`: Secondary action
 - `.btn-sm`: Small variant
@@ -45,6 +68,7 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 - `.hub-card-head`: Card header with icon + title
 
 ### Forms
+- `.field-stack`: Stacked-field layout — one field per row, label above its field (polish round D-POL-2: the shared layout for multi-field forms)
 - `.switch`: Toggle switch (checkbox + track + thumb)
 - `.provider-key-input`: API key input with show/hide
 - `.popover-check`: Checkbox in popover
@@ -55,16 +79,24 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 - `aria-modal="true"`, Escape to close
 
 ### Navigation
-- `.sidebar`: Chat-focused sidebar with history, search, and New Chat
-- `.chat-item`: Chat history item; collapsed mode renders compact rounded tiles
-- `.rail-nav` / `.rail-item`: the live tool rail (`.rail-nav` is a flex column in `style.css:3110`; `.rail-item` is a real nav item with hover/active states) — the Oct "currently empty by design" line is stale; the rail is unhidden and in use.
-- `data-nav`: Navigation identifier for future tool entries
+- `.sidebar`: Minimal sidebar — New chat, Search chats, history, profile row (D-SB-12..15); width via the `#sidebarResize` separator, no collapsed rail. On mobile the drawer shows the New chat button while open (polish round D-POL-11); a fresh account gets one compact getting-started hint in the history area (D-POL-19), gone once the first chat exists.
+- `.chat-item`: Chat history item
 
 ### Tabs
 - `role="tablist"`, `role="tab"`, `aria-selected`
 - Arrow keys: navigate, Home/End: jump, Enter/Space: activate
 - Roving tabindex pattern
-- Library tablist uses automatic activation (`library.js:123`, `activation: 'automatic'`)
+- Library tablist uses automatic activation (`library.js:129`, `activation: 'automatic'`)
+- One-router tab model (polish round D-POL-6): every *feature* entry routes through `openToolTab` (palette, slash commands, home/inspector/palette "Open Runs"); `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links stay `showToolSection` — destination-internal navigation.
+- Scroll cues (D-POL-7): scrollable strips/lists get a fade mask at the cut edge + a visible thin scrollbar; the workspace tab strip additionally gets ‹ › buttons when overflowed
+
+## Banned patterns (polish round, P-24 — enforced by SLOP-08/09 + finish-gate items 9–10)
+- Gradient text (`background-clip:text`) and purple-blue gradients as scroll fades — fades use a `var(--bg-base)` scrim
+- Shadows, gradients, glow or blur in diagram styles (SLOP-09: `diagram_ir.py` style pass + static rule)
+- Duplicate labels: the model name twice (composer + reply header), the same description under a section H2 and in the tab strip, two stacked near-identical empty states
+- Unlabelled icon-only controls: every icon button carries `title` + `aria-label`; per-row reset icons appear only where a reset is meaningful (row changed, or on row hover/focus)
+- A dead-end empty state with no action: every empty state names the job and carries the one action that fills it, in the empty state itself
+- White native controls: every `input`/`select`/`textarea` and plain `.btn` goes through the themed base rule
 
 ## Accessibility
 - All icon buttons have `aria-label`
@@ -81,16 +113,16 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 - Features: Style presets, prompt enhancement, gallery
 - Backend: `/api/image/*` (FEATURE_IMAGE_GEN)
 
-### Voice Studio
-- Entry: Create Hub → "Voice studio" template
+### Voice
+- Entry: Create → Voice tab
 - Features: TTS, STT, mic dictation
 - Backend: `/api/voice/*` (FEATURE_VOICE)
-- The Dec-6 voice endpoints (`POST /voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) have no Voice Studio UI yet — API-only; see README.
+- The Dec-6 voice endpoints (`POST /voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) have no Voice UI yet — API-only; see README.
 
 ## Layout
-- Chat-focused sidebar with searchable history and compact collapsed state
+- Chat-focused minimal sidebar (D-SB-12..15): New chat, searchable history, profile row; width via the resize separator
 - Main chat is pinned (never closes)
 - Tool tabs for side-by-side work
-- Settings is opened from the profile menu or command palette
+- Destinations (Overview, Work, Create, Knowledge, Library) open from the command palette (`Ctrl+P`) and the workspace tabs; Settings from the palette (`Ctrl+,`) or the profile popup (Preferences, Account Settings, Usage, Keyboard shortcuts); notifications from the palette ("Open notifications")
 - Right Inspector panel (Ctrl+Shift+I)
-- Activity Tray for background jobs
+- Runs tab for background jobs

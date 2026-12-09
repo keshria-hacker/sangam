@@ -100,7 +100,7 @@ def test_agent_ownership(tmp_path, monkeypatch):
     # Insert an agent for a different user directly in the DB
     # (bypass FK by using SQLite; user_id just needs to differ)
     async def _seed():
-        from backend.database import AsyncSessionLocal, get_engine
+        from backend.database import AsyncSessionLocal
         from backend.models import CustomAgent
         from sqlalchemy import text
         async with AsyncSessionLocal() as db:
@@ -266,7 +266,7 @@ def test_agent_run_explicit_empty_tool_list(tmp_path, monkeypatch):
 
     monkeypatch.setattr(code_agent, "_llm_with_tools", fake_llm)
     monkeypatch.setattr(code_agent, "_execute_tool", unexpected_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task: [])
     client = _api_client(tmp_path, monkeypatch)
     response = client.post("/api/agent/run", headers=_auth_headers(client), json={
         "message": "Draft a note.",

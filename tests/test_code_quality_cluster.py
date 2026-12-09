@@ -26,7 +26,6 @@ from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
 
-import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
@@ -34,7 +33,6 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
-    AsyncSessionLocal,
     Base,
     get_engine,
     reset_engine_for_testing,
@@ -211,7 +209,6 @@ def test_http_error_code_map_covers_statuses():
 def test_shared_http_timeouts_are_the_centralised_values():
     """SG-0591: the timeout values in effect come from config.Settings."""
     import httpx
-
     from backend.config import http_fetch_timeout
 
     assert settings.HTTP_FETCH_TIMEOUT_SECONDS == 15.0
@@ -236,7 +233,7 @@ def test_chart_row_cap_has_one_home():
     assert data_analysis.MAX_CHART_ROWS == 20
     assert artifact_capability.MAX_CHART_ROWS == 20
     # The importers reference the shared module attribute, not a copy.
-    import backend.tools.charts as charts
+    from backend.tools import charts
 
     assert data_analysis.MAX_CHART_ROWS is charts.MAX_CHART_ROWS
     assert artifact_capability.MAX_CHART_ROWS is charts.MAX_CHART_ROWS
