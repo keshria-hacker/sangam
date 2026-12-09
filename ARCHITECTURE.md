@@ -219,7 +219,7 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 14 revisions, single head `668a2ccbe121`) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 82-table metadata (35 tables live in route/feature modules, not `models.py`); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 16 revisions, single head `d62db729d582`) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 82-table metadata (35 tables live in route/feature modules, not `models.py`); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -251,7 +251,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 59 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 60 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -305,6 +305,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status |
 | `quality_routes.py` | Quality checks (`/quality/preview`, check, humanize, report, lint, adhd-style) |
 | `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) |
+| `run_guardrails_routes.py` | Run guardrails (Phase 3 P3-3): run budgets (`/run-budgets`), run triggers (`/run-triggers`), permission inbox (`/approvals/pending`, `/approvals/{id}/decide`), tool-call journal (`/runs/{run_id}/tool-journal`) |
 | `runs_routes.py` | Runs (`/runs`, `/runs/live`) |
 | `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) |
 | `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
@@ -1498,6 +1499,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/projects/{id}` | Yes | Read project settings and linked sources (owner or member; members see their role, P1 workspace-features, SG-0732) |
 | GET | `/api/projects/{id}/search` | Yes | Search project conversations, files, saved documents, notes and webpages |
 | GET | `/api/projects/{id}/export` | Yes | Download a project transcript and source manifest, optionally with saved source text, memory, source settings and the project plan. Each exported conversation carries ownership provenance (legacy flag + opaque owner id); v2 sources carry a legacy flag (files from the row owner, documents/notes/webpages are owner-filtered so never legacy) |
+| GET | `/api/projects/{id}/pack-preview` | Yes | Preview a "Pack for AI" export (Phase 3 P3-1): per-file token counts (cl100k_base), total tokens, excluded/redacted lists — shown before exporting |
+| GET | `/api/projects/{id}/pack` | Yes | Download a "Pack for AI" export (Phase 3 P3-1): the project's linked files, documents, notes and webpages as one AI-friendly Markdown or XML file, secret-scrubbed |
 | PUT | `/api/projects/{id}` | Yes | Update project settings with an optional expected settings revision (editor members may change name/instructions/default_model only, P1 workspace-features, SG-0732) |
 | PUT | `/api/projects/{id}/archive` | Yes | Archive or restore a project and keep its sources |
 | GET | `/api/projects/{id}/members` | Yes | List a project's members (owner + members, P1 workspace-features, SG-0732) |
@@ -1687,6 +1690,24 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/runs` | Yes | Record a completed agent run |
 | GET | `/api/runs/live` | Yes | Current account run records with an active-only filter for Activity |
 | GET | `/api/runs/{run_id}` | Yes | Run detail with steps |
+| POST | `/api/runs/{run_id}/cancel` | Yes | Cancel a running agent run (Phase 3 P3-3) |
+| POST | `/api/runs/{run_id}/resume` | Yes | Resume an interrupted or failed run as a new linked run; the old run keeps its checkpointed steps (Phase 3 P3-3) |
+| GET | `/api/runs/{run_id}/tool-journal` | Yes | Tool-call journal for a run — exactly-once execution record (Phase 3 P3-3) |
+| POST | `/api/run-budgets` | Yes | Create a run budget: per-agent / per-project / global token and spend caps with hard stops (Phase 3 P3-3) |
+| GET | `/api/run-budgets` | Yes | List run budgets with their spend ledgers (Phase 3 P3-3) |
+| GET | `/api/run-budgets/{budget_id}` | Yes | Get one run budget (Phase 3 P3-3) |
+| PUT | `/api/run-budgets/{budget_id}` | Yes | Update a run budget (Phase 3 P3-3) |
+| DELETE | `/api/run-budgets/{budget_id}` | Yes | Delete a run budget (Phase 3 P3-3) |
+| POST | `/api/run-budgets/{budget_id}/reset` | Yes | Reset a budget's spend ledger to zero (Phase 3 P3-3) |
+| POST | `/api/run-triggers` | Yes | Create a scheduled (cron) or webhook trigger; the webhook token is shown once at creation (Phase 3 P3-3) |
+| GET | `/api/run-triggers` | Yes | List run triggers with enabled state and last/next fire (Phase 3 P3-3) |
+| GET | `/api/run-triggers/{trigger_id}` | Yes | Get one run trigger (Phase 3 P3-3) |
+| PUT | `/api/run-triggers/{trigger_id}` | Yes | Update a run trigger (Phase 3 P3-3) |
+| DELETE | `/api/run-triggers/{trigger_id}` | Yes | Delete a run trigger (Phase 3 P3-3) |
+| POST | `/api/run-triggers/{trigger_id}/fire` | Yes | Fire a trigger now (manual fire; never advances the cron schedule) (Phase 3 P3-3) |
+| POST | `/api/run-triggers/{trigger_id}/webhook` | Yes | Webhook fire for a trigger, token-authenticated (Phase 3 P3-3) |
+| GET | `/api/approvals/pending` | Yes | List pending permission approvals — the durable "Needs you" inbox (Phase 3 P3-3) |
+| POST | `/api/approvals/{approval_id}/decide` | Yes | Allow or deny a pending approval; a second decision is refused (Phase 3 P3-3) |
 | GET | `/api/artifacts` | Yes | List artifacts with optional type, title and current-content filters |
 | POST | `/api/artifacts` | Yes | Create artifact |
 | GET | `/api/artifacts/{id}` | Yes | Get artifact |
@@ -2178,6 +2199,8 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `media_jobs` | `mainfiles/backend/models.py` |
 | `memory_entities` | `mainfiles/backend/memory/graph.py` |
 | `memory_entity_aliases` | `mainfiles/backend/memory/graph.py` |
+| `memory_entity_links` | `mainfiles/backend/memory/entities.py` |
+| `memory_log` | `mainfiles/backend/memory/log.py` |
 | `memory_relations` | `mainfiles/backend/memory/graph.py` |
 | `memory_transcripts` | `mainfiles/backend/memory/transcripts.py` |
 | `messages` | `mainfiles/backend/models.py` |
@@ -2208,6 +2231,9 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `projects` | `mainfiles/backend/models.py` |
 | `provider_keys` | `mainfiles/backend/models.py` |
 | `research_jobs` | `mainfiles/backend/research/deep_research.py` |
+| `run_budgets` | `mainfiles/backend/run_guardrails.py` |
+| `run_resume_links` | `mainfiles/backend/run_guardrails.py` |
+| `run_triggers` | `mainfiles/backend/run_guardrails.py` |
 | `saved_chat_artifacts` | `mainfiles/backend/models.py` |
 | `saved_chat_code` | `mainfiles/backend/models.py` |
 | `saved_prompts` | `mainfiles/backend/models.py` |
@@ -2217,7 +2243,9 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `security_findings` | `mainfiles/backend/security_guardrails.py` |
 | `security_runs` | `mainfiles/backend/security_guardrails.py` |
 | `spec_chain_artifacts` | `mainfiles/backend/spec_chain.py` |
+| `standing_answers` | `mainfiles/backend/memory/standing.py` |
 | `tasks` | `mainfiles/backend/goal_models.py` |
+| `tool_call_journal` | `mainfiles/backend/run_guardrails.py` |
 | `tool_permissions` | `mainfiles/backend/models.py` |
 | `uploaded_files` | `mainfiles/backend/models.py` |
 | `user_preferences` | `mainfiles/backend/models.py` |
@@ -2226,7 +2254,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 82 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 89 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 ### 13.4 Startup Sequence
 
