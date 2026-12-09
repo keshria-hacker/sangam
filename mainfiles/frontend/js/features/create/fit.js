@@ -26,6 +26,19 @@ function renderRows(recs) {
     </div>`).join('')}</div>`;
 }
 
+function renderProviderRows(models) {
+  return `<div class="fit-ranked">${models.map((m) => `
+    <div class="fit-row">
+      <strong>${escapeHtml(m.name)}</strong>
+      <span>${escapeHtml(m.provider_label || m.provider)}${m.local ? ' · local' : ' · cloud'}</span>
+      <span class="fit-label ${m.fits === true || m.fits === 'remote' ? 'fit-ok' : m.fits === null ? '' : 'fit-no'}">${escapeHtml(m.fits_label)}</span>
+      ${m.est_memory_gb != null ? `<span>${escapeHtml(m.quant)} · ${escapeHtml(String(m.est_memory_gb))} GB est.</span>` : ''}
+      ${m.measured_tok_s != null ? `<span>measured: ${escapeHtml(String(m.measured_tok_s))} tokens/s</span>`
+        : m.speed_estimate_tok_s != null ? `<span>speed estimate: ${escapeHtml(String(m.speed_estimate_tok_s))} tokens/s</span>` : ''}
+      ${m.note ? `<span>${escapeHtml(m.note)}</span>` : ''}
+    </div>`).join('')}</div>`;
+}
+
 export function renderModelFitSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section fit-section';
@@ -52,6 +65,12 @@ export function renderModelFitSection(container) {
       </form>
       <p role="status" data-fit-recommend-status></p>
       <div data-fit-recommend-out></div>
+      <hr>
+      <div class="fit-form">
+        <button class="btn-secondary btn-sm" type="button" data-fit-providers>Score my providers' models</button>
+      </div>
+      <p role="status" data-fit-providers-status></p>
+      <div data-fit-providers-out></div>
       <hr>
       <form class="fit-form" data-fit-benchmark-form>
         <label>Benchmark model
@@ -113,7 +132,15 @@ export function renderModelFitSection(container) {
       const hw = await (await apiGet('/models/hardware')).json();
       const ram = hw.ram_gb == null ? 'unknown' : `${hw.ram_gb} GB`;
       const vram = hw.vram_gb == null ? 'unknown' : `${hw.vram_gb} GB`;
-      hwEl.textContent = `Hardware: ${hw.cpu_model || 'Unknown CPU'} · ${hw.cpu_count ?? '?'} logical CPUs · RAM ${ram} · VRAM ${vram}`;
+      // P3-19: GPU inventory + backends, appended after the Batch 7
+      // "RAM … · VRAM …" text so existing assertions on that text hold.
+      const gpus = (hw.gpus || []).filter((g) => g.name).map((g) => (
+        g.vram_gb == null ? `${g.name} (VRAM unknown)` : `${g.name} (${g.vram_gb} GB VRAM)`
+      )).join(', ');
+      const backends = (hw.backends || []).join(', ');
+      hwEl.textContent = `Hardware: ${hw.cpu_model || 'Unknown CPU'} · ${hw.cpu_count ?? '?'} logical CPUs · RAM ${ram} · VRAM ${vram}`
+        + (gpus ? ` · GPUs: ${gpus}` : '')
+        + (backends ? ` · backends: ${backends}` : '');
       if (document.activeElement === hwRetry) recommendForm.querySelector('select').focus();
       hwRetry.hidden = true;
     } catch (error) {
@@ -155,6 +182,34 @@ export function renderModelFitSection(container) {
 
   benchmarkForm.addEventListener('input', syncActions);
   ollamaModel.addEventListener('input', syncActions);
+
+  // P3-19: score the configured providers' live models against this
+  // machine. Advisory only — nothing here changes routing.
+  const providersBtn = wrap.querySelector('[data-fit-providers]');
+  const providersStatus = wrap.querySelector('[data-fit-providers-status]');
+  const providersOut = wrap.querySelector('[data-fit-providers-out]');
+  let scoringProviders = false;
+  providersBtn.addEventListener('click', async () => {
+    if (scoringProviders) return;
+    scoringProviders = true;
+    providersStatus.textContent = 'Scoring your providers’ models…';
+    try {
+      const data = await (await apiGet('/models/advisor/providers')).json();
+      const rows = data.models || [];
+      const ollama = data.local_providers?.ollama;
+      const localNote = ollama?.reachable
+        ? `Local Ollama is reachable (${ollama.models} model(s) installed).`
+        : 'Local Ollama is not reachable — benchmarks are unavailable until it is running.';
+      providersStatus.textContent = rows.length
+        ? `${rows.length} model(s) from your providers. ${localNote}`
+        : `No models from linked providers. ${localNote}`;
+      providersOut.innerHTML = rows.length ? renderProviderRows(rows) : '';
+    } catch (error) {
+      providersStatus.textContent = `Could not score your providers’ models. ${error.message}`;
+    } finally {
+      scoringProviders = false;
+    }
+  });
   benchmarkForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (benchmarking) return;

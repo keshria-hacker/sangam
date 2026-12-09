@@ -18,10 +18,11 @@ Bytes per parameter (GGUF/AWQ/GPTQ/EXL2 estimates, not measurements):
   EXL2 3bpw 0.42, EXL2 2bpw 0.31. Values include per-block scales, so
   they are slightly above the raw bit-width (e.g. Q4_K is 0.5 raw).
 
-VRAM honesty: VRAM is reported only when nvidia-smi answers. Otherwise
-vram is "unknown" — NEVER guessed. AMD GPUs and Apple-Silicon unified
-memory report as "unified/unknown": the RAM figure is the only honest
-budget there, and fit is judged against RAM.
+VRAM honesty: VRAM is reported only when a GPU tool answers. Otherwise
+vram is "unknown" — NEVER guessed. AMD GPUs report via rocm-smi;
+Apple-Silicon unified memory reports as "unified" with vram equal to
+RAM (shared memory, labelled as such): the RAM figure is the only
+honest budget there, and fit is judged against RAM.
 
 Catalogue: built-in estimates from public model-card sizes (parameter
 counts, context lengths, quant availability). They are NOT live
@@ -123,37 +124,154 @@ def _ram_gb() -> float | None:
     return None
 
 
-def _vram_gb(runner=subprocess.run) -> tuple[str, float | None]:
-    """Return (status, gb). status: 'nvidia' | 'unified/unknown' | 'unknown'.
+def _nvidia_gpus(runner=subprocess.run) -> list[dict]:
+    """GPUs reported by nvidia-smi (CUDA), with per-GPU name + VRAM.
 
-    Never guesses: without nvidia-smi output there is no VRAM number.
+    Parses ``name, memory.total`` lines; a bare number line (the old
+    memory-only query shape) is kept as an unnamed GPU so callers that
+    only asked for VRAM still get a number. Never guesses: no
+    nvidia-smi, no GPUs.
     """
     exe = shutil.which("nvidia-smi")
-    if exe:
+    if not exe:
+        return []
+    try:
+        out = runner(
+            [exe, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except Exception:
+        return []
+    gpus: list[dict] = []
+    for raw in (out.stdout or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if "," in line:
+            name, _, mem = line.rpartition(",")
+            name = name.strip()
+        else:
+            name, mem = "NVIDIA GPU", line
         try:
-            out = runner(
-                [exe, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=10,
-            )
-            vals = [float(v) for v in re.findall(r"[\d.]+", out.stdout or "")]
-            if vals:
-                return "nvidia", round(max(vals) / 1024, 2)
-        except Exception:
-            pass
+            vram = round(float(mem.strip()) / 1024, 2)
+        except ValueError:
+            continue
+        gpus.append({"name": name, "vram_gb": vram, "backend": "cuda"})
+    return gpus
+
+
+def _rocm_gpus(runner=subprocess.run) -> list[dict]:
+    """GPUs reported by rocm-smi (ROCm/AMD), with VRAM when parseable.
+
+    Parses ``VRAM Total Memory (B)`` figures from ``--showmeminfo
+    vram``; names come from ``--showproductname`` (``Card model:``)
+    when available, else the honest fallback "AMD GPU". A rocm-smi
+    that answers but reports no usable VRAM figure yields no GPUs —
+    never a guessed number.
+    """
+    exe = shutil.which("rocm-smi")
+    if not exe:
+        return []
+    try:
+        out = runner([exe, "--showmeminfo", "vram"],
+                     capture_output=True, text=True, timeout=10)
+    except Exception:
+        return []
+    mem_bytes = [int(v) for v in re.findall(
+        r"VRAM Total Memory \(B\):\s*(\d+)", out.stdout or "")]
+    if not mem_bytes:
+        return []
+    names: list[str] = []
+    try:
+        prod = runner([exe, "--showproductname"],
+                      capture_output=True, text=True, timeout=10)
+        names = [m.strip() for m in re.findall(
+            r"Card model:\s*(.+)", prod.stdout or "")]
+    except Exception:
+        names = []
+    return [
+        {"name": names[i] if i < len(names) and names[i] else "AMD GPU",
+         "vram_gb": round(n / 1e9, 2), "backend": "rocm"}
+        for i, n in enumerate(mem_bytes)
+    ]
+
+
+def _lspci_gpu_names(runner=subprocess.run) -> list[str]:
+    """GPU names from lspci (names only — lspci reports no VRAM)."""
+    exe = shutil.which("lspci")
+    if not exe:
+        return []
+    try:
+        out = runner([exe], capture_output=True, text=True, timeout=10)
+    except Exception:
+        return []
+    names: list[str] = []
+    for line in (out.stdout or "").splitlines():
+        if re.search(r"(VGA|3D|Display) compatible controller", line):
+            name = line.split(":", 2)[-1].strip()
+            if name:
+                names.append(name)
+    return names
+
+
+def _detect_gpus(runner=subprocess.run) -> list[dict]:
+    """Full GPU inventory: discrete GPUs first, lspci names as a
+    names-only fallback when no tool reported VRAM."""
+    gpus = _nvidia_gpus(runner) + _rocm_gpus(runner)
+    if gpus:
+        return gpus
+    return [{"name": n, "vram_gb": None, "backend": "unknown"}
+            for n in _lspci_gpu_names(runner)]
+
+
+def _vram_gb(runner=subprocess.run) -> tuple[str, float | None]:
+    """Return (status, gb). status: 'nvidia' | 'rocm' | 'unified' | 'unknown'.
+
+    Never guesses: without a GPU tool answering there is no VRAM number.
+    Kept for the Batch 7 callers/tests; detect_hardware() is the
+    richer inventory entry point.
+    """
+    gpus = _detect_gpus(runner)
+    known = [g for g in gpus if g.get("vram_gb")]
+    if known:
+        backend = known[0]["backend"]
+        return ("nvidia" if backend == "cuda" else backend,
+                round(max(g["vram_gb"] for g in known), 2))
     if platform.system() == "Darwin" and platform.machine() == "arm64":
-        return "unified/unknown", None
+        return "unified", None
     return "unknown", None
 
 
 def detect_hardware(runner=subprocess.run) -> dict:
-    """Detect host hardware with stdlib + platform tools only."""
-    vram_status, vram = _vram_gb(runner)
+    """Detect host hardware with stdlib + platform tools only.
+
+    Adds (P3-19) a ``gpus`` inventory and a ``backends`` list on top of
+    the Batch 7 keys. Apple Silicon reports unified memory: ``vram_gb``
+    equals RAM and ``vram_status`` is ``"unified"`` — shared memory,
+    never presented as discrete VRAM.
+    """
+    ram = _ram_gb()
+    gpus = _detect_gpus(runner)
+    known = [g for g in gpus if g.get("vram_gb")]
+    if known:
+        vram_status = "nvidia" if known[0]["backend"] == "cuda" else known[0]["backend"]
+        vram = round(max(g["vram_gb"] for g in known), 2)
+    elif platform.system() == "Darwin" and platform.machine() == "arm64":
+        vram_status, vram = "unified", ram
+        if ram is not None:
+            gpus = [{"name": "Apple Silicon (unified memory — shared with system RAM)",
+                     "vram_gb": ram, "backend": "unified"}]
+    else:
+        vram_status, vram = "unknown", None
+    backends = sorted({g["backend"] for g in gpus if g.get("backend")})
     return {
         "cpu_count": os.cpu_count(),
         "cpu_model": _cpu_model(),
-        "ram_gb": _ram_gb(),
+        "ram_gb": ram,
         "vram_status": vram_status,
         "vram_gb": vram,
+        "gpus": gpus,
+        "backends": backends,
         "platform": platform.system(),
         "machine": platform.machine(),
     }
@@ -454,6 +572,163 @@ def recommend(
         })
     rows.sort(key=lambda r: (not r["fits"], -r["weighted_score"], -r["params_b"]))
     return rows
+
+
+# ------------------------------------------------- P3-19: provider models
+# Score the models of Sangam's *configured* providers against this
+# machine (llmfit idea: compatibility engine over the models you can
+# actually use, not just a built-in catalogue). Local (Ollama) models
+# are matched to catalogue entries; cloud models run on provider
+# hardware, so local fit does not apply to them and their quality is
+# NOT scored from a context window (weighted_score stays null).
+
+LOCAL_PROVIDERS = {"ollama"}
+
+
+def _normalize_model_name(name: str) -> str:
+    """Strip provider prefixes/tags and punctuation for matching.
+
+    ``ollama::ollama/llama3.1:8b`` -> ``llama318b``, which is also what
+    catalogue id ``llama-3.1-8b`` normalises to.
+    """
+    base = name.rsplit("::", 1)[-1].rsplit("/", 1)[-1]
+    return re.sub(r"[^a-z0-9]", "", base.lower())
+
+
+def _params_from_name(name: str) -> float | None:
+    """Parameter count embedded in a model name (``:8b``, ``-7b``)."""
+    m = re.search(r"(\d+(?:\.\d+)?)\s*b\b", name.lower())
+    if not m:
+        return None
+    try:
+        return float(m.group(1))
+    except ValueError:
+        return None
+
+
+def match_catalogue_entry(model_name: str) -> tuple[dict | None, str]:
+    """Match a provider model name to a catalogue entry.
+
+    Returns (entry, match_type): ``"exact"`` when the normalised names
+    agree, ``"size"`` when only the parameter count matches (nearest
+    runnable entry within 1 B or 5%), else (None, ``"none"``).
+    """
+    norm = _normalize_model_name(model_name)
+    for entry in CATALOGUE:
+        if entry["runnable"] and _normalize_model_name(entry["id"]) == norm:
+            return entry, "exact"
+    size = _params_from_name(model_name)
+    if size is not None:
+        best, best_diff = None, None
+        for entry in CATALOGUE:
+            if not entry["runnable"]:
+                continue
+            diff = abs(entry["params_b"] - size)
+            if diff <= max(1.0, size * 0.05) and (best_diff is None or diff < best_diff):
+                best, best_diff = entry, diff
+        if best is not None:
+            return best, "size"
+    return None, "none"
+
+
+def score_provider_models(
+    hardware: dict, models: list[dict],
+    benchmarks: dict[str, float] | None = None,
+    context: int = 8192,
+) -> list[dict]:
+    """Score configured-provider models against this machine.
+
+    ``models`` are plain dicts (id, name, provider, provider_label,
+    context_window, input/output price) — the route converts ModelInfo
+    objects. Rows sort fitting local models first (weighted score
+    desc), then non-fitting local, then unknown-size local, then
+    remote (cloud) models. Cloud rows carry no weighted score and no
+    fit verdict: they do not consume local memory.
+    """
+    budget = available_memory_gb(hardware)
+    benchmarks = benchmarks or {}
+    weights = USE_CASE_WEIGHTS["general"]
+    rows: list[dict] = []
+    for model in models:
+        provider = str(model.get("provider") or "")
+        local = provider in LOCAL_PROVIDERS
+        label = model.get("provider_label") or provider
+        base: dict = {
+            "id": model.get("id"),
+            "name": model.get("name") or model.get("id"),
+            "provider": provider,
+            "provider_label": label,
+            "local": local,
+            "context_window": model.get("context_window"),
+            "input_price_per_token_usd": model.get("input_price_per_token_usd"),
+            "output_price_per_token_usd": model.get("output_price_per_token_usd"),
+            "catalogue_id": None,
+            "match_type": "none",
+            "fits": None,
+            "fits_label": "",
+            "est_memory_gb": None,
+            "quant": None,
+            "dimensions": None,
+            "weighted_score": None,
+            "speed_source": None,
+            "measured_tok_s": None,
+            "speed_estimate_tok_s": None,
+            "note": "",
+        }
+        if not local:
+            base["fits"] = "remote"
+            base["fits_label"] = f"Runs on {label} hardware — no local memory needed"
+            base["note"] = ("Cloud model: fit is judged on the provider's hardware, "
+                            "not this machine. Quality is not scored from a context window.")
+            rows.append((3, 0.0, base))
+            continue
+        entry, match_type = match_catalogue_entry(str(model.get("name") or model.get("id") or ""))
+        base["match_type"] = match_type
+        if entry is None:
+            base["fits_label"] = "Size unknown — fit cannot be estimated"
+            base["note"] = ("No catalogue entry matches this model name, so its memory "
+                            "footprint is unknown. Run a benchmark to measure its real speed.")
+            rows.append((2, 0.0, base))
+            continue
+        base["catalogue_id"] = entry["id"]
+        chosen, chosen_score = None, None
+        for quant in QUANT_PREFERENCE:
+            if quant not in entry["quants"]:
+                continue
+            score = fit_score(entry["params_b"], quant, entry["layers"],
+                              entry["hidden"], context, budget)
+            if score["fits"]:
+                chosen, chosen_score = quant, score
+                break
+        if chosen is None:
+            quant = "Q4_K" if "Q4_K" in entry["quants"] else entry["quants"][0]
+            chosen, chosen_score = quant, fit_score(
+                entry["params_b"], quant, entry["layers"], entry["hidden"], context, budget)
+        measured = benchmarks.get(entry["id"])
+        wscore = weighted_score(entry, chosen_score, weights, context,
+                                measured_tok_s=measured)
+        speed_est = estimate_speed_tok_s(entry["params_b"], chosen)
+        base.update({
+            "fits": chosen_score["fits"],
+            "fits_label": ("fits on this machine" if chosen_score["fits"]
+                           else "does not fit on this machine"),
+            "est_memory_gb": chosen_score["est_memory_gb"],
+            "quant": chosen,
+            "dimensions": wscore["dimensions"],
+            "weighted_score": wscore["weighted_score"],
+            "speed_source": wscore["speed_source"],
+            "measured_tok_s": measured if wscore["speed_source"] == "measured" else None,
+            "speed_estimate_tok_s": speed_est["tok_per_s"],
+            "note": (f"Matched catalogue entry {entry['id']} ({match_type} match); "
+                     f"quality/speed/fit/context scored as in the catalogue advisor."
+                     if match_type == "size" else
+                     f"Matched catalogue entry {entry['id']}; "
+                     "quality/speed/fit/context scored as in the catalogue advisor."),
+        })
+        rows.append((0 if chosen_score["fits"] else 1,
+                     wscore["weighted_score"], base))
+    rows.sort(key=lambda r: (r[0], -r[1]))
+    return [row for _, _, row in rows]
 
 
 # ---------------------------------------------------------------- benchmarks

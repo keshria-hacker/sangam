@@ -1,11 +1,17 @@
 """
 api_routes/fit_routes.py — model fit advisor API (Batch 7).
 
-GET  /models/hardware           host CPU/RAM/VRAM detection (VRAM unknown
-                                unless nvidia-smi answers — never guessed)
+GET  /models/hardware           host CPU/RAM/GPU/VRAM detection (VRAM unknown
+                                unless a GPU tool answers — never guessed)
 GET  /models/catalogue          built-in catalogue (estimates, not live
                                 measurements; embeddings marked non-runnable)
 POST /models/recommend          ranked fit/speed/quality/context list
+GET  /models/recommend          same ranked list, query params (scriptable
+                                recommend-JSON for curl/agents; P3-19)
+GET  /models/advisor/providers  configured providers' live models scored
+                                against this machine (P3-19): local Ollama
+                                models matched to the catalogue, cloud
+                                models marked remote, Ollama reachability
 POST /models/benchmark          timed generation via the provider stream
                                 path; local (Ollama) only unless the caller
                                 passes allow_remote=true — cloud models are
@@ -22,6 +28,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 
 import httpx
@@ -41,6 +48,7 @@ from ..model_fit import (
     detect_hardware,
     recommend,
     run_benchmark,
+    score_provider_models,
 )
 from .common import router
 
@@ -52,6 +60,36 @@ OLLAMA_UNREACHABLE = (
 _PULLS: dict[str, dict] = {}
 _PULL_LOCK = threading.Lock()
 
+# P3-19: hardware is detected once per 120 s, not once per click —
+# spawning GPU tools on every recommend call is waste, and hardware
+# does not change mid-session. model_fit.detect_hardware() stays pure;
+# only the routes cache. Tests reset by clearing _HW_CACHE["value"].
+_HW_CACHE: dict = {"at": 0.0, "value": None}
+_HW_CACHE_TTL_S = 120.0
+
+
+async def _cached_hardware() -> dict:
+    now = time.monotonic()
+    if _HW_CACHE["value"] is not None and now - _HW_CACHE["at"] < _HW_CACHE_TTL_S:
+        return _HW_CACHE["value"]
+    hw = await run_in_threadpool(detect_hardware)
+    _HW_CACHE["at"] = now
+    _HW_CACHE["value"] = hw
+    return hw
+
+
+async def _probe_ollama() -> dict:
+    """Is the local Ollama server answering? Plain HTTP probe only —
+    never starts Ollama, never guesses."""
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            resp = await client.get(f"{_ollama_base()}/api/tags")
+            resp.raise_for_status()
+            tags = resp.json().get("models") or []
+            return {"reachable": True, "models": len(tags)}
+    except Exception as exc:  # noqa: BLE001
+        return {"reachable": False, "models": 0, "error": str(exc)[:200]}
+
 
 def _ollama_base() -> str:
     return settings.OLLAMA_BASE_URL.rstrip("/")
@@ -59,7 +97,7 @@ def _ollama_base() -> str:
 
 @router.get("/models/hardware")
 async def get_hardware(user=Depends(get_current_user)):
-    return await run_in_threadpool(detect_hardware)
+    return await _cached_hardware()
 
 
 @router.get("/models/catalogue")
@@ -99,15 +137,64 @@ async def _latest_benchmarks(db: AsyncSession) -> dict[str, float]:
         return {}
 
 
-@router.post("/models/recommend")
-async def recommend_models(payload: RecommendIn, db: AsyncSession = Depends(get_db),
-                           user=Depends(get_current_user)):
-    hardware = await run_in_threadpool(detect_hardware)
+async def _recommend_payload(db: AsyncSession, use_case: str | None,
+                             max_context: int | None) -> dict:
+    """Shared POST/GET recommend payload so the two shapes cannot drift."""
+    hardware = await _cached_hardware()
     benchmarks = await _latest_benchmarks(db)
     return {
         "hardware": hardware,
-        "recommendations": recommend(hardware, payload.use_case, payload.max_context,
+        "recommendations": recommend(hardware, use_case, max_context,
                                      benchmarks=benchmarks),
+        "measured_from_benchmarks": sorted(benchmarks),
+    }
+
+
+@router.post("/models/recommend")
+async def recommend_models(payload: RecommendIn, db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    return await _recommend_payload(db, payload.use_case, payload.max_context)
+
+
+@router.get("/models/recommend")
+async def recommend_models_get(use_case: str | None = None,
+                               max_context: int | None = None,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Scriptable recommend-JSON (P3-19): the same ranked payload as
+    POST /models/recommend, via query params, for curl/agents."""
+    return await _recommend_payload(db, use_case, max_context)
+
+
+@router.get("/models/advisor/providers")
+async def advisor_providers(db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """Score the configured providers' live models against this machine
+    (P3-19). Local Ollama models are matched to the catalogue and get
+    the full four-dimension score; cloud models are marked remote
+    (they consume no local memory) and are not given a weighted score.
+    Advisory only — it never changes routing. Ollama reachability is
+    probed so the UI can report a benchmark as unavailable honestly
+    instead of attempting a doomed run."""
+    hardware = await _cached_hardware()
+    benchmarks = await _latest_benchmarks(db)
+    try:
+        live = await llm.list_models(db, user_id=user.id)
+    except Exception:
+        live = []
+    models = [{
+        "id": m.id,
+        "name": m.name,
+        "provider": m.provider,
+        "provider_label": m.provider_label,
+        "context_window": m.context_window,
+        "input_price_per_token_usd": m.input_price_per_token_usd,
+        "output_price_per_token_usd": m.output_price_per_token_usd,
+    } for m in live]
+    return {
+        "hardware": hardware,
+        "models": score_provider_models(hardware, models, benchmarks=benchmarks),
+        "local_providers": {"ollama": await _probe_ollama()},
         "measured_from_benchmarks": sorted(benchmarks),
     }
 
