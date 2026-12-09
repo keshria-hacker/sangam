@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import Depends, HTTPException, Path, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_validator
 from sqlalchemy import LargeBinary, cast, delete, func, literal, or_, select, union_all, update
 from sqlalchemy.dialects.sqlite import insert
@@ -23,6 +23,7 @@ from ..models import (
     Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectMember,
     ProjectPlanItem, ProjectSavedReply, UploadedFile, User,
 )
+from backend.project_pack import pack_sources, pack_summary
 from ..schemas import (
     MAX_PROJECT_PLAN_ITEMS, ProjectPlanId, ProjectPlanIn, ProjectSourceIn, ProjectSourceKind, ProjectSourceSettingsIn,
 )
@@ -1074,6 +1075,80 @@ async def export_project(project_id: str, include_source_text: bool = False,
     if len(response.body) > MAX_PROJECT_SNAPSHOT_BYTES:
         raise HTTPException(status_code=413, detail="Project snapshot exceeds 32 MiB.")
     return response
+
+
+async def _pack_project_bundle(db: AsyncSession, project: Project) -> dict:
+    """P3-1 Pack for AI: pack the project's linked sources (files, saved
+    documents, notes, webpages) into one AI-friendly bundle.
+
+    Reuses the v2 export's source queries and caps (4 MiB source text,
+    1000 linked sources per kind); sources are read as the project owner,
+    exactly like the export, so members may pack too.
+    """
+    owner_id = project.user_id
+    files = select(UploadedFile.id, UploadedFile.filename).join(
+        ProjectFile, ProjectFile.file_id == UploadedFile.id
+    ).where(ProjectFile.project_id == project.id, UploadedFile.visible_to(owner_id))
+    files = files.order_by(UploadedFile.filename, UploadedFile.id)
+    documents = _project_documents(project.id, owner_id)
+    notes = _project_notes(project.id, owner_id)
+    webpages = _project_webpages(project.id, owner_id)
+    source_queries = {
+        "files": files.add_columns(UploadedFile.extracted_text.label("content"), UploadedFile.owner_id),
+        "documents": documents.add_columns(func.coalesce(current_artifact_text(), "").label("content")),
+        "notes": notes.add_columns(NotebookNote.content),
+        "webpages": webpages.add_columns(NotebookSource.notebook_id, UploadedFile.extracted_text.label("content")),
+    }
+    groups = await _portable_sources(db, {
+        kind: query.add_columns(_SOURCE_LINKS[kind][0].source_priority, _SOURCE_LINKS[kind][0].source_trusted)
+        for kind, query in source_queries.items()
+    })
+    triples: list[dict] = []
+    for row in groups.get("files", []):
+        triples.append({"kind": "files", "filename": row.get("filename") or "",
+                        "content": row.get("content")})
+    for row in groups.get("documents", []):
+        triples.append({"kind": "documents", "title": row.get("title") or "",
+                        "content": row.get("content")})
+    for row in groups.get("notes", []):
+        triples.append({"kind": "notes", "title": row.get("title") or "",
+                        "notebook": row.get("notebook") or "",
+                        "content": row.get("content")})
+    for row in groups.get("webpages", []):
+        triples.append({"kind": "webpages", "url": row.get("url") or "",
+                        "content": row.get("content")})
+    return pack_sources(triples, project_name=project.name,
+                        generated_at=datetime.now(UTC).isoformat())
+
+
+@router.get("/projects/{project_id}/pack-preview")
+async def pack_project_preview(project_id: str, db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Preview a Pack for AI: per-file token counts, total tokens, file
+    count and the named excluded/redacted lists — shown BEFORE exporting."""
+    project, _role = await _readable_project(db, project_id, user.id)
+    return pack_summary(await _pack_project_bundle(db, project))
+
+
+@router.get("/projects/{project_id}/pack")
+async def pack_project(project_id: str, format: str = Query("markdown", pattern="^(markdown|xml)$"),
+                       db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Download the Pack for AI: the whole project as one AI-friendly
+    Markdown (default) or XML file, with secret scrubbing applied."""
+    project, _role = await _readable_project(db, project_id, user.id)
+    bundle = await _pack_project_bundle(db, project)
+    text = bundle["text_markdown"] if format == "markdown" else bundle["text_xml"]
+    if len(text.encode("utf-8")) > MAX_PROJECT_SNAPSHOT_BYTES:
+        raise HTTPException(status_code=413, detail="Packed project exceeds 32 MiB.")
+    suffix = "md" if format == "markdown" else "xml"
+    media = "text/markdown" if format == "markdown" else "application/xml"
+    return PlainTextResponse(text, media_type=media, headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'attachment; filename="sangam-project-{project.id}-pack.{suffix}"',
+        "X-Pack-Total-Tokens": str(bundle["total_tokens"]),
+        "X-Pack-File-Count": str(bundle["file_count"]),
+        "X-Pack-Token-Method": bundle["token_method"],
+    })
 
 
 @router.put("/projects/{project_id}/source-settings/{kind}/{source_id}")

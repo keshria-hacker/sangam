@@ -46,6 +46,16 @@ export async function renderProjectsWorkspace(body) {
       <section data-project-members hidden>
         <button type="button" class="btn-secondary" data-export>Export project snapshot</button>
         <label><input type="checkbox" data-export-source-text> Include saved source text</label>
+        <button type="button" class="btn-secondary" data-pack-preview>Pack for AI preview</button>
+        <label>Pack format
+          <select class="provider-key-input" data-pack-format>
+            <option value="markdown">Markdown</option>
+            <option value="xml">XML</option>
+          </select>
+        </label>
+        <button type="button" class="btn-secondary" data-pack-download hidden>Download packed file</button>
+        <button type="button" class="btn-secondary" data-pack-copy hidden>Copy packed file</button>
+        <p class="settings-hint" data-pack-status role="status"></p>
         <button type="button" class="btn-secondary" data-archive>Archive project</button>
         <button type="button" class="btn-secondary" data-delete-project aria-haspopup="dialog">Delete project…</button>
         <section data-project-sharing>
@@ -1327,6 +1337,79 @@ export async function renderProjectsWorkspace(body) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  // P3-1 Pack for AI: preview totals before exporting, then download the
+  // packed file or copy it to the clipboard. Credential files are excluded
+  // (and named) and planted secrets are redacted server-side, so review
+  // the preview's excluded/redacted counts before sharing.
+  const packStatus = members.querySelector('[data-pack-status]');
+  const packDownload = members.querySelector('[data-pack-download]');
+  const packCopy = members.querySelector('[data-pack-copy]');
+  const packFormat = members.querySelector('[data-pack-format]');
+  function packFileName(id, format) {
+    return `sangam-project-${id}-pack.${format === 'xml' ? 'xml' : 'md'}`;
+  }
+  async function fetchPackText(id, format) {
+    const response = await apiGet(`/projects/${encodeURIComponent(id)}/pack?format=${format}`);
+    return response.text();
+  }
+  members.querySelector('[data-pack-preview]').addEventListener('click', async (event) => {
+    const id = projects.value;
+    const button = event.currentTarget;
+    if (!id) return;
+    button.disabled = true;
+    packStatus.textContent = 'Packing preview…';
+    try {
+      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/pack-preview`)).json();
+      const method = data.token_method === 'cl100k_base' ? 'exact token counts' : 'estimated token counts';
+      const excluded = data.excluded.map((entry) => `${entry.path} (${entry.reason})`).join(', ');
+      packStatus.textContent = `${data.file_count} ${data.file_count === 1 ? 'file' : 'files'} · `
+        + `${data.total_tokens.toLocaleString()} tokens (${method})`
+        + (data.redacted_count ? ` · ${data.redacted_count} ${data.redacted_count === 1 ? 'file' : 'files'} with secrets redacted` : '')
+        + (data.excluded_count ? ` · excluded: ${excluded}` : ' · nothing excluded');
+      packDownload.hidden = false;
+      packCopy.hidden = false;
+    } catch (error) {
+      packStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  packDownload.addEventListener('click', async (event) => {
+    const id = projects.value;
+    const button = event.currentTarget;
+    if (!id) return;
+    button.disabled = true;
+    try {
+      const format = packFormat.value;
+      const url = URL.createObjectURL(new Blob([await fetchPackText(id, format)], {
+        type: format === 'xml' ? 'application/xml' : 'text/markdown',
+      }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = packFileName(id, format);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      packStatus.textContent = 'Packed file downloaded. Review it before sharing it.';
+    } catch (error) {
+      packStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  packCopy.addEventListener('click', async (event) => {
+    const id = projects.value;
+    const button = event.currentTarget;
+    if (!id) return;
+    button.disabled = true;
+    try {
+      await navigator.clipboard.writeText(await fetchPackText(id, packFormat.value));
+      packStatus.textContent = 'Packed file copied to clipboard. Review it before pasting it anywhere.';
+    } catch (error) {
+      packStatus.textContent = error.message;
     } finally {
       button.disabled = false;
     }
