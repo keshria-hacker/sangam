@@ -1777,6 +1777,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/voice/voices` | Yes | Available voices |
 | GET | `/api/voice/status` | Yes | Voice engine availability and the per-request narration text limit |
 | POST | `/api/voice/vad` | Yes | Voice activity detection: deterministic energy/silence segmentation of a WAV recording, no engine needed (SG-0678) |
+| GET | `/api/voice/engine` | Yes | Local speech-engine status: configured base URL, reachable/unreachable, engine name/version when it answers (Phase 3 P3-9) |
+| POST | `/api/voice/engine/test` | Yes | Probe a local speech-engine base URL (loopback/private hosts only); returns reachable/unreachable + engine identity (Phase 3 P3-9) |
 | POST | `/api/voice/summarize` | Yes | Summarize a recording: staged STT + deterministic extractive summary of the transcript (SG-0683) |
 | POST | `/api/voice/summarize-text` | Yes | Summarize an existing transcript with the same extractive summarizer (SG-0683) |
 | POST | `/api/voice/detect-language` | Yes | Audio-language detection: engine-reported language first, local stopword detector over the transcript second, unknown when neither can say (SG-0684) |
@@ -1973,6 +1975,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/memory/notes/{id}` | Yes | One Markdown memory note (Batch 9) |
 | POST | `/api/memory/notes/normalize` | Yes | Merge duplicate Markdown notes, with report (Batch 9) |
 | GET | `/api/research/search-provider` | Yes | Effective search provider and the account's web-search preference |
+| GET | `/api/research/source-plugins` | Yes | Registered research-source plugins with their status (Phase 3 P3-8; federated scholar MCP is a follow-up, listed as planned) |
 | POST | `/api/research/jobs` | Yes | Create a deep-research job (Batch 9) |
 | GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account |
 | GET | `/api/research/jobs/{id}` | Yes | Research job state (Batch 9) |

@@ -142,11 +142,12 @@ class CrawlPage(Base):
 
 class CrawlResumeState(Base):
     """P3-8: persisted crawl frontier for one crawl job. A NEW table
-    (no Alembic revision needed — see ResearchRunLedger). When a
-    crawl ends cancelled or page-budget-exhausted with frontier
-    left, the route saves the state here; a resume re-runs the SAME
-    job row from the saved frontier instead of restarting, and no
-    page is re-fetched (the visited set is restored)."""
+    (mirrored by Alembic revision ``eb6226b27b00`` — see
+    ResearchRunLedger). When a crawl ends cancelled or
+    page-budget-exhausted with frontier left, the route saves the
+    state here; a resume re-runs the SAME job row from the saved
+    frontier instead of restarting, and no page is re-fetched (the
+    visited set is restored)."""
 
     __tablename__ = "crawl_resume_states"
 

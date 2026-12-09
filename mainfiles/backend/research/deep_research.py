@@ -178,11 +178,11 @@ class ResearchJob(Base):
 
 class ResearchRunLedger(Base):
     """P3-8: one row per research job holding the pipeline-upgrade
-    metadata. A NEW table (not new columns on ResearchJob) so no
-    Alembic revision is needed — ``create_all`` creates a missing
-    table on existing databases, a missing column would not be.
-    Every column is a JSON blob; a job with no ledger row (created
-    before P3-8, or a failed run) degrades to the pre-P3-8 shape."""
+    metadata. A NEW table (not new columns on ResearchJob); the
+    Alembic revision ``eb6226b27b00`` mirrors it (the live path is
+    still startup ``create_all``). Every column is a JSON blob; a job
+    with no ledger row (created before P3-8, or a failed run)
+    degrades to the pre-P3-8 shape."""
 
     __tablename__ = "research_run_ledger"
 
