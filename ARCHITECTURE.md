@@ -307,6 +307,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `media_jobs_routes.py` | Media jobs (`/media-jobs`, approve/cancel/retry) |
 | `media_pipeline_routes.py` | Media pipeline: voice dub/chunked TTS/audiobook + diagram validate/verify/export (`/voice/dub`, `/voice/tts/chunked`, `/diagrams/*`) |
 | `media_routes.py` | Media upload/serve/claim (`/media/*`) |
+| `motion_routes.py` | Motion explainer studio (`/motion/engines`, `/motion/templates`) — engine status + scene templates (Phase 3 P3-41) |
 | `memory_access.py` | Memory visibility helpers (`visible_memory_filters`, `require_visible_memory`) — no routes of its own |
 | `memory_research_routes.py` | Memory observations (`/memory/observations*`) |
 | `memory_routes.py` | Typed memory CRUD + export/import/claim/forget (`/memory`) |
@@ -465,7 +466,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 |-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
 | **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
-| **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
+| **Create** | `create.*` | 10 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data, Writing Studio (Phase 3 P3-6), Motion (Phase 3 P3-41). |
 | **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
 | **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
@@ -1351,7 +1352,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 118 frontend JS files (1 `app.js` + 3 `core/` + 84 `features/` + 23 `shared/` + 7
+all 119 frontend JS files (1 `app.js` + 3 `core/` + 85 `features/` + 23 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1642,6 +1643,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/media-jobs` | Yes | Create a media worker job, runs in background (Phase 4); the job result records the engine recipient (`recipient`, per-stage `recipient` + top-level `recipients` for pipelines) on every terminal path (SG-0139); video kinds (P1 vision cluster, SG-0696/0697): `video_frames` (ffprobe probe + timestamped frame inventory, frames saved as image media attachments) and `video_summary` (frames + audio-track transcript via staged STT + deterministic extractive summary; frames are merged into the result before transcription, so a no-engine failure still preserves them) |
 | GET | `/api/media-jobs` | Yes | List media jobs (Phase 4) |
 | GET | `/api/media-jobs/{id}` | Yes | Poll one media job (Phase 4) |
+| GET | `/api/motion/engines` | Yes | Motion explainer engine status: which render engine is available (Manim CE via `SANGAM_MOTION_ENGINE_PYTHON`, manimgx unavailable here, fake engine never API-selectable) + honest unavailability reason (Phase 3 P3-41) |
+| GET | `/api/motion/templates` | Yes | Motion explainer scene templates (Fourier, Projectile) with declared steps + timestamps (Phase 3 P3-41) |
 | POST | `/api/media-jobs/{id}/approve` | Yes | Resume a checkpoint-paused pipeline job; revision cap enforced (Batch 11) |
 | POST | `/api/media-jobs/{id}/cancel` | Yes | Request cooperative cancel of a media job; stops after the current stage/span, keeps partial results, status `cancelled` (P1 resilience, SG-0429) |
 | POST | `/api/media-jobs/{id}/retry` | Yes | Start a fresh attempt of a failed or cancelled media job as a new job with the same kind+input; the original row stays as the record, other statuses are 409, wrong owner is 404 (P1 continue-retry, SG-0379) |
