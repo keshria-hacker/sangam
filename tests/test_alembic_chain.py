@@ -49,7 +49,12 @@ import backend.api  # noqa: F401 - registers all route-module models
 # it lazily inside functions, so init_db registers it explicitly and
 # the builder must too, or the create_all side of the comparison
 # silently drops the table while the Alembic side has it.
+# P3-63/64 (2026-12-10): same trap for quality_loop, run_memory and
+# embedding_guard — init_db registers them explicitly; the route
+# modules import them at top level today, but the builder must not
+# depend on that.
 from backend import durable_conversations, hook_monitor, phone_approval  # noqa: F401
+from backend import embedding_guard, quality_loop, run_memory  # noqa: F401
 from backend.database import Base
 from backend.models import message_history_index
 from sqlalchemy.ext.asyncio import create_async_engine
