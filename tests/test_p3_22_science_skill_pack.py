@@ -420,7 +420,10 @@ def test_skill_index_includes_new_skills_and_check_passes():
         (_ROOT / "mainfiles" / "backend" / "skills" / "index.json")
         .read_text(encoding="utf-8")
     )
-    assert len(index["skills"]) == 39
+    # Coordinator (2026-12-10, P3-54): the engineering pack gained
+    # `diagnosing-bugs` + `glossary`, so the index count moves 39 -> 41
+    # (P3-22 precedent — the pin moves when skills are added).
+    assert len(index["skills"]) == 41
     by_id = {s["id"]: s for s in index["skills"]}
     for skill_id in NEW_SKILL_IDS:
         assert by_id[skill_id]["pack"] == "science-essentials"

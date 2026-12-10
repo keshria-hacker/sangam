@@ -259,7 +259,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 77 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 78 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -293,6 +293,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `engineering_routes.py` | Engineering pipelines (`/engineering/*`) |
 | `eval_routes.py` | Eval tasks + results (`/evals/*`) |
 | `extensions_routes.py` | Extensions (`/extensions`, enable/disable) |
+| `failure_modes_routes.py` | Failure-mode skills (`/projects/{project_id}/grill|glossary|diagnose|handoff`) — grill interview, per-project glossary, diagnosing-bugs run mode, handoff doc (Phase 3 P3-54) |
 | `features_routes.py` | Feature flags (`/features`, toggles) |
 | `files_routes.py` | Document upload (validation → storage → extraction → RAG index) |
 | `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) + provider-model scoring against this machine (Phase 3 P3-19: `GET /models/recommend`, `GET /models/advisor/providers`) |
@@ -2032,6 +2033,17 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/engineering/{spec_id}/chain/advance` | Yes | Advance the the spec chain chain stage (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/finish` | Yes | Finish chain; gated on package-referencing review verdicts (Deep-read Wave-2) |
 | POST | `/api/engineering/{pid}/chain/converge` | Yes | Convergence loop: re-run stored checks until converged, round cap 3, stall detection (Phase 3 P3-12) |
+| POST | `/api/projects/{project_id}/grill` | Yes | Start a grill interview (Phase 3 P3-54): one question per round over 7 design branches, hard cap 10 rounds (7 branches + up to 3 clarification follow-ups; a vague answer re-asks the same branch and counts against the cap) |
+| GET | `/api/projects/{project_id}/grill/{session_id}` | Yes | Grill session state (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/grill/{session_id}/answer` | Yes | Answer a grill question (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/grill/{session_id}/finish` | Yes | Finish a grill interview — writes GLOSSARY.md + ADR notes as versioned project artifacts, with cap-left-open branches listed as open items (Phase 3 P3-54) |
+| GET | `/api/projects/{project_id}/glossary` | Yes | Read the project's GLOSSARY.md (Phase 3 P3-54) |
+| PUT | `/api/projects/{project_id}/glossary` | Yes | Save the project's GLOSSARY.md (every save is a new version; the agent loop loads it every turn as a `[Project glossary]` system message) (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/diagnose` | Yes | Start a diagnosing-bugs run (Phase 3 P3-54): strict phase order reproduce → minimise → hypothesise → instrument → fix → regression-test |
+| GET | `/api/projects/{project_id}/diagnose/{session_id}` | Yes | Diagnosing-bugs session state (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/diagnose/{session_id}/advance` | Yes | Advance a diagnosing-bugs session; reproduce must record `reproduced: true` + failing output, fix before red is 409, completion needs a passing regression step (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/handoff` | Yes | Write a structured handoff doc (goal / decisions / done / pending / glossary terms / next step) as a versioned project artifact, optionally derived from a run record (Phase 3 P3-54) |
+| GET | `/api/projects/{project_id}/handoff/latest` | Yes | Latest handoff's parsed resume context + resume prompt for a fresh run (Phase 3 P3-54) |
 | GET | `/api/engineering/{pid}/chain/converge` | Yes | Latest convergence round report (Phase 3 P3-12) |
 | POST | `/api/engineering/{pid}/chain/bugs` | Yes | Record a bug (assess) on a pipeline (Phase 3 P3-12) |
 | GET | `/api/engineering/{pid}/chain/bugs` | Yes | List a pipeline's bugs with latest status (Phase 3 P3-12) |
