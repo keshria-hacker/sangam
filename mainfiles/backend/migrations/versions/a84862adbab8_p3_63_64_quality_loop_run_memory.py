@@ -1,7 +1,7 @@
 """p3-63/64: quality loop + run-memory tables
 
 Revision ID: a84862adbab8
-Revises: fa40fdcf16c8
+Revises: 556d81008694
 Create Date: 2026-12-10
 
 Phase 3 P3-63/64 merge (2026-12-10): creates the 7 tables the two
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = 'a84862adbab8'
-down_revision: str | Sequence[str] | None = 'fa40fdcf16c8'
+down_revision: str | Sequence[str] | None = '556d81008694'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
