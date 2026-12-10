@@ -294,7 +294,11 @@ def test_docs_table_matches_live_routes():
     # (scopes, roundtable, slides, scenario, scenario/advance, PBL
     # ×5; tour, domains, review, mind-map) — pin moves 775 -> 789;
     # the §13.2 table rows land with this same consolidation.
-    assert len(live) == 789, f"expected 789 live routes, found {len(live)}"
+    # Coordinator (2026-12-10): the 13 P3-63 + 5 P3-64 routes landed
+    # (quality-loop ×13; run summary, approaches, reuse-approach,
+    # embedding-consistency, embedding-reembed) — pin moves 789 -> 807;
+    # the §13.2 table rows land with this same consolidation.
+    assert len(live) == 807, f"expected 807 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -326,7 +330,10 @@ def test_docs_table_matches_live_routes():
     # Coordinator (2026-12-10): the 10 P3-61 + 4 P3-62 §13.2 rows
     # landed in ARCHITECTURE.md, so the table pin moves 775 -> 789
     # too.
-    assert len(table) == 789, f"expected 789 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-10): the 13 P3-63 + 5 P3-64 §13.2 rows
+    # landed in ARCHITECTURE.md, so the table pin moves 789 -> 807
+    # too.
+    assert len(table) == 807, f"expected 807 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -407,8 +414,11 @@ def test_ia_counts_match_architecture():
         # 119 -> 121 (features/setup-presets/setup_presets.js,
         # shared/tweaks.js); same arrangement — the doc update is the
         # coordinator's.
+        # NOTE (coordinator, 2026-12-10): P3-63 added
+        # features/runs/quality.js, so frontend_js_files 121 -> 122
+        # on the merged tree.
         "settings_custom_sections": 20,
-        "frontend_js_files": 121,
+        "frontend_js_files": 122,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

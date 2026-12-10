@@ -89,6 +89,8 @@
 │   │   │   ├── image_routes.py         # /image/*
 │   │   │   ├── learn_routes.py         # /learn/*
 │   │   │   ├── quality_routes.py       # /quality/preview
+│   │   │   ├── quality_loop_routes.py  # /api/quality-loop/* (P3-63)
+│   │   │   ├── run_memory_routes.py    # /api/runs/{id}/summary, /api/runs/approaches, /api/memory/embedding-* (P3-64)
 │   │   │   ├── spec_routes.py          # /spec/build, /spec/to-task
 │   │   │   ├── spec_workflow_routes.py   # /projects/{id}/specs, /engineering/{id}/chain/* (P3-12)
 │   │   │   ├── runs_routes.py          # /runs history
@@ -259,7 +261,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 78 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 80 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -323,8 +325,10 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `prompts_routes.py` | Personal prompt library (`/prompts`, SG-0722: save/categorise/search/reuse, use_count) |
 | `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status + auto-assign role defaults (`POST /settings/providers/{id}/auto-assign`, Phase 3 P3-28) |
 | `quality_routes.py` | Quality checks (`/quality/preview`, check, humanize, report, lint, adhd-style) |
+| `quality_loop_routes.py` | Agent quality loop (Phase 3 P3-63): capability graph, per-capability criteria, trace scoring, versioned eval datasets, compare-models, before/after measurements (`/quality-loop/*`) |
 | `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) + quota-aware health + fallback-chain preview (`GET /routing/health`, `POST /routing/fallback-chain`, Phase 3 P3-26) |
 | `run_guardrails_routes.py` | Run guardrails (Phase 3 P3-3): run budgets (`/run-budgets`), run triggers (`/run-triggers`), permission inbox (`/approvals/pending`, `/approvals/{id}/decide`), tool-call journal (`/runs/{run_id}/tool-journal`) |
+| `run_memory_routes.py` | Run-memory (Phase 3 P3-64): run summaries (`/runs/{run_id}/summary`), successful approaches (`/runs/approaches`, `/runs/{run_id}/reuse-approach`), embedding-consistency guard (`/memory/embedding-consistency`, `/memory/embedding-reembed`) |
 | `redteam_routes.py` | Red-team guardrail probing (Phase 3 P3-5): probe list (`/redteam/probes`), run corpus (`/redteam/run`) |
 | `runs_routes.py` | Runs (`/runs`, `/runs/live`, live run board `GET …/runs/{run_id}/board`, pre-run estimate `POST /runs/estimate`) (Phase 3 P3-11) |
 | `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`); PoC-validated review (`/security-review/poc-run`, `/security-review/taxonomy`) (Phase 3 P3-14) |
@@ -1355,7 +1359,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 121 frontend JS files (1 `app.js` + 3 `core/` + 86 `features/` + 24 `shared/` + 7
+all 122 frontend JS files (1 `app.js` + 3 `core/` + 87 `features/` + 24 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -2246,6 +2250,24 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/devqa/chat/folders/{folder_id}/chats` | Yes | Add a chat to a folder (Batch 12) |
 | POST | `/api/devqa/chat/presets/share` | Yes | Share a model preset (settings only, never keys/history) (Batch 12) |
 | GET | `/api/devqa/chat/presets` | Yes | List model presets (Batch 12) |
+| GET | `/api/quality-loop/capabilities` | Yes | List derived capabilities with their trace basis (Phase 3 P3-63) |
+| POST | `/api/quality-loop/capabilities/{capability}/criteria` | Yes | Save a new version of per-capability eval criteria (Phase 3 P3-63) |
+| GET | `/api/quality-loop/capabilities/{capability}/criteria` | Yes | Latest criteria version for a capability (Phase 3 P3-63) |
+| GET | `/api/quality-loop/runs/{run_id}/score` | Yes | Score a finished run's trace against its capability criteria, with per-check evidence; 409 for a running run (Phase 3 P3-63) |
+| POST | `/api/quality-loop/datasets` | Yes | Create a versioned eval dataset (Phase 3 P3-63) |
+| GET | `/api/quality-loop/datasets` | Yes | List eval datasets (Phase 3 P3-63) |
+| POST | `/api/quality-loop/datasets/{name}/collect` | Yes | Collect failed/low-scoring traces into a new dataset version (Phase 3 P3-63) |
+| GET | `/api/quality-loop/datasets/{name}/versions/{version}` | Yes | Read one pinned dataset version (Phase 3 P3-63) |
+| POST | `/api/quality-loop/datasets/{name}/versions/{version}/score` | Yes | Score a pinned dataset version (Phase 3 P3-63) |
+| GET | `/api/quality-loop/compare-models` | Yes | Re-score recorded calls per provider/model (recorded labels only; unlabelled calls counted and excluded) (Phase 3 P3-63) |
+| POST | `/api/quality-loop/measurements` | Yes | Record a before/after improve measurement pinned to a dataset version (Phase 3 P3-63) |
+| GET | `/api/quality-loop/measurements` | Yes | List improve measurements with their deltas (Phase 3 P3-63) |
+| GET | `/api/quality-loop/tools/costs` | Yes | Tool cost tiers + destructiveness declarations (Phase 3 P3-63) |
+| GET | `/api/runs/{run_id}/summary` | Yes | Two-level summary of a completed run: per-turn summaries feeding a run-level summary, extractive by default (Phase 3 P3-64) |
+| GET | `/api/runs/approaches` | Yes | Find successful approaches by task goal; each shows its source run, reuse count and last outcome (Phase 3 P3-64) |
+| POST | `/api/runs/{run_id}/reuse-approach` | Yes | Mark an approach reused on a run (Phase 3 P3-64) |
+| GET | `/api/memory/embedding-consistency` | Yes | Embedding-model consistency status: ok / never_recorded / model_changed (Phase 3 P3-64) |
+| POST | `/api/memory/embedding-reembed` | Yes | Record a re-embed pass, clearing the model-change block (Phase 3 P3-64) |
 
 #### Backward compatibility policy (SG-0602, 2026-12-05)
 
