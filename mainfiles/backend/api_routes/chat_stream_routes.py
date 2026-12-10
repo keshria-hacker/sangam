@@ -224,6 +224,27 @@ async def telemetry_opted_in_for_user(db, user_id: str, request=None) -> bool:
         return False
 
 
+def _prices_for_model_id(
+    model_id: str, default: tuple[float | None, float | None],
+) -> tuple[float | None, float | None]:
+    """Per-token (input, output) prices for ``model_id`` (P3-26).
+
+    Resolves the model to its litellm id and looks prices up in the
+    LiteLLM cost table; anything unknown (unresolvable model, no table
+    entry) falls back to ``default`` — an unknown price stays unknown,
+    it is never replaced with a made-up rate.
+    """
+    try:
+        from ..providers.pricing import model_prices
+        from ..quota_routing import split_model_id
+
+        _provider, litellm_id = split_model_id(model_id)
+        prices = model_prices(litellm_id) if litellm_id else None
+        return prices if prices is not None else default
+    except Exception:  # noqa: BLE001 — pricing is best-effort, never fatal
+        return default
+
+
 async def _chat_image_provider(model_id: str) -> str | None:
     if gemini_accepts_chat_images(model_id):
         return "gemini"
@@ -1196,6 +1217,14 @@ async def chat_stream(  # noqa: PLR0912
             media = GeneratedMediaBuffer()
             usage_totals: dict[str, int] = {}
             response_message_id = uuid.uuid4().hex[:12]
+            # P3-26: fallback + answering-model tracking. The answering
+            # model/provider (which may differ from the requested one
+            # after a fallback) is read off the stream events; the
+            # fallback note arrives on the answering attempt's
+            # message_start metadata.
+            fallback_info: dict | None = None
+            answered_model_id: str | None = None
+            answered_provider: str | None = None
             # SG-0174 (D-DOC2-3): provider telemetry is opt-in. Resolve the
             # caller's choice once per stream; unknown or opted-out means
             # the in-memory ledger records nothing for this stream.
@@ -1285,8 +1314,16 @@ async def chat_stream(  # noqa: PLR0912
                         details["provider_cost_usd"] = provider_cost_usd
                 if usage_totals:
                     details["usage"] = usage_totals
+                    # P3-26: cost from the ANSWERING model's prices when
+                    # a fallback switched models; the requested model's
+                    # prices otherwise. Unknown prices stay unknown.
                     input_price = model_info.input_price_per_token_usd
                     output_price = model_info.output_price_per_token_usd
+                    if (fallback_info and answered_model_id
+                            and answered_model_id != payload.model):
+                        answered_prices = _prices_for_model_id(
+                            answered_model_id, (input_price, output_price))
+                        input_price, output_price = answered_prices
                     if (
                         not payload.reply_media and input_price is not None and output_price is not None
                         and {"input_tokens", "output_tokens"} <= usage_totals.keys()
@@ -1294,6 +1331,11 @@ async def chat_stream(  # noqa: PLR0912
                         cost = usage_totals["input_tokens"] * input_price + usage_totals["output_tokens"] * output_price
                         if 0 <= cost < float("inf"):
                             details["estimated_cost_usd"] = cost
+                # P3-26: the fallback that produced this reply, when one
+                # happened — stored with the turn and in the analytics
+                # ledger, so the Usage view can count it.
+                if fallback_info:
+                    details["fallback"] = fallback_info
                 details["stage_timings_ms"] = stage_timings.as_dict()
                 return details
 
@@ -1420,6 +1462,23 @@ async def chat_stream(  # noqa: PLR0912
                     **({"tool_prompt": tool_prompt} if allow_tools else {}),
                     **({"reply_media": payload.reply_media} if payload.reply_media else {}),
                 ):
+                    # P3-26: the answering attempt announces itself on
+                    # every event (provider/model of the builder that
+                    # produced it). The fallback note arrives on the
+                    # answering attempt's message_start metadata; it is
+                    # re-emitted as a route-level event (the
+                    # web_search_auto pattern) so Chat can show the
+                    # switch, and recorded for the ledger below.
+                    if event.model:
+                        answered_model_id = event.model
+                    if event.provider:
+                        answered_provider = event.provider
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and isinstance(event.metadata.get("fallback"), dict)):
+                        fallback_info = event.metadata["fallback"]
+                        yield sse_event(
+                            json.dumps(fallback_info), event="provider_fallback")
                     if event.type == ResponseEventType.ERROR:
                         failed = await finish_failed_attempt(event.error.category if event.error else "unknown")
                         if failed:
@@ -1451,12 +1510,26 @@ async def chat_stream(  # noqa: PLR0912
                             try:
                                 from ..contracts import telemetry_ledger
 
+                                # P3-26: pass real prices so the ledger's
+                                # cost stops being 0.0 (D-P326-8) — the
+                                # answering model's prices when a fallback
+                                # switched models, else the requested
+                                # model's. Prices are per token; the
+                                # ledger takes per-1k prices.
+                                in_price = model_info.input_price_per_token_usd
+                                out_price = model_info.output_price_per_token_usd
+                                if (fallback_info and answered_model_id
+                                        and answered_model_id != payload.model):
+                                    in_price, out_price = _prices_for_model_id(
+                                        answered_model_id, (in_price, out_price))
                                 telemetry_ledger.record(
                                     provider=event.provider or "unknown",
                                     model=event.model or payload.model,
                                     latency_ms=(time.monotonic() - stream_started_at) * 1000.0,
                                     input_tokens=event.usage.input_tokens or 0,
                                     output_tokens=event.usage.output_tokens or 0,
+                                    input_price_per_1k=(in_price * 1000.0 if in_price is not None else 0.0),
+                                    output_price_per_1k=(out_price * 1000.0 if out_price is not None else 0.0),
                                     correlation_id=request_id,
                                 )
                             except Exception:
@@ -1776,13 +1849,16 @@ async def chat_stream(  # noqa: PLR0912
                     from ..analytics import events as _ae, record_event as _record
 
                     analytics_properties = {
-                        "model": payload.model,
-                        "provider": model_info.provider_id,
+                        # P3-26: attribute the turn to the provider/model
+                        # that actually answered, not the requested one.
+                        "model": answered_model_id or payload.model,
+                        "provider": answered_provider or model_info.provider_id,
                         "duration_ms": generation["duration_ms"],
                         "first_text_ms": first_text_ms,
                         "input_tokens": usage_totals.get("input_tokens"),
                         "output_tokens": usage_totals.get("output_tokens"),
                         "estimated_cost_usd": generation.get("estimated_cost_usd"),
+                        **({"fallback": fallback_info} if fallback_info else {}),
                     }
                     await _record(
                         stream_db, current_user.id, _ae.MESSAGE_SENT, analytics_properties,

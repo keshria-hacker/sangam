@@ -9,6 +9,7 @@ The async API functions resolve their implementation from the providers package
 at call time, so patching either ``backend.llm.<name>`` or
 ``backend.providers.<name>`` works in tests.
 """
+import contextlib
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -167,7 +168,76 @@ async def resolve_api_key(provider_id: str, db: Any, *, user_id: str | None = No
     return await providers.resolve_api_key(provider_id, db, user_id=user_id)
 
 
-async def stream_completion(  # noqa: PLR0913
+# ---------------------------------------------------------------------------
+# Quota-aware fallback (P3-26, D-P326-2/3/4/5/6/7/12)
+# ---------------------------------------------------------------------------
+
+async def _guard_provider(chain: Any, provider_id: str) -> None:
+    """Raise if ``provider_id`` cannot serve right now (hourly quota / circuit).
+
+    This is the Phase 7 guard, factored out so both stream entry points
+    share it. A guard failure is a failed *attempt* for fallback
+    purposes (the provider cannot serve now), but it records no breaker
+    failure — the breaker only counts real provider calls.
+    """
+    quota = chain.quotas.get(provider_id)
+    if quota:
+        ok, reason = quota.check()
+        if not ok:
+            raise RuntimeError(f"Provider {provider_id}: {reason}")
+    await chain.breakers.get(provider_id).guard()
+
+
+async def _next_fallback_model(
+    chain: Any,
+    db: Any,
+    user_id: str | None,
+    requested_model_id: str,
+    tried: list[str],
+    *,
+    holder: dict[str, Any],
+) -> str | None:
+    """Next untried model in the lazily-resolved fallback chain (D-P326-7).
+
+    The chain is built once, after the first failure, from the user's
+    combos + the live catalog's same-model cross-provider matches; the
+    happy path never pays for it. ``holder`` carries the cached chain.
+    """
+    if holder.get("chain") is None:
+        from .quota_routing import load_user_combos, resolve_fallback_chain
+
+        combos = await load_user_combos(db, user_id)
+        try:
+            available = await list_models(db, user_id=user_id)
+        except Exception:  # noqa: BLE001 — no catalog means no implicit chain
+            available = []
+        holder["chain"] = resolve_fallback_chain(
+            requested_model_id,
+            combos,
+            available,
+            provider_order=chain.provider_order,
+            cooled_down_providers=chain.cooled_down_providers(),
+        )
+    for candidate in holder["chain"]:
+        if candidate not in tried:
+            return candidate
+    return None
+
+
+def _fallback_reason(error: Any) -> dict[str, Any]:
+    """Fallback metadata for the answering attempt's message_start (D-P326-9)."""
+    from .quota_routing import is_quota_error
+
+    category = getattr(error, "category", None)
+    category_value = getattr(category, "value", category)
+    return {
+        "error_category": str(category_value) if category_value is not None else "unknown",
+        "error_message": str(getattr(error, "message", error) or "")[:500],
+        "quota": bool(is_quota_error(error)),
+    }
+
+
+async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one linear attempt loop + fallback bookkeeping; splitting would scatter the give-up path
     model_id: str,
     messages: list[dict],
     db: Any,
@@ -181,55 +251,95 @@ async def stream_completion(  # noqa: PLR0913
 
     Phase 7: wrapped with the fallback chain's circuit breaker + quota.
     Records success/failure so the UI can show provider health.
+
+    P3-26: on a fallback-eligible failure (429 / 5xx / timeout /
+    quota-exceeded) before the first chunk, the next model in the
+    fallback chain answers instead (combos first, then same-model
+    cross-provider matches; at most 4 fallbacks). Once a chunk has
+    been yielded the error propagates unchanged — a half-streamed
+    reply is never restarted on another provider. When every provider
+    fails, the FIRST provider's original exception is re-raised.
+    Fallback here is silent (no event channel on this path); the
+    reporting path is :func:`stream_response_events`.
     """
     from . import providers
     from .providers.fallback_chain import get_fallback_chain
-
-    # Resolve provider_id from model_id for circuit breaker tracking
-    provider_id = None
-    try:
-        info = _resolve_model(model_id)
-        provider_id = info.provider_id if info else None
-    except Exception:
-        pass
+    from .quota_routing import MAX_FALLBACK_ATTEMPTS, is_fallback_eligible, is_quota_error
+    from .response_events import normalize_error
 
     chain = get_fallback_chain()
-    if provider_id:
-        # Quota + circuit breaker guard (raises if open/exceeded)
-        quota = chain.quotas.get(provider_id)
-        if quota:
-            ok, reason = quota.check()
-            if not ok:
-                raise RuntimeError(f"Provider {provider_id}: {reason}")
-        breaker = chain.breakers.get(provider_id)
-        try:
-            await breaker.guard()
-        except Exception:
-            # Circuit open — record and re-raise so caller sees the real error
-            raise
+    model_to_try = model_id
+    tried: list[str] = []
+    first_raised: BaseException | None = None
+    holder: dict[str, Any] = {"chain": None}
 
-    try:
-        async for chunk in providers.stream_completion(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort,
-            user_id=user_id,
-        ):
-            yield chunk
-        # Success: record it
-        if provider_id:
-            await chain.breakers.get(provider_id).record_success()
-            if provider_id in chain.quotas:
-                chain.quotas[provider_id].record()
-    except Exception:
-        # Failure: trip the breaker
+    while True:
+        tried.append(model_to_try)
+        provider_id = None
+        try:
+            info = _resolve_model(model_to_try)
+            provider_id = info.provider_id if info else None
+        except Exception:
+            pass
+
+        guard_exc: BaseException | None = None
         if provider_id:
             try:
-                await chain.breakers.get(provider_id).record_failure()
-            except Exception:
-                pass
-        raise
+                await _guard_provider(chain, provider_id)
+            except Exception as exc:  # noqa: BLE001 — guard failure is an attempt failure
+                guard_exc = exc
+        if guard_exc is not None:
+            if first_raised is None:
+                first_raised = guard_exc
+            eligible = True  # a provider that cannot serve now is always skippable
+        else:
+            yielded_anything = False
+            try:
+                async for chunk in providers.stream_completion(
+                    model_to_try, messages, db, temperature, max_tokens, reasoning_effort,
+                    user_id=user_id,
+                ):
+                    yielded_anything = True
+                    yield chunk
+            except Exception as exc:
+                if yielded_anything:
+                    # Content already left the building: no fallback,
+                    # propagate the failure that actually happened.
+                    if provider_id:
+                        with contextlib.suppress(Exception):
+                            await chain.breakers.get(provider_id).record_failure()
+                    raise
+                if first_raised is None:
+                    first_raised = exc
+                normalized = normalize_error(exc, provider=provider_id, model=model_to_try)
+                eligible = is_fallback_eligible(normalized)
+                if provider_id:
+                    with contextlib.suppress(Exception):
+                        await chain.breakers.get(provider_id).record_failure()
+                    if is_quota_error(normalized):
+                        chain.record_quota_exhausted(
+                            provider_id,
+                            retry_after_seconds=normalized.retry_after_seconds,
+                            reason=str(getattr(normalized.category, "value", normalized.category)),
+                        )
+            else:
+                # Success: record it
+                if provider_id:
+                    await chain.breakers.get(provider_id).record_success()
+                    if provider_id in chain.quotas:
+                        chain.quotas[provider_id].record()
+                return
+
+        if not eligible or len(tried) - 1 >= MAX_FALLBACK_ATTEMPTS:
+            raise first_raised  # type: ignore[misc]  # the original error, preserved
+        next_model = await _next_fallback_model(
+            chain, db, user_id, model_id, tried, holder=holder)
+        if next_model is None:
+            raise first_raised  # type: ignore[misc]  # no fallback exists: original error
+        model_to_try = next_model
 
 
-async def stream_response_events(  # noqa: PLR0913
+async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one linear attempt loop + fallback bookkeeping; splitting would scatter the give-up path
     model_id: str,
     messages: list[dict],
     db: Any,
@@ -252,54 +362,225 @@ async def stream_response_events(  # noqa: PLR0913
     Phase 8 (D6): wrapped with the fallback chain's circuit breaker + quota,
     same as stream_completion. This is the chat request path, so provider
     health now reflects real chat traffic.
+
+    P3-26: on a fallback-eligible failure (429 / 5xx / timeout /
+    quota-exceeded) BEFORE the first content event, the next model in
+    the fallback chain answers instead (combos first, then same-model
+    cross-provider matches; at most 4 fallbacks). Pre-content events
+    (``message_start``) are buffered and discarded on a failed attempt,
+    so the consumer never sees a dead attempt; once content has been
+    yielded, errors pass through unchanged. When every provider fails,
+    the FIRST attempt's original ERROR event is yielded. The answering
+    attempt's ``message_start`` carries ``metadata["fallback"]``
+    (from/to model + provider, reason, error category) so the chat
+    route can surface the switch and attribute usage to the provider
+    that actually answered (D-P326-9).
     """
     from . import providers
     from .providers.fallback_chain import get_fallback_chain
-
-    provider_id = None
-    try:
-        info = _resolve_model(model_id)
-        provider_id = info.provider_id if info else None
-    except Exception:
-        pass
+    from .quota_routing import (
+        MAX_FALLBACK_ATTEMPTS,
+        is_fallback_eligible,
+        is_quota_error,
+        split_model_id,
+    )
+    from .response_events import ResponseEventType, normalize_error
 
     chain = get_fallback_chain()
-    if provider_id:
-        quota = chain.quotas.get(provider_id)
-        if quota:
-            ok, reason = quota.check()
-            if not ok:
-                raise RuntimeError(f"Provider {provider_id}: {reason}")
-        breaker = chain.breakers.get(provider_id)
-        try:
-            await breaker.guard()
-        except Exception:
-            raise
+    model_to_try = model_id
+    tried: list[str] = []
+    holder: dict[str, Any] = {"chain": None}
+    # The first failed attempt, preserved verbatim for the give-up path
+    # (D-P326-5): its buffered pre-content events + its ERROR event, or
+    # the exception it raised when no ERROR event exists.
+    first_error_events: list[Any] | None = None
+    first_raised: BaseException | None = None
+    # Which form the FIRST failure took (D-P326-5): "events" (an ERROR
+    # event was yielded) or "raise" (an exception / guard failure).
+    # The give-up path honours the first failure's form, even when a
+    # later attempt failed differently.
+    first_failure_kind: str | None = None
+    fallback_info: dict[str, Any] | None = None
 
-    try:
-        async for event in providers.stream_response_events(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort,
-            message_id, request_id,
-            user_id=user_id,
-            **({"sampling": sampling} if sampling else {}),
-            **({"allow_tools": False} if not allow_tools else {}),
-            **({"tool_names": tool_names} if tool_names is not None else {}),
-            **({"ollama_details": ollama_details} if ollama_details is not None else {}),
-            **({"tool_prompt": tool_prompt} if tool_prompt is not None else {}),
-            **({"reply_media": reply_media} if reply_media else {}),
-        ):
-            yield event
-        if provider_id:
-            await chain.breakers.get(provider_id).record_success()
-            if provider_id in chain.quotas:
-                chain.quotas[provider_id].record()
-    except Exception:
+    def _synthetic_error_events(
+        error_provider: str | None, error_model: str, error: Any,
+    ) -> list[Any]:
+        """message_start + ERROR pair for a failure that produced no event.
+
+        The provider raised (or ended silently) instead of yielding an
+        ERROR event; the consumer still needs a terminal pair, and the
+        buffered message_start is dropped — one message_start per
+        response.
+        """
+        from .response_events import ResponseEventBuilder
+
+        error_builder = ResponseEventBuilder(
+            error_provider, error_model, message_id, request_id)
+        return [error_builder.message_start(), error_builder.error(error)]
+
+    while True:
+        tried.append(model_to_try)
+        provider_id = None
+        try:
+            info = _resolve_model(model_to_try)
+            provider_id = info.provider_id if info else None
+        except Exception:
+            pass
+
+        guard_exc: BaseException | None = None
         if provider_id:
             try:
+                await _guard_provider(chain, provider_id)
+            except Exception as exc:  # noqa: BLE001 — guard failure is an attempt failure
+                guard_exc = exc
+
+        attempt_error: Any = None
+        attempt_error_event: Any = None
+        attempt_eligible = False
+        attempt_failed = False
+        buffered: list[Any] = []
+
+        if guard_exc is not None:
+            # The provider cannot serve right now: skippable by
+            # construction, no breaker record (D-P326-6: only live
+            # provider errors cool a provider down).
+            attempt_failed = True
+            attempt_eligible = True
+            attempt_error = normalize_error(
+                guard_exc, provider=provider_id, model=model_to_try)
+            if first_failure_kind is None:
+                first_raised = guard_exc
+                first_failure_kind = "raise"
+        else:
+            released = False
+            succeeded = False
+            try:
+                async for event in providers.stream_response_events(
+                    model_to_try, messages, db, temperature, max_tokens, reasoning_effort,
+                    message_id, request_id,
+                    user_id=user_id,
+                    **({"sampling": sampling} if sampling else {}),
+                    **({"allow_tools": False} if not allow_tools else {}),
+                    **({"tool_names": tool_names} if tool_names is not None else {}),
+                    **({"ollama_details": ollama_details} if ollama_details is not None else {}),
+                    **({"tool_prompt": tool_prompt} if tool_prompt is not None else {}),
+                    **({"reply_media": reply_media} if reply_media else {}),
+                ):
+                    if not released and event.type == ResponseEventType.MESSAGE_START:
+                        buffered.append(event)
+                        continue
+                    if event.type == ResponseEventType.ERROR and not released:
+                        # Failed before any content left the building:
+                        # hold the error for the fallback decision —
+                        # the buffer is NOT flushed for an error.
+                        attempt_failed = True
+                        attempt_error_event = event
+                        attempt_error = event.error
+                        attempt_eligible = is_fallback_eligible(event.error)
+                        break
+                    if not released:
+                        # First content-bearing event: flush the buffer.
+                        # The answering attempt's message_start carries
+                        # the fallback note (D-P326-9).
+                        if fallback_info is not None and buffered:
+                            for buffered_event in buffered:
+                                buffered_event.metadata = {
+                                    **(buffered_event.metadata or {}),
+                                    "fallback": fallback_info,
+                                }
+                        for buffered_event in buffered:
+                            yield buffered_event
+                        buffered = []
+                        released = True
+                    if event.type == ResponseEventType.ERROR:
+                        # Content already streamed: pass the error
+                        # through unchanged — a half-streamed reply
+                        # is never restarted on another provider.
+                        if provider_id:
+                            with contextlib.suppress(Exception):
+                                await chain.breakers.get(provider_id).record_failure()
+                        yield event
+                        return
+                    yield event
+                    if event.type == ResponseEventType.MESSAGE_END:
+                        succeeded = True
+                        break
+            except Exception as exc:
+                if released:
+                    # Content already streamed: no fallback, propagate.
+                    if provider_id:
+                        with contextlib.suppress(Exception):
+                            await chain.breakers.get(provider_id).record_failure()
+                    raise
+                attempt_failed = True
+                attempt_error = normalize_error(
+                    exc, provider=provider_id, model=model_to_try)
+                attempt_eligible = is_fallback_eligible(attempt_error)
+                if first_failure_kind is None:
+                    first_raised = exc
+                    first_failure_kind = "raise"
+                    first_error_events = _synthetic_error_events(
+                        provider_id, model_to_try, attempt_error)
+            if not succeeded and not attempt_failed:
+                # The provider stream ended with no reply and no error:
+                # a failed attempt, not a silent success.
+                attempt_failed = True
+                attempt_error = normalize_error(
+                    RuntimeError("Provider stream ended without a reply"),
+                    provider=provider_id, model=model_to_try)
+                attempt_eligible = False
+                if first_failure_kind is None:
+                    first_failure_kind = "raise"
+                    first_error_events = _synthetic_error_events(
+                        provider_id, model_to_try, attempt_error)
+            if succeeded:
+                if provider_id:
+                    await chain.breakers.get(provider_id).record_success()
+                    if provider_id in chain.quotas:
+                        chain.quotas[provider_id].record()
+                return
+
+        if not attempt_failed:
+            return  # pragma: no cover — the loop always fails or succeeds
+
+        # Bookkeeping for a failed pre-content attempt.
+        if provider_id and guard_exc is None:
+            with contextlib.suppress(Exception):
                 await chain.breakers.get(provider_id).record_failure()
-            except Exception:
-                pass
-        raise
+            if attempt_error is not None and is_quota_error(attempt_error):
+                chain.record_quota_exhausted(
+                    provider_id,
+                    retry_after_seconds=getattr(
+                        attempt_error, "retry_after_seconds", None),
+                    reason=str(getattr(
+                        getattr(attempt_error, "category", None), "value",
+                        getattr(attempt_error, "category", None))),
+                )
+        if attempt_error_event is not None and first_failure_kind is None:
+            first_error_events = [*buffered, attempt_error_event]
+            first_failure_kind = "events"
+        if not attempt_eligible or len(tried) - 1 >= MAX_FALLBACK_ATTEMPTS:
+            if first_failure_kind == "events" and first_error_events is not None:
+                for buffered_event in first_error_events:
+                    yield buffered_event
+                return
+            raise first_raised  # type: ignore[misc]  # the original error, preserved
+        next_model = await _next_fallback_model(
+            chain, db, user_id, model_id, tried, holder=holder)
+        if next_model is None:
+            if first_failure_kind == "events" and first_error_events is not None:
+                for buffered_event in first_error_events:
+                    yield buffered_event
+                return
+            raise first_raised  # type: ignore[misc]  # no fallback exists: original error
+        fallback_info = {
+            "from_model": model_to_try,
+            "from_provider": provider_id,
+            "to_model": next_model,
+            "to_provider": split_model_id(next_model)[0],
+            **_fallback_reason(attempt_error),
+        }
+        model_to_try = next_model
 
 
 # ---------------------------------------------------------------------------

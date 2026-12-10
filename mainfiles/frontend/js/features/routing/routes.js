@@ -102,7 +102,7 @@ export async function renderRoutesTab(bodyEl) {
 
       <section class="routes-section">
         <h4>Combos</h4>
-        <p class="settings-hint">Save an ordered list of models for later reference.</p>
+        <p class="settings-hint">Save an ordered list of models. When a reply from the first model fails with a rate limit or server error, Sangam automatically tries the next model in the combo.</p>
         <div id="comboList"></div>
         <button class="btn-secondary btn-sm" id="comboAdd">+ Add combo</button>
       </section>

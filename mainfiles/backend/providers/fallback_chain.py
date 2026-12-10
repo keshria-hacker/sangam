@@ -8,10 +8,43 @@ Tries providers in priority order. Each provider has:
 """
 from __future__ import annotations
 
+import contextlib
 import time
 from typing import Any
 
-from .resilience import CircuitBreakerRegistry, CircuitOpenError
+from .resilience import CircuitBreakerRegistry
+
+
+#: Quota-exhaustion cooldowns (P3-26, D-P326-6): a provider that
+#: answers 429 / quota-exceeded is cooled down until its Retry-After
+#: elapses (else the 60 s default), so routing skips it instead of
+#: hammering a limit it just reported. In-process, on the chain
+#: singleton — the same as the breakers and hourly quotas, NOT
+#: per-account.
+class _QuotaExhaustion:
+    """One provider's live quota-exhaustion cooldown."""
+
+    def __init__(self, provider_id: str, retry_after_seconds: float | None,
+                 reason: str | None) -> None:
+        from ..quota_routing import quota_cooldown_seconds
+
+        self.provider_id = provider_id
+        self.cooldown_seconds = quota_cooldown_seconds(retry_after_seconds)
+        self.reason = reason or "quota_exceeded"
+        self._until = time.monotonic() + self.cooldown_seconds
+
+    def expired(self) -> bool:
+        return time.monotonic() >= self._until
+
+    def seconds_remaining(self) -> float:
+        return max(0.0, self._until - time.monotonic())
+
+    def state(self) -> dict[str, Any]:
+        return {
+            "reason": self.reason,
+            "cooldown_seconds": round(self.cooldown_seconds, 1),
+            "seconds_remaining": round(self.seconds_remaining(), 1),
+        }
 
 
 class ProviderQuota:
@@ -88,6 +121,11 @@ def choose_provider(candidates: list[str], strategy: str,
         circuit = st.get("circuit")
         if circuit not in (None, "closed"):
             return False
+        # P3-26: a quota-exhausted provider (live 429 cooldown) is not
+        # healthy until its cooldown lapses — states without the key
+        # (older callers) behave as before.
+        if st.get("quota_exhausted"):
+            return False
         quota = st.get("quota") or {}
         remaining = quota.get("remaining")
         if remaining is not None and remaining <= 0:
@@ -156,9 +194,56 @@ class FallbackChain:
     def __init__(self):
         self.breakers = CircuitBreakerRegistry()
         self.quotas: dict[str, ProviderQuota] = {}
+        # P3-26: live quota-exhaustion cooldowns, keyed by provider id.
+        self._quota_exhaustions: dict[str, _QuotaExhaustion] = {}
         self._order: list[str] = []
         self._pins: dict[str, str] = {}
         self._rr_state: dict[str, Any] = {"index": 0}
+
+    @property
+    def provider_order(self) -> list[str]:
+        """Configured provider priority order (a copy)."""
+        return list(self._order)
+
+    # ------------------------------------------------------- quota cooldown
+    def record_quota_exhausted(
+        self,
+        provider_id: str,
+        retry_after_seconds: float | None = None,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Cool a provider down after a live 429 / quota error (D-P326-6).
+
+        The cooldown is Retry-After when usable (clamped 1–900 s), else
+        60 s. Re-recording refreshes the cooldown. Returns the state
+        dict (the same shape ``get_states()`` reports).
+        """
+        entry = _QuotaExhaustion(provider_id, retry_after_seconds, reason)
+        self._quota_exhaustions[provider_id] = entry
+        return entry.state()
+
+    def quota_exhausted(self, provider_id: str) -> bool:
+        """Whether ``provider_id`` is currently cooled down (lapsed entries drop)."""
+        entry = self._quota_exhaustions.get(provider_id)
+        if entry is None:
+            return False
+        if entry.expired():
+            del self._quota_exhaustions[provider_id]
+            return False
+        return True
+
+    def quota_exhaustion(self, provider_id: str) -> dict[str, Any] | None:
+        """Cooldown state for ``provider_id`` (None when not cooled down)."""
+        if not self.quota_exhausted(provider_id):
+            return None
+        return self._quota_exhaustions[provider_id].state()
+
+    def cooled_down_providers(self) -> frozenset[str]:
+        """Provider ids currently cooled down (lapsed entries pruned)."""
+        return frozenset(
+            pid for pid in list(self._quota_exhaustions)
+            if self.quota_exhausted(pid)
+        )
 
     def configure(self, provider_ids: list[str], quotas: dict[str, int] | None = None):
         """Set provider priority order and quotas."""
@@ -198,8 +283,8 @@ class FallbackChain:
             st = states.get(pinned, {})
             circuit = st.get("circuit")
             quota = st.get("quota") or {}
-            if circuit in (None, "closed") and (quota.get("remaining") is None
-                                               or quota["remaining"] > 0):
+            if (circuit in (None, "closed") and not st.get("quota_exhausted")
+                    and (quota.get("remaining") is None or quota["remaining"] > 0)):
                 return pinned, {"strategy": strategy, "available": True,
                                 "reason": f"session pinned to {pinned}",
                                 "pinned": True}
@@ -221,6 +306,10 @@ class FallbackChain:
                 "failures": breaker.failures,
                 "retry_after": breaker.retry_after,
                 "quota": quota.usage() if quota else None,
+                # P3-26: live quota-exhaustion cooldown (None when the
+                # provider is not cooled down). /providers/status gains
+                # this key automatically.
+                "quota_exhausted": self.quota_exhaustion(pid),
             }
         return result
 
@@ -264,8 +353,16 @@ class FallbackChain:
 
         A pinned session's provider is tried first; on failure the
         chain falls through to the normal order (pinning never forces
-        a dead provider)."""
-        last_error = None
+        a dead provider).
+
+        P3-26 (D-P326-5): when every provider fails, the FIRST
+        provider's original exception is re-raised — never a masked
+        ``"All providers failed"`` wrapper. The attempt count is
+        attached to the exception as ``fallback_attempts`` (best
+        effort) for diagnostics.
+        """
+        first_error: BaseException | None = None
+        attempts = 0
         order = list(self._order)
         pinned = self.pinned_provider(session_id)
         if pinned and pinned in order:
@@ -273,21 +370,20 @@ class FallbackChain:
         for pid in order:
             if pid not in fns:
                 continue
+            attempts += 1
             try:
                 result = await self.execute(fns[pid], pid, *args, **kwargs)
                 return pid, result
-            except CircuitOpenError as e:
-                last_error = e
-                continue  # Try next provider
-            except RuntimeError as e:
-                # Quota errors -> try next provider; other RuntimeErrors -> try next too
-                last_error = e
-                continue
             except Exception as e:
-                last_error = e
+                if first_error is None:
+                    first_error = e
                 continue  # Try next provider
 
-        raise RuntimeError(f"All providers failed. Last error: {last_error}")
+        if first_error is not None:
+            with contextlib.suppress(Exception):  # noqa: BLE001 — diagnostics only
+                first_error.fallback_attempts = attempts  # type: ignore[attr-defined]
+            raise first_error
+        raise RuntimeError("No providers configured in the fallback chain")
 
 
 # Global instance

@@ -79,18 +79,30 @@ class _ChatUsage:
 
 
 async def get_chat_usage(db: Any, user_id: str, since: datetime) -> dict[str, Any]:
+    """Per-provider (+model) Chat usage for one account (D-P326-8).
+
+    P3-26: the usage ledger — ``by_provider_model`` carries messages,
+    input/output tokens and estimated cost per (provider, model) from
+    the user's own MESSAGE_SENT rows, and ``fallbacks`` counts the
+    turns the router moved to another provider (with the 10 most
+    recent). Cost stays null when no price is known. Only the caller's
+    own rows, bounded by ``since``.
+    """
     totals = _ChatUsage()
     model_counts: Counter[str] = Counter()
     provider_usage: dict[str, _ChatUsage] = {}
-    messages = await db.stream_scalars(
-        select(AnalyticsEvent.properties).where(
+    # P3-26 ledger: per (provider, model) usage + fallback history.
+    provider_model_usage: dict[tuple[str, str], _ChatUsage] = {}
+    fallback_entries: list[dict[str, Any]] = []
+    messages = await db.stream(
+        select(AnalyticsEvent.properties, AnalyticsEvent.created_at).where(
             AnalyticsEvent.user_id == user_id,
             AnalyticsEvent.event_type == MESSAGE_SENT,
             AnalyticsEvent.created_at >= since,
-        ).execution_options(yield_per=500)
+        ).order_by(AnalyticsEvent.created_at).execution_options(yield_per=500)
     )
     try:
-        async for raw in messages:
+        async for raw, created_at in messages:
             try:
                 properties = json.loads(raw or "{}")
             except (ValueError, TypeError):
@@ -104,8 +116,29 @@ async def get_chat_usage(db: Any, user_id: str, since: datetime) -> dict[str, An
             provider = properties.get("provider")
             if isinstance(provider, str) and provider:
                 provider_usage.setdefault(provider, _ChatUsage()).add(properties)
+                if isinstance(model, str) and model:
+                    provider_model_usage.setdefault(
+                        (provider, model), _ChatUsage()).add(properties)
+            fallback = properties.get("fallback")
+            if isinstance(fallback, dict):
+                entry = {
+                    "from_model": fallback.get("from_model"),
+                    "from_provider": fallback.get("from_provider"),
+                    "to_model": fallback.get("to_model"),
+                    "to_provider": fallback.get("to_provider"),
+                    "reason": fallback.get("error_category"),
+                    "at": created_at.isoformat() if created_at else None,
+                }
+                if isinstance(entry["from_model"], str) and isinstance(entry["to_model"], str):
+                    fallback_entries.append(entry)
     finally:
         await messages.close()
+    by_provider_model = [
+        {"provider": provider, "model": model, **usage.summary()}
+        for (provider, model), usage in sorted(
+            provider_model_usage.items(),
+            key=lambda item: (-item[1].messages, item[0][0], item[0][1]))
+    ]
     return {
         "summary": totals.summary(),
         "top_models": [{"model": model, "count": count} for model, count in model_counts.most_common(8)],
@@ -113,6 +146,11 @@ async def get_chat_usage(db: Any, user_id: str, since: datetime) -> dict[str, An
             {"provider": provider, **usage.summary()}
             for provider, usage in sorted(provider_usage.items(), key=lambda item: (-item[1].messages, item[0]))
         ],
+        "by_provider_model": by_provider_model,
+        "fallbacks": {
+            "count": len(fallback_entries),
+            "recent": list(reversed(fallback_entries[-10:])),
+        },
     }
 
 

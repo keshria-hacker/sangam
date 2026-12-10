@@ -2276,6 +2276,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // finalized reply so the user sees the search was automatic.
     // Null when the turn did not auto-search.
     let pendingAutoSearch = null;
+    // P3-26: the route-level `provider_fallback` SSE event for this
+    // turn (from/to model + provider, error category), rendered as a
+    // small note on the finalized reply so the user sees the reply
+    // came from a fallback provider. Null when no fallback happened.
+    let pendingProviderFallback = null;
     const renderStreamArtifact = (artifact, index) => {
       showArtifactInNode(typingNode, artifact, { index });
     };
@@ -2491,6 +2496,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const parsed = JSON.parse(data);
             if (parsed && parsed.auto) pendingAutoSearch = typeof parsed.reason === 'string' ? parsed.reason : 'current information requested';
           } catch { /* Ignore a malformed optional auto-search notice. */ }
+          continue;
+        }
+        if (event === 'provider_fallback') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed && typeof parsed.to_model === 'string' && parsed.to_model) {
+              pendingProviderFallback = parsed;
+            }
+          } catch { /* Ignore a malformed optional fallback notice. */ }
           continue;
         }
         if (event === 'context_budget') {
@@ -2718,6 +2732,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (pendingAutoSearch && !interrupted) {
             appendAutoSearchNote(finalNode, pendingAutoSearch);
           }
+          if (pendingProviderFallback && !interrupted) {
+            appendProviderFallbackNote(finalNode, pendingProviderFallback);
+          }
         } else typingNode.remove();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
         else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
@@ -2836,6 +2853,29 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const row = document.createElement('div');
     row.className = 'chat-auto-search';
     row.textContent = `Searched the web automatically — ${reason}.`;
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
+  }
+
+  /**
+   * Provider-fallback notice (P3-26): a plain note, not a chip — the
+   * switch already happened, so there is nothing to tap. It tells the
+   * user the reply came from a fallback provider and why the first
+   * provider could not answer (rate limit / quota).
+   */
+  function appendProviderFallbackNote(node, fallback) {
+    const body = node.querySelector('.msg-body');
+    if (!body || body.querySelector('.chat-provider-fallback')) return;
+    const row = document.createElement('div');
+    row.className = 'chat-provider-fallback';
+    const from = fallback.from_model || fallback.from_provider || 'the requested model';
+    const to = fallback.to_model || fallback.to_provider || 'another provider';
+    const why = fallback.error_category === 'quota_exceeded'
+      ? 'its quota was exhausted'
+      : fallback.error_category === 'rate_limit'
+        ? 'it hit its rate limit'
+        : 'it could not answer';
+    row.textContent = `Switched to ${to} — ${from} ${why}.`;
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }

@@ -125,7 +125,7 @@ const CUSTOM_CONTROLS = {
   ],
   routes: [
     ['Add routing rule', 'Choose a model for messages containing specific words.', '#routeAdd', 'match keyword'],
-    ['Add model combo', 'Save an ordered list of models for later reference.', '#comboAdd', 'combination sequence'],
+    ['Add model combo', 'Save an ordered list of models; a failed first model falls back to the next in the combo.', '#comboAdd', 'combination sequence'],
     ['Per-run cost cap', 'The cap excludes models whose estimated run cost exceeds it from preset selection. 0 = no limit.', '#routeCostCap', 'cost cap usd preset selection'],
   ],
   doctor: [

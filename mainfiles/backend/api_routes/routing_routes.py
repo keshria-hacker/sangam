@@ -237,6 +237,95 @@ async def routing_select(
     return decision
 
 
+class FallbackChainIn(BaseModel):
+    model_id: str = Field(min_length=1, max_length=200)
+    candidates: list[RoutingCandidateIn] | None = None
+
+
+@router.get("/routing/health")
+async def routing_health(user=Depends(get_current_user)):
+    """Live provider health as the router sees it (P3-26).
+
+    Per-provider circuit + quota state from the fallback chain,
+    including live quota-exhaustion cooldowns (a 429 cools a provider
+    down until its Retry-After elapses), plus the providers currently
+    usable for routing. This is the routing decision surface; the
+    breaker/quota bookkeeping underneath is GET /providers/status.
+    """
+    from ..providers.fallback_chain import STRATEGIES, choose_provider, get_fallback_chain
+
+    chain = get_fallback_chain()
+    states = chain.get_states()
+    usable: list[str] = []
+    for provider_id in chain.provider_order:
+        chosen, _reasons = choose_provider(
+            [provider_id], "priority", states)
+        if chosen is not None:
+            usable.append(provider_id)
+    return {
+        "providers": states,
+        "provider_order": chain.provider_order,
+        "usable_providers": usable,
+        "cooled_down_providers": sorted(chain.cooled_down_providers()),
+        "strategies": list(STRATEGIES),
+    }
+
+
+@router.post("/routing/fallback-chain")
+async def routing_fallback_chain(
+    payload: FallbackChainIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Dry-run the fallback chain for one model (P3-26) — no provider calls.
+
+    Returns the ordered models a failed request would fall back
+    through: the user's combo steps first (the combo whose first step
+    is this model), then same-model cross-provider matches from the
+    live catalog (or the supplied ``candidates``). Cooled-down
+    providers are skipped; the chain is capped at 4 fallbacks.
+    """
+    from .. import llm
+    from ..quota_routing import (
+        MAX_FALLBACK_ATTEMPTS,
+        load_user_combos,
+        resolve_fallback_chain,
+    )
+    from ..providers.fallback_chain import get_fallback_chain
+
+    chain = get_fallback_chain()
+    combos = await load_user_combos(db, user.id)
+    matching_combo = next(
+        (c for c in combos if c["steps"][0] == payload.model_id), None)
+    if payload.candidates is not None:
+        available = [
+            {"id": c.id, "litellm_id": c.litellm_id, "provider_id": c.provider}
+            for c in payload.candidates
+        ]
+    else:
+        models = await llm.list_models(db, user_id=user.id)
+        available = [
+            {"id": m.id, "litellm_id": getattr(m, "litellm_id", None),
+             "provider_id": getattr(m, "provider_id", getattr(m, "provider", None))}
+            for m in models
+        ]
+    resolved = resolve_fallback_chain(
+        payload.model_id, combos, available,
+        provider_order=chain.provider_order,
+        cooled_down_providers=chain.cooled_down_providers(),
+    )
+    return {
+        "model_id": payload.model_id,
+        "chain": resolved,
+        "combo": matching_combo["name"] if matching_combo else None,
+        "cooled_down_providers": sorted(chain.cooled_down_providers()),
+        "max_fallbacks": MAX_FALLBACK_ATTEMPTS,
+        "note": ("No fallback available: no combo starts with this model "
+                 "and no other provider offers the same model.")
+        if not resolved else None,
+    }
+
+
 @router.post("/routing/multimodal")
 async def routing_multimodal(
     payload: RoutingMultimodalIn,
