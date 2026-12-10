@@ -20,6 +20,14 @@ from sqlalchemy import and_, func, literal, or_, select, desc, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.artifact_reproduce import (
+    ReproduceManifest,
+    build_manifest,
+    delete_manifest,
+    load_manifest,
+    reproduce_artifact,
+    save_manifest,
+)
 from ..artifact_capability import chart_from_rows, regenerate_content, validate_react_source
 from ..auth import get_current_user
 from ..config import settings
@@ -63,6 +71,10 @@ class ArtifactIn(BaseModel):
     type: str = "doc"  # doc | diagram | code | html
     content: str = ""
     language: str | None = None
+    # P3-48: reproduce manifest (prompt/model/seed/params/source
+    # version), stored at generation time. Unknown fields stay unknown;
+    # an artifact created without one simply has no manifest.
+    reproduce: ReproduceManifest | None = None
 
 
 class ArtifactUpdate(BaseModel):
@@ -206,6 +218,9 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     art, ver = stage_artifact(db, user.id, payload)
     await db.commit()
+    # P3-48: persist the reproduce manifest only after the row commits.
+    if payload.reproduce is not None:
+        save_manifest(art.id, payload.reproduce)
     return {"id": art.id, "version": ver.version}
 
 
@@ -240,6 +255,13 @@ async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
         db, user.id, ArtifactIn(title=payload.title, type="chart",
                                 content=_json.dumps(chart, ensure_ascii=False)))
     await db.commit()
+    # P3-48: a chart from rows is deterministic, so its reproduce
+    # manifest is populated at generation time — the rows are the
+    # recipe, and Reproduce rebuilds the identical chart.
+    save_manifest(art.id, build_manifest(
+        kind="chart", params={"kind": payload.kind, "title": payload.title},
+        source_text=_json.dumps(chart, ensure_ascii=False),
+        rows=[row.model_dump() for row in payload.rows]))
     return {"id": art.id, "version": ver.version, "type": "chart"}
 
 
@@ -424,9 +446,36 @@ async def get_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     art, ver = row
     if not ver and (version or revision_id is not None):
         raise HTTPException(status_code=404, detail="Version not found")
+    manifest = load_manifest(art.id)
     return {"id": art.id, "title": art.title, "type": art.type,
             "language": art.language, "content": ver.content if ver else "",
-            "version": ver.version if ver else 1, "revision_id": ver.id if ver else None}
+            "version": ver.version if ver else 1, "revision_id": ver.id if ver else None,
+            "reproduce": manifest.model_dump(mode="json") if manifest is not None else None}
+
+
+@router.post("/artifacts/{artifact_id}/reproduce", status_code=200)
+async def reproduce_artifact_endpoint(artifact_id: str, db: AsyncSession = Depends(get_db),
+                                      user=Depends(get_current_user)):
+    """Reproduce action (P3-48, D-P48-3): re-run the artifact's
+    recorded recipe and report whether the rebuild matches the stored
+    content. Read-only — creates no new version. ``match`` is True
+    ONLY on a byte-identical rebuild; anything else is ``differs``
+    with a reason and, when a rebuild was possible, a diff summary.
+    """
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
+    if latest is None:
+        raise HTTPException(status_code=404, detail="Artifact has no saved version")
+    manifest = load_manifest(artifact_id)
+    if manifest is None:
+        raise HTTPException(
+            status_code=422,
+            detail="No reproduce manifest is stored for this artifact.")
+    outcome = reproduce_artifact(art.type, latest.content or "", manifest)
+    return {"id": artifact_id, "version": latest.version,
+            "revision_id": latest.id, **outcome}
 
 
 @router.put("/artifacts/{artifact_id}")
@@ -538,6 +587,7 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=404, detail="Artifact not found")
     await db.delete(art)
     await db.commit()
+    delete_manifest(artifact_id)
     return {"ok": True}
 
 

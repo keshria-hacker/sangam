@@ -378,7 +378,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       if (request !== navigationRequest || startedRevision !== revision || !root.isConnected) return;
       if (editing && editing.id !== id) discardDocumentDraft(workspace, editing.id);
       editing = { id: a.id, title: a.title, type: a.type, language: a.language || 'plaintext',
-                  content: a.content || '', version: a.version, revisionId: a.revision_id, dirty: false };
+                  content: a.content || '', version: a.version, revisionId: a.revision_id, dirty: false,
+                  reproduce: a.reproduce || null };
       const draft = restoreDraft ? getDocumentDraft(workspace, a.id) : null;
       if (draft) {
         const { title, content, language, version, revisionId } = draft;
@@ -414,8 +415,20 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
           <button type="button" class="btn-danger btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+          ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
+        ${a.reproduce ? `<details class="create-ed-reproduce">
+          <summary>Reproduce manifest — the recorded recipe for this artifact</summary>
+          <dl>
+            <div><dt>Prompt</dt><dd>${escapeHtml(a.reproduce.prompt || 'unknown')}</dd></div>
+            <div><dt>Model</dt><dd>${escapeHtml(a.reproduce.model || 'unknown')}</dd></div>
+            <div><dt>Seed</dt><dd>${a.reproduce.seed ?? 'unknown'}</dd></div>
+            <div><dt>Parameters</dt><dd>${escapeHtml(Object.entries(a.reproduce.params || {}).map(([k, v]) => `${k}: ${v}`).join(', ') || 'unknown')}</dd></div>
+            <div><dt>Source version</dt><dd>${escapeHtml(a.reproduce.source_version || 'unknown')}</dd></div>
+          </dl>
+          <p class="settings-hint" id="ceReproduceResult" role="status"></p>
+        </details>` : ''}
         ${a.type === 'code' ? `
         <div class="create-ed-tools">
           <label class="settings-hint">Language
@@ -590,6 +603,35 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     });
 
     wireVersionsMenu(wrap);
+    // P3-48: Reproduce — re-run the recorded recipe and report whether
+    // the rebuild matches the stored artifact (never claims a match
+    // that did not happen). Read-only: no new version is created.
+    wrap.querySelector('#ceReproduce')?.addEventListener('click', async () => {
+      const button = wrap.querySelector('#ceReproduce');
+      const resultEl = wrap.querySelector('#ceReproduceResult');
+      if (!button) return;
+      button.disabled = true;
+      if (resultEl) resultEl.textContent = 'Reproducing…';
+      try {
+        const res = await (await apiPost(`/artifacts/${a.id}/reproduce`, {})).json();
+        const summary = res.diff_summary && (res.diff_summary.added_lines || res.diff_summary.removed_lines)
+          ? ` (+${res.diff_summary.added_lines} / −${res.diff_summary.removed_lines} lines${res.diff_summary.truncated ? ', diff truncated' : ''})`
+          : '';
+        if (resultEl) {
+          resultEl.textContent = res.match
+            ? `Match — the rebuild is byte-identical to v${res.version}.`
+            : `Differs — ${res.reason || 'the rebuild differs.'}${summary}`;
+        }
+        showToast({ type: res.match ? 'success' : 'info',
+                    title: res.match ? 'Reproduce: match' : 'Reproduce: differs',
+                    message: res.reason || '' });
+      } catch (err) {
+        if (resultEl) resultEl.textContent = `Reproduce failed: ${err?.message || String(err)}`;
+        showToast({ type: 'error', title: 'Reproduce failed', message: err?.message || String(err) });
+      } finally {
+        if (button.isConnected) button.disabled = false;
+      }
+    });
     wrap.querySelector('#ceOpenRevision')?.addEventListener('click', async (event) => {
       const button = event.currentTarget;
       const { openArtifactWorkspace } = await import('../tabs/tabs.js');
