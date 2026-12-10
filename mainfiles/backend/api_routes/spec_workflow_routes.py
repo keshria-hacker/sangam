@@ -40,18 +40,22 @@ from backend.spec_workflow import (
     IDEA_STAGES,
     MAX_BUG_FIX_ROUNDS,
     converge_loop,
+    find_spec_artifact_id,
     latest_convergence_report,
     list_project_specs,
     new_bug_id,
     new_idea_id,
     parse_bug_records,
     parse_idea_records,
+    publish_bug_artifact,
+    publish_idea_artifact,
     render_bug_record,
     render_constitution,
     render_idea_record,
     render_plan_with_markers,
     render_spec_from_inputs,
     render_tasks_with_checks,
+    resolve_spec_project,
     spec_footer,
 )
 from fastapi import Depends, HTTPException
@@ -276,7 +280,12 @@ async def create_bug(pid: str, payload: BugIn,
         render_bug_record(bug_id, payload.title, "assessed",
                           symptoms=payload.symptoms,
                           reproduction=payload.reproduction))
-    return {"id": bug_id, "status": "assessed", "row_id": row.id}
+    # P3-51 (D-P51-4): the bug record is also a versioned artifact in
+    # the project-local bugs folder; None when the pipeline has no
+    # published spec to resolve a project from.
+    artifact_id = await publish_bug_artifact(db, pid, bug_id)
+    return {"id": bug_id, "status": "assessed", "row_id": row.id,
+            "artifact_id": artifact_id}
 
 
 @router.get("/engineering/{pid}/chain/bugs")
@@ -284,10 +293,19 @@ async def list_bugs(pid: str, db: AsyncSession = Depends(get_db)):
     await _get_pipe(db, pid)
     rows = await db.execute(_bug_rows(pid))
     bugs = parse_bug_records(list(rows.scalars().all()))
-    return [{"id": b["id"], "title": b["title"], "status": b["status"],
-             "verdict": b["verdict"],
-             "fix_attempts": len(b["fix_attempts"])}
-            for b in bugs.values()]
+    project = await resolve_spec_project(db, pid)
+    out = []
+    for b in bugs.values():
+        artifact_id = None
+        if project is not None:
+            artifact_id = await find_spec_artifact_id(
+                db, project["project_id"], project["user_id"],
+                f"Bugs/{b['id']} — {b['title']}")
+        out.append({"id": b["id"], "title": b["title"],
+                    "status": b["status"], "verdict": b["verdict"],
+                    "fix_attempts": len(b["fix_attempts"]),
+                    "artifact_id": artifact_id})
+    return out
 
 
 @router.post("/engineering/{pid}/chain/bugs/{bug_id}/fix")
@@ -320,8 +338,10 @@ async def fix_bug(pid: str, bug_id: str, payload: BugFixIn,
         render_bug_record(bug_id, bug["title"], "fix-attempted",
                           symptoms=_symptoms_of(bug),
                           fix_attempts=attempts))
+    artifact_id = await publish_bug_artifact(db, pid, bug_id)
     return {"id": bug_id, "fix_round": attempt_no, "test_passed": passed,
-            "test_output": out, "row_id": row.id}
+            "test_output": out, "row_id": row.id,
+            "artifact_id": artifact_id}
 
 
 def _symptoms_of(bug: dict) -> str:
@@ -356,8 +376,10 @@ async def verify_bug(pid: str, bug_id: str, payload: BugVerifyIn,
                           fix_attempts=bug["fix_attempts"],
                           verdict=payload.verdict,
                           evidence=payload.evidence))
+    artifact_id = await publish_bug_artifact(db, pid, bug_id)
     return {"id": bug_id, "status": payload.verdict,
-            "verdict": payload.verdict, "row_id": row.id}
+            "verdict": payload.verdict, "row_id": row.id,
+            "artifact_id": artifact_id}
 
 
 # ---------------------------------------------------------------------- ideas
@@ -378,8 +400,18 @@ async def list_ideas(pid: str, db: AsyncSession = Depends(get_db)):
     await _get_pipe(db, pid)
     rows = await db.execute(_idea_rows(pid))
     ideas = parse_idea_records(list(rows.scalars().all()))
-    return [{"id": i["id"], "title": i["title"], "stage": i["stage"],
-             "decision": i["decision"]} for i in ideas.values()]
+    project = await resolve_spec_project(db, pid)
+    out = []
+    for i in ideas.values():
+        artifact_id = None
+        if project is not None:
+            artifact_id = await find_spec_artifact_id(
+                db, project["project_id"], project["user_id"],
+                f"Ideas/{i['id']} — {i['title']}")
+        out.append({"id": i["id"], "title": i["title"],
+                    "stage": i["stage"], "decision": i["decision"],
+                    "artifact_id": artifact_id})
+    return out
 
 
 @router.post("/engineering/{pid}/chain/ideas/{idea_id}/advance")
@@ -424,5 +456,10 @@ async def advance_idea(pid: str, idea_id: str, payload: IdeaAdvanceIn,
                            problem=problem, artifact=payload.artifact,
                            decision=decision,
                            rationale=payload.rationale))
+    # P3-51 (D-P51-4): a decide is published as a versioned artifact
+    # in the project; earlier stages stay chain rows only.
+    artifact_id = (await publish_idea_artifact(db, pid, idea_id)
+                   if payload.stage == "decide" else None)
     return {"id": idea_id, "stage": payload.stage,
-            "decision": decision, "row_id": row.id}
+            "decision": decision, "row_id": row.id,
+            "artifact_id": artifact_id}

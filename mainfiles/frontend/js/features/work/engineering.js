@@ -13,6 +13,17 @@ import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] engineering.js loaded');
 
+// P3-51 (D-P51-5): a pending /spec prefill from chat — { projectId,
+// title }. Chat sets it (via setSpecPrefill) just before opening
+// this panel; the panel consumes and clears it once the project
+// list has loaded, so a /spec in chat lands on the spec form with
+// the chat's project selected and the title filled in.
+let pendingSpecPrefill = null;
+
+export function setSpecPrefill(prefill) {
+  pendingSpecPrefill = prefill && typeof prefill === 'object' ? prefill : null;
+}
+
 export async function renderEngineeringPage(bodyEl) {
   bodyEl.innerHTML = `
     <section class="library" aria-labelledby="engTitle">
@@ -31,7 +42,7 @@ export async function renderEngineeringPage(bodyEl) {
     </section>
     <section class="library" aria-labelledby="specTitle">
       <h2 id="specTitle">Spec workflow</h2>
-      <p class="settings-hint">Per-project specs (reference #14, adapted): constitution → spec → plan → tasks as versioned spec artifacts in the project, then a convergence loop that re-runs the project's checks until the report says converged. Bugs and ideas live on the same pipeline.</p>
+      <p class="settings-hint">Per-project specs (reference #14, adapted): constitution → spec → plan → tasks as versioned spec artifacts in the project, then a convergence loop that re-runs the project's checks until the report says converged — the report is saved as a versioned artifact too. Bugs live in the project-local Bugs folder and decided ideas as Ideas artifacts, on the same pipeline. Start one from chat with /spec.</p>
       <label>Project
         <select id="specProjectSelect" aria-label="Project for specs">
           <option value="">Choose a project…</option>
@@ -375,6 +386,7 @@ export async function renderEngineeringPage(bodyEl) {
           <span class="lib-kind">${escapeHtml(b.status)}</span>
           ${b.verdict ? `<span class="lib-kind">${escapeHtml(b.verdict)}</span>` : ''}
           <span class="settings-hint">${b.fix_attempts} fix attempt(s) · ${escapeHtml(b.id)}</span>
+          ${b.artifact_id ? `<span class="settings-hint">Bugs/${escapeHtml(b.id)} artifact saved</span>` : ''}
         </div>`).join('') || '<p class="settings-hint">No bugs recorded for this pipeline.</p>';
       const bugOptions = bugs.map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.title)}</option>`).join('');
       specBugFixSelect.innerHTML = bugOptions || '<option value="">No bugs yet</option>';
@@ -393,6 +405,7 @@ export async function renderEngineeringPage(bodyEl) {
           <span class="lib-kind">${escapeHtml(i.stage)}</span>
           ${i.decision ? `<span class="lib-kind">${escapeHtml(i.decision)}</span>` : ''}
           <span class="settings-hint">${escapeHtml(i.id)}</span>
+          ${i.artifact_id ? `<span class="settings-hint">Ideas/${escapeHtml(i.id)} artifact saved</span>` : ''}
         </div>`).join('') || '<p class="settings-hint">No ideas recorded for this pipeline.</p>';
       specIdeaSelect.innerHTML = ideas.map((i) => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.title)}</option>`).join('') || '<option value="">No ideas yet</option>';
     } catch (err) {
@@ -597,6 +610,22 @@ export async function renderEngineeringPage(bodyEl) {
       specProjectSelect.innerHTML = '<option value="">Choose a project…</option>' + projects.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || p.id)}</option>`).join('');
     } catch (err) {
       specProjectStatus.textContent = `Could not load projects: ${err?.message || String(err)}`;
+    }
+    // P3-51: consume a pending /spec prefill from chat (set before
+    // the panel opened): select the chat's project and fill the
+    // spec title. A project id that is not in the list is ignored
+    // — the picker stays on "Choose a project…".
+    if (pendingSpecPrefill) {
+      const prefill = pendingSpecPrefill;
+      pendingSpecPrefill = null;
+      if (prefill.projectId && [...specProjectSelect.options].some((o) => o.value === prefill.projectId)) {
+        specProjectSelect.value = prefill.projectId;
+        await loadSpecs();
+      }
+      if (prefill.title) {
+        bodyEl.querySelector('#specTitleInput').value = prefill.title;
+      }
+      bodyEl.querySelector('#specTitleInput')?.focus();
     }
   })();
 

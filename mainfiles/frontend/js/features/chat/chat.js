@@ -26,7 +26,7 @@ import {
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
   modelSupportsChatTools, selectModel as chooseChatModel, wireWorkspaceModelPicker } from '../models/models.js';
-import { getActiveTabId, switchTab } from '../tabs/tabs.js';
+import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
 import {
   createMessageRenderer,
   loadChatImage,
@@ -1691,11 +1691,41 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     return true;
   }
 
+  // P3-51 (D-P51-5): /spec in chat opens the per-project spec
+  // workflow (Work → Engineering) for this chat's project, with the
+  // title prefilled from the text after /spec. It never goes to the
+  // model: the spec form is the interface, and creating the spec
+  // writes the versioned constitution / spec / plan / tasks
+  // artifacts into the project.
+  async function openSpecWorkflow(title) {
+    try {
+      const { setSpecPrefill } = await import('../work/engineering.js');
+      setSpecPrefill({ projectId: activeProjectId || null,
+                       title: (title || '').trim() });
+      openToolTab('work.engineering');
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not open the spec workflow',
+                  message: err?.message || String(err) });
+    }
+  }
+
   async function handleSend() {
     const history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory()) return;
     const draft = elements.messageInput?.value || '';
     const text = draft.trim();
+    // P3-51: a message starting with /spec is a command, not a
+    // prompt — route it to the spec workflow instead of sending it.
+    // (The slash menu handles the bare "/spec" token; this catches
+    // "/spec <title>" typed in full, where the menu has closed.)
+    if (/^\/spec(\s|$)/.test(text)) {
+      const title = text.replace(/^\/spec\s*/, '');
+      elements.messageInput.value = '';
+      elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+      autoResizeTextarea();
+      await openSpecWorkflow(title);
+      return;
+    }
     const files = getAttachedFiles();
     const source = projectSource;
 
@@ -3684,6 +3714,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       {
         cmd: 'tune', label: 'Tune', desc: 'Open generation settings for this Chat',
         available: () => Boolean(workspaceTune), run: () => workspaceTune.open(),
+      },
+      {
+        // P3-51 (D-P51-5): /spec opens the per-project spec workflow
+        // for this chat's project. It is a command, not a mode: the
+        // slash menu runs it directly, and a fully typed "/spec
+        // <title>" is intercepted in handleSend instead of going to
+        // the model. The pinned chat has no project context, so it
+        // is workspace-chat only (workspaceCommands is undefined
+        // when pinned).
+        cmd: 'spec', label: 'Start a spec', desc: 'Open the per-project spec workflow for this chat’s project',
+        run: () => openSpecWorkflow(''),
       },
     ];
     import('../composer/slash.js').then((m) => {

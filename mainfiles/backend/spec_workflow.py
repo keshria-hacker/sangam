@@ -40,6 +40,7 @@ import hashlib
 import json
 import re
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -332,11 +333,23 @@ async def run_convergence_round(db: AsyncSession, pid: str,
         id=new_chain_id("chain"), pipeline_id=pid, stage="converge-report",
         artifact=report, position=len(chain)))
     await db.commit()
+    # P3-51 (D-P51-4): the report is also a named, versioned artifact
+    # in the project — one artifact per spec, a new version per round
+    # — so it shows up in the project's spec list next to the
+    # constitution / spec / plan / tasks artifacts.
+    project = await resolve_spec_project(db, pid)
+    report_artifact_id = None
+    if project is not None:
+        report_artifact_id = await publish_spec_artifact_version(
+            db, project["user_id"], project["project_id"],
+            f"Spec: {project['title']} — converge-report",
+            report + spec_footer(pid))
     return {"round": round_no, "converged": converged,
             "uncovered_frs": uncovered, "failing_tasks": sorted(failed_after),
             "not_run_tasks": sorted(not_run),
             "rechecked_tasks": sorted(rechecked), "reviews": reviews,
-            "signature": signature, "report": report}
+            "signature": signature, "report": report,
+            "report_artifact_id": report_artifact_id}
 
 
 async def latest_convergence_report(db: AsyncSession,
@@ -374,6 +387,146 @@ async def converge_loop(db: AsyncSession, pid: str) -> dict:
             return {"status": "stalled", "rounds": rounds}
         prev_sig = result["signature"]
     return {"status": "cap-reached", "rounds": rounds}
+
+
+# ------------------------------------------- publishing as named artifacts
+# P3-51 (D-P51-4): convergence reports, bug records and decided ideas
+# are published as versioned Markdown artifacts in the project, on
+# top of the chain rows (which stay the source of truth). No new
+# table or column: a new version is an ArtifactVersion row on the
+# existing artifact, and the project link is a ProjectDocument row —
+# the same shapes stage_artifact / update_artifact use in
+# artifacts_routes.py, re-implemented here to avoid an import cycle
+# (artifacts_routes is imported by the routes layer, not the other
+# way round).
+
+
+async def resolve_spec_project(db: AsyncSession,
+                               pid: str) -> dict | None:
+    """Find the project + owner + spec title for a pipeline from its
+    footer-linked published spec artifacts. Returns None when the
+    pipeline was never published as a spec (e.g. created directly
+    via the engineering routes) — callers then publish nothing."""
+    rows = await db.execute(
+        select(Artifact.id, Artifact.user_id, Artifact.title)
+        .join(ArtifactVersion,
+              ArtifactVersion.artifact_id == Artifact.id)
+        .where(Artifact.type == "spec",
+               ArtifactVersion.content.like(f"%spec-pipeline: {pid}%"))
+        .order_by(Artifact.created_at, Artifact.id))
+    first = rows.first()
+    if first is None:
+        return None
+    artifact_id, user_id, title = first
+    project_id = await db.scalar(
+        select(ProjectDocument.project_id)
+        .where(ProjectDocument.artifact_id == artifact_id).limit(1))
+    if project_id is None:
+        return None
+    spec_title = (title[len("Spec: "):].rsplit(" — ", 1)[0]
+                  if title.startswith("Spec: ") else title)
+    return {"project_id": project_id, "user_id": user_id,
+            "title": spec_title}
+
+
+async def find_spec_artifact_id(db: AsyncSession, project_id: str,
+                                user_id: str, title: str) -> str | None:
+    return await db.scalar(
+        select(Artifact.id)
+        .join(ProjectDocument,
+              ProjectDocument.artifact_id == Artifact.id)
+        .where(ProjectDocument.project_id == project_id,
+               Artifact.user_id == user_id, Artifact.type == "spec",
+               Artifact.title == title)
+        .order_by(Artifact.created_at, Artifact.id).limit(1))
+
+
+async def publish_spec_artifact_version(
+        db: AsyncSession, user_id: str, project_id: str, title: str,
+        content: str) -> str:
+    """Publish ``content`` as a versioned 'spec' artifact in the
+    project: append a new version when an artifact with this title
+    already exists there, else create it (v1) and link it via
+    ProjectDocument. Commits. Returns the artifact id."""
+    now = datetime.now(UTC)
+    existing_id = await find_spec_artifact_id(db, project_id, user_id,
+                                              title)
+    if existing_id is not None:
+        latest = await db.scalar(
+            select(ArtifactVersion)
+            .where(ArtifactVersion.artifact_id == existing_id)
+            .order_by(ArtifactVersion.version.desc(),
+                      ArtifactVersion.created_at.desc(),
+                      ArtifactVersion.id.desc()).limit(1))
+        next_version = (latest.version + 1) if latest else 1
+        db.add(ArtifactVersion(
+            id=f"ver-{uuid.uuid4().hex[:12]}", artifact_id=existing_id,
+            version=next_version, content=content, created_at=now))
+        art = await db.get(Artifact, existing_id)
+        if art is not None:
+            art.updated_at = now
+        await db.commit()
+        return existing_id
+    art = Artifact(
+        id=f"art-{uuid.uuid4().hex[:12]}", user_id=user_id,
+        title=title[:200], type="spec", language=None,
+        created_at=now, updated_at=now)
+    ver = ArtifactVersion(
+        id=f"ver-{uuid.uuid4().hex[:12]}", version=1, content=content,
+        created_at=now)
+    art.versions.append(ver)
+    db.add(art)
+    db.add(ProjectDocument(project_id=project_id, artifact_id=art.id))
+    await db.commit()
+    return art.id
+
+
+async def _stage_rows(db: AsyncSession, pid: str,
+                      stage: str) -> list[SpecChainArtifact]:
+    rows = await db.execute(
+        select(SpecChainArtifact).where(
+            SpecChainArtifact.pipeline_id == pid,
+            SpecChainArtifact.stage == stage).order_by(
+                SpecChainArtifact.position))
+    return list(rows.scalars().all())
+
+
+async def publish_bug_artifact(db: AsyncSession, pid: str,
+                               bug_id: str) -> str | None:
+    """Publish the latest record of one bug as a versioned artifact
+    in the project-local bugs folder (title ``Bugs/<bug-id> — <title>``).
+    Returns the artifact id, or None when the pipeline has no
+    published spec to resolve a project from."""
+    project = await resolve_spec_project(db, pid)
+    if project is None:
+        return None
+    bugs = parse_bug_records(await _stage_rows(db, pid, "bugfix"))
+    bug = bugs.get(bug_id)
+    if bug is None:
+        return None
+    return await publish_spec_artifact_version(
+        db, project["user_id"], project["project_id"],
+        f"Bugs/{bug_id} — {bug['title']}",
+        (bug["artifact"] or "") + spec_footer(pid))
+
+
+async def publish_idea_artifact(db: AsyncSession, pid: str,
+                                idea_id: str) -> str | None:
+    """Publish a decided idea as a versioned artifact in the project
+    (title ``Ideas/<idea-id> — <title>``). Returns the artifact id,
+    or None when the pipeline has no published spec to resolve a
+    project from."""
+    project = await resolve_spec_project(db, pid)
+    if project is None:
+        return None
+    ideas = parse_idea_records(await _stage_rows(db, pid, "idea"))
+    idea = ideas.get(idea_id)
+    if idea is None:
+        return None
+    return await publish_spec_artifact_version(
+        db, project["user_id"], project["project_id"],
+        f"Ideas/{idea_id} — {idea['title']}",
+        (idea["artifact"] or "") + spec_footer(pid))
 
 
 # ------------------------------------------------------------- project listing
