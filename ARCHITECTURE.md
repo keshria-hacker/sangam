@@ -80,6 +80,7 @@
 │   │   │   ├── knowledge_routes.py     # /knowledge/graph, /knowledge/search, /knowledge/retrieve, /knowledge/ingest-url
 │   │   │   ├── artifacts_routes.py     # /artifacts + versions
 │   │   │   ├── automations_routes.py   # /automations CRUD + run-now
+│   │   │   ├── automation_integrations_routes.py   # /api/automation-integrations CRUD + test
 │   │   │   ├── compare_routes.py       # /compare, /arena/*
 │   │   │   ├── voice_routes.py         # /voice/*
 │   │   │   ├── image_routes.py         # /image/*
@@ -255,7 +256,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 70 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 71 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -265,6 +266,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `analytics_routes.py` | Opt-in analytics (`/analytics/stats`, `/analytics/summary`, `/analytics/my-events`, `/analytics/chat-stream`) |
 | `artifacts_routes.py` | Typed artifacts CRUD (`/artifacts`) + versions |
 | `automations_routes.py` | Scheduled tasks (`/automations`) + scheduled briefings (`/automations/{id}/briefings`, SG-0724: deterministic monitored-updates digest delivered as a chat + delivery row, no model call) |
+| `automation_integrations_routes.py` | Result-posting integrations (`/api/automation-integrations`): Slack / GitHub / webhook-out result posts for triggered runs, one attempt row per (integration, run), bounded retries (Phase 3 P3-29) |
 | `chat_audio.py` | Helpers for the chat-stream audio route (WAV validation, custom APIRoute) — no routes of its own |
 | `chat_media.py` | Helpers for generated tool images in chat (`generated_tool_image`, prune) — no routes of its own |
 | `chat_share_routes.py` | Chat sharing (`/chats/{chat_id}/share`, `/privacy/chat-shares`) |
@@ -1808,6 +1810,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/automations/{id}` | Yes | Delete automation |
 | POST | `/api/automations/{id}/run` | Yes | Run now; the result names the provider recipient (`recipient`, or `recipient: null` + `recipient_note` when the action makes no provider call) and the run is recorded in the notification inbox + audit log (SG-0139/SG-0647) |
 | GET | `/api/automations/{id}/briefings` | Yes | List delivered briefings for a briefing automation (P1 workspace-features, SG-0724) |
+| POST | `/api/automation-integrations` | Yes | Create result-posting integration: Slack / GitHub / webhook-out; secret stored Fernet-encrypted, never returned (Phase 3 P3-29) |
+| GET | `/api/automation-integrations` | Yes | List the caller's result-posting integrations (`secret_set` only, never the secret) (Phase 3 P3-29) |
+| GET | `/api/automation-integrations/{integration_id}` | Yes | Get one integration (Phase 3 P3-29) |
+| PUT | `/api/automation-integrations/{integration_id}` | Yes | Update integration; omitted secret keeps the stored one (Phase 3 P3-29) |
+| DELETE | `/api/automation-integrations/{integration_id}` | Yes | Delete integration (Phase 3 P3-29) |
+| GET | `/api/automation-integrations/{integration_id}/attempts` | Yes | List recent post attempts for an integration (Phase 3 P3-29) |
+| POST | `/api/automation-integrations/{integration_id}/test` | Yes | Test post to the integration (no run; attempt row recorded) (Phase 3 P3-29) |
 | GET | `/api/notifications` | Yes | Scheduled-task notification inbox, owner-scoped, newest first (`unread_only`, `limit` 1–200) (SG-0647) |
 | POST | `/api/notifications/{note_id}/read` | Yes | Mark one of the caller's notifications read (SG-0647) |
 | POST | `/api/notifications/reconcile` | Yes | Backfill notifications for the caller's terminal runs / pre-batch automations that have none; re-running is a no-op (SG-0647) |
