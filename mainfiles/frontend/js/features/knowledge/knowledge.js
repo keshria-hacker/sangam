@@ -935,6 +935,45 @@ function forceLayout(nodes, edges, width, height) {
       p.y = Math.min(Math.max(p.y + f.y * 0.5, 30), height - 30);
     }
   }
+  // D-P4-A1-1: label-aware de-overlap. A label sits beside its node
+  // (13px gap, up to 28 chars at ~6.5px/char, flipped left when the
+  // right side would cross the canvas edge — the same rule the
+  // renderer applies with measured widths). The force pass above only
+  // separates node centres, so two labels on one row still collided.
+  // Separate overlapping label boxes vertically, a few passes,
+  // clamped to the canvas; labels keep their node association because
+  // the node centre moves with its box.
+  const labelWidth = (nd) => Math.min((nd.label || '').length, 28) * 6.5;
+  const labelBox = (nd) => {
+    const p = pos.get(nd.id);
+    const w = labelWidth(nd);
+    const flipped = p.x + 13 + w > width - 8 && p.x - 13 - w >= 8;
+    return flipped
+      ? { left: p.x - 13 - w, right: p.x - 13, top: p.y - 8, bottom: p.y + 8 }
+      : { left: p.x + 13, right: p.x + 13 + w, top: p.y - 8, bottom: p.y + 8 };
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = labelBox(nodes[i]), b = labelBox(nodes[j]);
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX <= 0 || overlapY <= 0) continue;
+        const pa = pos.get(nodes[i].id), pb = pos.get(nodes[j].id);
+        const shift = overlapY / 2 + 2;
+        if (pa.y <= pb.y) {
+          pa.y = Math.max(30, pa.y - shift);
+          pb.y = Math.min(height - 30, pb.y + shift);
+        } else {
+          pb.y = Math.max(30, pb.y - shift);
+          pa.y = Math.min(height - 30, pa.y + shift);
+        }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
   return pos;
 }
 
@@ -1166,7 +1205,15 @@ function layoutAndRender(bodyEl) {
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     text.setAttribute('x', p.x + 13); text.setAttribute('y', p.y + 4);
     text.setAttribute('class', 'kn-label');
-    text.textContent = (nd.label || '').slice(0, 28);
+    // D-P4-A1-1: truncate with an honest ellipsis (was a silent
+    // mid-word cut) and keep the full label on a <title> so hovering
+    // the label itself reads it in full.
+    const fullLabel = nd.label || '';
+    const shownLabel = fullLabel.length > 28 ? `${fullLabel.slice(0, 27)}…` : fullLabel;
+    text.textContent = shownLabel;
+    const labelTitle = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    labelTitle.textContent = fullLabel;
+    text.appendChild(labelTitle);
     g.appendChild(text);
     // SG-0086 200% zoom: a node near the right edge (forceLayout clamps
     // centres to width-30) had its label drawn past the viewBox, where the
@@ -1180,9 +1227,11 @@ function layoutAndRender(bodyEl) {
         text.setAttribute('text-anchor', 'end');
       } else {
         const available = Math.max(0, width - 16 - 13);
-        const approxChar = labelLength / Math.max(text.textContent.length, 1);
+        const approxChar = labelLength / Math.max(shownLabel.length, 1);
         const keep = Math.max(0, Math.floor(available / Math.max(approxChar, 1)));
-        text.textContent = text.textContent.slice(0, keep);
+        // Shorten the text node only — setting textContent would drop
+        // the <title> child. Keep the ellipsis so the cut stays honest.
+        text.firstChild.nodeValue = keep > 1 ? `${shownLabel.slice(0, keep - 1)}…` : '';
       }
     }
   }

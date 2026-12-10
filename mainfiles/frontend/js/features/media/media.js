@@ -80,6 +80,11 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
       </section>`;
 
   panel.querySelector('[data-mj-track]')?.addEventListener('click', () => goTrack());
+  // D-P4-A1-3: the recent-list error state carries a Retry button; it is
+  // re-created on every loadRecentJobs render, so the click is delegated.
+  panel.addEventListener('click', (event) => {
+    if (event.target.closest('[data-mj-recent-retry]')) loadJobs(bodyEl);
+  });
 
   const kindInput = panel.querySelector('#mjKind');
   const textInput = panel.querySelector('#mjText');
@@ -153,8 +158,10 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
   // The empty state (rendered by loadJobs) carries its own action —
   // a button back to the Create tab. It is re-created on every list
   // render, so the click is handled by delegation on the panel.
+  // D-P4-A1-3: same delegation serves the error state's Retry button.
   panel.addEventListener('click', (event) => {
     if (event.target.closest('[data-mj-create]')) goCreate();
+    if (event.target.closest('[data-mj-retry]')) loadJobs(bodyEl);
   });
 }
 
@@ -250,7 +257,8 @@ async function loadRecentJobs(bodyEl) {
     }
     box.innerHTML = jobs.map((j) => `<div class="kn-mem"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}</span></div>`).join('');
   } catch {
-    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not load recent jobs.</p>';
+    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not load recent jobs.</p>'
+      + '<button class="btn-secondary btn-sm" type="button" data-mj-recent-retry>Retry</button>';
   }
 }
 
@@ -282,6 +290,10 @@ async function loadJobs(bodyEl) {
       box.innerHTML = '<p class="settings-hint">No media jobs yet — create one in the Create tab.</p>'
         + '<button class="btn-primary btn-sm" type="button" data-mj-create>Create a media job</button>';
       restoreListFocus(bodyEl, box);
+      // D-P4-A1-3: the early return below used to skip loadRecentJobs,
+      // so "Recent jobs" stayed on "Loading…" forever on an account
+      // with no jobs. The recent list loads on every path out of here.
+      void loadRecentJobs(bodyEl);
       return;
     }
     box.innerHTML = jobs.map((j) => {
@@ -328,7 +340,8 @@ async function loadJobs(bodyEl) {
     restoreListFocus(bodyEl, box);
   } catch {
     if (bodyEl.isConnected && box.dataset.loadVersion === current) {
-      box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>';
+      box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>'
+        + '<button class="btn-secondary btn-sm" type="button" data-mj-retry>Retry</button>';
       restoreListFocus(bodyEl, box);
     }
   }

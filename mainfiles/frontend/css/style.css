@@ -367,6 +367,11 @@ a{color:var(--accent);}
 .gateway-key-input{flex:1; min-width:140px;}
 .setup-key-input{width:100%; box-sizing:border-box; margin-top:var(--space-4);}
 .diagrams-editor-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; margin:var(--space-4) 0;}
+/* F-P1-10: the two selects are .provider-key-input (flex:1; min-width:0),
+   so an over-full line squeezed them to unreadable stubs ("Defau…",
+   "Mern…") instead of wrapping. A usable minimum width makes the line
+   wrap earlier; every control stays fully readable at 1280. */
+.diagrams-editor-actions .provider-key-input{flex:0 1 auto; min-width:9rem;}
 .qp-actions{display:flex; gap:var(--space-4); margin-top:var(--space-4); flex-wrap:wrap;}
 :focus-visible{outline:3px solid var(--focus-ring); outline-offset:3px;}
 .icon-btn:focus-visible,.model-option:focus-visible,.model-provider-filters button:focus-visible{outline-offset:-2px;}
@@ -979,8 +984,6 @@ button[data-notifications-bell]{position:relative;}
   padding:var(--space-4) var(--space-6) 0; background:var(--bg-elevated);
   border-bottom:1px solid var(--border-soft);
   overflow-x:auto; scrollbar-width:thin; position:relative;
-  /* D-POL-7 (R-22): a fade at each cut edge says tabs are hidden there. */
-  mask-image:linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent);
 }
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px;
@@ -1019,6 +1022,13 @@ button[data-notifications-bell]{position:relative;}
 }
 .tab-add:hover{background:var(--bg-hover); color:var(--text-primary);}
 .tab-list{display:flex; align-items:flex-end; gap:var(--space-2); min-width:0; overflow-x:auto;}
+/* D-P4-A1-2: the overflow fade lives on the list itself — it is the
+   element that scrolls. The D-POL-7 fade sat on .tab-strip, which never
+   scrolls (strip scrollWidth == clientWidth), so no cue ever showed.
+   Edge flags are set by syncTabStripOverflow() in tabs.js. */
+.tab-list[data-overflow-left="1"]{mask-image:linear-gradient(90deg, transparent, black 24px, black 100%);}
+.tab-list[data-overflow-right="1"]{mask-image:linear-gradient(90deg, black, black calc(100% - 24px), transparent);}
+.tab-list[data-overflow-left="1"][data-overflow-right="1"]{mask-image:linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent);}
 .tab-context-menu{position:fixed; min-width:140px; max-height:70vh; overflow-y:auto;}
 .tab-picker-menu{
   position:fixed; min-width:min(260px, calc(100vw - 16px)); max-width:min(340px, calc(100vw - 16px)); max-height:70vh;
@@ -3398,11 +3408,12 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .composer-wrap{padding:0 var(--space-5) var(--space-6);}
   .composer{border-radius:18px; padding:var(--space-5) var(--space-5) var(--space-4);}
   .composer-controls{gap:var(--space-3); padding-left:var(--space-1); padding-right:var(--space-1);}
-  /* D-POL-2 (R-45): on mobile the composer controls stay one
-     horizontally scrollable row instead of stacking into two or
-     three rows that crowd the empty state. */
-  .composer-controls{flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none;}
-  .composer-controls::-webkit-scrollbar{display:none;}
+  /* D-P4-A1-4 (supersedes D-POL-2, R-45): the one-row horizontal
+     scroller hid Tune / Runs / the token counter behind an invisible
+     scroll at 390px — no cue, hidden scrollbar. The footer wraps
+     instead; wrap only takes effect where the row does not fit, so
+     wider widths keep one row, and no control is hidden. */
+  .composer-controls{flex-wrap:wrap; overflow-x:visible;}
   .composer-controls>*{flex:none;}
   .composer-select{max-width:42vw;}
   .composer-select .select-btn{max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}

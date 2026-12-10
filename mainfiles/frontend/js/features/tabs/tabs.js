@@ -652,6 +652,27 @@ function renderTabStrip() {
   const activeTabEl = activeTabId === 'main'
     ? mainTab : document.getElementById(`tab-${activeTabId}`);
   activeTabEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  wireTabStripOverflow();
+  syncTabStripOverflow();
+}
+
+// D-P4-A1-2: the overflow fade lives on #toolTabList (the element that
+// scrolls), not #tabStrip (which never scrolls). Edge flags drive the
+// CSS mask; refreshed on scroll, resize, and after every strip render.
+function syncTabStripOverflow() {
+  const list = $('#toolTabList');
+  if (!list) return;
+  const overflowing = list.scrollWidth > list.clientWidth + 1;
+  list.dataset.overflowLeft = overflowing && list.scrollLeft > 1 ? '1' : '0';
+  list.dataset.overflowRight = overflowing && list.scrollLeft + list.clientWidth < list.scrollWidth - 1 ? '1' : '0';
+}
+
+function wireTabStripOverflow() {
+  const list = $('#toolTabList');
+  if (!list || list.dataset.overflowWired) return;
+  list.dataset.overflowWired = '1';
+  list.addEventListener('scroll', syncTabStripOverflow, { passive: true });
+  window.addEventListener('resize', syncTabStripOverflow);
 }
 
 /** Arrow-key navigation for the tab strip (WAI-ARIA tabs pattern). */

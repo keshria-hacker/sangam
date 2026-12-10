@@ -317,6 +317,7 @@ function renderList(query = '') {
   if (!visibleActions.length) {
     input.removeAttribute('aria-activedescendant');
     list.innerHTML = contentSearch ? '' : '<div class="palette-empty">No matching commands.</div>';
+    syncPaletteScrollCue();
     return;
   }
   input.setAttribute('aria-activedescendant', `palette-option-${selectedIndex}`);
@@ -345,6 +346,46 @@ function renderList(query = '') {
       }
     });
   });
+  syncPaletteScrollCue();
+}
+
+// F-P1-04: the list used to show a 9th item sliced in half
+// at its bottom edge with no cue that more existed. Two corrections:
+// (1) the list's max-height is aligned to a whole number of items, so
+// no item is ever half-visible; (2) the hint names the result count
+// and says "scroll for more" while the list is scrollable. Measured
+// live (first item height + list padding), not hard-coded, so it holds
+// across themes and font sizes.
+function syncPaletteScrollCue() {
+  const list = paletteEl.querySelector('#paletteList');
+  const hint = paletteEl.querySelector('.palette-hint');
+  if (!list || !hint) return;
+  const base = '<kbd>↑↓</kbd> navigate · <kbd>↵</kbd> run · <kbd>esc</kbd> close';
+  const first = list.querySelector('.palette-item');
+  if (!first) {
+    hint.innerHTML = base;
+    list.style.maxHeight = '';
+    return;
+  }
+  const cs = getComputedStyle(list);
+  // Anchor on the stylesheet max-height (stored on first run): reading
+  // the computed value after this function set an inline max-height
+  // would shrink the list again on every re-render.
+  if (!list.dataset.p4a1BaseMaxH) list.dataset.p4a1BaseMaxH = cs.maxHeight;
+  const maxH = parseFloat(list.dataset.p4a1BaseMaxH) || list.clientHeight;
+  const padTop = parseFloat(cs.paddingTop);
+  const padBottom = parseFloat(cs.paddingBottom);
+  const itemH = first.offsetHeight;
+  if (itemH > 0 && maxH > padTop + padBottom + itemH) {
+    // Whole items only: the height stops at the last full item's bottom
+    // edge — counting the bottom padding too would let the next item
+    // peek 6px into view at the fold.
+    const n = Math.max(1, Math.floor((maxH - padTop - padBottom) / itemH));
+    list.style.maxHeight = `${padTop + n * itemH}px`;
+  }
+  const scrollable = list.scrollHeight > list.clientHeight + 1;
+  const count = visibleActions.length;
+  hint.innerHTML = `${base} · ${count} result${count === 1 ? '' : 's'}${scrollable ? ' — scroll for more' : ''}`;
 }
 
 function queueContentSearch(value) {
