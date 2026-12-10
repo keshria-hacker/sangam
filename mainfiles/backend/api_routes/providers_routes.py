@@ -8,22 +8,21 @@ catalogue model serves the language role and which (if any) serves the
 embedding role. The language default is consulted by
 ``providers.default_model_id``; the embedding default is recorded only
 (Sangam embeddings stay local ONNX MiniLM — wiring provider embeddings
-into the Chroma embedding function is out of scope). The table lives
-here, following the route-module-registers-tables precedent; it needs
-one Alembic revision (coordinator adds it).
+into the Chroma embedding function is out of scope). The model now
+lives in ``backend/models.py`` (moved in the Phase 3 close-out
+re-baseline — the provider layer must not import the HTTP layer,
+SG-0131); it needs one Alembic revision (coordinator adds it).
 """
 from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException
-from sqlalchemy import DateTime, String
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
 from .. import llm, websearch
 from ..auth import get_current_user
 from ..config import APP_VERSION, PROJECT_ROOT, settings
-from ..database import Base, get_db
-from ..models import ProviderKey
+from ..database import get_db
+from ..models import ProviderKey, ProviderRoleDefault
 from ..schemas import (
     ProviderKeyIn,
     ProviderKeyOut,
@@ -32,25 +31,6 @@ from ..schemas import (
     RefreshModelsOut,
 )
 from .common import logger, router
-
-
-class ProviderRoleDefault(Base):
-    """P3-28 (#31 open-notebook, ADAPT): per-account role assignment
-    for one provider, written only by a successful auto-assign (test
-    first, assign second). ``language_model`` / ``embedding_model``
-    are app-side ids (``provider::raw``) so they match
-    ``providers.list_models`` output. ``embedding_source`` is
-    ``"provider"`` when a provider embedding model was found, else
-    ``"local"`` (Sangam's local embedding model)."""
-
-    __tablename__ = "provider_role_defaults"
-
-    provider_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    language_model: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
-    embedding_model: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
-    embedding_source: Mapped[str] = mapped_column(String(16), default="local")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
 def _role_default_out(row: ProviderRoleDefault) -> dict:

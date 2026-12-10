@@ -9,8 +9,10 @@ New table (mirror ``Base.metadata.create_all`` exactly — see
 the P3-28 worker created this table via ``create_all`` only, which
 is enough for the live startup path but leaves the Alembic mirror
 behind, so ``test_upgrade_head_matches_create_all`` failed on the
-merged tree. The model lives in
-``backend/api_routes/providers_routes.py`` (``ProviderRoleDefault``):
+merged tree. The model lives in ``backend/models.py``
+(``ProviderRoleDefault``) — moved there from
+``backend/api_routes/providers_routes.py`` in the Phase 3 close-out
+re-baseline (SG-0131 layering guard):
 
 - ``provider_role_defaults`` — one row per (provider, account)
   holding the auto-assigned language/embedding model ids for that

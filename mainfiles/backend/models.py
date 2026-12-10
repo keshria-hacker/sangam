@@ -334,6 +334,33 @@ class ProviderKey(Base):
         return func.null()
 
 
+class ProviderRoleDefault(Base):
+    """P3-28 (#31 open-notebook, ADAPT): per-account role assignment
+    for one provider, written only by a successful auto-assign (test
+    first, assign second). ``language_model`` / ``embedding_model``
+    are app-side ids (``provider::raw``) so they match
+    ``providers.list_models`` output. ``embedding_source`` is
+    ``"provider"`` when a provider embedding model was found, else
+    ``"local"`` (Sangam's local embedding model).
+
+    Moved here from ``backend/api_routes/providers_routes.py`` in the
+    Phase 3 close-out re-baseline: the model lived in the HTTP layer,
+    which made ``backend/providers/__init__.py`` import from
+    ``api_routes`` and broke the SG-0131 layering guard
+    (provider layer must not depend on the HTTP layer). Same Base,
+    tablename and columns — no schema change.
+    """
+
+    __tablename__ = "provider_role_defaults"
+
+    provider_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    language_model: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    embedding_model: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    embedding_source: Mapped[str] = mapped_column(String(16), default="local")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class User(Base):
     __tablename__ = "users"
 

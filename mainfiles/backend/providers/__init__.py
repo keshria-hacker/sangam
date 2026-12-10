@@ -322,7 +322,7 @@ async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None
         try:
             from sqlalchemy import select as _select
 
-            from backend.api_routes.providers_routes import ProviderRoleDefault
+            from backend.models import ProviderRoleDefault
 
             rows = (await db.execute(_select(ProviderRoleDefault).where(
                 ProviderRoleDefault.user_id == user_id,
