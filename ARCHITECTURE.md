@@ -255,7 +255,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 68 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 70 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -289,9 +289,11 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `features_routes.py` | Feature flags (`/features`, toggles) |
 | `files_routes.py` | Document upload (validation → storage → extraction → RAG index) |
 | `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) + provider-model scoring against this machine (Phase 3 P3-19: `GET /models/recommend`, `GET /models/advisor/providers`) |
+| `figures_routes.py` | Isometric explainer figures (`/figures/*`) — built-in examples + figure-model validation/audit (Phase 3 P3-23) |
 | `gateway_routes.py` | Smart gateway (`/gateway/status`, config, sync) |
 | `goals_routes.py` | Goals + tasks (`/goals`, `/tasks`) |
 | `image_routes.py` | Image generation + analysis/edit (`/image/*`, incl. `/image/analyze`, `/image/edit`) |
+| `image_overlays_routes.py` | Annotated SVG overlays on images (`/images/{id}/grid`, `/images/{id}/overlays/*`) — grid-grounded strokes, stepwise sessions, re-render (Phase 3 P3-24) |
 | `knowledge_routes.py` | Knowledge graph (`/knowledge/graph`, `/knowledge/search`, `/knowledge/retrieve`, `/knowledge/ingest-url`, crawl) |
 | `learnings_routes.py` | Learnings library (Phase 3 P3-15): file-backed recorded decisions (`/learnings`, context, decision check, overrides) + code-graph blast radius (`/code-graph/blast-radius`) |
 | `learn_routes.py` | Learning mode (`/learn/*`) |
@@ -1341,7 +1343,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 114 frontend JS files (1 `app.js` + 3 `core/` + 81 `features/` + 22 `shared/` + 7
+all 114 frontend JS files (1 `app.js` + 3 `core/` + 82 `features/` + 23 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1649,6 +1651,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/diagrams/import-ir` | Yes | Import Mermaid (flowchart/sequence), PlantUML (class/sequence), draw.io XML or Excalidraw JSON into the typed diagram IR — line-numbered fatal errors, `verify_layout` on every import, nothing imported silently (Phase 3 P3-10) |
 | POST | `/api/diagrams/export-svg` | Yes | Standalone SVG diagram export — no external refs, no `url()`, tokens resolved to concrete values (Phase 3 P3-10) |
 | POST | `/api/diagrams/export-png` | Yes | Standalone 2x PNG diagram export via Pillow (Phase 3 P3-10) |
+| GET | `/api/figures/examples` | Yes | List built-in example figures (Phase 3 P3-23) |
+| GET | `/api/figures/examples/{slug}` | Yes | One built-in example figure (Phase 3 P3-23) |
+| POST | `/api/figures/validate` | Yes | Audit a figure model — intersections, readout/model agreement, label fit; returns the report (Phase 3 P3-23) |
 | POST | `/api/design-systems` | Yes | Create a design-system contract (tokens + evidence + version) (Batch 11) |
 | GET | `/api/design-systems` | Yes | List design-system contracts (Batch 11) |
 | POST | `/api/design-systems/{id}/critique` | Yes | Measured prototype critique: contrast, hairline, shadow, type (Batch 11) |
@@ -1656,6 +1661,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/media/graph/validate` | Yes | Node-graph validation: typed sockets, cycles, fixed registry (Batch 11) |
 | POST | `/api/media/graph/run` | Yes | Node-graph execution using existing engines, with account-owned image outputs |
 | POST | `/api/media/overlay` | Yes | Non-destructive SVG annotation overlay render (Batch 11) |
+| GET | `/api/images/{id}/grid` | Yes | Coordinate-grid spec for an image (grid_token binds media + dimensions) (Phase 3 P3-24) |
+| GET | `/api/images/{id}/grid.png` | Yes | The image with its coordinate grid rendered on it, for vision-model input (Phase 3 P3-24) |
+| GET | `/api/images/{id}/overlays` | Yes | Saved overlay strokes for an image (Phase 3 P3-24) |
+| POST | `/api/images/{id}/overlays` | Yes | Save overlay strokes for an image (validated; out-of-bounds / grid-ungrounded strokes rejected) (Phase 3 P3-24) |
+| POST | `/api/images/{id}/overlays/render` | Yes | Re-render an image + overlay as a standalone annotated SVG (Phase 3 P3-24) |
+| POST | `/api/images/{id}/overlays/sessions` | Yes | Start a stepwise overlay session (one stroke per turn, max 20) (Phase 3 P3-24) |
+| GET | `/api/images/{id}/overlays/sessions/{sid}` | Yes | One stepwise overlay session (Phase 3 P3-24) |
+| POST | `/api/images/{id}/overlays/sessions/{sid}/turn` | Yes | Add exactly one stroke to a stepwise overlay session (Phase 3 P3-24) |
 | POST | `/api/media/storyboard` | Yes | Scene plan -> still-image prompts; no video rendered (Batch 11) |
 | POST | `/api/image/mask` | Yes | PNG mask in/out with edge feathering; server never invents a mask (Batch 11) |
 | GET | `/api/connectors` | Yes | List OAuth connectors + status for the signed-in account (Phase 5); per-connector source/capabilities/permissions/granted permissions/backend (connector programme) |
