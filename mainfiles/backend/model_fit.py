@@ -351,6 +351,42 @@ CATALOGUE: list[dict] = [
 _CATALOGUE_BY_ID = {e["id"]: e for e in CATALOGUE}
 
 
+# P3-35 (cookbook): catalogue id -> Ollama library name, so a
+# recommended row can be downloaded with one click. Catalogue ids
+# (``llama-3.1-8b``) are NOT Ollama names (``llama3.1:8b``) — the
+# mapping is explicit, from the public Ollama library; an entry
+# with no known Ollama name maps to None and the cookbook shows no
+# Download button for it rather than guessing a name. Embeddings
+# entries map too (nomic-embed-text ships in the Ollama library);
+# bge-large-en has no Ollama library entry under that name, so it
+# maps to None honestly.
+OLLAMA_NAMES: dict[str, str] = {
+    "llama-3.2-1b": "llama3.2:1b",
+    "llama-3.2-3b": "llama3.2:3b",
+    "llama-3.1-8b": "llama3.1:8b",
+    "mistral-7b": "mistral:7b",
+    "qwen2.5-7b": "qwen2.5:7b",
+    "qwen2.5-coder-7b": "qwen2.5-coder:7b",
+    "starcoder2-7b": "starcoder2:7b",
+    "gemma-2-9b": "gemma2:9b",
+    "mistral-nemo-12b": "mistral-nemo:12b",
+    "phi-4-14b": "phi4:14b",
+    "qwen2.5-14b": "qwen2.5:14b",
+    "gemma-2-27b": "gemma2:27b",
+    "qwen2.5-32b": "qwen2.5:32b",
+    "mixtral-8x7b": "mixtral:8x7b",
+    "llama-3.1-70b": "llama3.1:70b",
+    "deepseek-r1-distill-qwen-7b": "deepseek-r1:7b",
+    "nomic-embed-text": "nomic-embed-text",
+}
+
+
+def ollama_name_for_catalogue_id(entry_id: str) -> str | None:
+    """Ollama library name for a catalogue entry, or None when the
+    entry has no known Ollama name (never guessed)."""
+    return OLLAMA_NAMES.get(entry_id)
+
+
 def _speed_class(params_b: float) -> str:
     if params_b <= 3:
         return "fast"
@@ -536,6 +572,10 @@ def recommend(
         rows.append({
             "id": entry["id"],
             "name": entry["name"],
+            # P3-35 (cookbook): the Ollama library name for one-click
+            # download, or None when the entry has no known Ollama
+            # name — the UI hides the Download button then.
+            "ollama_model": ollama_name_for_catalogue_id(entry["id"]),
             "params_b": entry["params_b"],
             "quant": chosen,
             "context": entry["context"],

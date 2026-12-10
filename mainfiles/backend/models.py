@@ -799,6 +799,29 @@ class ArenaResult(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
+class BlindPreference(Base):
+    """Blind-comparison pick: which model won a blind pairwise run (P3-35).
+
+    Kept apart from ``ArenaResult`` on purpose (D-P335-7): a blind
+    pairwise pick and an open Arena vote are different signals — the
+    blind pick is a per-account routing preference signal, and mixing
+    the two would pollute both leaderboards. One row per pick; the
+    winner/loser are the REAL model ids, resolved server-side from
+    the blind run's letter mapping at vote time, so the stored row
+    never passes through the client as a letter.
+    """
+
+    __tablename__ = "blind_preferences"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    prompt: Mapped[str] = mapped_column(String(500))
+    winner_model: Mapped[str] = mapped_column(String(200))
+    loser_model: Mapped[str] = mapped_column(String(200))
+    models_compared: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class EvalTask(Base):
     """A user-approved evaluation task (SG-0718, D-EVAL-9).
 

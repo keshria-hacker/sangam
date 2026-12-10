@@ -39,6 +39,26 @@ function renderProviderRows(models) {
     </div>`).join('')}</div>`;
 }
 
+// P3-35 (cookbook): recommendation rows with a one-click Download
+// (only when the row carries an Ollama name — a row without one
+// says so instead of guessing) and a Serve & test button that runs
+// a tiny generation through the installed model, proving Ollama is
+// actually serving it. Non-runnable embeddings rows get no actions.
+function renderCookbookRows(recs) {
+  return `<div class="fit-ranked">${recs.map((r) => `
+    <div class="fit-row" data-cookbook-row="${escapeHtml(r.id)}">
+      <strong>${escapeHtml(r.name)}</strong>
+      <span>${escapeHtml(r.quant)} · ${escapeHtml(String(r.est_memory_gb))} GB est.</span>
+      <span class="fit-label ${r.fits ? 'fit-ok' : 'fit-no'}">${escapeHtml(r.fits_label)}</span>
+      ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>'
+        : r.ollama_model
+          ? `<button class="btn-secondary btn-sm" type="button" data-cookbook-download="${escapeHtml(r.ollama_model)}">Download</button>
+             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve="${escapeHtml(r.ollama_model)}">Serve &amp; test</button>`
+          : '<span>No one-click download for this model.</span>'}
+      <span role="status" data-cookbook-status></span>
+    </div>`).join('')}</div>`;
+}
+
 export function renderModelFitSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section fit-section';
@@ -65,6 +85,12 @@ export function renderModelFitSection(container) {
       </form>
       <p role="status" data-fit-recommend-status></p>
       <div data-fit-recommend-out></div>
+      <hr>
+      <h3 class="sp-section-title"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Cookbook — local models for this machine</h3>
+      <p class="settings-hint">Recommended local models for this machine, with fit status. Download installs the model into Ollama; Serve &amp; test proves the installed model answers. Ollama must be running — if it is not reachable, the download says so honestly instead of pretending to succeed.</p>
+      <p role="status" data-fit-cookbook-status></p>
+      <div data-fit-cookbook-out></div>
+      <button class="btn-secondary btn-sm" type="button" data-fit-cookbook-retry hidden>Retry cookbook</button>
       <hr>
       <div class="fit-form">
         <button class="btn-secondary btn-sm" type="button" data-fit-providers>Score my providers' models</button>
@@ -182,6 +208,109 @@ export function renderModelFitSection(container) {
 
   benchmarkForm.addEventListener('input', syncActions);
   ollamaModel.addEventListener('input', syncActions);
+
+  // P3-35 (cookbook): auto-load the P3-19 recommendations with
+  // fit status + one-click Download / Serve & test per row. The
+  // download polls the same pull endpoint the manual form uses;
+  // Ollama unreachable surfaces as an honest error, never a fake
+  // success. Serve & test runs a tiny generation through the
+  // installed model (the existing benchmark seam).
+  const cookbookOut = wrap.querySelector('[data-fit-cookbook-out]');
+  const cookbookStatus = wrap.querySelector('[data-fit-cookbook-status]');
+  const cookbookRetry = wrap.querySelector('[data-fit-cookbook-retry]');
+
+  async function pollCookbookDownload(row, ollamaModel, pullId) {
+    const status = row.querySelector('[data-cookbook-status]');
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      if (!wrap.isConnected || !row.isConnected) return;
+      try {
+        const { status: pullStatus, detail } = await (await apiGet(`/models/ollama/pulls/${encodeURIComponent(pullId)}`)).json();
+        if (pullStatus === 'success') {
+          status.textContent = `${ollamaModel} downloaded.`;
+          return;
+        }
+        if (pullStatus === 'error') {
+          status.textContent = `Could not download ${ollamaModel}. ${detail || ''}`;
+          return;
+        }
+        status.textContent = `Downloading ${ollamaModel}…${detail ? ` ${detail}` : ''}`;
+      } catch (error) {
+        status.textContent = `Could not check the download for ${ollamaModel}. ${error.message}`;
+        return;
+      }
+    }
+  }
+
+  async function cookbookDownload(row, ollamaModel) {
+    const status = row.querySelector('[data-cookbook-status]');
+    const dlBtn = row.querySelector('[data-cookbook-download]');
+    if (dlBtn.getAttribute('aria-disabled') === 'true') return;
+    dlBtn.setAttribute('aria-disabled', 'true');
+    status.textContent = `Starting download for ${ollamaModel}…`;
+    try {
+      const { id } = await (await apiPost('/models/ollama/pull', { model: ollamaModel })).json();
+      if (!id) throw new Error('The server did not return a download identifier.');
+      await pollCookbookDownload(row, ollamaModel, id);
+    } catch (error) {
+      status.textContent = `Could not download ${ollamaModel}. ${error.message}`;
+    } finally {
+      dlBtn.removeAttribute('aria-disabled');
+    }
+  }
+
+  async function cookbookServe(row, ollamaModel) {
+    const status = row.querySelector('[data-cookbook-status]');
+    const serveBtn = row.querySelector('[data-cookbook-serve]');
+    if (serveBtn.getAttribute('aria-disabled') === 'true') return;
+    serveBtn.setAttribute('aria-disabled', 'true');
+    status.textContent = `Testing ${ollamaModel}…`;
+    try {
+      const { tok_per_s, ttft_s } = await (await apiPost('/models/benchmark', {
+        model_id: `ollama::${ollamaModel}`,
+      })).json();
+      status.textContent = `${ollamaModel} is served: ${tok_per_s} tokens/s · first text ${ttft_s}s.`;
+    } catch (error) {
+      status.textContent = `Could not serve ${ollamaModel}. ${error.message}`;
+    } finally {
+      serveBtn.removeAttribute('aria-disabled');
+    }
+  }
+
+  cookbookOut.addEventListener('click', (event) => {
+    const dl = event.target.closest('[data-cookbook-download]');
+    if (dl) {
+      cookbookDownload(dl.closest('[data-cookbook-row]'), dl.dataset.cookbookDownload);
+      return;
+    }
+    const serve = event.target.closest('[data-cookbook-serve]');
+    if (serve) cookbookServe(serve.closest('[data-cookbook-row]'), serve.dataset.cookbookServe);
+  });
+
+  async function loadCookbook() {
+    if (cookbookRetry.getAttribute('aria-disabled') === 'true') return;
+    cookbookRetry.setAttribute('aria-disabled', 'true');
+    cookbookStatus.textContent = 'Loading cookbook…';
+    try {
+      const data = await (await apiGet('/models/recommend')).json();
+      if (!wrap.isConnected) return;
+      const rows = data.recommendations || [];
+      cookbookStatus.textContent = rows.length
+        ? `Found ${rows.length} recommended local models.`
+        : 'No models match those filters.';
+      cookbookOut.innerHTML = rows.length ? renderCookbookRows(rows) : '';
+      cookbookRetry.hidden = true;
+    } catch (error) {
+      if (wrap.isConnected) {
+        cookbookStatus.textContent = `Could not load the cookbook. ${error.message}`;
+        cookbookRetry.hidden = false;
+      }
+    } finally {
+      cookbookRetry.removeAttribute('aria-disabled');
+    }
+  }
+  cookbookRetry.addEventListener('click', loadCookbook);
+  loadCookbook();
 
   // P3-19: score the configured providers' live models against this
   // machine. Advisory only — nothing here changes routing.

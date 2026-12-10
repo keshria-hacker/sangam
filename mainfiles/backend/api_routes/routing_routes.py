@@ -19,6 +19,7 @@ from typing import Any
 
 from fastapi import Depends
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..analytics.stats import get_model_performance
@@ -234,7 +235,37 @@ async def routing_select(
         decision = select_model(candidates, stats,
                                 required_capabilities=required, **kwargs)
     decision["performance_days"] = payload.days
+    decision["blind_preferences"] = await _blind_preferences_summary(db, user.id)
     return decision
+
+
+async def _blind_preferences_summary(db: AsyncSession, user_id: str) -> dict:
+    """The caller's blind-pick signal, for the router (P3-35, D-P335-8).
+
+    Informational only — selection never reads it, so a blind vote
+    cannot silently change which model a run picks. Defensive: a
+    database from before the blind_preferences migration has no
+    table, and that must not break routing; the lookup then reports
+    zero votes instead of failing the selection.
+    """
+    try:
+        from ..models import BlindPreference
+
+        rows = (await db.execute(
+            select(BlindPreference).where(BlindPreference.user_id == user_id)
+        )).scalars().all()
+    except Exception:  # noqa: BLE001 — pre-migration DB: no table yet
+        return {"top_model": None, "wins": 0, "losses": 0, "total_blind_votes": 0}
+    wins: dict[str, int] = {}
+    losses: dict[str, int] = {}
+    for row in rows:
+        wins[row.winner_model] = wins.get(row.winner_model, 0) + 1
+        losses[row.loser_model] = losses.get(row.loser_model, 0) + 1
+    if not wins:
+        return {"top_model": None, "wins": 0, "losses": 0, "total_blind_votes": 0}
+    top = max(sorted(wins), key=lambda m: (wins[m], -losses.get(m, 0)))
+    return {"top_model": top, "wins": wins[top], "losses": losses.get(top, 0),
+            "total_blind_votes": len(rows)}
 
 
 class FallbackChainIn(BaseModel):

@@ -4,27 +4,97 @@ api_routes/compare_routes.py — parallel model comparison + Arena (Phase 6.4c).
 from __future__ import annotations
 
 import asyncio
+import random
 import time
 import uuid
 from datetime import datetime, UTC
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select, desc
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import AsyncSessionLocal, get_db
-from ..models import ArenaResult
+from ..models import ArenaResult, BlindPreference
 from ..response_events import normalize_error
 from .common import router
+
+
+# P3-35 (blind compare): server-side blind runs. The mapping
+# letter -> real model id lives ONLY here, keyed by run id + owner
+# — the client never receives it until it votes, so no model name,
+# provider name, or distinguishing metadata can leak into the blind
+# response or the DOM. Runs expire after 30 minutes; the store is
+# in-memory like fit_routes._PULLS (single-process app).
+_BLIND_RUN_TTL_S = 30 * 60
+_BLIND_RUNS: dict[str, dict] = {}
+_BLIND_LETTERS = ["A", "B", "C", "D"]
+
+
+def _prune_blind_runs(now: float | None = None) -> None:
+    now = time.monotonic() if now is None else now
+    for run_id in [rid for rid, run in _BLIND_RUNS.items()
+                   if now - run["created_monotonic"] > _BLIND_RUN_TTL_S]:
+        del _BLIND_RUNS[run_id]
+
+
+def _get_blind_run(run_id: str, user_id: str) -> dict:
+    """A blind run, only for its owner — another account gets the
+    same 404 as an unknown id (SG-0010 precedent)."""
+    _prune_blind_runs()
+    run = _BLIND_RUNS.get(run_id)
+    if run is None or run["user_id"] != user_id:
+        raise HTTPException(status_code=404, detail="Unknown blind run")
+    return run
+
+
+def _scrub_blind_text(text: str, run: dict) -> str:
+    """Replace any occurrence of the run's model ids/names with the
+    letter label (D-P335-10): a synthesis model asked to name its
+    sources — or a provider error naming the model — must not leak
+    identities into a blind response. Longest identifiers first;
+    bare tails shorter than 3 chars are skipped (too generic)."""
+    for letter, model in run["mapping"].items():
+        label = f"Model {letter}"
+        idents = {model, model.rsplit("::", 1)[-1], model.rsplit("/", 1)[-1]}
+        for ident in sorted((i for i in idents if i and len(i) >= 3),
+                            key=len, reverse=True):
+            text = text.replace(ident, label)
+    return text
+
+
+def _leaderboard_from(results) -> dict:
+    """Win rates from vote rows (ArenaResult or BlindPreference)."""
+    wins: dict[str, int] = {}
+    losses: dict[str, int] = {}
+    for r in results:
+        wins[r.winner_model] = wins.get(r.winner_model, 0) + 1
+        losses[r.loser_model] = losses.get(r.loser_model, 0) + 1
+    leaderboard = []
+    for model in set(list(wins.keys()) + list(losses.keys())):
+        w = wins.get(model, 0)
+        l = losses.get(model, 0)
+        total = w + l
+        leaderboard.append({
+            "model": model,
+            "wins": w,
+            "losses": l,
+            "win_rate": round(w / total, 3) if total else 0,
+        })
+    leaderboard.sort(key=lambda x: x["win_rate"], reverse=True)
+    return {"leaderboard": leaderboard, "total_votes": len(results)}
 
 
 class CompareIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=8000)
     models: list[str] = Field(min_length=2, max_length=4)
     max_tokens: int = Field(default=500, gt=0, le=128_000)
+    # P3-35 (blind compare, D-P335-9): blind runs use exactly two
+    # models and return letter-labelled outputs with NO model or
+    # provider identity anywhere in the response.
+    blind: bool = False
 
     @field_validator("prompt")
     @classmethod
@@ -39,6 +109,12 @@ class CompareIn(BaseModel):
         if any(not model or model != model.strip() for model in models) or len(set(models)) != len(models):
             raise ValueError("Choose distinct model IDs.")
         return models
+
+    @model_validator(mode="after")
+    def blind_needs_two(self):
+        if self.blind and len(self.models) != 2:
+            raise ValueError("Blind comparison uses exactly two models.")
+        return self
 
 
 class CompareStreamIn(CompareIn):
@@ -89,6 +165,32 @@ async def compare_models(
                 "elapsed_s": round(time.monotonic() - started, 2),
                 "error": sanitize_error(normalize_error(exc).message)[:500],
             }
+
+    if payload.blind:
+        # P3-35 (D-P335-2/D-P335-12): blind runs are non-streaming —
+        # SSE frames carry model ids by design — and the server, not
+        # the client, shuffles the models into letter slots (the
+        # client picked the models, so a client-side shuffle would
+        # still let it know the mapping). The response carries only
+        # letters; the mapping stays in _BLIND_RUNS until the vote.
+        order = list(payload.models)
+        random.SystemRandom().shuffle(order)
+        letters = _BLIND_LETTERS[:len(order)]
+        mapping = dict(zip(letters, order, strict=True))
+        run = {"user_id": user.id, "mapping": mapping,
+               "models": list(payload.models), "prompt": payload.prompt,
+               "created_monotonic": time.monotonic()}
+        results = await asyncio.gather(*(_run_one(m) for m in order))
+        blind_results = [{
+            "letter": letter,
+            "output": _scrub_blind_text(res["output"], run),
+            "elapsed_s": res["elapsed_s"],
+            "error": _scrub_blind_text(res["error"], run) if res["error"] else None,
+        } for letter, res in zip(letters, results, strict=True)]
+        run_id = uuid.uuid4().hex[:16]
+        _prune_blind_runs()
+        _BLIND_RUNS[run_id] = run
+        return {"blind": True, "run_id": run_id, "results": blind_results}
 
     results = await asyncio.gather(*(_run_one(m) for m in payload.models))
     return {"results": list(results)}
@@ -166,6 +268,10 @@ class SynthesizeIn(BaseModel):
     replies: list[SynthesizeReplyIn] = Field(min_length=2, max_length=4)
     synthesis_model: str = Field(min_length=1)
     max_tokens: int = Field(default=500, gt=0, le=128_000)
+    # P3-35 (blind compare): when set, the replies' ``model`` fields
+    # are the blind run's letters (A/B) and ``synthesis_model`` is a
+    # letter too; the server resolves both through the run mapping.
+    blind_run_id: str | None = Field(default=None, min_length=1)
 
     @field_validator("replies")
     @classmethod
@@ -256,6 +362,68 @@ async def synthesize_compare(
     endpoint. No stitched-together fake synthesis is substituted.
     """
     from ..llm import sanitize_error
+
+    if payload.blind_run_id:
+        # P3-35 (D-P335-10): blind synthesis. The replies and the
+        # synthesis model arrive as letters; the prompt never asks
+        # for model names, and the returned text is scrubbed of any
+        # model id/name the synthesis model wrote anyway — a
+        # "Based on:" line must not leak identities before the vote.
+        run = _get_blind_run(payload.blind_run_id, user.id)
+        mapping = run["mapping"]
+        letters = []
+        for reply in payload.replies:
+            letter = reply.model.strip().upper()
+            if letter not in mapping:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Replies must be labelled with the blind run's letters (A, B).",
+                )
+            letters.append(letter)
+        synth_letter = payload.synthesis_model.strip().upper()
+        if synth_letter not in mapping:
+            raise HTTPException(
+                status_code=422,
+                detail="Choose the synthesis model by its letter (A or B).",
+            )
+        sources = [{"letter": letter, "chars": len(reply.output)}
+                   for letter, reply in zip(letters, payload.replies, strict=True)]
+        joined = "\n\n".join(
+            f"--- Reply {letter} ---\n{reply.output}"
+            for letter, reply in zip(letters, payload.replies, strict=True)
+        )
+        messages = [{
+            "role": "user",
+            "content": (
+                "Combine the following model replies to the user's prompt into "
+                "one synthesised answer. Keep the strongest points from each "
+                "reply, resolve contradictions by stating them. Refer to the "
+                "replies only as Reply A and Reply B — do not name any model. "
+                "End with a short 'Based on: Reply A and Reply B.' line.\n\n"
+                f"User prompt: {payload.prompt}\n\n{joined}"
+            ),
+        }]
+        try:
+            synthesis = await _collect_completion(
+                mapping[synth_letter], messages, user.id, payload.max_tokens,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=sanitize_error(normalize_error(exc).message)[:500],
+            ) from exc
+        if not synthesis.strip():
+            raise HTTPException(
+                status_code=502,
+                detail="The synthesis model returned no reply.",
+            )
+        return {
+            "synthesis": _scrub_blind_text(synthesis, run),
+            "synthesis_model": synth_letter,
+            "sources": sources,
+            "blind": True,
+            "error": None,
+        }
 
     sources = [
         {"model": reply.model, "chars": len(reply.output)}
@@ -349,10 +517,16 @@ async def review_response(
 
 class ArenaVoteIn(BaseModel):
     prompt: str = Field(min_length=1)
-    winner_model: str = Field(min_length=1)
-    loser_model: str = Field(min_length=1)
+    # Open vote: winner/loser model ids. Blind vote: these stay
+    # empty and the pick arrives as blind_run_id + winner_letter
+    # instead — the server resolves the letter through the run
+    # mapping (P3-35, D-P335-2).
+    winner_model: str | None = Field(default=None, min_length=1)
+    loser_model: str | None = Field(default=None, min_length=1)
     models_compared: list[str] = Field(min_length=2)
     idempotency_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    blind_run_id: str | None = Field(default=None, min_length=1)
+    winner_letter: str | None = Field(default=None, min_length=1, max_length=1)
 
 
 @router.post("/arena/vote", status_code=201)
@@ -361,8 +535,21 @@ async def arena_vote(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Record an Arena vote (which model won)."""
+    """Record an Arena vote (which model won).
+
+    Blind vote (P3-35): pass ``blind_run_id`` + ``winner_letter``
+    instead of model ids. The letter is resolved server-side through
+    the run's mapping, stored as a BlindPreference row for the owner
+    only (D-P335-7 — blind picks never touch the open Arena
+    leaderboard), and the response reveals the mapping so the UI can
+    un-blind the cards.
+    """
     user_id = user.id
+    if payload.blind_run_id:
+        return await _arena_blind_vote(payload, db, user_id)
+    if not payload.winner_model or not payload.loser_model:
+        raise HTTPException(
+            status_code=422, detail="Choose a winner and a loser model.")
     vote_id = uuid.uuid4().hex[:12]
     if payload.idempotency_key:
         vote_id = uuid.uuid5(
@@ -396,12 +583,78 @@ async def arena_vote(
     return {"id": f"arena-{vote_id}"}
 
 
+async def _arena_blind_vote(payload: ArenaVoteIn, db: AsyncSession, user_id: str) -> dict:
+    """Blind vote (P3-35): resolve the letter through the run's
+    mapping and store a BlindPreference row for the owner only."""
+    run = _get_blind_run(payload.blind_run_id, user_id)
+    letter = (payload.winner_letter or "").strip().upper()
+    mapping = run["mapping"]
+    if letter not in mapping:
+        raise HTTPException(
+            status_code=422, detail="Pick a winner: A or B.")
+    winner = mapping[letter]
+    loser = next(m for m in run["models"] if m != winner)
+    compared = ",".join(run["models"])
+    prompt = payload.prompt[:500]
+    vote_id = uuid.uuid4().hex[:12]
+    if payload.idempotency_key:
+        vote_id = uuid.uuid5(
+            uuid.NAMESPACE_URL, f"sangam:blind:{user_id}:{payload.idempotency_key}",
+        ).hex[:26]
+    result = BlindPreference(
+        id=f"blind-{vote_id}",
+        user_id=user_id,
+        prompt=prompt,
+        winner_model=winner,
+        loser_model=loser,
+        models_compared=compared,
+        created_at=datetime.now(UTC),
+    )
+    db.add(result)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        if not payload.idempotency_key:
+            raise
+        saved = await db.get(BlindPreference, f"blind-{vote_id}")
+        if saved is None or saved.user_id != user_id:
+            raise
+        if (saved.prompt, saved.winner_model, saved.loser_model, saved.models_compared) != (
+            prompt, winner, loser, compared,
+        ):
+            raise HTTPException(status_code=409, detail="This comparison already has a saved vote.") from None
+    return {"id": f"blind-{vote_id}", "blind": True,
+            "winner_model": winner, "loser_model": loser,
+            "reveal": dict(mapping)}
+
+
 @router.get("/arena/leaderboard")
 async def arena_leaderboard(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
+    blind: bool = False,
 ):
-    """Get Arena leaderboard (win rates by model)."""
+    """Get Arena leaderboard (win rates by model).
+
+    ``blind=true`` (P3-35) returns the caller's BLIND win rates from
+    their BlindPreference rows instead — the per-account routing
+    preference signal, visible but kept apart from the open board
+    (D-P335-7).
+    """
+    if blind:
+        results = (
+            await db.execute(
+                select(BlindPreference)
+                .where(BlindPreference.user_id == user.id)
+                .order_by(desc(BlindPreference.created_at))
+                .limit(1000)
+            )
+        ).scalars().all()
+        board = _leaderboard_from(results)
+        board["blind"] = True
+        return board
+
     results = (
         await db.execute(
             select(ArenaResult)
@@ -410,24 +663,4 @@ async def arena_leaderboard(
             .limit(1000)
         )
     ).scalars().all()
-
-    wins: dict[str, int] = {}
-    losses: dict[str, int] = {}
-    for r in results:
-        wins[r.winner_model] = wins.get(r.winner_model, 0) + 1
-        losses[r.loser_model] = losses.get(r.loser_model, 0) + 1
-
-    leaderboard = []
-    for model in set(list(wins.keys()) + list(losses.keys())):
-        w = wins.get(model, 0)
-        l = losses.get(model, 0)
-        total = w + l
-        leaderboard.append({
-            "model": model,
-            "wins": w,
-            "losses": l,
-            "win_rate": round(w / total, 3) if total else 0,
-        })
-
-    leaderboard.sort(key=lambda x: x["win_rate"], reverse=True)
-    return {"leaderboard": leaderboard, "total_votes": len(results)}
+    return _leaderboard_from(results)
