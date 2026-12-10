@@ -310,7 +310,8 @@ def test_security_review_team_template_endpoint(tmp_path, monkeypatch):
         "security-reviewer", "threat-modeller", "secrets-auditor",
         "test-engineer", "code-reviewer"]
     r = client.get("/api/team-templates", headers=headers)
-    assert len(r.json()) == 5
+    # P3-67 (2026-12-10): +1 template — hunt-campaign — pin moves 5 -> 6.
+    assert len(r.json()) == 6
 
 
 # ---------------------------------------------------------- CI gate script

@@ -181,6 +181,9 @@ from .api_routes import writing_routes  # noqa: F401
 # P3-7: importing the module registers the security-review endpoints
 # (POST /security-review/scan, GET /security-review/routing-benchmark).
 from .api_routes import security_review_routes  # noqa: F401
+# P3-67: importing the module registers the hunt-campaign endpoints
+# (/hunt-campaigns/*, POST /memory/recall-with-mode).
+from .api_routes import hunt_campaign_routes  # noqa: F401
 # P3-41: importing the module registers the motion explainer endpoints
 # (GET /motion/engines, GET /motion/templates).
 from .api_routes import motion_routes  # noqa: F401

@@ -877,6 +877,38 @@ TEAM_TEMPLATES: tuple[TeamTemplate, ...] = (
         ),
     ),
     TeamTemplate(
+        slug="hunt-campaign",
+        name="Hunt Campaign",
+        description="Run a durable, scope-gated security hunt over the "
+        "user's own code: recon, surface, hunt, validate each finding "
+        "through the fixed 7-Question Gate, chain validated findings "
+        "into analytic paths, and report only what validates — with "
+        "the endpoint brain, dupcheck and learn record kept across "
+        "the whole campaign.",
+        coordinator_prompt=(
+            "You are the coordinator of a hunt campaign over the "
+            "user's own code. Below are outputs from your specialists. "
+            "Produce the campaign report: the stage reached, the "
+            "endpoints in the brain, validated findings only (each "
+            "with its gate result, CVSS score, OWASP category and "
+            "suggested fix), gated findings held with their failed "
+            "questions, analytic chains over validated findings only, "
+            "and what was learned. A finding is reported only when it "
+            "passed the 7-Question Gate; a chain is analytic only and "
+            "is never executed. Nothing here targets anyone else's "
+            "system — the target is always the user's own code or an "
+            "allowlisted system."
+        ),
+        members=(
+            "research-analyst",
+            "security-reviewer",
+            "threat-modeller",
+            "secrets-auditor",
+            "test-engineer",
+            "code-reviewer",
+        ),
+    ),
+    TeamTemplate(
         slug="product-discovery",
         name="Product Discovery",
         description="Before building, find out what to build: user needs, "

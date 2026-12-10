@@ -61,6 +61,36 @@ export function renderDevQaPage(bodyEl) {
         <div id="dqSecOut" class="kn-mem-list">${EMPTY('No code reviewed yet.')}</div>
       </section>
       <section>
+        <h3>Hunt campaign</h3>
+        <p class="settings-hint">A durable, scope-gated security hunt over
+        your own code — new → sync → brain-init → analyze → surface →
+        hunt → validate → chain → report → dupcheck → submit → learn.
+        A campaign cannot start without a scope record naming your own
+        code, your own systems, or an allowlisted target; findings must
+        pass the fixed 7-Question Gate before they are reported, and
+        chains are analytic paths over validated findings only — never
+        executed. Surface, hunt and validate run over the code in the
+        Security review box above.</p>
+        <div class="kn-mem-controls" style="margin-top:var(--space-4)">
+          <input type="text" id="dqHuntName" class="provider-key-input flex-1" placeholder="Campaign name" aria-label="Campaign name">
+          <select id="dqHuntKind" class="provider-key-input" aria-label="Scope kind">
+            <option value="own-code">Own code</option>
+            <option value="own-system">Own system</option>
+            <option value="allowlisted">Allowlisted target</option>
+          </select>
+          <input type="text" id="dqHuntTarget" class="provider-key-input flex-1" placeholder="Scope target (path or host)" aria-label="Scope target">
+          <input type="text" id="dqHuntAllow" class="provider-key-input flex-1" placeholder="Allowlist patterns, comma-separated" aria-label="Allowlist patterns">
+          <button type="button" class="btn-secondary" id="dqHuntCreate" disabled>Start campaign</button>
+        </div>
+        <div class="kn-mem-controls" style="margin-top:var(--space-4)">
+          <button type="button" class="btn-secondary" id="dqHuntAdvance" disabled>Advance one stage</button>
+          <button type="button" class="btn-secondary" id="dqHuntTriage" disabled>Run batch triage</button>
+          <button type="button" class="btn-secondary" id="dqHuntReport" disabled>Render report</button>
+        </div>
+        <p class="settings-hint" id="dqHuntStatus" role="status"></p>
+        <div id="dqHuntOut" class="kn-mem-list">${EMPTY('No hunt campaign yet.')}</div>
+      </section>
+      <section>
         <h3>Skill routing benchmark</h3>
         <p class="settings-hint">Regression check for skill routing: each
         hint below must route to its expected skill. A failure means a
@@ -347,6 +377,138 @@ export function renderDevQaPage(bodyEl) {
       syncSecDraft();
     }
   });
+
+  // P3-67: durable hunt campaign — scope-gated, stage machine with
+  // the fixed 7-Question Gate. Surface / hunt / validate run over
+  // the code in the Security review box above; triage shows gated
+  // findings with their failed questions; the report renders the
+  // canonical campaign record.
+  const HUNT_STAGES = ['new', 'sync', 'brain-init', 'analyze', 'surface',
+    'hunt', 'validate', 'chain', 'report', 'dupcheck', 'submit', 'learn'];
+  const huntName = find('#dqHuntName');
+  const huntKind = find('#dqHuntKind');
+  const huntTarget = find('#dqHuntTarget');
+  const huntAllow = find('#dqHuntAllow');
+  const huntCreate = find('#dqHuntCreate');
+  const huntAdvance = find('#dqHuntAdvance');
+  const huntTriage = find('#dqHuntTriage');
+  const huntReport = find('#dqHuntReport');
+  const huntStatus = find('#dqHuntStatus');
+  let huntId = null;
+  let huntCurrent = 'new';
+  let huntPending = false;
+
+  function renderHunt(data) {
+    huntId = data.id;
+    huntCurrent = data.current_stage || 'new';
+    const gated = (data.findings || []).filter((f) => f.gate_status === 'gated');
+    const reportable = (data.findings || []).filter((f) => f.gate_status === 'reportable');
+    huntStatus.textContent = `Campaign “${data.name}” — stage ${huntCurrent} `
+      + `(${(data.stages || []).join(' → ') || 'new'}). `
+      + `${(data.findings || []).length} finding(s), ${reportable.length} reportable, `
+      + `${gated.length} gated, ${(data.chains || []).length} chain(s).`;
+    const gatedHtml = gated.length ? `<p class="settings-hint">Gated findings (held, never reported):</p>`
+      + gated.map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.rule)}</strong> — ${escapeHtml(f.title)}
+        <p class="settings-hint">Failed: ${escapeHtml((f.gate_failed || []).join(', '))}</p></div>`).join('') : '';
+    const chainHtml = (data.chains || []).length ? `<p class="settings-hint">Chains (analytic only, never executed):</p>`
+      + data.chains.map((c) => `<div class="kn-mem-row">${escapeHtml(c.summary)}
+        <span class="settings-hint">weakest link: ${escapeHtml(c.severity)}</span></div>`).join('') : '';
+    show('#dqHuntOut', gatedHtml + chainHtml
+      || EMPTY('Campaign started. Advance through the stages to hunt.'));
+  }
+
+  function syncHuntDraft() {
+    huntCreate.disabled = huntPending || !huntName.value.trim() || !huntTarget.value.trim();
+    huntAdvance.disabled = huntPending || !huntId || huntCurrent === 'learn';
+    huntTriage.disabled = huntPending || !huntId;
+    huntReport.disabled = huntPending || !huntId;
+  }
+
+  huntName.addEventListener('input', syncHuntDraft);
+  huntTarget.addEventListener('input', syncHuntDraft);
+  huntCreate.addEventListener('click', async () => {
+    if (huntCreate.disabled) return;
+    huntPending = true;
+    huntStatus.textContent = 'Starting campaign…';
+    syncHuntDraft();
+    try {
+      const data = await (await apiPost('/hunt-campaigns', {
+        name: huntName.value.trim(),
+        scope: {
+          kind: huntKind.value,
+          target: huntTarget.value.trim(),
+          allowlist: huntAllow.value.split(',').map((s) => s.trim()).filter(Boolean),
+        },
+      })).json();
+      if (data.detail) throw new Error(data.detail);
+      renderHunt(data);
+    } catch {
+      huntStatus.textContent = 'Could not start the campaign — check the scope (own code, own system, or an allowlisted target).';
+    } finally {
+      huntPending = false;
+      syncHuntDraft();
+    }
+  });
+  huntAdvance.addEventListener('click', async () => {
+    if (huntAdvance.disabled) return;
+    const next = HUNT_STAGES[HUNT_STAGES.indexOf(huntCurrent) + 1];
+    if (!next) return;
+    huntPending = true;
+    huntStatus.textContent = `Advancing to ${next}…`;
+    syncHuntDraft();
+    try {
+      const payload = {};
+      if (next === 'surface' || next === 'hunt' || next === 'validate') {
+        payload.code = secCode.value;
+        payload.language = secLang.value === 'auto' ? null : secLang.value;
+      }
+      const data = await (await apiPost(`/hunt-campaigns/${huntId}/advance`, {
+        to_stage: next, payload,
+      })).json();
+      if (data.detail) throw new Error(data.detail);
+      renderHunt(data);
+    } catch {
+      huntStatus.textContent = 'Advance failed. Surface, hunt and validate need code in the Security review box.';
+    } finally {
+      huntPending = false;
+      syncHuntDraft();
+    }
+  });
+  huntTriage.addEventListener('click', async () => {
+    if (huntTriage.disabled) return;
+    huntPending = true;
+    huntStatus.textContent = 'Running batch triage (7-Question Gate)…';
+    syncHuntDraft();
+    try {
+      const result = await (await apiPost(`/hunt-campaigns/${huntId}/triage`, {})).json();
+      huntStatus.textContent = `Triage complete: ${result.passed} passed, `
+        + `${(result.gated || []).length} gated of ${result.triaged} finding(s).`;
+      const data = await get(`/hunt-campaigns/${huntId}`);
+      renderHunt(data);
+    } catch {
+      huntStatus.textContent = 'Triage failed. Try again.';
+    } finally {
+      huntPending = false;
+      syncHuntDraft();
+    }
+  });
+  huntReport.addEventListener('click', async () => {
+    if (huntReport.disabled) return;
+    huntPending = true;
+    huntStatus.textContent = 'Rendering canonical report…';
+    syncHuntDraft();
+    try {
+      const data = await (await apiPost(`/hunt-campaigns/${huntId}/report`, { format: 'markdown' })).json();
+      show('#dqHuntOut', `<pre>${escapeHtml(data.rendered || '')}</pre>`);
+      huntStatus.textContent = 'Report rendered from the canonical campaign record.';
+    } catch {
+      huntStatus.textContent = 'Report failed. Try again.';
+    } finally {
+      huntPending = false;
+      syncHuntDraft();
+    }
+  });
+  syncHuntDraft();
 
   const loadBenchmark = async () => {
     const status = find('#dqBenchStatus');

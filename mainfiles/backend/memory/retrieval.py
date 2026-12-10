@@ -33,6 +33,34 @@ logger = logging.getLogger(__name__)
 DUPLICATE_DISTANCE = 0.25  # below this L2 distance, a memory is a near-duplicate
 KEYWORD_POOL_LIMIT = 500  # same cap as document hybrid retrieval
 
+# Phase 3 P3-67: the three-mode recall ladder (semantic -> SQLite
+# FTS -> local keyword). The semantic rung is the existing recall
+# path below; the FTS/keyword rungs live in memory/fts_index.py and
+# run over the same scoped Chroma pool the hybrid rerank already
+# fetches, so no second store is built. ``recall_with_mode`` is the
+# ladder entry point; plain ``recall`` keeps its contract (records
+# only, semantic-first) and delegates to it.
+
+
+def _recall_where(
+    user_id: str = "",
+    kinds: list[MemoryKind | str] | None = None,
+    exclude_chat_ids: set[str] | None = None,
+    include_installation: bool = False,
+) -> dict[str, Any]:
+    """The scope filter the vector query uses, shared by recall and
+    the ladder's pool fetch so both see exactly the same memories."""
+    filters = memory_scope_filters(
+        user_id, include_installation=include_installation,
+        exclude_chat_ids=exclude_chat_ids)
+    if kinds:
+        kind_values = [k.value if isinstance(k, MemoryKind) else str(k)
+                       for k in kinds]
+        filters.append({"kind": {"$in": kind_values}})
+    if len(filters) > 1:
+        return {"$and": filters}
+    return filters[0] if filters else {}
+
 # the memory ops entity-boost cap (ENTITY_BOOST_WEIGHT = 0.5), damped for
 # entities linked to many memories so a generic entity cannot dominate.
 ENTITY_BOOST_CAP = 0.5
@@ -125,11 +153,9 @@ async def recall(
         # Scope first: the `where` below is exactly the filter the
         # vector query will use, so the emptiness probes can reuse it.
         kwargs: dict[str, Any] = {"n_results": max(top_k * 3, 10)}
-        filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
-        if kinds:
-            kind_values = [k.value if isinstance(k, MemoryKind) else str(k) for k in kinds]
-            filters.append({"kind": {"$in": kind_values}})
-        where = {"$and": filters} if len(filters) > 1 else filters[0] if filters else {}
+        where = _recall_where(
+            user_id, kinds=kinds, exclude_chat_ids=exclude_chat_ids,
+            include_installation=include_installation)
         # SG-0210 (D-PERF-1): the query below embeds the prompt through
         # the ONNX model (~350 ms per call, ~720 ms per turn measured
         # 2026-12-05) even when there is nothing to recall. Skip the
@@ -212,6 +238,104 @@ async def recall(
     except Exception as exc:  # noqa: BLE001 — memory must never break chat
         logger.warning("recall failed: %s", exc)
         return []
+
+
+async def _ladder_pool_records(  # noqa: PLR0913, PLR0917 — mirrors recall()'s scope args
+    query: str,
+    user_id: str,
+    top_k: int,
+    kinds: list[MemoryKind | str] | None,
+    exclude_chat_ids: set[str] | None,
+    include_installation: bool,
+) -> list[MemoryRecord]:
+    """The scoped Chroma pool the FTS/keyword rungs search.
+
+    The same ``where`` as the vector query, the same 500 cap as the
+    hybrid keyword pool. Never raises: a pool failure yields [] and
+    the ladder reports mode "none" instead of breaking recall.
+    """
+    try:
+        col = _get_collection()
+        where = _recall_where(
+            user_id, kinds=kinds, exclude_chat_ids=exclude_chat_ids,
+            include_installation=include_installation)
+        pool = col.get(
+            where=where or None,
+            limit=KEYWORD_POOL_LIMIT,
+            include=["documents", "metadatas"],
+        ) or {}
+        pool_ids = pool.get("ids") or []
+        pool_docs = pool.get("documents") or []
+        pool_metas = pool.get("metadatas") or []
+        records: list[MemoryRecord] = []
+        for pid, doc, meta in zip(pool_ids, pool_docs, pool_metas, strict=True):
+            if not doc:
+                continue
+            records.append(MemoryRecord.from_chroma(pid, doc, meta))
+        return records  # noqa: TRY300 — return inside try: the except below is the degrade path
+    except Exception as exc:  # noqa: BLE001 — ladder must never break recall
+        logger.warning("ladder pool fetch failed: %s", exc)
+        return []
+
+
+async def recall_with_mode(  # noqa: PLR0913, PLR0917 — mirrors recall()'s signature
+    query: str,
+    user_id: str = "",
+    top_k: int = 3,
+    kinds: list[MemoryKind | str] | None = None,
+    exclude_chat_id: str = "",
+    touch: bool = True,
+    db: Any = None,
+    graph_user_id: str = "",
+    exclude_chat_ids: set[str] | None = None,
+    include_installation: bool = False,
+) -> tuple[list[MemoryRecord], str]:
+    """Three-mode recall ladder: semantic -> SQLite FTS -> keyword.
+
+    Returns (records, mode) where mode is the rung that actually
+    served — "semantic" | "fts" | "keyword" | "none" — and every
+    returned record carries it as ``retrieval_mode``. A mode that
+    serves nothing falls through to the next; a recall that serves
+    nothing returns ([], "none"), never an invented hit. The
+    semantic rung is the existing ``recall()`` path unchanged
+    (vector + hybrid keyword rerank); the FTS rung is an FTS5 index
+    built lazily over the scoped pool and rebuilt when the pool
+    changes; the keyword rung is a local substring scan of the same
+    pool. Never raises.
+    """
+    from .fts_index import search_pool  # noqa: PLC0415 — lazy: same trap as the embeddings import in recall()
+
+    try:
+        excluded = (exclude_chat_ids or set()) | (
+            {exclude_chat_id} if exclude_chat_id else set())
+        semantic = await recall(
+            query, user_id=user_id, top_k=top_k, kinds=kinds,
+            exclude_chat_id=exclude_chat_id, touch=touch, db=db,
+            graph_user_id=graph_user_id,
+            exclude_chat_ids=exclude_chat_ids,
+            include_installation=include_installation,
+        )
+        if semantic:
+            for record in semantic:
+                record.retrieval_mode = "semantic"
+            return semantic, "semantic"
+        pool = await _ladder_pool_records(
+            query, user_id, top_k, kinds, excluded, include_installation)
+        pool_docs = [(r.id, r.content or "") for r in pool]
+        hit_ids, mode = search_pool(pool_docs, query, limit=top_k)
+        if mode == "none":
+            return [], "none"
+        by_id = {r.id: r for r in pool}
+        records = [by_id[hit] for hit in hit_ids if hit in by_id]
+        for record in records:
+            record.retrieval_mode = mode
+        if touch:
+            for record in records:
+                queue_touch(record)
+        return records, mode  # noqa: TRY300 — return inside try: the except below is the degrade path
+    except Exception as exc:  # noqa: BLE001 — recall must never break chat
+        logger.warning("recall_with_mode failed: %s", exc)
+        return [], "none"
 
 
 async def _hybrid_recall(

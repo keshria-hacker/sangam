@@ -40,6 +40,10 @@ class MemoryRecord:
     # Retrieval-time only (not persisted):
     similarity: float = 0.0
     score: float = 0.0
+    # Phase 3 P3-67: which rung of the three-mode recall ladder
+    # served this record — "semantic" | "fts" | "keyword" | "none".
+    # Set by recall_with_mode; plain recall() leaves it empty.
+    retrieval_mode: str = ""
 
     def to_metadata(self) -> dict:
         """ChromaDB metadata (values must be str/int/float/bool)."""
