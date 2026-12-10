@@ -1,5 +1,6 @@
 import { apiFetch } from '../../shared/http.js';
 import { originalFileDownload } from '../../shared/downloads.js';
+import { attachImageOverlay } from '../image/overlays.js';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const MEDIA_EXTENSIONS = {
@@ -11,6 +12,19 @@ const MEDIA_EXTENSIONS = {
 export function renderChatAttachment(root, { chatId, messageId, attachmentId, kind }) {
   const lifetime = new AbortController();
   let mediaUrl;
+  let overlayDispose = null;
+  // P3-24: image attachments mount the annotated-SVG overlay layer
+  // (attachment id is the media id). Additive — the image still shows
+  // if the overlay cannot load.
+  async function mountOverlay(preview) {
+    if (overlayDispose || !/^[a-f0-9]{12}$/.test(attachmentId || '')) return;
+    try {
+      const mounted = await attachImageOverlay(preview, { mediaId: attachmentId });
+      if (mounted) overlayDispose = () => mounted.destroy();
+    } catch {
+      // Overlay failure never blocks the image itself.
+    }
+  }
   root.innerHTML = `
     <section class="chat-attachment-view">
       <h2 tabindex="-1">Chat attachment</h2>
@@ -29,6 +43,8 @@ export function renderChatAttachment(root, { chatId, messageId, attachmentId, ki
 
   async function load() {
     retry.hidden = true;
+    overlayDispose?.();
+    overlayDispose = null;
     status.textContent = 'Loading attachment…';
     content.setAttribute('aria-busy', 'true');
     const path = `/chats/${chatId}/messages/${messageId}/attachments/${attachmentId}`;
@@ -79,6 +95,10 @@ export function renderChatAttachment(root, { chatId, messageId, attachmentId, ki
         }
       }, { once: true });
       preview.src = mediaUrl;
+      if (image) {
+        preview.addEventListener('load', () => { void mountOverlay(preview); }, { once: true });
+        if (preview.complete && preview.naturalWidth) void mountOverlay(preview);
+      }
       const download = document.createElement('a');
       download.className = 'btn-secondary btn-sm chat-attachment-download';
       download.href = mediaUrl;
@@ -102,6 +122,7 @@ export function renderChatAttachment(root, { chatId, messageId, attachmentId, ki
   void load();
   return () => {
     lifetime.abort();
+    overlayDispose?.();
     content.querySelector('audio')?.pause();
     if (mediaUrl) URL.revokeObjectURL(mediaUrl);
   };

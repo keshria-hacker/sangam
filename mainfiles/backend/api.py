@@ -245,6 +245,16 @@ from .api_routes.image_routes import (  # noqa: F401
     upscale_image_endpoint,
     vary_image_endpoint,
 )
+from .api_routes.image_overlays_routes import (  # noqa: F401
+    get_image_overlays,
+    get_stepwise_session,
+    image_grid,
+    image_grid_png,
+    render_image_overlays,
+    save_image_overlays,
+    start_stepwise_session,
+    stepwise_turn,
+)
 from .api_routes.teams_routes import (  # noqa: F401
     get_teams,
     run_team_endpoint,

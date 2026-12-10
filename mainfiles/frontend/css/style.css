@@ -1097,6 +1097,27 @@ server auto-selected for the Code path or the artifact workspace. */
 .settings-import-changes li span{display:block; color:var(--text-secondary);}
 .chat-attachment-view [role="status"]:empty{margin:0; line-height:0;}
 .chat-attachment-view img{display:block; max-inline-size:100%; max-block-size:75vh; object-fit:contain;}
+/* P3-24 annotated SVG overlays: the wrapper sizes to the image, the SVG
+   layer is positioned over exactly the displayed content box by JS
+   (letterbox compensated). Strokes use the theme accent via
+   currentColor; hairlines are 1px in the SVG, never restyled here. */
+.image-overlay{display:grid; gap:var(--space-2); align-content:start; min-inline-size:0;}
+.image-overlay-wrap{position:relative; display:inline-block; max-inline-size:100%;}
+.image-overlay-wrap img{max-inline-size:100%;}
+.image-overlay-svg{position:absolute; color:var(--accent); pointer-events:none;}
+.image-overlay-svg text{font-family:inherit;}
+.image-overlay-svg .image-overlay-active *{stroke-width:var(--space-1);}
+.image-overlay-drawing{cursor:crosshair;}
+.image-overlay-toolbar{display:flex; gap:var(--space-2); flex-wrap:wrap;}
+.image-overlay-tool-active{border-color:var(--accent); color:var(--accent);}
+.image-overlay-labels{list-style:none; margin:0; padding:0; display:grid; gap:var(--space-1);}
+.image-overlay-labels li{display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;}
+.image-overlay-labels button{overflow-wrap:anywhere;}
+.image-overlay-label-form{display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;}
+.image-overlay-form-slot:empty{display:none;}
+.image-overlay-label-input{flex:1 1 12rem; min-inline-size:0;}
+.image-overlay-status{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}
+.image-overlay-status:empty{margin:0; line-height:0;}
 .chat-attachment-view audio{inline-size:min(100%,40rem);}
 .generated-chat-audio audio{display:block;inline-size:min(100%,26rem);}
 .generated-chat-audio button[hidden]{display:none;}
