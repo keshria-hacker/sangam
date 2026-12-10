@@ -121,6 +121,14 @@ export async function renderKnowledgeTab(bodyEl) {
           <button class="btn-secondary" id="knExport" type="button" aria-label="Export memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
+        <h4 class="kn-mem-label">Pinned facts</h4>
+        <p class="settings-hint">Facts Sangam always applies when the question is about them. Pinned facts are yours alone — another account never sees them.</p>
+        <form class="kn-mem-controls" id="knPinForm">
+          <input type="text" id="knPinText" class="provider-key-input flex-1" placeholder="A fact to pin, e.g. My preferred programming language is Python" aria-label="Fact to pin" required>
+          <button type="submit" class="btn-secondary" id="knPinAddBtn">Pin fact</button>
+        </form>
+        <div id="knPinStatus" class="settings-hint" role="status"></div>
+        <div id="knPinned" class="kn-mem-list"></div>
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-magnifying-glass"></i> Retrieve documents</h3>
@@ -500,6 +508,32 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knMemKind').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knMemView').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knTidy').addEventListener('click', () => tidyMemories(bodyEl));
+  // P3-34: pinned facts — add / list / unpin / forget, all through
+  // the existing memory endpoints (POST /memory with drawer
+  // "pinned", PUT to move out, DELETE to forget).
+  bodyEl.querySelector('#knPinForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const input = bodyEl.querySelector('#knPinText');
+    const status = bodyEl.querySelector('#knPinStatus');
+    const text = input.value.trim();
+    if (!text) { status.textContent = 'Enter a fact to pin.'; input.focus(); return; }
+    status.textContent = 'Pinning fact…';
+    try {
+      const res = await apiFetch('/memory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: text, kind: 'semantic', importance: 1.0, room: 'default', drawer: 'pinned' }),
+      });
+      if (!res.ok) throw new Error(`Pin failed (${res.status})`);
+      input.value = '';
+      status.textContent = 'Fact pinned.';
+      showToast({ type: 'success', title: 'Fact pinned' });
+      loadPinnedFacts(bodyEl);
+      loadMemories(bodyEl);
+    } catch (err) {
+      status.textContent = `Could not pin fact: ${err.message}`;
+    }
+  });
   // R-18: the export description lives on the Export button it describes.
   const knExport = bodyEl.querySelector('#knExport');
   knExport.title = 'Export knowledge downloads your memories, code graph, notebooks and documents as one file.';
@@ -512,7 +546,7 @@ export async function renderKnowledgeTab(bodyEl) {
   wirePageIngestion(bodyEl);
   wireCrawl(bodyEl);
 
-  await Promise.all([loadGraph(bodyEl), loadMcp(bodyEl), loadMemories(bodyEl)]);
+  await Promise.all([loadGraph(bodyEl), loadMcp(bodyEl), loadMemories(bodyEl), loadPinnedFacts(bodyEl)]);
 }
 
 // --- Graph ---------------------------------------------------------------
@@ -1213,6 +1247,68 @@ async function loadMemories(bodyEl) {
     wireForgetButtons(bodyEl, box, () => loadMemories(bodyEl));
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load memories.</p>';
+  }
+}
+
+/** P3-34: pinned facts — the account's memories in the "pinned" drawer. */
+async function loadPinnedFacts(bodyEl) {
+  const box = bodyEl.querySelector('#knPinned');
+  if (!box) return;
+  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  try {
+    const items = await (await apiFetch('/memory/rooms/default/pinned?limit=50')).json();
+    if (!box.isConnected) return;
+    if (!items.length) {
+      box.innerHTML = '<p class="settings-hint">No pinned facts yet.</p>';
+      return;
+    }
+    box.innerHTML = items.map((m) => `
+      <div class="kn-mem" data-id="${escapeHtml(m.id)}">
+        <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">pinned</span>
+        <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
+        <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact"><i class="fa-solid fa-pen"></i></button>
+        <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact"><i class="fa-solid fa-thumbtack"></i></button>
+        <button class="icon-btn kn-pin-del" title="Forget" aria-label="Forget pinned fact"><i class="fa-solid fa-trash"></i></button>
+      </div>`).join('');
+    box.querySelectorAll('.kn-pin-edit').forEach((btn, i) => {
+      btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
+    });
+    box.querySelectorAll('.kn-pin-unpin').forEach((btn, i) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/memory/${encodeURIComponent(items[i].id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ drawer: 'general' }),
+          });
+          showToast({ type: 'success', title: 'Fact unpinned' });
+          loadPinnedFacts(bodyEl);
+          loadMemories(bodyEl);
+        } catch {
+          showToast({ type: 'error', title: 'Could not unpin fact' });
+        }
+      });
+    });
+    box.querySelectorAll('.kn-pin-del').forEach((btn, i) => {
+      btn.addEventListener('click', async () => {
+        const approvedForget = await showConfirmDialog({
+          title: 'Forget this pinned fact?',
+          message: 'This pinned fact will be permanently removed.',
+          confirmLabel: 'Forget',
+        });
+        if (!approvedForget) return;
+        try {
+          await apiFetch(`/memory/${encodeURIComponent(items[i].id)}`, { method: 'DELETE' });
+          showToast({ type: 'success', title: 'Pinned fact forgotten' });
+          loadPinnedFacts(bodyEl);
+          loadMemories(bodyEl);
+        } catch {
+          showToast({ type: 'error', title: 'Delete failed' });
+        }
+      });
+    });
+  } catch {
+    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not load pinned facts.</p>';
   }
 }
 

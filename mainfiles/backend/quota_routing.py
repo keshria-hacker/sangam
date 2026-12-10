@@ -287,3 +287,137 @@ async def load_user_combos(db: Any, user_id: str | None) -> list[dict[str, Any]]
             continue  # a one-step combo is not a chain
         combos.append({"name": name.strip(), "steps": clean_steps})
     return combos
+
+
+def _load_rules_from_settings(settings: Any) -> list[dict[str, Any]]:
+    """Validated routing rules from a parsed settings dict.
+
+    A rule is ``{"keywords": "code, python", "model_id": "...",
+    "enabled": true}`` — the same shape the Routes tab writes and
+    ``POST /routing/evaluate`` reads. Malformed entries are dropped,
+    never guessed at; a disabled rule stays in the list with
+    ``enabled: False`` so ``apply_routing_rules`` can skip it in
+    order (first match wins among enabled rules).
+    """
+    if not isinstance(settings, dict):
+        return []
+    raw = settings.get("routingRules", [])
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (ValueError, TypeError):
+            return []
+    if not isinstance(raw, list):
+        return []
+    rules = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        keywords = entry.get("keywords")
+        model_id = entry.get("model_id")
+        if not isinstance(keywords, str) or not keywords.strip():
+            continue
+        if not isinstance(model_id, str) or not model_id.strip():
+            continue
+        rules.append({
+            "keywords": keywords.strip(),
+            "model_id": model_id.strip(),
+            "enabled": bool(entry.get("enabled", True)),
+        })
+    return rules
+
+
+async def load_user_routing_rules(db: Any, user_id: str | None) -> list[dict[str, Any]]:
+    """Load the user's ``routingRules`` setting (validated shape).
+
+    P3-34 (D-P334-4): the per-account ordered rules, read from the
+    same ``UserPreference.settings_json`` the Routes tab writes.
+    Returns [] when there is no db/user, no preference, or no valid
+    rules — a missing rule list is "no rules", never an error.
+    """
+    if db is None or not user_id:
+        return []
+    try:
+        pref = await db.get(UserPreference, user_id)
+        settings_json = getattr(pref, "settings_json", None) if pref else None
+        settings = json.loads(settings_json) if settings_json else {}
+    except Exception:  # noqa: BLE001 — rules are best-effort, never fatal
+        return []
+    return _load_rules_from_settings(settings)
+
+
+def apply_routing_rules(
+    message: str,
+    rules: list[dict[str, Any]] | None,
+    *,
+    available_model_ids: set[str] | frozenset[str] | list[str] | None = None,
+    cooled_down_providers: set[str] | frozenset[str] | None = None,
+) -> dict[str, Any] | None:
+    """Apply ordered routing rules to a message (pure, D-P334-4).
+
+    First enabled rule whose keywords match wins. A rule whose
+    model is NOT available (when ``available_model_ids`` is given)
+    or whose provider is cooled down (``cooled_down_providers``)
+    FALLS THROUGH to the next matching rule — it is recorded in
+    ``fell_through`` and never a hard failure. Returns::
+
+        {"model_id": ..., "keywords": ..., "rule_index": int,
+         "reason": "Routing rule matched keywords 'code' → model X",
+         "fell_through": [{"model_id": ..., "reason": ...}, ...]}
+
+    or None when no rule matches (or every matching rule fell
+    through — the caller then uses the normal chain). Keyword
+    matching is the same substring rule ``/routing/evaluate``
+    uses, so the server and the Routes tab agree.
+    """
+    if not isinstance(rules, list) or not rules:
+        return None
+    lower = (message or "").lower()
+    fell_through: list[dict[str, str]] = []
+    available = set(available_model_ids) if available_model_ids is not None else None
+    cooled = set(cooled_down_providers or ())
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict) or rule.get("enabled", True) is False:
+            continue
+        model_id = rule.get("model_id")
+        keywords = rule.get("keywords")
+        if not isinstance(model_id, str) or not model_id.strip():
+            continue
+        if not isinstance(keywords, str) or not keywords.strip():
+            continue
+        words = [k.strip().lower() for k in keywords.split(",") if k.strip()]
+        if not words or not any(w in lower for w in words):
+            continue
+        model_id = model_id.strip()
+        if available is not None and model_id not in available:
+            fell_through.append({
+                "model_id": model_id,
+                "reason": f"model {model_id} is not in the connected model catalog",
+            })
+            continue
+        provider, _ = split_model_id(model_id)
+        if provider and provider in cooled:
+            fell_through.append({
+                "model_id": model_id,
+                "reason": f"provider {provider} is cooled down (quota exhausted)",
+            })
+            continue
+        matched = next((w for w in words if w in lower), words[0])
+        return {
+            "model_id": model_id,
+            "keywords": keywords.strip(),
+            "matched_keyword": matched,
+            "rule_index": index,
+            "reason": (f"Routing rule matched keyword '{matched}' "
+                       f"→ model {model_id}"),
+            "fell_through": fell_through,
+        }
+    if fell_through:
+        # Every matching rule fell through: report it so the caller
+        # can show why no rule applied, instead of silently
+        # pretending no rule matched.
+        return {"model_id": None, "keywords": "", "matched_keyword": "",
+                "rule_index": -1,
+                "reason": "All matching routing rules fell through",
+                "fell_through": fell_through}
+    return None

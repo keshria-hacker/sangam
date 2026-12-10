@@ -54,6 +54,14 @@ from .log import (
     superseded_memory_ids,
 )
 from .models import MemoryKind, MemoryRecord
+from .pinned import (  # noqa: E402 — P3-34: pinned facts (drawer="pinned")
+    PINNED_DRAWER,
+    content_words,
+    is_pinned,
+    matching_pinned_facts,
+    pinned_context_block,
+    pinned_facts_for_query,
+)
 from .retrieval import (
     entity_boosts,
     find_near_duplicate,

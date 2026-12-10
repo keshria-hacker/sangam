@@ -36,6 +36,7 @@ from typing import Any
 
 from .loop import PlannedCall, TurnContract, plan_tool_calls
 from .tool_registry import AgentToolRegistry
+from .tool_selection import DEFAULT_MAX_TOOLS_PER_TURN, select_tools
 
 logger = logging.getLogger(__name__)
 
@@ -73,9 +74,62 @@ class LoopCore:
         self.registry = registry if registry is not None \
             else AgentToolRegistry()
         self.contract: TurnContract | None = None
+        # P3-34: the last per-turn tool selection (``select_tools``
+        # result dict), or None before the first selection. The loop
+        # records it on the run step, so the selection is explainable
+        # after the run, not just at selection time.
+        self.last_selection: dict | None = None
 
     # ------------------------------------------------------------- turn
-    def begin_turn(self, allowed_tools: list[str]) -> TurnContract:
+    def select_for_turn(
+        self, query: str, allowed_tools: list[str],
+        *, max_tools: int = DEFAULT_MAX_TOOLS_PER_TURN,
+        selector: Any = None,
+    ) -> dict:
+        """Narrow the allowed list to the relevant subset for a turn.
+
+        P3-34 (D-P334-2): the selection narrows ``offered`` further
+        by relevance; the contract (``begin_turn``) still enforces
+        the ceiling, so a selected tool the registry does not have
+        is still refused, never executed. ``selector`` is an
+        injectable ``select_tools``-shaped callable
+        (``(query, candidates, max_tools=...) -> selection dict``)
+        for tests; the default is the real embedding match over the
+        registry's tool descriptions. The result is stored on
+        ``last_selection``.
+        """
+        candidates = []
+        for name in allowed_tools or []:
+            tool = self.registry.definition(name)
+            description = ""
+            if tool is not None:
+                description = str(getattr(tool, "description", "") or "")
+            candidates.append({"name": name, "description": description})
+        if selector is not None:
+            selection = selector(query, candidates, max_tools=max_tools)
+            if isinstance(selection, dict) and selection.get("selected"):
+                selection = dict(selection)
+                selection.setdefault("offered", list(allowed_tools or []))
+                selection.setdefault("narrowed",
+                                     len(selection["selected"]) < len(allowed_tools or []))
+                selection.setdefault("fallback", False)
+                selection.setdefault("scores", {})
+                self.last_selection = selection
+                return selection
+            # An injected selector that returns nothing usable falls
+            # back to the whole allowed list (fail-open, as with an
+            # embedding failure) — selection never gates the turn.
+            selection = {"selected": list(allowed_tools or []), "scores": {},
+                         "narrowed": False, "fallback": True,
+                         "offered": list(allowed_tools or [])}
+            self.last_selection = selection
+            return selection
+        selection = select_tools(query, candidates, max_tools=max_tools)
+        self.last_selection = selection
+        return selection
+
+    def begin_turn(self, allowed_tools: list[str],
+                   *, selected: list[str] | None = None) -> TurnContract:
         """Freeze the turn contract from the allowed list + registry.
 
         ``offered`` is the allowed list intersected with the registry
@@ -85,8 +139,17 @@ class LoopCore:
         (required ⊆ offered ⊆ executable) holds by construction.
         The frozen schemas are plain copies, so later registry
         changes cannot widen the turn.
+
+        P3-34: ``selected`` (from :meth:`select_for_turn`) narrows
+        the offered set further — ``offered = selected ∩ allowed ∩
+        registered``. The contract still enforces the ceiling: a
+        selected tool outside the allowed list or the registry is
+        never offered.
         """
-        offered = [t for t in (allowed_tools or []) if self.registry.has(t)]
+        allowed = list(allowed_tools or [])
+        if selected is not None:
+            allowed = [t for t in selected if t in allowed]
+        offered = [t for t in allowed if self.registry.has(t)]
         dropped = sorted(set(allowed_tools or []) - set(offered))
         if dropped:
             logger.debug("loop core: %d allowed tool(s) not in registry: %s",

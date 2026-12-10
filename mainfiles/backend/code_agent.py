@@ -434,7 +434,16 @@ async def run_agent(task: str, model_id: str, db: Any,
                     # the module-level seams; no existing caller
                     # passes them, so no call shape changes.
                     tool_registry: Any = None,
-                    provider_adapter: Any = None):
+                    provider_adapter: Any = None,
+                    # Phase 3 P3-34: per-turn tool selection (D-P334-2).
+                    # ``max_tools_per_turn`` is the cap N on tools
+                    # offered to the model on one turn (default 5 —
+                    # see ``agent_runtime.tool_selection``); 0 means
+                    # "no selection, offer the whole allowed list".
+                    # ``tool_selector`` is an injectable
+                    # ``select_tools``-shaped callable for tests.
+                    max_tools_per_turn: int = 5,
+                    tool_selector: Any = None):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -475,6 +484,17 @@ async def run_agent(task: str, model_id: str, db: Any,
     none of them. Behaviour is unchanged: the model is offered the
     allowed tools, and a call the contract refuses yields the same
     "unavailable" tool result as before.
+
+    P3-34 (per-turn tool selection): before each turn the loop
+    narrows the allowed list to the relevant subset
+    (``LoopCore.select_for_turn`` — embedding match against tool
+    descriptions, capped at ``max_tools_per_turn``) and re-freezes
+    the contract on the narrowed set, so the model is only ever
+    sent the selected schemas. When the selection narrows the set,
+    the chosen subset + scores are yielded as a thought step, so
+    the selection is explainable on the run. Selection is
+    fail-open: an embedding failure offers the whole allowed list
+    instead of removing tools.
     """
     from .agent_runtime.loop_core import LoopCore  # noqa: PLC0415 — lazy: the loop core is imported at call time so the loop file stays importable without the agent_runtime package
     from .agent_runtime.tool_registry import (  # noqa: PLC0415 — lazy: same reason as LoopCore
@@ -634,6 +654,48 @@ async def run_agent(task: str, model_id: str, db: Any,
         return AgentStep(kind="thought", content=report)
 
     for _ in range(max_iterations):
+        # P3-34: per-turn tool selection — narrow the offered set
+        # by relevance to the task + the latest turn text, then
+        # re-freeze the contract on the narrowed set (the contract
+        # still enforces offered = selected ∩ allowed ∩ registered).
+        # The selection query is the task plus the latest message
+        # text, so a turn that has moved on to a new sub-task
+        # re-selects for that sub-task. Skipped when the cap is 0
+        # (no selection) or the allowed list already fits the cap
+        # (``select_for_turn`` returns it whole, without embedding).
+        # A narrowed selection is yielded as a thought step — the
+        # chosen subset + scores, recorded on the run.
+        if max_tools_per_turn > 0:
+            _selection_query = task
+            if messages:
+                _last = messages[-1].get("content") if isinstance(messages[-1], dict) else ""
+                if isinstance(_last, str) and _last.strip():
+                    _selection_query = f"{task}\n{_last[:500]}"
+            try:
+                _selection = core.select_for_turn(
+                    _selection_query, allowed_tools,
+                    max_tools=max_tools_per_turn, selector=tool_selector)
+                _selected = _selection.get("selected") or list(allowed_tools)
+            except Exception as exc:  # noqa: BLE001 — selection never breaks a run
+                logger.warning("tool selection failed, offering all tools: %s", exc)
+                _selected = list(allowed_tools)
+                _selection = {"selected": _selected, "scores": {},
+                              "narrowed": False, "fallback": True,
+                              "offered": list(allowed_tools)}
+            tools = _tools_schema(_selected)
+            core.begin_turn(allowed_tools, selected=_selected)
+            if _selection.get("narrowed"):
+                _scores = _selection.get("scores") or {}
+                _score_text = ", ".join(
+                    f"{name}={_scores.get(name, 0.0):.2f}"
+                    for name in _selected)
+                yield AgentStep(
+                    kind="thought",
+                    content=("Tools selected for this turn "
+                             f"({len(_selected)} of {len(allowed_tools)}): "
+                             + ", ".join(_selected)
+                             + (f" — relevance: {_score_text}"
+                                if _score_text else "")))
         # Real budget check: only enforceable when cost is known.
         if max_cost_usd > 0:
             exceeded = meter.budget_exceeded(max_cost_usd)

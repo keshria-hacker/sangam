@@ -2422,6 +2422,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // small note on the finalized reply so the user sees the reply
     // came from a fallback provider. Null when no fallback happened.
     let pendingProviderFallback = null;
+    // P3-34: the route-level `routing_decision` SSE event for this
+    // turn (requested/model + the rule that matched), rendered as a
+    // small note on the finalized reply so the user sees why this
+    // model answered. Null when no rule matched, or when the rule
+    // agreed with the model already selected.
+    let pendingRoutingDecision = null;
     const renderStreamArtifact = (artifact, index) => {
       showArtifactInNode(typingNode, artifact, { index });
     };
@@ -2646,6 +2652,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               pendingProviderFallback = parsed;
             }
           } catch { /* Ignore a malformed optional fallback notice. */ }
+          continue;
+        }
+        if (event === 'routing_decision') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed && typeof parsed.model === 'string' && parsed.model
+              && parsed.model !== parsed.requested_model) {
+              pendingRoutingDecision = parsed;
+            }
+          } catch { /* Ignore a malformed optional routing notice. */ }
           continue;
         }
         if (event === 'context_budget') {
@@ -2876,6 +2892,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (pendingProviderFallback && !interrupted) {
             appendProviderFallbackNote(finalNode, pendingProviderFallback);
           }
+          if (pendingRoutingDecision && !interrupted) {
+            appendRoutingNote(finalNode, pendingRoutingDecision);
+          }
         } else typingNode.remove();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
         else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
@@ -2994,6 +3013,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const row = document.createElement('div');
     row.className = 'chat-auto-search';
     row.textContent = `Searched the web automatically — ${reason}.`;
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
+  }
+
+  /**
+   * Routing-rule notice (P3-34): a plain note, not a chip — the
+   * rule already picked the model, so there is nothing to tap. It
+   * tells the user why this model answered ("Routed to X — routing
+   * rule matched keyword 'code'").
+   */
+  function appendRoutingNote(node, routing) {
+    const body = node.querySelector('.msg-body');
+    if (!body || body.querySelector('.chat-routing-note')) return;
+    const row = document.createElement('div');
+    row.className = 'chat-routing-note';
+    const to = routing.model || 'another model';
+    const why = typeof routing.reason === 'string' && routing.reason
+      ? routing.reason : 'a routing rule matched';
+    row.textContent = `Routed to ${to} — ${why}.`;
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }

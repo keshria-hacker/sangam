@@ -1083,7 +1083,7 @@ button[data-notifications-bell]{position:relative;}
 server auto-selected for the Code path or the artifact workspace. */
 .chat-suggestion{display:flex; flex-wrap:wrap; gap:var(--space-3); margin-block-start:var(--space-3);}
 .chat-suggestion-btn{border-color:var(--accent); color:var(--accent);}
-.chat-auto-search, .chat-provider-fallback{font-size:var(--text-meta); color:var(--text-secondary); margin-block-start:var(--space-3);}
+.chat-auto-search, .chat-provider-fallback, .chat-routing-note{font-size:var(--text-meta); color:var(--text-secondary); margin-block-start:var(--space-3);}
 .chat-attachment-view{display:grid; gap:var(--space-6); padding:var(--space-8); align-content:start; min-inline-size:0;}
 .chat-attachment-view h2{font-size:var(--text-title); margin:0; overflow-wrap:anywhere;}
 .chat-attachment-view [role="status"]{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}

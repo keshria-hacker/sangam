@@ -390,6 +390,88 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
     model_to_try = model_id
     tried: list[str] = []
     holder: dict[str, Any] = {"chain": None}
+    # P3-34 (D-P334-4): routing rules are evaluated BEFORE the
+    # quota/fallback chain, as a thin layer over the P3-26 router.
+    # The gap they close is server-side: the Routes tab already
+    # evaluates rules in the browser (chat.js), but every other
+    # path — API clients, automations, agent runs that end up here
+    # — bypassed them entirely, with no fall-through and no "why
+    # this model" note. Rules load is one cheap settings read; the
+    # model catalog is only loaded when a rule actually matches
+    # (lazy, D-P326-7 — the happy path with no rules pays nothing).
+    # A rule naming an unavailable or cooled-down provider falls
+    # through to the next matching rule, then to the requested
+    # model — never a hard failure.
+    routing_info: dict[str, Any] | None = None
+    try:
+        from .quota_routing import apply_routing_rules, load_user_routing_rules
+
+        _rules = await load_user_routing_rules(db, user_id)
+        _last_user = ""
+        for _m in reversed(messages or []):
+            if isinstance(_m, dict) and _m.get("role") == "user":
+                _content = _m.get("content")
+                _last_user = _content if isinstance(_content, str) else ""
+                break
+        _decision = apply_routing_rules(_last_user, _rules) if _rules else None
+        if _decision is not None and _decision.get("model_id"):
+            _target = _decision["model_id"]
+            if _target != model_id:
+                # Availability check, only on the matched path: the
+                # catalog + the cooled-down set decide whether the
+                # rule's model can serve right now.
+                try:
+                    _catalog = await list_models(db, user_id=user_id)
+                    _available = {m.id for m in _catalog}
+                except Exception:  # noqa: BLE001 — no catalog: fall through, never fail
+                    _available = None
+                _checked = apply_routing_rules(
+                    _last_user, _rules,
+                    available_model_ids=_available,
+                    cooled_down_providers=chain.cooled_down_providers())
+                if _checked is not None and _checked.get("model_id"):
+                    _target = _checked["model_id"]
+                    _decision = _checked
+                    if _target != model_id:
+                        routing_info = {
+                            "requested_model": model_id,
+                            "model": _target,
+                            "keywords": _decision.get("keywords", ""),
+                            "matched_keyword": _decision.get("matched_keyword", ""),
+                            "reason": _decision.get("reason", ""),
+                            "fell_through": _decision.get("fell_through") or [],
+                        }
+                        model_to_try = _target
+                elif _checked is not None:
+                    # Every matching rule fell through: keep the
+                    # requested model, but record why no rule
+                    # applied so the run can show it.
+                    routing_info = {
+                        "requested_model": model_id,
+                        "model": model_id,
+                        "keywords": "",
+                        "matched_keyword": "",
+                        "reason": _checked.get("reason", ""),
+                        "fell_through": _checked.get("fell_through") or [],
+                    }
+            else:
+                # The rule agrees with the requested model: still
+                # record it — the "why this model" note is the
+                # rule, not the switch.
+                routing_info = {
+                    "requested_model": model_id,
+                    "model": model_id,
+                    "keywords": _decision.get("keywords", ""),
+                    "matched_keyword": _decision.get("matched_keyword", ""),
+                    "reason": _decision.get("reason", ""),
+                    "fell_through": _decision.get("fell_through") or [],
+                }
+    except Exception as exc:  # noqa: BLE001 — routing rules never break a chat turn
+        import logging as _logging  # noqa: PLC0415 — local, mirrors the module's lazy style
+
+        _logging.getLogger(__name__).warning(
+            "routing-rule evaluation failed, using requested model: %s", exc)
+        routing_info = None
     # The first failed attempt, preserved verbatim for the give-up path
     # (D-P326-5): its buffered pre-content events + its ERROR event, or
     # the exception it raised when no ERROR event exists.
@@ -481,12 +563,20 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
                     if not released:
                         # First content-bearing event: flush the buffer.
                         # The answering attempt's message_start carries
-                        # the fallback note (D-P326-9).
+                        # the fallback note (D-P326-9) and, when a
+                        # routing rule decided the model, the routing
+                        # note (P3-34: "why this model").
                         if fallback_info is not None and buffered:
                             for buffered_event in buffered:
                                 buffered_event.metadata = {
                                     **(buffered_event.metadata or {}),
                                     "fallback": fallback_info,
+                                }
+                        if routing_info is not None and buffered:
+                            for buffered_event in buffered:
+                                buffered_event.metadata = {
+                                    **(buffered_event.metadata or {}),
+                                    "routing": routing_info,
                                 }
                         for buffered_event in buffered:
                             yield buffered_event

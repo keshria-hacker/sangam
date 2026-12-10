@@ -1077,6 +1077,33 @@ async def chat_stream(  # noqa: PLR0912
         except Exception as exc:  # noqa: BLE001 — memory must never break chat
             logger.warning("Memory retrieval failed: %s", exc)
 
+    # --- P3-34: pinned facts (user-managed memories, drawer="pinned").
+    # A pinned fact the query topically matches is injected as a
+    # system message ahead of the recalled memories, so it surfaces
+    # even when vector recall ranks it out of its top-3. Scoped to
+    # the caller's account by pinned_facts_for_query; best-effort
+    # like all memory paths.
+    if use_general_memory:
+        try:
+            from ..memory.pinned import pinned_context_block, pinned_facts_for_query
+
+            _pinned_query = (payload.messages[-1].content
+                             if payload.messages else "")
+            pinned = await pinned_facts_for_query(
+                db, str(current_user.id), _pinned_query)
+            if pinned:
+                pinned_block = pinned_context_block(pinned)
+                pinned_message = {"role": "system", "content": pinned_block}
+                messages.insert(0, pinned_message)
+                logger.debug("Injected %d pinned facts", len(pinned))
+                for r in pinned:
+                    provenance.mark_used(
+                        f"memory:{r.id}", "memory",
+                        (r.content or "")[:80],
+                        reason="Pinned fact", message=pinned_message)
+        except Exception as exc:  # noqa: BLE001 — memory must never break chat
+            logger.warning("Pinned-fact retrieval failed: %s", exc)
+
     # --- Batch 9: observation recall (evidence-backed beliefs) ---
     # Strongest open observations go in ahead of raw memories in the
     # message list (inserted at 0 after the memory block, so they are
@@ -1247,6 +1274,10 @@ async def chat_stream(  # noqa: PLR0912
             # fallback note arrives on the answering attempt's
             # message_start metadata.
             fallback_info: dict | None = None
+            # P3-34: the routing rule that decided this turn's model
+            # (read off the answering attempt's message_start
+            # metadata, like the fallback note above).
+            routing_info: dict | None = None
             answered_model_id: str | None = None
             answered_provider: str | None = None
             # SG-0174 (D-DOC2-3): provider telemetry is opt-in. Resolve the
@@ -1360,6 +1391,11 @@ async def chat_stream(  # noqa: PLR0912
                 # ledger, so the Usage view can count it.
                 if fallback_info:
                     details["fallback"] = fallback_info
+                # P3-34: the routing rule that decided this turn's
+                # model, when one matched — stored with the turn so
+                # the reply carries its "why this model" note.
+                if routing_info:
+                    details["routing"] = routing_info
                 details["stage_timings_ms"] = stage_timings.as_dict()
                 return details
 
@@ -1503,6 +1539,16 @@ async def chat_stream(  # noqa: PLR0912
                         fallback_info = event.metadata["fallback"]
                         yield sse_event(
                             json.dumps(fallback_info), event="provider_fallback")
+                    # P3-34: the routing note arrives on the same
+                    # message_start metadata; re-emitted as a
+                    # route-level event (the provider_fallback
+                    # pattern) so Chat can show "why this model".
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and isinstance(event.metadata.get("routing"), dict)):
+                        routing_info = event.metadata["routing"]
+                        yield sse_event(
+                            json.dumps(routing_info), event="routing_decision")
                     if event.type == ResponseEventType.ERROR:
                         failed = await finish_failed_attempt(event.error.category if event.error else "unknown")
                         if failed:
@@ -1883,6 +1929,7 @@ async def chat_stream(  # noqa: PLR0912
                         "output_tokens": usage_totals.get("output_tokens"),
                         "estimated_cost_usd": generation.get("estimated_cost_usd"),
                         **({"fallback": fallback_info} if fallback_info else {}),
+                        **({"routing": routing_info} if routing_info else {}),
                     }
                     await _record(
                         stream_db, current_user.id, _ae.MESSAGE_SENT, analytics_properties,
