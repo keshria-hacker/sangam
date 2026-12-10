@@ -43,6 +43,7 @@ from pathlib import Path
 
 import yaml
 
+from .checklist import MIN_CHECKLIST_ITEMS, parse_validation_checklist
 from .packs import PACKS_LOCK_FILE, PACKS_ROOT, SKILLS_CONFIG_ROOT
 
 LOCK_FILE = SKILLS_CONFIG_ROOT / "skills-lock.json"
@@ -649,6 +650,31 @@ def run_skill_checks(skill_dir: Path) -> dict:
             add("scripts-manifest", "failed", str(exc))
     else:
         add("scripts-manifest", "skipped", "no scripts.json")
+
+    # -- Phase 3 P3-22: validation checklist (reference #7) ----------
+    # A skill that carries a `## Validation checklist` section must
+    # carry a real one: at least MIN_CHECKLIST_ITEMS non-empty unique
+    # items, so the agent-loop gate in skills/checklist.py has
+    # something to run. Absent is "skipped", not "failed" — most
+    # skills have no checklist and the generic validator must not
+    # newly fail them; presence on the science-essentials pack is
+    # enforced by the P3-22 pack test instead.
+    items = parse_validation_checklist(parsed["text"])
+    if not items:
+        add("validation-checklist", "skipped", "no Validation checklist section")
+    else:
+        texts = [item["item"] for item in items]
+        dupes = sorted({t for t in texts if texts.count(t) > 1})
+        if len(items) < MIN_CHECKLIST_ITEMS:
+            add("validation-checklist", "failed",
+                f"only {len(items)} checklist item(s) "
+                f"(min {MIN_CHECKLIST_ITEMS})")
+        elif dupes:
+            add("validation-checklist", "failed",
+                "duplicate checklist items: " + "; ".join(dupes))
+        else:
+            add("validation-checklist", "passed",
+                f"{len(items)} checklist item(s)")
 
     passed = sum(1 for c in checks if c["status"] == "passed")
     failed = sum(1 for c in checks if c["status"] == "failed")

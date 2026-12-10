@@ -37,3 +37,12 @@ draft always produces the same report. It reads the draft from a file
   human (or the literature-review skill) to read the source.
 - See references/checklist.md for the full verification checklist
   (lazy reference — read only when a draft needs the full procedure).
+
+## Validation checklist
+Mirrors `references/checklist.md` — the same five checks, in the
+skill body, so the agent loop can run them without lazy-loading.
+- [ ] Every in-text citation resolves to a References entry.
+- [ ] Every References entry is cited at least once.
+- [ ] Duplicate entries and malformed DOIs are flagged.
+- [ ] `[needs citation]` markers are counted separately as gaps, not passes.
+- [ ] No unresolved citation was upgraded by guessing which entry it meant.

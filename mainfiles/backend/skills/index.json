@@ -134,6 +134,26 @@
     },
     {
       "category": "knowledge",
+      "description": "Citation management \u2014 keep a clean reference library: collect, deduplicate, and organise references so every citation in a draft resolves to one entry. Use when managing references or building a bibliography.",
+      "id": "citation-management",
+      "invocation": "both",
+      "name": "Citation Management",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/citation-management/SKILL.md",
+      "tags": [
+        "references",
+        "bibliography",
+        "reference-library"
+      ],
+      "triggers": [
+        "manage my references",
+        "citation library",
+        "organise my bibliography"
+      ]
+    },
+    {
+      "category": "knowledge",
       "description": "Verify citations in a draft deterministically \u2014 every in-text citation must resolve to a reference-list entry, every reference must be cited, duplicates and malformed DOIs are flagged. Use when checking references, citations, or a bibliography in a draft.",
       "id": "citation-verify",
       "invocation": "both",
@@ -299,6 +319,44 @@
       ]
     },
     {
+      "category": "knowledge",
+      "description": "Evidence-traceable writing \u2014 write so every claim traces to a retrieved source: one citation per claim, numbers with sources, conflicts and thin evidence disclosed, never asserted. Use when writing up research findings.",
+      "id": "evidence-traceable-writing",
+      "invocation": "both",
+      "name": "Evidence-Traceable Writing",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/evidence-traceable-writing/SKILL.md",
+      "tags": [
+        "evidence",
+        "writing",
+        "traceability"
+      ],
+      "triggers": [
+        "evidence-traceable writing",
+        "every claim traced to its source"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Exploratory data analysis \u2014 look at a dataset before modelling it: distributions, missingness, outliers, and relationships, with plots that guide the next step. Use when first looking at a new dataset.",
+      "id": "exploratory-data-analysis",
+      "invocation": "both",
+      "name": "Exploratory Data Analysis",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/exploratory-data-analysis/SKILL.md",
+      "tags": [
+        "exploration",
+        "distributions",
+        "missing-data"
+      ],
+      "triggers": [
+        "explore this dataset",
+        "exploratory data analysis"
+      ]
+    },
+    {
       "category": "engineering",
       "description": "Relentlessly interview the user until every branch of the design tree is resolved, before any code is written. Asks one question at a time, plays the design back, and ends with a confirmed decision list. Use when the design is unresolved and questions must be settled before coding.",
       "id": "grill",
@@ -340,6 +398,24 @@
       ]
     },
     {
+      "category": "knowledge",
+      "description": "Evidence-bounded hypothesis generation \u2014 turn what the evidence actually shows into testable hypotheses, each with its falsifier stated up front. Use when moving from findings to the next experiment or study.",
+      "id": "hypothesis-generation",
+      "invocation": "both",
+      "name": "Hypothesis Generation",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/hypothesis-generation/SKILL.md",
+      "tags": [
+        "hypotheses",
+        "research-design"
+      ],
+      "triggers": [
+        "generate hypotheses",
+        "hypothesis generation"
+      ]
+    },
+    {
       "category": "engineering",
       "description": "Build from an approved spec and ticket graph, ticket by ticket, in dependency order. Verify each ticket before moving on, and never mark work done on an untested change. Use when building from an approved spec and ticket graph.",
       "id": "implement",
@@ -360,6 +436,25 @@
       ]
     },
     {
+      "category": "engineering",
+      "description": "Large-scale data processing \u2014 stream or chunk data that does not fit in memory, keep every step reproducible, and measure before optimising. Use when a dataset is too large for one pass in memory.",
+      "id": "large-scale-processing",
+      "invocation": "both",
+      "name": "Large-Scale Processing",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/large-scale-processing/SKILL.md",
+      "tags": [
+        "big-data",
+        "chunking",
+        "streaming"
+      ],
+      "triggers": [
+        "process this large dataset",
+        "out-of-core"
+      ]
+    },
+    {
       "category": "knowledge",
       "description": "Structured literature review \u2014 map what is known, find the gaps, and synthesize findings with traceable claims. Use when mapping what is known about a topic and finding the gaps.",
       "id": "literature-review",
@@ -374,6 +469,25 @@
         "literature"
       ],
       "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "Network and graph analysis \u2014 build the graph from explicit edge rules, measure centrality and community structure, and check that the result survives a null model. Use when analysing relationships, connections, or flows as a network.",
+      "id": "network-analysis",
+      "invocation": "both",
+      "name": "Network Analysis",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/network-analysis/SKILL.md",
+      "tags": [
+        "networks",
+        "graphs",
+        "centrality"
+      ],
+      "triggers": [
+        "network analysis",
+        "graph centrality"
+      ]
     },
     {
       "category": "productivity",
@@ -414,6 +528,25 @@
         "create a pptx",
         "make slides",
         "generate a pptx"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Publication-quality figures \u2014 one message per figure, honest axes, colourblind-safe palettes, and vector output with the data behind it. Use when making a figure for a paper, report, or presentation.",
+      "id": "publication-figures",
+      "invocation": "both",
+      "name": "Publication Figures",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/publication-figures/SKILL.md",
+      "tags": [
+        "figures",
+        "visualization",
+        "plotting"
+      ],
+      "triggers": [
+        "publication-quality figure",
+        "figure for publication"
       ]
     },
     {
@@ -478,6 +611,43 @@
       ]
     },
     {
+      "category": "knowledge",
+      "description": "Scientific brainstorming \u2014 generate research directions divergently, then prune them against evidence, feasibility, and what is already known. Use when looking for the next research direction or experiment.",
+      "id": "scientific-brainstorming",
+      "invocation": "both",
+      "name": "Scientific Brainstorming",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/scientific-brainstorming/SKILL.md",
+      "tags": [
+        "brainstorming",
+        "ideation"
+      ],
+      "triggers": [
+        "brainstorm research ideas",
+        "scientific brainstorming"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Scientific document processing \u2014 extract structured information from papers and reports: metadata, tables, methods, and claims, with the source page kept for every fact. Use when pulling structured data out of a paper or report.",
+      "id": "scientific-document-processing",
+      "invocation": "both",
+      "name": "Scientific Document Processing",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/scientific-document-processing/SKILL.md",
+      "tags": [
+        "documents",
+        "extraction",
+        "pdf"
+      ],
+      "triggers": [
+        "extract structured data from this paper",
+        "process this scientific document"
+      ]
+    },
+    {
       "category": "engineering",
       "description": "Build software spec-first \u2014 write a constitution, specify the feature, plan the implementation, break it into tasks, then implement with verification. Prevents building the wrong thing. Use when building software spec-first, from a constitution to implementation.",
       "id": "sdd-workflow",
@@ -514,6 +684,26 @@
         "review the diff",
         "smallest change",
         "is this change minimal"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Statistical analysis done honestly \u2014 choose the test from the design, report effect sizes with uncertainty, and correct for multiple comparisons. Use when testing a hypothesis on data or comparing groups.",
+      "id": "statistical-analysis",
+      "invocation": "both",
+      "name": "Statistical Analysis",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/statistical-analysis/SKILL.md",
+      "tags": [
+        "statistics",
+        "hypothesis-testing",
+        "effect-size"
+      ],
+      "triggers": [
+        "statistical test",
+        "effect size",
+        "p-value"
       ]
     },
     {

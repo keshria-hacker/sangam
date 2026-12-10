@@ -64,3 +64,12 @@ the output a working draft: a human reviewer must read the paper
 and own every judgement before it is used.
 
 Topic: {{topic}} (depth: {{depth}})
+
+## Validation checklist
+The synthesis takeaway follows the pack template
+`templates/literature-synthesis.md`.
+- [ ] The research question and inclusion criteria are stated; out of scope is stated too.
+- [ ] Known work is grouped into themes with key claim, evidence, and sources per theme.
+- [ ] Every factual claim carries a source or is marked [needs citation].
+- [ ] Gaps are ranked by importance × tractability.
+- [ ] The review ends with concrete follow-up questions.

@@ -103,6 +103,7 @@ from ..research.deep_research import (
     research_job_out,
     run_job,
     source_graph,
+    validate_report_checklist,
     write_report,
 )
 from .common import account_allows_web_search, router
@@ -521,6 +522,27 @@ async def report_research_job(
         )
     except UncitedClaimError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # P3-22: evidence-traceable-writing validation checklist — the
+    # report step is not done until the skill's checklist passes.
+    # A failed gate 422s and the report is NOT saved (the job keeps
+    # its previous report_md, if any). The gate enforces the existing
+    # contracts (flag-not-drop, disclosure of conflicts/thin
+    # evidence), so a properly flagged unsupported claim still passes.
+    gate = validate_report_checklist(
+        report, learnings, payload.claims, support=support
+    )
+    if not gate["complete"]:
+        failed = "; ".join(
+            f"{item.get('key') or item.get('index')}: {item.get('reason', '')}"
+            for item in gate["failed"]
+        )
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Report failed the evidence-traceable-writing "
+                f"validation checklist: {failed}"
+            ),
+        ) from None
     job.report_md = report
     job.updated_at = datetime.now(UTC)
     await db.commit()
@@ -547,6 +569,9 @@ async def report_research_job(
         "job_id": job.id,
         "report": report,
         "citations": loads_or(job.citations_json, []),
+        # P3-22: the validation-checklist gate result, so the caller
+        # can show which checks passed for this report.
+        "checklist": gate,
         # SG-0302 (D-RV-4): semantic support per claim, so the
         # caller can review unsupported citations without parsing
         # the report's Evidence status section.

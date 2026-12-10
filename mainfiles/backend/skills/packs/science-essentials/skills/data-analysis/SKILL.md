@@ -95,3 +95,10 @@ A number without its unit and its uncertainty is not a result:
    physically possible at this scale? A dimensionally consistent
    answer that is off by orders of magnitude is still wrong;
    check the regime it implies before reporting it.
+
+## Validation checklist
+- [ ] The question and the metric that would answer it are stated in one sentence.
+- [ ] Every cleaning decision (missing values, outliers, duplicates) is logged.
+- [ ] Confounders were looked for before any pattern was believed.
+- [ ] Uncertainty is reported (confidence intervals, not just point estimates).
+- [ ] Every number carries its n and its uncertainty.

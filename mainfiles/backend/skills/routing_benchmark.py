@@ -38,8 +38,12 @@ from backend.code_agent import match_skills
 from .discovery import REPO_ROOT, discover_skills
 from .registry import SkillDefinition, _parse_skill_file
 
-# (hint, expected skill id). 43 cases covering all 28 routable skills
-# (29 skills on disk minus user-only coding-standards, D-P37-3).
+# (hint, expected skill id). 53 cases covering all 38 routable skills
+# (39 skills on disk minus user-only coding-standards, D-P37-3).
+# P3-22 adds 10 cases for the science-essentials extension; each hint
+# carries its skill's distinctive trigger phrase (+10) so the
+# near-duplicates (citation-*, literature-*, data-analysis vs
+# exploratory-data-analysis) keep resolving as before.
 ROUTING_CASES: list[tuple[str, str]] = [
     # code-review
     ("review this code for correctness and security", "code-review"),
@@ -109,6 +113,27 @@ ROUTING_CASES: list[tuple[str, str]] = [
     # tool-discipline
     ("run the agent loop with tool discipline and verify side effects", "tool-discipline"),
     ("run the agent loop: act autonomously on reversible work and verify every side effect", "tool-discipline"),
+    # P3-22: science-essentials extension (10 new skills)
+    # statistical-analysis
+    ("run a statistical test and report the effect size", "statistical-analysis"),
+    # network-analysis
+    ("run a network analysis on this graph and rank nodes by centrality", "network-analysis"),
+    # publication-figures
+    ("make a publication-quality figure for the paper with labelled axes", "publication-figures"),
+    # large-scale-processing
+    ("process this large dataset that does not fit in memory", "large-scale-processing"),
+    # exploratory-data-analysis
+    ("explore this dataset first, check distributions and missing values", "exploratory-data-analysis"),
+    # hypothesis-generation
+    ("generate hypotheses from this evidence, each tied to what would falsify it", "hypothesis-generation"),
+    # scientific-brainstorming
+    ("brainstorm research ideas for the next experiment", "scientific-brainstorming"),
+    # evidence-traceable-writing
+    ("write this up with every claim traced to its source", "evidence-traceable-writing"),
+    # citation-management
+    ("manage my references and build a clean bibliography", "citation-management"),
+    # scientific-document-processing
+    ("extract structured data from this paper, tables and methods included", "scientific-document-processing"),
 ]
 
 

@@ -87,6 +87,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
 from ..jsonutil import loads_or
+from ..skills.checklist import checklist_items_for_skill
 from .pipeline_upgrade import (
     bm25_filter,
     clamp_deep_caps,
@@ -1021,6 +1022,191 @@ def write_report(
         snippet = " ".join((item.get("text") or "").split()[:60])
         lines.append(f"- [{item.get('source_id')}] {snippet}")
     return "\n".join(lines)
+
+
+# ------------------------------------------------- validation checklist gate
+
+
+# Phase 3 P3-22: the evidence-traceable-writing skill's validation
+# checklist, evaluated deterministically against a finished report.
+# The report endpoint runs this after write_report succeeds and
+# before the report is saved: a failed checklist blocks the step
+# from completing (the report is not stored). The items encode
+# Sangam's existing contracts, not new strictness — an unsupported
+# claim that is properly flagged still passes (SG-0302 flag-not-
+# drop); the gate enforces the flagging, it does not newly block
+# unsupported claims. The checklist is loaded from the skill file
+# (not duplicated here) and each item is evaluated by its machine
+# key; an item key this evaluator does not know fails closed, so a
+# checklist edit that renames a key breaks loudly in tests instead
+# of silently passing.
+REPORT_CHECKLIST_SKILL = "evidence-traceable-writing"
+
+
+def _report_sections(report_md: str) -> dict[str, str]:
+    """Split a report into its ``##`` sections (heading -> body text)."""
+    sections: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in (report_md or "").splitlines():
+        heading = re.match(r"^##\s+(.+?)\s*$", line)
+        if heading:
+            current = heading.group(1)
+            sections.setdefault(current, [])
+        elif current is not None:
+            sections[current].append(line)
+    return {name: "\n".join(lines) for name, lines in sections.items()}
+
+
+def validate_report_checklist(
+    report_md: str,
+    learnings: list[dict],
+    claims: list[dict],
+    support: list[dict] | None = None,
+) -> dict:
+    """Run the evidence-traceable-writing checklist over a report.
+
+    Returns the same shape as ``skills.checklist.validate_step``:
+    ``{skill_id, complete, passed, failed, total, items}`` where each
+    failed item names its reason. ``support`` is the route's
+    ``assess_claim_support`` result when already computed; otherwise
+    it is computed here. Each checklist item is evaluated by its own
+    small checker (dispatch dict, one per machine key) so the gate
+    stays a flat dispatch instead of a branchy if-chain.
+    """
+    skill_id = REPORT_CHECKLIST_SKILL
+    items = checklist_items_for_skill(skill_id)
+    if not items:
+        return {
+            "skill_id": skill_id,
+            "complete": False,
+            "passed": 0,
+            "failed": [],
+            "total": 0,
+            "items": [],
+            "error": f"skill {skill_id!r} has no validation checklist",
+        }
+    known = {item.get("source_id") for item in (learnings or [])}
+    support = (
+        support
+        if support is not None
+        else assess_claim_support(claims, learnings)
+    )
+    unsupported = [entry for entry in support if not entry.get("supported")]
+    unsupported_ids = {
+        cite
+        for entry in unsupported
+        for cite in (entry.get("unsupported_citations") or [])
+    }
+    sections = _report_sections(report_md)
+    findings = sections.get("Findings", "")
+    synthesis = sections.get("Synthesis", "")
+    evidence_status = sections.get("Evidence status", "")
+
+    def _claims_cited() -> tuple[bool, str]:
+        missing = [
+            claim
+            for claim in (claims or [])
+            if not [c for c in (claim.get("citations") or []) if c in known]
+        ]
+        if missing:
+            return False, f"{len(missing)} claim(s) cite no retrieved source"
+        return True, ""
+
+    def _citations_checked() -> tuple[bool, str]:
+        bad = []
+        for section_text in (findings, synthesis):
+            for token in re.findall(r"\[([^\]\s]+)\]", section_text):
+                if token not in known and token not in unsupported_ids:
+                    bad.append(token)
+        if bad:
+            return (
+                False,
+                "citation ids in the report that resolve nowhere "
+                "and are not flagged unsupported: "
+                + ", ".join(sorted(set(bad))),
+            )
+        return True, ""
+
+    def _unsupported_flagged() -> tuple[bool, str]:
+        for entry in unsupported:
+            text = entry.get("text") or ""
+            if "not supported by its citation" not in evidence_status:
+                return False, "unsupported claim has no flag in Evidence status"
+            if text[:80] not in evidence_status:
+                return False, "unsupported claim is not quoted in Evidence status"
+            if text not in findings:
+                return (
+                    False,
+                    "unsupported claim was dropped from Findings "
+                    "instead of flagged",
+                )
+        return True, ""
+
+    def _conflicts_disclosed() -> tuple[bool, str]:
+        missing = [
+            conflict["claim_key"]
+            for conflict in detect_conflicts(learnings)
+            if f"Conflict on {conflict['claim_key']}" not in evidence_status
+        ]
+        if missing:
+            return False, "conflicts not disclosed in Evidence status: " + ", ".join(missing)
+        return True, ""
+
+    def _thin_evidence_labelled() -> tuple[bool, str]:
+        if (
+            not assess_evidence(learnings)["sufficient"]
+            and "Evidence is thin" not in evidence_status
+        ):
+            return False, "thin evidence is not labelled provisional"
+        return True, ""
+
+    def _numbers_traced() -> tuple[bool, str]:
+        bare = []
+        for section_text in (findings, synthesis):
+            for line in section_text.splitlines():
+                if re.search(r"\d", line) and "[" not in line:
+                    bare.append(line.strip()[:80])
+        if bare:
+            return False, "number without a citation on its line: " + "; ".join(bare)
+        return True, ""
+
+    checkers = {
+        "claims-cited": _claims_cited,
+        "citations-checked": _citations_checked,
+        "unsupported-flagged": _unsupported_flagged,
+        "conflicts-disclosed": _conflicts_disclosed,
+        "thin-evidence-labelled": _thin_evidence_labelled,
+        "numbers-traced": _numbers_traced,
+    }
+
+    checked: list[dict] = []
+    failed: list[dict] = []
+    for item in items:
+        key = item["key"] or ""
+        checker = checkers.get(key)
+        if checker is None:
+            passed, reason = False, f"no evaluator for checklist item {key!r}"
+        else:
+            passed, reason = checker()
+        entry = {
+            "index": item["index"],
+            "key": item["key"],
+            "item": item["item"],
+            "passed": passed,
+        }
+        if reason:
+            entry["reason"] = reason
+        checked.append(entry)
+        if not passed:
+            failed.append(entry)
+    return {
+        "skill_id": skill_id,
+        "complete": not failed,
+        "passed": len(checked) - len(failed),
+        "failed": failed,
+        "total": len(checked),
+        "items": checked,
+    }
 
 
 # ------------------------------------------------------------- source graph

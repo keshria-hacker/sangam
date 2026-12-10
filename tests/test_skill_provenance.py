@@ -37,7 +37,7 @@ def test_every_discovered_skill_has_a_provenance_record():
     discovery = discover_skills(_ROOT, loaded_ids=CONFIG_IDS, enabled_packs=set())
     review = _real_provenance()
     assert {r["id"] for r in review["skills"]} == {s["id"] for s in discovery["skills"]}
-    assert review["totals"] == {"total": 29, "licensed": 29, "unknown_license": 0}
+    assert review["totals"] == {"total": 39, "licensed": 39, "unknown_license": 0}
 
 
 def test_every_record_has_a_license_or_an_explicit_unknown():
@@ -163,7 +163,7 @@ def test_provenance_endpoint_returns_a_record_per_discovered_skill(client):
     r = client.get("/api/skills/provenance", headers=h)
     assert r.status_code == 200
     data = r.json()
-    assert data["totals"] == {"total": 29, "licensed": 29, "unknown_license": 0}
+    assert data["totals"] == {"total": 39, "licensed": 39, "unknown_license": 0}
     by_id = {x["id"]: x for x in data["skills"]}
     assert by_id["tool-discipline"]["upstream"]["upstream_license"] == "UNKNOWN"
     assert by_id["debugging"]["author"] == "UNKNOWN"

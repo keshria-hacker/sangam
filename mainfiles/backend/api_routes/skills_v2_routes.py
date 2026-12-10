@@ -51,6 +51,7 @@ from ..database import get_db
 from ..resource_limits import MAX_SKILL_OUTPUT_CHARS, truncate_text
 from ..response_events import redact_secrets_and_pii
 from ..skills.api_skills import router
+from ..skills.checklist import checklist_items_for_dir, validate_step_for_dir
 from ..skills.docgen import EXTENSIONS, MEDIA_TYPES, generate_document
 from ..skills.recommend import recommend as recommend_skills
 from ..skills.registry import get_registry
@@ -264,6 +265,32 @@ async def scan_skill_endpoint(name: str):
 @router.get("/{name}/checks")
 async def skill_checks_endpoint(name: str):
     return run_skill_checks(_skill_dir_or_404(name))
+
+
+# Phase 3 P3-22 (reference #7): validation checklists inside skills.
+# GET returns the skill's checklist items parsed from its SKILL.md
+# (empty list when the skill carries none); POST runs the generic
+# agent-loop gate over supplied evidence — the step is complete only
+# when every item passes, and a skill with no checklist fails the
+# gate (see skills/checklist.py). The endpoint reports the result
+# with 200 even when incomplete; it is the CALLER (agent loop, or
+# the research report endpoint) that refuses to declare the step
+# done on complete=False.
+class ChecklistValidateIn(BaseModel):
+    evidence: dict = Field(default_factory=dict)
+
+
+@router.get("/{name}/checklist")
+async def skill_checklist_endpoint(name: str):
+    skill_dir = _skill_dir_or_404(name)
+    items = checklist_items_for_dir(skill_dir)
+    return {"skill": name, "checklist": items, "count": len(items)}
+
+
+@router.post("/{name}/checklist/validate")
+async def validate_skill_checklist_endpoint(name: str, payload: ChecklistValidateIn):
+    skill_dir = _skill_dir_or_404(name)
+    return validate_step_for_dir(skill_dir, payload.evidence)
 
 
 @router.post("/{name}/run")

@@ -1,6 +1,6 @@
 name: science-essentials
-version: 1.0.0
-description: Core research workflows — literature review, data analysis, citation hygiene. A starter set inspired by the 177-skill science pack library.
+version: 1.1.0
+description: Core research workflows — literature review and synthesis, data analysis and statistics, evidence-traceable writing, citation hygiene and management. A curated starter set inspired by the 177-skill science pack library (K-Dense-AI/scientific-agent-skills); every skill carries its own validation checklist that the agent loop must run before declaring the step done.
 source: sangam-native
 skills:
   - literature-review
@@ -8,3 +8,13 @@ skills:
   - citation-hygiene
   - science-lit-review
   - citation-verify
+  - statistical-analysis
+  - network-analysis
+  - publication-figures
+  - large-scale-processing
+  - exploratory-data-analysis
+  - hypothesis-generation
+  - scientific-brainstorming
+  - evidence-traceable-writing
+  - citation-management
+  - scientific-document-processing
