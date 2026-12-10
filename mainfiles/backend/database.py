@@ -291,6 +291,7 @@ async def init_db() -> None:
         crew,
         durable_conversations,  # noqa: F401
         embedding_guard,  # noqa: F401 — P3-64: same lazy-import trap
+        gotify,  # noqa: F401 — P3-66: same lazy-import trap (hook import)
         hook_monitor,
         phone_approval,
         quality_loop,  # noqa: F401 — P3-63: same lazy-import trap as durable_conversations
@@ -312,6 +313,7 @@ async def reset_db() -> None:
         crew,
         durable_conversations,
         embedding_guard,
+        gotify,  # P3-66: same lazy-import trap as init_db
         hook_monitor,
         models,
         phone_approval,

@@ -105,6 +105,13 @@ export function initNotifications() {
     import('../tabs/tabs.js').then(({ showToolSub }) =>
       showToolSub('agents', 'data-agentsub', 'automations'));
   });
+  // P3-66: push-channel cross-link — opens Settings (General, where the
+  // Push notifications section renders); no deep-link plumbing exists
+  // for a settings section, so the section itself is the landing spot.
+  panel.querySelector('[data-notifications-push]')?.addEventListener('click', () => {
+    close();
+    import('../settings/open.js').then(({ openSettings }) => openSettings());
+  });
   panel.querySelector('[data-notifications-reconcile]')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
     const status = panel.querySelector('[data-notifications-status]');

@@ -22,7 +22,7 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml } from '../../shared/utils.js';
 import {
   renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
-  renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection,
+  renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection, renderGotifySection,
   renderPresetsSection, renderSetupPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
   FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
 } from './sections.js';
@@ -50,6 +50,10 @@ const CUSTOM_SECTIONS = [
   { id: 'shortcuts', category: 'general', label: 'Shortcuts', render: renderShortcutsSection,
     description: 'Rebind the keyboard shortcuts.',
     terms: 'shortcuts keyboard keys rebind hotkeys' },
+  // P3-66: opt-in Gotify push channel — server + token + per-event toggles + delivery log.
+  { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
+    description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
+    terms: 'gotify push notifications phone alerts server token run finished failed' },
   { id: 'theme-tokens', category: 'appearance', label: 'Theme Studio', render: renderThemeTokensSection,
     description: 'Design your theme: colours, radii, preview, saved themes, import and export.',
     terms: 'theme tokens colors accent background radius custom studio preview saved import export' },

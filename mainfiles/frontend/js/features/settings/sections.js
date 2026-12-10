@@ -1000,3 +1000,171 @@ export function renderSetupPresetsSection(container) {
       '<p class="settings-hint">Setup presets unavailable.</p>';
   });
 }
+
+/**
+ * P3-66: Gotify push notifications — opt-in channel to the user's own
+ * Gotify server (Settings → General). Server URL + application token +
+ * per-event toggles; the token is never shown in full (the API returns
+ * only a masked fragment) and a pasted token replaces the stored one.
+ * Test sends a real test message and reports the honest outcome;
+ * recent delivery attempts show status + HTTP status + error, never a
+ * token. No Gotify branding in Sangam — this is the push pattern, not
+ * the product.
+ */
+export const GOTIFY_EVENT_LABELS = {
+  run_finished: 'Run finished',
+  run_failed: 'Run failed',
+  agent_needs_input: 'Agent needs input',
+  scheduled_task_done: 'Scheduled task done',
+};
+
+export async function renderGotifySection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-bell" aria-hidden="true"></i> Push notifications</h3>
+    <p class="settings-hint">Send run alerts to your phone via your own Gotify server. Opt-in — nothing is sent until you save a server and token and switch an event on. In-app notifications keep working either way.</p>
+    <div class="sp-section-body" data-gotify-body><p class="settings-hint">Loading…</p></div>
+    <p role="status" data-gotify-status></p>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-gotify-body]');
+  const status = wrap.querySelector('[data-gotify-status]');
+
+  let settings = null;
+  try {
+    settings = await (await apiFetch('/notifications/gotify')).json();
+  } catch {
+    settings = null;
+  }
+  if (!wrap.isConnected) return;
+  if (!settings || typeof settings !== 'object') {
+    body.innerHTML = '<p class="settings-hint">Could not load push notification settings.</p>';
+    return;
+  }
+
+  const events = settings.events && typeof settings.events === 'object' ? settings.events : {};
+  body.innerHTML = `
+    <div class="provider-status-row" data-gotify-row>
+      <label for="gotify-server">Server URL</label>
+      <input type="url" id="gotify-server" class="provider-key-input" data-gotify-server
+             placeholder="https://gotify.example.com" autocomplete="off"
+             value="${escapeHtml(settings.server_url || '')}" aria-label="Gotify server URL">
+    </div>
+    <div class="provider-status-row" data-gotify-row>
+      <label for="gotify-token">Application token</label>
+      <input type="password" id="gotify-token" class="provider-key-input" data-gotify-token
+             placeholder="${settings.token_set ? 'Paste a new token to replace it…' : 'Paste application token…'}"
+             autocomplete="off" aria-label="Gotify application token">
+      <span class="provider-state ${settings.token_set ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(settings.token_set ? (settings.token_masked || 'Token saved') : 'No token saved')}</span>
+    </div>
+    <fieldset data-gotify-events>
+      <legend class="settings-hint">Send a push when…</legend>
+      ${Object.entries(GOTIFY_EVENT_LABELS).map(([event, label]) => `
+        <label><input type="checkbox" data-gotify-event="${escapeHtml(event)}" ${events[event] ? 'checked' : ''}> ${escapeHtml(label)}</label>`).join('')}
+    </fieldset>
+    <div class="qp-actions">
+      <button class="btn-primary btn-sm" type="button" data-gotify-save>Save</button>
+      <button class="btn-secondary btn-sm" type="button" data-gotify-test ${settings.configured ? '' : 'disabled'}>Send test</button>
+      ${settings.configured ? '<button class="btn-secondary btn-sm" type="button" data-gotify-remove>Remove channel</button>' : ''}
+    </div>
+    <h4>Recent deliveries</h4>
+    <div data-gotify-deliveries><p class="settings-hint">Loading…</p></div>`;
+  const serverInput = body.querySelector('[data-gotify-server]');
+  const tokenInput = body.querySelector('[data-gotify-token]');
+
+  const loadDeliveries = async () => {
+    const list = body.querySelector('[data-gotify-deliveries]');
+    if (!list) return;
+    try {
+      const data = await (await apiFetch('/notifications/gotify/deliveries?limit=10')).json();
+      const rows = Array.isArray(data.deliveries) ? data.deliveries : [];
+      if (!list.isConnected) return;
+      list.innerHTML = rows.length ? `<ul>${rows.map((row) => `
+        <li><strong>${escapeHtml(row.status === 'sent' ? 'Sent' : 'Failed')}</strong>
+        — ${escapeHtml((data.event_labels && data.event_labels[row.event_type]) || row.event_type || 'event')}
+        ${row.http_status != null ? `(HTTP ${escapeHtml(String(row.http_status))})` : ''}
+        ${row.error_summary ? `— ${escapeHtml(row.error_summary)}` : ''}
+        <span class="settings-hint">${escapeHtml(row.attempted_at || '')}</span></li>`).join('')}</ul>`
+        : '<p class="settings-hint">No delivery attempts yet.</p>';
+    } catch {
+      if (list.isConnected) list.innerHTML = '<p class="settings-hint">Could not load delivery attempts.</p>';
+    }
+  };
+  void loadDeliveries();
+
+  const setPending = (pending) => {
+    wrap.toggleAttribute('data-workspace-pending-action', pending);
+    for (const button of body.querySelectorAll('[data-gotify-save], [data-gotify-test], [data-gotify-remove]')) button.disabled = pending;
+  };
+
+  body.querySelector('[data-gotify-save]')?.addEventListener('click', async () => {
+    const serverUrl = serverInput.value.trim();
+    const token = tokenInput.value.trim();
+    if (!serverUrl) { status.textContent = 'Enter the Gotify server URL first.'; serverInput.focus(); return; }
+    if (!settings.configured && !token) { status.textContent = 'Paste the application token first.'; tokenInput.focus(); return; }
+    const payloadEvents = {};
+    for (const box of body.querySelectorAll('[data-gotify-event]')) payloadEvents[box.dataset.gotifyEvent] = box.checked;
+    setPending(true);
+    status.textContent = 'Saving…';
+    try {
+      const response = await apiFetch('/notifications/gotify', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ server_url: serverUrl, token: token || null, events: payloadEvents }),
+      }, false);
+      const data = await response.json().catch(() => ({}));
+      if (!wrap.isConnected) return;
+      if (!response.ok) {
+        status.textContent = `Could not save. ${data.detail || 'Check the server URL and token.'}`;
+        return;
+      }
+      settings = data;
+      tokenInput.value = '';
+      status.textContent = 'Push notification settings saved. Nothing is sent until an event above is switched on.';
+      showToast({ type: 'success', title: 'Push notifications', message: 'Settings saved.' });
+      const testButton = body.querySelector('[data-gotify-test]');
+      if (testButton) testButton.disabled = false;
+      void loadDeliveries();
+    } catch (error) {
+      if (wrap.isConnected) status.textContent = `Could not save. ${error.message}`;
+    } finally {
+      setPending(false);
+    }
+  });
+
+  body.querySelector('[data-gotify-test]')?.addEventListener('click', async () => {
+    setPending(true);
+    status.textContent = 'Sending test notification…';
+    try {
+      const data = await (await apiPost('/notifications/gotify/test', {})).json();
+      if (!wrap.isConnected) return;
+      status.textContent = data.ok
+        ? `Test notification sent (HTTP ${data.http_status}). Check your phone.`
+        : `Test failed: ${data.error || 'unknown error'}`;
+      void loadDeliveries();
+    } catch (error) {
+      if (wrap.isConnected) status.textContent = `Test failed: ${error.message}`;
+    } finally {
+      setPending(false);
+    }
+  });
+
+  body.querySelector('[data-gotify-remove]')?.addEventListener('click', async () => {
+    const confirmed = await showConfirmDialog({
+      title: 'Remove push channel?',
+      message: 'This deletes the saved Gotify server and token. Delivery history is kept.',
+      confirmLabel: 'Remove',
+    });
+    if (!confirmed) return;
+    setPending(true);
+    try {
+      await apiFetch('/notifications/gotify', { method: 'DELETE' });
+      if (!wrap.isConnected) return;
+      wrap.remove();
+      await renderGotifySection(container);
+    } catch (error) {
+      if (wrap.isConnected) status.textContent = `Could not remove. ${error.message}`;
+    } finally {
+      setPending(false);
+    }
+  });
+}
