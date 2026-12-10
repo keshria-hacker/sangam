@@ -1839,6 +1839,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/artifacts/retention/prune` | Yes | Delete stale artifacts, explicit only (Phase 1) |
 | POST | `/api/artifacts/from-data` | Yes | Structured visualization: rows in, chart artifact out (bar/line only) (SG-0338) |
 | POST | `/api/artifacts/{id}/regenerate` | Yes | Deterministic regeneration across all 7 artifact types (new version; 409 on stale expected_version; 404 for another account) (SG-0345) |
+| POST | `/api/artifacts/{artifact_id}/reproduce` | Yes | Re-run an artifact's recorded reproduce manifest (prompt/model/seed/params/source version + deterministic rebuild inputs) via `regenerate_content` (read-only, no new version); reports `match` only on a byte-identical rebuild, otherwise `differs` with reason + diff summary; model-only recipes report `differs` ("needs a live provider"), never a match; no manifest → 422 (Phase 3 P3-48) |
 | POST | `/api/artifacts/import-external` | Yes | Import an external binary artifact: http(s) only, SSRF guard, ≤ 5 MB, allowlisted content types; stored as an owner-scoped upload (SG-0376) |
 | POST | `/api/spec/build` | Yes | Build spec from prompt (Phase 4) |
 | POST | `/api/spec/to-task` | Yes | Convert spec to task |
