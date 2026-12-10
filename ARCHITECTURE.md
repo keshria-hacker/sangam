@@ -259,7 +259,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 74 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 76 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -329,6 +329,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`); PoC-validated review (`/security-review/poc-run`, `/security-review/taxonomy`) (Phase 3 P3-14) |
 | `writing_routes.py` | Writing Studio (Phase 3 P3-6): invisible-char purge, BibTeX citations, tone rewrite, comment-only rewrite (`/writing/*`) + writing polish check/apply (Phase 3 P3-20) |
 | `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) + browser judge, secret redaction and ultrafast mode (Phase 3 P3-17) |
+| `selfbuild_routes.py` | Self-build rule (`/selfbuild/*`) — record corrections, list trial helpers, apply/undo (Phase 3 P3-43) |
 | `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
 | `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) + validation-checklist validate (`POST /{name}/checklist/validate`, Phase 3 P3-22) |
 | `spec_routes.py` | Spec builder (`/spec/build`, `/spec/to-task`) |
@@ -1777,6 +1778,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/runs/{run_id}/resume` | Yes | Resume an interrupted or failed run as a new linked run; the old run keeps its checkpointed steps (Phase 3 P3-3) |
 | POST | `/api/runs/{run_id}/review` | Yes | Fresh-context review of a finished run (Phase 3 P3-37): a NEW reviewer run sees only the run's task + the files it changed + build output, never the build conversation; verdict (approve / approve_with_fixes / block / unknown — unknown never blocks) is appended as a `kind="review"` step and surfaced via `review_verdict` |
 | POST | `/api/runs/{run_id}/remember` | Yes | Remember step for a finished run (Phase 3 P3-37): deterministic, quote-backed lesson extraction (`Learning:` lines + recovered `error` steps) into the P3-15 learnings-as-files store with `source: run:<id>`, deduped by source run; disabled stores nothing |
+| POST | `/api/runs/{run_id}/verify` | Yes | Independent post-run verification (Phase 3 P3-43): scans the run's diff for deleted/skipped tests, silenced lint rules and weakened gates (every finding names rule/file/line/evidence) + GitHub combined-status CI check where reachable (unreachable CI is `unknown` and never blocks; a reachable CI failure forces FAIL); verdict recorded as a `kind="verification"` step, surfaced via `verification_verdict`; 422 when no diff exists — no vacuous verdict ever recorded; the scanner never reads the run's answer/done content, so the verdict is independent of the run's claims |
+| POST | `/api/selfbuild/corrections` | Yes | Record a user correction for the self-build rule (Phase 3 P3-43): same correction twice (exact normalised-text match) proposes exactly one trial helper; nothing is created until Apply |
+| GET | `/api/selfbuild/helpers` | Yes | List the caller's self-build helpers, trial first (Phase 3 P3-43) |
+| POST | `/api/selfbuild/helpers/{helper_id}/apply` | Yes | Apply a trial helper — memory note → learning, saved prompt → `SavedPrompt` row, routine → disabled `RunTrigger` (`enabled=False`); no code path applies a helper without this endpoint (Phase 3 P3-43) |
+| POST | `/api/selfbuild/helpers/{helper_id}/undo` | Yes | Undo an applied helper (learning superseded with a neutral title, rows deleted); idempotent (Phase 3 P3-43) |
 | GET | `/api/runs/{run_id}/tool-journal` | Yes | Tool-call journal for a run — exactly-once execution record (Phase 3 P3-3) |
 | GET | `/api/runs/{run_id}/board` | Yes | Live run board derived from the run's recorded steps — lifecycle or loop shape, stage cards with provider/cost/quality, waiting gate, replay timeline (Phase 3 P3-11) |
 | POST | `/api/runs/estimate` | Yes | Pre-run cost estimate + scored provider decision log from the real routing scores; unknown price/latency stays null, never invented (Phase 3 P3-11) |
