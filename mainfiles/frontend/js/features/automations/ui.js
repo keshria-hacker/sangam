@@ -94,12 +94,21 @@ export async function renderAutomations(bodyEl) {
         <div id="trgFormWrap"></div>
         <div class="hub-grid" id="trgList"><p class="settings-hint">Loading…</p></div>
       </div>
+      <div class="lib-section" id="intgSection">
+        <h4>Result integrations</h4>
+        <p class="settings-hint">When a triggered run finishes, its result (run id, status, tokens, cost — never message text) is posted back to the integrations below. Slack posts to an incoming-webhook URL, GitHub opens one issue per finished run, and a webhook posts JSON with an optional HMAC signature. A failed post never fails the run; it is recorded here instead.</p>
+        <button class="btn-primary btn-sm" id="intgNew"><i class="fa-solid fa-plus"></i> New integration</button>
+        <div id="intgFormWrap"></div>
+        <div class="hub-grid" id="intgList"><p class="settings-hint">Loading…</p></div>
+      </div>
     </div>`;
 
   bodyEl.querySelector('#autoNew')?.addEventListener('click', () => openForm(bodyEl, null));
   bodyEl.querySelector('#trgNew')?.addEventListener('click', () => openTriggerForm(bodyEl, null));
+  bodyEl.querySelector('#intgNew')?.addEventListener('click', () => openIntegrationForm(bodyEl, null));
   await loadAutomations(bodyEl);
   await loadTriggers(bodyEl);
+  await loadIntegrations(bodyEl);
 }
 
 // P3-3 scheduled triggers: cron / webhook / API, one layer, off by
@@ -160,6 +169,11 @@ async function loadTriggers(bodyEl) {
           if (!result.fired) throw new Error(result.reason || 'The trigger did not fire.');
           showToast({ type: 'success', title: 'Trigger fired', message: `Run ${result.runs?.[0] || ''} started.` });
           await loadTriggers(bodyEl);
+          // P3-29: a fire posts the finished run's result to the
+          // matching integrations inline, so reload them too — the
+          // attempts shown on each integration card would otherwise
+          // stay stale until the tab is re-rendered.
+          await loadIntegrations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Fire failed', message: err?.message });
           btn.disabled = false;
@@ -662,4 +676,205 @@ async function openForm(bodyEl, auto) {
   });
   wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
   name.focus({ preventScroll: true });
+}
+
+// ---------------------------------------------------------------------------
+// P3-29 result integrations: Slack / GitHub / webhook-out result posting.
+// A triggered run posts its bounded result (run id, status, tokens,
+// cost — never message text) to each matching enabled integration.
+// Secrets are stored encrypted server-side and are never returned:
+// the API only says whether one is set, and the form's secret field
+// is left blank on edit to keep the stored one.
+async function loadIntegrations(bodyEl) {
+  const wrap = bodyEl.querySelector('#intgList');
+  if (!wrap) return;
+  try {
+    const data = await (await apiFetch('/automation-integrations')).json();
+    const integrations = data.integrations || [];
+    if (!integrations.length) {
+      wrap.innerHTML = '<p class="settings-hint">No integrations yet. Add one to post triggered-run results back to Slack, GitHub, or a webhook.</p>';
+      return;
+    }
+    wrap.innerHTML = integrations.map((it) => {
+      const scope = it.trigger_id ? `trigger ${it.trigger_id}` : 'all triggered runs';
+      const secret = it.secret_set ? 'secret set' : 'no secret';
+      return `
+      <div class="hub-card${it.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(it.id)}">
+        <div class="hub-card-head">
+          <i class="fa-solid fa-share-nodes"></i>
+          <strong>${escapeHtml(it.name)}</strong>
+          <label class="switch auto-toggle" title="${it.enabled ? 'Disable' : 'Enable'}">
+            <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Enable integration">
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </label>
+        </div>
+        <div class="hub-tools">
+          <span class="auto-badge">${escapeHtml(it.type)}</span>
+          <span class="auto-badge">${escapeHtml(it.target || '—')}</span>
+          <span class="auto-badge">${escapeHtml(scope)}</span>
+          <span class="auto-badge">${escapeHtml(secret)}</span>
+        </div>
+        <div class="auto-runs" data-attempts><p class="settings-hint">Loading attempts…</p></div>
+        <div class="hub-actions">
+          <button class="btn-primary btn-sm" data-act="test"><i class="fa-solid fa-vial"></i> Test</button>
+          <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+        </div>
+      </div>`;
+    }).join('');
+    wrap.querySelectorAll('.hub-card').forEach((card) => {
+      const id = card.dataset.id;
+      const integration = integrations.find((x) => x.id === id);
+      card.querySelector('[data-act="toggle"]')?.addEventListener('change', async (event) => {
+        const toggle = event.currentTarget;
+        const enabled = toggle.checked;
+        toggle.disabled = true;
+        try {
+          await apiFetch(`/automation-integrations/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...integration, enabled }),
+          });
+          showToast({ type: 'success', title: enabled ? 'Integration enabled' : 'Integration paused' });
+          await loadIntegrations(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
+          toggle.checked = !enabled;
+          toggle.disabled = false;
+        }
+      });
+      card.querySelector('[data-act="test"]')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const res = await apiFetch(`/automation-integrations/${encodeURIComponent(id)}/test`, { method: 'POST' });
+          const result = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+          showToast({ type: result.posted ? 'success' : 'error', title: result.posted ? 'Test posted' : 'Test failed', message: result.error || '' });
+          await loadIntegrations(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Test failed', message: err?.message });
+          btn.disabled = false;
+        }
+      });
+      card.querySelector('[data-act="edit"]')?.addEventListener('click', () => openIntegrationForm(bodyEl, integration));
+      card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
+        const approvedDelete = await showConfirmDialog({
+          title: `Delete integration "${card.querySelector('strong').textContent}"?`,
+          message: 'Its recorded post attempts are deleted with it.',
+          confirmLabel: 'Delete',
+        });
+        if (!approvedDelete) return;
+        try {
+          await apiFetch(`/automation-integrations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          showToast({ type: 'success', title: 'Integration deleted' });
+          await loadIntegrations(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Delete failed', message: err?.message });
+        }
+      });
+      loadIntegrationAttempts(card, id);
+    });
+  } catch (e) {
+    wrap.innerHTML = `<p class="settings-hint">Could not load integrations: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+async function loadIntegrationAttempts(card, integrationId) {
+  const wrap = card.querySelector('[data-attempts]');
+  if (!wrap) return;
+  try {
+    const data = await (await apiFetch(`/automation-integrations/${encodeURIComponent(integrationId)}/attempts`)).json();
+    const attempts = (data.attempts || []).slice(0, 5);
+    if (!attempts.length) {
+      wrap.innerHTML = '<span>No result posts yet.</span>';
+      return;
+    }
+    wrap.innerHTML = attempts.map((a) => {
+      const label = a.run_id ? `run ${a.run_id} · ${a.run_status || ''}` : 'test post';
+      const detail = a.status === 'posted'
+        ? `posted${a.http_status ? ` (HTTP ${a.http_status})` : ''}`
+        : `failed after ${a.attempts} ${a.attempts === 1 ? 'try' : 'tries'}${a.http_status ? ` (HTTP ${a.http_status})` : ''}${a.error ? ` — ${a.error}` : ''}`;
+      return `<span title="${escapeHtml(humanizeLast(a.created_at))}"><i class="fa-solid ${a.status === 'posted' ? 'fa-check' : 'fa-xmark'}"></i> ${escapeHtml(label)}: ${escapeHtml(detail)}</span>`;
+    }).join('');
+  } catch {
+    wrap.innerHTML = '<span>Could not load attempts.</span>';
+  }
+}
+
+async function openIntegrationForm(bodyEl, integration) {
+  const wrap = bodyEl.querySelector('#intgFormWrap');
+  if (!wrap) return;
+  const isEdit = !!integration;
+  let triggers = [];
+  try {
+    const data = await (await apiFetch('/run-triggers')).json();
+    triggers = data.triggers || [];
+  } catch {
+    triggers = [];
+  }
+  const it = integration || {};
+  const secretHint = {
+    slack: 'Incoming-webhook URL — it is the credential, stored encrypted and never shown again.',
+    github: 'Personal access token (Bearer) — stored encrypted and never shown again.',
+    webhook_out: 'Optional HMAC key for the X-Sangam-Signature header — leave blank for unsigned posts.',
+  };
+  wrap.innerHTML = `
+    <form class="hub-form" id="intgForm">
+      <h4>${isEdit ? 'Edit integration' : 'New integration'}</h4>
+      <label>Type
+        <select name="type" class="provider-key-input" id="intgType">
+          <option value="slack"${it.type === 'slack' ? ' selected' : ''}>Slack (incoming webhook)</option>
+          <option value="github"${it.type === 'github' ? ' selected' : ''}>GitHub (issue per run)</option>
+          <option value="webhook_out"${it.type === 'webhook_out' ? ' selected' : ''}>Webhook out (JSON post)</option>
+        </select>
+      </label>
+      <label>Name<input type="text" name="name" required maxlength="200" value="${escapeHtml(it.name || '')}" class="provider-key-input" placeholder="e.g. Reports channel"></label>
+      <label>Target<input type="text" name="target" required maxlength="500" value="${escapeHtml(it.target || '')}" class="provider-key-input" placeholder="Slack: #reports · GitHub: owner/repo · Webhook: https://example.com/hook"></label>
+      <label>Secret<input type="password" name="secret" maxlength="2000" value="" class="provider-key-input" placeholder="${isEdit ? 'Leave blank to keep the stored secret' : 'Required for Slack and GitHub'}" autocomplete="off"></label>
+      <p class="settings-hint" id="intgSecretHint">${escapeHtml(secretHint[it.type] || secretHint.slack)}</p>
+      <label>Only for trigger
+        <select name="trigger_id" class="provider-key-input">
+          <option value="">All triggered runs</option>
+          ${triggers.map((t) => `<option value="${escapeHtml(t.id)}"${it.trigger_id === t.id ? ' selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+        </select>
+      </label>
+      <label><input type="checkbox" name="enabled"${it.enabled !== false ? ' checked' : ''}> Enabled</label>
+      <div class="hub-actions">
+        <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save integration' : 'Create integration'}</button>
+        <button type="button" class="btn-secondary btn-sm" data-cancel>Cancel</button>
+      </div>
+    </form>`;
+  const typeSelect = wrap.querySelector('#intgType');
+  typeSelect?.addEventListener('change', () => {
+    const hint = wrap.querySelector('#intgSecretHint');
+    if (hint) hint.textContent = secretHint[typeSelect.value] || '';
+  });
+  wrap.querySelector('[data-cancel]').addEventListener('click', () => { wrap.innerHTML = ''; });
+  wrap.querySelector('form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form).entries());
+    const payload = {
+      type: data.type, name: data.name, target: data.target,
+      secret: (data.secret || '').trim() || null,
+      trigger_id: data.trigger_id || null,
+      enabled: form.elements.enabled.checked,
+    };
+    try {
+      const path = isEdit ? `/automation-integrations/${encodeURIComponent(integration.id)}` : '/automation-integrations';
+      const res = await apiFetch(path, {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+      wrap.innerHTML = '';
+      showToast({ type: 'success', title: isEdit ? 'Integration saved' : 'Integration created' });
+      await loadIntegrations(bodyEl);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not save integration', message: err?.message });
+    }
+  });
 }

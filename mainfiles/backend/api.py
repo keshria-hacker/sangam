@@ -161,6 +161,9 @@ from .api_routes import durable_tasks_routes  # noqa: F401
 # P3-3: importing the module registers the run-guardrail endpoints
 # (/run-budgets, /run-triggers, /approvals, /runs/{id}/tool-journal).
 from .api_routes import run_guardrails_routes  # noqa: F401
+# P3-29: importing the module registers the automation-integration
+# endpoints (/automation-integrations, /.../attempts, /.../test).
+from .api_routes import automation_integrations_routes  # noqa: F401
 # P3-5: importing the module registers the red-team guardrail-probing
 # endpoints (/redteam/probes, /redteam/run).
 from .api_routes import redteam_routes  # noqa: F401

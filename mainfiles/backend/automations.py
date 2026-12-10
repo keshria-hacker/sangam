@@ -187,6 +187,11 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             summary=(f"Automation {auto_name} ({auto_action}) failed: {detail} — "
                      f"{_recipient_summary()}."),
         ))
+        # P3-29: carry the minted run id on the raised error so the
+        # trigger-fire hook can still post the failure result back to
+        # the account's integrations (the run id is otherwise lost
+        # when execute_automation raises).
+        exc.run_id = run_id  # type: ignore[attr-defined]
         await db.commit()
         raise
 

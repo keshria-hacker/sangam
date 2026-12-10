@@ -862,25 +862,36 @@ async def _trigger_is_running(db: Any, trigger_id: str) -> bool:
 async def _fire_trigger_once(db: Any, trigger: RunTrigger, now: datetime,
                              AgentRun: Any, reason: str,
                              advance_schedule: bool = True) -> dict:
-    """Execute one trigger fire (due, webhook or manual) with its policies."""
+    """Execute one trigger fire (due, webhook or manual) with its policies.
+
+    P3-29: the trigger row's scalars are captured up front — the
+    target's session work (rollback + commit in ``execute_automation``)
+    can expire the row, and reading an attribute off it afterwards
+    raises MissingGreenlet outside any try (a failing automation used
+    to 500 the fire route this way). Nothing below the fire loop
+    touches the row's attributes.
+    """
+    trigger_id = trigger.id
+    trigger_kind = trigger.kind
+    trigger_cron = trigger.cron_expr
     # Concurrency: skip drops the fire when a previous run from this
     # trigger is still running. Queue/parallel proceed (queue is
     # honoured by the single-fire-per-tick shape: at most one fire
     # per tick per trigger, so a queue never grows unboundedly).
     if trigger.concurrency_policy == "skip":
-        if await _trigger_is_running(db, trigger.id):
-            return {"trigger_id": trigger.id, "fired": False,
+        if await _trigger_is_running(db, trigger_id):
+            return {"trigger_id": trigger_id, "fired": False,
                     "reason": "skipped: previous run still running"}
     # Catch-up: how many fires are owed for missed schedule slots.
     fires = 1
     next_fire = _as_aware(trigger.next_fire_at)
-    if trigger.kind == "cron" and next_fire is not None:
+    if trigger_kind == "cron" and next_fire is not None:
         missed = 0
         probe = next_fire
         while probe is not None and probe <= now and missed < MAX_CATCHUP_FIRES:
             missed += 1
-            probe = (next_cron_fire(trigger.cron_expr or "", probe)
-                     if trigger.cron_expr else None)
+            probe = (next_cron_fire(trigger_cron or "", probe)
+                     if trigger_cron else None)
         if trigger.catchup_policy == "skip":
             fires = 1
         elif trigger.catchup_policy == "once":
@@ -895,17 +906,17 @@ async def _fire_trigger_once(db: Any, trigger: RunTrigger, now: datetime,
             fired_runs.append(run_id)
         except Exception as exc:  # noqa: BLE001 — one bad fire never kills the tick
             error = str(exc)[:300]
-            logger.warning("trigger %s fire failed: %s", trigger.id, exc)
+            logger.warning("trigger %s fire failed: %s", trigger_id, exc)
             break
     # Advance the schedule from the fire time (not from the stale
     # next_fire_at): a missed-slot fire never re-fires the same slot.
     # Manual/webhook fires do not advance the schedule — only the
     # due tick reschedules, so an explicit fire never skips a slot.
     trigger.last_fired_at = now
-    if advance_schedule and trigger.kind == "cron" and trigger.cron_expr:
-        trigger.next_fire_at = next_cron_fire(trigger.cron_expr, now)
+    if advance_schedule and trigger_kind == "cron" and trigger_cron:
+        trigger.next_fire_at = next_cron_fire(trigger_cron, now)
     await db.commit()
-    return {"trigger_id": trigger.id, "fired": bool(fired_runs),
+    return {"trigger_id": trigger_id, "fired": bool(fired_runs),
             "runs": fired_runs, "reason": reason,
             **({"error": error} if error else {})}
 
@@ -926,6 +937,12 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
 
     from .run_history import RunOutcome, begin_run, close_run
 
+    # P3-29: capture the trigger scalars up front (same expired-row
+    # reason as _fire_trigger_once — see there): the target's session
+    # work can expire the row, so the notify hook and the run
+    # recording below use these, never the row's attributes.
+    trigger_id = trigger.id
+    trigger_user_id = trigger.user_id
     config = {}
     try:
         config = _json.loads(trigger.config_json or "{}")
@@ -933,23 +950,41 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
         config = {}
     project_id = config.get("project_id") if isinstance(config, dict) else None
     if project_id:
-        verdict = await check_budget(db, trigger.user_id, "project", project_id)
+        verdict = await check_budget(db, trigger_user_id, "project", project_id)
         if not verdict.allowed:
             raise RuntimeError(f"Trigger blocked: {verdict.reason}")
-    prefix = f"[trigger:{trigger.id}] "
+    prefix = f"[trigger:{trigger_id}] "
     if trigger.target_kind == "automation":
         from sqlalchemy import select
 
         from .automations import execute_automation
+        from .automation_integrations import notify_trigger_run_finished
         from .models import Automation
 
         auto = None
         if trigger.target_id:
             auto = await db.get(Automation, trigger.target_id)
-        if auto is None or auto.user_id != trigger.user_id:
+        if auto is None or auto.user_id != trigger_user_id:
             raise RuntimeError("Trigger target automation not found.")
-        result = await execute_automation(auto, db)
-        return str(result.get("run_id") or "")
+        # P3-29: a finished trigger run posts its result back to the
+        # account's matching integrations (D-P329-6). Automation runs
+        # have no AgentRun row, so tokens/cost are honestly 0 here.
+        # The notify never raises; a failed automation still reports
+        # its failure, then the error propagates as before.
+        try:
+            result = await execute_automation(auto, db)
+        except Exception as exc:
+            failed_run_id = str(getattr(exc, "run_id", "") or "")
+            if failed_run_id:
+                await notify_trigger_run_finished(
+                    trigger_id=trigger_id, user_id=trigger_user_id,
+                    run_id=failed_run_id, status="error")
+            raise
+        run_id = str(result.get("run_id") or "")
+        await notify_trigger_run_finished(
+            trigger_id=trigger_id, user_id=trigger_user_id,
+            run_id=run_id, status="done")
+        return run_id
     # Inline agent task.
     from .code_agent import run_agent
     from .llm import default_model_id
@@ -959,11 +994,11 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
         raise RuntimeError("Trigger agent task is empty.")
     model_id = (config.get("model") or "").strip()
     if not model_id:
-        model_id = await default_model_id(db, user_id=trigger.user_id) or ""
+        model_id = await default_model_id(db, user_id=trigger_user_id) or ""
     if not model_id:
         raise RuntimeError("No model available for trigger agent run.")
     run_id = await begin_run(
-        user_id=trigger.user_id, kind="agent",
+        user_id=trigger_user_id, kind="agent",
         title=f"{prefix}{task[:150]}", model=model_id)
     steps: list[dict] = []
     status = "done"
@@ -971,7 +1006,7 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
     latest_usage: dict = {}
     try:
         async for step in run_agent(
-                task, model_id, db, user_id=trigger.user_id,
+                task, model_id, db, user_id=trigger_user_id,
                 max_iterations=5, run_id=run_id,
                 on_usage_detail=lambda snap: latest_usage.update(snap)):
             from .run_history import append_step
@@ -986,9 +1021,21 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
         status = "error"
         error = str(exc)
     finally:
-        await close_run(run_id, trigger.user_id,
+        await close_run(run_id, trigger_user_id,
                         RunOutcome(status=status, error=error, steps=steps),
                         latest_usage)
+        # P3-29: post the finished run's result back to the matching
+        # integrations (D-P329-6). Never raises; a failed post is a
+        # recorded attempt, not a failed run. Skipped when begin_run
+        # failed (no run id to report).
+        if run_id:
+            from .automation_integrations import notify_trigger_run_finished
+
+            await notify_trigger_run_finished(
+                trigger_id=trigger_id, user_id=trigger_user_id,
+                run_id=run_id, status=status,
+                tokens=int(latest_usage.get("total_tokens") or 0),
+                cost_usd=float(latest_usage.get("cost_usd") or 0.0))
     return run_id or ""
 
 
