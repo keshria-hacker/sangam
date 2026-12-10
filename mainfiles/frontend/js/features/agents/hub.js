@@ -788,6 +788,10 @@ const AGENT_SUBVIEWS = [
   { id: 'tasks',     label: 'Tasks',     icon: 'fa-list-check' },
   { id: 'teams',     label: 'Teams',     icon: 'fa-users' },
   { id: 'compare',   label: 'Compare',   icon: 'fa-scale-balanced' },
+  // P3-32: Prompt IDE lives here, next to Compare — it runs through
+  // the compare seam, so it is a sub-view of this page, not a new
+  // feature tab (feature-tab count stays 25).
+  { id: 'prompt-ide', label: 'Prompt IDE', icon: 'fa-flask' },
   { id: 'runs',      label: 'Runs',      icon: 'fa-clock-rotate-left' },
   { id: 'automations', label: 'Automations', icon: 'fa-clock' },
   { id: 'approvals', label: 'Approvals', icon: 'fa-shield-halved' },
@@ -833,6 +837,10 @@ async function renderAgentSubview(container, id) {
       const { renderCompareTab } = await import('../compare/compare.js');
       if (!container.isConnected) return;
       await renderCompareTab(container);
+    } else if (id === 'prompt-ide') {
+      const { renderPromptIdeTab } = await import('../work/prompt-ide.js');
+      if (!container.isConnected) return;
+      await renderPromptIdeTab(container);
     } else if (id === 'runs') {
       await renderRunsHistory(container);
     } else if (id === 'automations') {

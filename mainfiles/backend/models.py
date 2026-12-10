@@ -877,3 +877,103 @@ class DataAnalysisRun(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+# ---------------------------------------------------------------------------
+# P3-32: prompt IDE (workbench) + LLMOps annotations (Dify ADAPT).
+#
+# Gap verified by reading code (D-P332-1): /api/compare/* already runs
+# one prompt against 2-4 models side by side, and SavedPrompt already
+# stores prompts — but compare runs are never persisted, the compare
+# seam reports no token counts, SavedPrompt PUT overwrites in place
+# (no version history), and nothing records thumbs-up/down on outputs.
+# These three tables are the gap: versioned prompt snapshots, saved
+# comparison records, and per-account annotations. No Alembic revision
+# here by design — the coordinator adds one afterwards if new tables
+# land (P3-8/P3-16/P3-21/P3-28 lesson); fresh databases get them via
+# Base.metadata.create_all.
+# ---------------------------------------------------------------------------
+
+
+class PromptVersion(Base):
+    """One immutable snapshot of a saved prompt (P3-32, D-P332-2).
+
+    POST /prompts/{id}/versions snapshots the CURRENT SavedPrompt row
+    as the next version number, then updates the row to the new body —
+    so version N always holds the exact bytes the prompt had before
+    that save. Old versions are never edited or deleted except by
+    deleting the prompt itself (CASCADE).
+    """
+
+    __tablename__ = "prompt_versions"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    prompt_id: Mapped[str] = mapped_column(
+        ForeignKey("saved_prompts.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(default=1)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(64), default="general")
+    tags: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+    __table_args__ = (
+        Index("ix_prompt_version_unique", "prompt_id", "version", unique=True),
+    )
+
+
+class WorkbenchRun(Base):
+    """One saved prompt-workbench comparison run (P3-32, D-P332-2).
+
+    The run itself is executed through the existing compare seam
+    (``compare_routes.compare_models``); this row only persists the
+    result so the user can reopen it. ``results_json`` is a JSON list
+    of per-model legs: {model, output, elapsed_s, tokens_est, error}.
+    ``tokens_est`` is an estimate (≈ chars/4 over prompt + output) —
+    the compare seam reports no provider usage, so no token count
+    here is ever presented as provider-reported (see
+    prompt_ide_routes._estimate_tokens).
+    """
+
+    __tablename__ = "workbench_runs"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    prompt_id: Mapped[str | None] = mapped_column(
+        ForeignKey("saved_prompts.id", ondelete="SET NULL"), nullable=True, index=True)
+    prompt_text: Mapped[str] = mapped_column(Text)
+    models_json: Mapped[str] = mapped_column(Text, default="[]")  # JSON list[str]
+    results_json: Mapped[str] = mapped_column(Text, default="[]")  # JSON list[dict]
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class RunAnnotation(Base):
+    """One per-account thumbs-up/down + note on a run output (P3-32, D-P332-3).
+
+    ``target_type`` is ``workbench_run`` (one leg of a saved
+    comparison run, ``model`` names the leg) or ``chat_turn`` (one
+    assistant Message, ``model`` is the message's model or "").
+    ``rating`` is +1 (good) or -1 (bad). One row per
+    (user, target_type, target_id, model) — re-rating upserts. The
+    dataset view (GET /prompt-ide/dataset) joins these onto saved
+    workbench legs; unrated legs are the ones with no row.
+    """
+
+    __tablename__ = "run_annotations"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    target_type: Mapped[str] = mapped_column(String(32), index=True)
+    target_id: Mapped[str] = mapped_column(String(64), index=True)
+    model: Mapped[str] = mapped_column(String(200), default="")
+    rating: Mapped[int] = mapped_column(default=0)  # +1 good | -1 bad
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
+
+    __table_args__ = (
+        Index("ix_annotation_unique", "user_id", "target_type", "target_id", "model", unique=True),
+    )

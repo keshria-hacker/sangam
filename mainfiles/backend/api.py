@@ -180,6 +180,10 @@ from .api_routes import eval_routes  # noqa: F401 — SG-0718 eval tasks
 from .api_routes import output_validation_routes  # noqa: F401 — SG-0475 output validation
 from .api_routes import notifications_routes  # noqa: F401 — SG-0647 scheduled-task notification inbox
 from .api_routes import prompts_routes  # noqa: F401 — SG-0722 personal prompt library
+# P3-32: importing the module registers the prompt-IDE endpoints
+# (/prompt-ide/runs, /prompt-ide/annotations, /prompt-ide/dataset,
+# /prompts/{id}/versions) on the shared router.
+from .api_routes import prompt_ide_routes  # noqa: F401
 from .api_routes import suggestions_routes  # noqa: F401 — SG-0733 proactive suggestions
 from .api_routes import chat_share_routes  # noqa: F401
 from .api_routes.compare_routes import (  # noqa: F401
