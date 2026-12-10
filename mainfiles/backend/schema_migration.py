@@ -82,6 +82,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "memoryAutoExtract": {"type": "boolean", "default": True},
     "webSearchEnabled": {"type": "boolean", "default": True},
     "webSearchMaxResults": {"type": "number", "default": 5, "min": 1, "max": 10},
+    # P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
+    "pixelRagEnabled": {"type": "boolean", "default": False},
     "voiceAutoSpeak": {"type": "boolean", "default": False},
     "voiceId": {"type": "string", "default": ""},
     "voiceSpeed": {"type": "number", "default": 1.0, "min": 0.5, "max": 2.0},

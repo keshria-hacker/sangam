@@ -87,6 +87,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
 from ..jsonutil import loads_or
+from ..pixel_rag import DEFAULT_MAX_PIXEL_PAGES, THIN_TEXT_CHARS, pixel_metadata  # noqa: E402 — P3-27: pixel-read trigger + metadata
 from ..skills.checklist import checklist_items_for_skill
 from .pipeline_upgrade import (
     bm25_filter,
@@ -1304,6 +1305,13 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
     cost_model: str = "mock",
     deep_depth: int | None = None,
     deep_breadth: int | None = None,
+    # P3-27: pixel read. ``pixel_read_fn(url, question)`` returns the
+    # ``pixel_rag.pixel_read_page`` status dict (or None); it is
+    # attempted only for thin text extractions (see _fetch_cached),
+    # at most ``pixel_max_pages`` pages per run. None (default) keeps
+    # the run text-only.
+    pixel_read_fn=None,
+    pixel_max_pages: int = DEFAULT_MAX_PIXEL_PAGES,
 ) -> ResearchJob:
     """Execute the state machine to completion. ``search_fn(query)``
     returns [{title, url, snippet}]; ``fetch_fn(url)`` returns text
@@ -1329,7 +1337,17 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
     - Deep mode (``mode="deep"``): recursive tree exploration with
       depth/breadth caps clamped server-side (depth <= 3, breadth
       <= 5); the tree is recorded on the ledger. A depth-1 run
-      never spawns depth-2 agents."""
+      never spawns depth-2 agents.
+    - P3-27 (pixel read): when ``pixel_read_fn`` is given, a source
+      whose text fetch came back thin (< THIN_TEXT_CHARS, including
+      empty / failed fetches) is also read as screenshot tiles by
+      the vision model, at most ``pixel_max_pages`` pages per run.
+      A successful read appends the vision text to the source text
+      under a ``[Screenshot read — …]`` marker and records
+      ``pixel`` metadata on the source; any failure leaves the
+      source text-only with the failure status recorded — the job
+      never fails on a pixel read and no answer is fabricated.
+    """
     mode = mode if mode in RESEARCH_MODES else "standard"
     if mode == "deep":
         deep_depth, deep_breadth = clamp_deep_caps(
@@ -1369,8 +1387,15 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
         # URL once per sub-question would multiply provider fetches
         # (the Batch 9 fixture proves it: 2 fetches, not 8).
         fetch_cache: dict[str, str] = {}
+        # P3-27: raw pixel-read results per URL (status dicts from
+        # pixel_read_fn; tile bytes live here in memory only and are
+        # stripped to metadata by _found_from — nothing pixel is
+        # persisted except the metadata + vision text).
+        pixel_cache: dict[str, dict] = {}
+        pixel_attempts = 0
 
         async def _fetch_cached(url: str) -> str:
+            nonlocal pixel_attempts
             if url in fetch_cache:
                 return fetch_cache[url]
             try:
@@ -1378,19 +1403,52 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
             except Exception:  # noqa: BLE001 — snippet-only fallback
                 text = ""
             fetch_cache[url] = text
+            # P3-27: thin extraction => the page's content may live in
+            # layout / JS the text fetch lost, so read it as screenshot
+            # tiles (budgeted per run). The attempt is synchronous
+            # check-then-increment before the await, so parallel
+            # fetches cannot overspend the budget. Any failure leaves
+            # the source text-only with the status recorded.
+            if (pixel_read_fn is not None
+                    and pixel_attempts < pixel_max_pages
+                    and len(text.strip()) < THIN_TEXT_CHARS):
+                pixel_attempts += 1
+                try:
+                    result = await pixel_read_fn(url, job.question)
+                except Exception:  # noqa: BLE001 — pixel failure = text-only
+                    result = {"status": "pixel_failed",
+                              "error": "Pixel read failed."}
+                if isinstance(result, dict):
+                    pixel_cache[url] = result
             return text
 
         def _found_from(results: list[dict]) -> list[dict]:
-            return [
-                {
+            out: list[dict] = []
+            for result in results or []:
+                url = (result.get("url") or "").strip()
+                text = (fetch_cache.get(url, ""))[:8000]
+                source = {
                     "title": result.get("title", ""),
-                    "url": (result.get("url") or "").strip(),
+                    "url": url,
                     "snippet": result.get("snippet", ""),
                     "published_at": result.get("published_at"),
-                    "text": (fetch_cache.get((result.get("url") or "").strip(), ""))[:8000],
+                    "text": text,
                 }
-                for result in results or []
-            ]
+                pix = pixel_cache.get(url)
+                if pix is not None:
+                    source["pixel"] = pixel_metadata(pix)
+                    vision_text = (
+                        (pix.get("vision_text") or "").strip()
+                        if pix.get("status") == "ok" else "")
+                    if vision_text:
+                        marker = (
+                            f"\n\n[Screenshot read — "
+                            f"{pix.get('tile_count') or 0} tile(s)"
+                            f"{', truncated' if pix.get('truncated') else ''}"
+                            f", model {pix.get('vision_model') or 'unknown'}]\n")
+                        source["text"] = (text + marker + vision_text)[:8000]
+                out.append(source)
+            return out
 
         async def _search_one(query: str) -> list[dict]:
             """Search + fetch one sub-question; returns raw source

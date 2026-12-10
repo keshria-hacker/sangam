@@ -284,6 +284,43 @@ async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_cur
     return _run_op(image_prompt, img, payload.prompt, owner_id=current_user.id)
 
 
+class ImageCaptionIn(BaseModel):
+    image_b64: str | None = None
+    alt: str | None = None
+    prompt: str | None = None
+
+
+@router.post("/image/caption")
+async def caption_image_endpoint(
+    payload: ImageCaptionIn,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """P3-27: caption one image via the configured vision-capable chat
+    model — the fill for the P3-25 multimodal-RAG caption slot
+    (reference #87 PixelRAG, stage 1). Returns the P3-25 node shape
+    (``alt`` / ``src`` / ``caption`` / ``caption_status``) plus the
+    model id. When no chat model is configured the node comes back
+    with ``caption: null`` and ``caption_status:
+    "awaiting_vision_model"`` (200, not an error — a missing caption
+    is expected state, unlike ``/image/describe`` which is
+    describe-or-fail). A failed vision call likewise leaves the slot
+    awaiting — a caption is never fabricated. NOT gated on the
+    image-generation feature flag: captioning is a vision/chat-model
+    operation, not image generation.
+    """
+    from ..multimodal_rag import image_element_node  # noqa: PLC0415 — lazy
+    from ..pixel_rag import caption_image_node, vision_reader  # noqa: PLC0415 — lazy
+
+    img = _decode_b64(payload.image_b64, "image_b64")
+    node = image_element_node(payload.alt or "", "")
+    _model_id, vision_fn = await vision_reader(db, user_id=current_user.id)
+    filled = await caption_image_node(
+        node, img, vision_fn=vision_fn, model_id=_model_id,
+        prompt=payload.prompt)
+    return {**filled, "model_id": _model_id}
+
+
 @router.post("/image/describe")
 async def describe_image_endpoint(
     payload: ImageOpIn,

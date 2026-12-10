@@ -95,6 +95,21 @@ async def account_allows_web_search(db: AsyncSession, user_id: str, request=None
     return True
 
 
+async def account_allows_pixel_rag(db: AsyncSession, user_id: str, request=None) -> bool:
+    """P3-27: Pixel RAG is opt-in and OFF by default — the opposite
+    polarity from web search. Only an explicit ``pixelRagEnabled:
+    true`` in the user's settings allows screenshot reading; a
+    missing key, a corrupt blob, or no preference row all mean off."""
+    preference = await get_user_preference(db, user_id, request)
+    if preference and preference.settings_json:
+        try:
+            values = json.loads(preference.settings_json)
+        except (TypeError, ValueError):
+            return False
+        return isinstance(values, dict) and values.get("pixelRagEnabled") is True
+    return False
+
+
 def chat_text_matches(term: str):
     return or_(Chat.title.icontains(term, autoescape=True),
                Chat.messages.any(Message.content.icontains(term, autoescape=True)))

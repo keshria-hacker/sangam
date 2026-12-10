@@ -853,7 +853,12 @@ def validate_actions(actions: object, patterns: list[str] | None = None,
                 raise BrowserActionError(f"action {i}: {exc}") from exc
         kept = {k: v for k, v in action.items()
                 if k in ("action", "url", "selector", "text", "name",
-                         "fields", "purpose", "secret")}
+                         "fields", "purpose", "secret",
+                         # P3-27: opt-in full-page screenshot for the
+                         # pixel-RAG render (validate_actions otherwise
+                         # strips it as an unknown key); the driver
+                         # coerces it to boolean, default false.
+                         "fullPage")}
         if a11y is not None:
             kept["a11y"] = a11y
         clean.append(kept)

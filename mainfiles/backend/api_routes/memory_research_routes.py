@@ -92,6 +92,7 @@ from ..memory.observations import (
 from ..memory.ops import apply_ops, preview_ops
 from ..memory.store import list_memories
 from ..models import AgentRun
+from ..pixel_rag import pixel_read_page
 from ..research import catalogue as catalogue_mod
 from ..research import code_memory
 from ..research import pack as pack_mod
@@ -106,7 +107,7 @@ from ..research.deep_research import (
     validate_report_checklist,
     write_report,
 )
-from .common import account_allows_web_search, router
+from .common import account_allows_pixel_rag, account_allows_web_search, router
 from .memory_access import visible_memory_filters
 from .notebooks_routes import Notebook, NotebookSource
 
@@ -337,6 +338,13 @@ class ResearchRunIn(BaseModel):
     # model for sub-questions and falls back to the template on any
     # failure or unparseable reply.
     use_llm_planner: bool = False
+    # P3-27: opt-in pixel read. Off by default (and gated on the
+    # pixelRagEnabled setting — the route 403s when the setting is
+    # off). On: sources whose text fetch came back thin are also read
+    # as screenshot tiles by the vision model (at most 3 pages per
+    # run); any pixel failure degrades to text RAG, never a
+    # fabricated answer.
+    pixel_read: bool = False
 
 
 @router.get("/research/search-provider")
@@ -418,6 +426,51 @@ async def _default_fetch(url: str) -> str:
     return text
 
 
+def _build_pixel_reader(db: AsyncSession, user_id: str):
+    """P3-27: the run_job pixel seam — one page rendered to tiles and
+    read by the vision model. The reader resolves the model per call
+    (``pixel_read_page``'s contract); a missing model yields a
+    ``no_vision_model`` status, never a fabricated reading. Kept as a
+    module-level factory so tests can monkeypatch ``pixel_read_page``
+    on this module, the P3-8 seam pattern."""
+    async def _pixel_read(url: str, question: str) -> dict:
+        return await pixel_read_page(url, question, db=db, user_id=user_id)
+
+    return _pixel_read
+
+
+class PixelReadIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+    question: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/research/pixel-read")
+async def pixel_read_endpoint(
+    payload: PixelReadIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P3-27: read one page as screenshot tiles (reference #87
+    PixelRAG, stage 1). Renders the URL in the headless browser,
+    slices the full-page screenshot into tiles, and asks the
+    configured vision-capable chat model to read the tiles for the
+    question. Returns the tiles (base64 PNGs) + the vision reading,
+    or an honest status: ``no_vision_model`` (no chat model
+    configured — the render still happened), ``render_failed`` /
+    ``vision_failed`` (the cause in ``error``). A rejected URL
+    (non-http(s), credentials, private/loopback host) is a 422.
+    Requires the ``pixelRagEnabled`` Research setting."""
+    if not await account_allows_pixel_rag(db, _uid(user)):
+        raise HTTPException(403, "Pixel RAG is off in Research settings.")
+    from ..ingest_url import IngestUrlError  # noqa: PLC0415 — lazy
+
+    try:
+        return await pixel_read_page(payload.url, payload.question,
+                                     db=db, user_id=_uid(user))
+    except IngestUrlError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/research/jobs/{job_id}/run")
 async def run_research_job(
     job_id: str,
@@ -443,6 +496,11 @@ async def run_research_job(
             409, "The web search provider changed. Review the new provider and run research again."
         )
     planner_fn = build_llm_planner(db, _uid(user)) if payload and payload.use_llm_planner else None
+    pixel_read_fn = None
+    if payload and payload.pixel_read:
+        if not await account_allows_pixel_rag(db, _uid(user)):
+            raise HTTPException(403, "Pixel RAG is off in Research settings.")
+        pixel_read_fn = _build_pixel_reader(db, _uid(user))
     job = await run_job(
         db,
         job,
@@ -450,6 +508,7 @@ async def run_research_job(
         fetch_fn=_default_fetch,
         planner_fn=planner_fn,
         mode=mode,
+        pixel_read_fn=pixel_read_fn,
     )
     ledger = await load_ledger(db, job.id)
     if job.status == "done":

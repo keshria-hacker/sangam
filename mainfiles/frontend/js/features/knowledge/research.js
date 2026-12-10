@@ -64,6 +64,7 @@ export async function renderResearchWorkspace(body) {
         <label>Research question <textarea class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
         <label>Depth <select class="provider-key-input"><option value="1">Quick</option><option value="2" selected>Standard</option><option value="4">Deep</option></select></label>
         <label><input type="checkbox" data-deep-mode> Deep research <span class="settings-hint">Recursive tree exploration (depth/breadth capped server-side) instead of the standard pipeline.</span></label>
+        <label><input type="checkbox" data-pixel-read> Read thin pages as screenshots <span class="settings-hint">When a source's extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot. Requires Pixel RAG in Research settings.</span></label>
         ${RESEARCH_RECIPIENT_DISCLOSURE}
         <button type="submit" class="btn-primary" disabled>Run research</button>
       </form>
@@ -83,7 +84,8 @@ export async function renderResearchWorkspace(body) {
   let retryJob;
   let lastSaved = '';
   const signature = () => JSON.stringify([question.value.trim(), depth.value,
-    form.querySelector('[data-deep-mode]')?.checked ?? false]);
+    form.querySelector('[data-deep-mode]')?.checked ?? false,
+    form.querySelector('[data-pixel-read]')?.checked ?? false]);
   const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(question.value.trim()) && signature() !== lastSaved);
   form.addEventListener('input', syncDraft);
   form.addEventListener('change', syncDraft);
@@ -173,6 +175,14 @@ export async function renderResearchWorkspace(body) {
         const excerpt = document.createElement('p');
         excerpt.textContent = source.snippet || source.text?.slice(0, 600) || '';
         item.append(label, excerpt);
+        // P3-27: one-line pixel-read status per source when attempted.
+        if (source.pixel?.attempted) {
+          const pixel = document.createElement('p');
+          pixel.textContent = source.pixel.status === 'ok'
+            ? `Pixel read: ${source.pixel.tiles} tile(s), vision model ${source.pixel.vision_model || 'unknown'}.`
+            : `Pixel read ${String(source.pixel.status).replaceAll('_', ' ')} — fell back to extracted text.`;
+          item.append(pixel);
+        }
         sources.append(item);
       }
       section('Sources', sources);
@@ -228,6 +238,7 @@ export async function renderResearchWorkspace(body) {
     const submitted = signature();
     const selectedDepth = Number(depth.value);
     const deepMode = form.querySelector('[data-deep-mode]')?.checked ?? false;
+    const pixelRead = form.querySelector('[data-pixel-read]')?.checked ?? false;
     const request = ++revision;
     recipient.setPending(true);
     jobs.disabled = true;
@@ -245,6 +256,7 @@ export async function renderResearchWorkspace(body) {
       const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
         expected_search_provider: expectedProvider,
         mode: deepMode ? 'deep' : 'standard',
+        pixel_read: pixelRead,
       })).json();
       if (!body.isConnected || revision !== request) return;
       if (completed.status !== 'failed') retryJob = undefined;

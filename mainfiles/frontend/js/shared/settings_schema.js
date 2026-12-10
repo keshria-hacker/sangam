@@ -127,6 +127,9 @@ export const SETTINGS_SCHEMA = [
     default: true, category: 'research' },
   { key: 'webSearchMaxResults', label: 'Results per search', description: 'Maximum number of sources to use for a web search.', type: 'number',
     default: 5, min: 1, max: 10, category: 'research' },
+  // P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
+  { key: 'pixelRagEnabled', label: 'Pixel RAG (screenshot reading)', description: 'When a research source\'s extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot.', type: 'boolean',
+    default: false, category: 'research' },
 
   // ---- Voice ----
   { key: 'voiceAutoSpeak', label: 'Auto-speak responses', type: 'boolean',

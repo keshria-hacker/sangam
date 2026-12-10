@@ -9,7 +9,10 @@
 //   submit    { selector, purpose? }     -> form submit / purchase / message
 //   extract   { selector? }              -> page text (or element text)
 //   extract   { fields: { name: selector, ... } } -> structured records
-//   screenshot { name? }                 -> PNG under profileDir/screenshots/
+//   screenshot { name?, fullPage? }        -> PNG under profileDir/screenshots/
+//     (P3-27: fullPage renders the whole scrollable page for the
+//     pixel-RAG tile reader; default false keeps containment runs
+//     viewport-only.)
 //   a11y_snapshot {}                     -> accessibility tree (capped)
 //
 // P3-17 (ultrafast mode): when the payload carries
@@ -475,7 +478,9 @@ const main = async () => {
         } else if (a.action === 'screenshot') {
           const name = `${(a.name || 'shot').replace(/[^A-Za-z0-9._-]/g, '_')}.png`;
           const file = path.join(shotDir, name);
-          await page.screenshot({ path: file, fullPage: false });
+          // P3-27: fullPage is opt-in (pixel-RAG tile render); every
+          // other caller keeps the viewport-only screenshot.
+          await page.screenshot({ path: file, fullPage: a.fullPage === true });
           results.push({ action: 'screenshot', ok: true, screenshot: file });
         } else {
           results.push({ action: a.action || '?', ok: false, error: 'unknown action' });
