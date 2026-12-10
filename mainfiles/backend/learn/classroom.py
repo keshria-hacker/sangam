@@ -12,6 +12,7 @@ import json
 import logging
 from dataclasses import dataclass
 from typing import Any
+
 from ..feature_flags import is_enabled
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,12 @@ should continue."""
 class Lesson:
     topic: str
     content: str  # markdown lesson including the check question
+    scope: str | None = None  # P3-61: "@folder:…" / "@file:…" when scoped, else None
+    sources: list[dict] = None  # P3-61: scoped chunks that grounded the lesson
+
+    def __post_init__(self):
+        if self.sources is None:
+            self.sources = []
 
 
 @dataclass
@@ -74,14 +81,45 @@ async def _complete(model_id: str, messages: list[dict], db: Any, temperature: f
     return "".join(parts).strip()
 
 
-async def start_lesson(topic: str, model_id: str, db: Any, *, outline: list[dict] | None = None) -> Lesson:
-    """Teacher agent produces a structured lesson on the topic."""
+async def start_lesson(topic: str, model_id: str, db: Any, *, outline: list[dict] | None = None,  # noqa: PLR0913 — keyword-only service signature; scope/user_id are P3-61 additions
+                     scope: str | None = None, user_id: str | None = None) -> Lesson:
+    """Teacher agent produces a structured lesson on the topic.
+
+    P3-61 @-mention scoping: when *scope* is given — or the topic
+    itself carries an ``@folder:…`` / ``@file:…`` mention — the lesson
+    is grounded ONLY in chunks retrieved from that scope. An unknown
+    scope is an honest ``LearnError``; there is no silent fall-back to
+    unscoped retrieval, and unscoped lessons behave exactly as before.
+    """
     if not is_enabled("learning"):
         raise LearnError("Learning mode is not enabled (FEATURE_LEARNING=false).")
     topic = (topic or "").strip()
     if not topic:
         raise LearnError("Empty topic.")
+    # P3-61: an @-mention inside the topic is a scope; an explicit
+    # scope argument wins over the mention. Imported lazily: scoping
+    # imports LearnError from here, so a top-level import would cycle.
+    from .scoping import (  # noqa: PLC0415 — lazy: breaks the learn↔scoping cycle
+        format_scope_context,
+        parse_lesson_scope,
+        parse_scope,
+        resolve_scope_files,
+        retrieve_scoped_context,
+    )
+
+    topic, mentioned_scope = parse_lesson_scope(topic)
+    scope = parse_scope(scope) if scope is not None else mentioned_scope
+    sources: list[dict] = []
+    scope_context = ""
+    if scope is not None:
+        file_ids = await resolve_scope_files(scope, db, user_id)
+        sources = retrieve_scoped_context(topic, file_ids)
+        scope_context = format_scope_context(scope, sources)
+    if not topic:
+        raise LearnError("Empty topic.")
     request = f"Teach me: {topic}"
+    if scope_context:
+        request += "\n\n" + scope_context
     if outline:
         request += (
             "\n\nUse these learner-selected section titles and key points as the lesson's coverage plan. "
@@ -99,12 +137,11 @@ async def start_lesson(topic: str, model_id: str, db: Any, *, outline: list[dict
     )
     if not content:
         raise LearnError("The teacher produced an empty lesson.")
-    return Lesson(topic=topic, content=content)
+    return Lesson(topic=topic, content=content, scope=scope, sources=sources)
 
 
 async def tutor_feedback(topic: str, lesson: str, answer: str, model_id: str, db: Any) -> Feedback:
     """Tutor agent evaluates the learner's answer Socratically."""
-    from ..config import settings
 
     if not is_enabled("learning"):
         raise LearnError("Learning mode is not enabled (FEATURE_LEARNING=false).")
