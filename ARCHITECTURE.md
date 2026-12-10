@@ -91,6 +91,8 @@
 │   │   │   ├── quality_routes.py       # /quality/preview
 │   │   │   ├── quality_loop_routes.py  # /api/quality-loop/* (P3-63)
 │   │   │   ├── run_memory_routes.py    # /api/runs/{id}/summary, /api/runs/approaches, /api/memory/embedding-* (P3-64)
+│   │   │   ├── team_pipeline_routes.py # /api/teams/pipeline/* (P3-65)
+│   │   │   ├── gotify_routes.py        # /api/notifications/gotify/* (P3-66)
 │   │   │   ├── spec_routes.py          # /spec/build, /spec/to-task
 │   │   │   ├── spec_workflow_routes.py   # /projects/{id}/specs, /engineering/{id}/chain/* (P3-12)
 │   │   │   ├── runs_routes.py          # /runs history
@@ -261,7 +263,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 80 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 82 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -329,6 +331,8 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) + quota-aware health + fallback-chain preview (`GET /routing/health`, `POST /routing/fallback-chain`, Phase 3 P3-26) |
 | `run_guardrails_routes.py` | Run guardrails (Phase 3 P3-3): run budgets (`/run-budgets`), run triggers (`/run-triggers`), permission inbox (`/approvals/pending`, `/approvals/{id}/decide`), tool-call journal (`/runs/{run_id}/tool-journal`) |
 | `run_memory_routes.py` | Run-memory (Phase 3 P3-64): run summaries (`/runs/{run_id}/summary`), successful approaches (`/runs/approaches`, `/runs/{run_id}/reuse-approach`), embedding-consistency guard (`/memory/embedding-consistency`, `/memory/embedding-reembed`) |
+| `team_pipeline_routes.py` | Teams-first orchestration (Phase 3 P3-65): staged team pipeline (`/teams/pipeline`, `/teams/pipeline/{run_id}/verdicts`, `/teams/pipeline/{run_id}/goal`), goal artifacts (`/teams/pipeline/goals/*`), pre-flight danger scan (`/teams/pipeline/lookout`), skill-extraction proposals (`/teams/pipeline/skill-proposals/*`) |
+| `gotify_routes.py` | Gotify push notifications (Phase 3 P3-66): opt-in channel config (`/notifications/gotify`), test action (`/notifications/gotify/test`), delivery log (`/notifications/gotify/deliveries`) |
 | `redteam_routes.py` | Red-team guardrail probing (Phase 3 P3-5): probe list (`/redteam/probes`), run corpus (`/redteam/run`) |
 | `runs_routes.py` | Runs (`/runs`, `/runs/live`, live run board `GET …/runs/{run_id}/board`, pre-run estimate `POST /runs/estimate`) (Phase 3 P3-11) |
 | `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`); PoC-validated review (`/security-review/poc-run`, `/security-review/taxonomy`) (Phase 3 P3-14) |
@@ -478,7 +482,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 20 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 21 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, Push notifications, …).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
@@ -2268,6 +2272,24 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/runs/{run_id}/reuse-approach` | Yes | Mark an approach reused on a run (Phase 3 P3-64) |
 | GET | `/api/memory/embedding-consistency` | Yes | Embedding-model consistency status: ok / never_recorded / model_changed (Phase 3 P3-64) |
 | POST | `/api/memory/embedding-reembed` | Yes | Record a re-embed pass, clearing the model-change block (Phase 3 P3-64) |
+| POST | `/api/teams/pipeline/lookout` | Yes | Pre-flight danger scan of a task briefing before an unattended team run: clear / caution / block (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/goals` | Yes | List durable goal artifacts (Phase 3 P3-65) |
+| POST | `/api/teams/pipeline/goals` | Yes | Create a goal artifact without starting a loop (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/goals/{artifact_id}` | Yes | Read one goal artifact with its checkpoints and evidence (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/goals/{artifact_id}/export` | Yes | Export a goal artifact for handoff (Phase 3 P3-65) |
+| POST | `/api/teams/pipeline/goals/import` | Yes | Import a goal artifact, resuming from its checkpoints (Phase 3 P3-65) |
+| PATCH | `/api/teams/pipeline/goals/{artifact_id}/checkpoints` | Yes | Update a goal artifact's checkpoints; done-without-evidence coerces to unverified (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/skill-proposals` | Yes | List skill-extraction proposals (Phase 3 P3-65) |
+| POST | `/api/teams/pipeline/skill-proposals/{proposal_id}/approve` | Yes | Approve a skill proposal; returns a draft only, writes no file (Phase 3 P3-65) |
+| POST | `/api/teams/pipeline` | Yes | Start a staged team run: plan → spec → execute → verify → fix loop (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/{run_id}/verdicts` | Yes | List structured reviewer verdicts for a team run (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/{run_id}/goal` | Yes | Read the goal artifact attached to a team run (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/{run_id}/skill-proposals` | Yes | List skill-extraction proposals from a team run (Phase 3 P3-65) |
+| GET | `/api/notifications/gotify` | Yes | Read the Gotify push-channel config (token masked) (Phase 3 P3-66) |
+| PUT | `/api/notifications/gotify` | Yes | Save the Gotify push-channel config: server URL + app token + per-event toggles (Phase 3 P3-66) |
+| DELETE | `/api/notifications/gotify` | Yes | Remove the Gotify push-channel config (Phase 3 P3-66) |
+| POST | `/api/notifications/gotify/test` | Yes | Send a test push via the configured Gotify server; reports the real outcome (Phase 3 P3-66) |
+| GET | `/api/notifications/gotify/deliveries` | Yes | List Gotify delivery attempts with honest outcomes (Phase 3 P3-66) |
 
 #### Backward compatibility policy (SG-0602, 2026-12-05)
 
