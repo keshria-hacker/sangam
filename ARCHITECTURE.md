@@ -314,7 +314,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `prompts_routes.py` | Personal prompt library (`/prompts`, SG-0722: save/categorise/search/reuse, use_count) |
 | `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status |
 | `quality_routes.py` | Quality checks (`/quality/preview`, check, humanize, report, lint, adhd-style) |
-| `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) |
+| `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) + quota-aware health + fallback-chain preview (`GET /routing/health`, `POST /routing/fallback-chain`, Phase 3 P3-26) |
 | `run_guardrails_routes.py` | Run guardrails (Phase 3 P3-3): run budgets (`/run-budgets`), run triggers (`/run-triggers`), permission inbox (`/approvals/pending`, `/approvals/{id}/decide`), tool-call journal (`/runs/{run_id}/tool-journal`) |
 | `redteam_routes.py` | Red-team guardrail probing (Phase 3 P3-5): probe list (`/redteam/probes`), run corpus (`/redteam/run`) |
 | `runs_routes.py` | Runs (`/runs`, `/runs/live`, live run board `GET …/runs/{run_id}/board`, pre-run estimate `POST /runs/estimate`) (Phase 3 P3-11) |
@@ -1598,6 +1598,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/knowledge/search` | Yes | Search visible saved memories, document filenames and conversation text |
 | GET | `/api/knowledge/memory/{memory_id}` | Yes | Preview a saved memory visible to the current account |
 | GET | `/api/knowledge/retrieve` | Yes | Hybrid retrieval over documents (Phase 2) |
+| GET | `/api/knowledge/documents/{file_id}/structure` | Yes | Parsed document structure: sections + elements with `belongs_to` chains, table interpretations, LaTeX equations, image nodes with caption status (Phase 3 P3-25) |
 | POST | `/api/knowledge/ingest-url` | Yes | Ingest a public page as a document (Phase 2) |
 | POST | `/api/workflows` | Yes | Create a DAG workflow (Phase 3) |
 | POST | `/api/workflows/preview` | Yes | Validate a draft workflow and list nodes in execution order |
@@ -1815,6 +1816,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/routing/presets` | Yes | Named task presets (P1 routing-cost-eval, SG-0716): coding/research/writing/learning capability needs + preference; vision (chat_image_input) and multimodal (chat_image_input + chat_audio_input) added by the P1 vision cluster (SG-0699) |
 | GET | `/api/routing/performance` | Yes | Recorded per-model latency/cost from the user's own runs (P1 routing-cost-eval, SG-0715) |
 | POST | `/api/routing/select` | Yes | Latency/cost-aware model selection (P1 routing-cost-eval, SG-0715/0716): capability match first, then latency/cost/context; over-cap candidates excluded, refusal when none fit; `required_capabilities` (P1 vision cluster, SG-0699) names ModelCapabilities flags, unioned with the preset's needs, 422 on an unknown flag |
+| GET | `/api/routing/health` | Yes | Per-provider health + quota state (failures, last 429, quota-exhausted flags, cooldowns) (Phase 3 P3-26) |
+| POST | `/api/routing/fallback-chain` | Yes | Dry-run preview of the fallback chain for a model alias (ordered providers, dedup, cap 4) (Phase 3 P3-26) |
 | POST | `/api/routing/multimodal` | Yes | Pre-flight check for a multimodal message against one model's recorded capabilities (P1 vision cluster, SG-0695): per-part support for text/image/audio/video + routable + missing flags; video has no model flag and is reported unsupported with the local frame-analysis reason |
 | POST | `/api/evals/tasks` | Yes | Create an evaluation task; starts UNAPPROVED (P1 routing-cost-eval, SG-0718) |
 | GET | `/api/evals/tasks` | Yes | List the user's evaluation tasks |
