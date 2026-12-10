@@ -8,6 +8,11 @@
  * - the capability graph, versioned eval datasets, compare-models,
  *   and before/after improve measurements (renderQualityPanel).
  *
+ * P3-63-F1: the loop is operable from the UI alone — creation forms
+ * for criteria and measurements, plus a per-version dataset detail
+ * view wired to the existing version-detail route. The API is
+ * untouched; all numbers still come from GET/POST /quality-loop/*.
+ *
  * Nothing here invents a score: a run with no criteria says so, a
  * check with no evidence says so, and an unlabelled call is counted,
  * never guessed. All numbers come from GET/POST /quality-loop/*.
@@ -71,6 +76,59 @@ function capabilityRows(graph) {
     + ` · traces: ${escapeHtml(String((cap.trace_refs || []).length))}</li>`).join('')}</ul>`;
 }
 
+// ---------------------------------------------------------------------------
+// P3-63-F1: criterion rows shared by the criteria form and both
+// measurement-criteria groups, so the three forms cannot drift apart.
+// A criterion is {"type": ..., "value": ...} — the same 8 types the
+// backend validates (quality_loop.CRITERION_TYPES). Numeric types are
+// parsed here (int for step/token counts, number for cost); anything
+// unparseable is a client-side validation error, never a silent submit.
+// ---------------------------------------------------------------------------
+
+const CRITERION_TYPES = [
+  'expected_content', 'max_steps', 'min_steps', 'max_tokens',
+  'max_cost_usd', 'required_outcome', 'forbidden_tool', 'required_tool',
+];
+const INT_CRITERION_TYPES = new Set(['max_steps', 'min_steps', 'max_tokens']);
+const NUMBER_CRITERION_TYPES = new Set(['max_steps', 'min_steps', 'max_tokens', 'max_cost_usd']);
+
+function criterionRowHtml() {
+  return `<div data-criterion-row>
+    <select name="type" class="provider-key-input" aria-label="Criterion type">${CRITERION_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('')}</select>
+    <input type="text" name="value" class="provider-key-input" maxlength="200" required placeholder="value" aria-label="Criterion value">
+    <button type="button" class="btn-secondary" data-quality-remove-criterion aria-label="Remove criterion">Remove</button>
+  </div>`;
+}
+
+function readCriteriaRows(groupEl) {
+  const rows = Array.from(groupEl?.querySelectorAll('[data-criterion-row]') || []);
+  if (!rows.length) throw new Error('Add at least one criterion.');
+  return rows.map((row) => {
+    const type = row.querySelector('select[name="type"]')?.value || '';
+    const raw = (row.querySelector('input[name="value"]')?.value || '').trim();
+    if (!raw) throw new Error(`Criterion ${type || '(no type)'} needs a value.`);
+    if (NUMBER_CRITERION_TYPES.has(type)) {
+      const num = INT_CRITERION_TYPES.has(type) ? Number.parseInt(raw, 10) : Number(raw);
+      if (!Number.isFinite(num) || num < 0 || (INT_CRITERION_TYPES.has(type) && !Number.isInteger(num))) {
+        throw new Error(`Criterion ${type} needs a non-negative ${INT_CRITERION_TYPES.has(type) ? 'integer' : 'number'} value.`);
+      }
+      return { type, value: num };
+    }
+    return { type, value: raw };
+  });
+}
+
+function datasetEntryRows(entries) {
+  if (!Array.isArray(entries) || !entries.length) return '<p class="settings-hint">No entries in this version.</p>';
+  return `<ul>${entries.map((e) => `<li><strong>${escapeHtml(String(e.trace_ref || e.run_id || 'trace'))}</strong>`
+    + ` · score ${Math.round(Number(e.score || 0) * 100)}%`
+    + ` · ${e.passed ? 'pass' : 'fail'}`
+    + ` · run ${escapeHtml(String(e.status || ''))}`
+    + ` · criteria v${Number(e.criteria_version || 0)}`
+    + (e.model ? ` · ${escapeHtml(String(e.model))}` : '')
+    + `</li>`).join('')}</ul>`;
+}
+
 export async function renderQualityPanel(container) {
   if (!container) return;
   container.innerHTML = '<p class="settings-hint" role="status">Loading quality loop…</p>';
@@ -94,12 +152,27 @@ export async function renderQualityPanel(container) {
     return;
   }
   const datasetOptions = datasets.map((d) => `<option value="${escapeHtml(String(d.name))}">${escapeHtml(String(d.name))} (v${Number(d.version) || 0}, ${Number(d.entry_count) || 0} entries)</option>`).join('');
+  const capabilityKinds = Array.isArray(graph?.capabilities) ? graph.capabilities.map((c) => String(c.kind || c.id)).filter(Boolean) : [];
+  const capabilityOptions = capabilityKinds.map((k) => `<option value="${escapeHtml(k)}">`).join('');
   container.innerHTML = `
     <h4>Capability graph</h4>
     <p class="settings-hint">Derived from your finished runs — never hand-authored. A capability with no supporting traces is never shown.</p>
     ${capabilityRows(graph)}
+    <h4>Eval criteria</h4>
+    <p class="settings-hint">Define what a good trace looks like for one capability. Every save creates a new criteria version; old versions are kept so a score's basis stays recoverable.</p>
+    <form data-quality-criteria aria-label="Define eval criteria for a capability">
+      <label>Capability
+        <input type="text" name="capability" class="provider-key-input" maxlength="64" required placeholder="code-agent" list="quality-capability-list" aria-label="Capability">
+        <datalist id="quality-capability-list">${capabilityOptions}</datalist>
+      </label>
+      <div data-criteria-group aria-label="Criteria">${criterionRowHtml()}</div>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="criteria" aria-label="Add another criterion">Add criterion</button>
+      <button type="submit" class="btn-secondary">Save criteria (new version)</button>
+      <p class="settings-hint" data-quality-form-error role="alert"></p>
+    </form>
     <h4>Eval datasets</h4>
-    ${datasets.length ? `<ul>${datasets.map((d) => `<li><strong>${escapeHtml(String(d.name))}</strong> · v${Number(d.version) || 0} · ${Number(d.entry_count) || 0} entries · from ${escapeHtml(String(d.created_from || ''))}</li>`).join('')}</ul>` : '<p class="settings-hint">No eval datasets yet. Failed or low-scoring traces are collected into a dataset from a finished run.</p>'}
+    ${datasets.length ? `<ul>${datasets.map((d) => `<li><strong>${escapeHtml(String(d.name))}</strong> · v${Number(d.version) || 0} · ${Number(d.entry_count) || 0} entries · from ${escapeHtml(String(d.created_from || ''))} <button type="button" class="btn-secondary" data-quality-dataset-view data-name="${escapeHtml(String(d.name))}" data-version="${Number(d.version) || 0}">View v${Number(d.version) || 0}</button></li>`).join('')}</ul>` : '<p class="settings-hint">No eval datasets yet. Failed or low-scoring traces are collected into a dataset from a finished run.</p>'}
+    <div data-quality-dataset-detail role="region" aria-label="Dataset version detail"></div>
     <form data-quality-collect aria-label="Collect low-scoring traces into a dataset">
       <label>Dataset name
         <input type="text" name="name" class="provider-key-input" maxlength="120" required placeholder="low-scoring-runs">
@@ -120,6 +193,26 @@ export async function renderQualityPanel(container) {
     <p class="settings-hint">Re-scores recorded calls only — no live re-runs, no provider calls. Calls with no recorded model label are counted under “unlabelled” and excluded.</p>`
     : '<p class="settings-hint">Compare-models needs a dataset first.</p>'}
     <h4>Improve measurements</h4>
+    ${datasets.length ? `<form data-quality-measurement aria-label="Record a before/after measurement on a pinned dataset version">
+      <label>Dataset
+        <select name="dataset" class="provider-key-input">${datasetOptions}</select>
+      </label>
+      <label>Version
+        <input type="number" name="version" class="provider-key-input" min="1" value="${Number(datasets[0]?.version) || 1}" required>
+      </label>
+      <label>Label
+        <input type="text" name="label" class="provider-key-input" maxlength="200" required placeholder="prompt change, before → after">
+      </label>
+      <label>Before criteria</label>
+      <div data-before-criteria-group aria-label="Before criteria">${criterionRowHtml()}</div>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="before" aria-label="Add another before criterion">Add before criterion</button>
+      <label>After criteria</label>
+      <div data-after-criteria-group aria-label="After criteria">${criterionRowHtml()}</div>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="after" aria-label="Add another after criterion">Add after criterion</button>
+      <button type="submit" class="btn-secondary">Record measurement</button>
+      <p class="settings-hint" data-quality-form-error role="alert"></p>
+    </form>
+    <p class="settings-hint">Re-scores one pinned dataset version with the old and the new criteria and records the delta with the version. No automatic prompt rewriting — measurement only, you decide.</p>` : '<p class="settings-hint">A measurement needs a dataset first — create one above, then collect low-scoring traces into it.</p>'}
     ${measurements.length ? `<ul>${measurements.map((m) => {
       const before = Number(m?.before?.mean_score ?? 0);
       const after = Number(m?.after?.mean_score ?? 0);
@@ -136,14 +229,130 @@ export async function renderQualityPanel(container) {
     const name = collectForm.elements.name.value.trim();
     if (!name) return;
     try {
-      const created = await apiPost('/quality-loop/datasets', { name, created_from: 'manual' });
+      // P3-63-F1: apiPost returns a Response, not parsed JSON — the
+      // original handler read .version/.added off the Response, so
+      // its toast always said "v1 / 0 traces" even on success.
+      const created = await (await apiPost('/quality-loop/datasets', { name, created_from: 'manual' })).json();
       if (!created || created.detail) throw new Error(created?.detail || 'Could not create dataset');
-      const collected = await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`, {});
+      const collected = await (await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`, {})).json();
       showToast({ type: 'success', title: `Dataset ${name} v${collected?.version || 1}`, message: `${collected?.added || 0} low-scoring trace(s) collected` });
       await renderQualityPanel(container);
     } catch (err) {
       showToast({ type: 'error', title: 'Dataset collect failed', message: err?.message || String(err) });
     }
+  });
+  // P3-63-F1: add/remove criterion rows (shared by all three forms).
+  container.querySelectorAll('[data-quality-add-criterion]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const target = button.dataset.qualityCriteriaTarget;
+      const group = target === 'before'
+        ? container.querySelector('[data-before-criteria-group]')
+        : target === 'after'
+          ? container.querySelector('[data-after-criteria-group]')
+          : container.querySelector('[data-criteria-group]');
+      group?.insertAdjacentHTML('beforeend', criterionRowHtml());
+    });
+  });
+  // Delegated: rows are added dynamically, so their Remove buttons
+  // cannot be wired once at render time. Wired once per container —
+  // renderQualityPanel re-renders innerHTML on success, and the
+  // container element (with this flag) survives.
+  if (!container.dataset.qualityRemoveWired) {
+    container.dataset.qualityRemoveWired = '1';
+    container.addEventListener('click', (event) => {
+      const button = event.target?.closest?.('[data-quality-remove-criterion]');
+      if (!button || !container.contains(button)) return;
+      const row = button.closest('[data-criterion-row]');
+      const group = row?.parentElement;
+      // Keep at least one row per group — the backend needs 1+ criteria.
+      if (group && group.querySelectorAll('[data-criterion-row]').length > 1) row.remove();
+    });
+  }
+  const criteriaForm = container.querySelector('[data-quality-criteria]');
+  criteriaForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const errorEl = criteriaForm.querySelector('[data-quality-form-error]');
+    if (errorEl) errorEl.textContent = '';
+    const capability = criteriaForm.elements.capability.value.trim();
+    if (!capability) {
+      if (errorEl) errorEl.textContent = 'Capability is required.';
+      return;
+    }
+    let criteria;
+    try {
+      criteria = readCriteriaRows(criteriaForm.querySelector('[data-criteria-group]'));
+    } catch (err) {
+      if (errorEl) errorEl.textContent = err?.message || String(err);
+      return;
+    }
+    try {
+      const saved = await (await apiPost(`/quality-loop/capabilities/${encodeURIComponent(capability)}/criteria`, { criteria })).json();
+      showToast({ type: 'success', title: `Criteria v${saved?.criteria?.version || 1} saved`, message: `Capability ${capability}: ${criteria.length} criterion/criteria` });
+      await renderQualityPanel(container);
+    } catch (err) {
+      if (errorEl) errorEl.textContent = err?.message || String(err);
+      showToast({ type: 'error', title: 'Criteria save failed', message: err?.message || String(err) });
+    }
+  });
+  const measurementForm = container.querySelector('[data-quality-measurement]');
+  measurementForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const errorEl = measurementForm.querySelector('[data-quality-form-error]');
+    if (errorEl) errorEl.textContent = '';
+    const label = measurementForm.elements.label.value.trim();
+    if (!label) {
+      if (errorEl) errorEl.textContent = 'Label is required.';
+      return;
+    }
+    let beforeCriteria;
+    let afterCriteria;
+    try {
+      beforeCriteria = readCriteriaRows(measurementForm.querySelector('[data-before-criteria-group]'));
+      afterCriteria = readCriteriaRows(measurementForm.querySelector('[data-after-criteria-group]'));
+    } catch (err) {
+      if (errorEl) errorEl.textContent = err?.message || String(err);
+      return;
+    }
+    try {
+      const recorded = await (await apiPost('/quality-loop/measurements', {
+        dataset_name: measurementForm.elements.dataset.value,
+        dataset_version: Number(measurementForm.elements.version.value) || 1,
+        label,
+        before_criteria: beforeCriteria,
+        after_criteria: afterCriteria,
+      })).json();
+      const delta = Number(recorded?.delta ?? (recorded?.measurement?.delta ?? 0));
+      showToast({ type: 'success', title: `Measurement recorded: ${label}`, message: `Delta ${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}% on ${recorded?.measurement?.dataset_name || ''} v${recorded?.measurement?.dataset_version || ''}` });
+      await renderQualityPanel(container);
+    } catch (err) {
+      if (errorEl) errorEl.textContent = err?.message || String(err);
+      showToast({ type: 'error', title: 'Measurement failed', message: err?.message || String(err) });
+    }
+  });
+  container.querySelectorAll('[data-quality-dataset-view]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const detailEl = container.querySelector('[data-quality-dataset-detail]');
+      const name = button.dataset.name;
+      const version = Number(button.dataset.version) || 1;
+      if (!detailEl || !name) return;
+      detailEl.innerHTML = '<p class="settings-hint" role="status">Loading dataset version…</p>';
+      try {
+        const res = await apiFetch(`/quality-loop/datasets/${encodeURIComponent(name)}/versions/${version}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+        const ds = data?.dataset || {};
+        const entries = Array.isArray(ds.entries) ? ds.entries : [];
+        detailEl.innerHTML = `<h4>Dataset ${escapeHtml(String(ds.name || name))} · v${Number(ds.version || version)}</h4>`
+          + `<p class="settings-hint">From ${escapeHtml(String(ds.created_from || ''))} · ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} · created ${escapeHtml(String(ds.created_at || ''))}</p>`
+          + datasetEntryRows(entries)
+          + `<button type="button" class="btn-secondary" data-quality-dataset-close>Close detail</button>`;
+        detailEl.querySelector('[data-quality-dataset-close]')?.addEventListener('click', () => {
+          detailEl.innerHTML = '';
+        });
+      } catch (err) {
+        detailEl.innerHTML = `<p class="settings-hint">Dataset version unavailable: ${escapeHtml(err?.message || String(err))}</p>`;
+      }
+    });
   });
   const compareForm = container.querySelector('[data-quality-compare]');
   compareForm?.addEventListener('submit', async (event) => {

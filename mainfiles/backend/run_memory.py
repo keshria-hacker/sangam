@@ -223,6 +223,21 @@ def _tools_used(turn_steps: list[dict]) -> list[str]:
     return tools
 
 
+def _done_step_completes(step: dict) -> bool:
+    """Does a ``done`` step carry an answer (D-F1-1)?
+
+    Code-agent wrappers convert ``answer`` steps into ``done`` steps
+    carrying the answer text, and the lifecycle summary ``done`` step
+    carries real completion text — both complete the turn. But the
+    core loop's max-steps path yields a ``done`` step with the fixed
+    literal ``Reached max steps. Stopping.`` — the loop stopped
+    *without* an answer — and an empty ``done`` step carries no
+    answer either. Both are genuinely incomplete (fail closed).
+    """
+    content = str(step.get("content") or "").strip()
+    return bool(content) and content != "Reached max steps. Stopping."
+
+
 def summarise_turn(run_id: str, turn_index: int, turn_steps: list[dict]) -> dict:
     """Extractive summary of one turn, from its recorded steps only."""
     tools = _tools_used(turn_steps)
@@ -235,7 +250,9 @@ def summarise_turn(run_id: str, turn_index: int, turn_steps: list[dict]) -> dict
     kinds = [str(s.get("kind") or "") for s in turn_steps]
     if "error" in kinds:
         outcome = "error"
-    elif "answer" in kinds:
+    elif "answer" in kinds or any(
+        s.get("kind") == "done" and _done_step_completes(s) for s in turn_steps
+    ):
         outcome = "done"
     elif "denied" in kinds:
         outcome = "denied"
