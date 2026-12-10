@@ -146,11 +146,18 @@ async def enable_skill_pack(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Enable a skill pack (its skills become visible to the registry)."""
+    """Enable a skill pack (its skills become visible to the registry).
+
+    P3-57: a pack failing hash verification against the recorded
+    registry manifest is refused with 409, never silently enabled.
+    """
     from ..analytics import events as _ae, optional_user_id, record_event as _record
     from .packs import enable_pack
 
-    pack = enable_pack(name)
+    try:
+        pack = enable_pack(name)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     if pack is None:
         raise HTTPException(404, f"Skill pack not found: {name}")
     await _record(db, await optional_user_id(request, db), _ae.PACK_ENABLED,
@@ -226,6 +233,18 @@ async def skills_config_audit():
     return {"findings": findings}
 
 
+@router.get("/registry-audit")
+async def registry_audit_summary():
+    """P3-57 (D-P57-3/4): the audited-registry state — the stored
+    SHA-256 manifest (or null when no refresh has recorded one) plus
+    one verification row per discovered skill (ok / mismatch /
+    missing / unrecorded) and totals. A ``mismatch`` row means the
+    skill's files changed since the manifest was recorded."""
+    from .audit import audit_summary  # noqa: PLC0415 — lazy: keeps this module importable without the audit store
+
+    return audit_summary()
+
+
 @router.get("/discover")
 async def discover_repo_skills():
     """SG-0099 (D-SK2-1): discover supported skills already present in
@@ -233,18 +252,32 @@ async def discover_repo_skills():
     its load status (loaded / discovered / unparseable), plus the external
     cooking reference workspace record. Discovery never enables packs.
     Each skill also carries its SG-0109 provenance fields (license,
-    author, attribution) so the Skills surface shows them in one call."""
+    author, attribution) so the Skills surface shows them in one call.
+    P3-57: each skill also carries its audit record (ingest review
+    verdict, or null when unrecorded) and its lock status, so the
+    Library skills browser shows provenance + audit state in one call."""
+    from .audit import read_audits  # noqa: PLC0415 — lazy: same reason as above
     from .discovery import discover_skills
     from .provenance import skill_provenance
+    from .verify import find_skill_dir, lock_status  # noqa: PLC0415 — lazy: same reason as above
 
     result = discover_skills()
     prov = {r["id"]: r for r in skill_provenance()["skills"]}
+    audits = read_audits()
     for skill in result["skills"]:
         record = prov.get(skill["id"])
         if record is not None:
             skill["license"] = record["license"]
             skill["author"] = record["author"]
             skill["attribution_required"] = record["attribution_required"]
+        audit = audits.get(skill["id"])
+        skill["audit"] = (
+            {"verdict": audit["verdict"],
+             "reviewed_at": audit["reviewed_at"]}
+            if audit else None)
+        skill_dir = find_skill_dir(skill["id"])
+        skill["lock_status"] = (
+            lock_status(skill_dir, skill["id"]) if skill_dir else "missing")
     return result
 
 

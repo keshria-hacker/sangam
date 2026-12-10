@@ -331,7 +331,13 @@ def remove_skill(name: str) -> dict:
 
 
 def install_skill(source: Path, version: str = "1.0.0") -> dict:
-    """Copy a local skill dir into the user skills root + lock its hash."""
+    """Copy a local skill dir into the user skills root + lock its hash.
+
+    P3-57: the install is an ingest — the copied skill gets a
+    deterministic prompt-injection review recorded in the audit store,
+    and the lock entry records the bundle hash + audit verdict
+    (source + bundle hash, the autoskills skills-lock model).
+    """
     preview = dry_run_install(source)
     name = preview["name"]
     dest = USER_SKILLS_ROOT / name
@@ -339,15 +345,31 @@ def install_skill(source: Path, version: str = "1.0.0") -> dict:
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(source, dest, ignore=shutil.ignore_patterns("__pycache__", ".git"))
+    bundle_hash = compute_skill_hash(dest)
+    # The review must never break an install that already copied: a
+    # scan failure records an "unrecorded" verdict, not an exception.
+    try:
+        from .audit import record_audit  # noqa: PLC0415 — lazy: audit imports verify (circular at top level)
+
+        audit = record_audit(dest)
+        audit_summary = {"verdict": audit["verdict"],
+                         "reviewed_at": audit["reviewed_at"],
+                         "reviewer": audit["reviewer"]}
+    except Exception:  # noqa: BLE001 — audit is recorded, not fatal
+        audit_summary = {"verdict": "unrecorded", "reviewed_at": None,
+                         "reviewer": None}
     lock = read_lock()
     lock[name] = {
         "version": version,
-        "hash": compute_skill_hash(dest),
+        "hash": bundle_hash,
+        "bundle_hash": bundle_hash,
         "source": str(source),
         "files": [f["path"] for f in preview["files"]],
+        "audit": audit_summary,
     }
     _write_lock(lock)
-    return {"name": name, "version": version, "hash": lock[name]["hash"],
+    return {"name": name, "version": version, "hash": bundle_hash,
+            "bundle_hash": bundle_hash, "audit": audit_summary,
             "files": preview["files"], "file_count": preview["file_count"]}
 
 

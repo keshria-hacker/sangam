@@ -23,6 +23,8 @@ import json
 import re
 from pathlib import Path
 
+from .discovery import REPO_ROOT, discover_skills
+
 # ---------------------------------------------------------------------------
 # Detection table: tech id -> {packages, package_patterns, config_files,
 # config_content, extensions, skills}. ``packages`` matches dependency
@@ -32,16 +34,23 @@ from pathlib import Path
 # matches file suffixes (language detection only, never a framework).
 # ---------------------------------------------------------------------------
 TECH_TABLE: dict[str, dict] = {
+    # P3-57 (D-P57-2): every skill named here MUST exist in Sangam's own
+    # registry (mainfiles/config/skills/* or a bundled pack). Earlier
+    # versions named "frontend-design", "react-typescript-patterns" and
+    # "django-patterns" — none of those skills exists, so the
+    # recommendations pointed at skills no install path could ever
+    # deliver. A stack family with no registry skill (e.g. tailwind)
+    # is still DETECTED and reported, but maps to no skill.
     "python": {
         "config_files": ["requirements.txt", "pyproject.toml", "Pipfile",
                          "setup.py", "setup.cfg"],
         "extensions": [".py"],
-        "skills": ["tdd", "code-review"],
+        "skills": ["tdd", "code-review", "debugging", "data-analysis"],
     },
     "django": {
         "packages": ["django"],
         "config_content": {"settings.py": ["django"]},
-        "skills": ["tdd", "code-review"],
+        "skills": ["tdd", "code-review", "debugging"],
     },
     "fastapi": {
         "packages": ["fastapi"],
@@ -50,17 +59,17 @@ TECH_TABLE: dict[str, dict] = {
     },
     "flask": {
         "packages": ["flask"],
-        "skills": ["tdd", "code-review"],
+        "skills": ["tdd", "code-review", "debugging"],
     },
     "javascript": {
         "config_files": ["package.json"],
         "extensions": [".js", ".jsx", ".mjs", ".cjs"],
-        "skills": ["code-review", "implement"],
+        "skills": ["code-review", "implement", "debugging"],
     },
     "typescript": {
         "packages": ["typescript"],
         "extensions": [".ts", ".tsx"],
-        "skills": ["code-review", "implement"],
+        "skills": ["code-review", "implement", "debugging"],
     },
     "react": {
         "packages": ["react", "react-dom"],
@@ -89,7 +98,9 @@ TECH_TABLE: dict[str, dict] = {
     "tailwind": {
         "packages": ["tailwindcss"],
         "config_files": ["tailwind.config.js", "tailwind.config.ts"],
-        "skills": ["frontend-design"],
+        # No registry skill covers Tailwind specifically: detected and
+        # reported, but maps to no suggestion (D-P57-2).
+        "skills": [],
     },
     "rust": {
         "config_files": ["Cargo.toml"],
@@ -137,15 +148,20 @@ STACK_SKILL_MAP: dict[str, list[str]] = {
 }
 
 # Combos: frozenset of required techs -> extra skill names.
+# P3-57 (D-P57-2): only combos whose extra skill exists in the registry
+# survive — react+typescript ("react-typescript-patterns"),
+# react+tailwind ("frontend-design") and python+django
+# ("django-patterns") named skills that do not exist, so they are gone.
 COMBO_SKILLS: dict[frozenset, list[str]] = {
-    frozenset({"react", "typescript"}): ["react-typescript-patterns"],
     frozenset({"python", "fastapi"}): ["api-design"],
-    frozenset({"react", "tailwind"}): ["frontend-design"],
-    frozenset({"python", "django"}): ["django-patterns"],
 }
 
+# P3-57 (D-P57-2): the frontend bonus is retired — no registry skill
+# covers frontend design, so a frontend stack adds no bonus skill.
+# The key is still reported (always False) so existing consumers of
+# the /skills/recommend response shape keep working.
 FRONTEND_TECHS = {"react", "nextjs", "vue", "angular", "svelte", "tailwind"}
-FRONTEND_BONUS_SKILLS = ["frontend-design"]
+FRONTEND_BONUS_SKILLS: list[str] = []
 
 _SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__",
               "dist", "build", "target", ".tox", ".eggs", "vendor"}
@@ -324,11 +340,10 @@ def recommend(stack: list[str] | None = None,
             for skill in extra:
                 if skill not in seen:
                     seen.append(skill)
-    frontend_bonus = bool(detected_set & FRONTEND_TECHS)
-    if frontend_bonus:
-        for skill in FRONTEND_BONUS_SKILLS:
-            if skill not in seen:
-                seen.append(skill)
+    # P3-57: no frontend bonus skill exists in the registry, so a
+    # frontend stack never adds a skill (FRONTEND_BONUS_SKILLS is
+    # empty by decision D-P57-2); the key stays, always False.
+    frontend_bonus = False
     installed = installed_ids or set()
     return {
         "detected_stack": detected,
@@ -337,3 +352,91 @@ def recommend(stack: list[str] | None = None,
         "combos_applied": combos_applied,
         "frontend_bonus": frontend_bonus,
     }
+
+
+def skill_index_for_suggestions(repo_root: Path | None = None) -> dict[str, dict]:
+    """Skill id -> {pack, status, path} for every skill on disk.
+
+    Built from the discovery scan, so a suggestion always resolves to
+    a real skill: ``status`` is ``loaded`` (registry), ``discovered``
+    (in a disabled pack) or ``unparseable``. ``repo_root`` defaults to
+    the repo root; injectable so tests can point at a scratch tree.
+    """
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    index: dict[str, dict] = {}
+    try:
+        discovery = discover_skills(root)
+    except Exception:  # noqa: BLE001 — no index rather than a crash
+        return index
+    for skill in discovery["skills"]:
+        index.setdefault(skill["id"], {
+            "pack": skill["pack"],
+            "status": skill["status"],
+            "path": skill["path"],
+            "name": skill["name"],
+        })
+    return index
+
+
+def suggest_for_project(workspace_root: Path,
+                        *,
+                        installed_ids: set[str] | None = None,
+                        skill_index: dict[str, dict] | None = None,
+                        repo_root: Path | None = None) -> dict:
+    """Stack detection -> installable skill suggestions for one project.
+
+    P3-57 (D-P57-1): suggest-only — nothing here installs anything.
+    Each suggestion names the real registry skill, whether it is
+    already loaded, and the one-click install action: ``none`` when
+    loaded, ``enable-pack`` when it lives in a disabled pack, or
+    ``unavailable`` when the skill is unparseable (never suggested
+    as installable). ``dry_run`` previews what the action would do
+    without writing anything. ``unmapped_stack`` lists detected techs
+    with no registry skill, reported honestly instead of inventing
+    a suggestion for them.
+    """
+    base = recommend(workspace_root=workspace_root,
+                     installed_ids=installed_ids)
+    index = skill_index if skill_index is not None else \
+        skill_index_for_suggestions(repo_root)
+    installed = installed_ids or set()
+    suggestions: list[dict] = []
+    for rec in base["recommended"]:
+        name = rec["name"]
+        entry = index.get(name)
+        if entry is None:
+            # Belt and braces: recommend() only names registry skills,
+            # but a stale index must never produce a dead suggestion.
+            continue
+        status = entry["status"]
+        if name in installed or status == "loaded":
+            action = "none"
+            dry_run = {"action": "none",
+                       "detail": f"{name} is already loaded."}
+        elif status == "discovered" and entry["pack"]:
+            pack_members = sorted(
+                sid for sid, info in index.items()
+                if info["pack"] == entry["pack"])
+            action = "enable-pack"
+            dry_run = {"action": "enable-pack", "pack": entry["pack"],
+                       "skills_in_pack": pack_members,
+                       "detail": (
+                           f"Enabling pack {entry['pack']!r} would load "
+                           f"{len(pack_members)} skill(s); nothing is "
+                           "installed yet.")}
+        else:
+            action = "unavailable"
+            dry_run = {"action": "none",
+                       "detail": f"{name} is {status} and cannot be installed."}
+        suggestions.append({
+            "name": name,
+            "installed": name in installed,
+            "pack": entry["pack"],
+            "status": status,
+            "action": action,
+            "dry_run": dry_run,
+        })
+    mapped = {tech for tech, spec in TECH_TABLE.items() if spec.get("skills")}
+    unmapped = [t for t in base["detected_stack"] if t not in mapped]
+    return {**base, "suggestions": suggestions,
+            "unmapped_stack": unmapped}

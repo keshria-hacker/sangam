@@ -104,8 +104,12 @@ def test_detect_workspace_combos_and_subdirs(tmp_path):
     out = recommend(workspace_root=tmp_path, installed_ids=set())
     names = [r["name"] for r in out["recommended"]]
     assert "api-design" in names  # python+fastapi combo
-    assert "frontend-design" in names  # frontend bonus
-    assert out["frontend_bonus"] is True
+    # P3-57 (D-P57-2): the old "frontend-design" bonus named a skill
+    # that does not exist in the registry — a frontend stack adds no
+    # bonus skill, and tailwind is reported as detected-but-unmapped.
+    assert "frontend-design" not in names
+    assert "react-typescript-patterns" not in names
+    assert out["frontend_bonus"] is False
 
 
 def test_detect_rust_go_and_root_only_still_works(tmp_path):

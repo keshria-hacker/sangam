@@ -350,6 +350,12 @@ function renderSkills(wrap, state) {
     <div class="lib-section" id="libSkillsV2">
       <h4><i class="fa-solid fa-wand-magic-sparkles"></i> Skill recommendations and repository inventory</h4>
       <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
+      <div id="libStackSuggest" class="lib-section">
+        <h5>Stack suggestions for this workspace</h5>
+        <p class="settings-hint">Detect the workspace stack and suggest the matching Sangam skills. Suggest-only — nothing installs until you click Install on a suggestion.</p>
+        <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Detect stack</button>
+        <div id="libStackResult" role="status"></div>
+      </div>
       <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
       <details class="advanced-section" data-lib-advanced>
         <summary>Advanced skill tools</summary>
@@ -373,6 +379,7 @@ function renderSkills(wrap, state) {
   });
   renderDrafts(wrap);
   wireScaffold(wrap);
+  wireStackSuggest(wrap, state);
   loadSkillsUnified(wrap, state);
 }
 
@@ -400,6 +407,57 @@ function wireScaffold(wrap) {
       preview.classList.remove('hidden');
     } catch (err) {
       status.textContent = `Scaffold failed: ${err?.message || err}`;
+    }
+  });
+}
+
+/** P3-57: stack detection → skill suggestion/install. Click-triggered
+ * only (no auto-fetch, so mocked environments never see the call):
+ * Detect stack posts the workspace to POST /skills/stack-suggest and
+ * renders each suggestion with its install action and dry-run preview;
+ * Install posts to POST /skills/stack-install — one explicit click per
+ * skill, never a bulk install — then refreshes the unified skill list.
+ * A tampered pack is refused by the server (409) and the refusal is
+ * shown in place of a success, never silently installed. */
+function wireStackSuggest(wrap, state) {
+  const btn = wrap.querySelector('#libStackDetectBtn');
+  const out = wrap.querySelector('#libStackResult');
+  if (!btn || !out) return;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    out.innerHTML = '<p class="settings-hint">Detecting stack…</p>';
+    try {
+      const data = await (await apiPost('/skills/stack-suggest', {})).json();
+      const stack = (data.detected_stack || []).join(', ') || 'none';
+      const unmapped = (data.unmapped_stack || []).join(', ');
+      const rows = (data.suggestions || []).map((s) => {
+        const action = s.action === 'enable-pack'
+          ? `Enable pack ${s.pack}`
+          : s.action === 'none' ? 'Already loaded' : 'Unavailable';
+        return `<li>${escapeHtml(s.name)} — ${escapeHtml(action)}${s.installed ? ' (installed)' : ''}<br><span class="settings-hint">${escapeHtml(s.dry_run?.detail || '')}</span>${s.action === 'enable-pack' ? ` <button class="btn-secondary btn-sm" type="button" data-stack-install="${escapeHtml(s.name)}">Install</button>` : ''}<span class="settings-hint" role="status" data-stack-install-status="${escapeHtml(s.name)}"></span></li>`;
+      }).join('');
+      out.innerHTML = `
+        <p class="settings-hint">Detected stack: ${escapeHtml(stack)}${unmapped ? ` · No registry skill for: ${escapeHtml(unmapped)}` : ''}</p>
+        <ul class="lib-risks">${rows || '<li class="settings-hint">No suggestions for this stack.</li>'}</ul>`;
+      for (const installBtn of out.querySelectorAll('[data-stack-install]')) {
+        installBtn.addEventListener('click', async () => {
+          const name = installBtn.dataset.stackInstall;
+          const status = out.querySelector(`[data-stack-install-status="${CSS.escape(name)}"]`);
+          installBtn.disabled = true;
+          try {
+            const result = await (await apiPost('/skills/stack-install', { skill: name })).json();
+            if (status) status.textContent = result.already_loaded ? 'Already loaded.' : `Installed via pack ${result.pack || ''}.`;
+            loadSkillsUnified(wrap, state);
+          } catch (err) {
+            installBtn.disabled = false;
+            if (status) status.textContent = `Install refused: ${err?.message || String(err)}`;
+          }
+        });
+      }
+    } catch (err) {
+      out.innerHTML = `<p class="team-error">Stack detection failed: ${escapeHtml(err?.message || String(err))}</p>`;
+    } finally {
+      btn.disabled = false;
     }
   });
 }
@@ -689,8 +747,13 @@ function renderUnifiedSkillList(wrap, state, { skills, packs, discovery }) {
 function skillCardHtml(c, discoverById) {
   const disc = discoverById.get(c.id);
   const searchHay = [c.name, c.id, c.desc, ...(c.tags || [])].filter(Boolean).join(' ').toLowerCase();
+  // P3-57: audit state from GET /skills/discover (null when no ingest
+  // review has been recorded — shown as nothing, never invented).
+  const auditLine = disc?.audit?.verdict
+    ? ` · Audit: ${escapeHtml(disc.audit.verdict)}`
+    : '';
   const statusLine = disc
-    ? `<p class="settings-hint">${escapeHtml(disc.status === 'loaded' ? 'Loaded' : disc.status === 'unparseable' ? `Unparseable: ${disc.reason || 'registry parser rejected the file'}` : `Available — not loaded`)}${disc.license ? ` · License: ${escapeHtml(disc.license)}` : ''}</p>`
+    ? `<p class="settings-hint">${escapeHtml(disc.status === 'loaded' ? 'Loaded' : disc.status === 'unparseable' ? `Unparseable: ${disc.reason || 'registry parser rejected the file'}` : `Available — not loaded`)}${disc.license ? ` · License: ${escapeHtml(disc.license)}` : ''}${auditLine}</p>`
     : '';
   return `
     <div class="lib-card" data-skill="${escapeHtml(c.id)}" data-lock-name="${escapeHtml(c.name)}"

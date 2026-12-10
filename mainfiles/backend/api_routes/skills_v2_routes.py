@@ -50,11 +50,18 @@ from backend.skills.conformance import (
     check_agent_skills_conformance,
     scaffold_skill,
 )
+from backend.skills.audit import audit_for, audit_summary, refresh_manifest
 from backend.skills.docgen import (
     EXTENSIONS,
     MEDIA_TYPES,
     edit_document,
     generate_document,
+)
+from backend.skills.packs import enable_pack
+from backend.skills.recommend import (
+    recommend as recommend_skills,
+    skill_index_for_suggestions,
+    suggest_for_project,
 )
 from backend.skills.registry import get_registry, reload_registry
 from fastapi import Depends, HTTPException
@@ -70,7 +77,6 @@ from ..resource_limits import MAX_SKILL_OUTPUT_CHARS, truncate_text
 from ..response_events import redact_secrets_and_pii
 from ..skills.api_skills import router
 from ..skills.checklist import checklist_items_for_dir, validate_step_for_dir
-from ..skills.recommend import recommend as recommend_skills
 from ..skills.scan import scan_skill_dir
 from ..skills.verify import (
     assert_hash_ok,
@@ -441,6 +447,121 @@ async def recommend_endpoint(payload: RecommendIn):
     return recommend_skills(stack=payload.stack,
                             workspace_root=workspace_root,
                             installed_ids=installed)
+
+
+# ------------------------------------------------ Phase 3 P3-57 (autoskills,
+# ADAPT): stack detection -> skill suggestion/install + audited registry.
+# Suggest-only by default (D-P57-1): nothing here installs anything;
+# the install is a separate explicit POST /skills/stack-install.
+class StackSuggestIn(BaseModel):
+    project_path: str | None = None
+    dry_run: bool = True
+
+
+def _resolve_project_path(project_path: str | None) -> Path:
+    """The project to scan: the workspace root by default, or an
+    explicit path that must resolve INSIDE the workspace root
+    (a path outside it is refused — the scan never reads arbitrary
+    server paths)."""
+    try:
+        from ..tools.builtin import _get_workspace_root  # noqa: PLC0415, TID252 — lazy: same pattern as recommend_endpoint
+        workspace_root = _get_workspace_root()
+    except Exception:  # noqa: BLE001 — fall back to cwd
+        workspace_root = Path.cwd()
+    if not project_path:
+        return workspace_root
+    candidate = (workspace_root / project_path).resolve() \
+        if not Path(project_path).is_absolute() \
+        else Path(project_path).resolve()
+    root = workspace_root.resolve()
+    if root not in candidate.parents and candidate != root:
+        raise HTTPException(400, "project_path must be inside the workspace")
+    if not candidate.is_dir():
+        raise HTTPException(404, f"Project path not found: {project_path}")
+    return candidate
+
+
+@router.post("/stack-suggest")
+async def stack_suggest_endpoint(payload: StackSuggestIn):
+    """Detect the stack of one project and suggest the matching
+    Sangam registry skills (D-P57-1, D-P57-2).
+
+    Suggest-only: every suggestion carries its install action
+    (``none`` / ``enable-pack`` / ``unavailable``) plus a dry-run
+    preview of what the action would do — nothing is installed by
+    this call. ``unmapped_stack`` lists detected techs with no
+    registry skill, reported instead of invented suggestions.
+    """
+    project_root = _resolve_project_path(payload.project_path)
+    try:
+        installed = set(get_registry().skills.keys())
+    except Exception:  # noqa: BLE001
+        installed = set()
+    result = suggest_for_project(project_root, installed_ids=installed)
+    return {"project_path": str(project_root), **result}
+
+
+class StackInstallIn(BaseModel):
+    skill: str
+
+
+@router.post("/stack-install")
+async def stack_install_endpoint(payload: StackInstallIn):
+    """One-click install of a suggested skill (explicit user act).
+
+    The skill must be a real registry skill: already-loaded skills
+    report ``already_loaded``; a skill in a disabled pack enables
+    that pack (hash-verified against the recorded manifest — a
+    tampered pack is refused with 409, never silently installed);
+    an unknown or unparseable skill is a 404/409. The install is
+    recorded in the global skills-lock (source + bundle hash).
+    """
+    name = (payload.skill or "").strip()
+    if not name:
+        raise HTTPException(422, "skill is required")
+    try:
+        installed = set(get_registry().skills.keys())
+    except Exception:  # noqa: BLE001
+        installed = set()
+    if name in installed:
+        return {"skill": name, "installed": True, "already_loaded": True,
+                "action": "none"}
+    index = skill_index_for_suggestions()
+    entry = index.get(name)
+    if entry is None:
+        raise HTTPException(404, f"Skill not found in the registry: {name}")
+    if entry["status"] == "unparseable":
+        raise HTTPException(409, f"Skill {name!r} is unparseable and cannot be installed")
+    pack_name = entry["pack"]
+    if not pack_name:
+        raise HTTPException(409, f"Skill {name!r} has no install path (not in a pack)")
+    try:
+        pack = enable_pack(pack_name)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if pack is None:
+        raise HTTPException(404, f"Skill pack not found: {pack_name}")
+    reload_registry()
+    audit = audit_for(name)
+    return {"skill": name, "installed": True, "already_loaded": False,
+            "action": "enable-pack", "pack": pack_name,
+            "audit": ({"verdict": audit["verdict"],
+                       "reviewed_at": audit["reviewed_at"]}
+                      if audit else None)}
+
+
+@router.post("/registry-audit")
+async def refresh_registry_audit_endpoint():
+    """Maintainer refresh of the audited registry (P3-57, D-P57-3/4):
+    review every discovered skill (deterministic prompt-injection
+    scan), store the audit records, and (re)write the SHA-256
+    registry manifest. Returns the manifest summary + verification
+    against the files as they are now (all ``ok`` right after a
+    refresh — a later ``mismatch`` means the files changed)."""
+    manifest = refresh_manifest()
+    summary = audit_summary()
+    return {"manifest": manifest, "verification": summary["verification"],
+            "totals": summary["totals"]}
 
 
 @router.post("/documents/generate")

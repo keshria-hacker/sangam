@@ -154,14 +154,44 @@ def get_pack(name: str) -> SkillPack | None:
 
 
 def enable_pack(name: str) -> SkillPack | None:
-    """Enable a pack; returns the pack, or None if unknown."""
+    """Enable a pack; returns the pack, or None if unknown.
+
+    P3-57: a pack whose skills fail verification against the recorded
+    registry manifest is REFUSED (ValueError — the route turns it
+    into a 409), never silently enabled; with no manifest recorded
+    there is nothing to verify against and the enable proceeds while
+    recording an ingest audit for each of the pack's skills.
+    """
     pack = get_pack(name)
     if pack is None:
         return None
+    try:
+        from .audit import verify_pack  # noqa: PLC0415 — lazy: audit imports packs (circular at top level)
+
+        ok, mismatches = verify_pack(name)
+    except Exception as exc:  # noqa: BLE001 — audit must not block enable
+        logger.warning("pack audit verification failed: %s", exc)
+        ok, mismatches = True, []
+    if not ok:
+        raise ValueError(
+            "Pack {!r} failed hash verification against the recorded "
+            "registry manifest ({}): re-run the registry audit to "
+            "re-record the pack, or restore the tampered files.".format(
+                name, ", ".join(
+                    f"{m['skill']} ({m['status']})" for m in mismatches)))
     enabled = _read_enabled()
     enabled.add(name)
     _write_enabled(enabled)
     pack.enabled = True
+    # Record an ingest audit for each member skill (best effort).
+    try:
+        from .audit import record_audit  # noqa: PLC0415 — lazy: same reason as above
+
+        for skill_dir in sorted(pack.skills_root.iterdir()):
+            if skill_dir.is_dir() and (skill_dir / "SKILL.md").exists():
+                record_audit(skill_dir)
+    except Exception as exc:  # noqa: BLE001 — audit must not block enable
+        logger.warning("pack audit recording failed: %s", exc)
     # Reload the skill registry so the pack's skills become visible.
     try:
         from .registry import reload_registry
