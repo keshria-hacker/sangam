@@ -53,6 +53,9 @@ export async function renderLearningsWorkspace(body) {
       </label>
       <label><input type="checkbox" data-ln-show-superseded> Show superseded</label>
       <div data-ln-list><p class="settings-hint">Loading learnings…</p></div>
+      <h3>Trial helpers</h3>
+      <p class="settings-hint">When the same correction recurs twice, Sangam proposes the smallest helper that removes the repetition — a memory note, a saved prompt, or a routine — on trial. Nothing is applied until you approve it; Undo withdraws a trial helper or reverses an applied one.</p>
+      <div data-ln-helpers><p class="settings-hint">Loading helpers…</p></div>
       <h3>Record a learning</h3>
       <form data-ln-form class="field-stack">
         <label>Title <input class="provider-key-input" name="title" maxlength="200" required></label>
@@ -87,6 +90,7 @@ export async function renderLearningsWorkspace(body) {
     </section>`;
 
   const listEl = body.querySelector('[data-ln-list]');
+  const helpersEl = body.querySelector('[data-ln-helpers]');
   const overridesEl = body.querySelector('[data-ln-overrides]');
   const statusEl = body.querySelector('[data-ln-status]');
   const scopeFilter = body.querySelector('[data-ln-scope-filter]');
@@ -114,9 +118,24 @@ export async function renderLearningsWorkspace(body) {
       : '<p class="settings-hint">No overrides recorded.</p>';
   }
 
+  async function loadHelpers() {
+    const { helpers } = await asJson(await apiGet('/selfbuild/helpers'));
+    const visible = (helpers || []).filter((h) => h.status === 'trial' || h.status === 'applied');
+    helpersEl.innerHTML = visible.length
+      ? visible.map((h) => `<article class="kn-learning" data-helper-id="${escapeHtml(h.id)}">
+    <h4>${escapeHtml(h.title)}</h4>
+    <p class="settings-hint">${escapeHtml(h.kind)} · ${escapeHtml(h.status)}${h.schedule ? ` · schedule ${escapeHtml(h.schedule)}` : ''}</p>
+    <p>${escapeHtml(h.body || '')}</p>
+    ${h.status === 'trial' ? `<button type="button" class="btn-secondary btn-sm" data-helper-apply="${escapeHtml(h.id)}">Apply</button> ` : ''}
+    <button type="button" class="btn-secondary btn-sm" data-helper-undo="${escapeHtml(h.id)}">Undo</button>
+  </article>`).join('')
+      : '<p class="settings-hint">No trial helpers. When the same correction recurs twice, the proposal appears here.</p>';
+  }
+
   async function refresh() {
     try {
       await loadLearnings();
+      await loadHelpers();
       await loadOverrides();
     } catch (err) {
       listEl.innerHTML = `<p class="team-error" role="alert">Could not load learnings: ${escapeHtml(err?.message || String(err))}</p>`;
@@ -153,6 +172,24 @@ export async function renderLearningsWorkspace(body) {
       await refresh();
     } catch (err) {
       statusEl.textContent = `Could not save learning: ${err?.message || String(err)}`;
+    }
+  });
+
+  // Phase 3 P3-43: one-click apply / undo for trial helpers.
+  helpersEl.addEventListener('click', async (event) => {
+    const applyButton = event.target.closest('[data-helper-apply]');
+    const undoButton = event.target.closest('[data-helper-undo]');
+    const button = applyButton || undoButton;
+    if (!button) return;
+    const id = (applyButton || undoButton).dataset.helperApply || (applyButton || undoButton).dataset.helperUndo;
+    const action = applyButton ? 'apply' : 'undo';
+    statusEl.textContent = `${action === 'apply' ? 'Applying' : 'Undoing'} helper…`;
+    try {
+      await apiPost(`/selfbuild/helpers/${encodeURIComponent(id)}/${action}`, {});
+      statusEl.textContent = action === 'apply' ? 'Helper applied.' : 'Helper undone.';
+      await refresh();
+    } catch (err) {
+      statusEl.textContent = `Could not ${action} helper: ${err?.message || String(err)}`;
     }
   });
 

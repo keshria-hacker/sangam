@@ -56,6 +56,10 @@ _RECORDED_STEP_KINDS = frozenset({
     # Phase 3 P3-37: the fresh-context review verdict step — the
     # run's recorded review, read back by GET /runs/{id}.
     "review",
+    # Phase 3 P3-43: the independent post-run verification verdict
+    # step — the run's recorded verification, read back by
+    # GET /runs/{id}.
+    "verification",
 })
 
 _RUNNING = "running"

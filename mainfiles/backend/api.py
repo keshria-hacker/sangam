@@ -188,6 +188,7 @@ from .api_routes import prompts_routes  # noqa: F401 — SG-0722 personal prompt
 # /prompts/{id}/versions) on the shared router.
 from .api_routes import prompt_ide_routes  # noqa: F401
 from .api_routes import suggestions_routes  # noqa: F401 — SG-0733 proactive suggestions
+from .api_routes import selfbuild_routes  # noqa: F401 — P3-43 self-build rule
 from .api_routes import chat_share_routes  # noqa: F401
 from .api_routes.compare_routes import (  # noqa: F401
     arena_leaderboard,

@@ -1197,7 +1197,18 @@ async function loadRunDetails(details, id, signal) {
       + (reviewFindings.length ? ` — ${reviewFindings.length} finding(s): ${reviewFindings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.text || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
       + '</p>' : '';
     const reviewActions = `<p><button type="button" class="btn-secondary" data-run-fresh-review="${escapeHtml(id)}">Fresh review</button> `
-      + `<button type="button" class="btn-secondary" data-run-remember="${escapeHtml(id)}">Remember lessons</button></p>`;
+      + `<button type="button" class="btn-secondary" data-run-remember="${escapeHtml(id)}">Remember lessons</button> `
+      + `<button type="button" class="btn-secondary" data-run-verify="${escapeHtml(id)}">Verify run</button></p>`;
+    // Phase 3 P3-43: the independent post-run verification verdict
+    // recorded on the run (None when never verified), scanned from
+    // the run's diff — never from the run's own claims.
+    const verifyVerdict = run.verification_verdict && typeof run.verification_verdict === 'object' ? run.verification_verdict : null;
+    const verifyFindings = Array.isArray(verifyVerdict?.findings) ? verifyVerdict.findings : [];
+    const verifyLine = verifyVerdict ? `<p>Run verification: ${escapeHtml(String(verifyVerdict.verdict))}`
+      + (verifyFindings.length ? ` — ${verifyFindings.length} finding(s): ${verifyFindings.slice(0, 3).map((f) => escapeHtml(`${f?.rule || ''}${f?.file ? ` (${f.file}${f?.line ? `:${f.line}` : ''})` : ''}: ${f?.detail || f?.evidence || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
+      + (verifyVerdict.diff_truncated ? ' (partial diff)' : '')
+      + (verifyVerdict.ci && verifyVerdict.ci.status ? ` — CI: ${escapeHtml(String(verifyVerdict.ci.status))}` : '')
+      + '</p>' : '';
     body.innerHTML = `
       ${run.model ? `<p>Model ${escapeHtml(run.model)}</p>` : ''}
       ${run.error ? `<p>Error: ${escapeHtml(String(run.error).slice(0, 500))}</p>` : ''}
@@ -1205,6 +1216,7 @@ async function loadRunDetails(details, id, signal) {
       ${Array.isArray(run.resumed_to) && run.resumed_to.length ? `<p>Resumed by ${run.resumed_to.map((id) => escapeHtml(String(id))).join(', ')}</p>` : ''}
       ${bandLine}
       ${reviewLine}
+      ${verifyLine}
       ${reviewActions}
       ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
@@ -1236,6 +1248,23 @@ async function loadRunDetails(details, id, signal) {
           showToast({ type: 'info', title: stored ? `Remembered ${stored} lesson(s)` : 'No lessons to remember from this run' });
         } catch (err) {
           showToast({ type: 'error', title: 'Remember failed', message: err?.message || String(err) });
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+    // P3-43: wire the independent verification action; after it the
+    // detail reloads so the recorded verdict is visible.
+    for (const button of body.querySelectorAll('[data-run-verify]')) {
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const res = await apiPost(`/runs/${encodeURIComponent(id)}/verify`, {});
+          showToast({ type: 'info', title: `Run verification: ${res?.verdict || 'unknown'}` });
+          details.dataset.loaded = '';
+          await loadRunDetails(details, id, signal);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Run verification failed', message: err?.message || String(err) });
         } finally {
           button.disabled = false;
         }

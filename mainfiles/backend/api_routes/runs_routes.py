@@ -6,13 +6,13 @@ Stores completed agent runs for search, review, and re-run.
 import json
 import uuid
 from contextlib import suppress
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 
 from backend.api_routes.routing_routes import RoutingSelectIn, routing_select
 from backend.run_board import derive_run_board, pending_approvals_for_run
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select, desc
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -28,6 +28,7 @@ from ..database import get_db
 from ..enforced_loop import latest_review_verdict
 from ..models import AgentRun
 from ..run_guardrails import RunResumeLink
+from ..run_verification import latest_verification_verdict
 from .common import router
 
 
@@ -238,6 +239,10 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         # recorded on the run (None when never reviewed — never a
         # default verdict).
         "review_verdict": latest_review_verdict(steps),
+        # Phase 3 P3-43: the latest independent post-run verification
+        # verdict recorded on the run (None when never verified —
+        # never a default verdict).
+        "verification_verdict": latest_verification_verdict(steps),
         "created_at": run.created_at.isoformat() if run.created_at else None,
     }
 
@@ -451,3 +456,77 @@ async def remember_run_endpoint(run_id: str,
     if not run or run.user_id != user.id:
         raise HTTPException(status_code=404, detail="Run not found")
     return await remember_run(run_id, user.id)
+
+
+class VerifyIn(BaseModel):
+    diff: str | None = None
+    repo: str | None = None
+    commit: str | None = None
+    check_ci: bool = True
+
+
+@router.post("/runs/{run_id}/verify")
+async def verify_run_endpoint(run_id: str, payload: VerifyIn,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    """Independently verify a finished run (Phase 3 P3-43).
+
+    Scans the run's diff for deleted/skipped tests, silenced lint
+    and weakened gates, and checks GitHub CI on the commit — then
+    records the verdict as a ``kind="verification"`` step, so
+    GET /runs/{id} reports it. The scan reads ONLY the diff (+ CI);
+    it never reads the run's answer/done content, so the verdict
+    is independent of the run's own claims. The run's own status
+    never changes: a ``fail`` verdict on an already-finished run
+    is recorded evidence, not a retroactive failure.
+
+    The diff comes from the request body when supplied
+    (authoritative), else from the run's recorded write/edit tool
+    results, else from a git diff of the run's touched files. When
+    no diff can be obtained at all, this 422s — no vacuous verdict
+    is ever recorded.
+    """
+    from ..run_verification import obtain_run_diff, verification_step_content, verify_run_diff  # noqa: PLC0415 — lazy
+
+    run = await db.get(AgentRun, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if payload.diff is not None and len(payload.diff) > 2_000_000:
+        raise HTTPException(status_code=422,
+                            detail="Diff too large to verify")
+    steps = []
+    with suppress(ValueError, TypeError):
+        steps = json.loads(run.steps_json or "[]")
+    resolved = obtain_run_diff(steps, supplied=payload.diff)
+    if not (resolved.get("diff") or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail="No diff available to verify: supply a diff, or "
+                   "verify a run whose write/edit tool results were "
+                   "recorded.")
+    result = verify_run_diff(
+        resolved["diff"], repo=payload.repo, commit=payload.commit,
+        check_ci=payload.check_ci)
+    result["diff_source"] = resolved.get("source") or "supplied"
+    result["diff_truncated"] = bool(resolved.get("truncated"))
+    steps.append({
+        "kind": "verification",
+        "content": verification_step_content(result)[:2000],
+        "tool_args": {"verdict": result["verdict"],
+                      "findings": result["findings"],
+                      "ci": result.get("ci") or {},
+                      "diff_source": result["diff_source"],
+                      "diff_truncated": result["diff_truncated"],
+                      "verifier": "run-verification"},
+        "ts": datetime.now(UTC).isoformat(),
+    })
+    run.steps_json = json.dumps(steps)[:50000]
+    await db.commit()
+    return {"run_id": run.id, "verdict": result["verdict"],
+            "findings": result["findings"],
+            "ci": result.get("ci") or {},
+            "diff_source": result["diff_source"],
+            "diff_truncated": result["diff_truncated"],
+            "files": result["files"],
+            "status_unchanged": run.status}
+
