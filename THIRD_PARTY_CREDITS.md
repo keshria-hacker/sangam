@@ -17,6 +17,7 @@ Complete per-skill license review: one row per tracked skill discovered in the r
 | Skill | Source | License | Attribution |
 | --- | --- | --- | --- |
 | api-design | mainfiles/config/skills/api-design/SKILL.md | MIT (Sangam project LICENSE) | MIT notice preserved in LICENSE; no separate in-app attribution display required. |
+| behaviour-contract | mainfiles/backend/skills/packs/engineering/skills/behaviour-contract/SKILL.md (pack source: sangam-native) | MIT (Sangam project LICENSE) | MIT notice preserved in LICENSE; no separate in-app attribution display required. |
 | citation-hygiene | mainfiles/backend/skills/packs/science-essentials/skills/citation-hygiene/SKILL.md (pack source: sangam-native) | MIT (Sangam project LICENSE) | MIT notice preserved in LICENSE; no separate in-app attribution display required. |
 | citation-management | mainfiles/backend/skills/packs/science-essentials/skills/citation-management/SKILL.md (pack source: sangam-native) | MIT (Sangam project LICENSE) | MIT notice preserved in LICENSE; no separate in-app attribution display required. |
 | citation-verify | mainfiles/backend/skills/packs/science-essentials/skills/citation-verify/SKILL.md (pack source: sangam-native) | MIT (Sangam project LICENSE) | MIT notice preserved in LICENSE; no separate in-app attribution display required. |

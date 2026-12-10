@@ -44,7 +44,12 @@ import backend.api  # noqa: F401 - registers all route-module models
 # phone_approval_tokens too (deep_routes imports them at top level),
 # so the startup metadata is 82 tables; import them explicitly as
 # well so the builder matches init_db even if the route import moves.
-from backend import hook_monitor, phone_approval  # noqa: F401
+# P3-59 (2026-12-10, P3-59/60 merge): same trap for
+# durable_conversations — the loop and the durable-task worker import
+# it lazily inside functions, so init_db registers it explicitly and
+# the builder must too, or the create_all side of the comparison
+# silently drops the table while the Alembic side has it.
+from backend import durable_conversations, hook_monitor, phone_approval  # noqa: F401
 from backend.database import Base
 from backend.models import message_history_index
 from sqlalchemy.ext.asyncio import create_async_engine
