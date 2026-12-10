@@ -259,7 +259,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 76 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 77 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -331,6 +331,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) + browser judge, secret redaction and ultrafast mode (Phase 3 P3-17) |
 | `selfbuild_routes.py` | Self-build rule (`/selfbuild/*`) — record corrections, list trial helpers, apply/undo (Phase 3 P3-43) |
 | `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
+| `setup_presets_routes.py` | Declarative setup presets (`/presets/*`) — list, preview (real diff), apply (prior-value snapshot), undo (exact restore) (Phase 3 P3-45) |
 | `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) + validation-checklist validate (`POST /{name}/checklist/validate`, Phase 3 P3-22) |
 | `spec_routes.py` | Spec builder (`/spec/build`, `/spec/to-task`) |
 | `spec_workflow_routes.py` | Per-project spec workflow (Phase 3 P3-12): project specs (`/projects/{id}/specs`), convergence loop, bug-fix flow and idea assessment on the engineering chain (`/engineering/{id}/chain/converge`, `/chain/bugs`, `/chain/ideas`) |
@@ -472,7 +473,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 20 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
@@ -1353,7 +1354,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 119 frontend JS files (1 `app.js` + 3 `core/` + 85 `features/` + 23 `shared/` + 7
+all 121 frontend JS files (1 `app.js` + 3 `core/` + 86 `features/` + 24 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1783,6 +1784,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/selfbuild/helpers` | Yes | List the caller's self-build helpers, trial first (Phase 3 P3-43) |
 | POST | `/api/selfbuild/helpers/{helper_id}/apply` | Yes | Apply a trial helper — memory note → learning, saved prompt → `SavedPrompt` row, routine → disabled `RunTrigger` (`enabled=False`); no code path applies a helper without this endpoint (Phase 3 P3-43) |
 | POST | `/api/selfbuild/helpers/{helper_id}/undo` | Yes | Undo an applied helper (learning superseded with a neutral title, rows deleted); idempotent (Phase 3 P3-43) |
+| GET | `/api/presets` | Yes | List the declarative setup presets (Researcher / Coder / Writer) with the full change list per preset (Phase 3 P3-45) |
+| POST | `/api/presets/{name}/preview` | Yes | Dry-run a preset: real diff of what would change against live state (Phase 3 P3-45) |
+| POST | `/api/presets/{name}/apply` | Yes | Apply a preset as one reversible action (tools, default prompt, agent defaults, settings); idempotent; records a full prior-value snapshot in a per-user `setup_presets.json` store (Phase 3 P3-45) |
+| POST | `/api/presets/{name}/undo` | Yes | Undo an applied preset — restores the snapshot exactly; idempotent; user-edited prompt/agent rows are kept and reported as `retained_modified` (Phase 3 P3-45) |
 | GET | `/api/runs/{run_id}/tool-journal` | Yes | Tool-call journal for a run — exactly-once execution record (Phase 3 P3-3) |
 | GET | `/api/runs/{run_id}/board` | Yes | Live run board derived from the run's recorded steps — lifecycle or loop shape, stage cards with provider/cost/quality, waiting gate, replay timeline (Phase 3 P3-11) |
 | POST | `/api/runs/estimate` | Yes | Pre-run cost estimate + scored provider decision log from the real routing scores; unknown price/latency stays null, never invented (Phase 3 P3-11) |
