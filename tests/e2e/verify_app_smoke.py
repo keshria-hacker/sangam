@@ -5072,7 +5072,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tune.click()
             style = tuning.get_by_role('combobox', name='Output style')
             expect(style.locator('option')).to_have_text([
-                'Standard', 'Concise', 'Detailed', 'Formal', 'Educational', 'ADHD-friendly', 'No-slop',
+                'Standard', 'Concise', 'Detailed', 'Formal', 'Educational', 'Concise replies', 'No-slop',
             ])
             style.select_option('concise')
             max_tokens.select_option('2048')

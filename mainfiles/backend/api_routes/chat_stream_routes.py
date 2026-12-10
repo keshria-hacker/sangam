@@ -33,7 +33,7 @@ from ..memory import (
     recall,
 )
 from ..models import (
-    Chat, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin, ChatTurnFailure, Message, Project, ProjectSavedReply, SavedChatArtifact,
+    Chat, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin, ChatTurnFailure, Message, Project, ProjectPlanItem, ProjectSavedReply, SavedChatArtifact,
     SavedChatCode, UploadedFile,
 )
 from ..rag import TOP_K as RAG_TOP_K
@@ -1151,18 +1151,57 @@ async def chat_stream(  # noqa: PLR0912
     # style for this reply. When off, the prompt path is unchanged.
     # Placed after memory injection and before context truncation so
     # the block is counted by the token budget like any system msg.
+    # P3-58 ("Concise replies", D-P58-3): the pack is active for the
+    # per-chat Tune override (output_style "adhd") as well as for the
+    # user-level setting; any other explicit style opts out. When
+    # active, a one-line state strip is ALSO built from session state
+    # (D-P58-2: current project / open plan task / last decision
+    # learning — never model-generated) and carried in
+    # generation_details as ``state_strip`` so the UI renders it above
+    # the reply and history reloads keep it. When the pack is off,
+    # nothing is computed here: no extra queries, prompt unchanged.
+    concise_state_strip = None
     try:
-        from ..response_quality.adhd import (
-            adhd_style_enabled,
+        from backend.response_quality.adhd import (
             apply_adhd_style_to_messages,
+            build_state_strip,
+            concise_replies_active,
         )
 
         _adhd_pref = await get_user_preference(db, current_user.id, request)
         _adhd_settings = _adhd_pref.settings_json if _adhd_pref else None
-        if payload.output_style == "adhd" or (
-            payload.output_style == "normal" and adhd_style_enabled(_adhd_settings)
-        ):
+        if concise_replies_active(payload.output_style, _adhd_settings):
             messages = apply_adhd_style_to_messages(messages)
+            if project is not None:
+                _open_task = await db.scalar(select(ProjectPlanItem).where(
+                    ProjectPlanItem.project_id == project.id,
+                    ProjectPlanItem.kind == "task",
+                    ProjectPlanItem.state == "in_progress",
+                ).order_by(ProjectPlanItem.created_at, ProjectPlanItem.id))
+                if _open_task is None:
+                    _open_task = await db.scalar(select(ProjectPlanItem).where(
+                        ProjectPlanItem.project_id == project.id,
+                        ProjectPlanItem.kind == "task",
+                        ProjectPlanItem.state == "todo",
+                    ).order_by(ProjectPlanItem.created_at, ProjectPlanItem.id))
+                _last_decision = None
+                try:
+                    from backend import learnings as _learnings_lib  # noqa: PLC0415 — lazy import keeps the chat path light
+
+                    _decisions = _learnings_lib.list_learnings(
+                        str(current_user.id), scope="project",
+                        scope_id=project.id, kind="decision")
+                    if not _decisions:
+                        _decisions = _learnings_lib.list_learnings(
+                            str(current_user.id), scope="personal", kind="decision")
+                    if _decisions:
+                        _last_decision = _decisions[0].get("title") or None
+                except Exception as exc:  # noqa: BLE001 — a missing learning never breaks chat
+                    logger.warning("Concise-replies last-decision lookup failed: %s", exc)
+                concise_state_strip = build_state_strip(
+                    project_name=project.name,
+                    open_task_title=_open_task.title if _open_task is not None else None,
+                    last_decision_title=_last_decision)
     except Exception as exc:  # noqa: BLE001 — style must never break chat
         logger.warning("ADHD style injection failed: %s", exc)
 
@@ -1358,6 +1397,12 @@ async def chat_stream(  # noqa: PLR0912
                     "duration_ms": duration_ms,
                     "output_style": payload.output_style,
                     "task_mode": payload.task_mode,
+                    # P3-58 (D-P58-2): one-line state strip from session
+                    # state, present only when the Concise replies pack
+                    # is on and at least one part exists; the UI renders
+                    # it above the reply, history reloads keep it.
+                    **({"state_strip": concise_state_strip}
+                       if concise_state_strip is not None else {}),
                     "web_search": search_allowed,
                     "web_search_auto": web_search_auto,
                     # P3-40: the deterministic answer widget(s) for
@@ -1753,15 +1798,27 @@ async def chat_stream(  # noqa: PLR0912
                 if guidance is not None and ri_config.UNCERTAINTY_HEDGING_ENABLED:
                     try:
                         # Phase 8 C: user noSlop/adhdFriendly settings override env.
+                        # P3-58: the per-chat style choice drives the
+                        # post-processor the same way it drives the
+                        # prompt overlay (concise_replies_active): the
+                        # "adhd" override turns it on even when the
+                        # setting is off, and any other explicit style
+                        # turns it off even when the setting is on —
+                        # before this fix the setting alone decided, so
+                        # a "Concise"/"Formal"/"Detailed" reply still
+                        # got the pack's list cap. A default-style turn
+                        # with no setting keeps the env fallback
+                        # (_adhd stays None -> QUALITY_ADHD_FRIENDLY).
                         _no_slop = None
-                        _adhd = None
+                        _adhd = True if payload.output_style == "adhd" else (
+                            False if payload.output_style not in (None, "normal") else None)
                         try:
                             _pref = await get_user_preference(stream_db, current_user.id, request)
                             if _pref and _pref.settings_json:
                                 _s = json.loads(_pref.settings_json)
                                 if 'noSlop' in _s:
                                     _no_slop = bool(_s['noSlop'])
-                                if 'adhdFriendly' in _s:
+                                if 'adhdFriendly' in _s and _adhd is None:
                                     _adhd = bool(_s['adhdFriendly'])
                         except Exception:
                             pass

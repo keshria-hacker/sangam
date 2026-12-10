@@ -35,7 +35,10 @@ export const OUTPUT_STYLE_OPTIONS = [
   { v: 'verbose', l: 'Detailed' },
   { v: 'formal', l: 'Formal' },
   { v: 'teacher', l: 'Educational' },
-  { v: 'adhd', l: 'ADHD-friendly' },
+  // P3-58: the wire value stays 'adhd' (persisted user settings +
+  // per-request payloads) but the UI never shows that framing —
+  // the pack is just "Concise replies".
+  { v: 'adhd', l: 'Concise replies' },
   { v: 'no-slop', l: 'No-slop' },
 ];
 
@@ -159,7 +162,13 @@ export const SETTINGS_SCHEMA = [
     default: 'normal', category: 'writing' },
   { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time. Edit only — use the Clean up AI clichés preview Detect mode to audit without rewriting.', type: 'boolean',
     default: false, category: 'writing' },
-  { key: 'adhdFriendly', label: 'ADHD-friendly formatting', description: 'Short sections, short lists (caps lists at 5), no throat-clearing openers.', type: 'boolean',
+  // P3-58 "Concise replies" style pack (10-rule action-first output
+  // discipline): lead with the next action, numbered steps, one next
+  // step, lists capped at 5, no preamble or closers, plus a one-line
+  // state strip above each reply. The storage key stays
+  // 'adhdFriendly' so existing saved settings keep working; the UI
+  // never shows the skill's name or framing.
+  { key: 'adhdFriendly', label: 'Concise replies', description: 'Action-first replies: lead with the next action, numbered steps, one concrete next step, lists capped at 5, no preamble or closers. Adds a one-line state strip (project, next task, last decision) above each reply.', type: 'boolean',
     default: false, category: 'writing' },
   { key: 'formality', label: 'Formality', description: 'How formal replies should read.', type: 'select',
     options: [{ v: 'casual', l: 'Casual' }, { v: 'neutral', l: 'Neutral' }, { v: 'formal', l: 'Formal' }],
