@@ -21,6 +21,12 @@ class ToolDefinition(BaseModel):
     read_only: bool = True
     category: str = "general"  # "web", "file", "code", "general"
     requires_confirmation: bool = False
+    # Phase 3 P3-63 (D-P63-6): cost tier — the survey's cost-declaring
+    # tool note. Destructiveness was ALREADY declared above
+    # (safety_level / read_only / requires_confirmation); only the
+    # cost tier was missing, so only it is added here. "free" is the
+    # default: a tier is never guessed per tool.
+    cost_tier: str = "free"  # "free", "compute", "llm", "gpu"
 
 
 class ToolCall(BaseModel):

@@ -293,6 +293,7 @@ async def init_db() -> None:
         embedding_guard,  # noqa: F401 — P3-64: same lazy-import trap
         hook_monitor,
         phone_approval,
+        quality_loop,  # noqa: F401 — P3-63: same lazy-import trap as durable_conversations
         run_memory,  # noqa: F401 — P3-64: same lazy-import trap
     )
     from .models import message_history_index
@@ -313,6 +314,7 @@ async def reset_db() -> None:
         hook_monitor,
         models,
         phone_approval,
+        quality_loop,  # P3-63: same trap as durable_conversations
         run_memory,
     )
     async with engine.begin() as conn:

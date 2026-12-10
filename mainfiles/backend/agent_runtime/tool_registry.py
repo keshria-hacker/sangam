@@ -69,6 +69,22 @@ class AgentToolRegistry:
     def definition(self, name: str) -> Any | None:
         return self._registry.get(name)
 
+    # ------------------------------------------------- cost / safety (P3-63)
+    def tool_cost_tier(self, name: str) -> str:
+        """The declared cost tier for a tool (``free`` / ``compute`` /
+        ``llm`` / ``gpu``). Unregistered tools report ``free`` — a
+        tier is never guessed; the default is the cheapest claim."""
+        tool = self._registry.get(name)
+        tier = getattr(tool, "cost_tier", None) if tool is not None else None
+        return tier if tier in {"free", "compute", "llm", "gpu"} else "free"
+
+    def tool_safety_level(self, name: str) -> str:
+        """The already-declared destructiveness for a tool
+        (``safe`` / ``caution`` / ``destructive``)."""
+        tool = self._registry.get(name)
+        level = getattr(tool, "safety_level", None) if tool is not None else None
+        return level if level in {"safe", "caution", "destructive"} else "safe"
+
     # ------------------------------------------------------------ schemas
     def schema(self, name: str) -> dict | None:
         """The OpenAI function entry for one tool, or None."""

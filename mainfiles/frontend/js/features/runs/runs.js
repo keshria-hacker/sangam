@@ -195,6 +195,8 @@ export function renderRunsTab(bodyEl) {
         <button type="button" class="btn-secondary" data-runs-link="media">See media jobs in Media jobs</button>
         <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs in Workflows</button>
       </div>
+      <h3 id="qualityTitle">Quality loop</h3>
+      <div id="qualityLoop" role="region" aria-labelledby="qualityTitle"><p class="settings-hint">Loading…</p></div>
     </section>`;
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
   const history = { query: '', kind: '', offset: 0, controller: null, detailController: new AbortController() };
@@ -298,6 +300,15 @@ export function renderRunsTab(bodyEl) {
   };
   renderLive(bodyEl, snapshot);
   void loadAll(bodyEl);
+  // Phase 3 P3-63: the quality-loop panel (capability graph, datasets,
+  // compare-models, measurements) lives in its own module; a failed
+  // panel load never breaks the Runs tab.
+  const qualityEl = bodyEl.querySelector('#qualityLoop');
+  if (qualityEl) {
+    import('./quality.js').then((m) => m.renderQualityPanel(qualityEl)).catch(() => {
+      qualityEl.innerHTML = '<p class="settings-hint">Quality loop unavailable.</p>';
+    });
+  }
   return snapshot.dispose;
 }
 
@@ -1277,6 +1288,7 @@ async function loadRunDetails(details, id, signal) {
       ${memoryLine}
       ${approachLine}
       ${reviewActions}
+      <div data-run-quality><p class="settings-hint" role="status">Loading quality score…</p></div>
       ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
       ${steps.length > 100 ? `<p class="settings-hint">Showing 100 of ${steps.length} steps.</p>` : ''}`;
@@ -1355,6 +1367,13 @@ async function loadRunDetails(details, id, signal) {
         }
       };
       attachBoardControls(boardEl, { id, run, board, steps, signal, reload: reloadBoard });
+    }
+    // Phase 3 P3-63: the run's quality score + per-check basis, from
+    // the recorded trace only. A failed score fetch leaves the
+    // placeholder text; the detail never goes blank for it.
+    const qualityEl = body.querySelector('[data-run-quality]');
+    if (qualityEl) {
+      import('./quality.js').then((m) => m.renderRunQuality(qualityEl, id)).catch(() => {});
     }
     details.dataset.loaded = 'true';
   } catch (error) {
