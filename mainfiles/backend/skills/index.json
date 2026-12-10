@@ -61,20 +61,33 @@
       "version": "1.0.0"
     },
     {
-      "description": "Core research workflows \u2014 literature review, data analysis, citation hygiene. A starter set inspired by the 177-skill science pack library.",
+      "description": "Core research workflows \u2014 literature review and synthesis, data analysis and statistics, evidence-traceable writing, citation hygiene and management. A curated starter set inspired by the 177-skill science pack library (K-Dense-AI/scientific-agent-skills); every skill carries its own validation checklist that the agent loop must run before declaring the step done.",
       "name": "science-essentials",
       "skills": [
         "literature-review",
         "data-analysis",
         "citation-hygiene",
         "science-lit-review",
-        "citation-verify"
+        "citation-verify",
+        "statistical-analysis",
+        "network-analysis",
+        "publication-figures",
+        "large-scale-processing",
+        "exploratory-data-analysis",
+        "hypothesis-generation",
+        "scientific-brainstorming",
+        "evidence-traceable-writing",
+        "citation-management",
+        "scientific-document-processing"
       ],
       "source": "sangam-native",
-      "template_files": [],
+      "template_files": [
+        "literature-synthesis",
+        "research-report"
+      ],
       "templates": [],
       "themes": [],
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "description": "Spec-Driven Development workflow \u2014 constitution, specify, plan, tasks, implement. Turns vague ideas into verified working software.",
