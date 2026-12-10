@@ -42,6 +42,8 @@ class AgentIn(BaseModel):
     approval_policy: str = Field(default="default", max_length=20)
     # 0 = no cap; otherwise a rough USD budget applied to each run
     cost_budget: float = Field(default=0.0, ge=0, le=100)
+    # P3-33: expose this agent as an MCP server (default off).
+    mcp_enabled: bool = False
 
 
 class AgentRunIn(BaseModel):
@@ -70,6 +72,7 @@ def _out(agent: CustomAgent) -> dict:
         "max_steps": agent.max_steps,
         "approval_policy": agent.approval_policy or "default",
         "cost_budget": float(agent.cost_budget or 0.0),
+        "mcp_enabled": bool(getattr(agent, "mcp_enabled", False)),
         "created_at": agent.created_at.isoformat() if agent.created_at else None,
         "updated_at": agent.updated_at.isoformat() if agent.updated_at else None,
     }
@@ -317,6 +320,7 @@ async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
         max_steps=payload.max_steps,
         approval_policy=policy,
         cost_budget=payload.cost_budget,
+        mcp_enabled=bool(payload.mcp_enabled),
     )
     db.add(agent)
     await db.commit()
@@ -347,6 +351,7 @@ async def update_agent(agent_id: str, payload: AgentIn, db: AsyncSession = Depen
                             detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
     agent.approval_policy = policy
     agent.cost_budget = payload.cost_budget
+    agent.mcp_enabled = bool(payload.mcp_enabled)
     await db.commit()
     await db.refresh(agent)
     return _out(agent)

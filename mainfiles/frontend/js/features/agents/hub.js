@@ -3,7 +3,7 @@
  *
  * Exports renderAgentHub(bodyEl). Parent wires it as a tab renderer.
  */
-import { apiFetch, parseSSE } from '../../shared/http.js';
+import { apiFetch, getApiBaseUrl, parseSSE } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
@@ -259,7 +259,7 @@ async function loadMine(bodyEl) {
         <div class="hub-card-head"><i class="fa-solid fa-robot"></i><strong>${escapeHtml(a.name)}</strong></div>
         <p>${escapeHtml(a.description || 'No description.')}</p>
         <div class="hub-tools">${(a.tool_names || []).map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
-        <div class="settings-hint">${escapeHtml(a.approval_policy || 'default')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}</div>
+        <div class="settings-hint">${escapeHtml(a.approval_policy || 'default')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}${a.mcp_enabled ? ' · <span data-mcp-badge>MCP server on</span>' : ''}</div>
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
@@ -313,6 +313,30 @@ async function loadMine(bodyEl) {
 
 const agentFormReads = new WeakMap();
 
+/** P3-33: the agent's MCP endpoint — same origin as the API base, minus /api. */
+function mcpEndpointUrl(agentId) {
+  return `${getApiBaseUrl().replace(/\/api\/?$/, '')}/mcp/agents/${agentId}`;
+}
+
+/** P3-33: Claude Desktop-style client config for one agent (no real credential inside). */
+function mcpClientConfig(agent) {
+  const slug = (agent.name || 'sangam-agent').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'sangam-agent';
+  return JSON.stringify({ mcpServers: { [`sangam-${slug}`]: {
+    url: mcpEndpointUrl(agent.id),
+    headers: { Authorization: 'Bearer <your Sangam API token>' },
+  } } }, null, 2);
+}
+
+async function copyMcpText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast({ type: 'success', title: `${label} copied` });
+  } catch {
+    showToast({ type: 'error', title: `Could not copy ${label}` });
+  }
+}
+
 async function openForm(bodyEl, agent) {
   agentFormReads.delete(bodyEl);
   const wrap = bodyEl.querySelector('#hubFormWrap');
@@ -349,6 +373,19 @@ async function openForm(bodyEl, agent) {
         <option value="always_ask"${agent?.approval_policy === 'always_ask' ? ' selected' : ''}>Always ask (approve every tool)</option>
       </select></label>
       <label>Cost budget (USD, 0 = no limit)<input type="number" name="cost_budget" min="0" max="100" step="0.01" value="${agent?.cost_budget || 0}" class="provider-key-input"></label>
+      <fieldset class="hub-tools-field"><legend>MCP server</legend>
+        <label class="popover-check"><input type="checkbox" name="mcp_enabled" data-mcp-toggle${agent?.mcp_enabled ? ' checked' : ''}> <span>Expose this agent as an MCP server</span></label>
+        <p class="settings-hint">When on, MCP clients (e.g. Claude Desktop) can list and call this agent's tools at the endpoint below, with your Sangam sign-in. When off, the endpoint answers 404 and never runs the agent.</p>
+        <div data-mcp-details hidden>
+          ${isEdit ? `
+          <label>Endpoint<input type="text" readonly value="${escapeHtml(mcpEndpointUrl(agent.id))}" data-mcp-endpoint class="provider-key-input"></label>
+          <button type="button" class="btn-secondary btn-sm" data-mcp-copy-endpoint>Copy endpoint URL</button>
+          <label>Client config (Claude Desktop)<textarea readonly rows="8" data-mcp-config class="provider-key-input">${escapeHtml(mcpClientConfig(agent))}</textarea></label>
+          <button type="button" class="btn-secondary btn-sm" data-mcp-copy-config>Copy client config</button>
+          <p class="settings-hint">Replace <code>&lt;your Sangam API token&gt;</code> with a token from your account. The config never contains a real credential.</p>`
+          : '<p class="settings-hint">Save the agent first — the endpoint URL and client config appear here once it exists.</p>'}
+        </div>
+      </fieldset>
       <div class="hub-form-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save' : 'Create'}</button>
         <button type="button" class="btn-secondary btn-sm" id="hubFormCancel">Cancel</button>
@@ -358,6 +395,19 @@ async function openForm(bodyEl, agent) {
   // Fill the model list after the form is visible — discovery can be slow or
   // blocked, and the form must never wait on it to appear.
   const form = wrap.querySelector('#hubForm');
+  // P3-33: the MCP details block follows the toggle (edit mode only has
+  // an endpoint to show; a new agent gets one after its first save).
+  const mcpToggle = form.querySelector('[data-mcp-toggle]');
+  const mcpDetails = form.querySelector('[data-mcp-details]');
+  const syncMcpDetails = () => { if (mcpDetails) mcpDetails.hidden = !mcpToggle?.checked; };
+  mcpToggle?.addEventListener('change', syncMcpDetails);
+  syncMcpDetails();
+  form.querySelector('[data-mcp-copy-endpoint]')?.addEventListener('click', () => {
+    copyMcpText(form.querySelector('[data-mcp-endpoint]')?.value || '', 'Endpoint URL');
+  });
+  form.querySelector('[data-mcp-copy-config]')?.addEventListener('click', () => {
+    copyMcpText(form.querySelector('[data-mcp-config]')?.value || '', 'Client config');
+  });
   // SG-0720: knowledge sources live outside the form so their controls
   // never pollute the form's draft fingerprint or submit payload.
   loadAgentKnowledge(wrap.querySelector('#hubKnowledge'), isEdit ? agent.id : null);
@@ -404,6 +454,7 @@ async function openForm(bodyEl, agent) {
       max_steps: parseInt(fd.get('max_steps'), 10) || 8,
       approval_policy: fd.get('approval_policy') || 'default',
       cost_budget: parseFloat(fd.get('cost_budget')) || 0,
+      mcp_enabled: fd.get('mcp_enabled') === 'on',
     };
     saving = true;
     form.setAttribute('aria-busy', 'true');

@@ -20,6 +20,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from .api import public_router
 from .api import router as api_router
+from .api_routes.agent_mcp_routes import mcp_router
 from .auth import bind_tool_owner, get_current_user, verify_csrf
 from .auth import router as auth_router
 from .config import APP_VERSION, BASE_DIR, settings
@@ -605,6 +606,12 @@ def create_app() -> FastAPI:
     # Protected endpoints (require valid Bearer token)
     app.include_router(api_router, prefix=settings.API_PREFIX, dependencies=[Depends(bind_tool_owner)])
     app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depends(get_current_user)])
+    # P3-33: per-agent MCP server. Mounted WITHOUT an /api prefix on
+    # purpose — it is a protocol endpoint for MCP clients, not part of
+    # the REST API surface, so the /api route table (§13.2) and its
+    # drift pin are unaffected. Same auth as the API (bind_tool_owner
+    # implies get_current_user); no anonymous access.
+    app.include_router(mcp_router, dependencies=[Depends(bind_tool_owner)])
 
     # Foundation F6: versioned API aliases. /api/v1/* mirrors /api/* so future
     # breaking changes can ship under /api/v2 while clients migrate.

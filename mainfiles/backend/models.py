@@ -509,6 +509,11 @@ class CustomAgent(Base):
     approval_policy: Mapped[str] = mapped_column(String(20), default="default")
     # 0 = no limit; otherwise a rough USD budget for each run of this agent
     cost_budget: Mapped[float] = mapped_column(default=0.0)
+    # P3-33: expose this agent as an MCP server (per-agent toggle,
+    # default off). When False the /mcp/agents/{id} endpoint answers
+    # 404 and never runs the agent. No Alembic revision in this batch
+    # (coordinator adds one afterwards if this column lands).
+    mcp_enabled: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)
