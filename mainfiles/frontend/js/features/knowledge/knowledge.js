@@ -1503,9 +1503,33 @@ async function retrieveDocuments(bodyEl) {
     }
     box.innerHTML = results.map((r) => {
       const c = r.citation || {};
+      // P3-25 (#88 RAG-Anything): modality chip (non-text only),
+      // belongs_to section chain, and the structured interpretation
+      // for table / equation elements — the element is shown with its
+      // context, not as a lone flattened chunk.
+      const modality = r.modality || 'text';
+      const modalityChip = modality !== 'text'
+        ? `<span class="kn-chip" style="--chip-color:${TYPE_COLORS.document}">${escapeHtml(modality)}</span>` : '';
+      const chain = Array.isArray(r.context_chain) ? r.context_chain : [];
+      const chainLine = chain.length > 1
+        ? `<br><span class="settings-hint">${escapeHtml(chain.slice(1).map((n) => n.label).join(' › '))}</span>` : '';
+      const interp = r.interpretation || null;
+      let interpLine = '';
+      if (interp && modality === 'table') {
+        const trends = Array.isArray(interp.trends) && interp.trends.length
+          ? ` — ${escapeHtml(interp.trends.join('; '))}` : '';
+        interpLine = `<br><span class="settings-hint">Table: ${escapeHtml((interp.headers || []).join(', '))} · ${interp.row_count || 0} rows${trends}</span>`;
+      } else if (interp && modality === 'equation') {
+        interpLine = `<br><span class="settings-hint">Equation: ${escapeHtml(interp.latex || '')}</span>`;
+      } else if (interp && modality === 'visual') {
+        interpLine = `<br><span class="settings-hint">Image: ${escapeHtml(interp.alt || 'untitled')} · caption pending a vision model</span>`;
+      }
+      const incomplete = r.context_complete === false
+        ? `<br><span class="settings-hint">Context incomplete — indexed before structural metadata was added.</span>` : '';
       return `<div class="kn-mem">
         <span class="kn-chip" style="--chip-color:${TYPE_COLORS.document}">${escapeHtml(c.source || 'vector')}</span>
-        <span class="kn-mem-content"><strong>${escapeHtml(c.filename || r.filename || '')}</strong>${c.chunk_index != null ? ` · chunk ${c.chunk_index}` : ''}<br>${escapeHtml(c.excerpt || r.text || '')}</span>
+        ${modalityChip}
+        <span class="kn-mem-content"><strong>${escapeHtml(c.filename || r.filename || '')}</strong>${c.chunk_index != null ? ` · chunk ${c.chunk_index}` : ''}<br>${escapeHtml(c.excerpt || r.text || '')}${chainLine}${interpLine}${incomplete}</span>
       </div>`;
     }).join('');
   } catch {

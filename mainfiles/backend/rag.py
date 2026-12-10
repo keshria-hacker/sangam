@@ -29,6 +29,7 @@ RAG never takes down a chat request.
 #
 
 import importlib
+import json
 import logging
 import os
 import re
@@ -250,10 +251,40 @@ def index_document(file_id: str, text: str, filename: str) -> int:
 
         collection = _get_collection()
         ids = [f"{file_id}_{i}" for i in range(len(chunks))]
-        metadatas: list[dict[str, Any]] = [
-            {"file_id": file_id, "filename": filename, "chunk_index": i}
-            for i in range(len(chunks))
-        ]
+        # P3-25 (#88 RAG-Anything, ADAPT): belongs_to hierarchy at
+        # ingest. Each text chunk is tagged with its section and its
+        # document -> section chain, and table / equation / image
+        # elements are indexed as first-class element chunks alongside
+        # the text (same add, same file_id filter). Plain-text docs
+        # produce zero element chunks, so existing counts are unchanged.
+        from backend.multimodal_rag import (  # noqa: PLC0415 — lazy: multimodal_rag imports rag helpers
+            assign_chunk_sections,
+            element_chunks_for,
+            parse_document_structure,
+        )
+
+        structure = parse_document_structure(text, file_id, filename)
+        sections = assign_chunk_sections(text, chunks, structure)
+        metadatas: list[dict[str, Any]] = []
+        for i in range(len(chunks)):
+            sec = sections[i]
+            chain = [
+                {"id": f"doc:{file_id}", "kind": "document",
+                 "label": filename},
+                {"id": sec["section_id"], "kind": "section",
+                 "label": sec["section_title"]},
+            ]
+            metadatas.append({
+                "file_id": file_id, "filename": filename, "chunk_index": i,
+                "element_kind": "text",
+                "section_id": sec["section_id"],
+                "section_title": sec["section_title"],
+                "belongs_to": json.dumps(chain),
+            })
+        element_chunks = element_chunks_for(file_id, text, filename)
+        all_ids = ids + [e["id"] for e in element_chunks]
+        all_docs = chunks + [e["text"] for e in element_chunks]
+        all_metas = metadatas + [e["metadata"] for e in element_chunks]
 
         # Re-indexing a file is a normal operation (for example after a
         # replaced upload).  Remove stale chunks first so the existing
@@ -267,15 +298,15 @@ def index_document(file_id: str, text: str, filename: str) -> int:
 
         add_embedded(
             collection,
-            ids=ids,
-            documents=chunks,
-            metadatas=metadatas,
+            ids=all_ids,
+            documents=all_docs,
+            metadatas=all_metas,
         )
 
         logger.info(
-            "Indexed %d chunks for file %s (%s)", len(chunks), file_id, filename
+            "Indexed %d chunks for file %s (%s)", len(all_ids), file_id, filename
         )
-        return len(chunks)
+        return len(all_ids)
     except Exception:
         logger.exception("index_document(%s) failed", file_id)
         return -1
@@ -359,6 +390,16 @@ def retrieve_relevant_chunks(
 # Hybrid retrieval (Phase 2)
 # ---------------------------------------------------------------------------
 
+def _candidate_id(meta: dict[str, Any], i: int) -> str:
+    """Stable fusion key for a chunk. Element chunks carry no
+    ``chunk_index`` (P3-25) — keying them ``{file_id}_None`` would
+    collapse every element of one file into a single fused entry —
+    so element chunks key on their ``element_id`` instead."""
+    if meta.get("element_id"):
+        return f"{meta.get('file_id', '')}_{meta.get('element_id')}"
+    return f"{meta.get('file_id', '')}_{meta.get('chunk_index', i)}"
+
+
 def retrieve_hybrid_chunks(
     query: str,
     file_ids: list[str],
@@ -403,12 +444,23 @@ def retrieve_hybrid_chunks(
                 continue
             meta = metas[i] if i < len(metas) else {}
             vector_candidates.append({
-                "id": f"{meta.get('file_id', '')}_{meta.get('chunk_index', i)}",
+                "id": _candidate_id(meta, i),
                 "text": doc,
                 "filename": meta.get("filename", ""),
                 "file_id": meta.get("file_id", ""),
                 "chunk_index": meta.get("chunk_index"),
                 "vector_score": dists[i] if i < len(dists) else None,
+                # P3-25 (#88 RAG-Anything): multimodal metadata rides
+                # through so the multimodal wrapper can enrich results
+                # (chain, section, interpretation). Absent on legacy
+                # chunks — the wrapper flags those context-incomplete.
+                "element_kind": meta.get("element_kind", "text"),
+                "element_id": meta.get("element_id"),
+                "section_id": meta.get("section_id"),
+                "section_title": meta.get("section_title"),
+                "belongs_to": meta.get("belongs_to"),
+                "interpretation": meta.get("interpretation"),
+                "caption": meta.get("caption"),
             })
         if not vector_candidates:
             return []
@@ -452,11 +504,19 @@ def retrieve_hybrid_chunks(
                     continue
                 meta = pool_metas[i] if i < len(pool_metas) else {}
                 keyword_candidates.append({
-                    "id": f"{meta.get('file_id', '')}_{meta.get('chunk_index', i)}",
+                    "id": _candidate_id(meta, i),
                     "text": doc,
                     "filename": meta.get("filename", ""),
                     "file_id": meta.get("file_id", ""),
                     "chunk_index": meta.get("chunk_index"),
+                    # P3-25: same multimodal passthrough as the vector side.
+                    "element_kind": meta.get("element_kind", "text"),
+                    "element_id": meta.get("element_id"),
+                    "section_id": meta.get("section_id"),
+                    "section_title": meta.get("section_title"),
+                    "belongs_to": meta.get("belongs_to"),
+                    "interpretation": meta.get("interpretation"),
+                    "caption": meta.get("caption"),
                 })
         except Exception:
             logger.exception("hybrid keyword pool fetch failed; vector-only")

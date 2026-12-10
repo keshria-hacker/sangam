@@ -221,7 +221,13 @@ def test_docs_table_matches_live_routes():
     # consolidation (this batch does not touch ARCHITECTURE.md), so the
     # set-equality assertion below reports exactly those rows missing
     # until they land.
-    assert len(live) == 688, f"expected 688 live routes, found {len(live)}"
+    # P3-25 (2026-12-10): +1 route — GET
+    # /api/knowledge/documents/{file_id}/structure — pin moves
+    # 688 -> 689; the §13.2 table row belongs to the coordinator's doc
+    # consolidation (this batch does not touch ARCHITECTURE.md), so the
+    # set-equality assertion below reports exactly that row missing
+    # until it lands.
+    assert len(live) == 689, f"expected 689 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in

@@ -180,12 +180,15 @@ async def get_knowledge_graph(
     include_code: bool = Query(default=False),
     max_nodes: int = Query(default=200, le=500),
     as_of: str | None = Query(default=None),
+    include_structure: bool = Query(default=False),
 ):
     """Unified knowledge graph: memories, documents, code, chats,
     plus memory-graph relations (entity nodes, predicate edges with
     confidence + source_ref). ``as_of`` (ISO datetime) filters
     relations to those true at that instant; without it, relations
-    true right now are shown."""
+    true right now are shown. ``include_structure`` (P3-25) adds
+    per-document section + element nodes with ``belongs_to`` edges,
+    recomputed from each document's stored text."""
     # Documents (uploaded files)
     files = (await db.execute(select(UserFile).where(UserFile.visible_to(user.id)).limit(100))).scalars().all()
     documents = [
@@ -233,10 +236,22 @@ async def get_knowledge_graph(
         except Exception:
             pass
 
+    # P3-25: document structures for the belongs_to hierarchy —
+    # recomputed from stored text, only when asked for.
+    structures = None
+    if include_structure:
+        from ..multimodal_rag import structure_out
+
+        structures = [
+            structure_out(f.id, f.filename, f.extracted_text or "")
+            for f in files
+        ]
+
     return build_knowledge_graph(
         memories=memories, documents=documents,
         code_graph=code_g, chats=chat_dicts, max_nodes=max_nodes,
         relations=relations, as_of=as_of,
+        structures=structures if include_structure else None,
     )
 
 
@@ -268,7 +283,7 @@ async def retrieve_knowledge(
     (``none`` | ``query-rewrite`` | ``web-search``) are always in
     the response, and every citation carries its grade.
     """
-    from ..rag import retrieve_hybrid_chunks
+    from ..multimodal_rag import retrieve_multimodal_chunks
     from ..rag_visibility import rag_visible_file_ids
 
     ids = [f.strip() for f in file_ids.split(",") if f.strip()]
@@ -279,7 +294,10 @@ async def retrieve_knowledge(
     # owned ones out of the global sweep.
     ids = list(await rag_visible_file_ids(
         db, user.id, ids or None, limit=None if ids else 200))
-    results = retrieve_hybrid_chunks(q, ids, top_k=top_k) if ids else []
+    # P3-25 (#88 RAG-Anything): multimodal retrieval — hybrid results
+    # enriched with belongs_to chains + interpretations, modality-aware
+    # reranked, section-coherent. Same grade / fallback contract.
+    results = retrieve_multimodal_chunks(q, ids, top_k=top_k) if ids else []
     grade, top_score = grade_results(results, threshold=grade_threshold, query=q)
     if llm_grade and results:
         llm_score = await llm_grade_evidence(db, q, results, user_id=user.id)
@@ -291,7 +309,7 @@ async def retrieve_knowledge(
     if grade == "weak" and ids:
         rewritten = rewrite_query(q)
         if rewritten != q:
-            retried = retrieve_hybrid_chunks(rewritten, ids, top_k=top_k)
+            retried = retrieve_multimodal_chunks(rewritten, ids, top_k=top_k)
             if retried:
                 results = retried
                 used_query = rewritten
@@ -325,6 +343,27 @@ async def retrieve_knowledge(
             "grade": grade, "top_score": round(top_score, 4),
             "fallback_used": fallback_used,
             "results": results, "web_results": web_results}
+
+
+@router.get("/knowledge/documents/{file_id}/structure")
+async def get_document_structure(
+    file_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P3-25 (#88 RAG-Anything): the belongs_to hierarchy of one
+    document — sections + table/equation/image elements with their
+    chains and structured interpretations, recomputed from the stored
+    extracted text on read (no persisted copy to drift). 404 for an
+    unknown file or one not visible to the caller."""
+    from ..multimodal_rag import structure_out
+
+    record = await db.scalar(select(UserFile).where(
+        UserFile.id == file_id, UserFile.visible_to(user.id)))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return structure_out(record.id, record.filename,
+                         record.extracted_text or "")
 
 
 @router.post("/knowledge/ingest-url")
