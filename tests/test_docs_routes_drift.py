@@ -296,7 +296,10 @@ def test_docs_table_matches_live_routes():
     # ARCHITECTURE.md, so the table pin moves 727 -> 731 too.
     # Coordinator (2026-12-10): the 2 P3-37 + 6 P3-38 §13.2 rows landed
     # in ARCHITECTURE.md, so the table pin moves 731 -> 739 too.
-    assert len(table) == 739, f"expected 739 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-10): the 2 P3-39 §13.2 rows landed in
+    # ARCHITECTURE.md, so the table pin moves 739 -> 741 too (P3-40
+    # added no routes).
+    assert len(table) == 741, f"expected 741 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

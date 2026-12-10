@@ -1604,6 +1604,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/settings/providers/{provider_id}/auto-assign` | Yes | Test the provider key, then assign language/embedding role defaults on success only (Phase 3 P3-28) |
 | GET | `/api/settings/providers/{provider_id}/role-defaults` | Yes | Stored role defaults for one provider (404 when none assigned) (Phase 3 P3-28) |
 | GET | `/api/knowledge/graph` | Yes | Unified knowledge graph (Phase 3) |
+| GET | `/api/knowledge/graph/enrichers` | Yes | Registry of pluggable graph enrichers: small typed actions keyed by node type (file_imports, file_dependents, symbol_callers, symbol_callees, entity_related, entity_web_sources) with declared input/output types (Phase 3 P3-39) |
+| POST | `/api/knowledge/graph/enrich` | Yes | Run one enricher on one graph node; returns only the delta (new nodes/edges, each citing its source) — pure additions, never rewrites or deletes existing graph content; per-enricher failure → 200 with empty delta + `errors` (Phase 3 P3-39) |
 | GET | `/api/learnings` | Yes | List learnings (recorded decisions, gotchas, ruled-out approaches) with scope filters (Phase 3 P3-15) |
 | POST | `/api/learnings` | Yes | Save a learning as a file-backed Markdown record; defense scan refuses credentials (Phase 3 P3-15) |
 | GET | `/api/learnings/{learning_id}` | Yes | One learning with its overrides (Phase 3 P3-15) |
