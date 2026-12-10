@@ -143,7 +143,7 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
 
 @dataclass
 class AgentStep:
-    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict'
+    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict' | 'review'
     content: str
     tool_name: str = ""
     tool_args: dict = field(default_factory=dict)
@@ -443,7 +443,14 @@ async def run_agent(task: str, model_id: str, db: Any,
                     # ``tool_selector`` is an injectable
                     # ``select_tools``-shaped callable for tests.
                     max_tools_per_turn: int = 5,
-                    tool_selector: Any = None):
+                    tool_selector: Any = None,
+                    # Phase 3 P3-37: opt-in pre-flight scan (off by
+                    # default). When True, the prompt + tool list +
+                    # planned writes are scanned BEFORE the first
+                    # model call; a blocking finding yields a single
+                    # error step and the model is never called.
+                    preflight: bool = False,
+                    planned_writes: list[str] | None = None):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -582,6 +589,29 @@ async def run_agent(task: str, model_id: str, db: Any,
         {"role": "system", "content": system},
         {"role": "user", "content": task},
     ]
+
+    # Phase 3 P3-37: opt-in pre-flight scan, before the first model
+    # call. A block yields one error step and the run ends here — the
+    # provider is never called. A warn yields a thought step naming
+    # the findings and the run continues. Off by default, so existing
+    # flows keep their exact behaviour.
+    if preflight:
+        try:
+            from .enforced_loop import format_preflight_findings, preflight_scan  # noqa: PLC0415 — lazy: keeps the loop importable without the enforced-loop module
+            _scan = preflight_scan(
+                task, tool_names=list(allowed_tools),
+                planned_writes=planned_writes)
+            if _scan["blocked"]:
+                yield AgentStep(kind="error", content=(
+                    "Pre-flight scan blocked this run:\n"
+                    + format_preflight_findings(_scan)))
+                return
+            if _scan["findings"]:
+                yield AgentStep(kind="thought", content=(
+                    "Pre-flight scan warnings:\n"
+                    + format_preflight_findings(_scan)))
+        except Exception as exc:  # noqa: BLE001 — a scan failure never blocks the run
+            logger.warning("pre-flight scan failed, continuing: %s", exc)
 
     yield AgentStep(kind="thought", content="Agent starting…")
     if fired_skills:
@@ -1157,7 +1187,11 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                          error_storm_limit: int = 5,
                          project_id: str | None = None,
                          approval_policy: str = "default",
-                         approval_timeout: float = 120.0):
+                         approval_timeout: float = 120.0,
+                         # Phase 3 P3-37: pre-flight scan, threaded
+                         # through to run_agent (off by default).
+                         preflight: bool = False,
+                         planned_writes: list[str] | None = None):
     """Code Agent loop (tab). Yields AgentStep events.
 
     Phase 3 P3-16: ``approval_policy`` / ``approval_timeout`` thread
@@ -1189,6 +1223,9 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         project_id=project_id,
         approval_policy=approval_policy,
         approval_timeout=approval_timeout,
+        # Phase 3 P3-37: pre-flight scan, threaded through.
+        preflight=preflight,
+        planned_writes=planned_writes,
     ):
         # Map 'answer' to 'done' for the code-agent UI
         if step.kind == "answer":
@@ -1304,7 +1341,7 @@ def _gate_terminal_step(outcome: dict, stage_id: str) -> AgentStep | None:
     return None
 
 
-async def run_lifecycle_agent(task: str, model_id: str, db: Any,
+async def run_lifecycle_agent(task: str, model_id: str, db: Any,  # noqa: PLR0915 — one linear stage loop + the P3-37 review gate; splitting would scatter the stage state
                               max_iterations_per_stage: int = 4,
                               skip_stages: list[str] | None = None,
                               on_usage_detail: Any = None,
@@ -1312,7 +1349,16 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
                               user_id: str | None = None,
                               run_id: str | None = None,
                               approval_gates: list[str] | None = None,
-                              gate_poll_interval_s: float = 5.0):
+                              gate_poll_interval_s: float = 5.0,
+                              # Phase 3 P3-37: opt-in fresh-context
+                              # review after the build stage (off by
+                              # default) + opt-in pre-flight scan.
+                              # ``fresh_review_runner`` is an injectable
+                              # ``run_review_agent``-shaped runner.
+                              fresh_review: bool = False,
+                              preflight: bool = False,
+                              planned_writes: list[str] | None = None,
+                              fresh_review_runner: Any = None):
     """Run a task through the agent-run lifecycle (opt-in).
 
     One bounded ``run_agent`` turn per enabled stage, in lifecycle
@@ -1337,6 +1383,14 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
     waiting yields a ``cancelled`` step. ``run_id`` ties the run's
     tool approvals to its durable record (P3-3 inbox attribution —
     lifecycle runs previously had no run link at all).
+
+    P3-37 fresh-context review: when ``fresh_review`` is set, a
+    reviewer run with ONLY the task + the build stage's changed files
+    + the build output runs after the build stage (before test). Its
+    verdict is yielded as a ``kind="review"`` step; a ``block``
+    verdict yields an error step and ends the run — the run is never
+    marked done. An ``unknown`` verdict (the reviewer never stated
+    one) never blocks.
     """
     from .agent_runtime.lifecycle import (
         RunLifecycle, STAGE_IDS, stage_prompt,
@@ -1344,6 +1398,21 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
     from .agent_runtime.orchestration import TaskGraph
 
     gates = set(approval_gates or [])
+    # P3-37: opt-in pre-flight scan, before any stage runs. A block
+    # yields one error step and the lifecycle never starts.
+    if preflight:
+        from .enforced_loop import format_preflight_findings, preflight_scan  # noqa: PLC0415 — lazy
+        _scan = preflight_scan(task, tool_names=list(CODE_AGENT_TOOLS),
+                               planned_writes=planned_writes)
+        if _scan["blocked"]:
+            yield AgentStep(kind="error", content=(
+                "Pre-flight scan blocked this run:\n"
+                + format_preflight_findings(_scan)))
+            return
+        if _scan["findings"]:
+            yield AgentStep(kind="thought", content=(
+                "Pre-flight scan warnings:\n"
+                + format_preflight_findings(_scan)))
     lifecycle = RunLifecycle(skip_stages=skip_stages)
     first = lifecycle.start()
     yield AgentStep(kind="stage", content=f"Lifecycle started: {first.id}",
@@ -1358,6 +1427,10 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
     approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
     context: list[str] = []
     plan_graph: TaskGraph | None = None
+    # P3-37: files the build stage wrote, for the fresh-context
+    # reviewer (the reviewer's input is this list + the build output,
+    # never the build conversation).
+    build_changed_files: list[str] = []
     while True:
         current = lifecycle.current
         if current is None:
@@ -1420,6 +1493,13 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
             # appear in the P3-3 inbox (lifecycle runs had none).
             run_id=run_id,
         ):
+            # P3-37: collect the build stage's writes for the
+            # fresh-context reviewer.
+            if (stage_id == "build" and step.kind == "tool_call"
+                    and step.tool_name in ("write_file", "edit_file")):
+                _path = (step.tool_args or {}).get("path")
+                if _path and str(_path) not in build_changed_files:
+                    build_changed_files.append(str(_path))
             if step.kind == "answer":
                 final_answer = step.content
                 yield AgentStep(kind="done", content=step.content)
@@ -1440,6 +1520,33 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,
         yield AgentStep(kind="stage",
                         content=f"Stage completed: {stage_id} — {completed.output[:500]}",
                         stage=stage_id, stage_status="completed")
+        # P3-37: fresh-context review, after build, before test. The
+        # reviewer sees only the task + changed files + build output.
+        # A block verdict ends the run here — it is never marked done.
+        if stage_id == "build" and fresh_review:
+            from .enforced_loop import (  # noqa: PLC0415 — lazy
+                fresh_review_blocks,
+                review_step_content,
+                run_fresh_context_review,
+            )
+            _review = await run_fresh_context_review(
+                task, build_changed_files, completed.output,
+                model_id=model_id, db=db, user_id=user_id,
+                require_approval=approval_tools,
+                on_usage_detail=on_usage_detail,
+                review_runner=fresh_review_runner)
+            yield AgentStep(
+                kind="review", content=review_step_content(_review),
+                tool_args={"verdict": _review["verdict"],
+                           "findings": _review["findings"],
+                           "reviewer": "fresh-context"})
+            if fresh_review_blocks(_review["verdict"]):
+                yield AgentStep(kind="error", content=(
+                    "Fresh-context review blocked this run: "
+                    + "; ".join(
+                        f"{f['severity']}: {f['text']}"
+                        for f in _review["findings"][:3])))
+                return
     yield _lifecycle_summary_step(lifecycle, plan_graph)
 
 

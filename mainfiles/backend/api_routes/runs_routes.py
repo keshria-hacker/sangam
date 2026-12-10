@@ -25,6 +25,7 @@ from ..browser_agent import (
 )
 from ..contracts import PaginationParams, RunState, paginate, run_store
 from ..database import get_db
+from ..enforced_loop import latest_review_verdict
 from ..models import AgentRun
 from ..run_guardrails import RunResumeLink
 from .common import router
@@ -233,6 +234,10 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         "error": run.error, "steps": steps, "band": band,
         "recoverable": run.status == "interrupted",
         "resumed_from": resumed_from, "resumed_to": resumed_to,
+        # Phase 3 P3-37: the latest fresh-context review verdict
+        # recorded on the run (None when never reviewed — never a
+        # default verdict).
+        "review_verdict": latest_review_verdict(steps),
         "created_at": run.created_at.isoformat() if run.created_at else None,
     }
 
@@ -364,3 +369,85 @@ async def resume_run(run_id: str, db: AsyncSession = Depends(get_db),
         "note": ("Resume re-runs the task from the start as a new run; "
                  "the interrupted run keeps its checkpointed steps."),
     }
+
+
+@router.post("/runs/{run_id}/review")
+async def review_run(run_id: str, db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Fresh-context review of a finished run (Phase 3 P3-37).
+
+    A NEW reviewer run sees ONLY the run's task + the files it
+    changed + its final output — never the run's conversation — and
+    its verdict is appended to the run as a ``kind="review"`` step,
+    so GET /runs/{id} reports it. The run's own status never
+    changes: a ``block`` verdict on an already-finished run is
+    recorded evidence, not a retroactive failure (the blocking gate
+    lives in the lifecycle path, where the run has not finished yet).
+    """
+    from ..enforced_loop import review_step_content, run_fresh_context_review  # noqa: PLC0415 — lazy
+    from ..llm import default_model_id  # noqa: PLC0415 — lazy
+
+    run = await db.get(AgentRun, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    steps = []
+    with suppress(ValueError, TypeError):
+        steps = json.loads(run.steps_json or "[]")
+    task = run.title or ""
+    for prefix in ("Lifecycle: ", "Review: ", "Audit: "):
+        if task.startswith(prefix):
+            task = task[len(prefix):]
+            break
+    files_changed: list[str] = []
+    build_output = ""
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        if step.get("kind") == "tool_call" \
+                and str(step.get("tool") or "") in ("write_file", "edit_file"):
+            args = step.get("tool_args") or {}
+            path = args.get("path") if isinstance(args, dict) else None
+            if path and str(path) not in files_changed:
+                files_changed.append(str(path))
+        if step.get("kind") in ("done", "answer"):
+            build_output = str(step.get("content") or "")
+    model_id = run.model or await default_model_id(db, user_id=user.id)
+    if not model_id:
+        raise HTTPException(status_code=400, detail="No model available")
+    result = await run_fresh_context_review(
+        task, files_changed, build_output,
+        model_id=model_id, db=db, user_id=user.id, max_iterations=4)
+    steps.append({
+        "kind": "review",
+        "content": review_step_content(result)[:2000],
+        "tool_args": {"verdict": result["verdict"],
+                      "findings": result["findings"],
+                      "reviewer": "fresh-context"},
+        "ts": datetime.now(UTC).isoformat(),
+    })
+    run.steps_json = json.dumps(steps)[:50000]
+    await db.commit()
+    return {"run_id": run.id, "verdict": result["verdict"],
+            "findings": result["findings"],
+            "review_text": (result["review_text"] or "")[:4000],
+            "files_reviewed": result["files_reviewed"],
+            "fresh_context": True,
+            "status_unchanged": run.status}
+
+
+@router.post("/runs/{run_id}/remember")
+async def remember_run_endpoint(run_id: str,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Run the remember step on a finished run (Phase 3 P3-37).
+
+    Deterministic, quote-backed lesson extraction from the run's
+    recorded steps into the learnings store (P3-15). Idempotent: a
+    second call for the same run stores nothing twice.
+    """
+    from ..enforced_loop import remember_run  # noqa: PLC0415 — lazy
+
+    run = await db.get(AgentRun, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return await remember_run(run_id, user.id)

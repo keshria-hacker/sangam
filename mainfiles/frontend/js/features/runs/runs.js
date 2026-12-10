@@ -1188,15 +1188,59 @@ async function loadRunDetails(details, id, signal) {
       const sources = Number.isSafeInteger(step?.sources) && step.sources >= 0 ? ` · ${step.sources} sources` : '';
       return `<li>${escapeHtml(label?.slice(0, 120) || `Step ${index + 1}`)}${status ? ` · ${escapeHtml(status)}` : ''}${sources}</li>`;
     }).join('');
+    // Phase 3 P3-37: the fresh-context review verdict recorded on
+    // the run (None when never reviewed), plus the manual review /
+    // remember actions for a finished run.
+    const reviewVerdict = run.review_verdict && typeof run.review_verdict === 'object' ? run.review_verdict : null;
+    const reviewFindings = Array.isArray(reviewVerdict?.findings) ? reviewVerdict.findings : [];
+    const reviewLine = reviewVerdict ? `<p>Fresh-context review: ${escapeHtml(String(reviewVerdict.verdict))}`
+      + (reviewFindings.length ? ` — ${reviewFindings.length} finding(s): ${reviewFindings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.text || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
+      + '</p>' : '';
+    const reviewActions = `<p><button type="button" class="btn-secondary" data-run-fresh-review="${escapeHtml(id)}">Fresh review</button> `
+      + `<button type="button" class="btn-secondary" data-run-remember="${escapeHtml(id)}">Remember lessons</button></p>`;
     body.innerHTML = `
       ${run.model ? `<p>Model ${escapeHtml(run.model)}</p>` : ''}
       ${run.error ? `<p>Error: ${escapeHtml(String(run.error).slice(0, 500))}</p>` : ''}
       ${run.resumed_from ? `<p>Resumed from run ${escapeHtml(String(run.resumed_from))} — the original run keeps its checkpointed steps.</p>` : ''}
       ${Array.isArray(run.resumed_to) && run.resumed_to.length ? `<p>Resumed by ${run.resumed_to.map((id) => escapeHtml(String(id))).join(', ')}</p>` : ''}
       ${bandLine}
+      ${reviewLine}
+      ${reviewActions}
       ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
       ${steps.length > 100 ? `<p class="settings-hint">Showing 100 of ${steps.length} steps.</p>` : ''}`;
+    // P3-37: wire the manual review / remember actions; after either
+    // one the detail reloads so the recorded verdict / stored lesson
+    // is visible.
+    for (const button of body.querySelectorAll('[data-run-fresh-review]')) {
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const res = await apiPost(`/runs/${encodeURIComponent(id)}/review`, {});
+          showToast({ type: 'info', title: `Fresh-context review: ${res?.verdict || 'unknown'}` });
+          details.dataset.loaded = '';
+          await loadRunDetails(details, id, signal);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Fresh review failed', message: err?.message || String(err) });
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+    for (const button of body.querySelectorAll('[data-run-remember]')) {
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const res = await apiPost(`/runs/${encodeURIComponent(id)}/remember`, {});
+          const stored = Array.isArray(res?.stored) ? res.stored.length : 0;
+          showToast({ type: 'info', title: stored ? `Remembered ${stored} lesson(s)` : 'No lessons to remember from this run' });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Remember failed', message: err?.message || String(err) });
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
     // P3-11: wire the board's gate buttons, replay slider, and
     // refresh. The reload closure re-fetches the board AND the run
     // (the replay slider derives from the run's steps, so a stale

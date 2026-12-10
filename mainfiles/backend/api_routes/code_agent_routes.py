@@ -58,6 +58,15 @@ class CodeAgentIn(BaseModel):
     # Phase 3 P3-15: project-scoped learnings for this run (injected
     # into the system prompt; scopes the decision check).
     project_id: str | None = None
+    # Phase 3 P3-37: enforced-loop options, all opt-in (off by
+    # default). preflight scans the prompt + tool list + planned
+    # writes before the run executes; fresh_review runs a
+    # fresh-context reviewer after the build stage (lifecycle only);
+    # remember stores quote-backed lessons from the finished run.
+    preflight: bool = False
+    planned_writes: list[str] | None = Field(default=None, max_length=64)
+    fresh_review: bool = False
+    remember: bool = False
 
 
 @router.post("/code-agent/run")
@@ -105,6 +114,13 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         raise HTTPException(
             status_code=422,
             detail=f"Unknown lifecycle stages for approval gates: {unknown_gates}")
+    # P3-37: fresh-context review is a lifecycle gate (it runs after
+    # the build stage); non-lifecycle runs use POST /runs/{id}/review.
+    if payload.fresh_review and not payload.lifecycle:
+        raise HTTPException(
+            status_code=422,
+            detail="Fresh-context review applies to lifecycle runs only; "
+                   "a plain run has no build stage to review")
     preference = await db.get(UserPreference, user.id)
     if preference and preference.settings_json:
         try:
@@ -129,7 +145,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         raise HTTPException(status_code=429, detail=_verdict.reason)
     max_tokens = await tightest_token_cap(db, user.id)
 
-    async def _stream():
+    async def _stream():  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
         # SG-0139: recipient disclosure first — the client learns which
         # provider/model receives the task before any dispatch happens.
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
@@ -165,7 +181,11 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     on_usage_detail=lambda snap: latest_usage.update(snap),
                     # P3-11: the run link (inbox attribution for the
                     # lifecycle's approvals) + the configured gates.
-                    run_id=run_id, approval_gates=approval_gates)
+                    run_id=run_id, approval_gates=approval_gates,
+                    # P3-37: fresh-context review + pre-flight scan.
+                    fresh_review=payload.fresh_review,
+                    preflight=payload.preflight,
+                    planned_writes=payload.planned_writes)
             elif mode == "review":
                 runner = run_review_agent(
                     task, model_id=model_id, db=db, user_id=user.id,
@@ -187,7 +207,10 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                                         on_usage_detail=lambda snap: latest_usage.update(snap),
                                         run_id=run_id,
                                         max_tokens=max_tokens,
-                                        project_id=payload.project_id)
+                                        project_id=payload.project_id,
+                                        # P3-37: pre-flight scan.
+                                        preflight=payload.preflight,
+                                        planned_writes=payload.planned_writes)
             async for step in runner:
                 data = step_to_dict(step)
                 append_step(steps, data)
@@ -231,6 +254,21 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             await close_run(run_id, user.id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
+            # P3-37: opt-in remember step — deterministic lesson
+            # extraction from the finished run into the learnings
+            # store. Best-effort and silent: a failure here never
+            # changes the run's recorded outcome.
+            if payload.remember and status == "done" and run_id:
+                try:
+                    from backend.enforced_loop import remember_run  # noqa: PLC0415 — lazy
+
+                    await remember_run(run_id, user.id)
+                except Exception:  # noqa: BLE001 — the remember step never breaks the run
+                    import logging as _logging  # noqa: PLC0415 — lazy: only the failure path needs it
+
+                    _logging.getLogger("sangam.code_agent_routes").warning(
+                        "remember step failed for run %s", run_id,
+                        exc_info=True)
             # P3-3: accumulate this run's spend into the global budget
             # ledger (no-op when no budget row exists).
             await record_run_spend(

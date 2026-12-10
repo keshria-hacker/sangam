@@ -53,6 +53,9 @@ _ERROR_CAP = 2000
 _RECORDED_STEP_KINDS = frozenset({
     "thought", "tool_call", "tool_result", "answer", "done", "error",
     "approval_needed", "recipient", "stage", "denied", "cancelled",
+    # Phase 3 P3-37: the fresh-context review verdict step — the
+    # run's recorded review, read back by GET /runs/{id}.
+    "review",
 })
 
 _RUNNING = "running"
