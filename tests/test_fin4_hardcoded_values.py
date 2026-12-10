@@ -88,6 +88,12 @@ def _contrast(a, b):
 # +21 (P3-24 overlays), lines after old 2178 move +175 (both batches);
 # every waived literal verified present with identical content at its
 # new line (coordinator check, 2026-12-10).
+# P3-31 (2026-12-10): re-based again — P3-31 inserted 17 token-only
+# lines after old line 3086 (team mailbox/board/monitor styles, var()
+# tokens only, no hex/rgba added — hex total still 123, rgba total
+# still 93); lines after 3086 move +17. Every waived literal verified
+# present with identical content at its new line (coordinator check,
+# 2026-12-10).
 WAIVED_HEX = [
     (653, "#fff"),    # D-FIN-4-4 gallery overlay glyph
     (1631, "#fff"),   # D-FIN-4-1 diagram canvas
@@ -97,9 +103,9 @@ WAIVED_HEX = [
     (1640, "#556781"),  # D-FIN-4-1 diagram strokes
     (1641, "#556781"),  # D-FIN-4-1 diagram edge strokes
     (1642, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3848, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3849, "#fff"),   # D-FIN-4-2 React preview frame
-    (4103, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (3865, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3866, "#fff"),   # D-FIN-4-2 React preview frame
+    (4120, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
