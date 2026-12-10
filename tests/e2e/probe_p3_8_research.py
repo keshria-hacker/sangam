@@ -6,8 +6,8 @@ user data, no live network — search/fetch are fixture-patched in the
 probe BOOT, exactly like tests/test_p3_8_research_pipeline.py):
 
 1. isolated source snapshot + fresh sqlite DB + mock provider;
-2. open the Knowledge > Research workspace, assert the "Deep
-   research" toggle is present;
+2. open the Knowledge > Research workspace, assert the depth dial
+   (Speed / Balanced / Deep) is present with Balanced selected;
 3. run a research job in STANDARD mode from the UI; assert the
    results render the per-question sections, the cost line, the
    mode line ("Standard"), and the auto-written cited report;
@@ -258,16 +258,19 @@ def _probe(frontend_url, backend_url) -> int:
             page.goto(frontend_url, wait_until="domcontentloaded", timeout=60000)
             _ensure_logged_in(page, frontend_url)
 
-            # ---- Check 1: Research workspace + deep-mode toggle ----
-            print("CHECK 1: Research workspace renders, deep-mode toggle present")
+            # ---- Check 1: Research workspace + depth dial ----
+            # P3-49 (D-P49-8): P3-40 replaced the deep-mode toggle
+            # with the depth-dial radios (Speed / Balanced / Deep);
+            # the old [data-deep-mode] selector matched nothing.
+            print("CHECK 1: Research workspace renders, depth dial present")
             _open_tab(page, "knowledge.research", "[data-research-form]")
             form = page.locator("[data-research-form]")
-            deep_toggle = form.locator("[data-deep-mode]")
-            expect(deep_toggle).to_be_visible(timeout=15000)
-            assert not deep_toggle.is_checked(), "deep mode must default off"
+            deep_radio = form.locator('input[name="research-depth"][value="deep"]')
+            expect(deep_radio).to_be_visible(timeout=15000)
+            assert not deep_radio.is_checked(), "deep dial must default to balanced, not deep"
             run_btn = form.locator("[type='submit']")
             expect(run_btn).to_be_enabled(timeout=30000)
-            print("  workspace rendered; deep toggle visible, off by default; "
+            print("  workspace rendered; depth dial visible, Deep not selected; "
                   "Run enabled (search provider allowed)")
 
             # ---- Check 2: standard-mode run renders report + cost ----
@@ -281,8 +284,13 @@ def _probe(frontend_url, backend_url) -> int:
             cost_text = cost_line.inner_text()
             assert "Cost:" in cost_text and "tokens" in cost_text, (
                 f"cost line missing tokens: {cost_text!r}")
-            assert "$0.0000" in cost_text, (
-                f"mock run must cost $0: {cost_text!r}")
+            # P3-49 (D-P49-5): no provider reported a cost for this
+            # run, so the line says so — never "$0.0000", which
+            # would claim a free run nobody verified.
+            assert "cost not reported by the provider" in cost_text, (
+                f"cost line must say the cost was not reported: {cost_text!r}")
+            assert "$0.0000" not in cost_text, (
+                f"cost line must not invent $0: {cost_text!r}")
             print(f"  cost line: {cost_text}")
             expect(results).to_contain_text("Per-question findings", timeout=30000)
             expect(results).to_contain_text("Cited report", timeout=30000)
@@ -296,7 +304,7 @@ def _probe(frontend_url, backend_url) -> int:
                   f"filter: {filter_line.inner_text()}")
             page.screenshot(path=str(ARTIFACTS / "research-standard-run.png"))
             print("PASS check 2: standard run rendered per-question sections, "
-                  "cost line ($0.0000 mock), cited report, Standard mode line")
+                  "cost line (cost not reported), cited report, Standard mode line")
 
             # ---- Check 3: source-plugins route (API evidence) ----
             print("CHECK 3: GET /api/research/source-plugins seeds")

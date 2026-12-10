@@ -124,14 +124,21 @@ export async function renderResearchWorkspace(body) {
     const title = document.createElement('h3');
     title.textContent = job.question;
     results.append(title);
-    // P3-8: per-run cost ledger line (tokens + $, from the run's
-    // ledger) and the context-filter counts, so the run's cost and
-    // filtering are visible, not hidden.
+    // P3-49 (D-P49-5): per-run cost ledger line (tokens + cost,
+    // from the run's ledger). The cost is shown ONLY when the
+    // provider reported one — otherwise the line says the cost was
+    // not reported, never "$0.00" (which would claim a free run
+    // nobody verified). Same for the model: shown only when a
+    // model actually did work in the run.
     if (job.cost) {
       const cost = document.createElement('p');
       cost.setAttribute('data-cost-line', '');
+      const modelPart = job.cost.model ? `, model ${job.cost.model}` : '';
+      const amount = job.cost.cost_usd == null
+        ? 'cost not reported by the provider'
+        : `$${Number(job.cost.cost_usd).toFixed(4)}`;
       cost.textContent = `Cost: ${job.cost.total_tokens.toLocaleString()} tokens `
-        + `(${job.cost.prompt_tokens.toLocaleString()} in / ${job.cost.completion_tokens.toLocaleString()} out, model ${job.cost.model}) — $${Number(job.cost.cost_usd).toFixed(4)}. ${job.cost.note || ''}`;
+        + `(${job.cost.prompt_tokens.toLocaleString()} in / ${job.cost.completion_tokens.toLocaleString()} out${modelPart}) — ${amount}. ${job.cost.note || ''}`;
       results.append(cost);
     }
     if (job.filter) {

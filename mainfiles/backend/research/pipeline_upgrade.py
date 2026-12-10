@@ -138,18 +138,23 @@ def bm25_filter(passages: list[dict], query: str, text_key: str = "text") -> dic
     }
 
 
-# ---------------------------------------------------------------- cost ledger
+# --------------------------------------------------------- cost ledger (P3-49)
 
-# Recorded list prices ($ per 1M tokens, input/output). Labelled
-# estimates in the report — the ledger never claims metered billing.
-# "mock" costs nothing: the mock provider is a canned reply.
-PRICE_PER_MILLION = {
-    "mock": (0.0, 0.0),
-    "gpt-4o": (2.50, 10.00),
-    "gpt-4o-mini": (0.15, 0.60),
-    "claude-sonnet": (3.00, 15.00),
-    "default": (0.0, 0.0),
-}
+# D-P49-5: the P3-8 list-price table (PRICE_PER_MILLION) is GONE —
+# it priced paid models from hardcoded list prices, i.e. it
+# invented a $ nobody reported. The ledger now records ONLY what
+# a provider reports: ``provider_cost_usd`` (and provider-reported
+# token counts) when the caller has them, otherwise ``cost_usd``
+# is None with ``cost_basis="unknown"`` and the note says no price
+# was claimed. Tokens with no provider report are counted locally
+# (existing counter) and labelled as counted, never as metered.
+# The P3-26 chat path already draws the same line
+# (provider_cost_usd vs estimated_cost_usd, "unknown prices stay
+# unknown"); the research ledger follows it. No "estimated" path
+# is built here: no research-path seam currently surfaces model
+# prices, so an estimate would be a second invented number —
+# a future batch may add ``cost_basis="estimated"`` when it wires
+# the P3-26 price source in (deliberately left, see the batch file).
 
 
 def count_text_tokens(text: str) -> int:
@@ -165,41 +170,72 @@ def count_text_tokens(text: str) -> int:
         return max(1, len(text) // 4)
 
 
-def record_cost(prompt_text: str, completion_text: str, model: str = "mock") -> dict:
-    """Per-run cost ledger entry: tokens in/out (existing counter)
-    + $ from the recorded price table + a note when the price is an
-    estimate. ``model`` is the id the run actually used; unknown
-    models price at $0 with the note saying so."""
-    prompt_tokens = count_text_tokens(prompt_text or "")
-    completion_tokens = count_text_tokens(completion_text or "")
-    price_in, price_out = PRICE_PER_MILLION.get(model, PRICE_PER_MILLION["default"])
-    cost = round(
-        prompt_tokens * price_in / 1_000_000 + completion_tokens * price_out / 1_000_000, 6
-    )
+def record_cost(  # noqa: PLR0913 — provider-reported inputs are keyword-only additions on the (prompt, completion, model) seam
+    prompt_text: str,
+    completion_text: str,
+    model: str | None = None,
+    *,
+    provider_cost_usd: float | None = None,
+    provider_prompt_tokens: int | None = None,
+    provider_completion_tokens: int | None = None,
+) -> dict:
+    """Per-run cost ledger entry (D-P49-5).
+
+    ``model`` is the id of the model that actually did model work
+    (the LLM planner's model, when one ran), else None — a run
+    whose pipeline is fully deterministic records no model, never
+    the placeholder ``"mock"``. Token counts are the provider's
+    when given, else locally counted. ``cost_usd`` is the
+    provider-reported figure when given (``cost_basis="reported"``);
+    otherwise None (``cost_basis="unknown"``) — the ledger never
+    invents a price."""
+    if provider_prompt_tokens is not None:
+        prompt_tokens = max(0, int(provider_prompt_tokens))
+    else:
+        prompt_tokens = count_text_tokens(prompt_text or "")
+    if provider_completion_tokens is not None:
+        completion_tokens = max(0, int(provider_completion_tokens))
+    else:
+        completion_tokens = count_text_tokens(completion_text or "")
+    if provider_cost_usd is not None:
+        cost = round(float(provider_cost_usd), 6)
+        basis = "reported"
+        note = "Cost as reported by the provider."
+    else:
+        cost = None
+        basis = "unknown"
+        note = "Tokens counted locally; no price claimed."
     return {
         "model": model,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": prompt_tokens + completion_tokens,
         "cost_usd": cost,
-        "note": (
-            "Mock provider — no charge."
-            if model == "mock"
-            else "Estimated from list prices, not metered billing."
+        "cost_basis": basis,
+        "tokens_basis": (
+            "provider-reported" if provider_prompt_tokens is not None else "counted"
         ),
+        "note": note,
     }
 
 
 def format_cost_line(cost: dict) -> str:
-    """One-line cost rendering for the report."""
+    """One-line cost rendering for the report. An unknown cost
+    renders as "cost not reported by the provider" — never $0.00,
+    which would claim a free run nobody verified."""
     if not cost:
         return ""
+    model = cost.get("model") or "no model (deterministic pipeline)"
+    amount = (
+        f"${cost['cost_usd']:.4f}"
+        if cost.get("cost_usd") is not None
+        else "cost not reported by the provider"
+    )
     return (
         f"Cost: {cost.get('total_tokens', 0):,} tokens "
         f"({cost.get('prompt_tokens', 0):,} in / "
         f"{cost.get('completion_tokens', 0):,} out, model "
-        f"{cost.get('model', 'mock')}) — "
-        f"${cost.get('cost_usd', 0):.4f}. {cost.get('note', '')}"
+        f"{model}) — {amount}. {cost.get('note', '')}"
     )
 
 
@@ -486,17 +522,29 @@ def parse_planner_reply(reply: str | None, question: str, breadth: int) -> list[
 
 def build_llm_planner(db, user_id: str):
     """The route's planner_fn: asks the configured model (via the
-    existing ``extract_llm.complete_text`` seam) for sub-questions.
-    Any failure — no model configured, provider error, unparseable
-    reply — raises nothing: it returns [] and the caller falls back
-    to the template planner. The planner never invents questions
-    from a bad reply."""
+    existing ``extract_llm.complete_text_with_recipient`` seam) for
+    sub-questions. Any failure — no model configured, provider
+    error, unparseable reply — raises nothing: it returns [] and
+    the caller falls back to the template planner. The planner
+    never invents questions from a bad reply.
+
+    D-P49-5: the model id that actually planned is stashed on the
+    returned function as ``.model_id`` (None when no model ran),
+    so the cost ledger can name the model that did the work
+    instead of recording the placeholder "mock". The seam is still
+    ``complete_text`` underneath (``complete_text_with_recipient``
+    delegates to it), so a test double patching ``complete_text``
+    keeps working — the model id then resolves via
+    ``default_model_id`` as in unpatched use."""
 
     async def _planner(question: str, breadth: int) -> list[str]:
         try:
             from backend.memory import extract_llm  # noqa: PLC0415 — lazy: avoids importing the memory stack at module load
 
-            reply = await extract_llm.complete_text(
+            # complete_text_with_recipient takes no max_tokens
+            # (it delegates to complete_text with its own budget);
+            # passing one would TypeError and silently fall back.
+            reply, model_id = await extract_llm.complete_text_with_recipient(
                 db,
                 [
                     {
@@ -509,12 +557,13 @@ def build_llm_planner(db, user_id: str):
                     }
                 ],
                 user_id=user_id,
-                max_tokens=400,
             )
+            _planner.model_id = model_id
         except Exception:  # noqa: BLE001 — planner failure = template fallback
             return []
         return parse_planner_reply(reply, question, breadth)
 
+    _planner.model_id = None
     return _planner
 
 
@@ -556,6 +605,11 @@ HARD_MAX_DEPTH = 3
 HARD_MAX_BREADTH = 5
 DEFAULT_DEEP_DEPTH = 2
 DEFAULT_DEEP_BREADTH = 3
+# D-P49-6: hard TOTAL node cap for the deep tree. Depth/breadth
+# caps alone still allow 8 roots x (1 + 5 + 25) = 248 searches;
+# the tree stops expanding at 40 nodes no matter what the
+# follow-ups return.
+HARD_MAX_DEEP_NODES = 40
 
 
 def clamp_deep_caps(depth: int, breadth: int) -> tuple[int, int]:

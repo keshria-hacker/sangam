@@ -95,6 +95,7 @@ from .depth_widgets import (  # noqa: E402 — P3-40: depth dial / domain scope
     filter_results_to_domains,
 )
 from .pipeline_upgrade import (
+    HARD_MAX_DEEP_NODES,
     bm25_filter,
     clamp_deep_caps,
     format_cost_line,
@@ -1328,7 +1329,12 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
     planner_fn=None,
     mode: str = "standard",
     context_filter: bool = True,
-    cost_model: str = "mock",
+    # D-P49-5: the model id for the cost ledger. None (default)
+    # means no model did model work in this run — the ledger
+    # records model None, never the placeholder "mock". When an
+    # LLM planner ran, its model id (stashed on the planner_fn by
+    # build_llm_planner) wins over this value.
+    cost_model: str | None = None,
     deep_depth: int | None = None,
     deep_breadth: int | None = None,
     # P3-27: pixel read. ``pixel_read_fn(url, question)`` returns the
@@ -1364,7 +1370,9 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
       learnings before compression (kept/dropped counts on the
       ledger); a no-signal run keeps everything (see
       ``pipeline_upgrade.bm25_filter``).
-    - Cost ledger: tokens (existing counter) + $ recorded per run.
+    - Cost ledger: tokens (existing counter) + $ — but only the $
+      the provider actually reports; otherwise tokens with cost
+      unknown, never an invented price (D-P49-5).
     - Publisher: per-question sections merged from each question's
       sources, recorded on the ledger and rendered by the report.
     - Deep mode (``mode="deep"``): recursive tree exploration with
@@ -1437,6 +1445,11 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
             if sub_questions:
                 plan = [q for q in sub_questions if (q or "").strip()]
                 planner_used = "llm"
+        # D-P49-5: the model that actually planned (if any) is the
+        # model the cost ledger names; a template-planned run names
+        # no model at all.
+        planner_model = getattr(planner_fn, "model_id", None) or None
+        cost_model = planner_model or cost_model
         await _set("searching", plan_json=json.dumps(plan), error=None)
         queries: list[str] = []
         sources: list[dict] = []
@@ -1639,9 +1652,16 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
                 nonlocal learnings, assessment
                 current_level = list(deep_tree)
                 for level in range(1, deep_depth):
+                    # D-P49-6: hard total-node cap — the tree stops
+                    # expanding at HARD_MAX_DEEP_NODES nodes even
+                    # when follow-ups keep returning fresh queries.
+                    if len(deep_tree) >= HARD_MAX_DEEP_NODES:
+                        break
                     level_before = len(sources)
                     next_level: list[dict] = []
                     for node in current_level:
+                        if len(deep_tree) >= HARD_MAX_DEEP_NODES:
+                            break
                         node_learnings = [
                             item for item in learnings if item["source_id"] in node["source_ids"]
                         ]
@@ -1651,6 +1671,8 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
                             else default_followups(job.question, node_learnings)
                         )
                         for query in (followups or [])[:deep_breadth]:
+                            if len(deep_tree) >= HARD_MAX_DEEP_NODES:
+                                break
                             if query in seen_queries:
                                 continue
                             found = await _search_one(query)

@@ -234,25 +234,43 @@ def test_bm25_filter_no_signal_keeps_all():
 # ------------------------------------------------------------- cost ledger
 
 
-def test_cost_ledger_counts_tokens_and_prices_mock_at_zero():
-    """Tokens come from Sangam's existing counter (tiktoken cl100k);
-    the mock model costs $0 — the ledger records tokens, it never
-    invents a charge."""
+def test_cost_ledger_counts_tokens_and_marks_cost_unknown():
+    """P3-49 (D-P49-5): tokens come from Sangam's existing counter
+    (tiktoken cl100k); with no provider-reported cost the ledger
+    records tokens and marks the cost UNKNOWN (cost_usd None) — it
+    never invents a price from a list-price table, and a run with
+    no model work records no model (never the "mock" placeholder)."""
     cost = record_cost(
-        "What did the Mars rover find? " * 10, "The rover found water ice." * 5, model="mock"
+        "What did the Mars rover find? " * 10, "The rover found water ice." * 5
     )
     assert cost["prompt_tokens"] > 0 and cost["completion_tokens"] > 0
     assert cost["total_tokens"] == cost["prompt_tokens"] + cost["completion_tokens"]
-    assert cost["cost_usd"] == 0.0
-    assert cost["model"] == "mock"
+    assert cost["cost_usd"] is None
+    assert cost["cost_basis"] == "unknown"
+    assert cost["model"] is None
+    assert "no price claimed" in cost["note"]
 
 
-def test_cost_ledger_prices_a_paid_model():
-    """A paid model prices above zero from the recorded table — the
-    ledger distinguishes free from paid, so a $0 line is evidence
-    of a mock run, not a broken counter."""
-    cost = record_cost("x " * 1000, "y " * 1000, model="gpt-4o")
-    assert cost["cost_usd"] > 0
+def test_cost_ledger_records_provider_reported_cost_verbatim():
+    """P3-49 (D-P49-5): a provider-reported cost is recorded
+    verbatim (basis "reported") — and provider-reported token
+    counts are used instead of the local counter. Force the
+    recorded cost to zero and this test fails: the ledger must
+    carry what the provider said, not a zeroed figure."""
+    cost = record_cost(
+        "x " * 1000,
+        "y " * 1000,
+        model="gpt-4o",
+        provider_cost_usd=0.0123,
+        provider_prompt_tokens=1000,
+        provider_completion_tokens=500,
+    )
+    assert cost["cost_usd"] == 0.0123
+    assert cost["cost_basis"] == "reported"
+    assert cost["prompt_tokens"] == 1000
+    assert cost["completion_tokens"] == 500
+    assert cost["total_tokens"] == 1500
+    assert cost["model"] == "gpt-4o"
 
 
 # ---------------------------------------------------------- claim confidence
@@ -482,7 +500,11 @@ def test_cost_ledger_recorded_and_shown_on_report(client, monkeypatch):
     assert cost is not None
     assert cost["total_tokens"] > 0
     assert cost["prompt_tokens"] > 0
-    assert cost["cost_usd"] == 0.0  # mock provider: no charge
+    # P3-49 (D-P49-5): no provider reported a cost for this run,
+    # so the ledger records tokens and marks the cost unknown —
+    # never $0.00, which would claim a free run nobody verified.
+    assert cost["cost_usd"] is None
+    assert cost["cost_basis"] == "unknown"
     cited = done["citations"][0]
     r = client.post(
         f"/api/research/jobs/{job['id']}/report",
