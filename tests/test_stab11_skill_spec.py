@@ -39,7 +39,7 @@ def _write_skill(tmp_path: Path, dirname: str, frontmatter: str) -> Path:
 
 
 def test_spec_identifier_reports_present_on_all_pack_skills():
-    assert len(PACK_SKILLS) == 34
+    assert len(PACK_SKILLS) == 37  # coordinator (2026-12-10, P3-57 merge): 34 -> 37 — diagnosing-bugs + glossary (P3-54) + ponytail (P3-56); stale since P3-54, P3-22 precedent
     for skill_md in PACK_SKILLS:
         check = _check(skill_md.parent, "spec-identifier")
         assert check is not None, skill_md

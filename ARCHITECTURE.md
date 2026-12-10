@@ -2184,6 +2184,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/{name}/trigger-eval` | Yes | Trigger-accuracy eval for a skill (Batch 10) |
 | POST | `/api/skills/{name}/eval-blind` | Yes | Blind A/B gate scored from supplied outputs (Batch 10) |
 | POST | `/api/skills/{name}/bootstrap` | Yes | Approval-gated bootstrap skill body (Batch 10) |
+| POST | `/api/skills/stack-suggest` | Yes | Suggest skills from Sangam's own registry for a workspace's detected stack (suggest-only; `project_path` must resolve inside the workspace root); each suggestion names only a real registry skill, with install action (`none`/`enable-pack`/`unavailable`) + dry-run preview + `unmapped_stack` (Phase 3 P3-57) |
+| POST | `/api/skills/stack-install` | Yes | One-click install of one suggested skill; pack enable is hash-verified against the registry manifest (refused 409 on mismatch) (Phase 3 P3-57) |
+| POST | `/api/skills/registry-audit` | Yes | (Re)build the SHA-256 registry manifest from the audited registry (Phase 3 P3-57) |
+| GET | `/api/skills/registry-audit` | Yes | Read the SHA-256 registry manifest statuses (`ok`/`mismatch`/`missing`/`unrecorded`) (Phase 3 P3-57) |
 
 | GET | `/api/devqa/node-catalogue` | Yes | Typed workflow node catalogue (Batch 12) |
 | GET | `/api/devqa/workflow-templates` | Yes | workflow depth-style starter graphs: chatbot / agent / workflow (Batch 12) |
