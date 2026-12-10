@@ -378,6 +378,22 @@ def create_app() -> FastAPI:
                 logger.info("Marked %d agent run(s) interrupted on startup", _interrupted_agents)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Agent-run interruption reconciliation skipped: {exc}")
+        # P3-21: durable tasks left ``claimed`` when the process died
+        # are returned to ``queued`` the same way (durable_tasks),
+        # with their checkpointed state kept — a document task resumes
+        # from its saved sections, never from scratch. Claims newer
+        # than the staleness window are left alone, so a live worker's
+        # fresh claim is never stolen. Best-effort — startup never
+        # fails on it.
+        try:
+            from .durable_tasks import reconcile_stale_tasks
+
+            _stale_tasks = await reconcile_stale_tasks()
+            if _stale_tasks:
+                logger.info("Re-queued %d durable task(s) interrupted on startup",
+                            _stale_tasks)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Durable-task reconciliation skipped: {exc}")
         # Phase 3 P3-16: crews left running by a crash are marked
         # interrupted the same way, with their worktrees listed as
         # orphaned (never auto-deleted at boot). Best-effort.

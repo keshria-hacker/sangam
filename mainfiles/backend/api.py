@@ -154,6 +154,9 @@ from .api_routes.workflows_routes import (  # noqa: F401
     webhook_run,
 )
 from .api_routes import permissions_routes  # noqa: F401
+# P3-21: importing the module registers the durable-task endpoints
+# (/durable-tasks) — the pi-durable task queue + document runtime.
+from .api_routes import durable_tasks_routes  # noqa: F401
 # P3-3: importing the module registers the run-guardrail endpoints
 # (/run-budgets, /run-triggers, /approvals, /runs/{id}/tool-journal).
 from .api_routes import run_guardrails_routes  # noqa: F401

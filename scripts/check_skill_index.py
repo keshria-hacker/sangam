@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
 
 from backend.skills.discovery import discover_skills  # noqa: E402
+from backend.skills.package import list_packages  # noqa: E402
 from backend.skills.registry import _parse_skill_file  # noqa: E402
 
 INDEX_PATH = ROOT / "mainfiles" / "backend" / "skills" / "index.json"
@@ -57,9 +58,18 @@ def build_index(repo_root: Path | None = None) -> dict:
             "path": entry["path"],
         })
     skills.sort(key=lambda s: s["id"])
+    # P3-21 (pi package model): the same generated file also lists
+    # the installable packages (name + version + skills + templates
+    # + themes) — one index, one check command, no second file.
+    # Invalid package directories are skipped by list_packages (log
+    # line); a pack that fails validation is a broken package, and
+    # its absence from the index is the signal, not a silent pass.
+    packages = [pkg.to_dict() for pkg in list_packages()]
+    packages.sort(key=lambda p: p["name"])
     return {
         "generated_by": "scripts/check_skill_index.py",
         "skills": skills,
+        "packages": packages,
         "unparseable": sorted(unparseable),
     }
 
@@ -85,6 +95,21 @@ def _diff(checked_in: dict, generated: dict) -> list[str]:
             f"changed: unparseable "
             f"({checked_in.get('unparseable')} -> {generated.get('unparseable')})"
         )
+    # P3-21: the packages section is diffed the same way, so a stale
+    # package manifest fails the check instead of passing silently.
+    old_pkgs = {p["name"]: p for p in checked_in.get("packages", [])}
+    new_pkgs = {p["name"]: p for p in generated.get("packages", [])}
+    for name in sorted(set(old_pkgs) | set(new_pkgs)):
+        if name not in old_pkgs:
+            drift.append(f"added package: {name}")
+        elif name not in new_pkgs:
+            drift.append(f"removed package: {name}")
+        elif old_pkgs[name] != new_pkgs[name]:
+            changed = sorted(
+                k for k in new_pkgs[name]
+                if old_pkgs[name].get(k) != new_pkgs[name][k]
+            )
+            drift.append(f"changed package: {name} ({', '.join(changed)})")
     return drift
 
 

@@ -156,53 +156,34 @@ class AgentStep:
 
 
 def _tools_schema(names: list[str]) -> list[dict]:
-    from .tools.registry import registry
-    out = []
-    for name in names:
-        tool = registry.get(name)
-        if tool:
-            out.append({
-                "type": "function",
-                "function": {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.parameters,
-                },
-            })
-    return out
+    """OpenAI function entries for the named tools, in order.
+
+    Phase 3 P3-21: thin delegate to the tool-registry seam
+    (``agent_runtime.tool_registry.default_registry``) — the schema
+    list is the registry's answer, not a second copy of it. Unknown
+    names are skipped; the turn contract, not this list, is what
+    refuses a call to a tool that is not there.
+    """
+    from .agent_runtime.tool_registry import default_registry  # noqa: PLC0415 — lazy: the registry seam is imported at call time so the loop file stays importable without the tools package
+
+    return default_registry.schemas(names)
 
 
 async def _execute_tool(name: str, args: dict) -> dict:
     """Execute one tool via ToolExecutor (hook layer included).
 
-    The executor's before-hooks (config protection, destructive-bash
+    Phase 3 P3-21: thin delegate to the tool-registry seam
+    (``agent_runtime.tool_registry.default_registry``). The
+    executor's before-hooks (config protection, destructive-bash
     deny) run on every call, and same-file mutations are serialized.
     Returns the handler's dict unchanged when available, so the loop's
     tool messages keep their previous shape; failures become
     ``{"error": ...}`` dicts, as before.
     """
-    from .hooks import default_guard_registry
-    from .tools.executor import ToolExecutor
-    from .tools.schemas import ToolCall
-    import uuid as _uuid
+    from .agent_runtime.tool_registry import default_registry  # noqa: PLC0415 — lazy: same reason as _tools_schema
 
-    global _agent_executor
-    if _agent_executor is None:
-        # Handler-level timeouts still apply; the executor timeout is
-        # only a backstop, so it is generous (previously there was none).
-        _agent_executor = ToolExecutor(
-            hooks=default_guard_registry(), default_timeout=300.0)
-    result = await _agent_executor.execute(
-        ToolCall(id=f"call-{_uuid.uuid4().hex[:12]}", name=name,
-                 arguments=dict(args)))
-    if isinstance(result.data, dict):
-        return result.data
-    if result.is_error:
-        return {"error": result.error or result.content}
-    return {"result": result.content}
+    return await default_registry.execute(name, args)
 
-
-_agent_executor = None
 
 
 class ToolArgumentsError(ValueError):
@@ -361,6 +342,11 @@ async def _llm_with_tools(model_id: str, messages: list[dict],
                           user_id: str | None = None):
     """Call the model with tools via Sangam's provider stack (DB keys).
 
+    Phase 3 P3-21: thin delegate to the provider-adapter seam
+    (``agent_runtime.provider.resolve_adapter``) — the model-id →
+    adapter decision and the key resolution live there now. Behaviour
+    is unchanged:
+
     OPT-2 (D-OPT2-1): when the model is the mock provider and the test
     flags are on (``TEST_MODE=1`` + ``SANGAM_MOCK_PROVIDER=1`` — exactly
     the guard the chat path uses), the mock answers the loop directly and
@@ -368,28 +354,10 @@ async def _llm_with_tools(model_id: str, messages: list[dict],
     when the flags are off, so the mock stays unreachable in production.
     The live-provider path below is untouched.
     """
-    from .providers import _resolve_model
+    from .agent_runtime.provider import resolve_adapter  # noqa: PLC0415 — lazy: the provider seam is imported at call time so the loop file stays importable without the provider stack
 
-    provider_id, litellm_id = _resolve_model(model_id)
-    if provider_id == "mock":
-        from .providers.mock_provider import get_mock_provider, mock_enabled
-
-        if mock_enabled():
-            return await get_mock_provider().complete_with_tools(
-                model_id, messages, tools)
-    import litellm
-    from .providers.key_resolver import resolve_api_key
-
-    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
-    if not api_key:
-        raise RuntimeError(f"No API key configured for provider '{provider_id}'")
-    return await litellm.acompletion(
-        model=litellm_id,
-        messages=messages,
-        tools=tools or None,
-        tool_choice="auto" if tools else None,
-        api_key=api_key,
-    )
+    adapter = resolve_adapter(model_id, db, user_id=user_id)
+    return await adapter.complete_with_tools(model_id, messages, tools)
 
 
 # In-memory approval gates: approval_id -> {event, decision, reason, owner_id}.
@@ -455,7 +423,18 @@ async def run_agent(task: str, model_id: str, db: Any,
                     error_storm_limit: int = 5,
                     # Phase 3 P3-15: project-scoped learnings ride in the
                     # system prompt and scope the decision check.
-                    project_id: str | None = None):
+                    project_id: str | None = None,
+                    # Phase 3 P3-21 (pi layering): optional seam
+                    # injection for tests — a restricted
+                    # ``AgentToolRegistry`` (the turn contract is built
+                    # from it, so a tool dropped from the registry is
+                    # refused even when the allowed list names it) or
+                    # a ``ProviderAdapter`` (used instead of the
+                    # ``_llm_with_tools`` delegate). Both default to
+                    # the module-level seams; no existing caller
+                    # passes them, so no call shape changes.
+                    tool_registry: Any = None,
+                    provider_adapter: Any = None):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -485,7 +464,22 @@ async def run_agent(task: str, model_id: str, db: Any,
     Shell commands are classified before the policy evaluation:
     a ``block`` verdict is never executed under any policy, and an
     ``ask`` verdict forces the approval gate even under "automatic".
+
+    P3-21 (pi layering): the three layers are separate seams behind
+    this API — the provider adapter (``agent_runtime.provider``,
+    reached via ``_llm_with_tools``), the loop core
+    (``agent_runtime.loop_core.LoopCore``: the frozen per-turn
+    ``TurnContract`` + tool-call planning), and the tool registry
+    (``agent_runtime.tool_registry``, reached via ``_tools_schema``
+    / ``_execute_tool``). The loop drives the seams; it implements
+    none of them. Behaviour is unchanged: the model is offered the
+    allowed tools, and a call the contract refuses yields the same
+    "unavailable" tool result as before.
     """
+    from .agent_runtime.loop_core import LoopCore  # noqa: PLC0415 — lazy: the loop core is imported at call time so the loop file stays importable without the agent_runtime package
+    from .agent_runtime.tool_registry import (  # noqa: PLC0415 — lazy: same reason as LoopCore
+        default_registry as _default_tool_registry,
+    )
     from .hooks import (format_stop_report,
                         record_approval_row, run_stop_checks,
                         transition_approval_row)
@@ -498,6 +492,17 @@ async def run_agent(task: str, model_id: str, db: Any,
 
     allowed_tools = CHAT_AGENT_TOOLS if tool_names is None else tool_names
     tools = _tools_schema(allowed_tools)
+    # P3-21 (pi layering): the loop core freezes the turn contract
+    # from the allowed list and the registry (offered = allowed ∩
+    # registered). The schemas above are still built from the default
+    # registry — what the model is OFFERED — while the contract below
+    # is what is EXECUTABLE; a call the contract refuses is never
+    # executed and never substituted, even when the offered list
+    # names the tool.
+    core = LoopCore(
+        registry=tool_registry if tool_registry is not None
+        else _default_tool_registry)
+    core.begin_turn(allowed_tools)
     system = system_prompt
     instincts = get_relevant_instincts(task)
     if instincts:
@@ -651,7 +656,11 @@ async def run_agent(task: str, model_id: str, db: Any,
             yield AgentStep(kind="error", content=trip)
             return
         try:
-            resp = await _llm_with_tools(model_id, messages, tools, db, user_id=user_id)
+            if provider_adapter is not None:
+                resp = await provider_adapter.complete_with_tools(
+                    model_id, messages, tools)
+            else:
+                resp = await _llm_with_tools(model_id, messages, tools, db, user_id=user_id)
         except Exception as exc:
             yield AgentStep(kind="error", content=f"LLM call failed: {exc}")
             return
@@ -725,7 +734,27 @@ async def run_agent(task: str, model_id: str, db: Any,
                 })
             continue
 
-        for tc in tool_calls:
+        # P3-21 (pi layering): the loop core orders the calls
+        # (``plan_tool_calls`` groups honouring ``reads``); execution
+        # stays sequential in group order, so the observable step
+        # order is identical to before. Duplicate ids skip planning
+        # (the planner would raise) and run in original order.
+        _ids = [_field(tc, "id", "") for tc in tool_calls]
+        if len(set(_ids)) == len(_ids):
+            _by_id = {_field(tc, "id", ""): tc for tc in tool_calls}
+            ordered_calls: list = []
+            for _group in core.plan_calls(tool_calls):
+                for _planned in _group:
+                    _raw = _by_id.get(_planned.id)
+                    if _raw is not None:
+                        ordered_calls.append(_raw)
+            _seen = {_field(tc, "id", "") for tc in ordered_calls}
+            ordered_calls.extend(
+                tc for tc in tool_calls
+                if _field(tc, "id", "") not in _seen)
+        else:
+            ordered_calls = list(tool_calls)
+        for tc in ordered_calls:
             # Batch 5 tool-count budget: fired skills + tools executed.
             if max_tools_per_run > 0 and len(fired_skills) + tools_executed >= max_tools_per_run:
                 yield AgentStep(kind="error",
@@ -733,8 +762,14 @@ async def run_agent(task: str, model_id: str, db: Any,
                 return
             fn = _field(tc, "function", {}) or {}
             fname = _field(fn, "name", "")
-            if fname not in allowed_tools:
-                detail = "This tool is unavailable for the current Agent run."
+            # P3-21 (pi layering): the refusal comes from the frozen
+            # turn contract, not from an `in` test on the allowed
+            # list — a tool the registry does not have is refused
+            # even when the allowed list names it. The message is
+            # byte-identical to before.
+            refusal = core.refusal_for(fname)
+            if refusal is not None:
+                detail = refusal["error"]
                 yield AgentStep(kind="tool_result", content=detail, tool_name=fname)
                 messages.append({
                     "role": "tool", "tool_call_id": _field(tc, "id", ""),

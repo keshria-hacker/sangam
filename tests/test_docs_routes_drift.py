@@ -192,7 +192,15 @@ def test_docs_table_matches_live_routes():
     # table rows belong to the coordinator's doc consolidation (this
     # batch does not touch ARCHITECTURE.md), so the set-equality
     # assertion below reports exactly those rows missing until they land.
-    assert len(live) == 669, f"expected 669 live routes, found {len(live)}"
+    # P3-21 (2026-12-10): +6 routes — POST /api/durable-tasks, GET
+    # /api/durable-tasks, GET /api/durable-tasks/{id}, POST
+    # /api/durable-tasks/{id}/cancel, POST /api/durable-tasks/{id}/retry,
+    # POST /api/durable-tasks/{id}/document-progress — pin moves
+    # 669 -> 675; the §13.2 table rows belong to the coordinator's doc
+    # consolidation (this batch does not touch ARCHITECTURE.md), so the
+    # set-equality assertion below reports exactly those rows missing
+    # until they land.
+    assert len(live) == 675, f"expected 675 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     assert len(table) == 669, f"expected 669 §13.2 rows, found {len(table)}"

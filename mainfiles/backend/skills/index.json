@@ -1,5 +1,108 @@
 {
   "generated_by": "scripts/check_skill_index.py",
+  "packages": [
+    {
+      "description": "Agent loop discipline \u2014 when to act vs ask, tool-use hygiene, and verify-don't-trust loops for reliable autonomous work.",
+      "name": "agent-loop",
+      "skills": [
+        "tool-discipline"
+      ],
+      "source": "earendil-works/pi",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Turn ideas, plans, and codebases into clear Mermaid architecture diagrams that render right in the chat.",
+      "name": "diagramming",
+      "skills": [
+        "typed-diagram-ir"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Create docx, pdf, pptx and xlsx documents with deterministic stdlib-only scripts \u2014 no new dependencies.",
+      "name": "document-creation",
+      "skills": [
+        "docx",
+        "pdf",
+        "pptx",
+        "xlsx"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Enforced engineering workflow \u2014 grill, spec, tickets, implement, TDD, review, handoff, retro. Sangam-native methodology skills.",
+      "name": "engineering",
+      "skills": [
+        "grill",
+        "to-spec",
+        "to-tickets",
+        "implement",
+        "tdd",
+        "code-review",
+        "handoff",
+        "retro",
+        "coding-guidelines"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Core research workflows \u2014 literature review, data analysis, citation hygiene. A starter set inspired by the 177-skill science pack library.",
+      "name": "science-essentials",
+      "skills": [
+        "literature-review",
+        "data-analysis",
+        "citation-hygiene",
+        "science-lit-review",
+        "citation-verify"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Spec-Driven Development workflow \u2014 constitution, specify, plan, tasks, implement. Turns vague ideas into verified working software.",
+      "name": "spec-driven",
+      "skills": [
+        "sdd-workflow"
+      ],
+      "source": "github/the spec chain",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Taste and quality discipline \u2014 substantive frontend design without ornament clutter, and severity-tiered review checklists. Sangam-native, inspired by the the blind-A/B gate and severity tiers review patterns.",
+      "name": "taste-quality",
+      "skills": [
+        "design-taste",
+        "review-checklist",
+        "smallest-change-review"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    }
+  ],
   "skills": [
     {
       "category": "engineering",

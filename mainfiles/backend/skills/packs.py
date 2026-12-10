@@ -39,6 +39,13 @@ class SkillPack:
     skills: list[str] = field(default_factory=list)  # skill dir names
     enabled: bool = False
     pinned_version: str | None = None  # Batch 5: version pinned in packs-lock.json
+    # Phase 3 P3-21 (pi package model): a pack is a package — it may
+    # also carry prompt templates (names in
+    # skills.templates.AGENT_TASK_TEMPLATES) and themes (names of
+    # JSON files under pack/themes/, token-validated). Both default
+    # to empty; a pack without them is unchanged.
+    templates: list[str] = field(default_factory=list)
+    themes: list[str] = field(default_factory=list)
 
     @property
     def root(self) -> Path:
@@ -60,6 +67,10 @@ class SkillPack:
             "skills": self.skills,
             "skill_count": len(self.skills),
             "enabled": self.enabled,
+            # P3-21: package members beyond skills (additive — empty
+            # for packs that do not declare them).
+            "templates": list(self.templates),
+            "themes": list(self.themes),
         }
 
 
@@ -85,6 +96,9 @@ def _load_manifest(pack_dir: Path) -> SkillPack | None:
         description=str(data.get("description", "")),
         source=str(data.get("source", "")),
         skills=data.get("skills") or skill_names,
+        # P3-21: optional package members (templates + themes).
+        templates=[str(t) for t in (data.get("templates") or [])],
+        themes=[str(t) for t in (data.get("themes") or [])],
     )
 
 

@@ -1,0 +1,131 @@
+"""agent_runtime/provider.py — pi layer 1: the provider adapter seam (P3-21).
+
+pi-ai is a unified LLM API over 40+ providers: the agent loop never
+talks to a provider SDK directly, it talks to one adapter interface
+(complete with tools, usage attached). Sangam already had that shape
+in miniature — ``code_agent._llm_with_tools`` resolved the model,
+consulted the mock gate, resolved the key, and called litellm — but
+the shape lived inside the loop file, so the loop and the provider
+were one import. This module is the seam: a small ``ProviderAdapter``
+protocol plus the two adapters Sangam actually has (LiteLLM for every
+live provider, the scripted mock for tests), and
+:func:`resolve_adapter`, which owns the model-id → adapter decision.
+
+``code_agent._llm_with_tools`` is now a thin delegate to
+:func:`resolve_adapter`; its signature, mock gate, and key-resolution
+behaviour are unchanged, and the tests that monkeypatch
+``code_agent._llm_with_tools`` keep working because the delegate sits
+behind that name. New code that wants a provider takes an adapter
+directly (``run_agent`` accepts an optional ``provider_adapter``);
+nothing else in the loop needs to know which provider is behind it.
+
+Token/cost accounting stays with the loop's ``CostMeter`` (which
+reads ``resp.usage``) — the adapter returns the raw response, never
+a priced number, so an unknown cost stays unknown (the loop's
+long-standing rule).
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Protocol
+
+logger = logging.getLogger(__name__)
+
+
+class ProviderAdapter(Protocol):
+    """One model call with tools. Returns the raw provider response.
+
+    The response carries ``choices[0].message`` (content / tool_calls
+    / finish_reason) and, when the provider reports it, ``usage``.
+    The adapter never fabricates usage and never prices anything.
+    """
+
+    async def complete_with_tools(
+        self, model_id: str, messages: list[dict],
+        tools: list[dict],
+    ) -> Any:
+        ...
+
+
+class LiteLLMAdapter:
+    """Live-provider adapter: key resolution + ``litellm.acompletion``.
+
+    Bound to one ``(provider_id, litellm_id)`` pair plus the db session
+    and user the key is resolved for. The key lookup happens per call
+    (keys can be rotated between calls) and a missing key raises
+    ``RuntimeError`` exactly as ``_llm_with_tools`` did before.
+    """
+
+    def __init__(self, provider_id: str, litellm_id: str,
+                 db: Any = None, user_id: str | None = None) -> None:
+        self.provider_id = provider_id
+        self.litellm_id = litellm_id
+        self.db = db
+        self.user_id = user_id
+
+    async def complete_with_tools(
+        self, _model_id: str, messages: list[dict],
+        tools: list[dict],
+    ) -> Any:
+        # The adapter is bound to one (provider, litellm_id) pair at
+        # resolve time, so the per-call model id is not consulted.
+        # Lazy imports: the provider stack is heavy and the loop must
+        # stay importable without it.
+        import litellm  # noqa: PLC0415
+
+        from backend.providers.key_resolver import resolve_api_key  # noqa: PLC0415
+
+        api_key = await resolve_api_key(
+            self.provider_id, self.db, user_id=self.user_id)
+        if not api_key:
+            raise RuntimeError(
+                f"No API key configured for provider '{self.provider_id}'")
+        return await litellm.acompletion(
+            model=self.litellm_id,
+            messages=messages,
+            tools=tools or None,
+            tool_choice="auto" if tools else None,
+            api_key=api_key,
+        )
+
+
+class MockAdapter:
+    """Test-mode adapter: delegates to the scripted mock provider.
+
+    Only constructible when the mock is enabled (``TEST_MODE=1`` +
+    ``SANGAM_MOCK_PROVIDER=1``); :func:`resolve_adapter` enforces
+    that, so the mock stays unreachable in production exactly as
+    before.
+    """
+
+    async def complete_with_tools(
+        self, model_id: str, messages: list[dict],
+        tools: list[dict],
+    ) -> Any:
+        # Lazy import: same reason as LiteLLMAdapter.
+        from backend.providers.mock_provider import get_mock_provider  # noqa: PLC0415
+
+        return await get_mock_provider().complete_with_tools(
+            model_id, messages, tools)
+
+
+def resolve_adapter(model_id: str, db: Any = None,
+                    user_id: str | None = None) -> ProviderAdapter:
+    """Resolve a model id to the adapter that serves it.
+
+    ``_resolve_model`` still raises for the mock when the test flags
+    are off, so the mock stays unreachable in production; when the
+    model is the mock provider and the flags are on, the mock adapter
+    answers and no key is ever consulted.
+    """
+    # Lazy imports: the provider package import is deferred to the
+    # call so importing this module never pulls the provider stack.
+    from backend.providers import _resolve_model  # noqa: PLC0415
+    from backend.providers.mock_provider import mock_enabled  # noqa: PLC0415
+
+    provider_id, litellm_id = _resolve_model(model_id)
+    if provider_id == "mock":
+        if not mock_enabled():
+            raise ValueError("The mock provider requires explicit test mode.")
+        return MockAdapter()
+    return LiteLLMAdapter(provider_id, litellm_id, db=db, user_id=user_id)

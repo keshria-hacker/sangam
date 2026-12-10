@@ -32,5 +32,16 @@ mechanism only, ported from source-level reading, never a second engine:
   (clarify → design → plan → build → test → review → finish, skippable
   per run), the reuse-first prompt, review/audit prompt builders, and
   the per-run cost/reuse band. Pure core, no model calls.
+* ``provider`` — Phase 3 P3-21 (pi layer 1): the provider adapter
+  seam — ``ProviderAdapter`` protocol + LiteLLM / mock adapters +
+  ``resolve_adapter``. The loop never talks to a provider SDK.
+* ``tool_registry`` — Phase 3 P3-21 (pi layer 3): the tool registry
+  seam — ``AgentToolRegistry`` binds one ``ToolRegistry`` to one
+  ``ToolExecutor``; the single place that answers what tools exist,
+  what they look like to the model, and how one runs.
+* ``loop_core`` — Phase 3 P3-21 (pi layer 2): ``LoopCore`` freezes
+  one ``TurnContract`` per turn from the allowed list + registry and
+  orders tool calls via ``plan_tool_calls``. It calls no provider
+  and executes no tool — the contract is the core.
 """
 from __future__ import annotations
