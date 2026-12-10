@@ -281,6 +281,9 @@ def test_ia_counts_match_architecture():
     # the doc update is the coordinator's.
     # NOTE (P3-23): frontend_js_files 114 -> 115 (shared/figure_artifact.js);
     # same arrangement — the doc update is the coordinator's.
+    # NOTE (coordinator, 2026-12-10): P3-24 added
+    # features/image/overlays.js without moving the pin, so
+    # frontend_js_files 115 -> 116 on the merged tree.
     expected = {
         "top_level_destinations": 5,
         "feature_tabs": 25,
@@ -290,7 +293,7 @@ def test_ia_counts_match_architecture():
         "library_tabs": 5,
         "settings_categories": 12,
         "settings_custom_sections": 19,
-        "frontend_js_files": 115,
+        "frontend_js_files": 116,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
