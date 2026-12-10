@@ -1942,6 +1942,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/provenance` | Yes | Per-skill provenance review (source, author, license, attribution) |
 | GET | `/api/skills/{name}/checks` | Yes | Per-skill checks |
 | GET | `/api/skills/{name}/checklist` | Yes | One skill's validation checklist items, parsed from its SKILL.md (Phase 3 P3-22) |
+| GET | `/api/skills/template` | Yes | The template-skill SKILL.md (Phase 3 P3-52): spec-minimal frontmatter (exactly `name` + `description`), the starting point for every new Sangam skill |
+| POST | `/api/skills/scaffold` | Yes | Scaffold a new skill from the template (draft-only; Phase 3 P3-52) |
+| GET | `/api/skills/{name}/conformance` | Yes | Standalone spec-conformance verdict for one skill (name slug == dir, description 1–1024, instructions with Examples + Guidelines, ≤500 lines; non-spec extra keys = warning, never failure) (Phase 3 P3-52) |
+| POST | `/api/skills/documents/edit` | Yes | Run-merging find/replace edit for docx/pptx/xlsx documents; PDF edit refused with a regenerate-instead message (Phase 3 P3-52) |
 | POST | `/api/skills/{name}/checklist/validate` | Yes | Run a skill's validation checklist against supplied evidence; a missing item or a missing checklist fails the step (Phase 3 P3-22) |
 | POST | `/api/skills/install` | Yes | Hash-verified skill install + auto-scan |
 | POST | `/api/skills/install/dry-run` | Yes | Install preview (files + hashes, writes nothing) |
