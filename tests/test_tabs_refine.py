@@ -41,9 +41,11 @@ def test_knowledge_sections_content_first_utilities_last():
     ids = _section_ids(knowledge, "const SECTIONS = [")
     # P3-15 (2026-12-10): "learnings" joins the content sections after
     # "memories" (11 sections; content-first order kept).
+    # P3-38 (2026-12-10): "sync" (Watched folders) joins last, after
+    # "crawl" (12 sections; utilities-last order kept).
     assert ids == ["graph", "memories", "learnings", "files", "research",
                    "projects", "notebooks", "learn", "tools", "pack",
-                   "crawl"], ids
+                   "crawl", "sync"], ids
     assert "{ id: 'catalogue'" not in knowledge
     assert "label: 'Memory tools'" in knowledge
     assert "label: 'Tools'" not in knowledge
@@ -128,7 +130,7 @@ def test_ia_counts_after_the_move():
     import count_docs_numbers
     numbers = count_docs_numbers.count()
     assert numbers["feature_tabs"] == 25, numbers["feature_tabs"]
-    assert numbers["knowledge_sections"] == 11, numbers["knowledge_sections"]
+    assert numbers["knowledge_sections"] == 12, numbers["knowledge_sections"]
     assert numbers["library_tabs"] == 5, numbers["library_tabs"]
     assert numbers["top_level_destinations"] == 5
     assert numbers["work_sections"] == 8

@@ -289,7 +289,9 @@ def test_docs_table_matches_live_routes():
     # ARCHITECTURE.md, so the table pin moves 705 -> 727 too.
     # Coordinator (2026-12-10): the 4 P3-36 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 727 -> 731 too.
-    assert len(table) == 731, f"expected 731 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-10): the 2 P3-37 + 6 P3-38 §13.2 rows landed
+    # in ARCHITECTURE.md, so the table pin moves 731 -> 739 too.
+    assert len(table) == 739, f"expected 739 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -350,16 +352,20 @@ def test_ia_counts_match_architecture():
     # NOTE (coordinator, 2026-12-10): P3-32 added
     # features/work/prompt-ide.js, so frontend_js_files 116 -> 117
     # on the merged tree.
+    # NOTE (coordinator, 2026-12-10): P3-38 added
+    # features/knowledge/watched_folders.js and a 12th Knowledge
+    # section ("sync", Watched folders), so knowledge_sections
+    # 11 -> 12 and frontend_js_files 117 -> 118 on the merged tree.
     expected = {
         "top_level_destinations": 5,
         "feature_tabs": 25,
         "work_sections": 8,
         "create_subviews": 9,
-        "knowledge_sections": 11,
+        "knowledge_sections": 12,
         "library_tabs": 5,
         "settings_categories": 12,
         "settings_custom_sections": 19,
-        "frontend_js_files": 117,
+        "frontend_js_files": 118,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

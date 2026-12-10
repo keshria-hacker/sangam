@@ -466,7 +466,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
 | **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
 | **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
-| **Knowledge** | `knowledge.*` | 11 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl. |
+| **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
 | **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
@@ -1351,7 +1351,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 114 frontend JS files (1 `app.js` + 3 `core/` + 82 `features/` + 23 `shared/` + 7
+all 118 frontend JS files (1 `app.js` + 3 `core/` + 84 `features/` + 23 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1770,6 +1770,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/runs/{run_id}` | Yes | Run detail with steps |
 | POST | `/api/runs/{run_id}/cancel` | Yes | Cancel a running agent run (Phase 3 P3-3) |
 | POST | `/api/runs/{run_id}/resume` | Yes | Resume an interrupted or failed run as a new linked run; the old run keeps its checkpointed steps (Phase 3 P3-3) |
+| POST | `/api/runs/{run_id}/review` | Yes | Fresh-context review of a finished run (Phase 3 P3-37): a NEW reviewer run sees only the run's task + the files it changed + build output, never the build conversation; verdict (approve / approve_with_fixes / block / unknown — unknown never blocks) is appended as a `kind="review"` step and surfaced via `review_verdict` |
+| POST | `/api/runs/{run_id}/remember` | Yes | Remember step for a finished run (Phase 3 P3-37): deterministic, quote-backed lesson extraction (`Learning:` lines + recovered `error` steps) into the P3-15 learnings-as-files store with `source: run:<id>`, deduped by source run; disabled stores nothing |
 | GET | `/api/runs/{run_id}/tool-journal` | Yes | Tool-call journal for a run — exactly-once execution record (Phase 3 P3-3) |
 | GET | `/api/runs/{run_id}/board` | Yes | Live run board derived from the run's recorded steps — lifecycle or loop shape, stage cards with provider/cost/quality, waiting gate, replay timeline (Phase 3 P3-11) |
 | POST | `/api/runs/estimate` | Yes | Pre-run cost estimate + scored provider decision log from the real routing scores; unknown price/latency stays null, never invented (Phase 3 P3-11) |
@@ -2091,6 +2093,12 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/knowledge/code-map/refresh` | Yes | Refresh code memory if stale (Batch 9) |
 | POST | `/api/knowledge/code-map/change-impact` | Yes | Callers + tests + layers for a symbol (Batch 9) |
 | POST | `/api/knowledge/code-map/analysis` | Yes | Code-map analysis incl. hubs + surprising links (Batch 9) |
+| POST | `/api/knowledge/watched-folders` | Yes | Create a watched-folder source (stored path + name) and run the first sync; owner-scoped; duplicate path → 409; outside the workspace root → 422 (Phase 3 P3-38) |
+| GET | `/api/knowledge/watched-folders` | Yes | List the caller's watched-folder sources with per-source sync status (Phase 3 P3-38) |
+| GET | `/api/knowledge/watched-folders/{source_id}` | Yes | One watched-folder source with its mirrored-file list (Phase 3 P3-38) |
+| POST | `/api/knowledge/watched-folders/{source_id}/sync` | Yes | Sync now: SHA-256 scan, re-ingest only added/changed files via the existing Chroma pipeline, delete removed files (chunks + `UploadedFile` row); disabled source → 409 (Phase 3 P3-38) |
+| PATCH | `/api/knowledge/watched-folders/{source_id}` | Yes | Rename / enable / disable a watched-folder source (Phase 3 P3-38) |
+| DELETE | `/api/knowledge/watched-folders/{source_id}` | Yes | Delete a watched-folder source and remove its mirrored files (chunks + `UploadedFile` rows) so the content stops being retrievable (Phase 3 P3-38) |
 | GET | `/api/memory/observations` | Yes | Observation ledger list (Batch 9) |
 | GET | `/api/memory/observations-context` | Yes | Top observations as a chat context block (Batch 9) |
 | POST | `/api/memory/observations` | Yes | Mint an observation (defense-checked) (Batch 9) |
