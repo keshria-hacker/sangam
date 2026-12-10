@@ -229,7 +229,7 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         resumed_to = [ln.new_run_id for ln in links]
     except Exception:  # noqa: BLE001 — links never break the read
         pass
-    return {
+    result = {
         "id": run.id, "kind": run.kind, "title": run.title, "model": run.model,
         "status": run.status, "tokens": run.tokens, "cost_usd": run.cost_usd,
         "error": run.error, "steps": steps, "band": band,
@@ -243,8 +243,23 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         # verdict recorded on the run (None when never verified —
         # never a default verdict).
         "verification_verdict": latest_verification_verdict(steps),
+        # Phase 3 P3-64: the stored two-level run summary + successful
+        # approach for this run (None when never recorded — never a
+        # default summary).
+        "run_summary": None,
+        "approach": None,
         "created_at": run.created_at.isoformat() if run.created_at else None,
     }
+    # P3-64, best-effort: run-memory never breaks the read.
+    try:
+        from backend.run_memory import get_run_memory  # noqa: PLC0415 — lazy
+
+        memory = await get_run_memory(run_id=run_id, user_id=user.id)
+        result["run_summary"] = memory.get("summary")
+        result["approach"] = memory.get("approach")
+    except Exception:  # noqa: BLE001 — run-memory never breaks the read
+        pass
+    return result
 
 
 @router.get("/runs/{run_id}/board")

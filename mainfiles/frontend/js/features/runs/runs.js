@@ -156,6 +156,18 @@ export function renderRunsTab(bodyEl) {
       <h3 id="needsYouTitle">Needs you</h3>
       <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint">Loading…</p></div>
       <h3 id="historyTitle">Run history</h3>
+      <h3 id="approachesTitle">Successful approaches</h3>
+      <div id="runApproaches" role="region" aria-labelledby="approachesTitle">
+        <p class="settings-hint">Approaches learned from runs that finished successfully. Search by task goal — each result shows its source run, reuse count, and last outcome; an approach whose recent reuses keep failing is flagged for review, never hidden.</p>
+        <form class="artifact-filters" aria-label="Find successful approaches" data-approaches-form>
+          <label>Task goal
+            <input type="search" name="goal" class="provider-key-input" maxlength="500" required placeholder="Add a greeting helper">
+          </label>
+          <button type="submit" class="btn-secondary">Find approaches</button>
+        </form>
+        <p class="settings-hint" data-approaches-guard role="status"></p>
+        <div data-approaches-results></div>
+      </div>
       <form class="artifact-filters" aria-label="Filter run history" data-history-filter>
         <label>Search run title
           <input type="search" name="query" class="provider-key-input" maxlength="150">
@@ -206,6 +218,38 @@ export function renderRunsTab(bodyEl) {
     history.kind = '';
     history.offset = 0;
     void loadHistory(bodyEl);
+  });
+  // Phase 3 P3-64: successful-approaches lookup + embedding-guard
+  // warning. The guard fetch is best-effort — a failed fetch leaves
+  // the line blank rather than blocking the lookup.
+  const approachesForm = bodyEl.querySelector('[data-approaches-form]');
+  const approachesGuard = bodyEl.querySelector('[data-approaches-guard]');
+  const approachesResults = bodyEl.querySelector('[data-approaches-results]');
+  void (async () => {
+    try {
+      const guard = await (await apiFetch('/memory/embedding-consistency')).json();
+      if (guard?.status === 'model_changed' && guard?.message) {
+        approachesGuard.textContent = `Embedding warning: ${guard.message}`;
+      } else if (guard?.status === 'never_recorded') {
+        approachesGuard.textContent = 'Embedding baseline: no re-embed recorded yet.';
+      }
+    } catch { /* guard is advisory; the lookup still works */ }
+  })();
+  approachesForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const goal = approachesForm.elements.goal.value.trim();
+    if (!goal) return;
+    approachesResults.innerHTML = '<p class="settings-hint" role="status">Finding approaches…</p>';
+    try {
+      const data = await (await apiFetch(`/runs/approaches?goal=${encodeURIComponent(goal)}`)).json();
+      const list = Array.isArray(data?.approaches) ? data.approaches : [];
+      const warning = data?.embedding_warning ? `<p class="settings-hint">Embedding warning: ${escapeHtml(String(data.embedding_warning).slice(0, 500))}</p>` : '';
+      approachesResults.innerHTML = warning + (list.length
+        ? `<ol>${list.map((a) => `<li><strong>${escapeHtml(String(a.goal || '').slice(0, 200))}</strong> — ${escapeHtml(String(a.what_worked || '').slice(0, 300))}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${Number(a.reuse_count) || 0} time(s)${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${escapeHtml(String(a.reflector_note).slice(0, 300))}` : ''}</span></li>`).join('')}</ol>`
+        : '<p class="settings-hint">No similar approach found.</p>');
+    } catch (err) {
+      approachesResults.innerHTML = `<p class="settings-hint" role="status">Could not find approaches: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
   });
   // REF-9 (D-REF-17): artifacts, media jobs, and workflow runs live
   // in exactly one place each — these are labelled links to those
@@ -1209,6 +1253,19 @@ async function loadRunDetails(details, id, signal) {
       + (verifyVerdict.diff_truncated ? ' (partial diff)' : '')
       + (verifyVerdict.ci && verifyVerdict.ci.status ? ` — CI: ${escapeHtml(String(verifyVerdict.ci.status))}` : '')
       + '</p>' : '';
+    // Phase 3 P3-64: the stored two-level run summary + successful
+    // approach for this run (null when never recorded — never a
+    // default summary). The reflector note is labelled as a
+    // suggestion, never as fact.
+    const runSummary = run.run_summary && typeof run.run_summary === 'object' ? run.run_summary : null;
+    const approach = run.approach && typeof run.approach === 'object' ? run.approach : null;
+    const turnLines = Array.isArray(runSummary?.turn_summaries) ? runSummary.turn_summaries : [];
+    const memoryLine = runSummary ? `<h4>Run summary</h4><p>${escapeHtml(String(runSummary.summary_text || '').slice(0, 1000))}</p>`
+      + (runSummary.llm_summary ? `<p>LLM summary: ${escapeHtml(String(runSummary.llm_summary).slice(0, 1000))}</p>` : '')
+      + (turnLines.length ? `<ol>${turnLines.map((t) => `<li>Turn ${Number(t?.turn_index ?? 0) + 1} · ${escapeHtml(String(t?.outcome || ''))} · ${Number(t?.step_count ?? 0)} step(s)${Array.isArray(t?.tools_used) && t.tools_used.length ? ` · ${t.tools_used.map((tool) => escapeHtml(String(tool))).join(', ')}` : ''}${t?.goal_fragment ? ` — ${escapeHtml(String(t.goal_fragment).slice(0, 160))}` : ''}</li>`).join('')}</ol>` : '')
+      + (runSummary.reflector_note ? `<p>${escapeHtml(String(runSummary.reflector_note).slice(0, 500))}</p>` : '') : '';
+    const approachLine = approach ? `<h4>Successful approach from this run</h4><p>${escapeHtml(String(approach.what_worked || '').slice(0, 500))}</p>`
+      + `<p>Reused ${Number(approach.reuse_count) || 0} time(s)${approach.last_outcome ? ` · last outcome: ${escapeHtml(String(approach.last_outcome))}` : ''}${approach.needs_review ? ' · flagged for review — its recent reuses keep failing' : ''}</p>` : '';
     body.innerHTML = `
       ${run.model ? `<p>Model ${escapeHtml(run.model)}</p>` : ''}
       ${run.error ? `<p>Error: ${escapeHtml(String(run.error).slice(0, 500))}</p>` : ''}
@@ -1217,6 +1274,8 @@ async function loadRunDetails(details, id, signal) {
       ${bandLine}
       ${reviewLine}
       ${verifyLine}
+      ${memoryLine}
+      ${approachLine}
       ${reviewActions}
       ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}

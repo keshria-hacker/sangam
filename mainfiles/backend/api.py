@@ -35,6 +35,10 @@ from .api_routes.knowledge_routes import (  # noqa: F401
     get_knowledge_graph,
     search_knowledge,
 )
+# Phase 3 P3-64: run-memory routes register on the shared router, and
+# BEFORE runs_routes: GET /runs/approaches is a literal path that
+# GET /runs/{run_id} would otherwise swallow (fit_routes precedent).
+from .api_routes import run_memory_routes  # noqa: F401
 from .api_routes.runs_routes import (  # noqa: F401
     get_run,
     list_runs,

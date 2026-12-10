@@ -71,6 +71,13 @@ EMBED_THREADS = int(os.environ.get("SANGAM_EMBED_THREADS", "2") or 2)
 # vectors. 0 disables the cache (honest cold-query measurement).
 EMBED_CACHE_SIZE = int(os.environ.get("SANGAM_EMBED_CACHE_SIZE", "1024") or 1024)
 
+# Phase 3 P3-64: the embedding identity the embedding-consistency
+# guard (embedding_guard.py) compares against its recorded baseline.
+# Changing either value is a model change: stored vectors must be
+# re-embedded first (see the guard's migration note), never silently.
+EMBEDDING_MODEL_NAME = "all-MiniLM-L6-v2"
+EMBEDDING_MODEL_VERSION = "1"
+
 _np: Any = None
 _EF_CLASS: Any = None
 _ef_instance: Any = None

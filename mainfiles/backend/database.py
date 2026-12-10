@@ -290,8 +290,10 @@ async def init_db() -> None:
     from . import (  # noqa: F401 — D-STAB6-5
         crew,
         durable_conversations,  # noqa: F401
+        embedding_guard,  # noqa: F401 — P3-64: same lazy-import trap
         hook_monitor,
         phone_approval,
+        run_memory,  # noqa: F401 — P3-64: same lazy-import trap
     )
     from .models import message_history_index
     async with engine.begin() as conn:
@@ -307,9 +309,11 @@ async def reset_db() -> None:
     from . import (  # noqa: F401 — D-STAB6-5 + P3-59 (durable_conversations: same lazy-import trap as init_db)
         crew,
         durable_conversations,
+        embedding_guard,
         hook_monitor,
         models,
         phone_approval,
+        run_memory,
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

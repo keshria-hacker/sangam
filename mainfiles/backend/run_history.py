@@ -277,6 +277,18 @@ async def finish_run(*, run_id: str, user_id: str,
                                  error=(error or "")[:_ERROR_CAP] or None)
     except Exception:  # noqa: BLE001 — live mirror never breaks recording
         logger.warning("Could not mirror run %s finish to live plane", run_id, exc_info=True)
+    # Phase 3 P3-64 (THE run-memory seam — the one call line this batch
+    # adds to finish_run): record the completed run (approach +
+    # summaries + reflector note, once; reuse close-out for any
+    # terminal outcome). Best-effort and shielded by the callee:
+    # recording never breaks the finish.
+    try:
+        from backend.run_memory import record_completed_run  # noqa: PLC0415 — lazy: same trap as the models above
+
+        await record_completed_run(run_id=run_id, user_id=user_id,
+                                   steps=steps, outcome_status=status)
+    except Exception:  # noqa: BLE001 — run-memory never breaks the finish
+        logger.warning("Could not record run-memory for run %s", run_id, exc_info=True)
 
 
 async def close_run(run_id: str | None, user_id: str,
