@@ -51,6 +51,10 @@ SETTINGS_TABLE: dict[str, dict] = {
     # content validated by validate_saved_themes below, mirroring
     # shared/saved_themes.js. The drift test pins the two sides.
     "savedThemes": {"type": "string", "default": '{"version":1,"themes":[]}'},
+    # P3-46: saved per-surface tweak values, same JSON-string pattern —
+    # content validated by validate_surface_tweaks below, mirroring
+    # shared/tweaks.js. The drift test pins the two sides.
+    "surfaceTweaks": {"type": "string", "default": "{}"},
     "theme": {"type": "select", "default": "dark",
               "options": ["dark", "light", "system", "contrast"]},
     "density": {"type": "select", "default": "comfortable",
@@ -363,6 +367,71 @@ def validate_saved_themes(value) -> bool:
     return all(_is_valid_saved_theme(t, seen_names, seen_ids) for t in themes)
 
 
+# P3-46: per-surface tweak bounds — mirrors the manifests in
+# mainfiles/frontend/js/shared/tweaks.js (DIAGRAM_TWEAKS_MANIFEST /
+# ARTIFACT_TWEAKS_MANIFEST). The drift test
+# tests/test_p346_tweaks.py::test_surface_tweak_bounds_match_js_manifest
+# pins the two sides key-for-key (ids, ranges, select options,
+# defaults). Step grids are a frontend concern (the panel snaps on
+# input; the renderer clamps on load) and are not pinned here.
+SURFACE_TWEAK_BOUNDS: dict[str, dict[str, dict]] = {
+    "diagram": {
+        "nodeSpacing": {"type": "range", "min": 0.5, "max": 2, "default": 1},
+        "edgeCurvature": {"type": "range", "min": 0, "max": 1, "default": 1},
+        "labelSize": {"type": "range", "min": 0.8, "max": 1.5, "default": 1},
+        "themeAccent": {"type": "select",
+                        "options": ["default", "amber", "blue", "teal"],
+                        "default": "default"},
+    },
+    "artifact": {
+        "fontScale": {"type": "range", "min": 0.8, "max": 1.5, "default": 1},
+        "lineWidth": {"type": "range", "min": 480, "max": 1200, "default": 1200},
+        "contrast": {"type": "range", "min": 0.8, "max": 1.3, "default": 1},
+    },
+}
+
+
+def _is_valid_surface_tweak_map(surface, tweaks) -> bool:
+    """True when one surface's ``{tweakId: value}`` map is valid."""
+    if not isinstance(tweaks, dict):
+        return False
+    bounds = SURFACE_TWEAK_BOUNDS[surface]
+    if set(tweaks) - set(bounds):
+        return False
+    for tweak_id, tweak_value in tweaks.items():
+        spec = bounds[tweak_id]
+        if spec["type"] == "range":
+            if (not _is_number(tweak_value)
+                    or not spec["min"] <= tweak_value <= spec["max"]):
+                return False
+        elif spec["type"] == "select":
+            if tweak_value not in spec["options"]:
+                return False
+        else:
+            return False
+    return True
+
+
+def validate_surface_tweaks(value) -> bool:
+    """True when ``value`` is a valid surfaceTweaks JSON string.
+
+    Shape ``{"diagram": {tweakId: value, ...}, "artifact": {...}}`` —
+    surfaces and tweak ids must be known, range values must be numbers
+    inside their declared [min, max], select values must be known
+    options. Mirrors shared/tweaks.js::normalizeTweakValues, except the
+    server rejects out-of-range values with 422 instead of clamping:
+    the panel and the renderers clamp on their side, so a stored value
+    that still arrives out-of-range came from a direct API write and is
+    refused rather than silently rewritten.
+    """
+    parsed = _parse_json_object(value)
+    if parsed is None:
+        return False
+    if set(parsed) - set(SURFACE_TWEAK_BOUNDS):
+        return False
+    return all(_is_valid_surface_tweak_map(surface, tweaks) for surface, tweaks in parsed.items())
+
+
 def validate_setting_value(key: str, value) -> bool:
     """True when ``value`` is valid for the schema entry ``key``.
 
@@ -375,14 +444,17 @@ def validate_setting_value(key: str, value) -> bool:
     entry = SETTINGS_TABLE.get(key)
     if entry is None:
         return False
-    # SG-0175 + FIN-2: the JSON-string settings validate their parsed content,
-    # not just the string type — an invalid map is a 422, never stored.
-    if key == "customShortcuts":
-        return validate_custom_shortcuts(value)
-    if key == "customThemeTokens":
-        return validate_custom_theme_tokens(value)
-    if key == "savedThemes":
-        return validate_saved_themes(value)
+    # SG-0175 + FIN-2 + P3-46: the JSON-string settings validate their
+    # parsed content, not just the string type — an invalid map is a 422,
+    # never stored.
+    json_validators = {
+        "customShortcuts": validate_custom_shortcuts,
+        "customThemeTokens": validate_custom_theme_tokens,
+        "savedThemes": validate_saved_themes,
+        "surfaceTweaks": validate_surface_tweaks,
+    }
+    if key in json_validators:
+        return json_validators[key](value)
     kind = entry["type"]
     if kind == "boolean":
         return isinstance(value, bool)

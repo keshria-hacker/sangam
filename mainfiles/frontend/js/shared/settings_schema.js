@@ -69,6 +69,13 @@ export const SETTINGS_SCHEMA = [
     default: '{}', category: 'appearance' },
   { key: 'savedThemes', label: 'Saved themes', description: 'Named saved themes as JSON ({"version": 1, "themes": [...]}). The Theme Studio below is the easier way to edit these.', type: 'string',
     default: '{"version":1,"themes":[]}', category: 'appearance' },
+  // P3-46: saved per-surface tweak values as JSON
+  // ({"diagram": {...}, "artifact": {...}}). The Tweaks panels are the
+  // easier way to edit these; content-validated by
+  // shared/tweaks.js (validateTweakManifest / normalizeTweakValues) and
+  // by backend/schema_migration.py::validate_surface_tweaks.
+  { key: 'surfaceTweaks', label: 'Surface tweaks', description: 'Saved Tweaks-panel values per surface as JSON ({"diagram": {...}, "artifact": {...}}). The Tweaks panels beside the diagram viewer and artifact preview are the easier way to edit these.', type: 'string',
+    default: '{}', category: 'appearance' },
   { key: 'reduceMotion', label: 'Reduce motion', description: 'Minimize animations.', type: 'boolean',
     default: false, category: 'appearance' },
 
@@ -187,6 +194,7 @@ export const SETTINGS_SCHEMA = [
  */
 export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
+  'surfaceTweaks',
 ]);
 
 /** Get the default value for a key. */

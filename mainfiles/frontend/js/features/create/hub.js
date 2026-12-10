@@ -11,6 +11,15 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { renderCodePreview, renderDiagram, validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import {
+  ARTIFACT_TWEAKS_MANIFEST,
+  DIAGRAM_TWEAKS_MANIFEST,
+  applyTweaksToElement,
+  getLiveTweaks,
+  mountTweaksPanel,
+  setLiveTweaks,
+  tweakDefaults,
+} from '../../shared/tweaks.js';
 import { renderDataChart } from '../chat/data_chart.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
@@ -162,7 +171,7 @@ async function renderSavedRevision(root, artifactId, revisionId) {
       </details>
       <div class="${sourceOnly ? '' : 'create-ed-split'}">
         <textarea class="create-ed-input" readonly aria-label="${type.label} revision source" spellcheck="false"></textarea>
-        ${sourceOnly ? '' : `<div class="create-ed-preview" role="region" aria-label="${type.label} revision preview"></div>`}
+        ${sourceOnly ? '' : `<div class="create-ed-preview-col"><div class="create-ed-preview" role="region" aria-label="${type.label} revision preview"></div><div data-tweaks-slot></div></div>`}
       </div>
     </section>`;
   root.querySelector('h2').textContent = artifact.title || type.placeholder;
@@ -430,7 +439,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <textarea id="ceContent" class="create-ed-input" spellcheck="false"
             aria-label="${m.label} source"
             placeholder="${EDITOR_PLACEHOLDERS[a.type] || 'Write here…'}">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
-          <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
+          <div class="create-ed-preview-col">
+            <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
+            <div data-tweaks-slot></div>
+          </div>
         </div>
       </div>`;
 
@@ -717,18 +729,70 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
 // --------------------------------------------------------------- previews ---
 
+// P3-46: the Tweaks panel is a sibling of the preview (in the
+// [data-tweaks-slot] beside it), never inside it — updatePreview
+// replaces previewEl's children on every render, and the panel must
+// survive. Last-rendered args per preview element, so a panel change
+// can re-render the same content with new tweak values.
+const previewState = new WeakMap();
+
+function tweakSurfaceFor(type) {
+  return type === 'diagram' ? 'diagram' : type === 'code' ? 'artifact' : null;
+}
+
+function tweakManifestFor(type) {
+  return type === 'diagram' ? DIAGRAM_TWEAKS_MANIFEST
+    : type === 'code' ? ARTIFACT_TWEAKS_MANIFEST : null;
+}
+
+function syncTweaksPanel(previewEl, type) {
+  const slot = previewEl.parentElement?.querySelector('[data-tweaks-slot]');
+  if (!slot) return;
+  const surfaceId = tweakSurfaceFor(type);
+  if (!surfaceId) {
+    // Not a tweakable surface: drop any panel a previous type mounted.
+    if (slot.dataset.tweaksSurface) {
+      slot.replaceChildren();
+      delete slot.dataset.tweaksSurface;
+    }
+    return;
+  }
+  if (slot.dataset.tweaksSurface === surfaceId) return; // already mounted
+  slot.dataset.tweaksSurface = surfaceId;
+  const manifest = tweakManifestFor(type);
+  mountTweaksPanel(slot, {
+    surfaceId,
+    onApply: (values) => {
+      setLiveTweaks(previewEl, surfaceId, values);
+      const state = previewState.get(previewEl);
+      if (state) updatePreview(state.type, state.content, previewEl, state.language);
+    },
+  }).catch(() => {
+    delete slot.dataset.tweaksSurface;
+    slot.replaceChildren();
+  });
+}
+
 function updatePreview(type, content, previewEl, language) {
+  previewState.set(previewEl, { type, content, language });
+  // P3-46: live tweak values for this surface (panel-owned; defaults
+  // until the panel mounts and applies saved values). Tweaks only ever
+  // restyle / re-lay-out the render — the artifact content is untouched.
+  const live = getLiveTweaks(previewEl);
+  const manifest = tweakManifestFor(type);
+  const tweakValues = live ? live.values : manifest ? tweakDefaults(manifest) : {};
   try {
     if (type === 'doc' || type === 'spec') {
       previewEl.classList.add('assistant-response');
       previewEl.innerHTML = renderMarkdown(content || '*Nothing to preview*');
       finalizeMarkdownRender(previewEl);
     } else if (type === 'diagram') {
-      previewEl.innerHTML = renderDiagram(content);
+      previewEl.innerHTML = renderDiagram(content, { tweaks: tweakValues });
     } else if (type === 'chart') {
       renderDataChart(previewEl, content);
     } else if (type === 'code') {
       renderCodePreview(previewEl, content, language);
+      applyTweaksToElement(previewEl, ARTIFACT_TWEAKS_MANIFEST, tweakValues);
     } else if (type === 'react') {
       renderReactArtifact(previewEl, content);
     } else if (type === 'figure') {
@@ -750,6 +814,8 @@ function updatePreview(type, content, previewEl, language) {
   } catch (err) {
     previewEl.innerHTML = `<p class="settings-hint">Preview error: ${escapeHtml(err?.message || String(err))}</p>`;
   }
+  // P3-46: mount (once) / clear the Tweaks panel beside the preview.
+  syncTweaksPanel(previewEl, type);
 }
 
 

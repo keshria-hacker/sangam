@@ -1657,6 +1657,17 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .diagrams-preview svg .node :is(rect,circle,polygon,ellipse,path){fill:#e7edf5; stroke:#556781;}
 .diagrams-preview svg :is(.edgePath path,.flowchart-link){fill:none; stroke:#556781; stroke-width:1.5;}
 .diagrams-preview svg marker path{fill:#556781;}
+/* P3-46: diagram tweaks (manifest-driven panel). Label size scales the
+   Mermaid text from its --text-body base; the accent re-strokes nodes
+   and edges with the theme preset colour, which rides --swatch-color
+   (defined for [data-accent-swatch] by the theme stylesheet, light and
+   dark). Both rules only bite when the panel has set a non-default
+   value — unset vars make the declaration invalid, so defaults render
+   exactly as before. */
+.diagrams-preview[data-tweaks-applied] svg text{font-size:calc(var(--text-body) * var(--tweak-label-size));}
+.diagrams-preview[data-diagram-accent] svg .node :is(rect,circle,polygon,ellipse,path){stroke:var(--swatch-color);}
+.diagrams-preview[data-diagram-accent] svg :is(.edgePath path,.flowchart-link){stroke:var(--swatch-color);}
+.diagrams-preview[data-diagram-accent] svg marker path{fill:var(--swatch-color);}
 .citation-item .citation-preview{flex-basis:100%;}
 .citation-item .citation-preview summary{cursor:pointer;}
 .citation-item .citation-preview p{white-space:pre-wrap; overflow-wrap:anywhere;}
@@ -3899,6 +3910,41 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .cd-edge-label{fill:var(--text-secondary); font-size:var(--text-xs);}
 .create-diagram-fallback{white-space:pre-wrap; font-family:var(--font-mono, monospace); font-size:var(--text-meta); color:var(--text-secondary);}
 .create-diagram-hint{margin-top:var(--space-5);}
+/* P3-46: manifest-driven tweaks panel (diagram viewer + artifact preview).
+   All tweak rules are gated on [data-tweaks-applied] / [data-diagram-accent]
+   and read only custom properties the panel sets for non-default values;
+   at defaults nothing is set and the surfaces render exactly as before. */
+/* Native diagram renderer (shared/artifact_preview.js): label size from
+   the --text-meta / --text-xs bases; accent via --swatch-color, as above. */
+.create-diagram-scroll[data-tweaks-applied] .cd-label{font-size:calc(var(--text-meta) * var(--tweak-label-size));}
+.create-diagram-scroll[data-tweaks-applied] .cd-edge-label{font-size:calc(var(--text-xs) * var(--tweak-label-size));}
+.create-diagram-scroll[data-diagram-accent] .cd-node{stroke:var(--swatch-color);}
+.create-diagram-scroll[data-diagram-accent] .cd-edge{stroke:var(--swatch-color);}
+/* Artifact preview (code): font scale from the --text-body base, line
+   width as a max-width cap, contrast as a filter. Each declaration is
+   invalid — and therefore ignored — while its var is unset. */
+.create-ed-preview[data-tweaks-applied] .create-code-pre{font-size:calc(var(--text-body) * var(--tweak-font-scale)); max-width:min(100%, var(--tweak-line-width));}
+.create-ed-preview[data-tweaks-applied]{filter:contrast(var(--tweak-contrast));}
+/* Panel placement: beside the Mermaid preview in Create > Diagrams
+   (stacks below 900px); under the preview in the artifact editor column. */
+.diagrams-preview-row{display:flex; gap:var(--space-5); align-items:flex-start; margin-top:var(--space-5);}
+.diagrams-section .diagrams-preview-row .diagrams-preview{flex:1 1 auto; min-width:0; margin-top:0;}
+.diagrams-preview-row [data-diag-tweaks]{flex:0 0 16rem; min-width:0;}
+.create-ed-preview-col{display:flex; flex-direction:column; gap:var(--space-4); min-width:0;}
+/* The panel itself: a collapsible <details> with one row per tweak. */
+.tweaks-panel{border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--bg-surface); padding:var(--space-4);}
+.tweaks-summary{cursor:pointer; font-weight:600; font-size:var(--text-meta); color:var(--text-secondary); display:flex; justify-content:space-between; gap:var(--space-2);}
+.tweaks-status{font-weight:400;}
+.tweaks-dirty{color:var(--warning);}
+.tweaks-controls{display:flex; flex-direction:column; gap:var(--space-4); margin-top:var(--space-4);}
+.tweaks-row{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-1) var(--space-3); align-items:center; font-size:var(--text-meta); color:var(--text-primary);}
+.tweaks-row input[type="range"], .tweaks-row select{grid-column:1 / -1; width:100%;}
+.tweaks-value{font-size:var(--text-meta); color:var(--text-secondary); text-align:right;}
+.tweaks-actions{display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; margin-top:var(--space-4);}
+@media (max-width: 900px){
+  .diagrams-preview-row{flex-direction:column;}
+  .diagrams-preview-row [data-diag-tweaks]{flex:1 1 auto; width:100%;}
+}
 @media (max-width: 900px){
   .create-ed-split{grid-template-columns:minmax(0,1fr);}
 }

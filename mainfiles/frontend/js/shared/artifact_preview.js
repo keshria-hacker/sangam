@@ -1,4 +1,5 @@
 import { escapeHtml } from './utils.js';
+import { DIAGRAM_TWEAKS_MANIFEST, normalizeTweakValues, tweakSurfaceAttributes } from './tweaks.js';
 
 export function validArtifactId(id) {
   return typeof id === 'string' && /^art-[a-f0-9]{12}$/.test(id);
@@ -75,8 +76,15 @@ function renderDiagramText(nodes, edges) {
  *   A[Label]      box        A{Label}      diamond        A(Label)      rounded
  *   A --> B       arrow      A -> B        arrow          A -- text --> B   labeled arrow
  * Anything else renders as plain text lines.
+ *
+ * P3-46: `tweaks` (diagram manifest values) adjust the render without
+ * touching the source: `nodeSpacing` scales the layer/row gaps,
+ * `edgeCurvature` scales the bezier pull (1 = the historical curve,
+ * 0 = straight edges), `labelSize` / `themeAccent` ride on the wrapper
+ * as a CSS custom property / data attribute (style.css maps them).
+ * At manifest defaults the output is identical to the pre-tweaks render.
  */
-export function renderDiagram(src, { showSyntax = true } = {}) {
+export function renderDiagram(src, { showSyntax = true, tweaks = null } = {}) {
   const oversized = '<p class="settings-hint">This diagram exceeds the preview limit. The saved source is still available.</p>';
   if ((src || '').length > 80_000) return oversized;
   const lines = (src || '').split('\n').map((l) => l.trim()).filter(Boolean);
@@ -134,7 +142,18 @@ export function renderDiagram(src, { showSyntax = true } = {}) {
     layers.get(d).push(id);
   }
 
-  const W = 170, H = 76, GX = 200, GY = 110;
+  // P3-46: layout tweaks, normalised + clamped by the manifest. At
+  // defaults (spacing 1, curvature 1) these are the historical values.
+  const tweakValues = normalizeTweakValues(DIAGRAM_TWEAKS_MANIFEST, tweaks || {});
+  const spacing = tweakValues.nodeSpacing;
+  const curvature = tweakValues.edgeCurvature;
+  const tweakAttrs = tweakSurfaceAttributes(DIAGRAM_TWEAKS_MANIFEST, tweakValues);
+  const wrapperAttrs = tweakAttrs.applied
+    ? ` data-tweaks-applied=""${tweakAttrs.style ? ` style="${escapeHtml(tweakAttrs.style)}"` : ''}${
+      Object.entries(tweakAttrs.attrs).map(([k, v]) => ` ${k}="${escapeHtml(v)}"`).join('')}`
+    : '';
+
+  const W = 170, H = 76, GX = 200 * spacing, GY = 110 * spacing;
   const maxLayer = Math.max(...layers.keys());
   const maxRows = Math.max(...[...layers.values()].map((l) => l.length));
   const svgW = (maxLayer + 1) * GX + 40;
@@ -154,7 +173,12 @@ export function renderDiagram(src, { showSyntax = true } = {}) {
     if (!a || !b) continue;
     const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2;
     const mx = (x1 + x2) / 2;
-    svg += `<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2 - 2} ${y2}" class="cd-edge" marker-end="url(#${arrowId})"/>`;
+    // P3-46: the bezier control points sit at the horizontal midpoint
+    // when curvature is 1 (the historical curve); 0 pulls them onto the
+    // endpoints, so the edge draws straight.
+    const cx1 = x1 + (mx - x1) * curvature;
+    const cx2 = x2 - (x2 - mx) * curvature;
+    svg += `<path d="M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2 - 2} ${y2}" class="cd-edge" marker-end="url(#${arrowId})"/>`;
     if (e.label) svg += `<text x="${mx}" y="${(y1 + y2) / 2 - 6}" class="cd-edge-label" text-anchor="middle">${escapeHtml(e.label)}</text>`;
   }
   for (const [id, n] of nodes) {
@@ -174,7 +198,7 @@ export function renderDiagram(src, { showSyntax = true } = {}) {
     }
   }
   svg += '</svg>';
-  return `<div class="create-diagram-scroll" tabindex="0" role="region" aria-label="Scrollable diagram preview">${svg}</div>
+  return `<div class="create-diagram-scroll" tabindex="0" role="region" aria-label="Scrollable diagram preview"${wrapperAttrs}>${svg}</div>
     ${renderDiagramText(nodes, edges)}
     ${showSyntax ? `<p class="settings-hint create-diagram-hint">Syntax: <code>A[Box]</code> <code>A{Choice}</code> <code>A(Round)</code> · <code>A --> B</code> · <code>A -- yes --> B</code></p>` : ''}`;
 }

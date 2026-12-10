@@ -17,12 +17,23 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderMermaidSvg, mermaidDiagramText } from '../../shared/markdown.js';
+import {
+  DIAGRAM_TWEAKS_MANIFEST,
+  applyTweaksToElement,
+  mermaidFlowchartOverrides,
+  mountTweaksPanel,
+  setLiveTweaks,
+} from '../../shared/tweaks.js';
 
 console.log('[Module] create/diagrams.js loaded');
 
 let catalogue = [];
 let renderSeq = 0;
 let irTypes = [];
+// P3-46: live diagram tweak values (manifest defaults when null). The
+// Tweaks panel owns them; renderPreview reads them on every render, so
+// a tweak survives source edits, and the panel's Save persists them.
+let diagramTweaks = null;
 // Last successful IR import: {diagram, nodes, source}. Standalone
 // export reuses it when the editor still holds the imported source;
 // otherwise the editor source is imported first.
@@ -82,8 +93,13 @@ async function renderPreview(root) {
   // OPT-8: renderMermaidSvg loads Mermaid on first use, so there is no
   // "not loaded yet" state anymore — the text view above stays available
   // while the lib loads, and a failed load lands in the catch below.
+  // P3-46: re-render with the live tweak values — node spacing / edge
+  // curvature ride the Mermaid flowchart config; label size / accent
+  // ride CSS custom properties on the preview element (applied by the
+  // panel's onApply and surviving innerHTML swaps, since they live on
+  // the container, not its children).
   try {
-    const svg = await renderMermaidSvg(code);
+    const svg = await renderMermaidSvg(code, { flowchart: mermaidFlowchartOverrides(diagramTweaks || {}) });
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
     preview.innerHTML = svg;
   } catch (err) {
@@ -151,7 +167,10 @@ export async function renderDiagramsSection(bodyEl) {
       </div>
       <div data-diag-lint-out role="status"></div>
       <div data-diag-import-out role="status"></div>
-      <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
+      <div class="diagrams-preview-row">
+        <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
+        <div data-diag-tweaks></div>
+      </div>
       <div data-diag-text></div>
     </div>`;
 
@@ -493,6 +512,24 @@ export async function renderDiagramsSection(bodyEl) {
     img.onerror = () => { URL.revokeObjectURL(url); showToast({ type: 'error', title: 'PNG export failed: could not load diagram image' }); };
     img.src = url;
   });
+
+  // P3-46: manifest-driven Tweaks panel beside the Mermaid preview.
+  // Live-apply only re-renders when there is source to render (an empty
+  // editor keeps its placeholder); the CSS-var tweaks are applied to
+  // the preview container either way, so they are in place for the
+  // first render. A failed panel mount never blocks the preview.
+  const tweaksSlot = bodyEl.querySelector('[data-diag-tweaks]');
+  if (tweaksSlot) {
+    mountTweaksPanel(tweaksSlot, {
+      surfaceId: 'diagram',
+      onApply: (values) => {
+        diagramTweaks = values;
+        setLiveTweaks(preview, 'diagram', values);
+        applyTweaksToElement(preview, DIAGRAM_TWEAKS_MANIFEST, values);
+        if (editor.value.trim()) void renderPreview(bodyEl);
+      },
+    }).catch(() => { /* Tweaks panel unavailable; preview works without it. */ });
+  }
 
   await Promise.all([renderCatalogue(), renderIrTypes(), refreshBrands().catch(() => {
     if (bodyEl.isConnected) showToast({ type: 'error', title: 'Could not load brands' });

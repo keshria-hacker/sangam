@@ -2286,7 +2286,7 @@ export function mermaidDiagramText(source) {
   return mermaidTextView(parsed.title || '', parsed.sections, description);
 }
 
-export async function renderMermaidSvg(source) {
+export async function renderMermaidSvg(source, { flowchart = null } = {}) {
   if (typeof DOMPurify === 'undefined') {
     throw new Error('Diagram preview is unavailable.');
   }
@@ -2316,7 +2316,12 @@ export async function renderMermaidSvg(source) {
   if (rendered.length > 20_000 || /%%\s*\{(?!\s*init\b)|^\s*---/m.test(rendered)) {
     throw new Error('Diagram source is too long or contains configuration overrides.');
   }
-  window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', flowchart: { htmlLabels: false } });
+  // P3-46: `flowchart` carries Mermaid flowchart overrides (nodeSpacing,
+  // rankSpacing, curve) from the diagram tweaks panel. Only the keys the
+  // caller passes are set — an absent key keeps Mermaid's own default,
+  // so a call without overrides renders exactly as before.
+  const flowchartOverrides = flowchart && typeof flowchart === 'object' ? flowchart : {};
+  window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', flowchart: { htmlLabels: false, ...flowchartOverrides } });
   const { svg } = await window.mermaid.render(`sangam-diagram-${++diagramId}`, rendered);
   return DOMPurify.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
