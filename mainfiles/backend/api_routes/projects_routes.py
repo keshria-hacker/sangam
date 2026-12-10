@@ -42,12 +42,17 @@ from ..models import (
     ChatMessageShare,
     ChatShare,
     Message,
+    Notebook,
+    NotebookNote,
+    NotebookSource,
     Project,
     ProjectDocument,
     ProjectFile,
     ProjectMember,
+    ProjectNote,
     ProjectPlanItem,
     ProjectSavedReply,
+    ProjectWebpage,
     UploadedFile,
     User,
 )
@@ -62,7 +67,6 @@ from ..schemas import (
 from ..transcript import serialise_transcript_message
 from .artifacts_routes import current_artifact_text, locked_reply, stage_reply_document
 from .common import get_user_preference, router, visible_chat_scope
-from .notebooks_routes import Notebook, NotebookNote, NotebookSource, ProjectNote, ProjectWebpage
 
 
 class ProjectIn(BaseModel):

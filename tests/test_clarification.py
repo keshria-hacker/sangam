@@ -3036,8 +3036,15 @@ async def test_chat_adopts_existing_project_reply_document(auth_client):
 @pytest.mark.asyncio
 async def test_project_instructions_and_membership_are_scoped(auth_client, monkeypatch):
     from backend import llm
-    from backend.api_routes.notebooks_routes import Notebook, NotebookNote, NotebookSource
-    from backend.models import Artifact, Project, UploadedFile, User
+    from backend.models import (
+        Artifact,
+        Notebook,
+        NotebookNote,
+        NotebookSource,
+        Project,
+        UploadedFile,
+        User,
+    )
     from backend.response_events import ResponseEventBuilder
 
     model = "ollama::test-model"

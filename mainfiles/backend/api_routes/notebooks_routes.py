@@ -2,8 +2,8 @@
 api_routes/notebooks_routes.py — Batch 4: Research Notebooks
 (notebook-style grouping, Sangam-native).
 
-Tables live here (not models.py), following the Batch 2 precedent:
-importing this module registers them on Base.metadata.
+Tables live in backend/models.py (SG-0131; moved there by P4-B1 —
+a route module must not define tables). This module imports them.
 
   POST   /notebooks
   GET    /notebooks
@@ -54,16 +54,25 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, ForeignKey, String, Text, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
 from ..auth import get_current_user
-from ..database import Base, get_db
+from ..database import get_db
 from ..hybrid_retrieval import tokenize
 from ..ingest_url import fetch_page_text, normalize_url
 from ..memory import extract_llm
-from ..models import Chat, Message, ProjectSourceSettings, UploadedFile
+from ..models import (
+    Chat,
+    Message,
+    Notebook,
+    NotebookInsight,
+    NotebookNote,
+    NotebookSavedTransform,
+    NotebookSource,
+    NotebookTransform,
+    UploadedFile,
+)
 from ..note_graph import (
     STRUCTURAL_MAX_TOKENS,
     NoteLinkIndex,
@@ -138,125 +147,6 @@ def _new_id(prefix: str) -> str:
 
 # ------------------------------------------------------------------ models
 
-class Notebook(Base):
-    __tablename__ = "notebooks"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(200))
-    description: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class NotebookSource(Base):
-    __tablename__ = "notebook_sources"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    kind: Mapped[str] = mapped_column(String(16))  # file | url | note | chat
-    ref: Mapped[str] = mapped_column(String(512))
-    context_mode: Mapped[str] = mapped_column(String(16), default="full")
-    summary_text: Mapped[str] = mapped_column(Text, default="")
-    # Wave-2: ingest-on-add join. URL sources store the ingested
-    # document's file_id here; ingest_status tracks the fetch.
-    file_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    ingest_status: Mapped[str] = mapped_column(String(16), default="pending")
-    ingest_error: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class NotebookNote(Base):
-    __tablename__ = "notebook_notes"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    title: Mapped[str] = mapped_column(String(200))
-    content: Mapped[str] = mapped_column(Text, default="")
-    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): provenance
-    # only, never dereferenced — no code reads these ids back (the note
-    # serializer echoes them; there is no jump-to-source endpoint and
-    # no per-message delete route). The note's content is a copy of the
-    # message, so when the source chat is deleted the note survives
-    # with its origin intact instead of being cleared: the ids record
-    # where the note came from, still true history after the chat is
-    # gone. Deliberately left in place on chat delete.
-    source_chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    source_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class ProjectNote(ProjectSourceSettings, Base):
-    __tablename__ = "project_notes"
-
-    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
-    note_id: Mapped[str] = mapped_column(ForeignKey("notebook_notes.id", ondelete="CASCADE"), primary_key=True)
-
-
-class ProjectWebpage(ProjectSourceSettings, Base):
-    __tablename__ = "project_webpages"
-
-    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
-    source_id: Mapped[str] = mapped_column(ForeignKey("notebook_sources.id", ondelete="CASCADE"), primary_key=True)
-
-
-class NotebookTransform(Base):
-    __tablename__ = "notebook_transforms"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(200))
-    prompt: Mapped[str] = mapped_column(Text, default="")
-    output: Mapped[str] = mapped_column(Text, default="")
-    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): a
-    # historical record of the source ids the transform ran over,
-    # never re-read for execution (_context_entries uses the REQUEST's
-    # source_ids, not this stored list). When a source is deleted the
-    # ids stay as the transform's input record instead of being
-    # stripped; the output is a copy that survives the source.
-    source_ids: Mapped[str] = mapped_column(Text, default="[]")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class NotebookSavedTransform(Base):
-    """A reusable named prompt (reusable Transformation). With
-    ``apply_default`` set, it runs automatically over each new source
-    added to the notebook (best-effort: skipped when no model is
-    configured, never a blocking failure)."""
-    __tablename__ = "notebook_saved_transforms"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(200))
-    prompt: Mapped[str] = mapped_column(Text, default="")
-    apply_default: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class NotebookInsight(Base):
-    """A first-class insight row: model output about one source
-    (or about a transform run when source_id is NULL). Insights are
-    distinct from notes; ``save-as-note`` promotes one into a note
-    with provenance instead of conflating the two."""
-    __tablename__ = "notebook_insights"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): provenance
-    # only, never dereferenced — the serializer echoes it and
-    # save-as-note copies the content without touching it, so when
-    # the source is deleted the id stays as the insight's origin
-    # record instead of being nulled; the content is a copy that
-    # survives the source. No FK by design (see NotebookTransform).
-    source_id: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
-    transform_name: Mapped[str] = mapped_column(String(200), default="")
-    content: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 # -------------------------------------------------------------- serializers

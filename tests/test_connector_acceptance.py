@@ -303,7 +303,9 @@ def test_oauth_connect_via_local_mock_server(tmp_path, monkeypatch, mock_oauth_s
     r = client.get(f"/api/connectors/{name}/callback",
                    params={"code": "code-123", "state": state})
     assert r.status_code == 200, r.text
-    assert r.json() == {"connected": True, "connector": name}
+    # P4-B1 (P1-5): the callback now reports whether the connector's
+    # tools registered, so a silent tools failure is visible.
+    assert r.json() == {"connected": True, "connector": name, "tools_registered": True}
     assert len(_MockOAuthHandler.requests) == 1
     assert "code=code-123" in _MockOAuthHandler.requests[0]["body"]
     r = client.get("/api/connectors", headers=h)

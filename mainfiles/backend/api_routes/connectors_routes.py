@@ -25,6 +25,7 @@ attribution apply identically to the HTTP routes and the unified tool
 interface (``connector_<name>_<search|read|action>`` tools).
 """
 import json
+import logging
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -56,6 +57,8 @@ from ..connectors import (
 from ..database import get_db
 from ..models import ProviderKey
 from .common import router
+
+logger = logging.getLogger(__name__)
 
 
 class PermissionsIn(BaseModel):
@@ -215,12 +218,18 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     await db.commit()
     # Unified tool interface (SG-0671, D-CONN-9): the connector's
     # capabilities become tools in the global registry. A failure here
-    # must never fail the connect itself.
+    # must never fail the connect itself — but P4-B1 (P1-5) it must not
+    # be silent either: the old ``except Exception: pass`` returned
+    # ``connected: true`` while the tools were never registered, so
+    # the user believed the connector's tools were available in Chat
+    # when they were not. Surface the outcome so the UI can warn.
     try:
         register_connector_tools(name, user_id)
-    except Exception:
-        pass
-    return {"connected": True, "connector": name}
+    except Exception as exc:
+        logger.exception("connector tools failed to register for %s", name)
+        return {"connected": True, "connector": name,
+                "tools_registered": False, "tools_error": str(exc)}
+    return {"connected": True, "connector": name, "tools_registered": True}
 
 
 @router.delete("/connectors/{name}")

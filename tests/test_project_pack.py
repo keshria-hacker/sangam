@@ -116,18 +116,16 @@ def _user_id(username):
 
 def _seed_project_sources(owner_id, project_id):
     """Seed one of each source kind; returns the planted file contents."""
-    from backend.api_routes.notebooks_routes import (
-        Notebook,
-        NotebookNote,
-        NotebookSource,
-        ProjectNote,
-        ProjectWebpage,
-    )
     from backend.models import (
         Artifact,
         ArtifactVersion,
+        Notebook,
+        NotebookNote,
+        NotebookSource,
         ProjectDocument,
         ProjectFile,
+        ProjectNote,
+        ProjectWebpage,
         UploadedFile,
     )
 

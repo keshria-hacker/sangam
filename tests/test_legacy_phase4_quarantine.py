@@ -89,11 +89,6 @@ def _bind_test_db(tmp_path):
 def _seed(tmp_path, db):
     """Seed the deterministic fixture. Returns (uploads_dir, designs_dir)."""
     import backend.security_guardrails  # noqa: F401 — registers security_audit table
-    from backend.api_routes.notebooks_routes import (
-        Notebook,
-        NotebookSource,
-        ProjectWebpage,
-    )
     from backend.database import AsyncSessionLocal, Base, get_engine
     from backend.models import (
         Chat,
@@ -102,8 +97,11 @@ def _seed(tmp_path, db):
         ChatMediaReference,
         DesignProject,
         Message,
+        Notebook,
+        NotebookSource,
         Project,
         ProjectFile,
+        ProjectWebpage,
         UploadedFile,
         User,
     )

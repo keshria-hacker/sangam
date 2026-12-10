@@ -28,6 +28,23 @@ class ProviderRegistry:
         if provider_class:
             self._provider_classes[config.provider_id] = provider_class
 
+    def unregister(self, provider_id: str) -> None:
+        """Remove a provider configuration and class, if present.
+
+        P4-B1 (P1-1): the registry had ``register`` but no removal path,
+        so the test-only mock provider — registered once at init — could
+        never leave the process even after its env flags were unset
+        (P3-16 leak). Env-driven registrations must be reversible.
+        """
+        self._providers.pop(provider_id, None)
+        self._provider_classes.pop(provider_id, None)
+
+    def reset(self) -> None:
+        """Clear every registration (test re-init; statics re-register
+        on the next ``init_provider_registry()`` call)."""
+        self._providers.clear()
+        self._provider_classes.clear()
+
     def get_config(self, provider_id: str) -> ProviderConfig | None:
         """Get provider configuration by ID."""
         cfg = self._providers.get(provider_id)

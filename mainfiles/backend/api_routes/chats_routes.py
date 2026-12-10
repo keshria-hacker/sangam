@@ -1263,8 +1263,8 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     # hide the only pointer to the claim-then-delete path.
     # Refusals write nothing.
     from ..chat_ownership import effective_chat_owner
+    from ..models import NotebookSource
     from ..security_guardrails import audit_row
-    from .notebooks_routes import NotebookSource
 
     record = await db.get(Chat, chat_id)
     if record is None:

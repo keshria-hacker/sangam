@@ -360,7 +360,7 @@ async def delete_owned_upload(
     file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ) -> Response:
     """Remove an owned upload and its search chunks. Incomplete cleanup can be retried."""
-    from .notebooks_routes import NotebookSource
+    from ..models import NotebookSource
     from ..crawl_job import CrawlPage
 
     ownership = (UploadedFile.id == file_id, UploadedFile.owner_id == user.id)

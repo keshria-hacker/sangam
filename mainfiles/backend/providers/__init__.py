@@ -112,10 +112,57 @@ async def load_openrouter_catalog_model(model_id: str, db: Any, user_id: str | N
     return model
 
 
+def _mock_provider_config() -> ProviderConfig:
+    """The test-only mock provider's config (extracted from
+    ``_ensure_initialized`` so the mock can be (un)registered on
+    re-evaluation, not only at the one-shot init)."""
+    return ProviderConfig(
+        provider_id="mock",
+        label="Mock",
+        local=True,
+        env_key_name="",
+        api_base="",
+        model_endpoint="",
+        auth_type="bearer",
+        json_path="data",
+        id_field="id",
+        litellm_prefix="mock/",
+    )
+
+
+def _reconcile_mock() -> None:
+    """Make the mock's registry presence follow the live env.
+
+    P4-B1 (P1-1, P3-16): ``_ensure_initialized`` sampled
+    ``mock_enabled()`` once per process, so the mock leaked across env
+    toggles in both directions — still registered after the flags were
+    unset, and never registered when they were set after init. The
+    mock is env state, not process state: register it when enabled and
+    absent, unregister it when disabled and present.
+    """
+    from .mock_provider import MockProvider, mock_enabled
+
+    if mock_enabled() and registry.get_config("mock") is None:
+        registry.register(_mock_provider_config(), MockProvider)
+    elif not mock_enabled() and registry.get_config("mock") is not None:
+        registry.unregister("mock")
+
+
+def reset_provider_registry() -> None:
+    """Test helper: drop every registration and the init flag, so the
+    next ``_ensure_initialized()`` re-reads the live env from scratch."""
+    global _init_done
+    registry.reset()
+    _init_done = False
+
+
 def _ensure_initialized() -> None:
     """Lazy initialization of provider registry."""
     global _init_done
-    if not _init_done:
+    # P4-B1 (P1-1): also re-init when the registry is empty — a bare
+    # registry.reset() must not leave the process with no providers
+    # just because the one-shot flag is already set.
+    if not _init_done or not registry.get_all_configs():
         init_provider_registry()
         # Register custom provider classes
         from .anthropic import AnthropicProvider
@@ -170,27 +217,10 @@ def _ensure_initialized() -> None:
             ),
             SmartGatewayProvider
         )
-        # Mock provider for smoke testing — test infrastructure only.
-        # Both the test mode and fixture-provider flags must be enabled.
-        from .mock_provider import MockProvider, mock_enabled
-
-        if mock_enabled():
-            registry.register(
-                ProviderConfig(
-                    provider_id="mock",
-                    label="Mock",
-                    local=True,
-                    env_key_name="",
-                    api_base="",
-                    model_endpoint="",
-                    auth_type="bearer",
-                    json_path="data",
-                    id_field="id",
-                    litellm_prefix="mock/",
-                ),
-                MockProvider,
-            )
         _init_done = True
+    # P4-B1 (P1-1): reconcile the mock against the LIVE env on every
+    # call, not just at the one-shot init above — see _reconcile_mock.
+    _reconcile_mock()
 
 
 async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: str | None = None) -> list[ModelInfo]:

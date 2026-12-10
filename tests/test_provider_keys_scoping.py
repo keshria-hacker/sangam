@@ -448,7 +448,8 @@ def test_oauth_callback_stores_user_and_disconnect_is_scoped(client, monkeypatch
     state = r.json()["state"]
     r = client.get(f"/api/connectors/github/callback?code=fake-code&state={state}")
     assert r.status_code == 200, r.text
-    assert r.json() == {"connected": True, "connector": "github"}
+    # P4-B1 (P1-5): the callback now reports tools_registered.
+    assert r.json() == {"connected": True, "connector": "github", "tools_registered": True}
     assert _key_rows("oauth:github") == [("oauth:github", _user_id("alice"))]
 
     r = client.get("/api/connectors", headers=alice)

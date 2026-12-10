@@ -10,6 +10,8 @@ input is refused with 422 + a bounded preview (D-DOC-4).
 """
 from __future__ import annotations
 
+from typing import NoReturn
+
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -114,8 +116,12 @@ async def _input_text(db: AsyncSession, file_id: str | None, text: str | None,
     return _resolve_text(text), "inline text"
 
 
-def _capability_error(exc: DocumentCapabilityError) -> HTTPException:
-    return HTTPException(status_code=422, detail=str(exc))
+def _capability_error(exc: DocumentCapabilityError) -> NoReturn:
+    # P4-B1 (P2-14): this used to RETURN the HTTPException and every
+    # call site had to remember to raise it — one missed ``raise``
+    # would have served a 200 with the exception serialised. The
+    # helper raises now, so the failure shape cannot be lost.
+    raise HTTPException(status_code=422, detail=str(exc))
 
 
 @router.post("/documents/summarize")
@@ -125,7 +131,7 @@ async def summarize_document(payload: SummarizeIn, db: AsyncSession = Depends(ge
     try:
         result = summarize(text, payload.style, payload.format)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
     return {"source": name, **result}
 
 
@@ -136,7 +142,7 @@ async def extract_structured_document(payload: ExtractIn, db: AsyncSession = Dep
     try:
         result = extract_structured(text, payload.schema)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
     return {"source": name, **result}
 
 
@@ -148,7 +154,7 @@ async def compare_document_pair(payload: CompareIn, db: AsyncSession = Depends(g
     try:
         result = compare_documents(text_a, text_b, payload.name_a or name_a, payload.name_b or name_b)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
     return result
 
 
@@ -162,7 +168,7 @@ async def report_from_documents(payload: ReportIn, db: AsyncSession = Depends(ge
     try:
         return build_report(payload.title, documents)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
 
 
 @router.post("/documents/synthesize")
@@ -179,7 +185,7 @@ async def synthesize_from_files(payload: SynthesizeIn, db: AsyncSession = Depend
     try:
         return synthesize_across_files(files, payload.question)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
 
 
 @router.get("/documents/{file_id}/segments")

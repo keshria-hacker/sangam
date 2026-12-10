@@ -240,8 +240,13 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
         relations = [relation_out(r) for r in rows]
     except HTTPException:
         raise
-    except Exception:
-        relations = []
+    except Exception as exc:
+        # P4-B1 (P1-4): a failed relations query must not render as an
+        # empty graph — the user would believe they have no relations
+        # when the query actually errored.
+        raise HTTPException(
+            status_code=502, detail="graph_unavailable: the memory-graph "
+            "relations query failed") from exc
 
     # Code graph (optional, expensive)
     code_g = None
@@ -249,8 +254,17 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
         try:
             # Probe and rebuild against the configured workspace off the event loop.
             code_g, _warning = await asyncio.to_thread(ensure_fresh_graph)
-        except Exception:
-            pass
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502, detail="code_graph_unavailable: the code-graph "
+                "build failed") from exc
+        if code_g is None:
+            # ensure_fresh_graph returns (None, warning) on build
+            # failure instead of raising; the caller asked for code
+            # nodes, so silent omission is the same defect class.
+            raise HTTPException(
+                status_code=502, detail="code_graph_unavailable: the code-graph "
+                "build failed")
 
     # P3-25: document structures for the belongs_to hierarchy —
     # recomputed from stored text, only when asked for.
@@ -372,8 +386,17 @@ async def enrich_graph_node(
         try:
             rows = await query_as_of(db, user.id, datetime.now(UTC))
             relations = [relation_out(r) for r in rows]
-        except Exception:
-            relations = []
+        except Exception as exc:
+            # P4-B1 (P1-4): keep the D-P339-6 contract (200 + errors,
+            # never raised) but report the query failure instead of a
+            # silent empty delta — the frontend merges an empty delta
+            # as "no related entities", which is wrong when the query
+            # errored.
+            return {"enricher": enricher_id, "node_id": node_id,
+                    "nodes": [], "edges": [], "added_nodes": 0, "added_edges": 0,
+                    "errors": [{"enricher": enricher_id,
+                                "error": f"relations query failed: {exc}"}],
+                    "note": f"entity_related failed: relations query failed: {exc}"}
     try:
         return await graph_enrichers.run_enricher(
             enricher_id, node_id, code_graph=code_g, relations=relations)

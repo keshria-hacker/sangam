@@ -68,6 +68,7 @@ from ..response_intelligence.refusal import (
 from ..response_postprocessor import post_process_response
 from ..schemas import ChatStreamRequest
 from ..stage_timing import StageTimer
+from .notebooks_routes import notebook_chat_file_filter
 from ..summarizer import should_summarize, summarize_chat_for_account
 from ..providers.ollama import (
     OLLAMA_SAMPLING_PARAMETERS,
@@ -758,7 +759,6 @@ async def chat_stream(  # noqa: PLR0912
         # resolve to empty sets, never an error: the picker is a
         # filter, not a gate. Explicit file_ids still win over the
         # notebook fill (the fill only runs when the list is empty).
-        from .notebooks_routes import notebook_chat_file_filter  # noqa: PLC0415 — lazy: avoids a route-module cycle
         try:
             included_ids, excluded_ids = await notebook_chat_file_filter(
                 db, current_user.id, payload.notebook_id or "",

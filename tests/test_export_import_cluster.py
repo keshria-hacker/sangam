@@ -129,20 +129,18 @@ def _seed_chat_with_messages(owner_id, project_id, title, pairs):
 
 def _read_project_contents(project_id):
     """Content snapshot of a project (ids excluded — import mints fresh ones)."""
-    from backend.api_routes.notebooks_routes import (
-        NotebookNote,
-        NotebookSource,
-        ProjectNote,
-        ProjectWebpage,
-    )
     from backend.models import (
         ArtifactVersion,
         Chat,
         Message,
+        NotebookNote,
+        NotebookSource,
         Project,
         ProjectDocument,
         ProjectFile,
+        ProjectNote,
         ProjectPlanItem,
+        ProjectWebpage,
         UploadedFile,
     )
     from sqlalchemy import select
@@ -407,14 +405,15 @@ def test_project_import_creates_new_project(tmp_path, monkeypatch):
 
 def _seed_portable_project(client, h, uid):
     """Seed a project with config + chats + every v2 source kind + plan. Returns the project id."""
-    from backend.api_routes.notebooks_routes import (
+    from backend.models import (
         Notebook,
         NotebookNote,
         NotebookSource,
         ProjectNote,
+        ProjectPlanItem,
         ProjectWebpage,
+        UploadedFile,
     )
-    from backend.models import ProjectPlanItem, UploadedFile
 
     project = client.post("/api/projects", json={
         "name": "Portable", "instructions": "Be helpful", "default_model": "fixture-model",

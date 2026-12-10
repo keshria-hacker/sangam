@@ -4,6 +4,7 @@ api_routes/runs_routes.py — agent run history (Phase 3).
 Stores completed agent runs for search, review, and re-run.
 """
 import json
+import logging
 import uuid
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from datetime import UTC, datetime
 from backend.api_routes.routing_routes import RoutingSelectIn, routing_select
 from backend.run_board import derive_run_board, pending_approvals_for_run
 from fastapi import Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +32,8 @@ from ..models import AgentRun
 from ..run_guardrails import RunResumeLink
 from ..run_verification import latest_verification_verdict
 from .common import router
+
+logger = logging.getLogger(__name__)
 
 
 class RunIn(BaseModel):
@@ -65,7 +69,11 @@ async def record_run(payload: RunIn, db: AsyncSession = Depends(get_db),
     # Phase 0: mirror the completed run onto the live run plane so the
     # durable history and the live RunStore agree on id/kind/state.
     # "done" maps to SUCCEEDED; anything else with an error maps to
-    # FAILED. This never fails the recording itself.
+    # FAILED. P4-B1 (P1-3): a mirror failure must NOT report success —
+    # the old ``except Exception: pass`` returned the minted id for a
+    # run the live board could never show, pause, or audit. The
+    # durable AgentRun row above IS committed, so the body says so
+    # precisely: history recorded, live-plane recording failed.
     try:
         record = run_store.create(kind=payload.kind, owner_id=user.id,
                                   title=payload.title[:200], run_id=run.id)
@@ -77,7 +85,12 @@ async def record_run(payload: RunIn, db: AsyncSession = Depends(get_db),
         record.tokens = payload.tokens
         record.cost_usd = payload.cost_usd
     except Exception:
-        pass
+        logger.exception("live run-plane mirror failed for run %s", run.id)
+        return JSONResponse(status_code=502, content={
+            "id": run.id, "recorded": False, "history_recorded": True,
+            "error": "live run-plane recording failed; the run is in "
+                     "history but is not on the live Runs board",
+        })
     return {"id": run.id}
 
 

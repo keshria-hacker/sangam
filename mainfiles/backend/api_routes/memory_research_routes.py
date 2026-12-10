@@ -91,7 +91,7 @@ from ..memory.observations import (
 )
 from ..memory.ops import apply_ops, preview_ops
 from ..memory.store import list_memories
-from ..models import AgentRun
+from ..models import AgentRun, Notebook, NotebookSource
 from ..pixel_rag import pixel_read_page
 from backend.research.depth_widgets import (
     depth_mode_or_default,
@@ -114,7 +114,6 @@ from ..research.deep_research import (
 )
 from .common import account_allows_pixel_rag, account_allows_web_search, router
 from .memory_access import visible_memory_filters
-from .notebooks_routes import Notebook, NotebookSource
 
 __all__ = [
     "list_observation_rows", "get_observation", "create_observation",

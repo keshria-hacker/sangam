@@ -136,7 +136,7 @@ async def _validate_knowledge_source(db: AsyncSession, kind: str, ref: str,
             raise HTTPException(status_code=422, detail="Project not found or not owned by you")
         return row.name
     if kind == "notebook":
-        from .notebooks_routes import Notebook
+        from ..models import Notebook
         row = await db.scalar(select(Notebook).where(
             Notebook.id == ref, Notebook.user_id == user_id))
         if row is None:
@@ -162,7 +162,7 @@ async def agent_knowledge_context(db: AsyncSession, agent: CustomAgent,
                CustomAgentKnowledgeSource.user_id == user_id)
         .order_by(CustomAgentKnowledgeSource.created_at, CustomAgentKnowledgeSource.id)
     )).scalars().all()
-    from .notebooks_routes import Notebook, NotebookNote, NotebookSource
+    from ..models import Notebook, NotebookNote, NotebookSource
     out: list[dict] = []
     remaining = budget
     for source in rows:
