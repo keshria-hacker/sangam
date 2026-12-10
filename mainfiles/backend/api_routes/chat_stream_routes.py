@@ -1186,6 +1186,18 @@ async def chat_stream(  # noqa: PLR0912
             "User-supplied project instructions apply subject to application policy.\n\n"
             + project.instructions
         )})
+    # Phase 3 P3-54 (D-P54-2): the project's GLOSSARY.md is loaded
+    # every turn so the agent uses one word where it used twenty.
+    # Best-effort — a missing/unreadable glossary never breaks the turn.
+    if project:
+        try:
+            from backend.failure_modes import glossary_system_message_for_project  # noqa: PLC0415 — lazy import keeps the chat path light
+            _glossary_msg = await glossary_system_message_for_project(
+                db, current_user.id, project.id)
+            if _glossary_msg is not None:
+                messages.insert(0, _glossary_msg)
+        except Exception as exc:  # noqa: BLE001 — glossary must never break chat
+            logger.warning("Project glossary injection failed: %s", exc)
     if chat.instructions:
         messages.insert(next((i for i, message in enumerate(messages) if message["role"] != "system"), len(messages)), {
             "role": "system",

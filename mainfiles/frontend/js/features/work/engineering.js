@@ -135,6 +135,49 @@ export async function renderEngineeringPage(bodyEl) {
         <button type="submit" class="btn-secondary btn-sm" aria-label="Advance idea">Advance idea</button>
       </form>
       <div id="specIdeaList" role="region" aria-label="Ideas"><p class="settings-hint">Choose a pipeline above to see its ideas.</p></div>
+      <h3>Grill, diagnosing-bugs &amp; handoff</h3>
+      <p class="settings-hint">Failure-mode fixes, adapted from mattpocock/skills: grill the design before planning (10-round cap — a session that hits the cap lists its open branches instead of guessing), diagnose a bug through the phase-gated loop (a red reproduction first — a fix that never reproduced the bug is not accepted), and compact the work into a handoff doc a fresh run can resume from. Grill outputs land as versioned project artifacts; the project's GLOSSARY.md is edited under Projects and loaded into every chat turn.</p>
+      <form id="grillForm" class="field-stack">
+        <label>Topic <input type="text" id="grillTopicInput" placeholder="Feature or decision to grill" aria-label="Grill topic" required></label>
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Start grill">Start grill</button>
+      </form>
+      <div id="grillBox" role="region" aria-label="Grill interview" hidden>
+        <p id="grillQuestion" class="settings-hint" role="status"></p>
+        <form id="grillAnswerForm" class="field-stack">
+          <label>Answer <textarea id="grillAnswerInput" aria-label="Grill answer" required></textarea></label>
+          <label><input type="checkbox" id="grillFollowUp"> This answer was vague — ask a clarification on the same branch</label>
+          <label>Define a term (one per line: Term — definition) <textarea id="grillTermsInput" aria-label="Grill terms"></textarea></label>
+          <label>Decision (optional) <input type="text" id="grillDecisionInput" aria-label="Grill decision"></label>
+          <button type="submit" class="btn-secondary btn-sm" aria-label="Answer grill question">Answer</button>
+          <button type="button" class="btn-secondary btn-sm" id="grillFinishButton" aria-label="Finish grill">Finish grill — write glossary + ADR notes</button>
+        </form>
+        <p id="grillStatus" class="settings-hint" role="status"></p>
+      </div>
+      <h3>Diagnosing bugs</h3>
+      <form id="diagnoseForm" class="field-stack">
+        <label>Bug <input type="text" id="diagnoseBugInput" placeholder="What goes wrong, and when" aria-label="Bug to diagnose" required></label>
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Start diagnosing bug">Start diagnosing</button>
+      </form>
+      <div id="diagnoseBox" role="region" aria-label="Diagnosing bugs" hidden>
+        <p id="diagnoseStatus" class="settings-hint" role="status"></p>
+        <form id="diagnoseAdvanceForm" class="field-stack">
+          <label>Evidence <textarea id="diagnoseEvidenceInput" placeholder="Failing output for reproduce; observation for instrument; test result for regression" aria-label="Diagnose evidence" required></textarea></label>
+          <label><input type="checkbox" id="diagnosePassedInput" checked> <span id="diagnosePassedLabel">This step went red (the failing output above proves it)</span></label>
+          <button type="submit" class="btn-secondary btn-sm" aria-label="Advance diagnose phase">Advance phase</button>
+        </form>
+        <p id="diagnoseDetail" class="settings-hint" role="status"></p>
+      </div>
+      <h3>Handoff</h3>
+      <form id="handoffForm" class="field-stack">
+        <label>Goal <input type="text" id="handoffGoalInput" aria-label="Handoff goal"></label>
+        <label>Done (one per line) <textarea id="handoffDoneInput" aria-label="Handoff done"></textarea></label>
+        <label>Pending (one per line) <textarea id="handoffPendingInput" aria-label="Handoff pending"></textarea></label>
+        <label>Decisions (one per line) <textarea id="handoffDecisionsInput" aria-label="Handoff decisions"></textarea></label>
+        <label>Next step <input type="text" id="handoffNextStepInput" aria-label="Handoff next step"></label>
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Write handoff">Write handoff</button>
+      </form>
+      <p id="handoffStatus" class="settings-hint" role="status"></p>
+      <pre id="handoffPreview" class="lib-skill-md" aria-label="Handoff preview"></pre>
     </section>`;
 
   const listEl = bodyEl.querySelector('#engList');
@@ -603,6 +646,167 @@ export async function renderEngineeringPage(bodyEl) {
       showToast({ type: 'error', title: 'Advance idea failed', message: err?.message || String(err) });
     }
   });
+  // ---------------------------------------------------------- P3-54: grill / diagnose / handoff
+  // mattpocock/skills failure-mode fixes, adapted. Grill: one question
+  // per round over the design tree, hard 10-round cap (D-P54-1);
+  // finish writes GLOSSARY.md + ADR notes as versioned artifacts.
+  // Diagnose: strict phase order, red reproduction first (D-P54-3).
+  // Handoff: structured doc the next run resumes from.
+  let grillSession = null;
+  let diagnoseSession = null;
+  const grillBox = bodyEl.querySelector('#grillBox');
+  const grillQuestionEl = bodyEl.querySelector('#grillQuestion');
+  const grillStatus = bodyEl.querySelector('#grillStatus');
+  const diagnoseBox = bodyEl.querySelector('#diagnoseBox');
+  const diagnoseStatus = bodyEl.querySelector('#diagnoseStatus');
+  const diagnoseDetail = bodyEl.querySelector('#diagnoseDetail');
+  const diagnosePassedLabel = bodyEl.querySelector('#diagnosePassedLabel');
+
+  function renderGrill(state) {
+    grillSession = state;
+    const q = state.question;
+    if (q) {
+      grillQuestionEl.textContent = `Round ${q.round}/${q.max_rounds} — ${q.branch}: ${q.question}${q.clarification ? ' (clarification — be concrete, pick one of the options)' : ''}`;
+    } else {
+      grillQuestionEl.textContent = state.status === 'capped'
+        ? `Grill capped at ${state.rounds_used}/${state.max_rounds} rounds. Open branches: ${state.open_branches.join(', ') || 'none'}.`
+        : 'Grill complete — every branch resolved.';
+    }
+    grillStatus.textContent = `Status: ${state.status} · ${state.rounds_used}/${state.max_rounds} rounds · open: ${state.open_branches.join(', ') || 'none'}`;
+  }
+  function parseTermLines(text) {
+    return splitLines(text).map((line) => {
+      const idx = line.search(/[:\u2014-]/);
+      if (idx === -1) return { term: line, definition: '' };
+      return { term: line.slice(0, idx).trim(), definition: line.slice(idx + 1).trim() };
+    }).filter((t) => t.term && t.definition);
+  }
+  bodyEl.querySelector('#grillForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const projectId = specProjectSelect.value;
+    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); return; }
+    const topic = bodyEl.querySelector('#grillTopicInput').value.trim();
+    if (!topic) return;
+    try {
+      const state = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/grill`, { topic })).json();
+      grillBox.hidden = false;
+      renderGrill(state);
+      bodyEl.querySelector('#grillAnswerInput').focus();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Start grill failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#grillAnswerForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!grillSession) return;
+    const projectId = specProjectSelect.value;
+    const answer = bodyEl.querySelector('#grillAnswerInput').value.trim();
+    if (!answer) return;
+    try {
+      const state = await (await apiPost(
+        `/projects/${encodeURIComponent(projectId)}/grill/${encodeURIComponent(grillSession.id)}/answer`,
+        {
+          answer,
+          terms: parseTermLines(bodyEl.querySelector('#grillTermsInput').value),
+          decision: bodyEl.querySelector('#grillDecisionInput').value.trim() || null,
+          follow_up: bodyEl.querySelector('#grillFollowUp').checked,
+        })).json();
+      renderGrill(state);
+      ev.target.reset();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Answer failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#grillFinishButton').addEventListener('click', async () => {
+    if (!grillSession) return;
+    const projectId = specProjectSelect.value;
+    try {
+      const result = await (await apiPost(
+        `/projects/${encodeURIComponent(projectId)}/grill/${encodeURIComponent(grillSession.id)}/finish`, {})).json();
+      grillStatus.textContent = `Grill finished (${result.status}) — GLOSSARY.md v${result.glossary_version} + ADR notes v${result.adr_version} saved as project artifacts. Open branches: ${result.open_branches.join(', ') || 'none'}.`;
+      showToast({ type: 'success', title: 'Grill artifacts written' });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Finish grill failed', message: err?.message || String(err) });
+    }
+  });
+
+  const DIAGNOSE_PHASE_LABELS = {
+    reproduce: 'This step went red (the failing output above proves it)',
+    minimise: 'This is the smallest failing case',
+    hypothesise: 'Hypothesis stated before touching code',
+    instrument: 'Observation recorded',
+    fix: 'Fix applied after the red reproduction',
+    regression: 'Regression test passed',
+  };
+  function renderDiagnose(state) {
+    diagnoseSession = state;
+    if (state.status === 'complete') {
+      diagnoseStatus.textContent = 'Diagnosis complete — red reproduction, fix, and passing regression all recorded.';
+      diagnosePassedLabel.textContent = 'Done';
+    } else {
+      const phase = state.current_phase;
+      diagnoseStatus.textContent = `Phase ${state.completed.length + 1}/${state.phases.length}: ${phase} — ${state.completed.join(', ') ? `done: ${state.completed.join(', ')}` : 'start by reproducing the bug'}.`;
+      diagnosePassedLabel.textContent = DIAGNOSE_PHASE_LABELS[phase] || 'Step recorded';
+    }
+    diagnoseDetail.textContent = `Bug: ${state.bug} · red reproduced: ${state.red_reproduced ? 'yes' : 'not yet'}`;
+  }
+  bodyEl.querySelector('#diagnoseForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const projectId = specProjectSelect.value;
+    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); return; }
+    const bug = bodyEl.querySelector('#diagnoseBugInput').value.trim();
+    if (!bug) return;
+    try {
+      const state = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/diagnose`, { bug })).json();
+      diagnoseBox.hidden = false;
+      renderDiagnose(state);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Start diagnosing failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#diagnoseAdvanceForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!diagnoseSession || diagnoseSession.status === 'complete') return;
+    const projectId = specProjectSelect.value;
+    const phase = diagnoseSession.current_phase;
+    const text = bodyEl.querySelector('#diagnoseEvidenceInput').value.trim();
+    const checked = bodyEl.querySelector('#diagnosePassedInput').checked;
+    if (!text) return;
+    const evidence = { note: text, output: text };
+    if (phase === 'reproduce') evidence.reproduced = checked;
+    if (phase === 'regression') evidence.passed = checked;
+    try {
+      const state = await (await apiPost(
+        `/projects/${encodeURIComponent(projectId)}/diagnose/${encodeURIComponent(diagnoseSession.id)}/advance`,
+        { phase, evidence })).json();
+      renderDiagnose(state);
+      ev.target.reset();
+      bodyEl.querySelector('#diagnosePassedInput').checked = true;
+      showToast({ type: 'success', title: `Phase recorded: ${phase}` });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Advance failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#handoffForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const projectId = specProjectSelect.value;
+    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); return; }
+    try {
+      const result = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/handoff`, {
+        goal: bodyEl.querySelector('#handoffGoalInput').value.trim(),
+        done: splitLines(bodyEl.querySelector('#handoffDoneInput').value),
+        pending: splitLines(bodyEl.querySelector('#handoffPendingInput').value),
+        decisions: splitLines(bodyEl.querySelector('#handoffDecisionsInput').value),
+        next_step: bodyEl.querySelector('#handoffNextStepInput').value.trim(),
+      })).json();
+      bodyEl.querySelector('#handoffStatus').textContent = `Handoff written (v${result.version}). A fresh run can resume from it — pending: ${(result.parsed.pending || []).join('; ') || 'none'}.`;
+      bodyEl.querySelector('#handoffPreview').textContent = result.markdown;
+      showToast({ type: 'success', title: 'Handoff written' });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Write handoff failed', message: err?.message || String(err) });
+    }
+  });
+
   (async () => {
     try {
       const data = await (await apiGet('/projects')).json();

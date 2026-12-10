@@ -45,10 +45,12 @@
       "name": "engineering",
       "skills": [
         "grill",
+        "glossary",
         "to-spec",
         "to-tickets",
         "implement",
         "tdd",
+        "diagnosing-bugs",
         "code-review",
         "handoff",
         "retro",
@@ -291,6 +293,28 @@
       ]
     },
     {
+      "category": "engineering",
+      "description": "Diagnose a bug through a phase-gated loop \u2014 reproduce (must go red first), minimise, hypothesise, instrument, fix, regression-test. A fix that never reproduced the bug is not accepted. Use when a bug needs finding, not just patching.",
+      "id": "diagnosing-bugs",
+      "invocation": "both",
+      "name": "Diagnosing Bugs",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/diagnosing-bugs/SKILL.md",
+      "tags": [
+        "diagnosing-bugs",
+        "debugging",
+        "bug",
+        "red-first"
+      ],
+      "triggers": [
+        "diagnose this bug",
+        "diagnosing bugs",
+        "debug this",
+        "find the bug"
+      ]
+    },
+    {
       "category": "productivity",
       "description": "Write clear, structured documentation for a stated topic and audience \u2014 overview, concepts, steps, and examples, with nothing invented.",
       "id": "docs-writing",
@@ -367,6 +391,27 @@
       "triggers": [
         "explore this dataset",
         "exploratory data analysis"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Keep the project's GLOSSARY.md \u2014 one word where twenty would do. Every term has exactly one definition, the agent loop loads the glossary every turn, and every save is a new version. Use when naming something new, or when two words are being used for one thing.",
+      "id": "glossary",
+      "invocation": "both",
+      "name": "Glossary",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/glossary/SKILL.md",
+      "tags": [
+        "glossary",
+        "terminology",
+        "naming",
+        "consistency"
+      ],
+      "triggers": [
+        "define this term",
+        "add to the glossary",
+        "what do we call this"
       ]
     },
     {

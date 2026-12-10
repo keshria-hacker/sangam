@@ -156,6 +156,13 @@ export async function renderProjectsWorkspace(body) {
         </form>
         <label>Add saved webpage <select class="provider-key-input" data-webpage-options></select></label>
         <button type="button" class="btn-secondary" data-add-webpage>Add webpage</button>
+        <h3>Glossary</h3>
+        <p class="settings-hint">One word where twenty would do. The agent loop loads this glossary into every chat turn in this project, and every save is a new version of GLOSSARY.md. One term per line: Term — definition.</p>
+        <form data-glossary-form class="field-stack">
+          <label>Terms <textarea class="provider-key-input" rows="6" data-glossary-terms aria-label="Glossary terms"></textarea></label>
+          <button type="submit" class="btn-secondary">Save glossary</button>
+          <p role="status" data-glossary-status></p>
+        </form>
       </section>
     </section>`;
   const projects = body.querySelector('select');
@@ -688,6 +695,42 @@ export async function renderProjectsWorkspace(body) {
     }
   }
 
+  // Phase 3 P3-54 (D-P54-2): the per-project glossary — a versioned
+  // GLOSSARY.md artifact, loaded by the agent loop every turn. One
+  // term per line ("Term — definition"); every save is a new version.
+  const glossaryForm = members.querySelector('[data-glossary-form]');
+  const glossaryTerms = glossaryForm.querySelector('[data-glossary-terms]');
+  const glossaryStatus = glossaryForm.querySelector('[data-glossary-status]');
+  async function loadGlossary(id) {
+    const current = request;
+    glossaryStatus.textContent = 'Loading glossary…';
+    try {
+      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/glossary`)).json();
+      if (request !== current || !members.isConnected) return;
+      glossaryTerms.value = (data.terms || []).map((t) => `${t.term} — ${t.definition}`).join('\n');
+      glossaryStatus.textContent = data.version ? `GLOSSARY.md v${data.version}` : 'No glossary yet — add the first term.';
+    } catch (error) {
+      if (request === current && members.isConnected) glossaryStatus.textContent = `Could not load glossary: ${error?.message || String(error)}`;
+    }
+  }
+  glossaryForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = projects.value;
+    if (!id) return;
+    const terms = glossaryTerms.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+      const idx = line.search(/[:\u2014-]/);
+      if (idx === -1) return { term: line, definition: '' };
+      return { term: line.slice(0, idx).trim(), definition: line.slice(idx + 1).trim() };
+    }).filter((t) => t.term && t.definition);
+    glossaryStatus.textContent = 'Saving glossary…';
+    try {
+      const data = await (await apiPut(`/projects/${encodeURIComponent(id)}/glossary`, { terms })).json();
+      glossaryStatus.textContent = `Glossary saved (GLOSSARY.md v${data.version}). The next chat turn uses these terms.`;
+    } catch (error) {
+      glossaryStatus.textContent = `Could not save glossary: ${error?.message || String(error)}`;
+    }
+  });
+
   async function showProject(id, preserveEditor = false) {
     if (!body.isConnected) return;
     const current = ++request;
@@ -749,6 +792,7 @@ export async function renderProjectsWorkspace(body) {
       // section refresh with the project.
       renderKnowledge(project);
       await loadProjectTasks(id);
+      await loadGlossary(id);
       linkedChatIds = new Set(project.chats.map(({ id: item }) => item));
       linkedFileIds = new Set(project.files.map(({ id: item }) => item));
       linkedDocumentIds = new Set(project.documents.map(({ id: item }) => item));

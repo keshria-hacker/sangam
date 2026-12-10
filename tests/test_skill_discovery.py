@@ -124,7 +124,7 @@ def test_cooking_workspace_present_is_scanned_through_the_same_path(tmp_path):
     assert found[0]["status"] == "discovered"
 
 
-def test_real_tree_discovers_all_thirty_nine_skills():
+def test_real_tree_discovers_all_forty_one_skills():
     # Deterministic: explicit loaded ids / enabled packs, so the result
     # does not depend on live registry state in the test process.
     result = discover_skills(
@@ -133,7 +133,7 @@ def test_real_tree_discovers_all_thirty_nine_skills():
                     "docs-writing", "web-search"},
         enabled_packs=set(),
     )
-    assert result["totals"] == {"total": 39, "loaded": 5, "discovered": 34,
+    assert result["totals"] == {"total": 41, "loaded": 5, "discovered": 36,
                                 "unparseable": 0}
     assert result["cooking"]["present"] is False
     assert result["cooking"]["status"] == "absent"
@@ -187,8 +187,8 @@ def test_discover_endpoint_returns_real_tree_inventory(client):
     assert r.status_code == 200
     data = r.json()
     # Pack tests use tmp pack state, so the live registry holds the 5
-    # config skills; the other 34 pack skills are discovered, not loaded.
-    assert data["totals"] == {"total": 39, "loaded": 5, "discovered": 34,
+    # config skills; the other 36 pack skills are discovered, not loaded.
+    assert data["totals"] == {"total": 41, "loaded": 5, "discovered": 36,
                               "unparseable": 0}
     assert data["cooking"]["present"] is False
     assert data["cooking"]["identified_as"].startswith("D:/projects/cooking")

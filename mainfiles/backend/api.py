@@ -167,6 +167,9 @@ from .api_routes import automation_integrations_routes  # noqa: F401
 # P3-5: importing the module registers the red-team guardrail-probing
 # endpoints (/redteam/probes, /redteam/run).
 from .api_routes import redteam_routes  # noqa: F401
+# Phase 3 P3-54: importing the module registers the failure-mode
+# endpoints (grill / glossary / diagnose / handoff per project).
+from .api_routes import failure_modes_routes  # noqa: F401
 # P3-6: importing the module registers the Writing Studio endpoints
 # (/writing/purge-invisible, /writing/citation, /writing/rewrite,
 # /writing/rewrite-comments).
