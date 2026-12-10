@@ -38,7 +38,10 @@ def serialise_transcript_message(row) -> dict:
     ``content``, ``model``, ``created_at`` (ISO or null), ``file_ids``
     (only 12-hex ids — anything else in the comma-separated column is
     dropped, never exported), and ``media`` (image/audio attachments
-    only, reduced to id/kind/filename/mime_type, only 12-hex ids).
+    only, reduced to id/kind/filename/mime_type, only 12-hex ids,
+    plus the generation ``recipe`` when one was recorded — P3-36;
+    import still restores role/content only, so the recipe in a
+    transcript export is provenance metadata, not a media restore).
     """
     created_at = _field(row, "created_at")
     return {
@@ -54,6 +57,7 @@ def serialise_transcript_message(row) -> dict:
         "media": [
             {key: item[key] for key in ("id", "kind", "filename", "mime_type")
              if isinstance(item.get(key), str)}
+            | ({"recipe": item["recipe"]} if isinstance(item.get("recipe"), dict) else {})
             for item in read_media_items(_field(row, "media_json"))
             if item.get("kind") in ("image", "audio") and isinstance(item.get("id"), str)
             and _FILE_ID_RE.fullmatch(item["id"])

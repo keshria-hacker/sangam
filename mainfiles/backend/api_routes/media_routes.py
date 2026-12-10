@@ -18,9 +18,11 @@ from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from ..artifact_recipe import ArtifactRecipe, recipe_from_dict
 from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
@@ -66,10 +68,17 @@ def media_attachment_url(media_id: str) -> str:
 
 def save_media_file(
     data: bytes, filename: str, mime_type: str, *, owner_id: str | None = None,
+    recipe: ArtifactRecipe | dict | None = None,
 ) -> MediaAttachment:
     """Persist raw bytes as a media attachment (used by voice/image-gen).
 
     Returns the MediaAttachment; raises ValueError on empty data.
+    ``recipe`` (P3-36) is the generation recipe for generated media —
+    it is stored in the sidecar JSON alongside the attachment metadata
+    and rides in the returned ``MediaAttachment.recipe``, so the recipe
+    is the sidecar's own field, not a second store. Uploads and
+    pre-batch callers pass nothing and the attachment has no recipe
+    ("recipe unknown").
     """
     if not data:
         raise ValueError("Empty media data")
@@ -87,6 +96,7 @@ def save_media_file(
         size_bytes=len(data),
         url=media_attachment_url(media_id),
         created_at=datetime.now(UTC),
+        recipe=recipe,
     )
     metadata = attachment.model_dump(mode="json")
     if owner_id is not None:
@@ -342,3 +352,86 @@ def media_file_response(
         path=stored, media_type=attachment.mime_type, filename=attachment.filename,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+# --- P3-36: media export / import (recipe round-trip) ----------------------
+
+_MEDIA_EXPORT_MAX_BYTES = 8 * 1024 * 1024
+
+
+@router.get("/media/{media_id}/export")
+async def export_media(media_id: str, current_user=Depends(get_current_user)):
+    """Export one media attachment as a portable JSON bundle.
+
+    The bundle carries the attachment metadata — including its
+    generation recipe when one was recorded — plus the bytes as
+    base64, so an import on another installation (or a fresh
+    account) restores the media with its recipe intact. Owner
+    required, like ``GET /media/{id}``: a sidecar owned by another
+    account, or a legacy ownerless sidecar, is 404 here.
+    """
+    attachment = load_media_attachment(media_id, user_id=current_user.id, require_owner=True)
+    if attachment is None:
+        raise HTTPException(status_code=404, detail="Media not found")
+    stored = _stored_media_file(attachment)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Media file missing")
+    try:
+        data = await run_in_threadpool(stored.read_bytes)
+    except OSError:
+        raise HTTPException(status_code=404, detail="Media file missing") from None
+    if len(data) > _MEDIA_EXPORT_MAX_BYTES:
+        raise HTTPException(
+            status_code=422, detail="Media is too large to export as a JSON bundle")
+    return {
+        "format": "sangam.media",
+        "version": 1,
+        "attachment": attachment.model_dump(mode="json"),
+        "data_b64": base64.b64encode(data).decode("ascii"),
+    }
+
+
+class MediaImportIn(BaseModel):
+    format: str = Field(pattern=r"^sangam\.media$")
+    version: int = Field(default=1, ge=1, le=1)
+    attachment: dict
+    data_b64: str = Field(min_length=1)
+
+
+@router.post("/media/import", status_code=201)
+async def import_media(payload: MediaImportIn, current_user=Depends(get_current_user)):
+    """Import a ``sangam.media`` bundle exported by ``GET /media/{id}/export``.
+
+    The bytes are stored as a NEW attachment owned by the importer
+    (the exported id is never reused — ids are installation-local),
+    and the exported recipe is restored verbatim through the
+    ``ArtifactRecipe`` schema, so the round-trip preserves prompt /
+    model / seed / parameters. A bundle with no recipe imports as a
+    plain attachment ("recipe unknown"); unknown top-level recipe
+    fields are dropped by the schema, the ``parameters`` dict is
+    preserved verbatim. The bytes are validated exactly like an
+    upload (extension/mime allowlist + image header check).
+    """
+    try:
+        data = base64.b64decode(payload.data_b64, validate=True)
+    except (base64.binascii.Error, ValueError):
+        raise HTTPException(status_code=422, detail="data_b64 is not valid base64") from None
+    if not data or len(data) > _MEDIA_EXPORT_MAX_BYTES:
+        raise HTTPException(status_code=422, detail="Imported media is empty or too large")
+    meta = payload.attachment if isinstance(payload.attachment, dict) else {}
+    filename = meta.get("filename") if isinstance(meta.get("filename"), str) else ""
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(filename).name) or "file.bin"
+    extension = (safe_name.rsplit(".", 1)[-1] if "." in safe_name else "").lower()
+    allowed = ALLOWED_MEDIA.get(extension)
+    if allowed is None:
+        raise HTTPException(status_code=422, detail=f"Unsupported media extension: {extension!r}")
+    mime_type = meta.get("mime_type") if isinstance(meta.get("mime_type"), str) else ""
+    if mime_type not in allowed[1]:
+        raise HTTPException(status_code=422, detail="mime_type does not match the file extension")
+    if allowed[0] == "image" and not _matches_image_header(data, extension):
+        raise HTTPException(status_code=422, detail="Image content does not match its file extension")
+    recipe = recipe_from_dict(meta.get("recipe"))
+    attachment = await run_in_threadpool(
+        save_media_file, data, safe_name, mime_type, owner_id=current_user.id, recipe=recipe,
+    )
+    return attachment.model_dump(mode="json")

@@ -8,13 +8,15 @@ MediaAttachments, so they render in chat like any image.
 from __future__ import annotations
 
 import base64
+import re
 
 from fastapi import Depends, Header, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from .. import llm
+from ..artifact_recipe import build_image_recipe
 from ..auth import get_current_user
 from ..database import get_db
 from ..feature_flags import is_enabled
@@ -31,7 +33,7 @@ from ..image_ops import (
     vary,
 )
 from .common import router
-from .media_routes import save_media_file
+from .media_routes import load_media_attachment, save_media_file
 
 
 def _require_image_gen() -> None:
@@ -92,7 +94,9 @@ async def get_image_status(
     return status
 
 
-async def _generate_hosted_image(payload: ImageGenIn, key: str | None, owner_id: str):
+async def _generate_hosted_image(payload: ImageGenIn, key: str | None, owner_id: str,
+                               source_media_id: str | None = None,
+                               source_run_id: str | None = None):
     if not payload.openrouter_model:
         raise HTTPException(status_code=422, detail="Choose an OpenRouter image model.")
     if not payload.prompt.strip():
@@ -108,6 +112,10 @@ async def _generate_hosted_image(payload: ImageGenIn, key: str | None, owner_id:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from None
     attachment = await run_in_threadpool(
         save_media_file, image.data, f"openrouter.{extension}", image.mime_type, owner_id=owner_id,
+        recipe=build_image_recipe(
+            payload.prompt, engine="openrouter", model=payload.openrouter_model,
+            source_media_id=source_media_id, source_run_id=source_run_id,
+        ),
     )
     sidecar = {"engine": "openrouter", "model": payload.openrouter_model}
     if cost is not None:
@@ -139,7 +147,9 @@ async def generate_image_endpoint(
     return out
 
 
-def _generate_configured_images(payload: ImageGenIn, owner_id: str):
+def _generate_configured_images(payload: ImageGenIn, owner_id: str,
+                               source_run_id: str | None = None,
+                               source_media_id: str | None = None):
     controls = None
     if (payload.sampler or payload.scheduler or payload.steps is not None
             or payload.cfg is not None or payload.seed is not None
@@ -163,6 +173,7 @@ def _generate_configured_images(payload: ImageGenIn, owner_id: str):
                 wildcard_in_order=payload.wildcard_in_order,
                 wildcard_words=payload.wildcard_words,
                 owner_id=owner_id,
+                source_run_id=source_run_id, source_media_id=source_media_id,
             )
         else:
             attachments = generate_images(
@@ -171,6 +182,7 @@ def _generate_configured_images(payload: ImageGenIn, owner_id: str):
                 wildcard_in_order=payload.wildcard_in_order,
                 wildcard_words=payload.wildcard_words,
                 owner_id=owner_id,
+                source_run_id=source_run_id, source_media_id=source_media_id,
             )
             sidecar = None
     except UnsupportedImageControl as exc:
@@ -181,6 +193,202 @@ def _generate_configured_images(payload: ImageGenIn, owner_id: str):
     except ImageGenError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return attachments, sidecar
+
+
+# --- P3-36: artifact recipe — re-run / vary --------------------------------
+#
+# Re-run executes the stored recipe exactly (same prompt/model/seed/
+# parameters) through the same seams as POST /image/generate; vary
+# merges caller-supplied edits over the stored recipe and executes
+# the merged recipe. Both produce a NEW attachment whose recipe
+# links back to the original via ``source_media_id`` — the original
+# is never overwritten. A media with no recorded recipe (uploads,
+# pre-batch media, provider-native chat blobs) cannot be re-run:
+# 409, never an invented recipe.
+
+class VaryIn(BaseModel):
+    """Edits merged over the stored recipe; every field is optional.
+
+    A field present in the request replaces the recipe's value;
+    ``seed`` present-but-null clears the stored seed (the re-run is
+    then unseeded). Fields absent from the request keep the recipe's
+    values — so a vary that only edits the prompt keeps the seed.
+    """
+    prompt: str | None = Field(default=None, max_length=2000)
+    seed: int | None = None
+    style: str | None = None
+    size: str | None = Field(default=None, pattern=r"^\d+x\d+$")
+    sampler: str | None = None
+    scheduler: str | None = None
+    steps: int | None = Field(default=None, ge=1, le=150)
+    cfg: float | None = Field(default=None, ge=0.0, le=30.0)
+    sharpness: float | None = Field(default=None, ge=0.0, le=30.0)
+    clip_skip: int | None = Field(default=None, ge=1, le=12)
+    loras: list[LoRAIn] | None = None
+    embeddings: list[str] | None = None
+    performance: str | None = None
+    wildcard_seed: int | None = None
+    wildcard_in_order: bool | None = None
+
+
+def _load_recipe_or_raise(media_id: str, user_id: str):
+    """The stored recipe for one media attachment (404 / 409, never invented)."""
+    attachment = load_media_attachment(media_id, user_id=user_id, require_owner=True)
+    if attachment is None:
+        raise HTTPException(status_code=404, detail="Media not found")
+    recipe = attachment.recipe
+    if recipe is None:
+        raise HTTPException(
+            status_code=409,
+            detail="This media has no recorded generation recipe, so it cannot be re-run.",
+        )
+    return attachment, recipe
+
+
+def _merged_generation(recipe, overrides: VaryIn | None, fields_set: set[str]):
+    """Merge vary overrides over the stored recipe into an ImageGenIn.
+
+    The merged prompt must be non-empty (a vary that clears the
+    prompt is a 422, not an empty generation). Hosted recipes keep
+    their OpenRouter model; configured recipes keep the configured
+    engine — the model is part of the recipe, not an override.
+    """
+    params = dict(recipe.parameters or {})
+
+    def _take(name: str, default):
+        if overrides is not None and name in fields_set:
+            value = getattr(overrides, name)
+            if value is None:
+                params.pop(name, None)
+                return None
+            params[name] = value
+            return value
+        return default
+
+    prompt = recipe.prompt
+    if overrides is not None and "prompt" in fields_set and overrides.prompt is not None:
+        prompt = overrides.prompt.strip()
+    if not prompt or not prompt.strip():
+        raise HTTPException(status_code=422, detail="The recipe has no prompt to run.")
+    prompt = prompt.strip()
+    seed = _take("seed", recipe.seed)
+    style = _take("style", params.get("style"))
+    size = _take("size", params.get("size"))
+    # Hosted recipes keep their OpenRouter model slug — but only if
+    # it still matches the slug pattern; a stale/foreign slug is
+    # treated as unknown (422 in _execute_recipe), never forced
+    # through validation as a 500.
+    hosted_model = recipe.model if recipe.engine == "openrouter" else None
+    if hosted_model is not None:
+        if not re.fullmatch(hosted_images.MODEL_SLUG_PATTERN, hosted_model):
+            hosted_model = None
+    payload = ImageGenIn(
+        prompt=prompt, style=style, size=size, n=1,
+        openrouter_model=hosted_model,
+        sampler=_take("sampler", params.get("sampler")),
+        scheduler=_take("scheduler", params.get("scheduler")),
+        steps=_take("steps", params.get("steps")),
+        cfg=_take("cfg", params.get("cfg")),
+        seed=seed,
+        sharpness=_take("sharpness", params.get("sharpness")),
+        clip_skip=_take("clip_skip", params.get("clip_skip")),
+        loras=[LoRAIn(name=item["name"], weight=item.get("weight", 1.0))
+               for item in (params.get("loras") or [])
+               if isinstance(item, dict) and isinstance(item.get("name"), str)],
+        embeddings=list(params.get("embeddings") or []),
+        performance=_take("performance", params.get("performance")),
+        wildcard_seed=_take("wildcard_seed", params.get("wildcard_seed")),
+        wildcard_in_order=_take("wildcard_in_order", params.get("wildcard_in_order") or False),
+    )
+    if overrides is not None and "loras" in fields_set:
+        payload.loras = list(overrides.loras or [])
+    if overrides is not None and "embeddings" in fields_set:
+        payload.embeddings = list(overrides.embeddings or [])
+    return payload
+
+
+async def _execute_recipe(recipe, payload: ImageGenIn, owner_id: str,
+                          source_media_id: str, openrouter_key: str | None):
+    """Run a merged recipe through the matching generation seam."""
+    if recipe.engine == "openrouter":
+        if not payload.openrouter_model:
+            raise HTTPException(
+                status_code=422, detail="The recipe's hosted model is unknown; it cannot be re-run.")
+        attachments, sidecar = await _generate_hosted_image(
+            payload, openrouter_key, owner_id,
+            source_media_id=source_media_id, source_run_id=recipe.source_run_id,
+        )
+        return attachments, sidecar
+    return _generate_configured_images(
+        payload, owner_id,
+        source_run_id=recipe.source_run_id, source_media_id=source_media_id,
+    )
+
+
+@router.post("/media/{media_id}/rerun")
+async def rerun_media(
+    media_id: str,
+    current_user=Depends(get_current_user),
+    openrouter_key: str | None = Header(default=None, alias="X-OpenRouter-API-Key"),
+):
+    """Re-run a generated image's stored recipe exactly.
+
+    Same prompt / model / seed / parameters, new attachment linked
+    to the original via the new recipe's ``source_media_id``. A
+    hosted (OpenRouter) recipe needs the caller's key header, like
+    POST /image/generate; without it the re-run is a 422.
+    """
+    _require_image_gen()
+    _attachment, recipe = _load_recipe_or_raise(media_id, current_user.id)
+    try:
+        payload = _merged_generation(recipe, None, set())
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422, detail="The stored recipe has values this server cannot run.") from exc
+    try:
+        attachments, _sidecar = await _execute_recipe(
+            recipe, payload, current_user.id, media_id, openrouter_key)
+    except hosted_images.OpenRouterImageError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    except UnsupportedImageControl as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ImageGenError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"images": [a.model_dump(mode="json") for a in attachments],
+            "source_media_id": media_id}
+
+
+@router.post("/media/{media_id}/vary")
+async def vary_media(
+    media_id: str, payload: VaryIn,
+    current_user=Depends(get_current_user),
+    openrouter_key: str | None = Header(default=None, alias="X-OpenRouter-API-Key"),
+):
+    """Vary a generated image: edit the recipe, then re-execute it.
+
+    Only the fields present in the request change; everything else
+    (including the seed, when no seed is sent) is kept from the
+    stored recipe. The result is a NEW attachment linked to the
+    original via ``source_media_id``.
+    """
+    _require_image_gen()
+    _attachment, recipe = _load_recipe_or_raise(media_id, current_user.id)
+    try:
+        merged = _merged_generation(recipe, payload, payload.model_fields_set)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422, detail="The merged recipe has values this server cannot run.") from exc
+    try:
+        attachments, _sidecar = await _execute_recipe(
+            recipe, merged, current_user.id, media_id, openrouter_key)
+    except hosted_images.OpenRouterImageError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    except UnsupportedImageControl as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ImageGenError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"images": [a.model_dump(mode="json") for a in attachments],
+            "source_media_id": media_id}
 
 
 class MaskIn(BaseModel):

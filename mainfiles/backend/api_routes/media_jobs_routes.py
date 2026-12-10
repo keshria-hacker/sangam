@@ -454,6 +454,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 attachments = generate_images(
                     inp.get("prompt", ""), style=inp.get("style"),
                     size=inp.get("size"), n=int(inp.get("n", 1)), owner_id=user_id,
+                    source_run_id=job.id,
                 )
                 result = {"images": [a.model_dump(mode="json") for a in attachments]}
             elif job.kind == "video_frames":

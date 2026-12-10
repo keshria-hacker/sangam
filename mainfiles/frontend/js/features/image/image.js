@@ -91,6 +91,8 @@ function renderGallery(bodyEl, hostedGallery) {
     const img = g[+el.dataset.idx];
     const stored = /^[a-f0-9]{12}$/.test(img.id);
     if (stored) loadChatImage(el.querySelector('img'), img.id);
+    // P3-36: clicking the image opens its recipe detail (Re-run / Vary).
+    el.querySelector('img')?.addEventListener('click', () => openImageDetail(bodyEl, img));
     el.querySelector('[data-act="attach"]')?.addEventListener('click', async () => {
       const { switchTab } = await import('../tabs/tabs.js');
       if (!el.isConnected) return;
@@ -112,6 +114,143 @@ function renderGallery(bodyEl, hostedGallery) {
   });
 }
 
+/* ============ Recipe detail — P3-36 ============ */
+
+function recipeRows(recipe) {
+  if (!recipe || typeof recipe !== 'object') return null;
+  const params = recipe.parameters && typeof recipe.parameters === 'object' ? recipe.parameters : {};
+  const extra = Object.keys(params).sort()
+    .filter((key) => params[key] !== null && params[key] !== undefined && key !== 'style' && key !== 'size')
+    .map((key) => {
+      const value = params[key];
+      return `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`;
+    });
+  return [
+    ['Prompt', recipe.prompt || 'unknown', 'recipe-prompt'],
+    ['Model', recipe.model || 'unknown', 'recipe-model'],
+    ['Engine', recipe.engine || 'unknown', 'recipe-engine'],
+    ['Seed', recipe.seed === null || recipe.seed === undefined ? 'unknown' : String(recipe.seed), 'recipe-seed'],
+    ['Style', params.style || 'unknown', 'recipe-style'],
+    ['Size', params.size || 'unknown', 'recipe-size'],
+    ['Parameters', extra.length ? extra.join(', ') : 'unknown', 'recipe-parameters'],
+    ...(recipe.source_media_id ? [['Derived from', recipe.source_media_id, 'recipe-source']] : []),
+    ...(recipe.source_run_id ? [['Source run', recipe.source_run_id, 'recipe-run']] : []),
+  ];
+}
+
+function openImageDetail(bodyEl, img) {
+  const detail = bodyEl.querySelector('#imageDetail');
+  if (!detail) return;
+  const rows = recipeRows(img.recipe);
+  const stored = /^[a-f0-9]{12}$/.test(img.id);
+  detail.hidden = false;
+  detail.innerHTML = `
+    <h3 class="gallery-title">Image detail</h3>
+    <div class="image-detail-body">
+      <img class="image-detail-preview" ${stored ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}">
+      <div class="image-detail-recipe">
+        <h4>Recipe</h4>
+        ${rows ? rows.map(([label, value, cls]) => `
+          <div class="recipe-row"><span class="recipe-label">${escapeHtml(label)}</span>
+          <span class="recipe-value ${cls}">${escapeHtml(value)}</span></div>`).join('')
+        : '<p class="settings-hint">Recipe unknown — this image was generated before recipe capture, or its recipe was never recorded.</p>'}
+        <div class="image-gen-row">
+          <button class="btn-primary btn-sm" type="button" data-act="rerun">Re-run</button>
+        </div>
+        <div class="vary-form">
+          <label for="varyPrompt">Vary the prompt</label>
+          <textarea id="varyPrompt" rows="2" maxlength="2000" aria-label="Varied prompt">${escapeHtml(img.recipe?.prompt || img.prompt || '')}</textarea>
+          <label for="varySeed">Seed (blank keeps the recipe seed)</label>
+          <input id="varySeed" class="provider-key-input" type="number" inputmode="numeric" aria-label="Varied seed" value="${img.recipe?.seed ?? ''}" placeholder="Keep recipe seed">
+          <button class="btn-secondary btn-sm" type="button" data-act="vary-run">Vary</button>
+        </div>
+        <p class="image-gen-status" id="imageDetailStatus" role="status"></p>
+      </div>
+    </div>`;
+  const preview = detail.querySelector('.image-detail-preview');
+  if (stored) loadChatImage(preview, img.id);
+  detail.querySelector('[data-act="rerun"]').addEventListener('click', () => rerunDetailImage(bodyEl, img, detail));
+  detail.querySelector('[data-act="vary-run"]').addEventListener('click', () => varyDetailImage(bodyEl, img, detail));
+  detail.scrollIntoView({ block: 'nearest' });
+}
+
+function detailKeyHeaders(bodyEl) {
+  const key = bodyEl.querySelector('#studioOpenRouterKey')?.value.trim();
+  return key ? { 'X-OpenRouter-API-Key': key } : {};
+}
+
+function detailStatus(detail, text) {
+  const status = detail.querySelector('#imageDetailStatus');
+  if (status) status.textContent = text;
+}
+
+function addDetailResult(bodyEl, res, fallbackPrompt) {
+  const images = (res && res.images) || [];
+  if (!images.length) throw new Error('No images returned');
+  const account = getSettingsAccount();
+  const hostedGalleryKey = account ? `sangam-hosted-image-gallery:${account.cacheKey}` : null;
+  const items = images.map((img) => ({
+    id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes,
+    prompt: img.recipe?.prompt || fallbackPrompt, recipe: img.recipe || null,
+  }));
+  items.forEach((item) => {
+    if (item.recipe?.engine === 'openrouter' && hostedGalleryKey) addToGallery(item, hostedGalleryKey);
+    else addToGallery(item);
+  });
+  const refresh = bodyEl._sangamRefreshGallery;
+  if (typeof refresh === 'function') refresh();
+  return items[0];
+}
+
+async function rerunDetailImage(bodyEl, img, detail) {
+  detailStatus(detail, 'Re-running the recipe…');
+  try {
+    const res = await (await apiFetch(`/media/${img.id}/rerun`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...detailKeyHeaders(bodyEl) },
+      body: JSON.stringify({}),
+    })).json();
+    const item = addDetailResult(bodyEl, res, img.prompt);
+    detailStatus(detail, '');
+    openImageDetail(bodyEl, item);
+    showToast({ type: 'success', title: 'Re-run ready' });
+  } catch (err) {
+    detailStatus(detail, err?.message || String(err));
+    showToast({ type: 'error', title: 'Re-run failed', message: err?.message || String(err) });
+  }
+}
+
+async function varyDetailImage(bodyEl, img, detail) {
+  const prompt = detail.querySelector('#varyPrompt')?.value.trim();
+  const seedRaw = detail.querySelector('#varySeed')?.value.trim();
+  if (!prompt) {
+    detailStatus(detail, 'Enter a prompt to vary with.');
+    return;
+  }
+  const body = { prompt };
+  if (seedRaw) {
+    const seed = Number(seedRaw);
+    if (!Number.isInteger(seed)) {
+      detailStatus(detail, 'Seed must be a whole number.');
+      return;
+    }
+    body.seed = seed;
+  }
+  detailStatus(detail, 'Varying the recipe…');
+  try {
+    const res = await (await apiFetch(`/media/${img.id}/vary`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...detailKeyHeaders(bodyEl) },
+      body: JSON.stringify(body),
+    })).json();
+    const item = addDetailResult(bodyEl, res, prompt);
+    detailStatus(detail, '');
+    openImageDetail(bodyEl, item);
+    showToast({ type: 'success', title: 'Varied image ready' });
+  } catch (err) {
+    detailStatus(detail, err?.message || String(err));
+    showToast({ type: 'error', title: 'Vary failed', message: err?.message || String(err) });
+  }
+}
+
 /**
  * Render the Image tab into a tab body.
  */
@@ -122,6 +261,7 @@ export async function renderImageTab(bodyEl) {
   const refreshGallery = () => renderGallery(
     bodyEl, account?.signal.aborted ? [] : hostedGalleryKey ? getGallery(hostedGalleryKey) : sessionImages,
   );
+  bodyEl._sangamRefreshGallery = refreshGallery;
   bodyEl.innerHTML = `
     <div class="image-studio">
       <div class="image-studio-form">
@@ -195,6 +335,7 @@ export async function renderImageTab(bodyEl) {
       </details>
       <h3 class="gallery-title">Gallery</h3>
       <div class="image-gallery" id="imageGallery"></div>
+      <div id="imageDetail" class="image-detail" hidden></div>
     </div>`;
 
   const promptEl = bodyEl.querySelector('#studioPrompt');
@@ -387,7 +528,10 @@ export async function renderImageTab(bodyEl) {
       savedGeneration = submitted;
       updateDraft();
       images.forEach((img) => {
-        const item = { id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt };
+        // P3-36: the generation recipe rides with the gallery item so
+        // the detail panel can show it (and re-run / vary from it)
+        // without another fetch.
+        const item = { id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt, recipe: img.recipe || null };
         if (!hosted) addToGallery(item);
         else if (hostedGalleryKey) addToGallery(item, hostedGalleryKey);
         else sessionImages.unshift({ ...item, ts: Date.now() });

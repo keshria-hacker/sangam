@@ -255,7 +255,13 @@ def test_docs_table_matches_live_routes():
     # /api/prompt-ide/annotations*, GET /api/prompt-ide/dataset —
     # pin moves 717 -> 727; the §13.2 table rows belong to the
     # coordinator's doc consolidation.
-    assert len(live) == 727, f"expected 727 live routes, found {len(live)}"
+    # P3-36 (2026-12-10): +4 routes — POST /api/media/{media_id}/rerun,
+    # POST /api/media/{media_id}/vary, GET /api/media/{media_id}/export,
+    # POST /api/media/import — pin moves 727 -> 731; the §13.2 table
+    # rows belong to the coordinator's doc consolidation (this batch
+    # does not touch ARCHITECTURE.md), so the set-equality assertion
+    # below reports exactly those rows missing until they land.
+    assert len(live) == 731, f"expected 731 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 import json
 
+from .artifact_recipe import ArtifactRecipe
 from .response_events import ModelCapabilities
 
 
@@ -41,6 +42,12 @@ class MediaAttachment(BaseModel):
     requires_vision: bool = False
     vision_provider: str | None = Field(default=None, max_length=32)
     generated: bool = Field(default=False, exclude_if=lambda value: not value)
+    # P3-36: the generation recipe (prompt, model, seed, parameters,
+    # source run) when this attachment was produced by image
+    # generation; None for uploads and pre-batch media — "recipe
+    # unknown", never invented. Omitted from the payload when absent,
+    # so old attachments serialise exactly as before.
+    recipe: ArtifactRecipe | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ChatMessageIn(BaseModel):

@@ -668,6 +668,23 @@ a{color:var(--accent);}
 /* D-POL-2 (R-32b): the gallery empty state spans the grid and reads
    left-aligned instead of a narrow centred column. */
 .image-gallery .no-results{grid-column:1 / -1; text-align:left;}
+/* P3-36: recipe detail panel — the artifact view for a generated
+   image: stored recipe rows plus Re-run / Vary. */
+.image-detail{margin-top:var(--space-6); border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--surface-raised); padding:var(--space-6);}
+.image-detail-body{display:flex; flex-wrap:wrap; gap:var(--space-6);}
+.image-detail-preview{width:220px; height:220px; object-fit:cover; border-radius:var(--radius-xs); border:1px solid var(--border-soft);}
+.image-detail-recipe{flex:1; min-width:260px; display:flex; flex-direction:column; gap:var(--space-4);}
+.image-detail-recipe h4{margin:0; font-size:var(--text-body); color:var(--text-primary);}
+.recipe-row{display:grid; grid-template-columns:12ch 1fr; gap:var(--space-4); font-size:var(--text-meta); line-height:1.5;}
+.recipe-label{color:var(--text-secondary); font-weight:600;}
+.recipe-value{color:var(--text-primary); overflow-wrap:anywhere; white-space:pre-wrap;}
+.vary-form{display:flex; flex-direction:column; gap:var(--space-4); align-items:flex-start;}
+.vary-form label{font-size:var(--text-meta); color:var(--text-secondary);}
+.vary-form textarea{
+  width:100%; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
+  padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:70px;
+}
+.vary-form textarea:focus{outline:none; border-color:var(--accent);}
 .image-gen-row > *{min-width:0; max-width:100%;}
 .image-gen-row .provider-key-input{flex:1;}
 .image-gen-actions{display:flex; gap:var(--space-5); justify-content:flex-end;}
