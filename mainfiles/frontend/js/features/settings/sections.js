@@ -966,3 +966,37 @@ export function renderPresetsSection(container) {
       '<p class="settings-hint">Presets unavailable.</p>';
   });
 }
+
+/**
+ * P3-45: setup presets (features/setup-presets/setup_presets.js).
+ * Server-side declarative presets (Researcher / Coder / Writer) with a
+ * real Preview diff, Apply, and Undo. Separate from the Workspace
+ * presets above, which only flip local settings.
+ * One-click configurations, wired into Settings → General.
+ */
+export function renderSetupPresetsSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Setup presets</h3>
+    <p class="settings-hint">Apply a whole working setup at once — tools, default prompt, agent defaults and settings — as one reversible action. Preview shows exactly what would change; Undo restores the previous state.</p>
+    <p role="status" data-setup-preset-status></p>
+    <div class="sp-section-body" data-setup-presets-body><p class="settings-hint">Loading…</p></div>`;
+  container.appendChild(wrap);
+  return import('../setup-presets/setup_presets.js').then((m) => {
+    const body = wrap.querySelector('[data-setup-presets-body]');
+    const status = wrap.querySelector('[data-setup-preset-status]');
+    return m.renderSetupPresets(body).then(() => {
+      // The applied preset name is shown on its card; also surface it
+      // here so a screen reader user hears it without opening the card.
+      if (!wrap.isConnected) return;
+      const applied = body.querySelector('[data-applied-badge]:not([hidden])');
+      status.textContent = applied
+        ? `Applied setup preset: ${applied.closest('[data-setup-preset]').querySelector('strong').textContent}.`
+        : '';
+    });
+  }).catch(() => {
+    wrap.querySelector('[data-setup-presets-body]').innerHTML =
+      '<p class="settings-hint">Setup presets unavailable.</p>';
+  });
+}

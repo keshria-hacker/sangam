@@ -23,7 +23,7 @@ import { escapeHtml } from '../../shared/utils.js';
 import {
   renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
   renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection,
-  renderPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
+  renderPresetsSection, renderSetupPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
   FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
 } from './sections.js';
 // REF-5 (D-REF-5-A4): eval tasks live in their own Settings section now;
@@ -86,6 +86,9 @@ const CUSTOM_SECTIONS = [
     description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity' },
   { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
     description: 'Apply a group of settings for a particular way of working.', terms: 'profile bundle defaults' },
+  { id: 'setup-presets', category: 'general', label: 'Setup presets', render: renderSetupPresetsSection,
+    description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
+    terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Device pairing', render: renderDevicesSection,
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,

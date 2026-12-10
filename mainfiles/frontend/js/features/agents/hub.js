@@ -66,6 +66,7 @@ export async function renderAgentHub(bodyEl) {
       <div class="hub-header">
         <button class="btn-primary btn-sm" id="hubNew"><i class="fa-solid fa-plus"></i> New agent</button>
       </div>
+      <p class="settings-hint" id="hubSetupPresetNote" hidden></p>
       <div class="sp-custom-section" id="hubRuntime">
         <p class="settings-hint" id="hubRunShapeNote">Run shape: Single agent. Open Advanced below to change how a run is shaped.</p>
         <details class="advanced-section">
@@ -129,6 +130,16 @@ export async function renderAgentHub(bodyEl) {
   });
 
   bodyEl.querySelector('#hubNew')?.addEventListener('click', () => openForm(bodyEl, null));
+  // P3-45: the applied setup preset name is shown where agent defaults
+  // are displayed. Best-effort: a missing backend leaves the note hidden.
+  import('../setup-presets/setup_presets.js').then((m) => m.fetchAppliedSetupPreset())
+    .then((applied) => {
+      if (!applied || !bodyEl.isConnected) return;
+      const note = bodyEl.querySelector('#hubSetupPresetNote');
+      if (!note) return;
+      note.hidden = false;
+      note.textContent = `Setup preset: ${applied.label} — agent defaults from the ${applied.label} preset are active. Change it in Settings → Setup presets.`;
+    }).catch(() => {});
   const runtime = bodyEl.querySelector('#hubRuntime');
   const tasksInput = bodyEl.querySelector('#hubFlowTasks');
   const result = bodyEl.querySelector('#hubFlowResult');
