@@ -75,6 +75,7 @@
 │   │   │   ├── crew_routes.py          # /crew/* (P3-16)
 │   │   │   ├── learnings_routes.py     # /learnings/*, /code-graph/blast-radius (P3-15)
 │   │   │   ├── agent_templates_routes.py # /agent-templates, /team-templates, /teams/export + import (P3-13)
+│   │   │   ├── agent_mcp_routes.py     # POST /mcp/agents/{id} (P3-33)
 │   │   │   ├── agents_routes.py        # /agents CRUD + run
 │   │   │   ├── teams_routes.py         # /teams, /teams/run/stream SSE
 │   │   │   ├── team_mailbox_routes.py  # /api/teams/{id}/mailbox + board + monitor, /api/crew/runs/{id}/monitor (P3-31)
@@ -258,10 +259,11 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 73 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 74 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
+| `agent_mcp_routes.py` | Per-agent MCP server (`POST /mcp/agents/{agent_id}` — outside `/api` by design, so no §13.2 row): MCP initialize + `tools/list` + `tools/call` over Streamable HTTP, tools gated by the agent's P3-21 TurnContract, calls journaled as `agent-mcp` runs (Phase 3 P3-33) |
 | `agent_runtime_routes.py` | Agent runtime plans, contracts, compaction, branches (`/agent/runtime/*`) |
 | `agent_templates_routes.py` | Agent persona templates + team templates + roster export/import (Phase 3 P3-13): curated template catalogue (`/agent-templates`, `/agent-templates/{slug}`, instantiate), ready-made team templates (`/team-templates`), portable JSON rosters (`/teams/export`, `/teams/import/dry-run`, `/teams/import` — import requires the dry-run preview token) |
 | `agents_routes.py` | Custom agents CRUD (`/agents`) + run (`/agents/{id}/run` SSE) + per-assistant knowledge sources (`/agents/{id}/knowledge-sources`, SG-0720: caller-owned files/projects/notebooks only, excerpts prepended to the run's system prompt) |
