@@ -23,6 +23,7 @@ every pin and byte-identical regeneration.
 | pandas | ==2.2.3 | 2.2.3 | BSD License |  |
 | pdf2image | ==1.17.0 | 1.17.0 | MIT License |  |
 | pillow | ==11.3.0 | 11.3.0 | MIT-CMU |  |
+| playwright | ==1.64.0 | 1.64.0 | Apache-2.0 |  |
 | psutil | ==6.1.1 | 6.1.1 | BSD License |  |
 | pydantic | ==2.12.0 | 2.12.0 | MIT |  |
 | pydantic-settings | ==2.12.0 | 2.12.0 | MIT |  |
@@ -41,7 +42,7 @@ every pin and byte-identical regeneration.
 
 ## Checks
 
-- Pinned direct dependencies: 29 (28 exact == pins + 1 range-pinned: chromadb).
+- Pinned direct dependencies: 30 (29 exact == pins + 1 range-pinned: chromadb).
 - Missing from venv: none.
 - GPL-family licenses among direct dependencies: none.
 - GPL-family licenses among all installed distributions: none.
