@@ -1277,6 +1277,18 @@ async function loadRunDetails(details, id, signal) {
       + (runSummary.reflector_note ? `<p>${escapeHtml(String(runSummary.reflector_note).slice(0, 500))}</p>` : '') : '';
     const approachLine = approach ? `<h4>Successful approach from this run</h4><p>${escapeHtml(String(approach.what_worked || '').slice(0, 500))}</p>`
       + `<p>Reused ${Number(approach.reuse_count) || 0} time(s)${approach.last_outcome ? ` · last outcome: ${escapeHtml(String(approach.last_outcome))}` : ''}${approach.needs_review ? ' · flagged for review — its recent reuses keep failing' : ''}</p>` : '';
+    // Phase 3 P3-65: the team-pipeline record for this run — structured
+    // reviewer verdicts (with findings + evidence), the fix-loop count
+    // and bound, and the durable goal artifact with its checkpoints.
+    // A checkpoint with no evidence is shown as unverified, never done.
+    const teamFix = run.team_fix && typeof run.team_fix === 'object' ? run.team_fix : null;
+    const teamVerdicts = Array.isArray(run.team_verdicts) ? run.team_verdicts : [];
+    const teamGoal = run.team_goal_artifact && typeof run.team_goal_artifact === 'object' ? run.team_goal_artifact : null;
+    const teamLine = (teamFix || teamVerdicts.length) ? `<h4>Team pipeline</h4>`
+      + (teamFix ? `<p>Status ${escapeHtml(String(teamFix.status))} · fix loop ${Number(teamFix.iterations) || 0} of ${Number(teamFix.bound) || 0}${Array.isArray(teamFix.unmet_goals) && teamFix.unmet_goals.length ? ` · ${teamFix.unmet_goals.length} unmet evidence goal(s): ${teamFix.unmet_goals.slice(0, 3).map((g) => escapeHtml(String(g?.step || '')).slice(0, 120)).join('; ')}` : ''}</p>` : '')
+      + (teamVerdicts.length ? `<ol>${teamVerdicts.map((v) => `<li>${escapeHtml(String(v?.verdict || ''))} (${escapeHtml(String(v?.stage || ''))} · ${escapeHtml(String(v?.reviewer_role || ''))})${Array.isArray(v?.findings) && v.findings.length ? ` — ${v.findings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.claim || ''} (evidence: ${f?.evidence || 'no_evidence'}`.slice(0, 180))).join('; ')}` : ' — no findings'}</li>`).join('')}</ol>` : '') : '';
+    const goalLine = teamGoal ? `<h4>Goal artifact</h4><p>${escapeHtml(String(teamGoal.goal || '').slice(0, 500))}</p>`
+      + (Array.isArray(teamGoal.checkpoints) && teamGoal.checkpoints.length ? `<ol>${teamGoal.checkpoints.map((c) => `<li>${escapeHtml(String(c?.label || ''))} — ${escapeHtml(String(c?.status || ''))}${c?.evidence_ref ? ` · evidence: ${escapeHtml(String(c.evidence_ref).slice(0, 120))}` : ''}</li>`).join('')}</ol>` : '<p class="settings-hint">No checkpoints recorded.</p>') : '';
     body.innerHTML = `
       ${run.model ? `<p>Model ${escapeHtml(run.model)}</p>` : ''}
       ${run.error ? `<p>Error: ${escapeHtml(String(run.error).slice(0, 500))}</p>` : ''}
@@ -1287,6 +1299,8 @@ async function loadRunDetails(details, id, signal) {
       ${verifyLine}
       ${memoryLine}
       ${approachLine}
+      ${teamLine}
+      ${goalLine}
       ${reviewActions}
       <div data-run-quality><p class="settings-hint" role="status">Loading quality score…</p></div>
       ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}

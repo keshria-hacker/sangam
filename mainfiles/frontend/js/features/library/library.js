@@ -343,6 +343,11 @@ function renderSkills(wrap, state) {
       <pre class="lib-skill-md hidden" id="libScaffoldPreview"></pre>
     </div>
     <div class="lib-grid" id="libSkillList"><p class="settings-hint">Loading skills…</p></div>
+    <div class="lib-section" id="libSkillProposals">
+      <h4><i class="fa-solid fa-lightbulb"></i> Extracted skill proposals</h4>
+      <p class="settings-hint">Reusable patterns proposed from finished team runs. Proposals only — nothing installs until you approve one, and approval only drafts the skill file.</p>
+      <div id="libProposalList"><p class="settings-hint">Loading proposals…</p></div>
+    </div>
     <div class="lib-section">
       <h4><i class="fa-solid fa-file-import"></i> Imported drafts</h4>
       <div id="libDrafts" class="lib-grid"></div>
@@ -381,6 +386,45 @@ function renderSkills(wrap, state) {
   wireScaffold(wrap);
   wireStackSuggest(wrap, state);
   loadSkillsUnified(wrap, state);
+  loadSkillProposals(wrap);
+}
+
+/** P3-65: extracted skill proposals from finished team runs. Lists
+ * proposed (unapproved) proposals with an Approve action per item;
+ * approval only drafts the skill file — nothing installs here. When
+ * teams are disabled the endpoint 404s and the section keeps its
+ * loading hint replaced by an honest note. */
+async function loadSkillProposals(wrap) {
+  const list = wrap.querySelector('#libProposalList');
+  if (!list) return;
+  let data;
+  try {
+    data = await (await apiGet('/teams/pipeline/skill-proposals?status=proposed')).json();
+  } catch (err) {
+    list.innerHTML = '<p class="settings-hint">Skill proposals unavailable (teams are not enabled).</p>';
+    return;
+  }
+  const proposals = Array.isArray(data?.proposals) ? data.proposals : [];
+  if (!proposals.length) {
+    list.innerHTML = '<p class="settings-hint">No skill proposals yet — finish a team run and recurring patterns will be proposed here.</p>';
+    return;
+  }
+  list.innerHTML = `<ol>${proposals.map((p) => `<li><strong>${escapeHtml(String(p?.name || ''))}</strong> — ${escapeHtml(String(p?.scope || '').slice(0, 200))}<br><span class="settings-hint">${escapeHtml(String(p?.trigger || '').slice(0, 200))} · from run ${escapeHtml(String(p?.run_ref || ''))}</span><br><button type="button" class="btn-secondary btn-sm" data-proposal-approve="${escapeHtml(String(p?.id || ''))}">Approve proposal</button> <span class="settings-hint" role="status" data-proposal-status="${escapeHtml(String(p?.id || ''))}"></span></li>`).join('')}</ol>`;
+  for (const button of list.querySelectorAll('[data-proposal-approve]')) {
+    button.addEventListener('click', async () => {
+      const status = list.querySelector(`[data-proposal-status="${button.dataset.proposalApprove}"]`);
+      button.disabled = true;
+      if (status) status.textContent = 'Approving…';
+      try {
+        const approved = await (await apiPost(`/teams/pipeline/skill-proposals/${encodeURIComponent(button.dataset.proposalApprove)}/approve`, {})).json();
+        if (status) status.textContent = approved?.skill_draft ? 'Approved — skill draft ready (draft only, nothing installed).' : 'Approved.';
+        button.remove();
+      } catch (err) {
+        if (status) status.textContent = `Approval failed: ${err?.message || err}`;
+        button.disabled = false;
+      }
+    });
+  }
 }
 
 /** P3-52: "New skill" scaffold — POST /api/skills/scaffold renders a

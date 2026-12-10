@@ -281,6 +281,10 @@ from .api_routes.teams_routes import (  # noqa: F401
     get_teams,
     run_team_endpoint,
 )
+# Phase 3 P3-65: importing this module registers the team-pipeline
+# routes (staged pipeline, verdicts, goal artifacts, Lookout scan,
+# skill proposals) on the shared router.
+from .api_routes import team_pipeline_routes  # noqa: F401
 from .api_routes import team_mailbox_routes  # noqa: F401
 from .api_routes.learn_routes import (  # noqa: F401
     answer_feedback,

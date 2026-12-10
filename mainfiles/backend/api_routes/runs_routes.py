@@ -188,6 +188,51 @@ async def list_live_runs(user=Depends(get_current_user),
     return {"runs": items, "pagination": paginate(items, len(records), params)["pagination"]}
 
 
+async def _team_pipeline_enrichment(db, run_id: str, user_id: str) -> dict:
+    """Phase 3 P3-65: the team-pipeline record for one run (verdicts
+    + goal artifact + fix-loop count/bound). Best-effort — a run
+    that never ran the pipeline honestly reports none of it, and
+    this never breaks the read."""
+    from backend.team_pipeline import (  # noqa: PLC0415 — lazy
+        TeamGoalArtifact,
+        TeamPipelineRun,
+        TeamVerdict,
+        goal_artifact_to_dict,
+        verdict_to_dict,
+    )
+
+    enrichment: dict = {"team_verdicts": [], "team_goal_artifact": None, "team_fix": None}
+    try:
+        verdict_rows = (await db.execute(
+            select(TeamVerdict).where(
+                TeamVerdict.user_id == user_id, TeamVerdict.run_ref == run_id)
+            .order_by(TeamVerdict.created_at)
+        )).scalars().all()
+        enrichment["team_verdicts"] = [verdict_to_dict(r) for r in verdict_rows]
+        artifact_row = (await db.execute(
+            select(TeamGoalArtifact).where(
+                TeamGoalArtifact.user_id == user_id, TeamGoalArtifact.run_ref == run_id)
+            .order_by(desc(TeamGoalArtifact.created_at)).limit(1)
+        )).scalars().first()
+        if artifact_row is not None:
+            enrichment["team_goal_artifact"] = goal_artifact_to_dict(artifact_row)
+        pipeline_row = await db.get(TeamPipelineRun, run_id)
+        if pipeline_row is not None and pipeline_row.user_id == user_id:
+            try:
+                unmet = json.loads(pipeline_row.unmet_goals_json or "[]")
+            except ValueError:
+                unmet = []
+            enrichment["team_fix"] = {
+                "iterations": pipeline_row.fix_iterations,
+                "bound": pipeline_row.fix_bound,
+                "status": pipeline_row.status,
+                "unmet_goals": unmet,
+            }
+    except Exception:  # noqa: BLE001 — team-pipeline never breaks the read
+        pass
+    return enrichment
+
+
 @router.get("/runs/{run_id}")
 async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
                   user=Depends(get_current_user)):
@@ -259,6 +304,8 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         result["approach"] = memory.get("approach")
     except Exception:  # noqa: BLE001 — run-memory never breaks the read
         pass
+    # Phase 3 P3-65: the team-pipeline record for this run, best-effort.
+    result.update(await _team_pipeline_enrichment(db, run_id, user.id))
     return result
 
 
