@@ -798,18 +798,29 @@ def _package_dir(tmp_path, name="demo-pack", *, version="1.2.3",
 
 
 def test_bundled_packs_validate_as_packages():
-    """The six bundled skill packs load as packages with empty
-    templates/themes — the package model is additive, not a second
-    pack system."""
+    """The seven bundled skill packs load as packages — the package
+    model is additive, not a second pack system. Coordinator
+    re-base (2026-12-10): P3-22 grew science-essentials 5 -> 15
+    skills (version 1.0.0 -> 1.1.0) and added template_files, so
+    the pinned skill list and the template_files assertion below
+    follow the current pack.yaml."""
     packages = list_packages()
     assert len(packages) == 7
     by_name = {p.name: p for p in packages}
     assert by_name["science-essentials"].skills == [
         "literature-review", "data-analysis", "citation-hygiene",
-        "science-lit-review", "citation-verify"]
+        "science-lit-review", "citation-verify",
+        "statistical-analysis", "network-analysis",
+        "publication-figures", "large-scale-processing",
+        "exploratory-data-analysis", "hypothesis-generation",
+        "scientific-brainstorming", "evidence-traceable-writing",
+        "citation-management", "scientific-document-processing"]
+    assert by_name["science-essentials"].template_files == [
+        "literature-synthesis", "research-report"]
     for pkg in packages:
         assert pkg.templates == [] and pkg.themes == []
-        assert pkg.template_files == []
+        if pkg.name != "science-essentials":
+            assert pkg.template_files == []
 
 
 def test_validate_package_rejects_bad_packages(tmp_path):
