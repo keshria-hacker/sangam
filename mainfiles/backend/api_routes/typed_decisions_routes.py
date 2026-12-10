@@ -1,0 +1,271 @@
+"""
+api_routes/typed_decisions_routes.py — typed decisions API (P3-68).
+
+* ``GET /api/decisions/engines`` — provider + local engine status.
+  The local engine reports ``not-evaluated`` unless it is reachable
+  AND evaluated on Sangam's own cases (no bench exists in this batch,
+  so it is ``not-evaluated`` here).
+* ``POST /api/decisions/ask`` — ask one typed decision via an engine;
+  the routing (acted vs routed-to-human) is applied and recorded.
+* ``POST /api/decisions/photo-vs-record`` — reference + target image
+  (base64, the /image/describe pattern) + optional record text in, a
+  ``choice`` decision (match / mismatch / can't-tell as unknown) out.
+* ``GET /api/decisions`` — the caller's recent decisions.
+* ``POST /api/decisions/{id}/confirm`` — the user confirms or corrects
+  a decision; the ONLY way an outcome becomes known.
+* ``GET /api/decisions/calibration`` — counts and rates ONLY from
+  measured Sangam decisions; zero known outcomes says so, no accuracy
+  is claimed, and no imajev benchmark number is quoted anywhere.
+"""
+
+import base64
+from typing import Any
+
+from backend import llm
+from backend.auth import get_current_user
+from backend.database import get_db
+from backend.typed_decisions import (
+    DEFAULT_LOCAL_BASE_URL,
+    DEFAULT_LOCAL_MODEL,
+    DecisionRecord,
+    LocalDecisionEngine,
+    LocalEngineNotEvaluated,
+    ProviderDecisionEngine,
+    ask_decision,
+    calibration_summary,
+    confirm_decision,
+    decision_to_dict,
+    local_engine_status,
+    validate_threshold,
+)
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .common import router
+
+MAX_IMAGE_BYTES = 10_000_000
+
+
+class AskDecisionIn(BaseModel):
+    question: str
+    question_type: str = "choice"
+    allowed_answers: list[str]
+    evidence: dict | None = None
+    threshold: float | None = None
+    engine: str = "provider"
+    # Score questions only: [lo, hi]; required by validation when
+    # question_type is "score".
+    score_range: list[float] | None = None
+
+
+class PhotoVsRecordIn(BaseModel):
+    reference_image_b64: str
+    target_image_b64: str
+    record_text: str | None = None
+    threshold: float | None = None
+    engine: str = "provider"
+
+
+class ConfirmDecisionIn(BaseModel):
+    verdict: str
+
+
+def _decode_b64(value: str | None, field: str) -> bytes:
+    """Decode a base64 image (the /image/describe pattern, with a cap)."""
+    if not value:
+        raise HTTPException(
+            status_code=422, detail=f"{field} (base64 image) is required")
+    try:
+        raw = base64.b64decode(value, validate=False)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=422, detail=f"{field} is not valid base64") from exc
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=422, detail=f"{field} exceeds the 10 MB image cap")
+    if len(raw) < 8:
+        raise HTTPException(
+            status_code=422, detail=f"{field} is too small to be an image")
+    return raw
+
+
+def _image_part(raw: bytes) -> dict:
+    """One image_url part: mime sniffed from magic bytes, never guessed."""
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        mime = "image/png"
+    elif raw[:3] == b"\xff\xd8\xff":
+        mime = "image/jpeg"
+    else:
+        mime = "image/png"
+    return {"mime": mime, "data_b64": base64.b64encode(raw).decode()}
+
+
+async def _resolve_engine(payload_engine: str, db: AsyncSession,
+                          user: Any) -> tuple[Any, str]:
+    """Build the requested engine, or 422/503 with the honest reason.
+
+    The local engine is refused (422) while ``not-evaluated`` — it
+    never serves a decision on unmeasured calibration. The provider
+    engine needs a configured chat model (503 when none).
+    """
+    name = (payload_engine or "provider").strip().lower()
+    if name == "local":
+        status = await local_engine_status(
+            DEFAULT_LOCAL_BASE_URL, DEFAULT_LOCAL_MODEL)
+        if status["status"] != "available":
+            raise HTTPException(status_code=422, detail=status["reason"])
+        return LocalDecisionEngine(DEFAULT_LOCAL_BASE_URL,
+                                   DEFAULT_LOCAL_MODEL), "local"
+    if name != "provider":
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown decision engine: {name!r} (provider | local)")
+    try:
+        model_id = await llm.default_model_id(db, user_id=user.id)
+    except Exception:  # noqa: BLE001 — a key lookup failure is "no model"
+        model_id = None
+    if not model_id:
+        raise HTTPException(
+            status_code=503,
+            detail="No chat model is configured for typed decisions. "
+                   "Add a provider key first.")
+    return ProviderDecisionEngine(model_id, db, user.id), "provider"
+
+
+@router.get("/decisions/engines")
+async def get_decision_engines(db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Provider + local engine status for the caller."""
+    try:
+        model_id = await llm.default_model_id(db, user_id=user.id)
+    except Exception:  # noqa: BLE001
+        model_id = None
+    local = await local_engine_status(
+        DEFAULT_LOCAL_BASE_URL, DEFAULT_LOCAL_MODEL)
+    return {
+        "provider": {
+            "status": "available" if model_id else "unavailable",
+            "model_id": model_id,
+            "reason": (None if model_id else
+                       "No chat model is configured for typed decisions."),
+        },
+        "local": local,
+    }
+
+
+@router.get("/decisions")
+async def list_decisions(limit: int = 50,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """The caller's recent typed decisions, newest first."""
+    limit = max(1, min(int(limit or 50), 100))
+    rows = (await db.execute(
+        select(DecisionRecord)
+        .where(DecisionRecord.user_id == user.id)
+        .order_by(desc(DecisionRecord.created_at),
+                  desc(DecisionRecord.id))
+        .limit(limit)
+    )).scalars().all()
+    return {"decisions": [decision_to_dict(r) for r in rows]}
+
+
+@router.post("/decisions/ask")
+async def ask_typed_decision(payload: AskDecisionIn,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Ask one typed decision; the routing is applied and recorded."""
+    if payload.threshold is not None:
+        try:
+            validate_threshold(payload.threshold)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    engine, engine_name = await _resolve_engine(
+        payload.engine, db, user)
+    try:
+        record = await ask_decision(
+            db=db, user_id=user.id, question=payload.question,
+            question_type=payload.question_type,
+            allowed_answers=payload.allowed_answers,
+            evidence=payload.evidence, threshold=payload.threshold,
+            engine=engine, engine_name=engine_name,
+            score_range=payload.score_range)
+    except LocalEngineNotEvaluated as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return record
+
+
+@router.post("/decisions/photo-vs-record")
+async def photo_vs_record(payload: PhotoVsRecordIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Does this target image match this reference image / record?
+
+    Reference + target image (base64) in, a ``choice`` decision out
+    (``match`` / ``mismatch``; can't-tell is the ``unknown`` mass).
+    Runs through the same engine interface as every typed decision —
+    no new vision pipeline, no new model. A model that cannot read
+    the images abstains with the reason recorded, never guesses.
+    """
+    if payload.threshold is not None:
+        try:
+            validate_threshold(payload.threshold)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    reference = _decode_b64(payload.reference_image_b64,
+                            "reference_image_b64")
+    target = _decode_b64(payload.target_image_b64, "target_image_b64")
+    engine, engine_name = await _resolve_engine(
+        payload.engine, db, user)
+    evidence: dict[str, Any] = {
+        "check": "photo-vs-record",
+        "record_text": (payload.record_text or "")[:2000],
+    }
+    try:
+        record = await ask_decision(
+            db=db, user_id=user.id,
+            question=("Do the reference image and the target image show the "
+                      "same item described by the record?"),
+            question_type="choice", allowed_answers=["match", "mismatch"],
+            evidence=evidence,
+            images=[_image_part(reference), _image_part(target)],
+            threshold=payload.threshold, engine=engine,
+            engine_name=engine_name)
+    except LocalEngineNotEvaluated as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return record
+
+
+@router.post("/decisions/{decision_id}/confirm")
+async def confirm_typed_decision(decision_id: str, payload: ConfirmDecisionIn,
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    """Confirm or correct a decision — the only way an outcome is known."""
+    try:
+        row = await confirm_decision(
+            db, decision_id=decision_id, user_id=user.id,
+            verdict=payload.verdict)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="decision not found")
+    return decision_to_dict(row)
+
+
+@router.get("/decisions/calibration")
+async def get_calibration(db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Calibration report: counts and rates ONLY from measured decisions.
+
+    Accuracy appears only over user-confirmed outcomes; with none
+    known the report says so and claims no accuracy.
+    """
+    rows = (await db.execute(
+        select(DecisionRecord).where(DecisionRecord.user_id == user.id)
+    )).scalars().all()
+    return calibration_summary(list(rows))

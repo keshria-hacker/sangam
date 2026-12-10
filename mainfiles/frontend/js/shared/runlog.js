@@ -67,6 +67,12 @@ export function appendStep(logEl, step, { signal } = {}) {
     // Phase 3 P3-56: the recorded reuse-ladder rung for the run — which
     // rung the pre-check stopped at, or that rungs 3-7 apply in-run.
     div.innerHTML = `<div class="rl-ladder"><i class="fa-solid fa-recycle"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+  } else if (step.kind === 'decision') {
+    // Phase 3 P3-68: the typed-decision step — the question, the
+    // probability distribution, the threshold and the outcome
+    // (acted / routed-to-human). Text, never colour-only: a routed
+    // decision is a routing, not a failure.
+    div.innerHTML = `<div class="rl-decision"><i class="fa-solid fa-gauge-high"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'decision_conflict') {
     // Phase 3 P3-15: the run's change contradicts a recorded learning
     // and is held until an override is recorded. The conflicting
@@ -82,10 +88,18 @@ export function appendStep(logEl, step, { signal } = {}) {
     div.innerHTML = `<div class="rl-error-msg"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(text)}</div>`;
   } else if (step.kind === 'approval_needed') {
     if (step.approval_id) div.dataset.approvalId = step.approval_id;
+    // P3-68: when the approval follows a typed decision, the decision
+    // summary rides at the end of the content (after " — ") — render
+    // it as its own line so the probabilities are visible, not cut off
+    // by the 160-char args slice.
+    const decisionIdx = text.indexOf(' — Typed decision ');
+    const decisionText = decisionIdx >= 0 ? text.slice(decisionIdx + 3) : '';
+    const argsText = decisionIdx >= 0 ? text.slice(0, decisionIdx) : text;
     div.innerHTML = `<div class="rl-approval">
       <i class="fa-solid fa-shield-halved"></i>
       <span><strong>Approval needed:</strong> <code>${escapeHtml(step.tool || '')}</code>
-      <span class="rl-args">${escapeHtml(text.slice(0, 160))}</span></span>
+      <span class="rl-args">${escapeHtml(argsText.slice(0, 160))}</span></span>
+      ${decisionText ? `<div class="rl-decision-line"><i class="fa-solid fa-gauge-high"></i> ${escapeHtml(decisionText)}</div>` : ''}
       <span class="rl-approval-btns">
         <button type="button" class="btn-primary btn-sm" data-approve="1">Approve</button>
         <button type="button" class="btn-secondary btn-sm" data-approve="0">Deny</button>

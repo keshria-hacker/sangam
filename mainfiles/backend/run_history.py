@@ -67,6 +67,10 @@ _RECORDED_STEP_KINDS = frozenset({
     # run's recorded assumptions / success criteria / changed-lines
     # traceability, read back by GET /runs/{id}.
     "behaviour_contract",
+    # Phase 3 P3-68: the typed-decision step — the run's recorded
+    # decision (probabilities, threshold, outcome), read back by
+    # GET /runs/{id}. Every routing is recorded, never silent.
+    "decision",
 })
 
 _RUNNING = "running"

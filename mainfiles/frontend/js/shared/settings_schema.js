@@ -125,6 +125,11 @@ export const SETTINGS_SCHEMA = [
     options: [{ v: 'write_file', l: 'Write files' }, { v: 'run_bash', l: 'Run commands' }, { v: 'read_file', l: 'Read local files' },
               { v: 'mcp_write', l: 'MCP write tools' }],
     default: ['write_file', 'run_bash'], category: 'agents' },
+  // P3-68: typed decisions — how sure the agent must be before it acts
+  // without asking. At or above the threshold it acts; below it, or when
+  // the decision abstains, it routes to you with the probabilities shown.
+  { key: 'decisionConfidenceThreshold', label: 'Decision confidence threshold', description: 'How sure a typed decision must be before the agent acts without asking (0.50–0.99). At or above the threshold it acts; below it, or when the decision abstains, it routes to you with the probabilities shown.', type: 'number',
+    default: 0.9, min: 0.5, max: 0.99, step: 0.01, category: 'agents' },
   { key: 'notifyOnDone', label: 'Notify on completion', description: 'Browser notification when a run finishes.', type: 'boolean',
     default: true, category: 'agents' },
 

@@ -65,6 +65,10 @@ from .run_board import (
     record_stage_gate_row,
     wait_for_stage_gate,
 )
+from .typed_decisions import (
+    consult_destructive_command_decision,
+    decision_summary_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +155,7 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
 
 @dataclass
 class AgentStep:
-    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict' | 'review' | 'reuse_ladder'
+    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict' | 'review' | 'reuse_ladder' | 'decision'
     content: str
     tool_name: str = ""
     tool_args: dict = field(default_factory=dict)
@@ -469,7 +473,12 @@ async def run_agent(task: str, model_id: str, db: Any,
                     # existing resume semantics do not change silently;
                     # a save failure never breaks the run).
                     initial_messages: list[dict] | None = None,
-                    persist_conversation: bool = False):
+                    persist_conversation: bool = False,
+                    # Phase 3 P3-68: injectable typed-decision engine
+                    # for the destructive-command ask tier (tests pass
+                    # a stub; production builds the provider engine
+                    # from model_id). None = provider engine.
+                    decision_engine: Any = None):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -1060,6 +1069,43 @@ async def run_agent(task: str, model_id: str, db: Any,
                 continue
             needs_approval = decision.decision == "ask" or (
                 shell_verdict is not None and shell_verdict.tier == "ask")
+            # P3-68: the destructive-command ask tier consults a typed
+            # decision ("is this command safe to auto-apply?") through
+            # the GateNode seam before the approval gate — but ONLY
+            # when the policy itself did not already ask or deny (a
+            # user's explicit requireApproval is never overridden by
+            # a model confidence). A confident "yes, safe" passes the
+            # gate and the loop acts; anything else — confident "no",
+            # below-threshold confidence, abstention, engine failure
+            # — blocks the gate and the loop asks, with the
+            # probabilities shown in the approval. The consult never
+            # breaks the run: a failure abstains, which routes to the
+            # human (fail closed).
+            decision_record = None
+            if (shell_verdict is not None and shell_verdict.tier == "ask"
+                    and decision.decision not in ("ask", "deny")):
+                decision_gate = None
+                try:
+                    (decision_record, decision_gate) = \
+                        await consult_destructive_command_decision(
+                            db=db, user_id=user_id, model_id=model_id,
+                            command=str(fargs.get("command") or ""),
+                            rule_id=shell_verdict.rule_id,
+                            reason=shell_verdict.reason,
+                            engine=decision_engine, run_id=run_id)
+                except Exception as exc:  # noqa: BLE001 — consult never breaks the run
+                    logger.warning("typed-decision consult failed: %s", exc)
+                    decision_record, decision_gate = None, None
+                if decision_record is not None:
+                    # Recorded on the run record (the "decision" kind
+                    # is in _RECORDED_STEP_KINDS) — every routing is
+                    # recorded, never silent.
+                    yield AgentStep(kind="decision",
+                                    content=decision_summary_text(decision_record),
+                                    tool_name=fname,
+                                    tool_args={"decision": decision_record})
+                    if decision_gate is not None and decision_gate.open:
+                        needs_approval = False
             if needs_approval:
                 import asyncio, uuid
                 from anyio import move_on_after
@@ -1074,7 +1120,9 @@ async def run_agent(task: str, model_id: str, db: Any,
                         await record_approval_row(
                             db, approval_id, fname, fargs, run_id=run_id)
                     yield AgentStep(kind="approval_needed",
-                                    content=f"Approval needed: {fname}({json.dumps(fargs)[:200]})",
+                                    content=f"Approval needed: {fname}({json.dumps(fargs)[:200]})"
+                                            + (f" — {decision_summary_text(decision_record)}"
+                                               if decision_record is not None else ""),
                                     tool_name=fname, tool_args=fargs,
                                     approval_id=approval_id)
                     await asyncio.wait_for(gate["event"].wait(), timeout=approval_timeout)

@@ -82,6 +82,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     "agentMaxSteps": {"type": "number", "default": 8, "min": 1, "max": 15},
     "requireApproval": {"type": "multiselect", "default": ["write_file", "run_bash"],
                         "options": ["write_file", "run_bash", "read_file", "mcp_write"]},
+    # P3-68: typed-decision confidence threshold (default 0.90, 0.50–0.99).
+    "decisionConfidenceThreshold": {"type": "number", "default": 0.9,
+                                    "min": 0.5, "max": 0.99},
     "notifyOnDone": {"type": "boolean", "default": True},
     "memoryAutoExtract": {"type": "boolean", "default": True},
     "webSearchEnabled": {"type": "boolean", "default": True},

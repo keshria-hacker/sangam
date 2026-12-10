@@ -297,6 +297,7 @@ async def init_db() -> None:
         quality_loop,  # noqa: F401 — P3-63: same lazy-import trap as durable_conversations
         run_memory,  # noqa: F401 — P3-64: same lazy-import trap
         team_pipeline,  # noqa: F401 — P3-65: same lazy-import trap
+        typed_decisions,  # noqa: F401 — P3-68: same lazy-import trap
     )
     from .models import message_history_index
     async with engine.begin() as conn:
@@ -320,6 +321,7 @@ async def reset_db() -> None:
         quality_loop,  # P3-63: same trap as durable_conversations
         run_memory,
         team_pipeline,  # P3-65: same trap as durable_conversations
+        typed_decisions,  # P3-68: same trap as durable_conversations
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

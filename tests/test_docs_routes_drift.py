@@ -306,12 +306,14 @@ def test_docs_table_matches_live_routes():
     # POST /api/hunt-campaigns/{id}/advance|brain|findings|triage|
     # chains|dupcheck|learn|report|render-check|dry-run-plans,
     # POST /api/hunt-campaigns/{id}/dry-run-plans/{plan_id}/execute,
-    # POST /api/memory/recall-with-mode — pin moves 825 -> 840; the
-    # §13.2 table rows belong to the coordinator's doc consolidation
-    # (this batch does not touch ARCHITECTURE.md), so the
-    # set-equality assertion below reports exactly those rows
-    # missing until they land.
-    assert len(live) == 840, f"expected 840 live routes, found {len(live)}"
+    # POST /api/memory/recall-with-mode.
+    # P3-68 (2026-12-10): +6 routes — GET /api/decisions/engines,
+    # GET /api/decisions, POST /api/decisions/ask,
+    # POST /api/decisions/photo-vs-record,
+    # POST /api/decisions/{id}/confirm, GET /api/decisions/calibration.
+    # Coordinator merge: pin moves 825 -> 846; the §13.2 table rows
+    # belong to the coordinator's doc consolidation.
+    assert len(live) == 846, f"expected 846 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
