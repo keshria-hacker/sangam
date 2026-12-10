@@ -6,11 +6,12 @@ format can evolve independently.
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 import json
 
 from .artifact_recipe import ArtifactRecipe
+from .research.depth_widgets import validate_domains
 from .response_events import ModelCapabilities
 
 
@@ -137,6 +138,20 @@ class ChatStreamRequest(BaseModel):
         None, max_length=3,
     )
     web_search_max_results: int = Field(default=5, ge=1, le=10)
+    # P3-40: depth dial + domain scope for chat web search. A
+    # search_depth overrides web_search_max_results when given;
+    # search_domains limits results to the listed domains. Invalid
+    # domains are a 422 (validate_domains), never silently dropped.
+    search_depth: Literal["speed", "balanced", "deep"] | None = None
+    search_domains: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("search_domains")
+    @classmethod
+    def _validate_search_domains(cls, value: list[str]) -> list[str]:
+        try:
+            return validate_domains(value)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(str(exc)) from exc
     reasoning_effort: str | None = Field(default=None, description="Reasoning effort: low, medium, high, etc.")
     media_ids: list[str] = Field(default_factory=list, max_length=10, description="Media attachment IDs (image/audio)")
     require_image_input: bool = False

@@ -89,6 +89,11 @@ from ..database import Base
 from ..jsonutil import loads_or
 from ..pixel_rag import DEFAULT_MAX_PIXEL_PAGES, THIN_TEXT_CHARS, pixel_metadata  # noqa: E402 — P3-27: pixel-read trigger + metadata
 from ..skills.checklist import checklist_items_for_skill
+from .depth_widgets import (  # noqa: E402 — P3-40: depth dial / domain scope
+    depth_mode_or_default,
+    domain_in_scope,
+    filter_results_to_domains,
+)
 from .pipeline_upgrade import (
     bm25_filter,
     clamp_deep_caps,
@@ -162,6 +167,13 @@ class ResearchJob(Base):
     breadth: Mapped[int] = mapped_column(Integer, default=4)
     depth: Mapped[int] = mapped_column(Integer, default=2)
     word_budget: Mapped[int] = mapped_column(Integer, default=2000)
+    # P3-40: depth dial + domain scope. ``depth_mode`` is one of
+    # speed/balanced/deep (see research.depth_widgets.DEPTH_MODES);
+    # ``domains_json`` is the domain allow-list (empty = all web).
+    # New columns — no Alembic revision by the worker; the
+    # coordinator adds it (live path is startup ``create_all``).
+    depth_mode: Mapped[str] = mapped_column(String(16), default="balanced")
+    domains_json: Mapped[str] = mapped_column(Text, default="[]")
     status: Mapped[str] = mapped_column(String(16), default="planned")
     plan_json: Mapped[str] = mapped_column(Text, default="[]")
     queries_json: Mapped[str] = mapped_column(Text, default="[]")
@@ -273,6 +285,11 @@ def research_job_out(row: ResearchJob, ledger: ResearchRunLedger | None = None) 
         "breadth": row.breadth,
         "depth": row.depth,
         "word_budget": row.word_budget,
+        # P3-40: the dial setting + scope + resolved mapping, so the
+        # UI shows exactly what the run did (or will do).
+        "depth_mode": getattr(row, "depth_mode", None) or "balanced",
+        "domains": loads_or(getattr(row, "domains_json", "[]"), []),
+        "depth_config": depth_mode_or_default(getattr(row, "depth_mode", None)),
         "status": row.status,
         "error": row.error,
         "plan": loads_or(row.plan_json, []),
@@ -916,7 +933,7 @@ def _claim_confidence_lines(claim_confidence: list[dict] | None) -> list[str]:
     return lines
 
 
-def write_report(
+def write_report(  # noqa: PLR0912 — the P3-40 summary/full branch is one more branch on an already-branchy writer
     question: str,
     learnings: list[dict],
     claims: list[dict],  # noqa: PLR0913 — report options are keyword-only additions (sections/cost/confidence)
@@ -924,6 +941,11 @@ def write_report(
     sections: list[dict] | None = None,
     cost: dict | None = None,
     claim_confidence: list[dict] | None = None,
+    # P3-40: report detail follows the depth mode — "summary"
+    # (speed) skips the Synthesis and per-question sections and
+    # keeps Findings + Sources + Evidence notes; "full" keeps the
+    # pre-P3-40 shape exactly.
+    detail: str = "full",
 ) -> str:
     """Cited report. Every claim MUST cite at least one source id
     present in ``learnings``; otherwise UncitedClaimError. The report
@@ -953,13 +975,17 @@ def write_report(
     # P3-8: publisher — one section per sub-question, each merged
     # from its own sources, so the reader sees which question each
     # finding answers and which sources back it.
-    lines.extend(_per_question_lines(sections))
     # SG-0295: synthesis — one integrated paragraph per claim/topic
     # group, citing every source in the group. This is the report's
     # integrated view; the per-source "Evidence notes" below stay as
     # the verbatim record. Paragraphs are keyword-recombined, never
     # copied sentences (see synthesize_learnings / measure_copy).
-    synthesis = synthesize_learnings(learnings)
+    # Both are skipped for a summary (speed) report (D-P340-6).
+    if detail != "summary":
+        lines.extend(_per_question_lines(sections))
+        synthesis = synthesize_learnings(learnings)
+    else:
+        synthesis = []
     if synthesis:
         lines.append("## Synthesis")
         lines.append("")
@@ -1312,6 +1338,13 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
     # the run text-only.
     pixel_read_fn=None,
     pixel_max_pages: int = DEFAULT_MAX_PIXEL_PAGES,
+    # P3-40: depth dial + domain scope. ``depth_mode`` (when given)
+    # resolves the mapping and sets the run mode from it;
+    # ``domains`` (when given) overrides the job's stored allow-list.
+    # The route validates both strictly; direct callers get the
+    # lenient stored-value fallback (unknown stored mode -> balanced).
+    depth_mode: str | None = None,
+    domains: list[str] | None = None,
 ) -> ResearchJob:
     """Execute the state machine to completion. ``search_fn(query)``
     returns [{title, url, snippet}]; ``fetch_fn(url)`` returns text
@@ -1347,12 +1380,42 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
       ``pixel`` metadata on the source; any failure leaves the
       source text-only with the failure status recorded — the job
       never fails on a pixel read and no answer is fabricated.
+    - P3-40 (depth dial + domain scope): ``depth_mode`` (when given)
+      replans with the mode's breadth/depth/word_budget and caps
+      each query's kept results at the mode's ``max_results`` and
+      distinct pages read at ``max_sources``; without it the job's
+      own ints plan the run and the stored mode supplies only the
+      caps. ``domains`` (when given, else the job's stored list)
+      scopes every search result and every fetch — an out-of-scope
+      URL is never passed to ``fetch_fn``.
     """
     mode = mode if mode in RESEARCH_MODES else "standard"
+    # P3-40: the dial is enforced here, in the pipeline — the mode
+    # truncates each query's results before fetching, caps distinct
+    # pages read, and scopes results + fetches to the allow-list.
+    # A run-time depth_mode override ALSO replans with the mode's
+    # breadth/depth/word_budget; without an override the job's own
+    # ints plan the run and the stored mode supplies only the caps.
+    depth_cfg = depth_mode_or_default(
+        depth_mode if depth_mode is not None else getattr(job, "depth_mode", None)
+    )
+    if depth_mode is not None:
+        eff_breadth = int(depth_cfg["breadth"])
+        eff_depth = int(depth_cfg["depth"])
+        eff_word_budget = int(depth_cfg["word_budget"])
+    else:
+        eff_breadth, eff_depth, eff_word_budget = job.breadth, job.depth, job.word_budget
+    scope_domains: list[str] = (
+        list(domains)
+        if domains is not None
+        else list(loads_or(getattr(job, "domains_json", "[]"), []) or [])
+    )
+    max_results_per_query = int(depth_cfg["max_results"])
+    max_sources = int(depth_cfg["max_sources"])
     if mode == "deep":
         deep_depth, deep_breadth = clamp_deep_caps(
-            deep_depth if deep_depth is not None else job.depth,
-            deep_breadth if deep_breadth is not None else job.breadth,
+            deep_depth if deep_depth is not None else eff_depth,
+            deep_breadth if deep_breadth is not None else eff_breadth,
         )
 
     async def _set(status: str, **fields: object) -> None:
@@ -1365,10 +1428,10 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
     try:
         # --- planner stage -------------------------------------------
         planner_used = "template"
-        plan = plan_queries(job.question, job.breadth)
+        plan = plan_queries(job.question, eff_breadth)
         if planner_fn is not None:
             try:
-                sub_questions = await planner_fn(job.question, job.breadth)
+                sub_questions = await planner_fn(job.question, eff_breadth)
             except Exception:  # noqa: BLE001 — planner failure = template
                 sub_questions = []
             if sub_questions:
@@ -1393,11 +1456,21 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
         # persisted except the metadata + vision text).
         pixel_cache: dict[str, dict] = {}
         pixel_attempts = 0
+        # P3-40: distinct pages actually read this run (fetch cap).
+        fetch_count = 0
 
         async def _fetch_cached(url: str) -> str:
-            nonlocal pixel_attempts
+            nonlocal pixel_attempts, fetch_count
             if url in fetch_cache:
                 return fetch_cache[url]
+            # P3-40: out-of-scope URLs are never fetched — the
+            # fetcher is not called at all, the source stays a
+            # snippet-only stub. Same when the mode's fetch cap is
+            # spent: the page is not read, not faked.
+            if not domain_in_scope(url, scope_domains) or fetch_count >= max_sources:
+                fetch_cache[url] = ""
+                return ""
+            fetch_count += 1
             try:
                 text = await fetch_fn(url) or ""
             except Exception:  # noqa: BLE001 — snippet-only fallback
@@ -1457,6 +1530,9 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
             Follow-up searches run sequentially, so the shared cache
             above is enough to fetch each URL once."""
             results = await search_fn(query) if search_fn else []
+            # P3-40: scope + keep only the mode's count per query,
+            # before any fetching happens.
+            results = filter_results_to_domains(results, scope_domains)[:max_results_per_query]
             for result in results or []:
                 url = (result.get("url") or "").strip()
                 if fetch_fn and url and url not in fetch_cache:
@@ -1490,7 +1566,9 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
         # results are assembled from the cache and merged in plan
         # order.
         async def _search_only(query: str) -> list[dict]:
-            return await search_fn(query) if search_fn else []
+            results = await search_fn(query) if search_fn else []
+            # P3-40: scope + keep only the mode's count per query.
+            return filter_results_to_domains(results, scope_domains)[:max_results_per_query]
 
         raw_results = await asyncio.gather(*[_search_only(query) for query in plan])
         unique_urls: list[str] = []
@@ -1498,7 +1576,14 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
             for result in results or []:
                 url = (result.get("url") or "").strip()
                 if url and url not in fetch_cache and url not in unique_urls:
+                    # P3-40: the breadth round never fetches past the
+                    # mode's cap (the fetch cache enforces it again
+                    # for follow-up rounds).
+                    if len(unique_urls) >= max_sources:
+                        break
                     unique_urls.append(url)
+            if len(unique_urls) >= max_sources:
+                break
         await asyncio.gather(*[_fetch_cached(url) for url in unique_urls])
         for query, results in zip(plan, raw_results, strict=True):
             _merge(query, _found_from(results))
@@ -1586,7 +1671,7 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
 
             await _expand_deep_tree()
         else:
-            for level in range(1, max(1, job.depth)):
+            for level in range(1, max(1, eff_depth)):
                 if assessment["sufficient"]:
                     break
                 followups = (
@@ -1597,7 +1682,7 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
                 if not followups:
                     break
                 before = len(sources)
-                for query in followups[: job.breadth]:
+                for query in followups[: eff_breadth]:
                     found = await _search_one(query)
                     _merge(query, found)
                 if len(sources) == before:
@@ -1648,7 +1733,7 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
                 "total": filtered["total"],
             }
         await _set("compressing", learnings_json=json.dumps(learnings))
-        compressed = compress_learnings(learnings, job.word_budget)
+        compressed = compress_learnings(learnings, eff_word_budget)
         await _set(
             "writing",
             learnings_json=json.dumps(compressed),

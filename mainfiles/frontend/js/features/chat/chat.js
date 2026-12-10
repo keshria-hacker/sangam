@@ -20,7 +20,7 @@ import { FILE_ICON_MAP } from '../../shared/constants.js';
 import { getSetting } from '../../shared/settings_store.js';
 import {
   CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getMode, getModelToolSelection, getModelToolsSkipped,
-  getPinnedSampling, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
+  getPinnedSampling, getSearchDepth, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
   samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
 } from '../composer/popovers.js';
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
@@ -2380,6 +2380,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(taskMode === 'analyze' ? { task_mode: taskMode } : {}),
       regenerate,
       web_search: webSearch && getSetting('webSearchEnabled') !== false,
+      ...(webSearch ? { search_depth: getSearchDepth() } : {}),
       ...(toolNames !== null ? { tool_names: toolNames } : {}),
       ...(replyMedia || !allowTools || !projectAllowsModelTools || (model.capabilities?.chat_tools_requires_reasoning_off
         && !modelSupportsChatTools(model, tune.effort)) ? { allow_tools: false } : {}),
@@ -2428,6 +2429,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // model answered. Null when no rule matched, or when the rule
     // agreed with the model already selected.
     let pendingRoutingDecision = null;
+    // P3-40: the route-level `answer_widget` SSE event(s) for this
+    // turn (deterministic calculation cards, computed locally with
+    // no model call), rendered inline in the finalized reply.
+    // Empty when the message held no arithmetic.
+    let pendingAnswerWidgets = [];
     const renderStreamArtifact = (artifact, index) => {
       showArtifactInNode(typingNode, artifact, { index });
     };
@@ -2643,6 +2649,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const parsed = JSON.parse(data);
             if (parsed && parsed.auto) pendingAutoSearch = typeof parsed.reason === 'string' ? parsed.reason : 'current information requested';
           } catch { /* Ignore a malformed optional auto-search notice. */ }
+          continue;
+        }
+        if (event === 'answer_widget') {
+          try {
+            const parsed = JSON.parse(data);
+            const widgets = Array.isArray(parsed) ? parsed : [parsed];
+            for (const widget of widgets) {
+              if (widget && widget.kind === 'calculation'
+                && typeof widget.expression === 'string' && widget.expression
+                && typeof widget.result_text === 'string') {
+                pendingAnswerWidgets.push(widget);
+              }
+            }
+          } catch { /* Ignore a malformed optional widget. */ }
           continue;
         }
         if (event === 'provider_fallback') {
@@ -2895,6 +2915,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (pendingRoutingDecision && !interrupted) {
             appendRoutingNote(finalNode, pendingRoutingDecision);
           }
+          if (pendingAnswerWidgets.length && !interrupted) {
+            for (const widget of pendingAnswerWidgets) appendAnswerWidget(finalNode, widget);
+          }
         } else typingNode.remove();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
         else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
@@ -2998,6 +3021,34 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       });
     }
     row.append(button);
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
+  }
+
+  /**
+   * Answer widget (P3-40): a deterministic calculation card rendered
+   * inline in the reply — the expression and its exact result,
+   * computed locally with no model call. Same append-note pattern
+   * as the auto-search note: the card is evidence, not a chip, so
+   * there is nothing to tap. Values are textContent, never HTML.
+   */
+  function appendAnswerWidget(node, widget) {
+    const body = node.querySelector('.msg-body');
+    if (!body) return;
+    const row = document.createElement('div');
+    row.className = 'chat-answer-widget';
+    row.setAttribute('data-widget-kind', 'calculation');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', `Calculation: ${widget.expression} equals ${widget.result_text}`);
+    const label = document.createElement('span');
+    label.textContent = 'Calculation';
+    const expression = document.createElement('code');
+    expression.textContent = widget.expression;
+    const equals = document.createElement('span');
+    equals.textContent = '=';
+    const result = document.createElement('strong');
+    result.textContent = widget.result_text;
+    row.append(label, expression, equals, result);
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }

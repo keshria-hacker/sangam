@@ -42,6 +42,11 @@ let pinnedSampling = {};
 let skipModelTools = false;
 let modelToolSelection = null;
 let syncPinnedToolSelection;
+// P3-40: the chat search-depth dial (Speed / Balanced / Deep) —
+// the Tools popover's radio group writes here; chat.js reads it
+// when web search is on. Balanced is the default (the route's
+// default when no depth is sent).
+let searchDepth = 'balanced';
 const PROVIDER_TUNE_DEFAULTS = { tokens: 'auto', temperature: null, effort: 'none', sampling: {} };
 const MAX_CHAT_REPLY_TOKENS = 128_000;
 export const CHAT_CONTEXT_SAFETY_MARGIN = 256;
@@ -656,6 +661,11 @@ export function resetMessageTools({ preserveModelTools = false } = {}) {
 
 export function getEnabledTools() { return isToolEnabled('web_search') ? ['web_search'] : []; }
 export function getModelToolsSkipped() { return skipModelTools; }
+// P3-40: the chat search-depth dial value (speed / balanced / deep).
+export function getSearchDepth() { return searchDepth; }
+export function setSearchDepth(value) {
+  if (['speed', 'balanced', 'deep'].includes(value)) searchDepth = value;
+}
 export function getModelToolSelection() { return modelToolSelection; }
 export function setModelToolSelection(selection) {
   modelToolSelection = selection;
@@ -806,6 +816,13 @@ export function initPopovers() {
           <i class="fa-solid fa-globe" aria-hidden="true"></i>
           <span><strong>Web search</strong><small id="webSearchHint">${description}</small></span>
         </label>
+        <fieldset data-search-depth-fieldset>
+          <legend>Search depth</legend>
+          <label><input type="radio" name="search-depth" value="speed"${searchDepth === 'speed' ? ' checked' : ''}> Speed</label>
+          <label><input type="radio" name="search-depth" value="balanced"${searchDepth === 'balanced' ? ' checked' : ''}> Balanced</label>
+          <label><input type="radio" name="search-depth" value="deep"${searchDepth === 'deep' ? ' checked' : ''}> Deep</label>
+          <span class="settings-hint">Speed keeps 3 results, Balanced 5, Deep 8 per search.</span>
+        </fieldset>
         <label class="popover-check" data-skip-model-tools-label>
           <input type="checkbox" data-skip-model-tools aria-label="Skip model tools for next reply">
           <span><strong>Skip model tools for next reply</strong><small>Web search has its own switch.</small></span>
@@ -840,6 +857,9 @@ export function initPopovers() {
       if (e.detail === 0) focusFirstControl(toolsPop);
       toolsPop.querySelectorAll('[data-tool]').forEach((cb) => {
         cb.addEventListener('change', () => setToolEnabled(cb.dataset.tool, cb.checked));
+      });
+      toolsPop.querySelectorAll('input[name="search-depth"]').forEach((radio) => {
+        radio.addEventListener('change', () => setSearchDepth(radio.value));
       });
       skip.addEventListener('change', () => setToolEnabled('skip_model_tools', skip.checked));
     }

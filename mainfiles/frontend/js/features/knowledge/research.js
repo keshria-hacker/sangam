@@ -62,8 +62,14 @@ export async function renderResearchWorkspace(body) {
       <h2>Research</h2>
       <form class="field-stack" data-research-form>
         <label>Research question <textarea class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
-        <label>Depth <select class="provider-key-input"><option value="1">Quick</option><option value="2" selected>Standard</option><option value="4">Deep</option></select></label>
-        <label><input type="checkbox" data-deep-mode> Deep research <span class="settings-hint">Recursive tree exploration (depth/breadth capped server-side) instead of the standard pipeline.</span></label>
+        <fieldset data-depth-fieldset>
+          <legend>Search depth</legend>
+          <label><input type="radio" name="research-depth" value="speed"> Speed</label>
+          <label><input type="radio" name="research-depth" value="balanced" checked> Balanced</label>
+          <label><input type="radio" name="research-depth" value="deep"> Deep</label>
+          <span class="settings-hint" data-depth-hint>Speed: 2 questions, up to 3 results each, 4 pages read, summary report. Balanced: 4 questions, up to 5 results each, 10 pages read, full report. Deep: 6 questions, up to 8 results each, 20 pages read, recursive tree, full report.</span>
+        </fieldset>
+        <label>Limit to domains (optional) <input type="text" class="provider-key-input" data-domains placeholder="example.com, docs.example.com" maxlength="500"><span class="settings-hint">Comma-separated bare domains. Only results from these sites are read; a bad domain is rejected, not ignored. Leave empty to search all web.</span></label>
         <label><input type="checkbox" data-pixel-read> Read thin pages as screenshots <span class="settings-hint">When a source's extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot. Requires Pixel RAG in Research settings.</span></label>
         ${RESEARCH_RECIPIENT_DISCLOSURE}
         <button type="submit" class="btn-primary" disabled>Run research</button>
@@ -74,7 +80,7 @@ export async function renderResearchWorkspace(body) {
     </section>`;
   const form = body.querySelector('form');
   const question = form.querySelector('textarea');
-  const depth = form.querySelector('select');
+  const domainsInput = form.querySelector('[data-domains]');
   const run = form.querySelector('[type="submit"]');
   const recipient = wireResearchRecipient(form);
   const jobs = body.querySelector('[data-jobs]');
@@ -83,9 +89,13 @@ export async function renderResearchWorkspace(body) {
   let revision = 0;
   let retryJob;
   let lastSaved = '';
-  const signature = () => JSON.stringify([question.value.trim(), depth.value,
-    form.querySelector('[data-deep-mode]')?.checked ?? false,
-    form.querySelector('[data-pixel-read]')?.checked ?? false]);
+  // P3-40: the depth dial (Speed / Balanced / Deep) + domain scope
+  // are part of the draft signature, so changing the dial marks the
+  // draft unsaved — the dial is the run, not a label.
+  const selectedDepth = () => form.querySelector('input[name="research-depth"]:checked')?.value || 'balanced';
+  const readDomains = () => domainsInput.value.split(',').map((d) => d.trim()).filter(Boolean);
+  const signature = () => JSON.stringify([question.value.trim(), selectedDepth(),
+    readDomains(), form.querySelector('[data-pixel-read]')?.checked ?? false]);
   const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(question.value.trim()) && signature() !== lastSaved);
   form.addEventListener('input', syncDraft);
   form.addEventListener('change', syncDraft);
@@ -138,6 +148,25 @@ export async function renderResearchWorkspace(body) {
       mode.textContent = `Mode: ${job.mode === 'deep' ? 'Deep research' : 'Standard'}${job.planner === 'llm' ? ' · planner: model' : ' · planner: template'}`;
       results.append(mode);
     }
+    // P3-40: the dial + scope as the run actually did them — the
+    // depth label with its mapping, and the domain allow-list (or
+    // "All web"). The job output always carries these (older fixture
+    // jobs without them degrade to Balanced / All web).
+    const depthLine = document.createElement('p');
+    depthLine.setAttribute('data-research-depth', '');
+    const depthMode = job.depth_mode || 'balanced';
+    const depthCfg = job.depth_config || {};
+    const depthLabel = depthMode.charAt(0).toUpperCase() + depthMode.slice(1);
+    depthLine.textContent = depthCfg.breadth
+      ? `Depth: ${depthLabel} — ${depthCfg.breadth} questions, up to ${depthCfg.max_results} results each, ${depthCfg.max_sources} pages read, ${depthCfg.report_detail === 'summary' ? 'summary' : 'full'} report.`
+      : `Depth: ${depthLabel}.`;
+    results.append(depthLine);
+    const scopeLine = document.createElement('p');
+    scopeLine.setAttribute('data-research-scope', '');
+    scopeLine.textContent = job.domains?.length
+      ? `Search limited to: ${job.domains.join(', ')}.`
+      : 'Search scope: All web.';
+    results.append(scopeLine);
     if (job.sections?.length) {
       const perQuestion = document.createElement('ol');
       for (const section of job.sections) {
@@ -236,8 +265,8 @@ export async function renderResearchWorkspace(body) {
     const expectedProvider = recipient.read();
     if (run.disabled || !expectedProvider || !text) return;
     const submitted = signature();
-    const selectedDepth = Number(depth.value);
-    const deepMode = form.querySelector('[data-deep-mode]')?.checked ?? false;
+    const depthMode = selectedDepth();
+    const domains = readDomains();
     const pixelRead = form.querySelector('[data-pixel-read]')?.checked ?? false;
     const request = ++revision;
     recipient.setPending(true);
@@ -248,15 +277,18 @@ export async function renderResearchWorkspace(body) {
     status.textContent = 'Searching and reading sources…';
     try {
       const job = retryJob?.signature === submitted ? retryJob.job
-        : await (await apiPost('/research/jobs', { question: text, depth: selectedDepth })).json();
+        : await (await apiPost('/research/jobs', { question: text, depth_mode: depthMode, domains })).json();
       if (!body.isConnected) return;
       retryJob = { job, signature: submitted };
       lastSaved = submitted;
       syncDraft();
+      // P3-40: the run body stays exactly {expected_search_provider}
+      // (+ pixel_read when on) — the job already carries the depth
+      // dial and the domain scope, and the run resolves its mode
+      // from the dial. No mode key is sent.
       const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
         expected_search_provider: expectedProvider,
-        mode: deepMode ? 'deep' : 'standard',
-        pixel_read: pixelRead,
+        ...(pixelRead ? { pixel_read: true } : {}),
       })).json();
       if (!body.isConnected || revision !== request) return;
       if (completed.status !== 'failed') retryJob = undefined;

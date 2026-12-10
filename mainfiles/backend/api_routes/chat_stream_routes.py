@@ -39,6 +39,11 @@ from ..models import (
 from ..rag import TOP_K as RAG_TOP_K
 from ..rag import retrieve_relevant_chunks
 from ..rag_visibility import rag_visible_to
+from backend.research.depth_widgets import (
+    answer_widgets_for,
+    depth_mode_or_default,
+    filter_results_to_domains,
+)
 from ..response_events import (
     ResponseEventBuilder,
     ResponseEventType,
@@ -652,10 +657,25 @@ async def chat_stream(  # noqa: PLR0912
     )
     search_allowed = (payload.web_search or auto_search) and await account_allows_web_search(db, current_user.id, request)
     web_search_auto = bool(auto_search and search_allowed)
+    # P3-40: the depth dial sets how many search results this turn
+    # keeps (overriding web_search_max_results when given); the
+    # domain allow-list filters results before they reach the
+    # prompt. The calculation widget is computed locally from the
+    # user's message — no model call — and rides the stream as an
+    # `answer_widget` event (web_search_auto pattern).
+    search_depth_cfg = (
+        depth_mode_or_default(payload.search_depth) if payload.search_depth else None
+    )
+    search_max_results = (
+        search_depth_cfg["max_results"] if search_depth_cfg else payload.web_search_max_results
+    )
+    search_domains = list(payload.search_domains or [])
+    answer_widgets = answer_widgets_for(last_user)
     if search_allowed:
         try:
             if last_user:
-                results = await websearch.web_search(last_user, max_results=payload.web_search_max_results)
+                results = await websearch.web_search(last_user, max_results=search_max_results)
+                results = filter_results_to_domains(results, search_domains)
                 web_context = websearch.format_context(last_user, results)
                 web_results = results
         except Exception:  # noqa: BLE001 — let Chat proceed when search is unavailable
@@ -1328,6 +1348,11 @@ async def chat_stream(  # noqa: PLR0912
                     "task_mode": payload.task_mode,
                     "web_search": search_allowed,
                     "web_search_auto": web_search_auto,
+                    # P3-40: the deterministic answer widget(s) for
+                    # this turn (calculation only) — present only when
+                    # one was computed, so the stored generation and
+                    # the streamed details both carry it.
+                    **({"answer_widgets": answer_widgets} if answer_widgets else {}),
                     "allow_tools": allow_tools,
                     **({"refusal": refusal_kind} if refusal_kind else {}),
                     # SG-0303 (D-RV-5): citation grounding for ordinary
@@ -1432,6 +1457,16 @@ async def chat_stream(  # noqa: PLR0912
                     yield sse_event(
                         json.dumps({"auto": True, "reason": auto_search_reason}),
                         event="web_search_auto",
+                    )
+                # P3-40: the calculation widget rides the stream as
+                # its own event (web_search_auto pattern) so Chat can
+                # render the card inline in the reply; it is also
+                # recorded in generation_details below, so it survives
+                # reload.
+                if answer_widgets:
+                    yield sse_event(
+                        json.dumps(answer_widgets),
+                        event="answer_widget",
                     )
                 if context_notice is not None:
                     yield sse_event(json.dumps(context_notice), event="context_budget")

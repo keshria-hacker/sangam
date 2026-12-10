@@ -93,6 +93,11 @@ from ..memory.ops import apply_ops, preview_ops
 from ..memory.store import list_memories
 from ..models import AgentRun
 from ..pixel_rag import pixel_read_page
+from backend.research.depth_widgets import (
+    depth_mode_or_default,
+    resolve_depth_mode,
+    validate_domains,
+)
 from ..research import catalogue as catalogue_mod
 from ..research import code_memory
 from ..research import pack as pack_mod
@@ -323,6 +328,39 @@ class ResearchJobIn(BaseModel):
     depth: int = 2
     word_budget: int = 2000
     notebook_id: str | None = None
+    # P3-40: depth dial + domain scope. An explicit depth_mode sets
+    # breadth/depth/word_budget from the mapping (D-P340-8); explicit
+    # breadth/depth/word_budget alongside it is a 422.
+    depth_mode: str = "balanced"
+    domains: list[str] = Field(default_factory=list, max_length=10)
+
+
+def _depth_settings(payload: ResearchJobIn) -> tuple[int, int, int, str, list[str]]:
+    """Resolve a job-create payload to (breadth, depth, word_budget,
+    depth_mode, domains). Raises ValueError (route -> 422) on an
+    unknown mode, a bad domain, or mode + explicit ints together."""
+    fields = payload.model_fields_set
+    domains = validate_domains(payload.domains)
+    if "depth_mode" in fields:
+        clashing = {"breadth", "depth", "word_budget"} & fields
+        if clashing:
+            raise ValueError(
+                "choose either depth_mode or explicit "
+                + ", ".join(sorted(clashing))
+                + " — not both"
+            )
+        cfg = resolve_depth_mode(payload.depth_mode)
+        return cfg["breadth"], cfg["depth"], cfg["word_budget"], cfg["mode"], domains
+    breadth = min(max(1, payload.breadth), 8)
+    depth = min(max(1, payload.depth), 4)
+    word_budget = min(max(100, payload.word_budget), 20000)
+    # Legacy ints with no dial: the stored mode is always the
+    # default, balanced — the mode is NEVER inferred from the ints.
+    # (Inferring "speed" from breadth=2/depth=1 would silently
+    # switch a legacy job to a summary report and change existing
+    # behaviour; the run keeps the job's own ints for planning and
+    # the balanced caps, and both are visible in the job output.)
+    return breadth, depth, word_budget, "balanced", domains
 
 
 class ResearchRunIn(BaseModel):
@@ -330,8 +368,14 @@ class ResearchRunIn(BaseModel):
     # P3-8: "standard" is the Batch 9 pipeline with the planner /
     # filter / cost / publisher upgrades; "deep" is the recursive
     # tree mode (depth/breadth caps clamped server-side). Unknown
-    # modes are rejected, never silently downgraded.
-    mode: str = "standard"
+    # modes are rejected, never silently downgraded. None (default)
+    # means "the job's depth mode decides" (P3-40).
+    mode: str | None = None
+    # P3-40: run-time depth-mode override (validated; applies to
+    # this run only, the stored mode is unchanged) and domain
+    # allow-list override (validated; None = the job's stored list).
+    depth_mode: str | None = None
+    domains: list[str] | None = None
     # P3-8: opt-in LLM planner. Off by default: the template planner
     # plans, and a run never pays for (or fails on) a model call it
     # did not ask for. On: the planner seam asks the configured
@@ -368,12 +412,18 @@ async def create_research_job(payload: ResearchJobIn,
         notebook = await db.get(Notebook, payload.notebook_id)
         if notebook is None or notebook.user_id != _uid(user):
             raise HTTPException(status_code=404, detail="Notebook not found")
+    try:
+        breadth, depth, word_budget, depth_mode, domains = _depth_settings(payload)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     job = ResearchJob(
         id=f"rj-{uuid.uuid4().hex[:12]}", user_id=_uid(user),
         notebook_id=payload.notebook_id, question=payload.question.strip(),
-        breadth=min(max(1, payload.breadth), 8),
-        depth=min(max(1, payload.depth), 4),
-        word_budget=min(max(100, payload.word_budget), 20000),
+        breadth=breadth,
+        depth=depth,
+        word_budget=word_budget,
+        depth_mode=depth_mode,
+        domains_json=json.dumps(domains),
     )
     db.add(job)
     await db.commit()
@@ -483,7 +533,22 @@ async def run_research_job(
         return research_job_out(job, await load_ledger(db, job.id))
     if not await account_allows_web_search(db, _uid(user)):
         raise HTTPException(403, "Web search is off in Research settings.")
-    mode = (payload.mode if payload else "standard") or "standard"
+    # P3-40: the run mode comes from the payload when given, else
+    # from the job's depth dial; a run-time depth_mode override is
+    # validated and applies to this run only. Unknown values 422.
+    try:
+        effective_depth = resolve_depth_mode(
+            payload.depth_mode if payload and payload.depth_mode is not None
+            else getattr(job, "depth_mode", None)
+        )
+        effective_domains = (
+            validate_domains(payload.domains)
+            if payload and payload.domains is not None
+            else loads_or(getattr(job, "domains_json", "[]"), [])
+        )
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    mode = (payload.mode if payload else None) or effective_depth["run_mode"]
     if mode not in ("standard", "deep"):
         raise HTTPException(status_code=422, detail="mode must be 'standard' or 'deep'")
     provider = websearch.configured_search_provider()
@@ -509,6 +574,16 @@ async def run_research_job(
         planner_fn=planner_fn,
         mode=mode,
         pixel_read_fn=pixel_read_fn,
+        # P3-40: the dial's caps + scope ride into the runner. The
+        # depth_mode override is passed only when the caller gave
+        # one — otherwise the runner plans from the job's own ints
+        # and takes only the caps from the stored mode (legacy jobs
+        # keep their behaviour).
+        depth_mode=(
+            effective_depth["mode"]
+            if payload and payload.depth_mode is not None else None
+        ),
+        domains=effective_domains,
     )
     ledger = await load_ledger(db, job.id)
     if job.status == "done":
@@ -578,6 +653,10 @@ async def report_research_job(
             sections=ledger_fields.get("sections"),
             cost=ledger_fields.get("cost"),
             claim_confidence=claim_confidence,
+            # P3-40: a speed job gets a summary report (no Synthesis
+            # / per-question sections); balanced/deep get the full one.
+            detail=depth_mode_or_default(
+                getattr(job, "depth_mode", None))["report_detail"],
         )
     except UncitedClaimError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -667,12 +746,18 @@ async def notebook_deep_research(notebook_id: str, payload: ResearchJobIn,
     notebook = await db.get(Notebook, notebook_id)
     if notebook is None or notebook.user_id != _uid(user):
         raise HTTPException(status_code=404, detail="Notebook not found")
+    try:
+        breadth, depth, word_budget, depth_mode, domains = _depth_settings(payload)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     job = ResearchJob(
         id=f"rj-{uuid.uuid4().hex[:12]}", user_id=_uid(user),
         notebook_id=notebook_id, question=payload.question.strip(),
-        breadth=min(max(1, payload.breadth), 8),
-        depth=min(max(1, payload.depth), 4),
-        word_budget=min(max(100, payload.word_budget), 20000),
+        breadth=breadth,
+        depth=depth,
+        word_budget=word_budget,
+        depth_mode=depth_mode,
+        domains_json=json.dumps(domains),
     )
     db.add(job)
     await db.commit()
