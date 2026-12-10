@@ -1612,6 +1612,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/knowledge/graph` | Yes | Unified knowledge graph (Phase 3) |
 | GET | `/api/knowledge/graph/enrichers` | Yes | Registry of pluggable graph enrichers: small typed actions keyed by node type (file_imports, file_dependents, symbol_callers, symbol_callees, entity_related, entity_web_sources) with declared input/output types (Phase 3 P3-39) |
 | POST | `/api/knowledge/graph/enrich` | Yes | Run one enricher on one graph node; returns only the delta (new nodes/edges, each citing its source) — pure additions, never rewrites or deletes existing graph content; per-enricher failure → 200 with empty delta + `errors` (Phase 3 P3-39) |
+| GET | `/api/knowledge/graph/mind-map` | Yes | Mind-map view of a Knowledge collection: explorable concept graph (entities/topics + relationships) from the existing graph store, read-only (Phase 3 P3-62) |
 | GET | `/api/learnings` | Yes | List learnings (recorded decisions, gotchas, ruled-out approaches) with scope filters (Phase 3 P3-15) |
 | POST | `/api/learnings` | Yes | Save a learning as a file-backed Markdown record; defense scan refuses credentials (Phase 3 P3-15) |
 | GET | `/api/learnings/{learning_id}` | Yes | One learning with its overrides (Phase 3 P3-15) |
@@ -1921,6 +1922,16 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/learn/outline` | Yes | Generate lesson outline; the response names the provider recipient (SG-0139) |
 | POST | `/api/learn/quiz` | Yes | Generate lesson quiz; the response names the provider recipient (SG-0139) |
 | POST | `/api/learn/grade` | Yes | Grade quiz answers + feedback (pure comparison — no provider call, no `recipient` field) (SG-0139) |
+| GET | `/api/learn/scopes` | Yes | @-mention scope picker: Library folders + Knowledge collections a lesson can be scoped to (Phase 3 P3-61) |
+| POST | `/api/learn/roundtable` | Yes | Multi-agent classroom roundtable: Teacher poses the question, Sceptic / Applier / Questioner discuss in fixed order, Teacher summarises; max 3 rounds, ~120-word turns (Phase 3 P3-61) |
+| POST | `/api/learn/slides` | Yes | Generate a slide deck from a lesson: teacher-emitted JSON, strictly parsed, capped at 10 slides (Phase 3 P3-61) |
+| POST | `/api/learn/scenario` | Yes | Generate a guided scenario: deterministic steps with choices, small state, terminal outcomes (Phase 3 P3-61) |
+| POST | `/api/learn/scenario/advance` | No | Advance a guided scenario one step: pure deterministic transition, no model call, no user data (Phase 3 P3-61) |
+| POST | `/api/learn/pbl` | Yes | Start a project-based learning session: teacher proposes goal, deliverables, 3–5 milestones with a check each (Phase 3 P3-61) |
+| GET | `/api/learn/pbl` | Yes | List the caller's PBL sessions (Phase 3 P3-61) |
+| GET | `/api/learn/pbl/{session_id}` | Yes | One PBL session with its milestones (Phase 3 P3-61) |
+| POST | `/api/learn/pbl/{session_id}/milestones/{milestone_id}/submit` | Yes | Submit text for one PBL milestone (Phase 3 P3-61) |
+| POST | `/api/learn/pbl/{session_id}/milestones/{milestone_id}/review` | Yes | Tutor reviews a milestone submission: verdict `done` / `needs-work` + hint (Phase 3 P3-61) |
 | GET | `/api/auth/status` | No | Registration open? |
 | POST | `/api/auth/register` | No | Create account |
 | POST | `/api/auth/login` | No | Sign in |
@@ -2028,6 +2039,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/code-graph/diagram` | Yes | Architecture diagram IR generated from the code graph (Deep-read Wave-2) |
 | GET | `/api/code-graph/files` | Yes | Lightweight file list for file-linking (OPT-1): ~16 KB, never blocks — `building` + empty list while the background build runs (Phase 2B) |
 | GET | `/api/code-graph/status` | Yes | Background-build state + progress: idle/building/ready/failed, files_done/files_total (OPT-1, Phase 2B) |
+| POST | `/api/code-graph/tour` | Yes | Guided tour: dependency-ordered walkthrough of the code graph, notes are the only LLM part (no model → honest structure-only state); stored as a Library document, re-generation records the previous document (Phase 3 P3-62) |
+| GET | `/api/code-graph/domains` | Yes | Domain view: structural graph grouped into business domains/flows/steps as a horizontal graph; every domain lists its supporting nodes/edges as evidence, empty domains never shown (Phase 3 P3-62) |
+| GET | `/api/code-graph/review` | Yes | Graph-reviewer integrity check: dangling edges, orphaned nodes, nodes with no source, stale fingerprints; gaps reported as gaps, never as proof of absence (Phase 3 P3-62) |
 | GET | `/api/knowledge/graph/check` | Yes | Fingerprint drift vs the cached code graph (Deep-read Wave-2) |
 | GET | `/api/devices/discovery` | Yes | mDNS LAN discovery; 403 unless LAN_ENABLED (Deep-read Wave-2) |
 | GET | `/api/system/doctor` | Yes | System health report with fix hints, never 500s (Deep-read Wave-2) |
