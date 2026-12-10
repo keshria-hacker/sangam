@@ -37,6 +37,7 @@ from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
 from ..diagram_ir import (
+    diagram_density,
     erd_junctions,
     export_html_svg,
     validate_diagram,
@@ -188,7 +189,10 @@ async def diagrams_verify(payload: DiagramVerifyIn, user=Depends(get_current_use
         kwargs["background"] = payload.background
     findings = verify_layout(payload.nodes, accent=payload.accent,
                              accents_used=payload.accents_used, **kwargs)
+    # D-P344-3: density is an advisory, not a validity failure — it is
+    # reported alongside, never folded into `findings`/`valid`.
     return {"valid": findings == [], "findings": findings,
+            "density": diagram_density(payload.nodes),
             "note": "Overlap is checked on the supplied computed geometry. "
                     "Mermaid text has no geometry, so its lint stays "
                     "text-only (see POST /diagrams/lint)."}

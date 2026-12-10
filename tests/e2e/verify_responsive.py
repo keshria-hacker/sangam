@@ -32,6 +32,12 @@ measures the CSS transition mid-flight, not a real page load, D-STAB10-10):
              failed. The sample count is reported so a skipped-wholesale
              run is visible. Contrast sampling is capped at the first 300
              text elements per surface measurement (DOM order).
+  TINTED-CONTRAST (D-P344-2, gate item 10): every visible text element
+             whose effective background differs from the page background
+             (badges, pills, banners, selected states, accent surfaces)
+             is measured with no cap and must clear the same AA floor.
+             Reported separately so a tinted failure names the surface
+             it came from.
   CONTENT    a surface that renders empty at 390px while non-empty at
              1280px fails (missing content); text below 50% of the desktop
              text is a FAIL (catastrophic hiding, not responsive tweaks).
@@ -127,7 +133,14 @@ MEASURE = r"""
   const doc = document.documentElement;
   const out = {vw, docScrollW: doc.scrollWidth, docOverflow: doc.scrollWidth - vw,
     bad: [], small: [], textLen: (document.body.innerText || '').length,
-    contrast: {sampled: 0, belowAA: 0, worst: []}};
+    contrast: {sampled: 0, belowAA: 0, worst: []},
+    // D-P344-2 (playbook P-03, gate item 10): targeted tinted-surface
+    // sampling. The generic CONTRAST pass above caps at the first 300
+    // text elements in DOM order, so a badge/pill/banner/selected-state
+    // element deep in the DOM can go unsampled. This pass measures
+    // EVERY visible text element whose effective background differs
+    // from the page background, with no cap — tinted elements are few.
+    tinted: {sampled: 0, belowAA: 0, worst: []}};
   const lum = (r, g, b) => {
     const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
@@ -191,6 +204,33 @@ MEASURE = r"""
   }
   out.contrast.worst.sort((a, b) => a.ratio - b.ratio);
   out.contrast.worst = out.contrast.worst.slice(0, 5);
+  // D-P344-2: targeted tinted-surface pass (no 300 cap). An element is
+  // tinted when its effective background — its own or an ancestor's,
+  // as effBg() resolves it — differs from the page background. Text
+  // over a background image is skipped, as in the generic pass.
+  const pageBg = parse(getComputedStyle(document.body).backgroundColor)
+    || {r: 255, g: 255, b: 255, a: 1};
+  for (const el of document.querySelectorAll('body *')) {
+    if (isHidden(el)) continue;
+    let hasText = false;
+    for (const ch of el.childNodes) { if (ch.nodeType === 3 && ch.textContent.trim()) { hasText = true; break; } }
+    if (!hasText) continue;
+    const cs = getComputedStyle(el);
+    const fg = parse(cs.color); const bg = effBg(el);
+    if (!fg || !bg || bg === 'image') continue;
+    if (bg.r === pageBg.r && bg.g === pageBg.g && bg.b === pageBg.b) continue;
+    const L1 = lum(fg.r, fg.g, fg.b) + 0.05, L2 = lum(bg.r, bg.g, bg.b) + 0.05;
+    const ratio = Math.max(L1, L2) / Math.min(L1, L2);
+    const size = parseFloat(cs.fontSize);
+    const large = size >= 24 || (size >= 18.66 && parseInt(cs.fontWeight) >= 700);
+    const need = large ? 3.0 : 4.5;
+    out.tinted.sampled += 1;
+    if (ratio < need) { out.tinted.belowAA += 1;
+      out.tinted.worst.push({ratio: Math.round(ratio * 100) / 100, need,
+        el: describe(el)}); }
+  }
+  out.tinted.worst.sort((a, b) => a.ratio - b.ratio);
+  out.tinted.worst = out.tinted.worst.slice(0, 5);
   out.bad = out.bad.slice(0, 10);
   out.small = out.small.slice(0, 10);
   return out;
@@ -352,6 +392,10 @@ def check_surface(page, url, sid, module, export):  # noqa: PLR0912 — one bran
         for c in m['contrast']['worst']:
             failures.append(f"CONTRAST {sid} {width}px: {c['el']} ratio "
                             f"{c['ratio']} below {c['need']}:1")
+        for c in m['tinted']['worst']:
+            failures.append(f"TINTED-CONTRAST {sid} {width}px: {c['el']} ratio "
+                            f"{c['ratio']} below {c['need']}:1 "
+                            f"(tinted surface, gate item 10)")
         if width == 390:
             if desktop_text > 0 and m['textLen'] < 0.5 * desktop_text:
                 failures.append(f"CONTENT {sid} 390px: text {m['textLen']} chars "
@@ -375,13 +419,20 @@ def check_surface(page, url, sid, module, export):  # noqa: PLR0912 — one bran
     for c in light['contrast']['worst']:
         failures.append(f"CONTRAST {sid} 390px light: {c['el']} ratio "
                         f"{c['ratio']} below {c['need']}:1")
+    for c in light['tinted']['worst']:
+        failures.append(f"TINTED-CONTRAST {sid} 390px light: {c['el']} ratio "
+                        f"{c['ratio']} below {c['need']}:1 "
+                        f"(tinted surface, gate item 10)")
+    tinted_sampled = (sum(measurements[w]['tinted']['sampled'] for w in WIDTHS)
+                      + light['tinted']['sampled'])
     sampled = sum(measurements[w]['contrast']['sampled'] for w in WIDTHS) + light['contrast']['sampled']
     if sampled == 0:
         failures.append(f"CONTRAST {sid}: zero text elements sampled — the check ran blind")
     if not failures:
         passes.append(f"PASS: {sid} renders at 1280/768/390 with no overflow, "
                       f"no out-of-viewport elements, no small tap targets, "
-                      f"no below-AA contrast ({sampled} text elements sampled)")
+                      f"no below-AA contrast ({sampled} text elements sampled, "
+                      f"{tinted_sampled} tinted)")
     return failures, passes
 
 

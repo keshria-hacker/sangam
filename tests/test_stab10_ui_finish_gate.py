@@ -1,15 +1,16 @@
 """Tests enforcing the checkable parts of the UI finish gate (batch 10, D-STAB10-6).
 
-The gate itself is docs/planning/UI_FINISH_GATE.md (ten items since
-the polish round added items 9-10 and the 3-round cap, D-POL-0c; eight
-items since FIN-2 added the theme contrast check, D-FIN-2-3). The
-parts a test can judge are asserted here; focus order and empty/error/
-loading states are checklist items verified by reading the rendered page,
-not by assertion — a test that pretended to judge them would be fixture
-theatre. Non-vacuity is proven outside this file, on the stashed baseline
-(see the batch record in docs/planning/RESUME.md): this file must fail
-there (slop checker unclean, `.style.display` present, responsive checker
-absent).
+The gate itself is docs/planning/UI_FINISH_GATE.md (thirteen items since
+the Phase 3 batch P3-44 added the named harden/clarify/onboard passes as
+items 11-13, D-P344-5/D-P344-6; ten items since the polish round added
+items 9-10 and the 3-round cap, D-POL-0c; eight items since FIN-2 added
+the theme contrast check, D-FIN-2-3). The parts a test can judge are
+asserted here; focus order and empty/error/ loading states are checklist
+items verified by reading the rendered page, not by assertion — a test
+that pretended to judge them would be fixture theatre. Non-vacuity is
+proven outside this file, on the stashed baseline (see the batch record
+in docs/planning/RESUME.md): this file must fail there (slop checker
+unclean, `.style.display` present, responsive checker absent).
 """
 import re
 import subprocess
@@ -63,6 +64,9 @@ def test_gate_doc_exists_and_names_all_eight_items():
         "Theme contrast check",
         "Rendered polish check",
         "Tinted-surface contrast",
+        "Named pass `harden`",
+        "Named pass `clarify`",
+        "Named pass `onboard`",
         "Round cap and waivers",
         "at most **3 rounds**",
     ):

@@ -373,7 +373,7 @@ async function loadCrews(bodyEl) {
     const data = await (await apiGet('/crew/runs?limit=20')).json();
     const crews = Array.isArray(data.crews) ? data.crews : [];
     if (!crews.length) {
-      list.innerHTML = '<p class="settings-hint">No crew runs yet.</p>';
+      list.innerHTML = '<p class="settings-hint">No crew runs yet — start a crew run above to see it here.</p>';
       return;
     }
     list.innerHTML = `<ul role="list">${crews.map((crew) => {

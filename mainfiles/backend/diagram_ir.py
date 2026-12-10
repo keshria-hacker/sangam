@@ -659,6 +659,25 @@ def erd_junctions(doc: dict) -> list[str]:
 GRID = 4
 MAX_NODES = 60
 MAX_LABEL_CHARS = 60
+# D-P344-3 (playbook P-08, diagram-design): target density 4/10 — above
+# 9 nodes a diagram is *probably* two diagrams. An advisory, not a
+# validity failure: verify_layout's node budget stays MAX_NODES.
+DENSITY_TARGET_NODES = 9
+
+
+def diagram_density(nodes: list[dict]) -> dict | None:
+    """Density advisory for a diagram (D-P344-3). Returns None when the
+    node count is at or under the 9-node target; otherwise a dict with
+    the count, the target, and the suggested fix. Advisory only — it
+    never feeds ``verify_layout``'s findings, so a 10–60-node diagram
+    stays valid."""
+    count = len(nodes or [])
+    if count <= DENSITY_TARGET_NODES:
+        return None
+    return {"code": "density", "count": count, "target": DENSITY_TARGET_NODES,
+            "message": f"{count} nodes exceeds the {DENSITY_TARGET_NODES}-node "
+                       "density target (above 9 nodes, it is probably two diagrams)",
+            "supportedFixes": "Split the diagram or collapse detail nodes."}
 
 
 def _luminance(hex_color: str) -> float | None:
