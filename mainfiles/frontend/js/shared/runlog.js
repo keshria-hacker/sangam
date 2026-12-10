@@ -57,6 +57,16 @@ export function appendStep(logEl, step, { signal } = {}) {
     // Phase 3 P3-15: what depends on the file the run just edited —
     // callers, dependent files, covering tests. Text, never colour-only.
     div.innerHTML = `<div class="rl-blast"><i class="fa-solid fa-diagram-project"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+  } else if (step.kind === 'review') {
+    // Phase 3 P3-37/P3-56: a recorded review verdict step (fresh-context
+    // or ponytail review/audit). Previously this kind had no branch and
+    // the verdict was invisible in the run log — a genuine bug fixed
+    // here: review findings are text, never colour-only.
+    div.innerHTML = `<div class="rl-review"><i class="fa-solid fa-magnifying-glass"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+  } else if (step.kind === 'reuse_ladder') {
+    // Phase 3 P3-56: the recorded reuse-ladder rung for the run — which
+    // rung the pre-check stopped at, or that rungs 3-7 apply in-run.
+    div.innerHTML = `<div class="rl-ladder"><i class="fa-solid fa-recycle"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'decision_conflict') {
     // Phase 3 P3-15: the run's change contradicts a recorded learning
     // and is held until an override is recorded. The conflicting

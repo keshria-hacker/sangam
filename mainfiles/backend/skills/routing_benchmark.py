@@ -50,6 +50,11 @@ ROUTING_CASES: list[tuple[str, str]] = [
     # coding-guidelines
     ("fix the code in the auth handler, keep the change surgical", "coding-guidelines"),
     ("change the code, simplest fix first, then verify it", "coding-guidelines"),
+    # diagnosing-bugs (P3-56: was uncovered at baseline; the benchmark
+    # requires every routable skill to have a case)
+    ("diagnose this bug — reproduce it red first, then find it", "diagnosing-bugs"),
+    # glossary (P3-56: same — uncovered at baseline)
+    ("add this term to the glossary — what do we call this", "glossary"),
     # grill
     ("grill me on the design before we code anything", "grill"),
     ("interview me about the design until every branch is resolved", "grill"),
@@ -58,6 +63,8 @@ ROUTING_CASES: list[tuple[str, str]] = [
     # implement
     ("implement the spec ticket by ticket", "implement"),
     ("build from the approved spec, ticket by ticket", "implement"),
+    # ponytail (P3-56: reuse ladder + review/audit/debt)
+    ("use the reuse ladder before writing this code", "ponytail"),
     # retro
     ("run a retro on this session", "retro"),
     ("run a retro and capture one process improvement", "retro"),

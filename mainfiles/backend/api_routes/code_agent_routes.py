@@ -5,7 +5,9 @@ Sangam-native; no external product names in the API.
 import asyncio
 import json
 from dataclasses import replace
+from backend.agent_runtime.ponytail import harvest_debt, validate_ponytail_mode
 from backend.run_history import RunOutcome, append_step, begin_run, close_run, step_to_dict
+from backend.tools.builtin import _get_workspace_root
 from fastapi import Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -23,6 +25,7 @@ from ..code_agent import (
     run_lifecycle_agent,
     run_review_agent,
 )
+from backend.code_agent import run_ponytail_audit_agent, run_ponytail_review_agent
 from ..database import get_db
 from ..design_preview import prepare_design_preview
 from ..models import UserPreference
@@ -58,6 +61,10 @@ class CodeAgentIn(BaseModel):
     # Phase 3 P3-15: project-scoped learnings for this run (injected
     # into the system prompt; scopes the decision check).
     project_id: str | None = None
+    # Phase 3 P3-56: ponytail reuse-ladder mode for build runs
+    # (off/lite/full/ultra; off = current behaviour). Lifecycle runs
+    # have their own stage prompts and take no ponytail mode.
+    ponytail_mode: str = "off"
     # Phase 3 P3-37: enforced-loop options, all opt-in (off by
     # default). preflight scans the prompt + tool list + planned
     # writes before the run executes; fresh_review runs a
@@ -67,6 +74,26 @@ class CodeAgentIn(BaseModel):
     planned_writes: list[str] | None = Field(default=None, max_length=64)
     fresh_review: bool = False
     remember: bool = False
+
+
+def _validate_ponytail_request(payload: CodeAgentIn) -> str:
+    """Validate the ponytail mode + lifecycle rule (Phase 3 P3-56).
+
+    Returns the normalised mode; unknown modes and lifecycle runs
+    carrying a ponytail mode are 422s, not guesses.
+    """
+    from fastapi import HTTPException  # noqa: PLC0415 — one import for this function's raise sites
+
+    try:
+        mode = validate_ponytail_mode(payload.ponytail_mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.lifecycle and mode != "off":
+        raise HTTPException(
+            status_code=422,
+            detail="Ponytail mode applies to build runs only; "
+                   "lifecycle runs use their own stage prompts")
+    return mode
 
 
 @router.post("/code-agent/run")
@@ -88,8 +115,12 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     # separate run modes, not lifecycle stages; lifecycle is build-only
     # (a review run already IS the review stage, in its own shape).
     mode = (payload.mode or "build").strip().lower()
-    if mode not in ("build", "review", "audit"):
+    if mode not in ("build", "review", "audit", "ponytail-review",
+                    "ponytail-audit"):
         raise HTTPException(status_code=422, detail=f"Unknown mode: {mode!r}")
+    # Phase 3 P3-56: ponytail mode validation (helper, so the run
+    # handler stays under the branch cap).
+    ponytail_mode = _validate_ponytail_request(payload)
     if payload.lifecycle and mode != "build":
         raise HTTPException(
             status_code=422,
@@ -158,8 +189,14 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             run_title = f"Review: {task}"
         elif mode == "audit":
             run_title = f"Audit: {task}"
+        elif mode == "ponytail-review":
+            run_title = f"Ponytail review: {task}"
+        elif mode == "ponytail-audit":
+            run_title = f"Ponytail audit: {task}"
         elif payload.lifecycle:
             run_title = f"Lifecycle: {task}"
+        elif ponytail_mode != "off":
+            run_title = f"Ponytail {ponytail_mode}: {task}"
         run_id = await begin_run(
             user_id=user.id, kind="code-agent", title=run_title, model=model_id)
         # P3-3: resume link for the new run.
@@ -170,6 +207,9 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         status = "done"
         error: str | None = None
         latest_usage: dict = {}
+
+        def _track_usage(snap: dict) -> None:
+            latest_usage.update(snap)
         checkpoint_at = 0
         try:
             if payload.lifecycle:
@@ -198,6 +238,18 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=lambda snap: latest_usage.update(snap))
+            elif mode == "ponytail-review":
+                runner = run_ponytail_review_agent(
+                    task, model_id=model_id, db=db, user_id=user.id,
+                    max_iterations=max_iter,
+                    require_approval=approval_tools,
+                    on_usage_detail=_track_usage)
+            elif mode == "ponytail-audit":
+                runner = run_ponytail_audit_agent(
+                    task, model_id=model_id, db=db, user_id=user.id,
+                    max_iterations=max_iter,
+                    require_approval=approval_tools,
+                    on_usage_detail=_track_usage)
             else:
                 runner = run_code_agent(task, model_id=model_id, db=db,
                                         user_id=user.id,
@@ -210,7 +262,11 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                                         project_id=payload.project_id,
                                         # P3-37: pre-flight scan.
                                         preflight=payload.preflight,
-                                        planned_writes=payload.planned_writes)
+                                        planned_writes=payload.planned_writes,
+                                        # P3-56: ponytail ladder mode +
+                                        # the workspace the pre-check greps.
+                                        ponytail_mode=ponytail_mode,
+                                        workspace_root=_get_workspace_root())
             async for step in runner:
                 data = step_to_dict(step)
                 append_step(steps, data)
@@ -277,6 +333,19 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                 float(latest_usage.get("cost_usd") or 0.0))
 
     return StreamingResponse(_stream(), media_type="text/event-stream")
+
+
+@router.get("/code-agent/debt")
+async def code_agent_debt(user=Depends(get_current_user)):
+    """Debt ledger (Phase 3 P3-56, `/ponytail-debt`).
+
+    Read-only scan of the code workspace for ``shortcut:`` comments,
+    ranked rot-first (debt with no upgrade trigger first), each with
+    a resolve task naming the file + line + ceiling + trigger. The
+    scan never writes anything; resolving is a code-agent run with
+    the item's ``resolve_task``.
+    """
+    return harvest_debt(_get_workspace_root())
 
 
 class ChatAgentIn(BaseModel):

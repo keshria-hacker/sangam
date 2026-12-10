@@ -53,6 +53,8 @@ from typing import Any
 
 from anyio import move_on_after
 
+from backend.agent_runtime import ponytail
+
 from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
 from .hooks import transition_approval_row
 from .resource_limits import truncate_tool_result
@@ -143,7 +145,7 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
 
 @dataclass
 class AgentStep:
-    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict' | 'review'
+    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict' | 'review' | 'reuse_ladder'
     content: str
     tool_name: str = ""
     tool_args: dict = field(default_factory=dict)
@@ -1191,7 +1193,16 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                          # Phase 3 P3-37: pre-flight scan, threaded
                          # through to run_agent (off by default).
                          preflight: bool = False,
-                         planned_writes: list[str] | None = None):
+                         planned_writes: list[str] | None = None,
+                         # Phase 3 P3-56: ponytail reuse-ladder mode
+                         # (off/lite/full/ultra; off = current
+                         # behaviour). When not off, the deterministic
+                         # pre-check runs first and its rung decision
+                         # is yielded as a recorded `reuse_ladder`
+                         # step (D-P56-5), and the mode note joins the
+                         # system prompt.
+                         ponytail_mode: str = "off",
+                         workspace_root: Any = None):
     """Code Agent loop (tab). Yields AgentStep events.
 
     Phase 3 P3-16: ``approval_policy`` / ``approval_timeout`` thread
@@ -1203,11 +1214,26 @@ async def run_code_agent(task: str, model_id: str, db: Any,
     """
     from .permission_policy import DEFAULT_APPROVAL_TOOLS
 
+    ponytail_mode = ponytail.validate_ponytail_mode(ponytail_mode)
+    if ponytail_mode != "off":
+        _decision = ponytail.ladder_precheck(task, workspace_root)
+        yield AgentStep(
+            kind="reuse_ladder",
+            content=ponytail.ladder_step_content(ponytail_mode, _decision),
+            tool_args={"mode": ponytail_mode,
+                       "rung": _decision.get("rung"),
+                       "rung_name": _decision.get("name"),
+                       "needs_test": bool(_decision.get("needs_test")),
+                       "evidence": _decision.get("evidence") or "",
+                       "rejected_rung": _decision.get("rejected_rung")})
+
     approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
     extra = ""
     if tdd_mode:
         extra = ("TDD MODE: Write a failing test FIRST (RED), then implement "
                  "until it passes (GREEN), then refactor. Show test evidence.")
+    if ponytail_mode != "off":
+        extra = (extra + "\n" + ponytail.mode_prompt_note(ponytail_mode)).strip()
     async for step in run_agent(
         task, model_id, db,
         user_id=user_id,
@@ -1600,3 +1626,85 @@ async def run_audit_agent(task: str, model_id: str, db: Any,
             yield AgentStep(kind="done", content=step.content)
         else:
             yield step
+
+
+# --------------------------------------------------------------------------
+# Phase 3 P3-56: ponytail review / audit actions (D-P56-6)
+# --------------------------------------------------------------------------
+
+def _ponytail_verdict(text: str) -> str:
+    """The review verdict stated in the model text (unknown when unstated)."""
+    lowered = (text or "").lower()
+    if "approve with fixes" in lowered or "approve-with-fixes" in lowered:
+        return "approve-with-fixes"
+    if "block" in lowered:
+        return "block"
+    if "approve" in lowered:
+        return "approve"
+    return "unknown"
+
+
+async def run_ponytail_review_agent(task: str, model_id: str, db: Any,  # noqa: PLR0913, PLR0917 — same 7-arg runner shape as run_review_agent/run_audit_agent
+                                    max_iterations: int = 8,
+                                    on_usage_detail: Any = None,
+                                    require_approval: list[str] | None = None,
+                                    user_id: str | None = None):
+    """`/ponytail-review`: review a change as the senior dev who gets paged.
+
+    Reuses the P3-4 review machinery (``run_review_agent`` — reads the
+    code the change touches, not just the diff) and adds the ponytail
+    shape: the model's answer is parsed into structured findings
+    (what / what goes wrong / fix / what happens if skipped, ranked
+    most-important-first) and yielded as a recorded ``review`` step
+    (``reviewer: ponytail``). When the text carries no labelled
+    findings the step says so honestly instead of inventing any.
+    """
+    answer = ""
+    async for step in run_review_agent(
+            task, model_id, db, max_iterations=max_iterations,
+            on_usage_detail=on_usage_detail,
+            require_approval=require_approval, user_id=user_id):
+        if step.kind == "done":
+            answer = step.content
+        yield step
+    findings = ponytail.parse_review_findings(answer)
+    yield AgentStep(
+        kind="review",
+        content=ponytail.format_ponytail_review(
+            findings, _ponytail_verdict(answer)),
+        tool_args={"verdict": _ponytail_verdict(answer),
+                   "findings": findings, "reviewer": "ponytail"})
+
+
+async def run_ponytail_audit_agent(task: str, model_id: str, db: Any,  # noqa: PLR0913, PLR0917 — same 7-arg runner shape as run_review_agent/run_audit_agent
+                                   max_iterations: int = 8,
+                                   on_usage_detail: Any = None,
+                                   require_approval: list[str] | None = None,
+                                   user_id: str | None = None):
+    """`/ponytail-audit`: whole-repo version of the review, ranked first.
+
+    Reuses the P3-4 audit machinery (``run_audit_agent``) and adds the
+    same structured ``review`` step (``reviewer: ponytail-audit``)
+    plus the audit's short verdict — the fixes of the three most
+    important findings, in order.
+    """
+    answer = ""
+    async for step in run_audit_agent(
+            task, model_id, db, max_iterations=max_iterations,
+            on_usage_detail=on_usage_detail,
+            require_approval=require_approval, user_id=user_id):
+        if step.kind == "done":
+            answer = step.content
+        yield step
+    findings = ponytail.parse_review_findings(answer)
+    content = ponytail.format_ponytail_review(
+        findings, _ponytail_verdict(answer))
+    top = ponytail.audit_top_actions(findings)
+    if top:
+        content += "\nTop actions:\n" + "\n".join(
+            f"{i + 1}. {action}" for i, action in enumerate(top))
+    yield AgentStep(
+        kind="review", content=content,
+        tool_args={"verdict": _ponytail_verdict(answer),
+                   "findings": findings, "reviewer": "ponytail-audit",
+                   "top_actions": top})

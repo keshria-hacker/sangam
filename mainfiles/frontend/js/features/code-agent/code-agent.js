@@ -51,6 +51,16 @@ async function renderCodeAgentView(bodyEl) {
               <option value="build" selected>Build</option>
               <option value="review">Review</option>
               <option value="audit">Audit</option>
+              <option value="ponytail-review">Ponytail review</option>
+              <option value="ponytail-audit">Ponytail audit</option>
+            </select>
+          </label>
+          <label class="ca-mode">Reuse ladder
+            <select id="caPonytail" class="provider-key-input" aria-label="Reuse ladder mode">
+              <option value="off" selected>Off</option>
+              <option value="lite">Lite — ladder only</option>
+              <option value="full">Full — ladder + review</option>
+              <option value="ultra">Ultra — ladder + review + audit hooks</option>
             </select>
           </label>
           <label class="ca-lifecycle"><input type="checkbox" id="caLifecycle"> Guided run lifecycle <span class="settings-hint">clarify → design → plan → build → test → review → finish</span></label>
@@ -74,6 +84,13 @@ async function renderCodeAgentView(bodyEl) {
         <div class="no-results">The agent will inspect your workspace, edit files, and run commands here. Nothing runs until you press Run.</div>
       </div>
       <p class="settings-hint" data-ca-phase role="status"></p>
+      <section class="ca-debt" aria-label="Shortcut debt ledger">
+        <h3>Debt ledger</h3>
+        <p class="settings-hint"><code>shortcut:</code> comments harvested from the workspace, ranked with debt that has no upgrade trigger first. Resolve starts a Code Agent run with the fix.</p>
+        <button class="btn-secondary btn-sm" id="caDebtLoad" type="button">Load debt ledger</button>
+        <p class="settings-hint" id="caDebtStatus" role="status"></p>
+        <div id="caDebtList" data-debt-list></div>
+      </section>
       <section class="ca-terminal" aria-label="Terminal output">
         <h3>Terminal</h3>
         <div class="ca-terminal-view" id="caTerminal"></div>
@@ -209,6 +226,7 @@ async function renderCodeAgentView(bodyEl) {
   const iterationsEl = bodyEl.querySelector('#caIters');
   const tddEl = bodyEl.querySelector('#caTdd');
   const modeEl = bodyEl.querySelector('#caMode');
+  const ponytailEl = bodyEl.querySelector('#caPonytail');
   const lifecycleEl = bodyEl.querySelector('#caLifecycle');
   const gatesEl = bodyEl.querySelector('#caGates');
   const estimateBtn = bodyEl.querySelector('#caEstimate');
@@ -220,13 +238,14 @@ async function renderCodeAgentView(bodyEl) {
     taskEl.value = pendingCodeTask;
     pendingCodeTask = null;
   }
-  const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, lifecycleEl.checked, selectedGates()]);
+  const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, ponytailEl.value, lifecycleEl.checked, selectedGates()]);
   let completedSignature = null;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, Boolean(taskEl.value.trim()) && signature() !== completedSignature);
   taskEl.addEventListener('input', syncDraft);
   iterationsEl.addEventListener('change', syncDraft);
   tddEl.addEventListener('change', syncDraft);
   modeEl.addEventListener('change', syncDraft);
+  ponytailEl.addEventListener('change', syncDraft);
   modeEl.addEventListener('change', syncGates);
   lifecycleEl.addEventListener('change', syncDraft);
   lifecycleEl.addEventListener('change', syncGates);
@@ -272,6 +291,9 @@ async function renderCodeAgentView(bodyEl) {
     // lifecycle review/audit run, so the checkbox is ignored there.
     const runMode = modeEl.value || 'build';
     const lifecycleMode = lifecycleEl.checked && runMode === 'build';
+    // Phase 3 P3-56: ponytail ladder mode rides with build runs only;
+    // the backend 422s a lifecycle run that carries one.
+    const ponytailMode = ponytailEl.value || 'off';
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
@@ -301,7 +323,7 @@ async function renderCodeAgentView(bodyEl) {
       const res = await apiFetch('/code-agent/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined }),
+        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, ponytail_mode: ponytailMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined }),
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 200) throw new Error(`HTTP ${res.status}`);
@@ -376,6 +398,46 @@ async function renderCodeAgentView(bodyEl) {
   });
 
   stopBtn.addEventListener('click', () => { abort?.abort(); });
+
+  // Phase 3 P3-56: debt ledger — read-only harvest of `shortcut:`
+  // comments, ranked rot-first, each with a resolve action that
+  // prefills the task box with the fix task (nothing runs until Run).
+  const debtBtn = bodyEl.querySelector('#caDebtLoad');
+  const debtStatus = bodyEl.querySelector('#caDebtStatus');
+  const debtList = bodyEl.querySelector('#caDebtList');
+  debtBtn.addEventListener('click', async () => {
+    debtBtn.disabled = true;
+    debtStatus.textContent = 'Loading debt ledger…';
+    debtList.replaceChildren();
+    try {
+      const data = await (await apiFetch('/code-agent/debt')).json();
+      const items = Array.isArray(data.items) ? data.items : [];
+      debtStatus.textContent = items.length
+        ? `${data.count} shortcut(s), ${data.rot_count} with no upgrade trigger.`
+        : 'No shortcut: comments found in the workspace.';
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'ca-debt-row';
+        const label = document.createElement('span');
+        label.textContent = `${item.file}:${item.line} — ceiling: ${item.ceiling}; upgrade when: ${item.trigger || '(none)'}${item.rot ? ' [ROT: no upgrade trigger]' : ''}`;
+        const resolve = document.createElement('button');
+        resolve.type = 'button';
+        resolve.className = 'btn-secondary btn-sm';
+        resolve.textContent = 'Resolve';
+        resolve.addEventListener('click', () => {
+          taskEl.value = item.resolve_task || '';
+          taskEl.focus();
+          syncDraft();
+        });
+        row.append(label, resolve);
+        debtList.append(row);
+      }
+    } catch (err) {
+      debtStatus.textContent = `Could not load the debt ledger: ${err?.message || err}`;
+    } finally {
+      debtBtn.disabled = false;
+    }
+  });
 
   wireCodeLookup(bodyEl.querySelector('.ca-explore'));
   setTimeout(() => taskEl.focus(), 0);

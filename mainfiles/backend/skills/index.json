@@ -52,6 +52,7 @@
         "tdd",
         "diagnosing-bugs",
         "code-review",
+        "ponytail",
         "handoff",
         "retro",
         "coding-guidelines"
@@ -565,6 +566,32 @@
         "create a pdf",
         "make a pdf",
         "generate a pdf"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Reuse-first code work: before writing code, stop at the first ladder rung that holds \u2014 need, existing code, stdlib, platform, installed dependency, one-liner, then the minimum that works with one small test. Review, audit, and debt-harvest commands included. Use when writing code, reviewing a change, auditing the repo, or listing shortcut debt.",
+      "id": "ponytail",
+      "invocation": "both",
+      "name": "Ponytail",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/ponytail/SKILL.md",
+      "tags": [
+        "ponytail",
+        "reuse-first",
+        "reuse-ladder",
+        "review",
+        "audit",
+        "debt"
+      ],
+      "triggers": [
+        "/ponytail-review",
+        "/ponytail-audit",
+        "/ponytail-debt",
+        "reuse ladder",
+        "reuse-first",
+        "shortcut debt"
       ]
     },
     {

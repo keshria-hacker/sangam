@@ -408,7 +408,8 @@ def test_report_gate_mutants_each_fail_their_own_item():
 
 def test_routing_benchmark_covers_all_new_skills_and_passes():
     result = run_routing_benchmark()
-    assert result["total"] == len(ROUTING_CASES) == 53
+    # P3-56: +3 cases (diagnosing-bugs, glossary, ponytail), 53 -> 56.
+    assert result["total"] == len(ROUTING_CASES) == 56
     assert result["failed"] == 0, f"routing mismatches: {result['failures']}"
     assert result["passed"] == result["total"]
     covered = {expected for _, expected in ROUTING_CASES}
@@ -423,7 +424,8 @@ def test_skill_index_includes_new_skills_and_check_passes():
     # Coordinator (2026-12-10, P3-54): the engineering pack gained
     # `diagnosing-bugs` + `glossary`, so the index count moves 39 -> 41
     # (P3-22 precedent — the pin moves when skills are added).
-    assert len(index["skills"]) == 41
+    # P3-56: the engineering pack gains `ponytail`, 41 -> 42.
+    assert len(index["skills"]) == 42
     by_id = {s["id"]: s for s in index["skills"]}
     for skill_id in NEW_SKILL_IDS:
         assert by_id[skill_id]["pack"] == "science-essentials"

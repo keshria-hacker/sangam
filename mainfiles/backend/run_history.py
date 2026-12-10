@@ -56,6 +56,9 @@ _RECORDED_STEP_KINDS = frozenset({
     # Phase 3 P3-37: the fresh-context review verdict step — the
     # run's recorded review, read back by GET /runs/{id}.
     "review",
+    # Phase 3 P3-56: the reuse-ladder rung step — the run's recorded
+    # rung, read back by GET /runs/{id}.
+    "reuse_ladder",
     # Phase 3 P3-43: the independent post-run verification verdict
     # step — the run's recorded verification, read back by
     # GET /runs/{id}.
