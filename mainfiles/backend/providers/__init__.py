@@ -307,9 +307,33 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
 
 
 async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None:
-    """Pick first available model (prefers Ollama)."""
+    """Pick first available model (prefers Ollama).
+
+    P3-28 (#31 open-notebook, ADAPT): a stored auto-assigned language
+    default (``provider_role_defaults``) wins when it is still in the
+    available list; otherwise the first available model is used, as
+    before. Any lookup failure falls back silently — the default must
+    never break chat.
+    """
     models = await list_models(db, user_id=user_id)
-    return models[0].id if models else None
+    if not models:
+        return None
+    if db is not None and user_id:
+        try:
+            from sqlalchemy import select as _select
+
+            from backend.api_routes.providers_routes import ProviderRoleDefault
+
+            rows = (await db.execute(_select(ProviderRoleDefault).where(
+                ProviderRoleDefault.user_id == user_id,
+            ))).scalars().all()
+            available = {m.id for m in models}
+            for row in rows:
+                if row.language_model and row.language_model in available:
+                    return row.language_model
+        except Exception:  # noqa: BLE001 — fall back to first available
+            pass
+    return models[0].id
 
 
 async def _stream_with_resilience(

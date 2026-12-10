@@ -62,6 +62,16 @@ const CHAT_IMAGE_CLIPBOARD_NAMES = new Map([
   ['image/png', 'pasted.png'], ['image/jpeg', 'pasted.jpg'], ['image/webp', 'pasted.webp'], ['image/gif', 'pasted.gif'],
 ]);
 
+// P3-28 (#31 open-notebook, ADAPT): notebook source picker state.
+// Module-level on purpose: creating a chat (or switching chats)
+// re-initialises the chat workspace closure, and closure-level state
+// would be lost — the picker would forget its notebook mid-conversation
+// (found by the P3-28 probe: the reopen rendered no sources). The
+// selection is therefore shared across chat tabs in the same page
+// session and resets on reload; the panel element itself stays
+// closure-local because it is DOM-bound.
+let chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
+
 function readStreamCitation(event) {
   const metadata = event.metadata?.citation ?? event.metadata;
   if (metadata && typeof metadata === 'object' && !Array.isArray(metadata) && Object.keys(metadata).length) {
@@ -161,6 +171,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   let projectUsesMemory = false;
   let chatUsesSavedMemory = true;
   let projectSource;
+  // P3-28: the picker panel is DOM-bound (closure-local); the picker
+  // *state* lives at module scope (see above) so it survives chat
+  // creation/switching.
+  let chatNotebookPickerPanel = null;
   let replyMediaChoice;
   let attachmentPreviewDialog;
   let displayedChatId;
@@ -194,6 +208,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       backendDownState: find('backendDownState'),
       fileChips: find('fileChips'),
       attachBtn: find('attachBtn'),
+      sourcesBtn: find('sourcesBtn'),
       fileInput: find('fileInput'),
       messageInput: find('messageInput'),
       sendBtn: find('sendBtn'),
@@ -1219,6 +1234,126 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     });
   }
 
+  /**
+   * P3-28 (#31 open-notebook, ADAPT): notebook source picker.
+   * A small panel above the composer: pick a notebook, then check
+   * exactly which of its sources this chat may use. Unchecked sources
+   * (and sources already `excluded` in the notebook) are dropped from
+   * the turn's RAG before retrieval. The panel is created lazily and
+   * reuses existing control classes; state lives in
+   * `chatNotebookPicker` and is read when the stream body is built.
+   */
+  function updateSourcesButton() {
+    const btn = elements.sourcesBtn;
+    if (!btn) return;
+    const { notebookId, excludedSourceIds } = chatNotebookPicker;
+    btn.setAttribute('aria-expanded', String(Boolean(chatNotebookPickerPanel && !chatNotebookPickerPanel.hidden)));
+    btn.title = notebookId
+      ? `Notebook sources — ${excludedSourceIds.length} source(s) excluded from this chat`
+      : 'Notebook sources — choose which notebook sources this chat may use';
+    btn.style.setProperty('--sources-excluded', excludedSourceIds.length ? '#D97757' : 'transparent');
+  }
+
+  function closeNotebookSourcePicker() {
+    if (chatNotebookPickerPanel) chatNotebookPickerPanel.hidden = true;
+    updateSourcesButton();
+  }
+
+  async function renderNotebookPickerSources(panel, notebookId) {
+    const box = panel.querySelector('[data-nb-picker-sources]');
+    if (!box) return;
+    box.innerHTML = '<p class="settings-hint">Loading sources…</p>';
+    try {
+      const data = await (await apiFetch(`/notebooks/${encodeURIComponent(notebookId)}/sources`)).json();
+      const sources = data.sources || [];
+      if (!panel.isConnected) return;
+      if (!sources.length) {
+        box.innerHTML = '<p class="settings-hint">This notebook has no sources yet — add some in Knowledge → Notebooks.</p>';
+        return;
+      }
+      box.innerHTML = sources.map((s) => {
+        const alreadyExcluded = s.context_mode === 'excluded';
+        const unchecked = chatNotebookPicker.excludedSourceIds.includes(s.id);
+        return `<label class="settings-hint" style="display:flex;gap:8px;align-items:center;">
+          <input type="checkbox" data-nb-picker-source="${escapeHtml(s.id)}"
+            ${alreadyExcluded || unchecked ? '' : 'checked'}
+            ${alreadyExcluded ? 'disabled' : ''}
+            aria-label="Include source ${escapeHtml(s.ref)}">
+          <span class="kn-chip">${escapeHtml(s.kind)}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.ref)}</span>
+          ${alreadyExcluded ? '<span>(excluded in notebook)</span>' : ''}
+        </label>`;
+      }).join('');
+      box.querySelectorAll('[data-nb-picker-source]').forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+          const id = checkbox.dataset.nbPickerSource;
+          const excluded = new Set(chatNotebookPicker.excludedSourceIds);
+          if (checkbox.checked) excluded.delete(id);
+          else excluded.add(id);
+          chatNotebookPicker.excludedSourceIds = [...excluded];
+          updateSourcesButton();
+        });
+      });
+    } catch {
+      if (panel.isConnected) box.innerHTML = '<p class="settings-hint">Could not load sources.</p>';
+    }
+  }
+
+  async function openNotebookSourcePicker() {
+    const composer = elements.composer;
+    if (!composer) return;
+    if (!chatNotebookPickerPanel) {
+      const panel = document.createElement('div');
+      panel.id = 'notebookSourcePicker';
+      panel.hidden = true;
+      panel.setAttribute('style', 'border:1px solid var(--hatch-widget-border, #444);border-radius:8px;padding:10px;margin-bottom:8px;');
+      panel.innerHTML = `
+        <div class="kn-mem-controls">
+          <select id="nbPickerSelect" class="provider-key-input flex-1" aria-label="Notebook for this chat">
+            <option value="">No notebook — use attached files only</option>
+          </select>
+          <button type="button" class="btn-secondary btn-sm" id="nbPickerClear">Clear</button>
+          <button type="button" class="btn-secondary btn-sm" id="nbPickerDone">Done</button>
+        </div>
+        <p class="settings-hint">Checked sources are shared with the AI for this chat; unchecked ones are excluded from retrieval. Sources already excluded in the notebook stay excluded.</p>
+        <div data-nb-picker-sources></div>`;
+      elements.fileChips?.after(panel);
+      chatNotebookPickerPanel = panel;
+      const select = panel.querySelector('#nbPickerSelect');
+      select.addEventListener('change', async () => {
+        const id = select.value || null;
+        chatNotebookPicker = { notebookId: id, excludedSourceIds: [] };
+        updateSourcesButton();
+        if (id) await renderNotebookPickerSources(panel, id);
+        else panel.querySelector('[data-nb-picker-sources]').innerHTML = '';
+      });
+      panel.querySelector('#nbPickerClear').addEventListener('click', () => {
+        chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
+        select.value = '';
+        panel.querySelector('[data-nb-picker-sources]').innerHTML = '';
+        updateSourcesButton();
+      });
+      panel.querySelector('#nbPickerDone').addEventListener('click', closeNotebookSourcePicker);
+    }
+    const panel = chatNotebookPickerPanel;
+    const wasHidden = panel.hidden;
+    if (wasHidden) {
+      try {
+        const data = await (await apiFetch('/notebooks')).json();
+        const notebooks = data.notebooks || [];
+        const select = panel.querySelector('#nbPickerSelect');
+        const current = chatNotebookPicker.notebookId || '';
+        select.innerHTML = '<option value="">No notebook — use attached files only</option>'
+          + notebooks.map((nb) => `<option value="${escapeHtml(nb.id)}" ${nb.id === current ? 'selected' : ''}>${escapeHtml(nb.name)}</option>`).join('');
+        if (current) await renderNotebookPickerSources(panel, current);
+      } catch {
+        panel.querySelector('[data-nb-picker-sources]').innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+      }
+    }
+    panel.hidden = !wasHidden;
+    updateSourcesButton();
+  }
+
   function rememberComposerDraft() {
     const id = getActiveChatId();
     const text = elements.messageInput?.value || '';
@@ -2226,6 +2361,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(replaceResponse ? { replace_response_id: replaceResponse.id } : {}),
       ...(retryAttemptId ? { retry_attempt_id: retryAttemptId } : {}),
       file_ids: fileIds,
+      // P3-28 (#31 open-notebook, ADAPT): notebook source picker —
+      // scope this turn's RAG to the picked notebook, minus unchecked
+      // sources. Read live so retries use the current picker.
+      ...(chatNotebookPicker.notebookId
+        ? { notebook_id: chatNotebookPicker.notebookId,
+            excluded_source_ids: [...chatNotebookPicker.excludedSourceIds] } : {}),
       ...(source ? { project_source: { project_id: source.project_id, kind: source.kind, id: source.id } } : {}),
       media_ids: mediaIds || [],
       ...(requireImageInput ? { require_image_input: true } : {}),
@@ -3198,6 +3339,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const updateCompareBar = () => { if (elements.compareBar) elements.compareBar.hidden = !getActiveChatId(); };
     elements.instructionsBtn?.addEventListener('click', (event) => openChatInstructions(event.currentTarget), { signal });
     elements.findBtn?.addEventListener('click', (event) => openChatFind(event.currentTarget), { signal });
+    // P3-28 (#31 open-notebook, ADAPT): notebook source picker.
+    elements.sourcesBtn?.addEventListener('click', () => void openNotebookSourcePicker(), { signal });
+    updateSourcesButton();
     const unsubscribeCompareBar = subscribeActiveChatId((chatId) => {
       showFailedTurn(null);
       if (getChatHistoryLoad().status === 'ready') {

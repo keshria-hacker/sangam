@@ -102,6 +102,12 @@ class ChatStreamRequest(BaseModel):
     model: str = Field(min_length=1, description="Model ID (required)")
     messages: list[ChatMessageIn] = Field(min_length=1, max_length=200, description="1-200 messages per request")
     file_ids: list[str] = Field(default_factory=list, max_length=10, description="Max 10 files per request")
+    # P3-28 (#31 open-notebook, ADAPT): notebook source picker — scope
+    # this turn's RAG to a notebook, with per-source exclusions on top
+    # of the sources' own context_mode. See notebooks_routes.
+    # notebook_chat_file_filter for the resolution rules.
+    notebook_id: str | None = Field(default=None, max_length=32, description="Notebook whose sources scope this turn's RAG")
+    excluded_source_ids: list[str] = Field(default_factory=list, max_length=50, description="Notebook source ids excluded from this turn's RAG")
     project_source: ProjectSourceIn | None = None
     temperature: float | None = Field(default=0.7, ge=0.0, le=2.0, description="Null uses the provider default")
     max_tokens: int | None = Field(default=None, gt=0, le=128_000, description="Max tokens to generate (1-128k); null = provider default")

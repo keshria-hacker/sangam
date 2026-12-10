@@ -266,6 +266,7 @@ async def chat_stream(  # noqa: PLR0912
         if (payload.reply_media != "audio" or payload.task_mode != "chat" or payload.regenerate
                 or payload.resume_prefix or payload.retry_attempt_id or payload.web_search
                 or payload.file_ids or payload.media_ids or payload.require_image_input or payload.project_source
+                or payload.notebook_id or payload.excluded_source_ids
                 or any(message.parts for message in payload.messages)):
             raise HTTPException(422, "Send one WAV with a new Chat turn and an audio reply. Remove other attachments and turn off web search.")
         if not payload.model.startswith("openai::"):
@@ -727,6 +728,29 @@ async def chat_stream(  # noqa: PLR0912
             file_id for ids in saved_attachments for file_id in ids.split(",")
             if len(file_id) == 12 and all(character in "0123456789abcdef" for character in file_id)
         ))[:10]
+    if audio_input is None and (payload.notebook_id or payload.excluded_source_ids):
+        # P3-28 (#31 open-notebook, ADAPT): notebook source picker.
+        # With no files attached, a notebook_id fills the turn's RAG
+        # from the notebook's non-excluded file sources; then every
+        # excluded file is dropped — before retrieval AND before the
+        # extracted-text fallback below, so excluded content reaches
+        # the model by neither path. Unknown notebooks / source ids
+        # resolve to empty sets, never an error: the picker is a
+        # filter, not a gate. Explicit file_ids still win over the
+        # notebook fill (the fill only runs when the list is empty).
+        from .notebooks_routes import notebook_chat_file_filter  # noqa: PLC0415 — lazy: avoids a route-module cycle
+        try:
+            included_ids, excluded_ids = await notebook_chat_file_filter(
+                db, current_user.id, payload.notebook_id or "",
+                payload.excluded_source_ids)
+        except Exception:  # noqa: BLE001 — a filter failure must not break chat
+            included_ids, excluded_ids = [], []
+        if not effective_file_ids:
+            effective_file_ids = list(dict.fromkeys(included_ids))[:10]
+        if excluded_ids:
+            excluded_set = set(excluded_ids)
+            effective_file_ids = [fid for fid in effective_file_ids
+                                  if fid not in excluded_set]
     if effective_file_ids:
         result = await db.execute(select(UploadedFile).where(
             UploadedFile.id.in_(effective_file_ids), rag_visible_to(current_user.id),

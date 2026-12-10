@@ -286,6 +286,12 @@ async function openNotebook(bodyEl, nbId) {
           <input type="text" id="nbTransformPrompt" class="provider-key-input flex-1" placeholder="Prompt, e.g. Summarize the key insights" aria-label="Transform prompt">
           <button class="btn-secondary" id="nbTransformBtn">Run transform</button>
         </div>
+        <div class="kn-mem-controls">
+          <strong>Built-in transforms</strong>
+          <span class="settings-hint">Summarise, timeline, FAQ, key claims — one click runs one and saves the result as a note.</span>
+          <button class="btn-secondary btn-sm" id="nbSeedLibraryBtn">Seed built-ins</button>
+        </div>
+        <div id="nbTransformLibrary" class="kn-mem-list"></div>
         <div id="nbTransforms" class="kn-mem-list"></div>
       </section>
     </div>`;
@@ -308,7 +314,8 @@ async function openNotebook(bodyEl, nbId) {
   panel.querySelector('#nbNoteBtn').addEventListener('click', () => addNote(bodyEl, panel, nbId, path));
   panel.querySelector('#nbFromChatBtn').addEventListener('click', () => noteFromChat(bodyEl, panel, nbId, path));
   panel.querySelector('#nbTransformBtn').addEventListener('click', () => runTransform(bodyEl, panel, nbId, path));
-  await Promise.all([loadSources(bodyEl, panel, nbId, path), loadNotes(panel, path), loadTransforms(panel, path)]);
+  panel.querySelector('#nbSeedLibraryBtn').addEventListener('click', () => seedTransformLibrary(panel, path));
+  await Promise.all([loadSources(bodyEl, panel, nbId, path), loadNotes(panel, path), loadTransforms(panel, path), loadTransformLibrary(panel, path)]);
 }
 
 async function loadSources(bodyEl, panel, id, path) {
@@ -522,6 +529,66 @@ function runTransform(bodyEl, panel, id, path) {
       loadTransforms(visible, path);
       loadNotes(visible, path);
     });
+}
+
+// P3-28 (#31 open-notebook, ADAPT): built-in transform library —
+// seed the four named transforms, then run any of them in one click.
+async function loadTransformLibrary(panel, path) {
+  const box = el(panel, 'nbTransformLibrary');
+  if (!box?.isConnected) return;
+  const isCurrent = beginRead(box);
+  try {
+    const [library, saved] = await Promise.all([
+      (await apiFetch(`${path}/transform-library`)).json(),
+      (await apiFetch(`${path}/saved-transforms`)).json(),
+    ]);
+    if (!isCurrent()) return;
+    const byName = new Map((saved.saved_transforms || []).map((t) => [t.name, t.id]));
+    const items = library.transforms || [];
+    box.innerHTML = items.length ? items.map((t) => {
+      const savedId = byName.get(t.name);
+      return `
+      <div class="nb-row">
+        <strong>${escapeHtml(t.name)}</strong>
+        <span class="kn-mem-content">${escapeHtml((t.prompt || '').slice(0, 120))}</span>
+        ${savedId
+          ? `<button class="btn-secondary btn-sm" data-nb-library-run="${escapeHtml(savedId)}" data-nb-library-name="${escapeHtml(t.name)}">Run</button>`
+          : '<span class="settings-hint">Seed built-ins to run</span>'}
+      </div>`;
+    }).join('') : '<p class="settings-hint">No built-in transforms.</p>';
+    box.querySelectorAll('[data-nb-library-run]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await apiFetch(`${path}/saved-transforms/${encodeURIComponent(btn.dataset.nbLibraryRun)}/run`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          showToast({ type: 'success', message: `"${btn.dataset.nbLibraryName}" saved as a note` });
+          await loadTransforms(panel, path);
+          await loadNotes(panel, path);
+        } catch (err) {
+          showToast({ type: 'error', message: `Transform failed: ${errMessage(err)}` });
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch {
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load the transform library.</p>';
+  }
+}
+
+async function seedTransformLibrary(panel, path) {
+  try {
+    const data = await (await apiFetch(`${path}/transform-library/seed`, { method: 'POST' })).json();
+    const created = (data.created || []).length;
+    showToast({ type: 'success', message: created ? `Seeded ${created} built-in transform(s)` : 'Built-in transforms already seeded' });
+    await loadTransformLibrary(panel, path);
+  } catch (err) {
+    showToast({ type: 'error', message: `Seed failed: ${errMessage(err)}` });
+  }
 }
 
 // ------------------------------------------------------------- memory tools

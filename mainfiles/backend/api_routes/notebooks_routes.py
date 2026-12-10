@@ -89,6 +89,11 @@ __all__ = [
     "create_saved_transform", "list_saved_transforms",
     "list_notebook_insights", "save_insight_as_note",
     "update_notebook_note", "extract_note_section", "expand_note_graph",
+    # P3-28 (#31 open-notebook, ADAPT): chat source picker filter,
+    # built-in transform library + one-click saved-transform run.
+    "notebook_chat_file_filter", "BUILTIN_TRANSFORMS",
+    "list_transform_library", "seed_transform_library",
+    "run_saved_transform",
 ]
 
 
@@ -588,6 +593,48 @@ async def _context_entries(
             entry["note"] = note_text
         entries.append(entry)
     return entries
+
+
+async def notebook_chat_file_filter(
+    db: AsyncSession, user_id: str, notebook_id: str,
+    excluded_source_ids: list[str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """P3-28 (#31 open-notebook, ADAPT): per-source picker for chat RAG.
+
+    Splits a notebook's RAG-addressable sources into
+    ``(included_file_ids, excluded_file_ids)``. File-kind sources
+    contribute their ``ref`` (the knowledge file id); url-kind sources
+    contribute their ingested ``file_id``. A source lands in the
+    excluded set when its ``context_mode`` is ``"excluded"`` or its id
+    is in ``excluded_source_ids`` (the chat picker's explicit
+    un-checks). Note/chat-kind sources have no Chroma chunks, so they
+    contribute nothing here — their exclusion is still honoured by
+    notebook retrieve (``_context_entries``). Unknown source ids are
+    ignored, never an error; a missing notebook yields ([], []).
+    """
+    extra = set(excluded_source_ids or [])
+    rows = (await db.execute(
+        select(NotebookSource).where(
+            NotebookSource.user_id == user_id,
+            NotebookSource.notebook_id == notebook_id)
+        .order_by(NotebookSource.created_at, NotebookSource.id)
+    )).scalars().all()
+    included: list[str] = []
+    excluded: list[str] = []
+    for source in rows:
+        if source.kind == "file":
+            file_id = source.ref
+        elif source.kind == "url":
+            file_id = source.file_id
+        else:
+            continue
+        if not file_id:
+            continue
+        if source.context_mode == "excluded" or source.id in extra:
+            excluded.append(file_id)
+        else:
+            included.append(file_id)
+    return included, excluded
 
 
 # ---------------------------------------------------------------- notebooks
@@ -1264,17 +1311,18 @@ class TransformIn(BaseModel):
     source_ids: list[str] | None = None
 
 
-@router.post("/notebooks/{nb_id}/transforms", status_code=201)
-async def run_notebook_transform(
-    nb_id: str, payload: TransformIn,
-    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
-):
-    """Render prompt + selected source texts through the default model.
-    Stores the output as a transform AND as a note (never ephemeral).
-    No model -> 503, never fake output."""
-    notebook = await _get_notebook(db, user.id, nb_id)
-    entries = await _context_entries(db, user.id, notebook, q="",
-                                     source_ids=payload.source_ids)
+async def _execute_transform(  # noqa: PLR0913 — shared transform runner: db + identity + name/prompt + sources
+    db: AsyncSession, user_id: str, notebook: Notebook,
+    name: str, prompt: str, *, source_ids: list[str] | None,
+) -> tuple[NotebookTransform, NotebookNote]:
+    """P3-28 (#31 open-notebook, ADAPT): shared transform execution
+    for the ad-hoc ``POST /transforms`` and the one-click
+    saved-transform run. Renders prompt + selected source texts
+    through the default model and stores the output as a transform
+    AND as a note (never ephemeral), plus one insight row per source.
+    No model -> 503, never fake output. Callers commit."""
+    entries = await _context_entries(db, user_id, notebook, q="",
+                                     source_ids=source_ids)
     blocks = []
     for entry in entries:
         if entry.get("text"):
@@ -1285,9 +1333,9 @@ async def run_notebook_transform(
         output = await extract_llm.complete_text(
             db,
             [{"role": "user",
-              "content": f"{payload.prompt}\n\n--- SOURCES ---\n{context}"}],
+              "content": f"{prompt}\n\n--- SOURCES ---\n{context}"}],
             max_tokens=4000,
-            user_id=user.id,
+            user_id=user_id,
         )
     except Exception as exc:  # noqa: BLE001 — provider failure is a 503
         raise HTTPException(
@@ -1297,27 +1345,43 @@ async def run_notebook_transform(
             status_code=503,
             detail="No model is configured, so transforms are unavailable.")
     transform = NotebookTransform(
-        id=_new_id("nbt"), notebook_id=notebook.id, user_id=user.id,
-        name=payload.name, prompt=payload.prompt, output=output,
-        source_ids=json.dumps(payload.source_ids or []))
+        id=_new_id("nbt"), notebook_id=notebook.id, user_id=user_id,
+        name=name, prompt=prompt, output=output,
+        source_ids=json.dumps(source_ids or []))
     db.add(transform)
     note = NotebookNote(
-        id=_new_id("nbn"), notebook_id=notebook.id, user_id=user.id,
-        title=payload.name, content=output)
+        id=_new_id("nbn"), notebook_id=notebook.id, user_id=user_id,
+        title=name, content=output)
     db.add(note)
     # Insight rows: the transform output is also recorded per
     # source, so it can be promoted to a note independently of the
     # transform's own note (insight != note).
-    insight_source_ids = payload.source_ids or [e.get("source_id") for e in entries if e.get("source_id")]
+    insight_source_ids = source_ids or [e.get("source_id") for e in entries if e.get("source_id")]
     if insight_source_ids:
         for sid in insight_source_ids:
             db.add(NotebookInsight(
-                id=_new_id("nbi"), notebook_id=notebook.id, user_id=user.id,
-                source_id=sid, transform_name=payload.name, content=output))
+                id=_new_id("nbi"), notebook_id=notebook.id, user_id=user_id,
+                source_id=sid, transform_name=name, content=output))
     else:
         db.add(NotebookInsight(
-            id=_new_id("nbi"), notebook_id=notebook.id, user_id=user.id,
-            source_id=None, transform_name=payload.name, content=output))
+            id=_new_id("nbi"), notebook_id=notebook.id, user_id=user_id,
+            source_id=None, transform_name=name, content=output))
+    await db.flush()
+    return transform, note
+
+
+@router.post("/notebooks/{nb_id}/transforms", status_code=201)
+async def run_notebook_transform(
+    nb_id: str, payload: TransformIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Render prompt + selected source texts through the default model.
+    Stores the output as a transform AND as a note (never ephemeral).
+    No model -> 503, never fake output."""
+    notebook = await _get_notebook(db, user.id, nb_id)
+    transform, note = await _execute_transform(
+        db, user.id, notebook, payload.name, payload.prompt,
+        source_ids=payload.source_ids)
     await db.commit()
     await db.refresh(transform)
     await db.refresh(note)
@@ -1336,3 +1400,115 @@ async def list_notebook_transforms(
         .order_by(desc(NotebookTransform.created_at), desc(NotebookTransform.id))
     )).scalars().all()
     return {"transforms": [_transform_out(r) for r in rows]}
+
+
+# ------------------------------------------------- built-in transform library
+# P3-28 (#31 open-notebook, ADAPT): named, reusable content
+# transformations (summarise, extract timeline, FAQ, key claims) as
+# prompt templates. Seeded into the notebook's own saved transforms
+# on demand — the library itself stores no rows, so a notebook that
+# never seeds it gains nothing, and seeding twice is a no-op.
+BUILTIN_TRANSFORMS: tuple[dict[str, str], ...] = (
+    {"key": "summarise",
+     "name": "Summarise",
+     "prompt": "Summarise the sources below. Lead with the main point in "
+               "one paragraph, then list the supporting points as bullets. "
+               "Do not add facts that are not in the sources."},
+    {"key": "timeline",
+     "name": "Extract timeline",
+     "prompt": "Extract a timeline from the sources below. List events in "
+               "chronological order with their dates (or 'undated' when no "
+               "date is given), one event per line. Do not invent dates."},
+    {"key": "faq",
+     "name": "FAQ",
+     "prompt": "Write a short FAQ from the sources below: the questions a "
+               "reader would ask, each with a concise answer grounded in "
+               "the sources. Do not add facts that are not in the sources."},
+    {"key": "key-claims",
+     "name": "Key claims",
+     "prompt": "List the key claims made in the sources below, one per "
+               "line, each followed by the evidence the source gives for "
+               "it. Flag any claim the sources do not support."},
+)
+
+
+@router.get("/notebooks/{nb_id}/transform-library")
+async def list_transform_library(
+    nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """List the built-in transforms with whether each is already saved
+    in this notebook (matched by name)."""
+    notebook = await _get_notebook(db, user.id, nb_id)
+    saved = (await db.execute(
+        select(NotebookSavedTransform.name).where(
+            NotebookSavedTransform.notebook_id == notebook.id)
+    )).scalars().all()
+    saved_names = set(saved)
+    return {"transforms": [
+        {"key": item["key"], "name": item["name"],
+         "prompt": item["prompt"], "saved": item["name"] in saved_names}
+        for item in BUILTIN_TRANSFORMS
+    ]}
+
+
+@router.post("/notebooks/{nb_id}/transform-library/seed", status_code=201)
+async def seed_transform_library(
+    nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Seed the missing built-in transforms as saved transforms for
+    this notebook. Idempotent by name: re-seeding creates nothing and
+    returns the same rows with ``created: []``."""
+    notebook = await _get_notebook(db, user.id, nb_id)
+    existing = (await db.execute(
+        select(NotebookSavedTransform).where(
+            NotebookSavedTransform.notebook_id == notebook.id)
+    )).scalars().all()
+    by_name = {row.name: row for row in existing}
+    created: list[NotebookSavedTransform] = []
+    for item in BUILTIN_TRANSFORMS:
+        if item["name"] in by_name:
+            continue
+        row = NotebookSavedTransform(
+            id=_new_id("nbt"), notebook_id=notebook.id, user_id=user.id,
+            name=item["name"], prompt=item["prompt"], apply_default=False)
+        db.add(row)
+        created.append(row)
+    if created:
+        await db.commit()
+        for row in created:
+            await db.refresh(row)
+    rows = (await db.execute(
+        select(NotebookSavedTransform).where(
+            NotebookSavedTransform.notebook_id == notebook.id,
+            NotebookSavedTransform.name.in_([i["name"] for i in BUILTIN_TRANSFORMS]))
+        .order_by(NotebookSavedTransform.created_at, NotebookSavedTransform.id)
+    )).scalars().all()
+    return {"saved_transforms": [_saved_transform_out(r) for r in rows],
+            "created": [_saved_transform_out(r) for r in created]}
+
+
+class RunSavedTransformIn(BaseModel):
+    source_ids: list[str] | None = None
+
+
+@router.post("/notebooks/{nb_id}/saved-transforms/{transform_id}/run", status_code=201)
+async def run_saved_transform(
+    nb_id: str, transform_id: str, payload: RunSavedTransformIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """One-click run of a saved transform over ``source_ids`` (or all
+    non-excluded sources when omitted). Same storage and 503 contract
+    as the ad-hoc transform run: transform + note + insight rows."""
+    notebook = await _get_notebook(db, user.id, nb_id)
+    saved = await db.get(NotebookSavedTransform, transform_id)
+    if saved is None or saved.notebook_id != notebook.id:
+        raise HTTPException(status_code=404, detail="Saved transform not found")
+    transform, note = await _execute_transform(
+        db, user.id, notebook, saved.name, saved.prompt,
+        source_ids=payload.source_ids)
+    await db.commit()
+    await db.refresh(transform)
+    await db.refresh(note)
+    await _rebuild_note_index(db, notebook.id)
+    return {"transform": _transform_out(transform),
+            "note": _note_out(note, with_links=True)}

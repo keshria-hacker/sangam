@@ -1,14 +1,28 @@
 """
 api_routes/providers_routes.py — provider key management, live model refresh,
 web search, and inaccessible-model maintenance endpoints.
+
+P3-28 (#31 open-notebook, ADAPT): provider role defaults — after a
+provider key tests successfully, "auto-assign defaults" records which
+catalogue model serves the language role and which (if any) serves the
+embedding role. The language default is consulted by
+``providers.default_model_id``; the embedding default is recorded only
+(Sangam embeddings stay local ONNX MiniLM — wiring provider embeddings
+into the Chroma embedding function is out of scope). The table lives
+here, following the route-module-registers-tables precedent; it needs
+one Alembic revision (coordinator adds it).
 """
+from datetime import UTC, datetime
+
 from fastapi import Depends, HTTPException
+from sqlalchemy import DateTime, String
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
 
 from .. import llm, websearch
 from ..auth import get_current_user
 from ..config import APP_VERSION, PROJECT_ROOT, settings
-from ..database import get_db
+from ..database import Base, get_db
 from ..models import ProviderKey
 from ..schemas import (
     ProviderKeyIn,
@@ -18,6 +32,55 @@ from ..schemas import (
     RefreshModelsOut,
 )
 from .common import logger, router
+
+
+class ProviderRoleDefault(Base):
+    """P3-28 (#31 open-notebook, ADAPT): per-account role assignment
+    for one provider, written only by a successful auto-assign (test
+    first, assign second). ``language_model`` / ``embedding_model``
+    are app-side ids (``provider::raw``) so they match
+    ``providers.list_models`` output. ``embedding_source`` is
+    ``"provider"`` when a provider embedding model was found, else
+    ``"local"`` (Sangam's local embedding model)."""
+
+    __tablename__ = "provider_role_defaults"
+
+    provider_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    language_model: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    embedding_model: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    embedding_source: Mapped[str] = mapped_column(String(16), default="local")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+def _role_default_out(row: ProviderRoleDefault) -> dict:
+    return {
+        "provider_id": row.provider_id,
+        "language_model": row.language_model,
+        "embedding_model": row.embedding_model,
+        "embedding_source": row.embedding_source,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _pick_role_models(provider_id: str, models: list[dict]) -> tuple[str | None, str | None, str]:
+    """P3-28: deterministic role pick over a tested catalogue.
+    Language = first model whose id does not contain "embed";
+    embedding = first model whose id does (case-insensitive).
+    Without an embedding model the embedding role stays local."""
+    language = None
+    embedding = None
+    for model in models:
+        raw = str(model.get("id", ""))
+        if not raw:
+            continue
+        app_id = f"{provider_id}::{raw}"
+        if "embed" in raw.lower():
+            if embedding is None:
+                embedding = app_id
+        elif language is None:
+            language = app_id
+    return language, embedding, ("provider" if embedding else "local")
 
 
 @router.get("/settings/providers", response_model=list[ProviderKeyOut])
@@ -129,6 +192,15 @@ async def test_provider_key(
     if not api_key:
         raise HTTPException(status_code=422, detail="API key cannot be blank")
 
+    return await _test_provider_key_models(provider_id, api_key)
+
+
+async def _test_provider_key_models(provider_id: str, api_key: str) -> RefreshModelsOut:
+    """P3-28: shared key test behind the key-test endpoint and
+    auto-assign — one fetch-then-probe behaviour (SG-0397): an empty
+    catalogue fetch is followed by a key probe so a rejected key is
+    distinguishable from an empty catalogue or an unreachable
+    provider. Never raises for a transient blip (success=False)."""
     config = llm.registry.get_config(provider_id)
     if config is None:
         raise HTTPException(status_code=404, detail="Provider not found")
@@ -149,7 +221,7 @@ async def test_provider_key(
             timeout_seconds=20.0,
         )
         if not models:
-            from ..providers.model_discovery import probe_provider_key
+            from ..providers.model_discovery import probe_provider_key  # noqa: PLC0415 — lazy: discovery imports httpx
 
             probe = await probe_provider_key(api_key, config)
             if probe.outcome == "invalid_key":
@@ -175,6 +247,71 @@ async def test_provider_key(
     except Exception as exc:  # noqa: BLE001 — never 5xx on a transient blip
         logger.warning("test_provider_key(%s) failed: %s", provider_id, exc)
         return RefreshModelsOut(provider_id=provider_id, success=False, count=0, models=[])
+
+
+@router.post("/settings/providers/{provider_id}/auto-assign")
+async def auto_assign_provider_defaults(
+    provider_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P3-28 (#31 open-notebook, ADAPT): test the linked key, then
+    assign language/embedding roles automatically — open-notebook's
+    "Auto-assign Defaults" pattern. A failing test assigns NOTHING
+    (``success: false``, no row written). Language = first
+    non-embedding catalogue model; embedding = first model with
+    "embed" in its id, else the role stays local. The stored language
+    model is consulted by ``providers.default_model_id``."""
+    from ..providers.config_validation import validate_provider_configuration  # noqa: PLC0415 — lazy: matches the key endpoints' pattern
+
+    report = validate_provider_configuration(provider_id, api_key="x")
+    if not report.checks.get("registered"):
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
+    if report.checks.get("local"):
+        raise HTTPException(status_code=400, detail="Local runtimes don't use an API key")
+
+    keys = await llm.get_db_keys(db, user_id=user.id)
+    api_key = keys.get(provider_id)
+    if not api_key:
+        raise HTTPException(status_code=400, detail="No API key linked for this provider")
+
+    result = await _test_provider_key_models(provider_id, api_key)
+    if not result.success:
+        return {"provider_id": provider_id, "success": False,
+                "count": 0, "models": [],
+                "key_invalid": result.key_invalid, "assigned": None}
+    raw_models = [{"id": m.id, "name": m.name} for m in result.models]
+    language, embedding, embedding_source = _pick_role_models(provider_id, raw_models)
+    row = await db.get(ProviderRoleDefault, (provider_id, user.id))
+    if row is None:
+        row = ProviderRoleDefault(provider_id=provider_id, user_id=user.id)
+        db.add(row)
+    row.language_model = language
+    row.embedding_model = embedding
+    row.embedding_source = embedding_source
+    row.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(row)
+    return {"provider_id": provider_id, "success": True,
+            "count": result.count,
+            "models": [{"id": m.id, "name": m.name} for m in result.models],
+            "assigned": _role_default_out(row)}
+
+
+@router.get("/settings/providers/{provider_id}/role-defaults")
+async def get_provider_role_defaults(
+    provider_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P3-28: read the stored auto-assigned roles for one provider.
+    404 when nothing was ever assigned (and for unknown providers)."""
+    if provider_id not in llm.list_providers_static():
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
+    row = await db.get(ProviderRoleDefault, (provider_id, user.id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="No role defaults assigned for this provider")
+    return _role_default_out(row)
 
 
 @router.delete("/settings/providers/{provider_id}/key", status_code=204)

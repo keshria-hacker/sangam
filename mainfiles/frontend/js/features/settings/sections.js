@@ -78,6 +78,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         </button>
         ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Auto-assign defaults — test the key, then set the language and embedding models" aria-label="Auto-assign defaults" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles"></i></button>` : ''}
       </div>`;
   }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {
@@ -168,6 +169,33 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       } catch (err) {
         showToast({ type: 'error', title: 'Could not refresh models', message: err?.message || String(err) });
         btn.innerHTML = '<i class="fa-solid fa-rotate"></i>';
+      }
+    });
+  });
+
+  // P3-28 (#31 open-notebook, ADAPT): auto-assign defaults — test the
+  // linked key, then record the language/embedding role models.
+  list.querySelectorAll('.auto-assign-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pid = btn.dataset.provider;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+      try {
+        const data = await (await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/auto-assign`, { method: 'POST' })).json();
+        if (!data.success) {
+          showToast({ type: 'error', title: `Could not auto-assign ${providerLabel(pid)}`,
+            message: data.key_invalid ? 'The linked key was rejected — re-enter it and try again.' : 'The provider test failed, so nothing was assigned.' });
+        } else {
+          const assigned = data.assigned || {};
+          const language = assigned.language_model || 'none';
+          const embedding = assigned.embedding_source === 'provider' ? assigned.embedding_model : 'local embedding';
+          showToast({ type: 'success', title: `Defaults assigned for ${providerLabel(pid)}`,
+            message: `Language: ${language}; embedding: ${embedding}.` });
+        }
+        await loadProvidersAndModels();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not auto-assign defaults', message: err?.message || String(err) });
+      } finally {
+        btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i>';
       }
     });
   });
