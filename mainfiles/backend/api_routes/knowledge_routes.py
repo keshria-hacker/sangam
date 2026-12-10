@@ -18,13 +18,26 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.crawl_job import (
     clear_crawl_resume_state,
     load_crawl_resume_state,
     save_crawl_resume_state,
+)
+from backend.kb_sync import (  # noqa: F401 — top-level on purpose: importing
+    # this module registers WatchedFolder/WatchedFile with
+    # Base.metadata, so init_db's create_all creates the tables on
+    # every startup (same pattern as the crawl_job import above).
+    WatchedFile,
+    WatchedFolder,
+    WatchedFolderError,
+    _new_id as _kb_new_id,
+    delete_watched_folder_files,
+    resolve_allowed_path,
+    sync_watched_folder,
+    watched_folder_out,
 )
 from ..auth import get_current_user
 from ..code_graph import ensure_fresh_graph
@@ -460,6 +473,175 @@ async def ingest_url(
         "deduped": False,
         "note": "HTML boilerplate may survive extraction; this is a text stripper, not a reader mode.",
     }
+
+
+# ------------------------------------------------- watched folders (P3-38)
+
+async def _watched_files_count(db: AsyncSession, source_id: str) -> int:
+    return int((await db.scalar(
+        select(func.count()).select_from(WatchedFile).where(
+            WatchedFile.source_id == source_id))) or 0)
+
+
+async def _own_watched_folder(db: AsyncSession, user_id: str, source_id: str):
+    """A watched folder owned by the caller, or None (another
+    account's source is indistinguishable from a missing one)."""
+    source = await db.get(WatchedFolder, source_id)
+    if source is None or source.user_id != user_id:
+        return None
+    return source
+
+
+@router.post("/knowledge/watched-folders")
+async def create_watched_folder(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Create a watched-folder source and run its first sync (P3-38,
+    D-P338-3/4). The path must be an existing directory inside the
+    workspace root (422 otherwise); a second source for the same
+    resolved path is a 409. Returns the source + its sync-status row
+    and the initial sync summary."""
+    raw_path = ((payload or {}).get("path") or "").strip()
+    name = str((payload or {}).get("name") or "").strip()[:200]
+    if not raw_path:
+        raise HTTPException(status_code=422, detail="path is required")
+    try:
+        resolved = resolve_allowed_path(raw_path)
+    except WatchedFolderError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    existing = (await db.execute(
+        select(WatchedFolder).where(
+            WatchedFolder.user_id == user.id,
+            WatchedFolder.path == str(resolved))
+    )).scalars().first()
+    if existing is not None:
+        raise HTTPException(
+            status_code=409, detail="That folder is already watched")
+    source = WatchedFolder(
+        id=_kb_new_id("wf"),
+        user_id=user.id,
+        name=name or resolved.name,
+        path=str(resolved),
+        enabled=True,
+    )
+    db.add(source)
+    await db.commit()
+    await db.refresh(source)
+    summary = await sync_watched_folder(db, source)
+    await db.commit()
+    await db.refresh(source)
+    return {"source": watched_folder_out(
+        source, await _watched_files_count(db, source.id)),
+        "sync": summary}
+
+
+@router.get("/knowledge/watched-folders")
+async def list_watched_folders(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """The caller's watched folders, each with its sync-status row."""
+    sources = (await db.execute(
+        select(WatchedFolder).where(WatchedFolder.user_id == user.id)
+        .order_by(WatchedFolder.created_at, WatchedFolder.id)
+    )).scalars().all()
+    out = []
+    for source in sources:
+        out.append(watched_folder_out(
+            source, await _watched_files_count(db, source.id)))
+    return {"sources": out}
+
+
+@router.get("/knowledge/watched-folders/{source_id}")
+async def get_watched_folder(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """One watched folder + the files it currently mirrors."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    files = (await db.execute(
+        select(WatchedFile).where(WatchedFile.source_id == source.id)
+        .order_by(WatchedFile.rel_path)
+    )).scalars().all()
+    return {
+        "source": watched_folder_out(
+            source, len(files)),
+        "files": [{
+            "rel_path": f.rel_path, "file_id": f.file_id,
+            "size_bytes": f.size_bytes,
+            "last_synced_at": f.last_synced_at.isoformat()
+            if f.last_synced_at else None,
+        } for f in files],
+    }
+
+
+@router.post("/knowledge/watched-folders/{source_id}/sync")
+async def sync_watched_folder_now(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Manual "Sync now" (P3-38, D-P338-3): re-scan the folder and
+    ingest only what changed. A disabled source is a 409 — enable it
+    first. Returns the source + the sync summary."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    if not source.enabled:
+        raise HTTPException(
+            status_code=409, detail="Watched folder is disabled; enable it to sync")
+    summary = await sync_watched_folder(db, source)
+    await db.commit()
+    await db.refresh(source)
+    return {"source": watched_folder_out(
+        source, await _watched_files_count(db, source.id)),
+        "sync": summary}
+
+
+@router.patch("/knowledge/watched-folders/{source_id}")
+async def update_watched_folder(
+    source_id: str,
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Rename and/or enable/disable a watched folder. Disabling stops
+    manual sync (409 on sync) but keeps the mirrored files retrievable
+    until the source is deleted."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    if (payload or {}).get("name") is not None:
+        source.name = str(payload["name"]).strip()[:200] or source.name
+    if (payload or {}).get("enabled") is not None:
+        source.enabled = bool(payload["enabled"])
+    await db.commit()
+    await db.refresh(source)
+    return {"source": watched_folder_out(
+        source, await _watched_files_count(db, source.id))}
+
+
+@router.delete("/knowledge/watched-folders/{source_id}")
+async def delete_watched_folder(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Delete a watched folder and its mirrored files (D-P338-8):
+    the source's chunks and ``UploadedFile`` rows are removed, so the
+    folder's content stops being retrievable."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    removed = await delete_watched_folder_files(db, source)
+    await db.delete(source)
+    await db.commit()
+    return {"deleted": source_id, "files_removed": removed}
 
 
 # ------------------------------------------------------------ deep crawl

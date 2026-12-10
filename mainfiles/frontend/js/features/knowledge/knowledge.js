@@ -54,6 +54,9 @@ const SECTIONS = [
   { id: 'tools', label: 'Memory tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
   { id: 'pack', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
   { id: 'crawl', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
+  // P3-38: watched folders — incremental KB sync (manual Sync now +
+  // sync-on-create; no background watcher).
+  { id: 'sync', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are re-ingested.' },
 ];
 
 // Each mounted Knowledge workspace owns its graph and outstanding reads.
@@ -270,6 +273,7 @@ export async function renderKnowledgeTab(bodyEl) {
     research: async () => (await import('./research.js')).renderResearchWorkspace,
     projects: async () => (await import('./projects.js')).renderProjectsWorkspace,
     learnings: async () => (await import('./learnings.js')).renderLearningsWorkspace,
+    sync: async () => (await import('./watched_folders.js')).renderWatchedFoldersWorkspace,
   };
 
   async function loadSection(container, section) {
@@ -400,6 +404,9 @@ export async function renderKnowledgeTab(bodyEl) {
   const learningsMount = document.createElement('div');
   learningsMount.setAttribute('data-kn-mount', '');
   panel('learnings').append(learningsMount);
+  const syncMount = document.createElement('div');
+  syncMount.setAttribute('data-kn-mount', '');
+  panel('sync').append(syncMount);
 
   // REF-6: section activator for palette/aliases/deep links. 'study' is
   // the legacy section id for Learn (ALIASES.learn, palette "Open Learn
