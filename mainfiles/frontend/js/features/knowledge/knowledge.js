@@ -30,6 +30,12 @@ const TYPE_COLORS = {
   document: '#3b82f6',
   code: '#22c55e',
   chat: '#f59e0b',
+  // P3-39: node types enrichment deltas can introduce (file/module
+  // nodes from code enrichers, entity nodes, web source nodes).
+  file: '#14b8a6',
+  module: '#64748b',
+  source: '#0ea5e9',
+  entity: '#ec4899',
 };
 
 // REF-6: Knowledge sub-tabs — the same sub-tab treatment Work/Create
@@ -67,6 +73,8 @@ export async function renderKnowledgeTab(bodyEl) {
   const state = {
     graphData: { nodes: [], edges: [], stats: {} }, includeCode: false,
     selectedNode: null, zoom: 1, searchTimer: null, graphRequest: 0, searchRequest: 0,
+    // P3-39: the enricher registry, fetched once for the node menu.
+    enrichers: null, enrichersPromise: null,
     memoryActions: new Set(),
     // SG-0086/SG-0033 canvas keyboard navigation: roving-tabindex node id
     // (the single Tab stop in the graph), which node focus arrived from
@@ -1016,6 +1024,100 @@ function applyZoom(bodyEl) {
   g.setAttribute('transform', `translate(${cx},${cy}) scale(${zoom}) translate(${-cx},${-cy})`);
 }
 
+// --- Graph enrichers (P3-39, #76 flowsint pattern) -------------------------
+// The node menu lists the registry entries for the selected node's
+// type; running one merges the returned delta into the graph the user
+// already has — pure addition, never a rewrite (D-P339-5). A failed
+// run leaves the graph untouched and reports in the panel (D-P339-6).
+
+function enrichNodeKind(nodeId) {
+  if (nodeId.startsWith('file:')) return 'file';
+  if (nodeId.startsWith('code:')) return 'symbol';
+  if (nodeId.startsWith('ent:')) return 'entity';
+  return null;
+}
+
+function enrichersForNode(enrichers, nodeId) {
+  const kind = enrichNodeKind(nodeId);
+  if (!kind) return [];
+  return (enrichers || []).filter((e) => (e.input_types || []).includes(kind)
+    // D-P339-3: file enrichers also accept a symbol node — a symbol
+    // belongs to exactly one file, so the resolution is unambiguous.
+    || (kind === 'symbol' && (e.input_types || []).includes('file')));
+}
+
+async function ensureEnrichers(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  if (state.enrichers) return state.enrichers;
+  if (!state.enrichersPromise) {
+    state.enrichersPromise = (async () => {
+      try {
+        const data = await (await apiFetch('/knowledge/graph/enrichers')).json();
+        state.enrichers = data.enrichers || [];
+      } catch {
+        state.enrichers = [];
+      }
+      return state.enrichers;
+    })();
+  }
+  return state.enrichersPromise;
+}
+
+async function runEnricher(bodyEl, nodeId, enricherId, btn) {
+  const state = knowledgeStates.get(bodyEl);
+  const panel = bodyEl.querySelector('#knDetail');
+  const status = panel?.querySelector('[data-kn-enrich-status]');
+  btn.disabled = true;
+  if (status) status.textContent = 'Running…';
+  try {
+    const data = await (await apiFetch('/knowledge/graph/enrich', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ node_id: nodeId, enricher: enricherId }),
+    })).json();
+    if (!panel.isConnected) return;
+    if ((data.errors || []).length) {
+      const msg = data.errors[0].error || 'Enricher failed.';
+      if (status) status.textContent = msg;
+      showToast({ type: 'error', title: msg });
+      return;
+    }
+    // Merge the delta: only nodes/edges the graph does not already
+    // have, by id / from+to+type. Nothing is removed or rewritten.
+    const seenNodes = new Set((state.graphData.nodes || []).map((n) => n.id));
+    let addedNodes = 0;
+    for (const n of data.nodes || []) {
+      if (!seenNodes.has(n.id)) { seenNodes.add(n.id); state.graphData.nodes.push(n); addedNodes += 1; }
+    }
+    const seenEdges = new Set((state.graphData.edges || [])
+      .map((e) => `${e.from}|${e.to}|${e.type}`));
+    let addedEdges = 0;
+    for (const e of data.edges || []) {
+      const key = `${e.from}|${e.to}|${e.type}`;
+      if (!seenEdges.has(key)) { seenEdges.add(key); state.graphData.edges.push(e); addedEdges += 1; }
+    }
+    const msg = addedNodes || addedEdges
+      ? `Added ${addedNodes} node(s), ${addedEdges} connection(s).`
+      // The delta can name neighbours the graph already holds (the
+      // base graph loads every symbol/relation it can fit): report
+      // that honestly instead of the delta's counts.
+      : `Already in the graph (${(data.nodes || []).length} neighbour(s) found).`;
+    showToast({ type: 'success', title: msg });
+    renderDetail(bodyEl);
+    layoutAndRender(bodyEl);
+    // renderDetail rebuilds the panel, so the status is written
+    // after it — writing before would be wiped by the re-render.
+    const freshStatus = bodyEl.querySelector('#knDetail [data-kn-enrich-status]');
+    if (freshStatus) freshStatus.textContent = msg;
+  } catch (err) {
+    const msg = err?.message || String(err);
+    if (panel.isConnected && status) status.textContent = msg;
+    showToast({ type: 'error', title: msg });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function renderDetail(bodyEl) {
   const state = knowledgeStates.get(bodyEl);
   const { graphData, selectedNode } = state;
@@ -1037,6 +1139,11 @@ function renderDetail(bodyEl) {
     .map(([k, v]) => `<div class="insp-row"><span>${escapeHtml(k)}</span><strong>${escapeHtml(String(v).slice(0, 80))}</strong></div>`)
     .join('');
 
+  // P3-39: enrichers for this node (registry fetched once, lazily —
+  // the menu appears when it arrives; kinds with no enrichers get
+  // no section rather than a dead menu).
+  const enrichers = enrichersForNode(state.enrichers || [], nd.id);
+
   panel.innerHTML = `
     <div class="kn-detail-head">
       <span class="kn-chip" style="--chip-color:${TYPE_COLORS[nd.type] || '#888'}">
@@ -1052,7 +1159,11 @@ function renderDetail(bodyEl) {
           <i class="fa-solid fa-circle" style="color:${TYPE_COLORS[r.type] || '#888'}"></i>
           ${escapeHtml((r.label || r.id).slice(0, 40))}
           <small>${escapeHtml(r.edgeType || '')}</small>
-        </button></li>`).join('')}</ul>` : '<p class="settings-hint">No connections.</p>'}`;
+        </button></li>`).join('')}</ul>` : '<p class="settings-hint">No connections.</p>'}
+    ${enrichers.length ? `<h5>Expand</h5>
+      <div>${enrichers.map((e) => `
+        <button class="btn-secondary" type="button" data-enricher="${escapeHtml(e.id)}" title="${escapeHtml(e.description || '')}">${escapeHtml(e.label)}</button>`).join('')}</div>
+      <p class="settings-hint" data-kn-enrich-status></p>` : ''}`;
 
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
     const closedId = state.selectedNode?.id;
@@ -1074,6 +1185,18 @@ function renderDetail(bodyEl) {
       || fallback;
     target?.focus();
   });
+  panel.querySelectorAll('[data-enricher]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      void runEnricher(bodyEl, nd.id, btn.dataset.enricher, btn);
+    });
+  });
+  // P3-39: the registry arrives lazily; re-render the panel once it
+  // lands so the Expand menu appears without another click.
+  if (!state.enrichers) {
+    void ensureEnrichers(bodyEl).then(() => {
+      if (state.selectedNode?.id === nd.id && panel.isConnected) renderDetail(bodyEl);
+    });
+  }
   panel.querySelectorAll('.kn-related-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = (graphData.nodes || []).find((n) => n.id === btn.dataset.id);

@@ -13,6 +13,7 @@ endpoint fall back to web search. The response always shows
 so a weak answer is visible, not silent.
 """
 import asyncio
+from datetime import UTC, datetime
 from itertools import zip_longest
 from typing import Literal
 
@@ -21,11 +22,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend import graph_enrichers
 from backend.crawl_job import (
     clear_crawl_resume_state,
     load_crawl_resume_state,
     save_crawl_resume_state,
 )
+from backend.graph_enrichers import EnricherError
 from backend.kb_sync import (  # noqa: F401 — top-level on purpose: importing
     # this module registers WatchedFolder/WatchedFile with
     # Base.metadata, so init_db's create_all creates the tables on
@@ -39,6 +42,7 @@ from backend.kb_sync import (  # noqa: F401 — top-level on purpose: importing
     sync_watched_folder,
     watched_folder_out,
 )
+from backend.memory.graph import query_as_of, relation_out
 from ..auth import get_current_user
 from ..code_graph import ensure_fresh_graph
 from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
@@ -266,6 +270,74 @@ async def get_knowledge_graph(
         relations=relations, as_of=as_of,
         structures=structures if include_structure else None,
     )
+
+
+# ------------------------------------------------- graph enrichers (P3-39)
+# Flowsint's enricher pattern, adapted: small typed node-expansion
+# actions. The endpoint returns only the DELTA (nodes/edges to append)
+# — the graph itself is never rewritten here; the frontend merges the
+# delta into the graph it already holds (D-P339-5). A per-enricher
+# failure is reported in ``errors`` with an empty delta, never raised
+# (D-P339-6); only unknown node / unknown enricher / wrong node type
+# are HTTP errors.
+
+@router.get("/knowledge/graph/enrichers")
+async def list_graph_enrichers(user=Depends(get_current_user)):
+    """The enricher registry, for the node menu."""
+    return {"enrichers": graph_enrichers.list_enrichers()}
+
+
+@router.post("/knowledge/graph/enrich")
+async def enrich_graph_node(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Run one enricher on one graph node; return the delta to append."""
+    node_id = (payload.get("node_id") or "").strip()
+    enricher_id = (payload.get("enricher") or "").strip()
+    if not node_id or not enricher_id:
+        raise HTTPException(
+            status_code=400, detail="node_id and enricher are required")
+    known = {e["id"] for e in graph_enrichers.list_enrichers()}
+    if enricher_id not in known:
+        raise HTTPException(
+            status_code=404, detail=f"Unknown enricher: {enricher_id}")
+    if graph_enrichers.node_kind(node_id) == "unknown":
+        raise HTTPException(
+            status_code=404, detail=f"Unknown node: {node_id}")
+    if enricher_id not in {e.id for e in graph_enrichers.enrichers_for(node_id)}:
+        accepted = [e.id for e in graph_enrichers.enrichers_for(node_id)]
+        raise HTTPException(
+            status_code=422,
+            detail=f"Enricher {enricher_id!r} does not accept node "
+                   f"{node_id!r} (type {graph_enrichers.node_kind(node_id)}). "
+                   + (f"Enrichers for this node: {', '.join(accepted)}."
+                      if accepted else
+                      f"No enrichers accept node type "
+                      f"{graph_enrichers.node_kind(node_id)}."))
+    code_g = None
+    relations: list[dict] = []
+    if enricher_id in ("file_imports", "file_dependents",
+                       "symbol_callers", "symbol_callees"):
+        try:
+            code_g, _warning = await asyncio.to_thread(ensure_fresh_graph)
+        except Exception:
+            code_g = None
+        if code_g is None:
+            raise HTTPException(
+                status_code=503, detail="code graph unavailable")
+    elif enricher_id == "entity_related":
+        try:
+            rows = await query_as_of(db, user.id, datetime.now(UTC))
+            relations = [relation_out(r) for r in rows]
+        except Exception:
+            relations = []
+    try:
+        return await graph_enrichers.run_enricher(
+            enricher_id, node_id, code_graph=code_g, relations=relations)
+    except EnricherError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
 
 
 @router.get("/knowledge/retrieve")
