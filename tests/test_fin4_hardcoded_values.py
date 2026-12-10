@@ -43,7 +43,12 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # Token-definition blocks (line ranges, 1-based, inclusive): :root,
 # light, dark, high-contrast, accent/font overrides, accent swatch block.
 # Everything else is a usage site.
-TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1569, 1575), (1693, 1710)]
+# P3-23/P3-24 (2026-12-10): re-based — P3-24 inserted 21 token-only
+# lines after old line 1097 (image overlays) and P3-23 inserted 154
+# token-only lines after old line 2178 (isometric figures); every
+# waived literal and scrim verified present with identical content
+# at its new line, no new hex/rgba added (hex total still 123).
+TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1590, 1596), (1714, 1731)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -79,18 +84,22 @@ def _contrast(a, b):
 # 12 token-only lines into style.css at line ~569 (approval-gate
 # fieldset + run board); every waived literal verified present with
 # identical content at its new line number, no new hex/rgba added.
+# P3-23/P3-24 (2026-12-10): re-based again — lines after old 1097 move
+# +21 (P3-24 overlays), lines after old 2178 move +175 (both batches);
+# every waived literal verified present with identical content at its
+# new line (coordinator check, 2026-12-10).
 WAIVED_HEX = [
     (653, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1610, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1610, "#222"),   # D-FIN-4-1 diagram text
-    (1618, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1619, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1619, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1620, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1621, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3673, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3674, "#fff"),   # D-FIN-4-2 React preview frame
-    (3928, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (1631, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1631, "#222"),   # D-FIN-4-1 diagram text
+    (1639, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1640, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1640, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1641, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1642, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (3848, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3849, "#fff"),   # D-FIN-4-2 React preview frame
+    (4103, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -139,10 +148,10 @@ WAIVED_SCRIMS = [
     (653, "rgba(0,0,0,.5)"),    # gallery icon button
     (949, "rgba(10,10,12,.6)"),  # sidebar scrim
     (1064, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2394, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2572, "rgba(10,10,12,.6)"),  # modal overlay
-    (2704, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2714, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (2569, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2747, "rgba(10,10,12,.6)"),  # modal overlay
+    (2879, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2889, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 
