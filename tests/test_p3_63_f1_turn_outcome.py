@@ -38,6 +38,8 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 from backend.run_memory import (  # noqa: E402
+    _what_worked_from_steps,
+    extractive_run_summary,
     record_completed_run,
     split_turns,
     summarise_turn,
@@ -237,4 +239,42 @@ def test_quality_panel_wires_creation_forms_and_dataset_detail():
     assert "(await apiPost('/quality-loop/datasets'" in src
     assert (
         "await (await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`" in src
+    )
+
+
+# ---------------------------------------------------------------------------
+# P3-63-F2 — extractive summaries also take the final answer from a
+# ``done`` step carrying answer text (same root cause as Finding 1:
+# code-agent wrappers convert ``answer`` steps into ``done`` steps).
+# ---------------------------------------------------------------------------
+
+
+def test_run_summary_takes_final_answer_from_done_step():
+    summary = extractive_run_summary(
+        "Add a greeting helper",
+        _code_agent_steps(),
+        "done",
+        [{"turn_index": 0, "outcome": "done"}],
+    )
+    assert "Final answer: Done. Added greet_hello beside greet." in summary
+
+
+def test_run_summary_still_omits_final_answer_without_one():
+    steps = [
+        {"kind": "thought", "content": "Plan: add a greeting helper"},
+        {"kind": "done", "content": "Reached max steps. Stopping."},
+    ]
+    summary = extractive_run_summary(
+        "Add a greeting helper",
+        steps,
+        "incomplete",
+        [{"turn_index": 0, "outcome": "incomplete"}],
+    )
+    assert "Final answer:" not in summary
+
+
+def test_what_worked_takes_final_answer_from_done_step():
+    assert (
+        _what_worked_from_steps(_code_agent_steps())
+        == "Tools used: write_file. Final answer: Done. Added greet_hello beside greet."
     )

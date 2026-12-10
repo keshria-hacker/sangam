@@ -238,6 +238,26 @@ def _done_step_completes(step: dict) -> bool:
     return bool(content) and content != "Reached max steps. Stopping."
 
 
+def _final_answers(steps: list[dict]) -> list[str]:
+    """Answer text from recorded steps, in order (P3-63-F2).
+
+    Code-agent wrappers convert ``answer`` steps into ``done`` steps
+    carrying the answer text, so a ``done`` step that completes the
+    turn (D-F1-1 rule) counts as a final answer too. Max-steps and
+    empty ``done`` steps carry no answer and are excluded.
+    """
+    answers: list[str] = []
+    for s in steps or []:
+        if not isinstance(s, dict):
+            continue
+        content = str(s.get("content") or "").strip()
+        if not content:
+            continue
+        if s.get("kind") == "answer" or (s.get("kind") == "done" and _done_step_completes(s)):
+            answers.append(content)
+    return answers
+
+
 def summarise_turn(run_id: str, turn_index: int, turn_steps: list[dict]) -> dict:
     """Extractive summary of one turn, from its recorded steps only."""
     tools = _tools_used(turn_steps)
@@ -284,11 +304,7 @@ def extractive_run_summary(
             tool = str(step["tool"])
             if tool not in tools:
                 tools.append(tool)
-    answers = [
-        str(s.get("content") or "").strip()
-        for s in steps or []
-        if isinstance(s, dict) and s.get("kind") == "answer" and str(s.get("content") or "").strip()
-    ]
+    answers = _final_answers(steps)
     parts = [
         f"Goal: {(goal or '').strip() or '(no goal recorded)'}",
         f"Outcome: {outcome}.",
@@ -602,11 +618,7 @@ def _plan_summary_from_steps(recorded_steps: list[dict]) -> str:
 
 def _what_worked_from_steps(recorded_steps: list[dict]) -> str:
     tools = _tools_used(recorded_steps)
-    answers = [
-        str(s.get("content") or "").strip()
-        for s in recorded_steps
-        if s.get("kind") == "answer" and str(s.get("content") or "").strip()
-    ]
+    answers = _final_answers(recorded_steps)
     what_worked = "Tools used: " + (", ".join(tools) if tools else "none") + "."
     if answers:
         what_worked += f" Final answer: {answers[-1][:300]}"
