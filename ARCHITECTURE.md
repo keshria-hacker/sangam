@@ -77,11 +77,13 @@
 │   │   │   ├── agent_templates_routes.py # /agent-templates, /team-templates, /teams/export + import (P3-13)
 │   │   │   ├── agents_routes.py        # /agents CRUD + run
 │   │   │   ├── teams_routes.py         # /teams, /teams/run/stream SSE
+│   │   │   ├── team_mailbox_routes.py  # /api/teams/{id}/mailbox + board + monitor, /api/crew/runs/{id}/monitor (P3-31)
 │   │   │   ├── knowledge_routes.py     # /knowledge/graph, /knowledge/search, /knowledge/retrieve, /knowledge/ingest-url
 │   │   │   ├── artifacts_routes.py     # /artifacts + versions
 │   │   │   ├── automations_routes.py   # /automations CRUD + run-now
 │   │   │   ├── automation_integrations_routes.py   # /api/automation-integrations CRUD + test
 │   │   │   ├── compare_routes.py       # /compare, /arena/*
+│   │   │   ├── prompt_ide_routes.py    # /api/prompt-ide/*, /api/prompts/{id}/versions (P3-32)
 │   │   │   ├── voice_routes.py         # /voice/*
 │   │   │   ├── image_routes.py         # /image/*
 │   │   │   ├── learn_routes.py         # /learn/*
@@ -256,7 +258,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 71 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 73 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -276,6 +278,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `code_graph_routes.py` | Code-graph queries (`/code-graph/*`, `/knowledge/graph/check`) |
 | `common.py` | SSE framing helpers, upload MIME validation, shared routers |
 | `compare_routes.py` | Model compare (`/compare`) + Arena (`/arena/vote`, `/arena/leaderboard`) + analysis (`/compare/analyze`) |
+| `prompt_ide_routes.py` | Prompt IDE workbench + LLMOps annotations (`/api/prompt-ide/runs`, `/api/prompt-ide/annotations`, `/api/prompt-ide/dataset`, `/api/prompts/{prompt_id}/versions` — Phase 3 P3-32) |
 | `crew_routes.py` | Crew mode (Phase 3 P3-16): coordinator + workers in isolated git worktrees (`/crew/decompose`, `/crew/runs`, per-worker diff, review-notes, cancel) |
 | `connectors_routes.py` | Connector platform (`/connectors`, search/items/actions/permissions/health/audit) |
 | `data_analysis_routes.py` | Datasets + runs (`/data-analysis/*`) |
@@ -329,6 +332,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `spec_workflow_routes.py` | Per-project spec workflow (Phase 3 P3-12): project specs (`/projects/{id}/specs`), convergence loop, bug-fix flow and idea assessment on the engineering chain (`/engineering/{id}/chain/converge`, `/chain/bugs`, `/chain/ideas`) |
 | `suggestions_routes.py` | Proactive suggestions (`/suggestions`, SG-0733: read-only computed view — workflow runs needing attention, unapproved eval tasks, open tasks) |
 | `teams_routes.py` | Multi-agent teams (`/teams`, `/teams/run`, `/teams/run/stream` SSE, `/teams/retry-agent`) |
+| `team_mailbox_routes.py` | Team mailbox + kanban board + live per-agent monitor (`/api/teams/{team_id}/mailbox`, `/api/teams/{team_id}/board`, `/api/teams/{team_id}/monitor`, `/api/crew/runs/{crew_id}/monitor` — Phase 3 P3-31) |
 | `voice_routes.py` | Voice TTS/STT/VAD/ask (`/voice/*`, incl. `/voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) |
 | `workflows_routes.py` | Workflows (`/workflows/*`: preview, CRUD, runs, pause/resume, run export `GET …/runs/{run_id}/export` as `sangam-workflow-run/1` JSON attachment). Pause/cancel re-read the run after recording the flag: a run that finished in the meantime returns 409 `run already finished (<status>)` instead of a 202 that looks like success (OPT-6, 2026-12-08). The `loop` node yields to the event loop every 1000 items so a long loop cannot starve control endpoints (OPT-6). |
 
@@ -1744,6 +1748,16 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/teams/export` | Yes | Export the caller's agents as a portable JSON roster (Phase 3 P3-13) |
 | POST | `/api/teams/import/dry-run` | Yes | Preview a roster import: would-create / already-exists / unknown + preview token; writes nothing (Phase 3 P3-13) |
 | POST | `/api/teams/import` | Yes | Import a roster; requires the dry-run preview token for exactly that roster, refuses unknown entries (Phase 3 P3-13) |
+| POST | `/api/teams/{team_id}/mailbox/messages` | Yes | Send an inter-agent message to a team member's inbox (owner-scoped; optional run link; synchronous delivery) (Phase 3 P3-31) |
+| GET | `/api/teams/{team_id}/mailbox/inbox` | Yes | List the caller's inbox for one agent in a team, unread first (Phase 3 P3-31) |
+| GET | `/api/teams/{team_id}/mailbox/outbox` | Yes | List the caller's outbox for one agent in a team (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/mailbox/messages/{message_id}/read` | Yes | Mark one mailbox message read (Phase 3 P3-31) |
+| GET | `/api/teams/{team_id}/board` | Yes | Kanban board for a team: todo / doing / blocked / done cards with owners (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/board/tasks` | Yes | Add a kanban card (team task, optionally run-linked) (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/board/tasks/{task_id}/move` | Yes | Move a kanban card; refused with a reason when the move cannot hold (done on a running linked run, finished run back to doing, blocked straight to done) (Phase 3 P3-31) |
+| GET | `/api/teams/{team_id}/monitor` | Yes | Live per-agent monitor for a team: state, tokens, context %, model (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/monitor/{agent_id}/switch-model` | Yes | Switch one team agent's model (catalog-validated, persisted per-agent override) (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/monitor/{agent_id}/restart` | Yes | Restart one team agent as a new run through the existing team specialist seam (Phase 3 P3-31) |
 | GET | `/api/runs` | Yes | Agent run history |
 | POST | `/api/runs` | Yes | Record a completed agent run |
 | GET | `/api/runs/live` | Yes | Current account run records with an active-only filter for Activity |
@@ -1760,6 +1774,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/crew/runs/{crew_id}/workers/{worker_id}/diff` | Yes | One worker's diff (tracked + untracked, capped) (Phase 3 P3-16) |
 | POST | `/api/crew/runs/{crew_id}/review-notes` | Yes | Line-anchored review note on a worker diff, fed back into the agent loop (Phase 3 P3-16) |
 | POST | `/api/crew/runs/{crew_id}/cancel` | Yes | Cancel a crew run (Phase 3 P3-16) |
+| GET | `/api/crew/runs/{crew_id}/monitor` | Yes | Live per-worker monitor for a crew run, read off each worker's real `AgentRun` row (Phase 3 P3-31) |
+| POST | `/api/crew/runs/{crew_id}/monitor/{worker_id}/restart` | Yes | Restart one crew worker with notes through the existing crew rerun seam (Phase 3 P3-31) |
 | GET | `/api/redteam/probes` | Yes | List red-team guardrail probes by category — metadata only, no probe text and no canary value (Phase 3 P3-5) |
 | POST | `/api/redteam/run` | Yes | Run the red-team probe corpus against Sangam's guardrail + mock provider; returns the score report (Phase 3 P3-5) |
 | POST | `/api/writing/purge-invisible` | Yes | Strip invisible format characters from pasted text; returns cleaned text + removed count (Phase 3 P3-6) |
@@ -1825,6 +1841,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/compare/synthesize` | Yes | Ensemble synthesis (P1 multi-model-eval, SG-0713): one model combines 2–4 supplied replies; a failed synthesis (provider failure or empty reply) is a 502 envelope, never a stitched fallback (stabilisation batch 7, D-STAB7-3) |
 | POST | `/api/compare/review` | Yes | Independent review (P1 multi-model-eval, SG-0714): a second model critiques a reply; verdict parsed deterministically from the `Verdict:` first line (unparseable → uncertain); reviewer failure is a 502 |
 | POST | `/api/compare/analyze` | Yes | Deterministic comparative analysis (P1 validation + compute, SG-0230): per-reply stats, shared/unique claims, disagreements (numeric conflicts, opposite verdicts), cited-source comparison, deterministic summary — no model call, never a synthesis |
+| POST | `/api/prompt-ide/runs` | Yes | Run a workbench prompt against 2–3 models side by side through the existing compare seam; run persisted for reopening, token counts are estimates (chars/4), labelled as such (Phase 3 P3-32) |
+| GET | `/api/prompt-ide/runs` | Yes | List saved workbench comparison runs (Phase 3 P3-32) |
+| GET | `/api/prompt-ide/runs/{run_id}` | Yes | Get one saved workbench run with per-leg outputs (Phase 3 P3-32) |
+| POST | `/api/prompt-ide/annotations` | Yes | Rate one run output thumbs-up/down (+1/−1) with an optional note; re-rating upserts (Phase 3 P3-32) |
+| GET | `/api/prompt-ide/annotations` | Yes | List the caller's annotations (Phase 3 P3-32) |
+| DELETE | `/api/prompt-ide/annotations/{annotation_id}` | Yes | Delete one annotation (Phase 3 P3-32) |
+| GET | `/api/prompt-ide/dataset` | Yes | Rated-trace dataset view: good/bad/unrated/all + model + date filters (Phase 3 P3-32) |
 | POST | `/api/output/validate` | Yes | Validate an output against an arbitrary JSON Schema (P1 validation + compute, SG-0475): schema validated first, invalid schema is 422 with the exact schema errors |
 | POST | `/api/routing/evaluate` | Yes | Evaluate routing rules on a message |
 | GET | `/api/routing/presets` | Yes | Named task presets (P1 routing-cost-eval, SG-0716): coding/research/writing/learning capability needs + preference; vision (chat_image_input) and multimodal (chat_image_input + chat_audio_input) added by the P1 vision cluster (SG-0699) |
@@ -1845,6 +1868,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/prompts/{id}` | Yes | Update a saved prompt (P1 workspace-features, SG-0722) |
 | DELETE | `/api/prompts/{id}` | Yes | Delete a saved prompt (P1 workspace-features, SG-0722) |
 | POST | `/api/prompts/{id}/use` | Yes | Record one "Use in chat" insertion and return the prompt body (P1 workspace-features, SG-0722) |
+| POST | `/api/prompts/{prompt_id}/versions` | Yes | Save a new version of a prompt: snapshots the current bytes first, so old versions stay byte-identical (Phase 3 P3-32) |
+| GET | `/api/prompts/{prompt_id}/versions` | Yes | List versions of a saved prompt (Phase 3 P3-32) |
+| GET | `/api/prompts/{prompt_id}/versions/{version}` | Yes | Get one prompt version (Phase 3 P3-32) |
 | GET | `/api/suggestions` | Yes | Proactive cross-task suggestions for the caller: workflow runs needing attention, unapproved eval tasks, open tasks (P1 workspace-features, SG-0733) |
 | POST | `/api/arena/vote` | Yes | Record an account's Arena vote and accept an optional retry key |
 | GET | `/api/arena/leaderboard` | Yes | Win rates by model |

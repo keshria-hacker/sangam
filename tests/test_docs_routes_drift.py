@@ -243,7 +243,19 @@ def test_docs_table_matches_live_routes():
     # belong to the coordinator's doc consolidation (this batch does
     # not touch ARCHITECTURE.md), so the set-equality assertion below
     # reports exactly those rows missing until they land.
-    assert len(live) == 705, f"expected 705 live routes, found {len(live)}"
+    # P3-31 (2026-12-10): +12 routes — POST/GET/GET/POST
+    # /api/teams/{team_id}/mailbox/*, GET/POST/POST
+    # /api/teams/{team_id}/board*, GET/POST/POST
+    # /api/teams/{team_id}/monitor*, GET/POST
+    # /api/crew/runs/{crew_id}/monitor* — pin moves 705 -> 717; the
+    # §13.2 table rows belong to the coordinator's doc consolidation.
+    # P3-32 (2026-12-10): +10 routes — POST/GET/GET
+    # /api/prompts/{prompt_id}/versions*, POST/GET/GET
+    # /api/prompt-ide/runs*, POST/GET/DELETE
+    # /api/prompt-ide/annotations*, GET /api/prompt-ide/dataset —
+    # pin moves 717 -> 727; the §13.2 table rows belong to the
+    # coordinator's doc consolidation.
+    assert len(live) == 727, f"expected 727 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -256,7 +268,9 @@ def test_docs_table_matches_live_routes():
     # ARCHITECTURE.md, so the table pin moves 691 -> 698 too.
     # Coordinator (2026-12-10): the 7 P3-29 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 698 -> 705 too.
-    assert len(table) == 705, f"expected 705 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-10): the 22 P3-31/32 §13.2 rows landed in
+    # ARCHITECTURE.md, so the table pin moves 705 -> 727 too.
+    assert len(table) == 727, f"expected 727 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -314,6 +328,9 @@ def test_ia_counts_match_architecture():
     # NOTE (coordinator, 2026-12-10): P3-24 added
     # features/image/overlays.js without moving the pin, so
     # frontend_js_files 115 -> 116 on the merged tree.
+    # NOTE (coordinator, 2026-12-10): P3-32 added
+    # features/work/prompt-ide.js, so frontend_js_files 116 -> 117
+    # on the merged tree.
     expected = {
         "top_level_destinations": 5,
         "feature_tabs": 25,
@@ -323,7 +340,7 @@ def test_ia_counts_match_architecture():
         "library_tabs": 5,
         "settings_categories": 12,
         "settings_custom_sections": 19,
-        "frontend_js_files": 116,
+        "frontend_js_files": 117,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
