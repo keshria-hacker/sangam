@@ -277,7 +277,12 @@ def test_docs_table_matches_live_routes():
     # §13.2 table rows belong to the coordinator's doc consolidation
     # (this batch does not touch ARCHITECTURE.md), so the set-equality
     # assertion below reports exactly those rows missing until they land.
-    assert len(live) == 741, f"expected 741 live routes, found {len(live)}"
+    # P3-41 (2026-12-10): +2 routes — GET /api/motion/engines and GET
+    # /api/motion/templates — pin moves 741 -> 743; the §13.2 table rows
+    # belong to the coordinator's doc consolidation (this batch does not
+    # touch ARCHITECTURE.md), so the set-equality assertion below
+    # reports exactly those rows missing until they land.
+    assert len(live) == 743, f"expected 743 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -364,16 +369,19 @@ def test_ia_counts_match_architecture():
     # features/knowledge/watched_folders.js and a 12th Knowledge
     # section ("sync", Watched folders), so knowledge_sections
     # 11 -> 12 and frontend_js_files 117 -> 118 on the merged tree.
+    # NOTE (P3-41): create_subviews 9 -> 10 (Motion studio added) and
+    # frontend_js_files 118 -> 119 (features/create/motion.js); same
+    # arrangement — the doc update is the coordinator's.
     expected = {
         "top_level_destinations": 5,
         "feature_tabs": 25,
         "work_sections": 8,
-        "create_subviews": 9,
+        "create_subviews": 10,
         "knowledge_sections": 12,
         "library_tabs": 5,
         "settings_categories": 12,
         "settings_custom_sections": 19,
-        "frontend_js_files": 118,
+        "frontend_js_files": 119,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

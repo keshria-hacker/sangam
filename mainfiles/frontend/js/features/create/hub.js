@@ -782,6 +782,9 @@ const CREATE_SUBVIEWS = [
   // P3-6: Writing Studio — clean pasted text, tone rewrites, citations,
   // code-comment rewrites (plain writing aids).
   { id: 'writing',   label: 'Writing Studio', icon: 'fa-pen' },
+  // P3-41: Motion explainer studio — Manim-style scenes rendered to
+  // video, storyboard frames for review (manimgx inspect loop, ADAPT).
+  { id: 'motion',    label: 'Motion',    icon: 'fa-film' },
 ];
 
 // REF-13 (M-P30/C10): one line per making-surface, stating the job it does,
@@ -797,6 +800,7 @@ const CREATE_SUBVIEW_JOBS = {
   studio: 'Run a staged pipeline — image, audio, diagram and design steps in one job.',
   data: 'Explore CSV data — clean it, analyse it and chart it.',
   writing: 'Clean pasted text, rewrite in a tone, build citations, rewrite code comments.',
+  motion: 'Make motion explainers — write a Manim scene, render it to video, review the storyboard frames.',
 };
 
 /** Merged Create page — the rail 'Create' entry renders this. */
@@ -923,6 +927,10 @@ async function renderCreateSubview(container, id) {
       const { renderWritingStudio } = await import('./writing_studio.js');
       if (!container.isConnected) return;
       await renderWritingStudio(container);
+    } else if (id === 'motion') {
+      const { renderMotionSection } = await import('./motion.js');
+      if (!container.isConnected) return;
+      return renderMotionSection(container);
     }
   } catch (err) {
     container.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;

@@ -156,7 +156,8 @@ CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversation
 BUILTIN_TOOL_NAMES = frozenset({
     "web_search", "calculate_arithmetic", "create_bar_chart",
     "create_line_chart", "read_file", "list_files", "execute_code",
-    "generate_image", "write_file", "edit_file", "run_bash", "code_map",
+    "generate_image", "render_motion_scene", "write_file", "edit_file",
+    "run_bash", "code_map",
 })
 
 

@@ -3,12 +3,25 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import json
 import os
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 
+from backend.api_routes.common import _background_tasks
+from backend.api_routes.media_jobs_routes import _execute_media_job
+from backend.auth import tool_owner_id
+from backend.database import AsyncSessionLocal
+from backend.models import MediaJob
+from backend.motion_explainer import (
+    EngineUnavailable,
+    SceneValidationError,
+    validate_scene_code,
+    validate_steps,
+)
 from ..config import settings
 from ..feature_flags import is_enabled
 from .calculator import arithmetic_tool
@@ -340,6 +353,93 @@ generate_image_tool = ToolDefinition(
 
 
 # -----------------------------------------------------------------------------
+# Motion Explainer Tool (P3-41, #74 manimgx ADAPT)
+# -----------------------------------------------------------------------------
+async def render_motion_scene_handler(
+    scene_code: str, title: str | None = None, steps: list[dict] | None = None,
+    quality: str = "medium",
+) -> dict[str, Any]:
+    """Render a Manim-style scene to video (async media job, D-P341-8).
+
+    Validates the scene up front (AST gate), creates a ``motion`` media
+    job, and schedules the render as a fire-and-forget task — the render
+    takes 10–60 s, too long for a tool call, so the tool returns the job
+    id and never claims a video before it exists. The video + storyboard
+    land on the job (Media jobs / Runs centre) and the studio in Create.
+    """
+    owner_id = tool_owner_id.get()
+    if not owner_id:
+        return {"error": "Motion rendering requires a signed-in account."}
+    try:
+        validate_scene_code(scene_code)
+        steps = validate_steps(steps)
+    except SceneValidationError as exc:
+        return {"error": f"Scene rejected: {exc}"}
+    if quality not in ("low", "medium", "high"):
+        return {"error": f"Unknown quality '{quality}' (low, medium or high)."}
+    try:
+        job_id = f"mj-{uuid.uuid4().hex[:12]}"
+        payload = {
+            "kind": "motion", "scene_code": scene_code, "steps": steps,
+            "quality": quality, "engine": "auto", "title": title,
+        }
+        async with AsyncSessionLocal() as session:
+            session.add(MediaJob(
+                id=job_id, user_id=owner_id, kind="motion",
+                input_json=json.dumps(payload)))
+            await session.commit()
+        task = asyncio.create_task(_execute_media_job(job_id, owner_id))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+    except EngineUnavailable as exc:
+        return {"error": str(exc)}
+    except Exception as exc:  # noqa: BLE001 — report, never raise
+        return {"error": f"Could not start the motion render: {exc}"}
+    return {
+        "job_id": job_id,
+        "status": "rendering",
+        "engine": "manim-ce (auto)",
+        "note": ("The video renders in the background — check Create > "
+                 "Motion or Media jobs for the video and its storyboard "
+                 "frames; the job id is " + job_id + "."),
+    }
+
+
+render_motion_scene_tool = ToolDefinition(
+    name="render_motion_scene",
+    description=(
+        "Render a Manim-style Python animation scene to an MP4 video with "
+        "storyboard frames for review. Write the scene from the user's "
+        "concept or a research result (one class inheriting from manim "
+        "Scene; import only manim, math, random, numpy; no Tex — use Text). "
+        "Returns a background job id; the video renders asynchronously, so "
+        "never claim the video exists until the job succeeds."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "scene_code": {"type": "string", "description": "Full Manim scene source (one Scene subclass)"},
+            "title": {"type": "string", "description": "Short title for the explainer"},
+            "steps": {
+                "type": "array",
+                "description": "Storyboard steps [{title, t}] — one review frame per step at t seconds",
+                "items": {"type": "object"},
+            },
+            "quality": {"type": "string", "description": "low (480p), medium (720p, default) or high (1080p)"},
+        },
+        "required": ["scene_code"],
+        "additionalProperties": False,
+    },
+    handler=render_motion_scene_handler,
+    capabilities=["video_generation"],
+    category="general",
+    safety_level="caution",
+    read_only=False,
+    requires_confirmation=False,
+)
+
+
+# -----------------------------------------------------------------------------
 # Register all built-in tools
 # -----------------------------------------------------------------------------
 def register_builtin_tools() -> None:
@@ -352,6 +452,7 @@ def register_builtin_tools() -> None:
     registry.register(list_files_tool)
     registry.register(execute_code_tool)
     registry.register(generate_image_tool)
+    registry.register(render_motion_scene_tool)
     registry.register(write_file_tool)
     registry.register(edit_file_tool)
     registry.register(run_bash_tool)

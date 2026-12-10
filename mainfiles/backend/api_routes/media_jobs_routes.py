@@ -34,7 +34,7 @@ from ..models import MediaJob
 from .common import router
 
 JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
-             "video_frames", "video_summary"}
+             "video_frames", "video_summary", "motion"}
 # NOTE on naming: the legacy ``dub`` kind voices a script (text -> audio).
 # True dubbing (source audio -> timed segments -> fitted subtitles) is
 # the separate POST /voice/dub route; it is NOT this kind, and docs/UI
@@ -97,6 +97,13 @@ class MediaJobIn(BaseModel):
     pipeline: dict | None = None
     budget_cap_usd: float | None = None
     chapters: list[dict] | None = None
+    # P3-41 motion explainer studio: Manim-style scene + storyboard steps.
+    # The scene rides input_json (no new table/column, no Alembic).
+    scene_code: str | None = Field(default=None, max_length=20000)
+    steps: list[dict] | None = None
+    quality: str | None = None
+    engine: str | None = None
+    title: str | None = Field(default=None, max_length=200)
 
 
 def _transcribe_job_audio(media_id: str, user_id: str) -> dict:
@@ -492,6 +499,25 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 else:
                     result["audio_note"] = ("This video has no audio track, "
                                             "so there is no transcript to summarize.")
+            elif job.kind == "motion":
+                # P3-41 motion explainer studio: Manim-style scene ->
+                # MP4 + per-step storyboard frames (the manimgx inspect
+                # loop). The scene was AST-gated at create time; the
+                # render runs in a separate interpreter (never imported
+                # into the server). An unavailable engine fails the job
+                # with its message — never a fabricated video.
+                from backend.motion_explainer import (  # noqa: PLC0415 — lazy: branch-local import, same pattern as the other job kinds
+                    persist_motion_result,
+                    render_motion_scene,
+                )
+
+                rendered = await render_motion_scene(
+                    inp.get("scene_code", ""), inp.get("steps"),
+                    quality=inp.get("quality") or "medium",
+                    engine=inp.get("engine") or "auto")
+                result = persist_motion_result(
+                    rendered, user_id, job_id=job.id,
+                    title=inp.get("title"))
             else:
                 raise RuntimeError(f"Unknown media job kind: {job.kind}")
             # SG-0139 (D-SN-14): the single-kind branches above reassign
@@ -548,6 +574,37 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
         await db.commit()
 
 
+def _validate_motion_payload(payload: MediaJobIn) -> None:
+    """P3-41: validate a motion job up front (422, not a job that fails
+    later) — the AST gate runs here too so a blocked import never even
+    becomes a job."""
+    from backend.motion_explainer import (  # noqa: PLC0415 — lazy: the
+        # motion stack imports the media routes at top level, and this
+        # route module is imported before them at app startup
+        ENGINE_CHOICES,
+        QUALITIES,
+        SceneValidationError,
+        validate_scene_code,
+        validate_steps,
+    )
+
+    if not (payload.scene_code or "").strip():
+        raise HTTPException(status_code=422, detail="motion needs scene_code")
+    if payload.quality is not None and payload.quality not in QUALITIES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown motion quality: {payload.quality}")
+    if payload.engine is not None and payload.engine not in ENGINE_CHOICES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown motion engine: {payload.engine}")
+    try:
+        validate_scene_code(payload.scene_code)
+        validate_steps(payload.steps)
+    except SceneValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/media-jobs", status_code=202)
 async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTasks,
                            db: AsyncSession = Depends(get_db),
@@ -565,6 +622,8 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         raise HTTPException(status_code=422, detail="audiobook needs text or chapters")
     if payload.kind == "image" and not (payload.prompt or "").strip():
         raise HTTPException(status_code=422, detail="image needs prompt")
+    if payload.kind == "motion":
+        _validate_motion_payload(payload)
     if payload.pipeline is not None:
         from ..media_pipeline.stages import validate_pipeline
         errs = validate_pipeline(payload.pipeline)

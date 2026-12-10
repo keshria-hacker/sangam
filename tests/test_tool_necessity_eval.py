@@ -127,6 +127,7 @@ def test_builtin_tool_names_match_the_registered_builtins():
         generate_image_tool,
         list_files_tool,
         read_file_tool,
+        render_motion_scene_tool,
         run_bash_tool,
         web_search_tool,
         write_file_tool,
@@ -137,6 +138,6 @@ def test_builtin_tool_names_match_the_registered_builtins():
     assert {t.name for t in (
         web_search_tool, arithmetic_tool, bar_chart_tool, line_chart_tool,
         read_file_tool, list_files_tool, execute_code_tool,
-        generate_image_tool, write_file_tool, edit_file_tool,
-        run_bash_tool, code_map_tool,
+        generate_image_tool, render_motion_scene_tool, write_file_tool,
+        edit_file_tool, run_bash_tool, code_map_tool,
     )} == set(BUILTIN_TOOL_NAMES)

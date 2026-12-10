@@ -138,7 +138,7 @@ CODE_AGENT_TOOLS = ["list_files", "read_file", "write_file", "edit_file",
                     "run_bash", "execute_code", "web_search", "code_map"]
 
 CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
-                    "code_map"]
+                    "code_map", "render_motion_scene"]
 
 
 @dataclass

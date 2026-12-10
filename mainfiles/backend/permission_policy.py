@@ -130,6 +130,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "run_bash": "ask",
     "execute_code": "ask",
     "generate_image": "ask",
+    "render_motion_scene": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

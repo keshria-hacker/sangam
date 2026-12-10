@@ -43,6 +43,7 @@ KNOWN_TOOLS = {
     "execute_code",
     "code_map",
     "generate_image",
+    "render_motion_scene",
 }
 
 APPROVAL_POLICIES = {"default", "automatic", "always_ask"}
