@@ -2435,6 +2435,19 @@ export function finalizeMarkdownRender(container) {
   enhanceTables(container);
   enhanceMath(container);
   enhanceDiagrams(container);
+  enhanceFigures(container);
+}
+
+// P3-23 (#89 anatomy, SVG-only): fenced ```figure blocks become
+// interactive isometric figures inline. Fire-and-forget dynamic import
+// (the renderer is only needed when a figure block exists); blocks
+// that do not parse yet — e.g. mid-stream — stay as source and are
+// retried on the next finalize pass.
+function enhanceFigures(container) {
+  if (!container.querySelector('pre > code[class*="language-figure"]')) return;
+  import('./figure_artifact.js').then((mod) => {
+    if (container.isConnected) mod.enhanceFigureBlocks(container);
+  }).catch(() => {});
 }
 
 export function renderRichMarkdown(container, markdown) {

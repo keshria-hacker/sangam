@@ -4,7 +4,7 @@
  * Exports renderCreateHub(bodyEl). Parent wires it as a tab renderer.
  * Backend: /api/artifacts (CRUD + version history).
  */
-import { apiFetch, apiPost, apiPut, apiDelete } from '../../shared/http.js';
+import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -28,6 +28,9 @@ const TYPE_META = {
   react:   { label: 'React component', icon: 'fa-brands fa-react', placeholder: 'Untitled React component' },
   design:  { label: 'Design system', icon: 'fa-palette',       placeholder: 'Untitled design system' },
   spec:    { label: 'Spec',            icon: 'fa-scroll',         placeholder: 'Untitled spec' },
+  // P3-23 (#89 anatomy, SVG-only): an isometric explainer figure — the
+  // artifact content is the figure's JSON model.
+  figure:  { label: 'Figure',          icon: 'fa-cube',           placeholder: 'Untitled figure' },
 };
 
 const CODE_LANGUAGES = [
@@ -41,6 +44,10 @@ const EDITOR_HINTS = {
   doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
   spec: 'Spec document (Markdown) — constitution, spec, plan, tasks or a convergence report, published by the spec workflow. The preview on the right updates as you type.',
+  // P3-23: figure models are JSON — state variables, box parts, readouts.
+  // The preview audits the model: an intersecting part or a readout that
+  // disagrees with the model fails here, before it can be saved.
+  figure: 'Figure model (JSON) — state variables, isometric box parts, readouts from the same model. The preview runs the self-audit: intersecting parts or a mismatched readout fail before saving.',
 };
 const EDITOR_PLACEHOLDERS = {
   doc: 'Write in Markdown — # Heading, - list item, - [ ] checklist…',
@@ -88,6 +95,14 @@ const TEMPLATES = [
     name: 'DESIGN.md', icon: 'fa-palette', type: 'design',
     title: 'DESIGN.md',
     content: `# Design System\n\n> Single source of truth for UI tokens, components, and patterns.\n\n## Tokens\n\n### Color\n| Token | Light | Dark | Usage |\n|-------|-------|------|-------|\n| \`--bg-base\` | #F4F2ED | #121315 | Page ground |\n| \`--bg-surface\` | #FBFAF7 | #191A1D | Chrome |\n| \`--accent\` | #3A342B | #E6E4DE | Ink |\n\n### Typography\n| Token | Value | Usage |\n|-------|-------|-------|\n| \`--font-display\` | Sora | Headings |\n| \`--font-body\` | Inter | Body |\n| \`--font-mono\` | JetBrains Mono | Code |\n\n### Spacing\n- Base unit: 4px\n- Scale: 4 / 8 / 12 / 16 / 24 / 32 / 48\n\n### Radius\n- sm: 6px, md: 8px, lg: 12px, full: 999px\n\n## Components\n\n### Button\n- Primary: ink background, paper text\n- Secondary: transparent, bordered\n- Sizes: sm / md / lg\n\n### Card\n- Surface: --bg-elevated\n- Border: 1px var(--border-soft)\n- Radius: var(--radius-sm)\n\n## Patterns\n- No pure #FFF / #000\n- Color is semantic only (success/warning/danger)\n- 120ms / 200ms micro-interactions\n`,
+  },
+  {
+    name: 'Pin-tumbler lock', icon: 'fa-cube', type: 'figure',
+    title: 'Pin-tumbler lock — a cache key',
+    // P3-23: the built-in example figure is served by the backend, not
+    // duplicated here — the click handler fetches it once (loadFrom)
+    // and caches the model JSON on the template.
+    loadFrom: '/figures/examples/pin-tumbler-lock',
   },
   {
     name: 'Spec doc', icon: 'fa-scroll', type: 'doc',
@@ -271,6 +286,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         // on confirm; the "+ New blank" path has no content to preview and
         // is unchanged.
         const t = TEMPLATES[Number(b.dataset.tpl)];
+        // P3-23: templates with loadFrom fetch their content once from
+        // the backend (the figure example lives there, not in this file).
+        if (t.loadFrom && !t.content) {
+          const data = await (await apiGet(t.loadFrom)).json();
+          t.content = JSON.stringify(data.model, null, 2);
+          t.title = data.model.title || t.title;
+        }
         if (!await previewTemplate(t)) return;
         createArtifact(t.type, t.title, t.content);
       });
@@ -709,6 +731,13 @@ function updatePreview(type, content, previewEl, language) {
       renderCodePreview(previewEl, content, language);
     } else if (type === 'react') {
       renderReactArtifact(previewEl, content);
+    } else if (type === 'figure') {
+      // P3-23: a figure artifact is its JSON model — project it to
+      // interactive SVG in the preview. An invalid model renders its
+      // audit failure in place (renderFigureArtifact never throws).
+      import('../../shared/figure_artifact.js').then((mod) => {
+        if (previewEl.isConnected) mod.renderFigureArtifact(previewEl, content);
+      }).catch(() => { previewEl.textContent = content; });
     } else if (type === 'html') {
       previewEl.innerHTML = '';
       const frame = document.createElement('iframe');

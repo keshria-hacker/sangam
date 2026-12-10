@@ -2178,6 +2178,160 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   overflow-x: auto;
 }
 
+/* ---------- Isometric explainer figures (P3-23, #89 anatomy) ---------- */
+/* Framed card with title, hint and live readout; every colour comes from
+   theme tokens (the part faces themselves are tinted in JS from the same
+   tokens, so a theme switch re-tints a figure already on screen). */
+.figure-card {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 640px;
+}
+
+.figure-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.figure-title {
+  font-size: var(--text-title);
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.figure-concept {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.figure-stage {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.figure-stage:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.figure-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.figure-face {
+  stroke-width: 1;
+}
+
+.figure-part {
+  cursor: pointer;
+}
+
+.figure-part.figure-selected .figure-face {
+  stroke-width: 2;
+}
+
+.figure-part.figure-turns {
+  /* The plug turns when its readout frees it: a small CSS rotation
+     about the part's own centre (fill-box), eased like the rest of the
+     motion. The class is toggled by the renderer; the angle lives here
+     so it stays valid CSS (SVG-attribute rotate() syntax is not). */
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: rotate(-8deg);
+  transition: transform 180ms ease-out;
+}
+
+.figure-label {
+  font-size: var(--text-meta);
+  fill: var(--text-secondary);
+  font-family: inherit;
+  /* Labels sit on top of shaded faces (a pin label lands on the black
+     driver pin above its key pin), so the text carries a halo of the
+     stage background — readable on any face, in either theme. */
+  paint-order: stroke;
+  stroke: var(--surface-sunken);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.figure-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.figure-readouts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.figure-readout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.figure-readout dt {
+  font-size: var(--text-meta);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.figure-readout dd {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.figure-keys {
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--text-tertiary);
+}
+
+.figure-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: var(--space-4) 0;
+}
+
+.figure-source {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.figure-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.figure-error {
+  color: var(--danger);
+}
+
 .artifact-content code {
   font-family: var(--font-mono);
   font-size:var(--text-meta);

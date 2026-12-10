@@ -46,6 +46,7 @@ _ARTIFACT_DOWNLOAD = {
     "design": ("html", "text/html"),
     "react": ("jsx", "text/plain"),
     "spec": ("md", "text/markdown"),
+    "figure": ("json", "application/json"),
 }
 _SVG_ROOT = re.compile(r"(?:<\?xml[^?]*\?>\s*)?<svg(?=\s|/?>)", re.ASCII)
 _VERSION_ORDER = (
@@ -190,6 +191,17 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
     if payload.type == "react":
         try:
             validate_react_source(payload.content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.type == "figure":
+        # P3-23 (#89 anatomy, SVG-only): a figure artifact is its model,
+        # so creation re-runs the geometric self-audit — an intersecting
+        # figure, a readout that disagrees with the model, or a
+        # WebGL/shader payload cannot be saved.
+        from ..isometric_figures import validate_figure_content
+
+        try:
+            validate_figure_content(payload.content)
         except DocumentCapabilityError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     art, ver = stage_artifact(db, user.id, payload)

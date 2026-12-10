@@ -22,7 +22,7 @@ from .document_capability import (
     extract_structured,
 )
 
-ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react", "spec")
+ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react", "spec", "figure")
 MAX_ARTIFACT_CONTENT_CHARS = 500_000
 
 _REACT_BANNED = (
@@ -203,6 +203,14 @@ def regenerate_content(artifact_type: str, current_content: str, *,
     if artifact_type == "react":
         validate_react_source(source)
         return source
+    if artifact_type == "figure":
+        # P3-23 (#89 anatomy, SVG-only): the figure model is re-audited
+        # (geometry, readouts, no WebGL/shader payload) and canonically
+        # re-serialized; a model that fails its self-audit cannot be
+        # regenerated into a saved figure.
+        from .isometric_figures import validate_figure_content
+
+        return validate_figure_content(source)
     if artifact_type in ("code", "html", "design"):
         if not (source or "").strip():
             raise DocumentCapabilityError(f"A {artifact_type} artifact needs non-empty content to regenerate.")

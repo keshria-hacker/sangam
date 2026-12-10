@@ -115,7 +115,19 @@ def _generated_artifact_payload(item: dict) -> ArtifactIn:
     elif kind in ("markdown", "doc", "text") or mime in ("text/markdown", "text/plain"):
         kind = "code" if kind == "code" else "doc"
     # SG-0376: generated React artifacts open in Documents like the other types.
-    if kind not in ("doc", "diagram", "code", "design", "react"):
+    # P3-23: generated figure artifacts (fenced ```figure blocks) do too —
+    # and the figure self-audit runs here as well, because this save path
+    # bypasses POST /api/artifacts: an invalid figure cannot be saved
+    # from a reply either.
+    if kind == "figure":
+        from ..document_capability import DocumentCapabilityError
+        from ..isometric_figures import validate_figure_content
+
+        try:
+            validate_figure_content(content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if kind not in ("doc", "diagram", "code", "design", "react", "figure"):
         raise HTTPException(status_code=422, detail="This generated artifact type cannot open in Documents.")
     if kind != "code" or not isinstance(language, str) or not re.fullmatch(r"[a-zA-Z0-9_+.-]{1,32}", language):
         language = None

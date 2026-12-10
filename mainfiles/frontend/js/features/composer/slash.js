@@ -32,6 +32,17 @@ const MODE_COMMANDS = [
     available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
 ];
 
+// P3-23 (#89 anatomy, SVG-only): "explain as a figure" — inserts the
+// figure-mode scaffold into the composer (a prompt insert, not a mode
+// switch: the user sends it in whichever mode is active, chat or
+// research). The model answers by inventing a physical object whose
+// working IS the concept and emitting ONE fenced ```figure block.
+const FIGURE_SCAFFOLD = `Explain this as a working figure: invent a physical object whose working IS the concept (e.g. a cache key becomes a pin-tumbler lock that only turns when every pin matches), model it as a small state model, and emit ONE fenced \`\`\`figure block with the JSON model — nothing else in the block. Schema: {"kind":"figure","version":1,"title":"…","hint":"…","concept":"…","state":{"cut":{"min":1,"max":4,"default":1,"step":1}},"constants":{},"parts":[{"id":"body","shape":"box","at":[0,0,0],"size":[12,2,9],"tone":"brass","label":"Body"}],"readouts":[{"id":"pins","label":"Pins at shear line","expr":"cut==2","format":"{value}/4"}],"controls":[{"state":"cut","parts":["body"],"label":"Cut"}]}. Rules: parts are axis-aligned boxes only (a coordinate may bind a state variable as {"state":"cut","scale":1,"offset":0}); no two parts may share a 3D volume (face-touching is fine); every readout number comes from its expr over the model — never hand-write one; tones are brass/steel/pin/spring/key only; no WebGL, shaders, scripts, canvas, or external references; at most 24 parts. The figure is self-audited before delivery, so keep the model small and exact. `;
+
+const INSERT_COMMANDS = [
+  { cmd: 'figure', label: 'Explain as a figure', desc: 'Insert the figure-mode prompt: the answer comes back as an interactive isometric figure', insert: FIGURE_SCAFFOLD },
+];
+
 const NAVIGATION_COMMANDS = [
   { cmd: 'compare', label: 'Compare models', desc: 'Open side-by-side model replies', run: async () => {
     const { showToolSub } = await import('../tabs/tabs.js');
@@ -56,7 +67,7 @@ const NAVIGATION_COMMANDS = [
   { cmd: 'models', label: 'Open Models', desc: 'Browse connected model capabilities', run: () => openTool('settings.models') },
 ];
 
-const COMMANDS = [...MODE_COMMANDS, ...NAVIGATION_COMMANDS];
+const COMMANDS = [...MODE_COMMANDS, ...INSERT_COMMANDS, ...NAVIGATION_COMMANDS];
 
 async function setMode(mode) {
   const { setMode: apply } = await import('./popovers.js');
@@ -132,6 +143,17 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     const value = textarea.value;
     const before = tokenStart >= 0 ? value.slice(0, tokenStart) : value;
     const after = value.slice(textarea.selectionStart ?? value.length);
+    // P3-23: prompt-insert commands (e.g. /figure) replace the "/token"
+    // with their scaffold text at the cursor instead of running an action.
+    if (typeof command.insert === 'string') {
+      textarea.value = before + command.insert + after;
+      const pos = before.length + command.insert.length;
+      textarea.setSelectionRange(pos, pos);
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      close();
+      textarea.focus();
+      return;
+    }
     textarea.value = before + after;
     textarea.setSelectionRange(before.length, before.length);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));

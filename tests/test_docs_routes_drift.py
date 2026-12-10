@@ -206,7 +206,13 @@ def test_docs_table_matches_live_routes():
     # consolidation (this batch does not touch ARCHITECTURE.md), so
     # the set-equality assertion below reports exactly those rows
     # missing until they land.
-    assert len(live) == 677, f"expected 677 live routes, found {len(live)}"
+    # P3-23 (2026-12-10): +3 routes — GET /api/figures/examples, GET
+    # /api/figures/examples/{slug}, POST /api/figures/validate — pin
+    # moves 677 -> 680; the §13.2 table rows belong to the
+    # coordinator's doc consolidation (this batch does not touch
+    # ARCHITECTURE.md), so the set-equality assertion below reports
+    # exactly those rows missing until they land.
+    assert len(live) == 680, f"expected 680 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -264,6 +270,8 @@ def test_ia_counts_match_architecture():
     # NOTE (P3-15): knowledge_sections 10 -> 11 (Learnings section) and
     # frontend_js_files 113 -> 114 (learnings.js); same arrangement —
     # the doc update is the coordinator's.
+    # NOTE (P3-23): frontend_js_files 114 -> 115 (shared/figure_artifact.js);
+    # same arrangement — the doc update is the coordinator's.
     expected = {
         "top_level_destinations": 5,
         "feature_tabs": 25,
@@ -273,7 +281,7 @@ def test_ia_counts_match_architecture():
         "library_tabs": 5,
         "settings_categories": 12,
         "settings_custom_sections": 19,
-        "frontend_js_files": 114,
+        "frontend_js_files": 115,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
