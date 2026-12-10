@@ -292,7 +292,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `figures_routes.py` | Isometric explainer figures (`/figures/*`) — built-in examples + figure-model validation/audit (Phase 3 P3-23) |
 | `gateway_routes.py` | Smart gateway (`/gateway/status`, config, sync) |
 | `goals_routes.py` | Goals + tasks (`/goals`, `/tasks`) |
-| `image_routes.py` | Image generation + analysis/edit (`/image/*`, incl. `/image/analyze`, `/image/edit`) |
+| `image_routes.py` | Image generation + analysis/edit (`/image/*`, incl. `/image/analyze`, `/image/edit`) + vision caption (`POST /image/caption`, Phase 3 P3-27) |
 | `image_overlays_routes.py` | Annotated SVG overlays on images (`/images/{id}/grid`, `/images/{id}/overlays/*`) — grid-grounded strokes, stepwise sessions, re-render (Phase 3 P3-24) |
 | `knowledge_routes.py` | Knowledge graph (`/knowledge/graph`, `/knowledge/search`, `/knowledge/retrieve`, `/knowledge/ingest-url`, crawl) |
 | `learnings_routes.py` | Learnings library (Phase 3 P3-15): file-backed recorded decisions (`/learnings`, context, decision check, overrides) + code-graph blast radius (`/code-graph/blast-radius`) |
@@ -305,14 +305,14 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `memory_routes.py` | Typed memory CRUD + export/import/claim/forget (`/memory`) |
 | `memory_v2_routes.py` | Memory entities + transcripts (`/memory/entities*`, `/memory/transcripts`) |
 | `models_routes.py` | Model catalogue (`/models`, `/models/{provider}`) |
-| `notebooks_routes.py` | Notebooks + sources + timeline (`/notebooks/*`) |
+| `notebooks_routes.py` | Notebooks + sources + timeline (`/notebooks/*`) + transform library (`/transform-library`, `/saved-transforms/{id}/run`, Phase 3 P3-28) |
 | `notifications_routes.py` | Notifications inbox (`/notifications`, read/reconcile) |
 | `output_validation_routes.py` | Output validation (`POST /output/validate`) |
 | `permissions_routes.py` | Tool permissions (`/permissions/tools`) |
 | `project_plan_routes.py` | Project plans (`/projects/{id}/plan`) |
 | `projects_routes.py` | Projects (`/projects`) + live membership (`/projects/{id}/members`, SG-0732: viewer/editor roles, owner stays the single owner) + project tasks (`/projects/{id}/tasks`, SG-0093: owner-only create, members read; delete detaches tasks) |
 | `prompts_routes.py` | Personal prompt library (`/prompts`, SG-0722: save/categorise/search/reuse, use_count) |
-| `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status |
+| `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status + auto-assign role defaults (`POST /settings/providers/{id}/auto-assign`, Phase 3 P3-28) |
 | `quality_routes.py` | Quality checks (`/quality/preview`, check, humanize, report, lint, adhd-style) |
 | `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) + quota-aware health + fallback-chain preview (`GET /routing/health`, `POST /routing/fallback-chain`, Phase 3 P3-26) |
 | `run_guardrails_routes.py` | Run guardrails (Phase 3 P3-3): run budgets (`/run-budgets`), run triggers (`/run-triggers`), permission inbox (`/approvals/pending`, `/approvals/{id}/decide`), tool-call journal (`/runs/{run_id}/tool-journal`) |
@@ -1570,6 +1570,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/notebooks/{id}/sources` | Yes | Add a notebook source (file/url/note/chat) (Batch 4) |
 | GET | `/api/notebooks/{id}/sources` | Yes | List notebook sources (Batch 4) |
 | PUT | `/api/notebooks/{id}/sources/{source_id}/context` | Yes | Set a source context mode (Batch 4) |
+| GET | `/api/notebooks/{id}/transform-library` | Yes | Built-in content-transform library (Summarise, Extract timeline, FAQ, Key claims) (Phase 3 P3-28) |
+| POST | `/api/notebooks/{id}/transform-library/seed` | Yes | Seed the built-in transform library into the notebook (idempotent) (Phase 3 P3-28) |
+| POST | `/api/notebooks/{id}/saved-transforms/{transform_id}/run` | Yes | Run a saved transform on the notebook (transform + note + insights; 503 with no model) (Phase 3 P3-28) |
 | GET | `/api/notebooks/{id}/retrieve` | Yes | Retrieve notebook context honouring context modes (Batch 4) |
 | POST | `/api/notebooks/{id}/notes` | Yes | Add a notebook note (Batch 4) |
 | GET | `/api/notebooks/{id}/notes` | Yes | List notebook notes with outgoing links (Batch 4) |
@@ -1586,6 +1589,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/settings/providers/{id}/key/test` | Yes | Test a candidate provider key WITHOUT persisting it (REF-3 / D-REF-19d); a rejected key is never stored |
 | DELETE | `/api/settings/providers/{id}/key` | Yes | Remove the signed-in account's key, or a legacy (ownerless) key (audited `provider_key.delete` when a row is deleted) |
 | GET | `/api/settings/providers/{id}/models/refresh` | Yes | Re-fetch models for one provider using the signed-in account's key (400 when none); when the fetch returns zero models the key is probed (`providers/model_discovery.py::probe_provider_key`, per-shape auth-error code) and a rejected key returns success=false with `key_invalid: true` instead of a silent empty success |
+| POST | `/api/settings/providers/{provider_id}/auto-assign` | Yes | Test the provider key, then assign language/embedding role defaults on success only (Phase 3 P3-28) |
+| GET | `/api/settings/providers/{provider_id}/role-defaults` | Yes | Stored role defaults for one provider (404 when none assigned) (Phase 3 P3-28) |
 | GET | `/api/knowledge/graph` | Yes | Unified knowledge graph (Phase 3) |
 | GET | `/api/learnings` | Yes | List learnings (recorded decisions, gotchas, ruled-out approaches) with scope filters (Phase 3 P3-15) |
 | POST | `/api/learnings` | Yes | Save a learning as a file-backed Markdown record; defense scan refuses credentials (Phase 3 P3-15) |
@@ -1939,6 +1944,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/image/image-prompt` | Yes | Image-prompt (img2img) via engine edits (422 if unsupported) (Batch 7) |
 | POST | `/api/image/describe` | Yes | Describe an image via a vision chat model; 503 with no model (Batch 7) |
 | POST | `/api/image/analyze` | Yes | Deterministic local image analysis (P1 vision cluster, SG-0688/0689/0694): format, dimensions, brightness, contrast, dominant colours, EXIF subset, plus optional DOM UI inventory, diagram validation, chart CSV preview; facts about pixels only, never a description of what the image depicts |
+| POST | `/api/image/caption` | Yes | Caption one image via the configured vision model; returns the P3-25 node shape, `awaiting_vision_model` when no model is configured (Phase 3 P3-27) |
 | POST | `/api/image/edit` | Yes | Instruction-driven local image editing (P1 vision cluster, SG-0692): rotate/flip/grayscale/crop/resize via Pillow, no engine; unmapped instructions are 422 (general instruction-driven editing is provider-dependent) |
 | GET | `/api/code-graph/find-code` | Yes | symbol-search layer-style code search, lexical + PageRank re-rank (Deep-read Wave-2) |
 | GET | `/api/code-graph/file-api` | Yes | File-scoped code API (Deep-read Wave-2) |
@@ -2063,6 +2069,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/research/jobs/{id}` | Yes | Research job state (Batch 9) |
 | POST | `/api/research/jobs/{id}/run` | Yes | Run a research job (Batch 9) |
 | POST | `/api/research/jobs/{id}/report` | Yes | Cited report (422 on uncited claims) (Batch 9) |
+| POST | `/api/research/pixel-read` | Yes | Render a page to screenshot tiles and read them with the configured vision model; honest statuses when no model / render fails; requires `pixelRagEnabled` (Phase 3 P3-27) |
 | POST | `/api/research/jobs/{id}/slides` | Yes | Guarded slide/lesson outline from the report (Batch 9) |
 | GET | `/api/research/jobs/{id}/source-graph` | Yes | Source graph over the job's own sources (Batch 9) |
 | GET | `/api/notebooks/{id}/timeline` | Yes | Notebook source timeline (Batch 9) |
