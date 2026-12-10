@@ -48,7 +48,15 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # token-only lines after old line 2178 (isometric figures); every
 # waived literal and scrim verified present with identical content
 # at its new line, no new hex/rgba added (hex total still 123).
-TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1590, 1596), (1714, 1731)]
+# P3-36 (2026-12-10): re-based again — P3-36 inserted 17 token-only
+# lines after old line 670 (recipe detail panel styles, var() tokens
+# only, no hex/rgba added — hex total still 123, rgba total still 93);
+# lines after 670 move +17, INCLUDING the two token ranges after it
+# ((1590,1596)->(1607,1613), (1714,1731)->(1731,1748), contents
+# verified identical). Every waived literal and scrim verified present
+# with identical content at its new line (coordinator check,
+# 2026-12-10).
+TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1607, 1613), (1731, 1748)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -96,16 +104,16 @@ def _contrast(a, b):
 # 2026-12-10).
 WAIVED_HEX = [
     (653, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1631, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1631, "#222"),   # D-FIN-4-1 diagram text
-    (1639, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1640, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1640, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1641, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1642, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3865, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3866, "#fff"),   # D-FIN-4-2 React preview frame
-    (4120, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (1648, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1648, "#222"),   # D-FIN-4-1 diagram text
+    (1656, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1657, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1657, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1658, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1659, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (3882, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3883, "#fff"),   # D-FIN-4-2 React preview frame
+    (4137, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -152,12 +160,12 @@ def test_no_hex_outside_token_blocks_except_waived():
 WAIVED_SCRIMS = [
     (649, "rgba(0,0,0,.6)"),    # gallery gradient
     (653, "rgba(0,0,0,.5)"),    # gallery icon button
-    (949, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1064, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2569, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2747, "rgba(10,10,12,.6)"),  # modal overlay
-    (2879, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2889, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (966, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1081, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2586, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2764, "rgba(10,10,12,.6)"),  # modal overlay
+    (2896, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2906, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 
