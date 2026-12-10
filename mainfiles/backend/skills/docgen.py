@@ -13,12 +13,31 @@ Each generator is verifiable without opening an app:
 
 ``sections`` is a list of {"heading": ..., "body": ...}; ``rows`` is a
 list of row lists for xlsx. ``title`` becomes the document title.
+
+Edit (P3-52, adapted from the upstream document skills' edit
+approach — unpack, edit the XML, re-zip — rewritten for Sangam's
+stdlib generators): ``edit_document`` does a find-and-replace over a
+generated file's text. For docx/pptx it first merges the text runs of
+each paragraph, so a phrase split across runs is still findable (the
+upstream ``merge_runs.py`` problem); xlsx replaces inside each shared
+string. PDF has no in-place edit in the minimal hand-rolled writer —
+edit a PDF by regenerating it from sections (see the pdf skill).
 """
 from __future__ import annotations
 
 import io
+import xml.etree.ElementTree as _ET
 import zipfile
 from xml.sax.saxutils import escape as _xml_escape
+
+# Namespaces ET must preserve as prefixes when re-serialising edited XML
+# (Word/PowerPoint/Excel accept any prefix, but keeping the familiar
+# ones avoids confusing downstream tools).
+_ET.register_namespace("w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main")
+_ET.register_namespace("a", "http://schemas.openxmlformats.org/drawingml/2006/main")
+_ET.register_namespace("p", "http://schemas.openxmlformats.org/presentationml/2006/main")
+_ET.register_namespace("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
+_XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
 EXTENSIONS = {"docx": "docx", "xlsx": "xlsx", "pptx": "pptx", "pdf": "pdf"}
 MEDIA_TYPES = {
@@ -290,3 +309,133 @@ def generate_document(fmt: str, title: str,
     if fmt == "xlsx":
         return generate_xlsx(title, rows)
     return GENERATORS[fmt](title, sections)
+
+
+# ------------------------------------------------------------------ edit
+# Find-and-replace over an existing file's text (P3-52). Word splits
+# text across many <w:r> runs, so a visible phrase often does not exist
+# as a contiguous string in the XML — merge each paragraph's runs
+# first (upstream merge_runs.py, same idea, stdlib-only), replace in
+# the merged text, then write the result back into the first run and
+# clear the rest. Formatting lives on the runs, so a replacement
+# spanning runs takes the first run's formatting — documented in the
+# docx/pptx skills.
+def _replace_in_paragraph_runs(root: _ET.Element, para_tag: str,
+                               text_tag: str, find: str,
+                               replace: str) -> int:
+    count = 0
+    for para in root.iter(para_tag):
+        runs = list(para.iter(text_tag))
+        if not runs:
+            continue
+        merged = "".join(t.text or "" for t in runs)
+        if find not in merged:
+            continue
+        count += merged.count(find)
+        new_text = merged.replace(find, replace)
+        runs[0].text = new_text
+        if new_text != new_text.strip():
+            runs[0].set(_XML_SPACE, "preserve")
+        for extra in runs[1:]:
+            extra.text = ""
+    return count
+
+
+def _edit_zip_xml(data: bytes, part_names: list[str], find: str,
+                  replace: str, tags: tuple[str, str]) -> tuple[bytes, int]:
+    para_tag, text_tag = tags
+    try:
+        zin = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("not a valid ZIP-based document") from exc
+    names = zin.namelist()
+    targets = [n for n in part_names if n in names]
+    if not targets:
+        raise ValueError(
+            "document has no editable text part "
+            f"(looked for: {', '.join(part_names)})")
+    edited: dict[str, bytes] = {}
+    total = 0
+    for part in targets:
+        root = _ET.fromstring(zin.read(part))
+        total += _replace_in_paragraph_runs(root, para_tag, text_tag,
+                                            find, replace)
+        edited[part] = _ET.tostring(root, encoding="UTF-8",
+                                    xml_declaration=True)
+    if total == 0:
+        # No match: return the input bytes untouched — a no-op edit
+        # must not rewrite (and so re-serialise) the file.
+        return bytes(data), 0
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            zout.writestr(item, edited.get(item.filename,
+                                           zin.read(item.filename)))
+    return buf.getvalue(), total
+
+
+def _edit_xlsx(data: bytes, find: str, replace: str) -> tuple[bytes, int]:
+    try:
+        zin = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("not a valid ZIP-based document") from exc
+    part = "xl/sharedStrings.xml"
+    if part not in zin.namelist():
+        raise ValueError("spreadsheet has no shared strings to edit")
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    root = _ET.fromstring(zin.read(part))
+    total = 0
+    for t in root.iter(f"{ns}t"):
+        text = t.text or ""
+        if find in text:
+            total += text.count(find)
+            t.text = text.replace(find, replace)
+    if total == 0:
+        # No match: return the input bytes untouched (see _edit_zip_xml).
+        return bytes(data), 0
+    edited = _ET.tostring(root, encoding="UTF-8", xml_declaration=True)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            zout.writestr(item, edited if item.filename == part
+                          else zin.read(item.filename))
+    return buf.getvalue(), total
+
+
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+
+def edit_document(fmt: str, data: bytes, find: str,
+                  replace: str) -> tuple[bytes, int]:
+    """Find-and-replace ``find`` -> ``replace`` in an existing document.
+
+    Returns (new_bytes, replacements). Raises ValueError for an empty
+    ``find``, an unsupported format, a malformed file, or PDF — the
+    minimal PDF writer has no in-place edit; regenerate a PDF instead.
+    A ``find`` that occurs nowhere is not an error: it returns the
+    input bytes unchanged with count 0.
+    """
+    fmt = (fmt or "").lower()
+    if not isinstance(find, str) or not find:
+        raise ValueError("find text must be a non-empty string")
+    if not isinstance(replace, str):
+        raise TypeError("replace text must be a string")
+    if not isinstance(data, (bytes, bytearray)):
+        raise TypeError("document bytes are required")
+    if not data:
+        raise ValueError("document is empty")
+    if fmt == "docx":
+        return _edit_zip_xml(bytes(data), ["word/document.xml"], find,
+                             replace, (f"{_W}p", f"{_W}t"))
+    if fmt == "pptx":
+        slides = [f"ppt/slides/slide{i}.xml" for i in range(1, 100)]
+        return _edit_zip_xml(bytes(data), slides, find, replace,
+                             (f"{_A}p", f"{_A}t"))
+    if fmt == "xlsx":
+        return _edit_xlsx(bytes(data), find, replace)
+    if fmt == "pdf":
+        raise ValueError(
+            "PDF has no in-place edit: regenerate the PDF from its "
+            "sections with generate_document instead")
+    raise ValueError(f"Unsupported format: {fmt}")

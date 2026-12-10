@@ -333,6 +333,15 @@ function renderSkills(wrap, state) {
       <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
       <span class="settings-hint" role="status" data-search-status></span>
     </div>
+    <div class="lib-section" id="libNewSkill">
+      <h4><i class="fa-solid fa-plus"></i> New skill</h4>
+      <p class="settings-hint">Scaffold a new skill from the Agent Skills template — a SKILL.md whose frontmatter carries exactly <code>name</code> + <code>description</code>. The scaffold is a draft: it is not installed or auto-loaded until you install it explicitly.</p>
+      <label>Skill name (lowercase slug) <input class="provider-key-input" id="libScaffoldName" placeholder="my-skill" aria-label="New skill name"></label>
+      <label>Description <input class="provider-key-input" id="libScaffoldDesc" placeholder="What this skill does and when to use it" aria-label="New skill description"></label>
+      <button class="btn-secondary btn-sm" id="libScaffoldBtn" type="button">Scaffold skill</button>
+      <p class="settings-hint" role="status" id="libScaffoldStatus"></p>
+      <pre class="lib-skill-md hidden" id="libScaffoldPreview"></pre>
+    </div>
     <div class="lib-grid" id="libSkillList"><p class="settings-hint">Loading skills…</p></div>
     <div class="lib-section">
       <h4><i class="fa-solid fa-file-import"></i> Imported drafts</h4>
@@ -363,7 +372,36 @@ function renderSkills(wrap, state) {
     status.textContent = term ? `${count} matching skills` : '';
   });
   renderDrafts(wrap);
+  wireScaffold(wrap);
   loadSkillsUnified(wrap, state);
+}
+
+/** P3-52: "New skill" scaffold — POST /api/skills/scaffold renders a
+ * spec-conforming SKILL.md from the Agent Skills template and reports
+ * its conformance verdict in the status line, with the scaffolded
+ * text in the preview below. Draft only: install it to publish. */
+function wireScaffold(wrap) {
+  const btn = wrap.querySelector('#libScaffoldBtn');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const name = wrap.querySelector('#libScaffoldName').value.trim();
+    const desc = wrap.querySelector('#libScaffoldDesc').value.trim();
+    const status = wrap.querySelector('#libScaffoldStatus');
+    const preview = wrap.querySelector('#libScaffoldPreview');
+    status.textContent = 'Scaffolding…';
+    preview.classList.add('hidden');
+    try {
+      const data = await (await apiPost('/skills/scaffold', { name, description: desc })).json();
+      const conf = data.conformance || {};
+      status.textContent = conf.conformant
+        ? `Scaffolded draft "${data.draft}" — Agent Skills conformance passed (${conf.passed} checks). Draft only: install it to publish.`
+        : `Scaffolded draft "${data.draft}" — conformance FAILED (${conf.failed} checks). See the preview below.`;
+      preview.textContent = data.skill_md || '';
+      preview.classList.remove('hidden');
+    } catch (err) {
+      status.textContent = `Scaffold failed: ${err?.message || err}`;
+    }
+  });
 }
 
 /** REF-7: one control set per skill card. Preview + Skill details +

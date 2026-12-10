@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.skills.conformance import SPEC_URL, template_skill_text
+
 from ..database import get_db
 from .registry import InvocationType, SkillCategory, get_registry
 from .router import get_router
@@ -253,6 +255,17 @@ async def skill_provenance_review():
     from .provenance import skill_provenance
 
     return skill_provenance()
+
+
+# Phase 3 P3-52: the Agent Skills template (anthropics/skills
+# template-skill, adapted). This literal route MUST stay above
+# GET /{sid} — FastAPI matches in registration order, and /{sid}
+# would swallow "template" as a skill id.
+@router.get("/template")
+async def skill_template():
+    """Return the bundled template-skill SKILL.md — the starting point
+    for every new Sangam skill — plus the spec reference URL."""
+    return {"skill_md": template_skill_text(), "spec": SPEC_URL}
 
 
 @router.get("/{sid}")

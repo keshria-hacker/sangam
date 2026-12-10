@@ -15,6 +15,12 @@ skills router is already mounted at /api/skills.
   DELETE /skills/packs/{pack}/pin — unpin
   POST /skills/recommend          {stack?} — stack-aware recommendations
   POST /skills/documents/generate {format, title, sections?, rows?} — file download
+  POST /skills/documents/edit     {format, document_b64, find, replace} — edited file download
+  POST /skills/scaffold           {name, description} — Agent Skills template scaffold (draft only)
+  GET  /skills/{name}/conformance Agent Skills spec conformance verdict
+  (GET /skills/template lives in api_skills.py, before the GET /{sid}
+  route, so it is not shadowed by it — FastAPI matches routes in
+  registration order.)
   (GET /skills/checks, GET /skills/lock and GET /skills/config-audit live
   in api_skills.py, before the GET /{sid} route, so they are not shadowed
   by it — FastAPI matches routes in registration order.)
@@ -33,12 +39,24 @@ Script execution approval flow (reuses the code agent's exact gate):
 """
 from __future__ import annotations
 
+import base64
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+from backend.skills.conformance import (
+    check_agent_skills_conformance,
+    scaffold_skill,
+)
+from backend.skills.docgen import (
+    EXTENSIONS,
+    MEDIA_TYPES,
+    edit_document,
+    generate_document,
+)
+from backend.skills.registry import get_registry, reload_registry
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -52,9 +70,7 @@ from ..resource_limits import MAX_SKILL_OUTPUT_CHARS, truncate_text
 from ..response_events import redact_secrets_and_pii
 from ..skills.api_skills import router
 from ..skills.checklist import checklist_items_for_dir, validate_step_for_dir
-from ..skills.docgen import EXTENSIONS, MEDIA_TYPES, generate_document
 from ..skills.recommend import recommend as recommend_skills
-from ..skills.registry import get_registry
 from ..skills.scan import scan_skill_dir
 from ..skills.verify import (
     assert_hash_ok,
@@ -194,6 +210,9 @@ async def update_skill_endpoint(name: str, payload: InstallIn):
         raise HTTPException(400, str(exc))
     changed = result["hash"] != previous_hash
     invalidated = _invalidate_pending_skill_runs(name)
+    # P3-52: same staleness as /install — reload so the updated skill
+    # is visible to the registry immediately (see install endpoint).
+    reload_registry()
     new_dir = find_skill_dir(name)
     scan = scan_skill_dir(new_dir) if new_dir else {"findings": []}
     return {**result, "previous_version": previous_version,
@@ -239,6 +258,10 @@ async def install_skill_endpoint(payload: InstallIn):
         result = install_skill(source, version=payload.version)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+    # P3-52: the registry is a process singleton — without a reload the
+    # just-installed skill stays invisible (GET /api/skills/{name} 404s)
+    # until the server restarts. Reload so it appears immediately.
+    reload_registry()
     skill_dir = find_skill_dir(result["name"])
     scan = scan_skill_dir(skill_dir) if skill_dir else {"findings": []}
     return {**result, "scan": scan}
@@ -265,6 +288,16 @@ async def scan_skill_endpoint(name: str):
 @router.get("/{name}/checks")
 async def skill_checks_endpoint(name: str):
     return run_skill_checks(_skill_dir_or_404(name))
+
+
+# Phase 3 P3-52: Agent Skills spec conformance (anthropics/skills).
+# The spec-level verdict — name slug == directory, description 1-1024,
+# instructions with Examples + Guidelines, <= 500 lines — as opposed
+# to run_skill_checks, which enforces Sangam's superset authoring
+# contract (see skills/conformance.py).
+@router.get("/{name}/conformance")
+async def skill_conformance_endpoint(name: str):
+    return check_agent_skills_conformance(_skill_dir_or_404(name))
 
 
 # Phase 3 P3-22 (reference #7): validation checklists inside skills.
@@ -427,6 +460,40 @@ async def generate_document_endpoint(payload: DocGenIn):
                  f'attachment; filename="{safe_title}.{EXTENSIONS[fmt]}"'})
 
 
+class DocEditIn(BaseModel):
+    format: str
+    document_b64: str
+    find: str
+    replace: str = ""
+
+
+@router.post("/documents/edit")
+async def edit_document_endpoint(payload: DocEditIn):
+    """Find-and-replace in an existing document (P3-52).
+
+    The document arrives base64-encoded and the edited file is
+    returned as a download; the replacement count rides in the
+    ``X-Sangam-Replacements`` header. PDF has no in-place edit (400
+    with a regenerate-instead message — see skills/docgen.py).
+    """
+    fmt = (payload.format or "").lower()
+    if fmt not in EXTENSIONS:
+        raise HTTPException(400, f"Unsupported format: {payload.format}")
+    try:
+        data = base64.b64decode(payload.document_b64, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise HTTPException(422, f"document_b64 is not valid base64: {exc}") from exc
+    try:
+        edited, count = edit_document(fmt, data, payload.find, payload.replace)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return Response(
+        content=edited, media_type=MEDIA_TYPES[fmt],
+        headers={"Content-Disposition":
+                 f'attachment; filename="edited.{EXTENSIONS[fmt]}"',
+                 "X-Sangam-Replacements": str(count)})
+
+
 # ------------------------------------------------ Batch 10: skill runtime v2
 # Reverse-skill drafts, trigger evals, blind A/B gate, bootstrap skills.
 # Drafts are NEVER auto-saved as live skills: propose returns a draft,
@@ -487,6 +554,35 @@ async def save_skill_draft(payload: DraftSaveIn):
         raise HTTPException(422, str(exc))
     return {"saved": str(md), "draft": safe,
             "checks": run_skill_checks(drafts_root / safe),
+            "note": "Draft only: it is NOT installed or auto-loaded. "
+                    "Install it explicitly to publish."}
+
+
+# Phase 3 P3-52: "New skill" scaffold (Agent Skills template).
+# Like /drafts/save, the scaffold is a DRAFT only: it is written to
+# config/skill-drafts/<slug> (outside the skills root, never
+# auto-loaded) and must be explicitly installed to publish. The
+# scaffolded SKILL.md is spec-minimal — frontmatter carries exactly
+# name + description — and its conformance verdict is returned
+# alongside, so the Library can show pass/fail immediately.
+class ScaffoldIn(BaseModel):
+    name: str
+    description: str
+
+
+@router.post("/scaffold")
+async def scaffold_skill_endpoint(payload: ScaffoldIn):
+    drafts_root = Path(__file__).resolve().parents[2] / "config" / "skill-drafts"
+    safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.name)[:80]
+    if not safe or safe != payload.name:
+        raise HTTPException(
+            422, "skill name must be a lowercase slug (letters, digits, hyphens)")
+    try:
+        result = scaffold_skill(payload.name, payload.description,
+                                drafts_root / safe)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {**result, "draft": safe,
             "note": "Draft only: it is NOT installed or auto-loaded. "
                     "Install it explicitly to publish."}
 
