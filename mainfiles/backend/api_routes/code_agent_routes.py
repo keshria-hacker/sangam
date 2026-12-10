@@ -65,6 +65,10 @@ class CodeAgentIn(BaseModel):
     # (off/lite/full/ultra; off = current behaviour). Lifecycle runs
     # have their own stage prompts and take no ponytail mode.
     ponytail_mode: str = "off"
+    # Phase 3 P3-60: optional unified diff for review runs — the
+    # deterministic surgical-changes flag (D-P60-3) runs over it.
+    # Review mode only; build/audit runs ignore it.
+    diff: str | None = None
     # Phase 3 P3-37: enforced-loop options, all opt-in (off by
     # default). preflight scans the prompt + tool list + planned
     # writes before the run executes; fresh_review runs a
@@ -231,7 +235,9 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     task, model_id=model_id, db=db, user_id=user.id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
-                    on_usage_detail=lambda snap: latest_usage.update(snap))
+                    on_usage_detail=lambda snap: latest_usage.update(snap),
+                    # P3-60: optional diff for the surgical flag.
+                    diff_text=payload.diff)
             elif mode == "audit":
                 runner = run_audit_agent(
                     task, model_id=model_id, db=db, user_id=user.id,

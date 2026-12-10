@@ -38,13 +38,16 @@ from backend.code_agent import match_skills
 from .discovery import REPO_ROOT, discover_skills
 from .registry import SkillDefinition, _parse_skill_file
 
-# (hint, expected skill id). 53 cases covering all 38 routable skills
-# (39 skills on disk minus user-only coding-standards, D-P37-3).
+# (hint, expected skill id). 57 cases covering all 39 routable skills
+# (40 skills on disk minus user-only coding-standards, D-P37-3).
 # P3-22 adds 10 cases for the science-essentials extension; each hint
 # carries its skill's distinctive trigger phrase (+10) so the
 # near-duplicates (citation-*, literature-*, data-analysis vs
 # exploratory-data-analysis) keep resolving as before.
 ROUTING_CASES: list[tuple[str, str]] = [
+    # behaviour-contract (P3-60: the agent loop's behaviour contract)
+    ("apply the behaviour contract before coding this change",
+     "behaviour-contract"),
     # code-review
     ("review this code for correctness and security", "code-review"),
     # coding-guidelines

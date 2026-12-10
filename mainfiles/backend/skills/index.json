@@ -133,6 +133,31 @@
       "triggers": []
     },
     {
+      "category": "engineering",
+      "description": "The agent loop's behaviour contract: think before coding, simplest change that works, surgical changes only, goals you can verify. Every run closes with assumptions, [step] \u2192 verify: [check] success criteria, and changed-lines traceability; the review step flags changed lines that do not trace to the request. Use when writing code, reviewing a change, or closing out a run.",
+      "id": "behaviour-contract",
+      "invocation": "both",
+      "name": "Behaviour Contract",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/behaviour-contract/SKILL.md",
+      "tags": [
+        "behaviour-contract",
+        "surgical",
+        "think-before-coding",
+        "goal-driven",
+        "run-contract"
+      ],
+      "triggers": [
+        "/behaviour-contract",
+        "behaviour contract",
+        "surgical change",
+        "think before coding",
+        "goal-driven",
+        "run contract"
+      ]
+    },
+    {
       "category": "knowledge",
       "description": "Audit and fix citations \u2014 verify claims trace to sources, format references consistently, catch citation drift. Use when auditing or fixing citations in a draft.",
       "id": "citation-hygiene",

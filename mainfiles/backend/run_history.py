@@ -63,6 +63,10 @@ _RECORDED_STEP_KINDS = frozenset({
     # step — the run's recorded verification, read back by
     # GET /runs/{id}.
     "verification",
+    # Phase 3 P3-60: the behaviour-contract close-out step — the
+    # run's recorded assumptions / success criteria / changed-lines
+    # traceability, read back by GET /runs/{id}.
+    "behaviour_contract",
 })
 
 _RUNNING = "running"

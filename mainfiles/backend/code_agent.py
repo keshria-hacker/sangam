@@ -56,6 +56,7 @@ from anyio import move_on_after
 from backend.agent_runtime import ponytail
 
 from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
+from .agent_runtime.behaviour_contract import BEHAVIOUR_CONTRACT
 from .hooks import transition_approval_row
 from .resource_limits import truncate_tool_result
 from .run_board import (
@@ -125,6 +126,11 @@ Rules:
 # Phase 3 P3-4: the reuse-first ladder is part of the code agent's
 # standing instructions (chat turns keep the plain CHAT_AGENT_SYSTEM).
 CODE_AGENT_SYSTEM += "\n" + REUSE_FIRST + "\n"
+
+# Phase 3 P3-60: the behaviour contract is part of the code agent's
+# standing instructions too (same pattern as P3-4 — chat turns keep
+# the plain CHAT_AGENT_SYSTEM, so no contract step is recorded there).
+CODE_AGENT_SYSTEM += "\n" + BEHAVIOUR_CONTRACT + "\n"
 
 CHAT_AGENT_SYSTEM = """You are Sangam's Agent, a helpful assistant that can use tools.
 You work in a loop: think, call tools, observe results, then answer.
@@ -860,6 +866,31 @@ async def run_agent(task: str, model_id: str, db: Any,
                             "(POST /api/learnings/overrides) and re-run.")
                 return
             yield AgentStep(kind="answer", content=text or "Done.")
+            # Phase 3 P3-60: the run-completion contract (D-P60-2).
+            # Only for runs whose system prompt carries the contract
+            # (code agent) — chat turns keep the plain prompt and
+            # record no contract step. The parse reads the model's
+            # own close-out sections and never invents a field; an
+            # answer without them records an incomplete contract.
+            if "Behaviour contract" in system:
+                from .agent_runtime.behaviour_contract import (  # noqa: PLC0415 — lazy: same import-at-call-time reason as the learnings block above
+                    format_contract_step,
+                    parse_run_contract,
+                )
+
+                _contract = parse_run_contract(
+                    text, task, touched_files=touched_files)
+                yield AgentStep(
+                    kind="behaviour_contract",
+                    content=format_contract_step(_contract),
+                    tool_args={
+                        "assumptions": _contract["assumptions"],
+                        "criteria": _contract["criteria"],
+                        "changed_lines": _contract["changed_lines"],
+                        "touched_files": _contract["touched_files"],
+                        "lite": _contract["lite"],
+                        "contract_complete": _contract["contract_complete"],
+                    })
             step = _stop_report_step()
             if step is not None:
                 yield step
@@ -1646,12 +1677,23 @@ async def run_review_agent(task: str, model_id: str, db: Any,
                            max_iterations: int = 8,
                            on_usage_detail: Any = None,
                            require_approval: list[str] | None = None,
-                           user_id: str | None = None):
+                           user_id: str | None = None,
+                           # Phase 3 P3-60: optional unified diff for the
+                           # deterministic surgical-changes flag (D-P60-3).
+                           # When absent, the review prompt still carries
+                           # the surgical rule — only the deterministic
+                           # flag step is skipped, never the rule.
+                           diff_text: str | None = None):
     """Review a change (P3-4 review mode): reads the touched code, not just the diff.
 
     Findings carry what the code does, what goes wrong, the fix, and
     what happens if skipped, severity-ranked with critical blocking.
     """
+    from .agent_runtime.behaviour_contract import (  # noqa: PLC0415 — lazy: keeps the loop importable without the contract module
+        SURGICAL_REVIEW_RULE,
+        flag_untraced_lines,
+        format_surgical_review,
+    )
     from .permission_policy import DEFAULT_APPROVAL_TOOLS
 
     approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
@@ -1663,11 +1705,23 @@ async def run_review_agent(task: str, model_id: str, db: Any,
         max_iterations=max_iterations,
         require_approval=approval_tools,
         on_usage_detail=on_usage_detail,
+        extra_system=SURGICAL_REVIEW_RULE,
     ):
         if step.kind == "answer":
             yield AgentStep(kind="done", content=step.content)
         else:
             yield step
+    # P3-60 surgical flag: deterministic, over the supplied diff only.
+    # A flagged line is surfaced for a human to judge — it never
+    # reverts anything and never changes the run status.
+    if diff_text:
+        result = flag_untraced_lines(task, diff_text)
+        yield AgentStep(
+            kind="review",
+            content=format_surgical_review(result),
+            tool_args={"reviewer": "surgical",
+                       "flags": result["flags"],
+                       "checked_lines": result["checked"]})
 
 
 async def run_audit_agent(task: str, model_id: str, db: Any,
