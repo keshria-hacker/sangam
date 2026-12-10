@@ -93,6 +93,8 @@
 │   │   │   ├── run_memory_routes.py    # /api/runs/{id}/summary, /api/runs/approaches, /api/memory/embedding-* (P3-64)
 │   │   │   ├── team_pipeline_routes.py # /api/teams/pipeline/* (P3-65)
 │   │   │   ├── gotify_routes.py        # /api/notifications/gotify/* (P3-66)
+│   │   │   ├── hunt_campaign_routes.py # /api/hunt-campaigns/* + /api/memory/recall-with-mode (P3-67)
+│   │   │   ├── typed_decisions_routes.py # /api/decisions/* (P3-68)
 │   │   │   ├── spec_routes.py          # /spec/build, /spec/to-task
 │   │   │   ├── spec_workflow_routes.py   # /projects/{id}/specs, /engineering/{id}/chain/* (P3-12)
 │   │   │   ├── runs_routes.py          # /runs history
@@ -263,7 +265,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 82 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 84 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -333,6 +335,8 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `run_memory_routes.py` | Run-memory (Phase 3 P3-64): run summaries (`/runs/{run_id}/summary`), successful approaches (`/runs/approaches`, `/runs/{run_id}/reuse-approach`), embedding-consistency guard (`/memory/embedding-consistency`, `/memory/embedding-reembed`) |
 | `team_pipeline_routes.py` | Teams-first orchestration (Phase 3 P3-65): staged team pipeline (`/teams/pipeline`, `/teams/pipeline/{run_id}/verdicts`, `/teams/pipeline/{run_id}/goal`), goal artifacts (`/teams/pipeline/goals/*`), pre-flight danger scan (`/teams/pipeline/lookout`), skill-extraction proposals (`/teams/pipeline/skill-proposals/*`) |
 | `gotify_routes.py` | Gotify push notifications (Phase 3 P3-66): opt-in channel config (`/notifications/gotify`), test action (`/notifications/gotify/test`), delivery log (`/notifications/gotify/deliveries`) |
+| `hunt_campaign_routes.py` | Multi-agent pentest orchestration (Phase 3 P3-67): durable hunt campaigns (`/hunt-campaigns`, `/hunt-campaigns/{id}/advance`), persistent endpoint brain (`…/brain`), findings + batch triage (`…/findings`, `…/triage`), analytic chains (`…/chains`), dupcheck (`…/dupcheck`), learn (`…/learn`), report + render-check (`…/report`, `…/render-check`), binding dry-run plans (`…/dry-run-plans`, `…/dry-run-plans/{plan_id}/execute`), three-mode recall (`/memory/recall-with-mode`) |
+| `typed_decisions_routes.py` | Typed decisions with calibrated abstention (Phase 3 P3-68): engines (`/decisions/engines`), decision list/ask (`/decisions`, `/decisions/ask`), photo-vs-record (`/decisions/photo-vs-record`), user verdict (`/decisions/{id}/confirm`), calibration report (`/decisions/calibration`) |
 | `redteam_routes.py` | Red-team guardrail probing (Phase 3 P3-5): probe list (`/redteam/probes`), run corpus (`/redteam/run`) |
 | `runs_routes.py` | Runs (`/runs`, `/runs/live`, live run board `GET …/runs/{run_id}/board`, pre-run estimate `POST /runs/estimate`) (Phase 3 P3-11) |
 | `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`); PoC-validated review (`/security-review/poc-run`, `/security-review/taxonomy`) (Phase 3 P3-14) |
@@ -2290,6 +2294,27 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/notifications/gotify` | Yes | Remove the Gotify push-channel config (Phase 3 P3-66) |
 | POST | `/api/notifications/gotify/test` | Yes | Send a test push via the configured Gotify server; reports the real outcome (Phase 3 P3-66) |
 | GET | `/api/notifications/gotify/deliveries` | Yes | List Gotify delivery attempts with honest outcomes (Phase 3 P3-66) |
+| POST | `/api/hunt-campaigns` | Yes | Create a hunt campaign with an explicit scope record (own code / own systems / allowlisted target; anything else refused) (Phase 3 P3-67) |
+| GET | `/api/hunt-campaigns` | Yes | List hunt campaigns (Phase 3 P3-67) |
+| GET | `/api/hunt-campaigns/{campaign_id}` | Yes | Read one hunt campaign with its stage history (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/advance` | Yes | Advance a campaign to the next stage (invalid transitions rejected; resume from last completed stage) (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/brain` | Yes | Add an endpoint to the campaign brain (dedup by kind + identifier; out-of-scope rejected) (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/findings` | Yes | Add a finding to a campaign (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/triage` | Yes | Batch-triage all findings through the fixed 7-Question Gate (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/chains` | Yes | Build an analytic A→B chain over validated findings only (never executed) (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/dupcheck` | Yes | Dupcheck findings against campaign history and the P3-7 SecurityFinding table (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/learn` | Yes | Record approaches + outcomes at the learn stage (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/report` | Yes | Render the canonical campaign report (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/render-check` | Yes | Verify rendered report copies match the canonical source; fails on drift (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/dry-run-plans` | Yes | Create a binding dry-run plan for destructive campaign ops (changes nothing) (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/dry-run-plans/{plan_id}/execute` | Yes | Execute exactly the stored dry-run plan, once (Phase 3 P3-67) |
+| POST | `/api/memory/recall-with-mode` | Yes | Knowledge recall through the three-mode ladder (semantic → SQLite FTS → local keyword) with the serving mode recorded (Phase 3 P3-67) |
+| GET | `/api/decisions/engines` | Yes | List decision engines and their status (provider-model / local, local honestly not-evaluated when unreachable) (Phase 3 P3-68) |
+| GET | `/api/decisions` | Yes | List typed decisions with their probabilities, thresholds and outcomes (Phase 3 P3-68) |
+| POST | `/api/decisions/ask` | Yes | Ask a typed decision (choice / yes-no / score) and route by the confidence threshold (Phase 3 P3-68) |
+| POST | `/api/decisions/photo-vs-record` | Yes | Two-photo reference-vs-target decision (match / mismatch / can't-tell) (Phase 3 P3-68) |
+| POST | `/api/decisions/{decision_id}/confirm` | Yes | Record the user's verdict on a decision (correct / incorrect) — the only way an outcome becomes known (Phase 3 P3-68) |
+| GET | `/api/decisions/calibration` | Yes | Calibration report over recorded decisions (counts only; accuracy null when no outcome is known) (Phase 3 P3-68) |
 
 #### Backward compatibility policy (SG-0602, 2026-12-05)
 
