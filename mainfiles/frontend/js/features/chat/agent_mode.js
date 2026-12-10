@@ -27,7 +27,7 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
       <div class="msg-meta"><span class="msg-author">${escapeHtml(model?.name || 'Agent')}</span>
       <span class="msg-agent-badge"><i class="fa-solid fa-robot"></i> agent mode</span></div>
       <div class="agent-steps"></div>
-      <article class="assistant-response"></article>
+      <article class="assistant-response" data-test-id="assistant-response"></article>
       <p class="sr-only" role="status" data-agent-status></p>
     </div>`;
   messagesEl.appendChild(node);

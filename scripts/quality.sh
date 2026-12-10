@@ -34,6 +34,18 @@ find "$FRONTEND/js" -name "*.js" -print0 | xargs -0 -n1 node --check
 
 # ─── Tests ───────────────────────────────────────────
 echo ""
+echo "▶ Frontend tests: anatomy gate (P3-47 — 3-part names + AAA for new tests)"
+python scripts/check_test_anatomy.py
+
+echo ""
+echo "▶ Mutation sample (P3-47 — report-only in v1, advisory, not blocking)"
+if python scripts/mutation_sample.py; then
+  echo "Mutation sample: 100% caught"
+else
+  echo "⚠ Mutation sample: score below 100% (advisory only in v1 — see D-P47-2)"
+fi
+
+echo ""
 echo "▶ Tests: Ruff lint (must be zero — FIN-7)"
 if command -v uv &> /dev/null; then
     uv run ruff check tests/ --output-format=github

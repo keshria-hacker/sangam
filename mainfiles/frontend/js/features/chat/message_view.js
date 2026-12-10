@@ -523,7 +523,7 @@ export function replaceLiveReply(live, final) {
 
 function promptSourcesMarkup(sources) {
   if (!sources.length) return '';
-  return `<details class="msg-prompt-sources">
+  return `<details class="msg-prompt-sources" data-test-id="msg-prompt-sources">
     <summary>Context supplied to the model (${sources.length})</summary>
     <ul>${sources.map((source) => {
       const title = escapeHtml(source.title);
@@ -896,22 +896,25 @@ function buildMessageNode(msg, {
     const hasMoreActions = true;
     const node = document.createElement('div');
     node.className = 'msg user';
+    // P3-47 (D-P47-3): stable test hook — probes select by
+    // [data-test-id="msg-user"], never by the styling classes.
+    node.dataset.testId = 'msg-user';
     node.dataset.id = msg.id || '';
     node.setAttribute('role', 'article');
     node.setAttribute('aria-label', `Your message, ${formatTime(msg.created_at)}`);
     node.innerHTML = `
       <div class="msg-avatar" aria-hidden="true"><i class="fa-solid fa-user" aria-hidden="true"></i></div>
       <div class="msg-body">
-        <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
+        <div class="msg-meta"><span class="msg-author" data-test-id="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
         <div class="msg-content">${escapeHtml(msg.content)}</div>
         ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
           <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
-          <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+          <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
           <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
           ${hasMoreActions ? `
-          <button type="button" class="msg-action-btn msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
-          <div class="msg-more-menu hidden" role="group" aria-label="More message actions">
+          <button type="button" class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+          <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
             ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
             ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
             ${openMessageLabels ? `<button type="button" class="msg-action-btn labels-msg-btn${msg.id ? '' : ' hidden'}">Edit labels</button>` : ''}
@@ -1034,6 +1037,9 @@ function buildMessageNode(msg, {
   const info = getProviderInfo(model);
   const node = document.createElement('div');
   node.className = 'msg assistant';
+  // P3-47 (D-P47-3): stable test hook — probes select by
+  // [data-test-id="msg-assistant"], never by the styling classes.
+  node.dataset.testId = 'msg-assistant';
   node.dataset.id = msg.id || '';
   // ARIA: mark as article for assistive tech, with role="log" for live content
   node.setAttribute('role', 'article');
@@ -1073,12 +1079,12 @@ function buildMessageNode(msg, {
   node.innerHTML = `
     <div class="msg-body">
       <div class="msg-meta">
-        <span class="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
+        <span class="msg-author" data-test-id="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
         ${(model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}
         <span class="msg-time">${formatTime(msg.created_at)}</span>
         ${msg.response_time != null ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>
-      <article class="assistant-response">${msg.content ? renderMarkdown(msg.content) : ""}</article>
+      <article class="assistant-response" data-test-id="assistant-response">${msg.content ? renderMarkdown(msg.content) : ""}</article>
       ${toolCallsHtml}
       ${citationsHtml}
       ${promptSourcesMarkup(sources.filter(isPromptSource))}
@@ -1086,14 +1092,14 @@ function buildMessageNode(msg, {
       ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-        <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+        <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
-        ${msg.interrupted ? `<span class="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
-        ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn">Continue reply</button>' : ''}
-        <button class="msg-action-btn regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
+        ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
+        ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
+        <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
         <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save</button>
-        <button class="msg-action-btn msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
-        <div class="msg-more-menu hidden" role="group" aria-label="More message actions">
+        <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+        <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
         <button type="button" class="msg-action-btn save-artifact-btn">Save as document</button>
         ${getProjectId?.() && msg.content?.trim() ? `<button type="button" class="msg-action-btn save-project-reply-btn${msg.id ? '' : ' hidden'}">Save reply to project</button>` : ''}
         ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
@@ -1108,8 +1114,8 @@ function buildMessageNode(msg, {
         <button class="msg-action-btn quality-msg-btn" aria-label="Check this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
         <button class="msg-action-btn humanize-msg-btn" aria-label="Rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
         ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Read aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
-        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" aria-label="Thumbs up" data-value="up"${msg.feedback === 'up' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
-        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" aria-label="Thumbs down" data-value="down"${msg.feedback === 'down' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
+        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up"${msg.feedback === 'up' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
+        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down"${msg.feedback === 'down' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
         </div>
       </div>
     </div>`; // Copy button
@@ -1348,7 +1354,7 @@ function buildMessageNode(msg, {
       if (!res.ok) throw new Error(data.detail || `Rewrite failed (${res.status})`);
       const changes = (data.changes || []).map((c) => `<li>${escapeHtml(c.pattern)}: “${escapeHtml(c.before)}” → “${escapeHtml(c.after)}”</li>`).join('');
       panel.innerHTML = `<div class="quality-rewrite"><p><strong>Natural rewrite (readability only):</strong></p>`
-        + `<article class="assistant-response">${renderMarkdown(data.rewritten || '')}</article>`
+        + `<article class="assistant-response" data-test-id="assistant-response">${renderMarkdown(data.rewritten || '')}</article>`
         + `<p>${escapeHtml(data.note || '')}</p>`
         + (changes ? `<p>What changed:</p><ul>${changes}</ul>` : '<p>No changes: the text was already plain.</p>')
         + `<button class="msg-action-btn quality-copy-btn" type="button"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy rewrite</button>`

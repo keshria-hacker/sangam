@@ -82,6 +82,22 @@ def test_no_hedge_when_already_processed():
     assert twice == once, "post-processor must be idempotent"
 
 
+def test_no_hedge_when_text_ends_with_any_own_hedge_sentence():
+    """P3-47 (mutation-driven): _has_hedge_suffix must cover every hedge
+    sentence, not just _HEDGES[0]. The second hedge carries no marker
+    from _EXISTING_HEDGE_MARKERS ("consider verifying the details" is
+    not "worth verifying"), so _already_hedged alone cannot catch it —
+    without _has_hedge_suffix such a reply would get a second hedge
+    stacked on top. (Mutation postprocessor-m2 survived on the old test
+    for exactly this reason.)"""
+    from backend.response_postprocessor import _HEDGES
+
+    for hedge in _HEDGES:
+        text = f"{TEXT}\n\n{hedge}"
+        out = post_process_response(text, _guidance(QueryMode.FACTUAL, True))
+        assert out == text, f"reply already ending with {hedge[:40]!r} must not gain another hedge"
+
+
 def test_passthrough_empty_text():
     assert post_process_response("", _guidance(QueryMode.FACTUAL, True)) == ""
     assert post_process_response("   ", _guidance(QueryMode.FACTUAL, True)) == "   "

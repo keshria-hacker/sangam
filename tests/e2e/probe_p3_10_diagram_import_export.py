@@ -284,7 +284,7 @@ def _confirm_if_shown(page):
     except Exception:  # noqa: BLE001 — no confirm dialog; proceed
         return
     page.locator("[data-confirm-ok]").click()
-    page.locator(".confirm-overlay").wait_for(state="detached", timeout=10000)
+    page.locator('[data-test-id="confirm-overlay"]').wait_for(state="detached", timeout=10000)
 
 
 def _probe(frontend_url, backend_url, backend) -> int:

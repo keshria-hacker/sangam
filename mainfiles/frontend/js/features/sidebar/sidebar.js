@@ -786,6 +786,8 @@ function buildChatItem(chat, isPinned) {
   var item = document.createElement('div');
   item.className = 'chat-item' + (chat.id === getActiveChatId() ? ' active' : '') + (isPinned ? ' pinned' : '');
   item.dataset.chatId = chat.id;
+  // P3-47 (D-P47-3): stable test hook for the sidebar history list.
+  item.dataset.testId = 'chat-item';
   item.setAttribute('role', 'button');
   item.setAttribute('tabindex', '0');
   item.setAttribute('title', chat.title);

@@ -223,7 +223,7 @@ test('Message actions: Save, Workflow, Inspect with evidence in place', async ({
   await page.locator('.chat-history-item, [data-chat-id]').first().click();
   await page.waitForTimeout(2000);
 
-  const asst = page.locator('#messages .msg.assistant').last();
+  const asst = page.locator('#messages [data-test-id="msg-assistant"]').last();
   await expect(asst).toBeVisible();
   await expect(asst.getByRole('button', { name: 'Save as Markdown file' })).toBeVisible();
   await expect(asst.getByRole('button', { name: 'Turn this chat into a workflow' })).toBeVisible();

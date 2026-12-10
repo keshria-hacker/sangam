@@ -2312,7 +2312,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span>${model.name.toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}</div>
-        <article class="assistant-response" aria-busy="true"><div class="typing-indicator">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
+        <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"><div class="typing-indicator">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
     scrollToBottom(true);

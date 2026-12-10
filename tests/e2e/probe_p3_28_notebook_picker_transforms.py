@@ -293,13 +293,13 @@ def _send_chat(page, text):
     """Send a message and wait for its own reply. Non-vacuous: the
     assistant count must grow — matching the pre-existing reply text
     would pass without any send (the P3-28 probe's second failure)."""
-    before = page.locator(".msg.assistant").count()
+    before = page.locator('[data-test-id="msg-assistant"]').count()
     page.locator("#messageInput").fill(text)
     assert page.locator("#sendBtn").is_enabled(), "send button is disabled"
     page.locator("#sendBtn").click()
-    expect(page.locator(".msg.user").last).to_contain_text(text, timeout=30000)
-    expect(page.locator(".msg.assistant")).to_have_count(before + 1, timeout=60000)
-    expect(page.locator(".msg.assistant").last).to_contain_text(
+    expect(page.locator('[data-test-id="msg-user"]').last).to_contain_text(text, timeout=30000)
+    expect(page.locator('[data-test-id="msg-assistant"]')).to_have_count(before + 1, timeout=60000)
+    expect(page.locator('[data-test-id="msg-assistant"]').last).to_contain_text(
         "canned mock-provider response", timeout=60000)
 
 

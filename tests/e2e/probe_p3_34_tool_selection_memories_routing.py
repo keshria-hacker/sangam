@@ -314,7 +314,7 @@ def _probe(frontend_url, backend_url) -> int:
             expect(page.locator("#sendBtn")).to_be_enabled(timeout=30000)
             page.locator("#messageInput").fill("code: what is my preferred programming language?")
             page.locator("#sendBtn").click()
-            reply = page.locator("#messages .msg.assistant .assistant-response")
+            reply = page.locator('#messages [data-test-id="msg-assistant"] [data-test-id="assistant-response"]')
             expect(reply).to_contain_text("Smoke test reply", timeout=60000)
             backend_log = (ARTIFACTS / "backend.log").read_text(encoding="utf-8", errors="replace")
             assert "P3-34-PROBE pinned facts reached provider" in backend_log, (
@@ -343,8 +343,8 @@ def _probe(frontend_url, backend_url) -> int:
                         [{keywords: 'code', model_id: 'mock::smoke-test-fallback', enabled: true}])}})});
                 if (!res.ok) throw new Error('settings PUT failed: ' + res.status);
             }""")
-            page.locator("#messages .msg.assistant").last.locator(".regenerate-btn").click()
-            replies = page.locator("#messages .msg.assistant .assistant-response")
+            page.locator('#messages [data-test-id="msg-assistant"]').last.locator('[data-test-id="regenerate-btn"]').click()
+            replies = page.locator('#messages [data-test-id="msg-assistant"] [data-test-id="assistant-response"]')
             expect(replies.last).to_contain_text("Smoke test reply", timeout=60000)
             note = page.locator(".chat-routing-note")
             expect(note.last).to_be_visible(timeout=30000)

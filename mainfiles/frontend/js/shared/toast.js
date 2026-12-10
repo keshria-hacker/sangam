@@ -35,7 +35,9 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
 
   const toast = createEl('div', {
     class: `toast ${type}`,
-    dataset: { dedup: dedupKey },
+    // P3-47 (D-P47-3): stable test hook — probes select by
+    // [data-test-id="toast"], never by the styling class.
+    dataset: { dedup: dedupKey, testId: 'toast' },
     // D-A11Y-6: error toasts announce assertively; info/success stay
     // polite via the container's role="status".
     ...(type === 'error' ? { role: 'alert' } : {}),

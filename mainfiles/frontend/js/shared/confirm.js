@@ -27,6 +27,9 @@ export function showConfirmDialog({ title, message, confirmLabel = 'Delete', can
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
+    // P3-47 (D-P47-3): stable test hook — probes select by
+    // [data-test-id="confirm-overlay"], never by the styling class.
+    overlay.dataset.testId = 'confirm-overlay';
     const id = ++confirmNumber;
     overlay.innerHTML = `
       <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle-${id}">

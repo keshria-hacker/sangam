@@ -355,7 +355,7 @@ def verify_perf_generation_indicator(page):
           sendDisabled: document.querySelector('#sendBtn')?.disabled,
           stopDisplay: document.querySelector('#stopBtn')?.style.display,
           modelButton: document.querySelector('#modelSelectorBtn')?.textContent?.trim(),
-          toast: document.querySelector('.toast, [role="status"]')?.textContent?.trim() || null,
+          toast: document.querySelector('[data-test-id="toast"], [role="status"]')?.textContent?.trim() || null,
         })''')
         raise AssertionError(f"generation indicator never appeared: {state}")
     result = page.evaluate("({ms: window.__perfIndicatorMs, title: document.title})")
@@ -385,7 +385,7 @@ def verify_perf_ttft_mock(page):
             () => { window.__perfClickT0 = performance.now(); }, {once: true});
           const loop = () => {
             if (window.__perfClickT0 === null) { requestAnimationFrame(loop); return; }
-            const el = document.querySelector('#messages .msg.assistant .assistant-response');
+            const el = document.querySelector('#messages [data-test-id="msg-assistant"] [data-test-id="assistant-response"]');
             if (el && el.textContent.trim().length > 0) {
               window.__perfFirstTokenMs = performance.now() - window.__perfClickT0;
               return;
@@ -403,7 +403,7 @@ def verify_perf_ttft_mock(page):
               title: document.title,
               sendDisabled: document.querySelector('#sendBtn')?.disabled,
               modelButton: document.querySelector('#modelSelectorBtn')?.textContent?.trim(),
-              toast: document.querySelector('.toast, [role="status"]')?.textContent?.trim() || null,
+              toast: document.querySelector('[data-test-id="toast"], [role="status"]')?.textContent?.trim() || null,
             })''')
             raise AssertionError(f"no first token on probe {i}: {state}")
         ms = page.evaluate("window.__perfFirstTokenMs")
@@ -425,7 +425,7 @@ def verify_chat_escalation_suggestions(page):
     "Open as artifact" (saved document opens in Documents), plain Q&A
     offers no chip."""
     composer = page.locator('#messageInput')
-    reply = page.locator('#messages .msg.assistant')
+    reply = page.locator('#messages [data-test-id="msg-assistant"]')
     composer.fill('Write a Python function to sort a list')
     page.locator('#sendBtn').click()
     expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
@@ -468,7 +468,7 @@ def verify_chat_auto_web_search(page):
     search result in the provider prompt (controlled_stream asserts
     it); the UI proof is the .chat-auto-search note."""
     composer = page.locator('#messageInput')
-    reply = page.locator('#messages .msg.assistant')
+    reply = page.locator('#messages [data-test-id="msg-assistant"]')
     # The model catalog loads asynchronously after login; a send
     # before it resolves is silently dropped ("Model required"), so
     # wait for the mock model to be selected first (same wait the
@@ -528,7 +528,7 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     _set_chat_draft_recovery(page, True)
     composer.fill('Interrupt this smoke reply')
     page.locator('#sendBtn').click()
-    expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+    expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
     # SG-0429: Stop aborts the in-flight stream request itself (the
     # server-side fixture stalls this stream for 30s after the first
     # chunk), not merely hides the button.
@@ -541,8 +541,8 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
         "&& sessionStorage.getItem(key).includes('Interrupt this smoke reply'))")
     page.reload()
     expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
-    expect(page.locator('#messages .msg.user')).to_contain_text('Interrupt this smoke reply')
-    expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+    expect(page.locator('#messages [data-test-id="msg-user"]')).to_contain_text('Interrupt this smoke reply')
+    expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
     continue_reply = page.get_by_role('button', name='Continue reply')
     expect(continue_reply).to_be_visible()
     # FIN-6: the model catalog loads asynchronously after reload, and a
@@ -570,10 +570,10 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     # first turn already contains 'Smoke test reply', so waiting for
     # that text alone resolves instantly against the stale node and
     # Stop can land before this turn's first chunk (no partial, no
-    # Continue button). The typing node is an .assistant-response, so
+    # Continue button). The typing node is an [data-test-id="assistant-response"], so
     # the count reaches 2 when this turn starts rendering.
-    expect(page.locator('#messages .assistant-response')).to_have_count(2)
-    expect(page.locator('#messages .assistant-response').last).to_contain_text('Smoke test reply')
+    expect(page.locator('#messages [data-test-id="assistant-response"]')).to_have_count(2)
+    expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Smoke test reply')
     with page.expect_event('requestfailed') as aborted_later:
         page.locator('#stopBtn').click()
     assert aborted_later.value.url.endswith('/api/chat/stream'), aborted_later.value.url
@@ -581,7 +581,7 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     page.reload()
     expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
     page.locator(f'#chatHistory [data-chat-id="{saved_chat_id}"]').click()
-    expect(page.locator('#messages .msg.user').last).to_contain_text('Interrupt this smoke reply')
+    expect(page.locator('#messages [data-test-id="msg-user"]').last).to_contain_text('Interrupt this smoke reply')
     later_continue = page.get_by_role('button', name='Continue reply')
     expect(later_continue).to_be_visible()
     with page.expect_request('**/api/chat/stream') as later_request:
@@ -828,7 +828,7 @@ def verify_eval_cluster(page, backend_url, db_path=None):
 
 def verify_hosted_media_replies(page):
     composer_image = page.locator('#messageInput')
-    generated_reply = page.locator('#messages .msg.assistant')
+    generated_reply = page.locator('#messages [data-test-id="msg-assistant"]')
     result_button = generated_reply.get_by_role('button', name='Open image in tab')
     attachment_view = page.locator('.chat-attachment-view')
     stream_route = '**/api/chat/stream'
@@ -903,7 +903,7 @@ def verify_hosted_media_replies(page):
     # SG-0429 note (2026-12-05): the old `page.once` + immediate assert
     # raced the confirm dialog — on a fast run the assert ran before
     # the dialog opened. Wait for the overlay explicitly instead.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     page.locator('#sendBtn').click()
     expect(overlay).to_be_visible()
     prompts.append(overlay.inner_text())
@@ -1131,7 +1131,7 @@ def verify_project_chat_sharing(page, backend_url):
             return [getActiveTabId(), openChatWorkspace(undefined, chatId)];
         }''', chat_id)
         message_body = page.locator(f'[id="tabbody-{message_tab}"]')
-        menu = message_body.locator('.msg.assistant').get_by_role('button', name='More message actions')
+        menu = message_body.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='More message actions')
         menu.press('Enter')
         message_body.get_by_role('button', name='Share message', exact=True).press('Enter')
         message_dialog = page.get_by_role('dialog', name='Share message')
@@ -1170,7 +1170,7 @@ def verify_project_chat_sharing(page, backend_url):
         # D-STAB14-11: revoking confirms first (REF-9: the styled
         # overlay, not window.confirm) — accept it as a user would, or
         # the revoke never fires and no DELETE reaches the backend.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         controls.get_by_role('button', name=re.compile('Revoke link for assistant message in Snapshot fixture conversation')).press('Enter')
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Revoke link').click()
@@ -1664,7 +1664,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             close_prompts = []
             # REF-9 (D-REF-20): workspace closes confirm through the
             # styled overlay, not a native dialog.
-            overlay = page.locator('.confirm-overlay')
+            overlay = page.locator('[data-test-id="confirm-overlay"]')
             page.locator('#toolViewClose').press('Enter')
             expect(overlay).to_be_visible()
             close_prompts.append(overlay.inner_text())
@@ -2174,13 +2174,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 'project_id': snapshot['project']['id'], 'kind': 'documents', 'id': saved_document,
             }
             assert with_source.value.post_data_json['allow_tools'] is False
-            expect(page.locator('#messages .assistant-response').last).to_contain_text('Use my selected project source in smoke')
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Use my selected project source in smoke')
             expect(page.get_by_role('button', name='Project source', exact=True)).to_be_visible()
             files_chat.fill('Follow up without a project source in smoke')
             with page.expect_request('**/api/chat/stream') as without_source:
                 page.locator('#sendBtn').click()
             assert 'project_source' not in without_source.value.post_data_json
-            expect(page.locator('#messages .assistant-response').last).to_contain_text('Follow up without a project source in smoke')
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Follow up without a project source in smoke')
             saved_chat = page.evaluate('''async (chatId) => {
                 const {apiGet} = await import('/js/shared/http.js');
                 return (await apiGet('/chats/' + chatId)).json();
@@ -2188,7 +2188,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert [message['content'] for message in saved_chat['messages'] if message['role'] == 'user'] == [
                 'Use my selected project source in smoke', 'Follow up without a project source in smoke',
             ]
-            reply = page.locator('#messages .msg.assistant').last
+            reply = page.locator('#messages [data-test-id="msg-assistant"]').last
             reply.get_by_role('button', name='More message actions').click()
             with page.expect_response(lambda response: response.url.endswith('/document') and
                                       '/replies/' in response.url and response.request.method == 'POST') as reply_save:
@@ -2232,9 +2232,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request('**/api/chat/stream') as reused_source:
                 page.locator('#sendBtn').click()
             assert reused_source.value.post_data_json['project_source']['id'] == reply_document
-            expect(page.locator('#messages .assistant-response').last).to_contain_text('Reuse a saved project reply in smoke')
-            reused_reply = page.locator('#messages .msg.assistant').filter(has_text='Reuse a saved project reply in smoke').last
-            context_sources = reused_reply.locator('.msg-prompt-sources')
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Reuse a saved project reply in smoke')
+            reused_reply = page.locator('#messages [data-test-id="msg-assistant"]').filter(has_text='Reuse a saved project reply in smoke').last
+            context_sources = reused_reply.locator('[data-test-id="msg-prompt-sources"]')
             context_sources.locator('summary').press('Enter')
             expect(context_sources).to_contain_text('Project document')
             reused_reply.get_by_role('button', name='More message actions').press('Enter')
@@ -2316,7 +2316,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 assert 'fixture-provider' in confirmations[0]
                 assert 'Excerpts from attached documents may be included.' in confirmations[0]
                 expect(files_chat).to_have_value('Keep this draft on the selected provider')
-                expect(page.locator('#messages .msg.user')).to_have_count(0)
+                expect(page.locator('#messages [data-test-id="msg-user"]')).to_have_count(0)
                 page.unroute(routing_route)
                 routing_checks = []
                 page.route(routing_route, _route_collector(routing_checks))
@@ -2341,7 +2341,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(page.get_by_text('Model selection changed. Review your draft and send again.')).to_be_visible()
                 assert len(confirmations) == 1
                 expect(files_chat).to_have_value('Keep this draft on the selected provider')
-                expect(page.locator('#messages .msg.user')).to_have_count(0)
+                expect(page.locator('#messages [data-test-id="msg-user"]')).to_have_count(0)
                 page.evaluate('restoreSelectedProvider()')
                 page.get_by_role('button', name='Remove routing-note.txt').click()
                 print('PASS: Switching models during routing preserves the original draft and attachments', flush=True)
@@ -3232,10 +3232,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 page.locator('#sendBtn').click()
             assert image_request.value.post_data_json['media_ids'] == [image_id]
             assert image_request.value.post_data_json['require_image_input'] is True
-            expect(page.locator('#messages .assistant-response')).to_contain_text('Describe this smoke image')
+            expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Describe this smoke image')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             page.locator('#newChatBtn').click()
-            page.locator('#chatHistory .chat-item').filter(
+            page.locator('#chatHistory [data-test-id="chat-item"]').filter(
                 has=page.get_by_text('Describe this smoke image', exact=True)).click()
             image_view = page.locator('#messages').get_by_role('img', name='pasted.png')
             expect(image_view).to_be_visible()
@@ -3266,7 +3266,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer_image.fill('')
             print('PASS: Chat opens a saved image in its own tab, retries a failed read and keeps its draft', flush=True)
             with page.expect_request(stream_route) as image_regeneration:
-                page.locator('#messages .regenerate-btn').click()
+                page.locator('#messages [data-test-id="regenerate-btn"]').click()
             assert image_regeneration.value.post_data_json['media_ids'] == [image_id]
             assert image_regeneration.value.post_data_json['require_image_input'] is True
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
@@ -3279,7 +3279,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 page.locator('#sendBtn').click()
             assert image_followup.value.post_data_json['media_ids'] == []
             assert image_followup.value.post_data_json['messages'][0]['saved_image_message_id']
-            expect(page.locator('#messages .assistant-response').last).to_contain_text('What about the saved smoke image?')
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('What about the saved smoke image?')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             rejected_image = page.evaluate('''async (id) => {
                 const {apiFetch} = await import('/js/shared/http.js');
@@ -3295,7 +3295,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             generated_prompt = 'Generate the saved attachment fixture for this browser check'
             composer_image.fill(generated_prompt)
             page.locator('#sendBtn').click()
-            generated_reply = page.locator('#messages .msg.assistant')
+            generated_reply = page.locator('#messages [data-test-id="msg-assistant"]')
             result_button = generated_reply.get_by_role('button', name='Open image in tab')
             expect(result_button).to_be_visible()
             expect(generated_reply).to_contain_text('Generated pixel.png')
@@ -3323,7 +3323,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             attachment_tab.press('Delete')
             expect(composer_image).to_have_value('Draft beside the generated result')
             page.locator('#newChatBtn').click()
-            page.locator('#chatHistory .chat-item').filter(
+            page.locator('#chatHistory [data-test-id="chat-item"]').filter(
                 has=page.get_by_text(generated_prompt, exact=True)).click()
             expect(result_button).to_be_visible()
             with page.expect_response(is_saved_attachment) as reopened_result:
@@ -3428,7 +3428,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             audio_message = audio_request.value.post_data_json['messages'][-1]['content']
             assert audio_message.endswith('Transcript of clip.wav\nThe corrected fixture transcript is ready.')
             assert 'Discard this edit.' not in audio_message and 'The fixture transcript is ready.' not in audio_message
-            expect(page.locator('#messages .assistant-response')).to_contain_text('The corrected fixture transcript is ready.')
+            expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('The corrected fixture transcript is ready.')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             page.locator('#newChatBtn').click()
             composer_image.fill('Keep the Chat draft while opening Studio')
@@ -3473,7 +3473,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 page.locator('#sendBtn').click()
             assert analyze_request.value.post_data_json['task_mode'] == 'analyze'
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
-            expect(page.locator('#messages .assistant-response')).to_contain_text('Check analysis mode in smoke')
+            expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Check analysis mode in smoke')
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="chat"]').press('Enter')
             page.locator('#newChatBtn').click()
@@ -3505,7 +3505,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 new_mode_pane.get_by_role('textbox', name='Message Sangam').fill('Analyze the fixture decision')
                 new_mode_pane.get_by_role('button', name='Send message').click()
             assert new_mode_request.value.post_data_json['task_mode'] == 'analyze'
-            expect(new_mode_pane.locator('.assistant-response')).to_contain_text('Analyze the fixture decision')
+            expect(new_mode_pane.locator('[data-test-id="assistant-response"]')).to_contain_text('Analyze the fixture decision')
             expect(new_mode_pane.locator('[data-chat-field="stopBtn"]')).to_be_hidden(timeout=30000)
             new_mode_tab.press('Delete')
             # D-SB-13: the footer Settings button is gone — Settings
@@ -3641,7 +3641,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messages')).to_contain_text('This is a canned mock-provider response.')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             print('PASS: first-turn retry persists the prompt and streamed reply through the test-only provider', flush=True)
-            response_actions = page.locator('#messages .regenerate-btn')
+            response_actions = page.locator('#messages [data-test-id="regenerate-btn"]')
             expect(response_actions).to_be_visible()
             with page.expect_response(lambda response: response.url.endswith('/api/files')
                                       and response.request.method == 'POST') as regenerate_upload:
@@ -3654,17 +3654,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#messageInput').fill('Another smoke turn about the attached fixture document')
             with page.expect_request(stream_route):
                 page.locator('#sendBtn').click()
-            expect(page.locator('#messages .assistant-response').last).to_contain_text(
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text(
                 'Another smoke turn about the attached fixture document', timeout=30000)
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             expect(response_actions).to_have_count(2)
             expect(response_actions.first).to_be_hidden()
             expect(response_actions.last).to_be_visible()
             response_actions.first.evaluate('(button) => button.click()')
-            expect(page.locator('#messages .msg.user')).to_have_count(2)
+            expect(page.locator('#messages [data-test-id="msg-user"]')).to_have_count(2)
             expect(response_actions).to_have_count(2)
             expect(page.locator('#stopBtn')).to_be_hidden()
-            assistant_messages = page.locator('#messages .msg.assistant')
+            assistant_messages = page.locator('#messages [data-test-id="msg-assistant"]')
             original_reply_id = assistant_messages.last.get_attribute('data-id')
             assert original_reply_id
             def limit_regeneration(route):
@@ -3713,7 +3713,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 'data-id', re.compile(rf'^(?!{re.escape(original_reply_id)}$)[a-f0-9]{{12}}$'), timeout=30000,
             )
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
-            expect(page.locator('#messages .msg.user')).to_have_count(2)
+            expect(page.locator('#messages [data-test-id="msg-user"]')).to_have_count(2)
             expect(response_actions).to_have_count(2)
             replacement_id = assistant_messages.last.get_attribute('data-id')
             assert replacement_id and replacement_id != original_reply_id
@@ -3729,7 +3729,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert [message['role'] for message in persisted['messages']] == ['user', 'assistant', 'user', 'assistant']
             assert persisted['messages'][-1]['id'] == replacement_id
             assert persisted['messages'][2]['file_ids'] == [attached_file_id]
-            attached = page.locator('#messages .msg.user').last.get_by_role('button', name='Open attached file')
+            attached = page.locator('#messages [data-test-id="msg-user"]').last.get_by_role('button', name='Open attached file')
             attached.scroll_into_view_if_needed()
             attached.click()
             document_tab = page.get_by_role('tab', name='File attachment', exact=True)
@@ -3747,12 +3747,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.keyboard.press('Control+p')
             page.locator('#paletteInput').fill('Open Library')
             page.locator('#paletteInput').press('Enter')
-            page.locator('#chatHistory .chat-item').filter(has_text='Smoke test hello').click()
+            page.locator('#chatHistory [data-test-id="chat-item"]').filter(has_text='Smoke test hello').click()
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             expect(assistant_messages).to_have_count(2)
             source_chat_id = regeneration_body['chat_id']
-            prompts = page.locator('#messages .msg.user')
+            prompts = page.locator('#messages [data-test-id="msg-user"]')
             first_prompt_id = prompts.first.get_attribute('data-id')
             prompts.first.get_by_role('button', name='Edit message').press('Enter')
             editor = prompts.first.get_by_role('textbox', name='Edit message')
@@ -3864,7 +3864,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request(stream_route) as no_tools_request:
                 page.locator('#sendBtn').click()
             assert no_tools_request.value.post_data_json['allow_tools'] is False
-            expect(page.locator('#messages .assistant-response').last).to_contain_text(
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text(
                 'Verify model tools are skipped for this reply', timeout=30000)
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             tools_button = page.locator('#toolsBtn')
@@ -3880,7 +3880,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             history_search.fill('skipped for this reply')
             search_match = page.locator(f'#chatHistory [data-chat-id="{active_path}"]')
             expect(search_match).to_be_visible()
-            expect(page.locator('#chatHistory .chat-item')).to_have_count(1)
+            expect(page.locator('#chatHistory [data-test-id="chat-item"]')).to_have_count(1)
             search_match.click()
             page.get_by_role('button', name='Find in chat').click()
             find_dialog = page.get_by_role('dialog', name='Find in chat')
@@ -3888,9 +3888,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(find_dialog.get_by_role('status')).to_have_text('2 matching messages.')
             find_dialog.get_by_role('button', name=re.compile(r'^You .*skipped for this reply')).click()
             expect(find_dialog).to_have_count(0)
-            expect(page.locator('#messages > .msg.user').last).to_be_focused()
+            expect(page.locator('#messages > [data-test-id="msg-user"]').last).to_be_focused()
             history_search.fill('')
-            expect(page.locator('#chatHistory .chat-item').nth(1)).to_be_visible()
+            expect(page.locator('#chatHistory [data-test-id="chat-item"]').nth(1)).to_be_visible()
             print('PASS: chat history search finds saved message text and Find in chat jumps to it', flush=True)
             # D-SB-4: the Archived pill is gone — the archived view is the
             # "Show archived" checkbox in the Filters dialog (same
@@ -3948,11 +3948,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             filters_dialog = page.get_by_role('dialog', name='Chat history filters')
             filters_dialog.get_by_label('Conversation group').fill('Workspace fixture group')
             filters_dialog.get_by_role('button', name='Apply filters').click()
-            expect(page.locator('#chatHistory .chat-item')).to_have_count(1)
+            expect(page.locator('#chatHistory [data-test-id="chat-item"]')).to_have_count(1)
             expect(archived_item).to_be_visible()
             page.get_by_role('button', name='Filters (1)', exact=True).click()
             filters_dialog.get_by_role('button', name='Clear filters').click()
-            expect(page.locator('#chatHistory .chat-item').nth(1)).to_be_visible()
+            expect(page.locator('#chatHistory [data-test-id="chat-item"]').nth(1)).to_be_visible()
             page.get_by_role('button', name='Filters', exact=True).click()
             filters_dialog.get_by_label('Source URL or ID').fill('missing-source-id')
             with page.expect_request(lambda req: 'source=missing-source-id' in req.url):
@@ -3960,9 +3960,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.get_by_text('No conversations match the filters.')).to_be_visible()
             page.get_by_role('button', name='Filters (1)', exact=True).click()
             filters_dialog.get_by_role('button', name='Clear filters').click()
-            expect(page.locator('#chatHistory .chat-item').nth(1)).to_be_visible()
+            expect(page.locator('#chatHistory [data-test-id="chat-item"]').nth(1)).to_be_visible()
             print('PASS: history filters apply and clear without changing the active conversation', flush=True)
-            active_reply = page.locator('#messages .assistant-response').last.inner_text()
+            active_reply = page.locator('#messages [data-test-id="assistant-response"]').last.inner_text()
             filters.click()
             project_filter = filters_dialog.get_by_role('combobox', name='Project', exact=True)
             project_filter.select_option(snapshot['project']['id'])
@@ -3971,12 +3971,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             filters_dialog.get_by_label('Updated on or after (UTC)').fill('2000-01-01')
             filters_dialog.get_by_role('button', name='Apply filters').click()
             expect(page.locator(f'#chatHistory [data-chat-id="{project_chat}"]')).to_be_visible()
-            expect(page.locator('#chatHistory .chat-item')).to_have_count(1)
-            expect(page.locator('#messages .assistant-response').last).to_have_text(active_reply)
+            expect(page.locator('#chatHistory [data-test-id="chat-item"]')).to_have_count(1)
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_have_text(active_reply)
             page.get_by_role('button', name='Filters (4)', exact=True).click()
             expect(project_filter).to_have_value(snapshot['project']['id'])
             filters_dialog.get_by_role('button', name='Clear filters').click()
-            expect(page.locator('#chatHistory .chat-item').nth(1)).to_be_visible()
+            expect(page.locator('#chatHistory [data-test-id="chat-item"]').nth(1)).to_be_visible()
             print('PASS: History combines project, model, date and saved source filters through the real API', flush=True)
             await_model = 'mock::branch-alternative'
             page.evaluate('''async (id) => {
@@ -3984,7 +3984,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const model = getModels().find(item => item.id === 'mock::smoke-test');
                 setModels([...getModels(), {...model, id, name:'Alternate branch fixture'}]);
             }''', await_model)
-            page.locator('#messages .msg.assistant').last.get_by_role('button', name='More message actions').click()
+            page.locator('#messages [data-test-id="msg-assistant"]').last.get_by_role('button', name='More message actions').click()
             page.get_by_role('button', name='Branch with another model').click()
             branch_model_dialog = page.get_by_role('dialog', name='Branch with another model')
             branch_model_dialog.get_by_role('combobox').select_option(await_model)
@@ -3992,17 +3992,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 branch_model_dialog.get_by_role('button', name='Create branch and reply').click()
             assert model_branch.value.post_data_json['model'] == await_model
             assert model_branch.value.post_data_json['chat_id'] != active_path
-            expect(page.locator('#messages .assistant-response').last).to_contain_text('Smoke test reply', timeout=30000)
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Smoke test reply', timeout=30000)
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
-            expect(page.locator('#messages .msg.assistant').last.locator('.msg-author')).to_have_text('Alternate branch fixture')
+            expect(page.locator('#messages [data-test-id="msg-assistant"]').last.locator('[data-test-id="msg-author"]')).to_have_text('Alternate branch fixture')
             page.evaluate('''async (id) => {
                 const {getModels, setModels} = await import('/js/core/state.js');
                 setModels(getModels().filter(model => model.id !== id));
             }''', await_model)
             page.locator(f'#chatHistory [data-chat-id="{active_path}"]').click()
-            expect(page.locator('#messages .assistant-response')).to_have_count(2)
+            expect(page.locator('#messages [data-test-id="assistant-response"]')).to_have_count(2)
             print('PASS: branch with another model keeps the original replies', flush=True)
-            reply_more = page.locator('#messages .msg.assistant').last.get_by_role('button', name='More message actions')
+            reply_more = page.locator('#messages [data-test-id="msg-assistant"]').last.get_by_role('button', name='More message actions')
             reply_more.press('Enter')
             page.get_by_role('button', name="Inspect this message's evidence").press('Enter')
             inspector = page.locator('#inspectorBody')
@@ -4046,13 +4046,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Compare streams one prompt to two distinct, side-by-side model cards', flush=True)
             quote_prompt = page.locator('#messageInput')
             quote_prompt.fill('Keep this draft')
-            page.locator('#messages .msg.assistant').last.get_by_role('button', name='More message actions').click()
-            page.locator('#messages .msg.assistant').last.get_by_role('button', name='Quote in draft').click()
+            page.locator('#messages [data-test-id="msg-assistant"]').last.get_by_role('button', name='More message actions').click()
+            page.locator('#messages [data-test-id="msg-assistant"]').last.get_by_role('button', name='Quote in draft').click()
             expect(quote_prompt).to_have_value(re.compile(r'^Keep this draft\n\n> .*Smoke test reply', re.S))
             expect(quote_prompt).to_be_focused()
             quote_prompt.fill('')
             print('PASS: quoting a reply appends to the owning draft and returns focus', flush=True)
-            last_reply = page.locator('#messages .msg.assistant').last
+            last_reply = page.locator('#messages [data-test-id="msg-assistant"]').last
             last_reply.get_by_role('button', name='More message actions').click()
             last_reply.get_by_role('button', name='Edit labels').click()
             labels_dialog = page.get_by_role('dialog', name='Message labels')
@@ -4128,7 +4128,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             quote_prompt.fill('')
             print('PASS: importing an exported JSON file restores a separate Chat workspace and preserves the original draft', flush=True)
             verify_project_chat_sharing(page, backend_url)
-            prompt = page.locator('#messages .msg.user').last
+            prompt = page.locator('#messages [data-test-id="msg-user"]').last
             prompt.get_by_role('button', name='Copy message', exact=True).click()
             prompt_more = prompt.get_by_role('button', name='More message actions')
             prompt_link = prompt.get_by_role('button', name='Copy message link')
@@ -4267,7 +4267,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                     route.continue_()
                 page.unroute(document_pattern, hold_document_request)
             print('PASS: Chat close warns about a submitted document save and leaves the save running without taking focus', flush=True)
-            turns_before_failure = page.locator('#messages .msg.user').count()
+            turns_before_failure = page.locator('#messages [data-test-id="msg-user"]').count()
             failed_turn = page.locator('#chatFailedTurnBtn')
             page.locator('#messageInput').fill('Simulate provider rate limit')
             page.locator('#sendBtn').click()
@@ -4279,7 +4279,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(failed_inspector).to_contain_text('Provider request limit reached')
             page.keyboard.press('Escape')
             expect(failed_turn).to_be_focused()
-            failed_prompt = page.locator('#messages .msg.user').last
+            failed_prompt = page.locator('#messages [data-test-id="msg-user"]').last
             failed_prompt.get_by_role('button', name='Edit message').click()
             editor = failed_prompt.get_by_role('textbox', name='Edit message')
             editor.fill('Corrected follow-up')
@@ -4290,12 +4290,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert edited_request['regenerate'] is False
             assert re.fullmatch('[a-f0-9]{12}', edited_request['retry_attempt_id'])
             assert edited_request['messages'][-1]['content'] == 'Corrected follow-up'
-            expect(page.locator('#messages .assistant-response').last).to_contain_text('Corrected follow-up')
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Corrected follow-up')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             page.locator('#newChatBtn').click()
             page.locator(f'#chatHistory [data-chat-id="{active_path}"]').click()
-            expect(page.locator('#messages .msg.user')).to_have_count(turns_before_failure + 1)
-            expect(page.locator('#messages .msg.user').last).to_contain_text('Corrected follow-up')
+            expect(page.locator('#messages [data-test-id="msg-user"]')).to_have_count(turns_before_failure + 1)
+            expect(page.locator('#messages [data-test-id="msg-user"]').last).to_contain_text('Corrected follow-up')
             expect(page.locator('#messages')).not_to_contain_text('Simulate provider rate limit')
             expect(failed_turn).to_be_hidden()
             print('PASS: editing an unsaved failed follow-up resends once in the same conversation', flush=True)
@@ -4384,7 +4384,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert alpha_request.value.post_data_json['temperature'] == 0.7
             assert alpha_request.value.post_data_json['max_tokens'] is None
             assert 'task_mode' not in alpha_request.value.post_data_json
-            expect(alpha.locator('.assistant-response')).to_contain_text('Smoke test reply')
+            expect(alpha.locator('[data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
             with page.expect_request(stream_route) as parallel_request:
                 beta.get_by_role('button', name='Send message').click()
             assert parallel_request.value.post_data_json['web_search'] is True
@@ -4396,7 +4396,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(beta.get_by_role('checkbox', name='Search web for next reply')).not_to_be_checked()
             alpha.get_by_role('button', name='Stop generating').click()
             expect(alpha.get_by_role('button', name='Continue reply')).to_be_visible()
-            expect(beta.locator('.assistant-response')).to_contain_text('Parallel Beta smoke prompt')
+            expect(beta.locator('[data-test-id="assistant-response"]')).to_contain_text('Parallel Beta smoke prompt')
             expect(beta.get_by_role('button', name='Stop generating')).to_be_hidden(timeout=30000)
             alpha_prompt.fill('Keep this Alpha draft')
             with page.expect_request(stream_route) as parallel_regeneration:
@@ -4414,8 +4414,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Close').click()
             expect(alpha).to_have_count(0)
-            expect(beta.locator('.assistant-response')).to_contain_text('Parallel Beta smoke prompt')
-            saved_beta = page.locator('#chatHistory .chat-item').filter(
+            expect(beta.locator('[data-test-id="assistant-response"]')).to_contain_text('Parallel Beta smoke prompt')
+            saved_beta = page.locator('#chatHistory [data-test-id="chat-item"]').filter(
                 has=page.get_by_text('Parallel Beta smoke prompt', exact=True))
             saved_beta.click()
             expect(beta_tab).to_have_attribute('aria-selected', 'true')
@@ -4467,7 +4467,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(beta_tab).to_have_attribute('aria-selected', 'true', timeout=30000)
             page.remove_listener('dialog', accept_reload)
             assert reload_dialogs == []
-            expect(beta.locator('.assistant-response')).to_contain_text('Parallel Beta smoke prompt', timeout=30000)
+            expect(beta.locator('[data-test-id="assistant-response"]')).to_contain_text('Parallel Beta smoke prompt', timeout=30000)
             expect(beta_prompt).to_have_value('Recover saved Beta draft')
             expect(beta.get_by_role('button', name=re.compile('^Model:'))).to_have_attribute(
                 'data-model-id', 'mock::smoke-test')
@@ -4477,7 +4477,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             copy_tab = page.locator('[data-tab-id="chat-workspace-3"]')
             copy_pane = page.locator('#tabbody-chat-workspace-3')
             expect(copy_tab).to_be_focused()
-            expect(copy_pane.locator('.assistant-response')).to_contain_text('Parallel Beta smoke prompt')
+            expect(copy_pane.locator('[data-test-id="assistant-response"]')).to_contain_text('Parallel Beta smoke prompt')
             expect(copy_pane.get_by_role('button', name=re.compile('^Model:'))).to_have_attribute(
                 'data-model-id', 'mock::smoke-test')
             expect(copy_pane.locator('[data-chat-field="chatWorkspaceMode"]')).to_have_value('analyze')
@@ -4502,7 +4502,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(load_latest).to_be_visible()
             expect(beta_prompt).to_have_value('Recover saved Beta draft')
             load_latest.click()
-            expect(beta.locator('.assistant-response').last).to_contain_text('A prompt saved from another view')
+            expect(beta.locator('[data-test-id="assistant-response"]').last).to_contain_text('A prompt saved from another view')
             expect(beta_prompt).to_have_value('Recover saved Beta draft')
             with page.expect_request(stream_route) as refreshed_request:
                 beta.get_by_role('button', name='Send message').click()
@@ -4511,7 +4511,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert refreshed_request.value.post_data_json['temperature'] == 0.4
             assert refreshed_request.value.post_data_json['output_style'] == 'concise'
             assert refreshed_request.value.post_data_json['task_mode'] == 'analyze'
-            expect(beta.locator('.assistant-response').last).to_contain_text('Recover saved Beta draft', timeout=30000)
+            expect(beta.locator('[data-test-id="assistant-response"]').last).to_contain_text('Recover saved Beta draft', timeout=30000)
             expect(beta.get_by_role('button', name='Stop generating')).to_be_hidden(timeout=30000)
             beta_prompt.fill('Discard this Beta draft')
             print('PASS: two tabs can open one conversation and reload changed history without losing the draft', flush=True)
@@ -4598,7 +4598,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Provider throttling and quota show distinct recovery steps without upstream details', flush=True)
             composer.fill('Interrupt this smoke reply')
             page.locator('#sendBtn').click()
-            expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+            expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
             composer.fill('An unsent draft during continuation')
             # SG-0429: Stop must abort the in-flight stream request
             # itself (the server-side fixture stalls this stream for
@@ -4708,10 +4708,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert stream_opt_out.value.ok
             assert not page.evaluate(analytics_flag, False)
             print('PASS: Chat reports observed sequence gaps and visible update counts for opted-in accounts', flush=True)
-            expect(page.locator('#messages .assistant-response')).to_have_text('Fixture reply prefix')
+            expect(page.locator('#messages [data-test-id="assistant-response"]')).to_have_text('Fixture reply prefix')
             expect(page.locator('#messages')).to_contain_text('Response interrupted')
             expect(continue_reply).to_be_visible()
-            page.locator('#messages .msg.assistant').get_by_role('button', name='More message actions').press('Enter')
+            page.locator('#messages [data-test-id="msg-assistant"]').get_by_role('button', name='More message actions').press('Enter')
             page.get_by_role('button', name="Inspect this message's evidence").press('Enter')
             expect(inspector.locator('.insp-row').filter(has_text='Status').locator('dd')).to_have_text('Response interrupted')
             page.unroute(stream_route)
@@ -4754,7 +4754,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute(stream_route)
             expect(continue_reply).to_have_count(0)
             load_saved.click()
-            expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+            expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
             page.locator('#newChatBtn').click()
             print('PASS: missing streamed events preserve an unsaved prefix or reload the complete saved reply', flush=True)
             page.keyboard.press('Control+p')
@@ -5092,7 +5092,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 page.locator('#sendBtn').click()
             assert styled.value.post_data_json['output_style'] == 'concise'
             assert styled.value.post_data_json['max_tokens'] == 2048
-            expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+            expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             tune.click()
             tuning.get_by_role('button', name='Reset to defaults').click()
@@ -5107,7 +5107,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request(stream_route) as formal:
                 page.locator('#sendBtn').click()
             assert formal.value.post_data_json['output_style'] == 'formal'
-            expect(page.locator('#messages .assistant-response').last).to_contain_text('Check formal style in smoke')
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Check formal style in smoke')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             tune.click()
             style.select_option('normal')
@@ -5129,7 +5129,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                                          and request.url.endswith('/api/chat/stream')) as sent:
                     page.locator('#sendBtn').click()
                 assert sent.value.post_data_json['web_search'] is should_search
-                expect(page.locator('#messages .assistant-response').last).to_contain_text(prompt)
+                expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text(prompt)
                 expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             tools.click()
             expect(web_search).not_to_be_checked()
@@ -5879,7 +5879,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(page.locator('[data-split-pane="primary"] #ceContent')).to_have_value('Saved from the first editor.')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
             print('PASS: a new Chromium process restores pinned Documents panes and their saved selections', flush=True)
-            page.locator('#chatHistory .chat-item').filter(
+            page.locator('#chatHistory [data-test-id="chat-item"]').filter(
                 has=page.get_by_text('Smoke test hello', exact=True)).click()
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             pinned_chat = page.locator('#mainTab')
@@ -5896,7 +5896,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:', timeout=30000)
             restored_editor = page.locator('[id="tabbody-feat-create.documents--1"]')
             expect(restored_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
-            secondary_reply = page.locator('#messages .msg.assistant').last
+            secondary_reply = page.locator('#messages [data-test-id="msg-assistant"]').last
             secondary_reply.get_by_role('button', name='More message actions').press('Enter')
             secondary_reply.get_by_role('button', name="Inspect this message's evidence").press('Enter')
             inspector_message = page.locator('#inspectorMessage')
@@ -5933,7 +5933,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             }''')
             assert 'chatId' not in saved_workspace
             page.reload(wait_until='domcontentloaded')
-            expect(page.locator('#chatHistory .chat-item').filter(
+            expect(page.locator('#chatHistory [data-test-id="chat-item"]').filter(
                 has=page.get_by_text('Smoke test hello', exact=True))).to_be_visible(timeout=30000)
             expect(page.locator('#welcomeScreen')).to_be_visible()
             expect(page.locator('#messages')).to_be_empty()

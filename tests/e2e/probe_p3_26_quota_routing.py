@@ -295,7 +295,7 @@ def _probe(frontend_url, backend_url) -> int:
             expect(page.locator("#tokenCounter")).not_to_be_empty(timeout=30000)
             page.locator("#messageInput").fill("Fallback probe: what is two plus two?")
             page.locator("#sendBtn").click()
-            reply = page.locator("#messages .msg.assistant .assistant-response")
+            reply = page.locator('#messages [data-test-id="msg-assistant"] [data-test-id="assistant-response"]')
             expect(reply).to_contain_text("Smoke test reply", timeout=60000)
             note = page.locator(".chat-provider-fallback")
             expect(note).to_be_visible(timeout=30000)

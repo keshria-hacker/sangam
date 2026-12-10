@@ -1755,15 +1755,15 @@ def verify_rich_chat_replies(page, url):
     page.get_by_text('Response outline', exact=True).click()
     page.get_by_role('button', name='Evidence', exact=True).press('Enter')
     expect(page.get_by_role('heading', name='Evidence')).to_be_focused()
-    expect(page.locator('.assistant-response ul ul li')).to_have_text('Nested')
-    instructions = page.locator('.assistant-response ol[start="3"]')
+    expect(page.locator('[data-test-id="assistant-response"] ul ul li')).to_have_text('Nested')
+    instructions = page.locator('[data-test-id="assistant-response"] ol[start="3"]')
     expect(instructions.locator(':scope > li')).to_have_count(2)
     expect(instructions.locator('strong')).to_have_text('mean value')
     expect(instructions.locator('em')).to_have_text('sampling rate')
     expect(instructions.locator('code')).to_have_text('1 < 2')
-    expect(page.locator('.assistant-response input[type=checkbox]')).to_be_checked()
-    expect(page.locator('.assistant-response blockquote')).to_contain_text('Quoted')
-    expect(page.locator('.assistant-response hr')).to_have_count(1)
+    expect(page.locator('[data-test-id="assistant-response"] input[type=checkbox]')).to_be_checked()
+    expect(page.locator('[data-test-id="assistant-response"] blockquote')).to_contain_text('Quoted')
+    expect(page.locator('[data-test-id="assistant-response"] hr')).to_have_count(1)
     expect(page.locator('.math-inline .katex')).to_have_count(2)
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
@@ -1786,7 +1786,7 @@ def verify_rich_chat_replies(page, url):
     page.set_viewport_size(viewport)
     print('PASS: Wide display math scrolls using the keyboard at 320 pixels')
     print('PASS: Wide inline math scrolls using the keyboard at 320 pixels and Copy LaTeX buttons have distinct equation names')
-    reply_tables = page.locator('.assistant-response table')
+    reply_tables = page.locator('[data-test-id="assistant-response"] table')
     expect(reply_tables.nth(0).get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
     expect(reply_tables.nth(0).get_by_role('rowheader', name='Question')).to_have_attribute('scope', 'row')
     expect(reply_tables.nth(0).get_by_role('columnheader', name='Name')).to_have_attribute('scope', 'col')
@@ -1798,7 +1798,7 @@ def verify_rich_chat_replies(page, url):
     expect(notes).to_contain_text('With a continuation.')
     references = page.get_by_role('link', name='Footnote 1', exact=True)
     expect(references).to_have_count(2)
-    expect(page.locator('.assistant-response')).to_contain_text('missing[^missing]')
+    expect(page.locator('[data-test-id="assistant-response"]')).to_contain_text('missing[^missing]')
     expect(page.locator('p > code')).to_have_text('[^source]')
     references.first.press('Enter')
     expect(notes.locator('li')).to_be_focused()
@@ -1837,31 +1837,31 @@ def verify_rich_chat_replies(page, url):
     expect(code_view.locator('.code-line-number')).to_have_count(0)
     assert code_view.locator('code').text_content() == code + '\n'
     page.evaluate('''() => {
-        const text = document.querySelector('.assistant-response > p').firstChild;
+        const text = document.querySelector('[data-test-id="assistant-response"] > p').firstChild;
         window.getSelection().setBaseAndExtent(text, 0, text, 9);
     }''')
     copy_selection = page.get_by_role('button', name='Copy selection', exact=True)
     expect(copy_selection).to_have_count(1)
-    expect(page.locator('.msg.assistant').get_by_role('button', name='Copy selection')).to_be_visible()
+    expect(page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='Copy selection')).to_be_visible()
     copy_selection.click()
     expect(page.get_by_text('Selection copied', exact=True)).to_be_visible()
     assert page.evaluate('navigator.clipboard.readText()') == 'Paragraph'
     page.evaluate('''() => {
-        const text = document.querySelector('.msg.user .msg-content').firstChild;
+        const text = document.querySelector('[data-test-id="msg-user"] .msg-content').firstChild;
         window.getSelection().setBaseAndExtent(text, 0, text, 6);
     }''')
-    user_copy = page.locator('.msg.user').get_by_role('button', name='Copy selection')
+    user_copy = page.locator('[data-test-id="msg-user"]').get_by_role('button', name='Copy selection')
     expect(user_copy).to_be_visible()
     user_copy.press('Enter')
     assert page.evaluate('navigator.clipboard.readText()') == 'Second'
     page.evaluate('''() => {
-        const reply = document.querySelector('.assistant-response > p').firstChild;
-        const prompt = document.querySelector('.msg.user .msg-content').firstChild;
+        const reply = document.querySelector('[data-test-id="assistant-response"] > p').firstChild;
+        const prompt = document.querySelector('[data-test-id="msg-user"] .msg-content').firstChild;
         window.getSelection().setBaseAndExtent(reply, 0, prompt, 6);
     }''')
     expect(copy_selection).to_have_count(0)
     page.evaluate('window.getSelection().removeAllRanges()')
-    more = page.locator('.msg.assistant').get_by_role('button', name='More message actions')
+    more = page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='More message actions')
     more.press('Enter')
     page.get_by_role('button', name='Save as document').press('Escape')
     expect(more).to_be_focused()
@@ -1875,7 +1875,7 @@ def verify_rich_chat_replies(page, url):
     expect(page.locator('.citation-preview p')).to_have_text('<b>Inert excerpt</b>')
     expect(page.locator('.citation-preview p b')).to_have_count(0)
     expect(page.get_by_role('link', name='Open source Invalid link')).to_have_count(0)
-    context = page.locator('.msg-prompt-sources')
+    context = page.locator('[data-test-id="msg-prompt-sources"]')
     context.get_by_text('Context supplied to the model (2)', exact=True).press('Enter')
     expect(context.get_by_text('Attached file <i>Older file</i>')).to_be_visible()
     expect(context.locator('i')).to_have_count(0)
@@ -2368,7 +2368,7 @@ def verify_artifact_write_protection(page, url):
     days.fill('30')
     # REF-9 (D-REF-20): destructive actions confirm through the styled
     # overlay, not a native dialog — read its text, click its buttons.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def confirm_overlay(expected, button):
         expect(overlay).to_be_visible()
@@ -2644,7 +2644,7 @@ def verify_ref9_one_confirmation(page, url):
     try:
         _ref9_open_shell(page, url, True)
         body = page.locator('#toolViewBody')
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def confirm_overlay(expected, button):
             expect(overlay).to_be_visible()
@@ -2972,7 +2972,7 @@ def verify_project_member_drafts(page, url):
     prompts = []
     # REF-9 (D-REF-20): discards and workspace closes confirm through
     # the styled overlay, not a native dialog.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def cancel(expected):
         expect(overlay).to_be_visible()
@@ -3584,7 +3584,7 @@ def verify_workflow_drafts(page, url):
         expect(config).to_have_value('{"template":')
         # REF-9 (D-REF-20): the canvas-discard confirm is the styled
         # overlay now — Cancel keeps the draft.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         second.click()
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
@@ -3818,7 +3818,7 @@ def verify_design_draft_ownership(page, url):
         expect(design).to_have_attribute('data-workspace-draft', 'true')
         # REF-9 (D-REF-20): the design-discard confirm is the styled
         # overlay now — Cancel keeps the draft.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         design.get_by_role('button', name='New', exact=True).click()
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
@@ -4259,7 +4259,7 @@ def verify_diagram_drafts(page, url):
         expect(source).to_have_attribute('data-workspace-draft', 'true')
         # REF-9 (D-REF-20): the diagram-replace confirm is the styled
         # overlay now — Cancel keeps the draft source.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         body.get_by_role('button', name='Fixture diagram').click()
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
@@ -5180,7 +5180,7 @@ def verify_live_activity(page, url):
         # is gone — focus moves to the stable Refresh control.
         cancel = live.get_by_role('button', name='Cancel browser run Security browser run')
         expect(cancel).to_be_visible()
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/cancel')):
             cancel.click()
             expect(overlay).to_be_visible()
@@ -5389,7 +5389,7 @@ def verify_browser_br2_controls(page, url):
         # REF-9 (D-REF-20): the Abandon confirm is the styled overlay
         # now — confirming posts the abandon request.
         abandon = live.get_by_role('button', name='Abandon paused browser run Security browser run')
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
             abandon.click()
             expect(overlay).to_be_visible()
@@ -5729,7 +5729,7 @@ def verify_devices_drafts(page, url):
     prompts = []
     # REF-9 (D-REF-20): workspace closes confirm through the styled
     # overlay, not a native dialog.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def cancel_close():
         expect(overlay).to_be_visible()
@@ -5896,7 +5896,7 @@ def verify_destructive_confirmations_sn(page, url):
         keys = page.locator('#sn-keys')
         remove_key = keys.get_by_role('button', name='Remove key')
         expect(remove_key).to_be_visible()
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def dismiss_overlay(expected):
             expect(overlay).to_be_visible()
@@ -6006,7 +6006,7 @@ def verify_model_fit_recovery(page, url):
     delete = fit.get_by_role('button', name='Delete model')
     # REF-9 (D-REF-20): the model-delete confirm is the styled overlay
     # now — Cancel sends nothing, Delete sends the DELETE.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     delete.press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -6082,7 +6082,7 @@ def verify_writing_preview_ordering(page, url):
 
     # REF-9 (D-REF-20): the workspace-close confirm is the styled
     # overlay now — Cancel keeps the draft.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     page.locator('#toolViewClose').press('Enter')
     expect(overlay).to_be_visible()
     dialogs.append(overlay.inner_text())
@@ -6281,7 +6281,7 @@ def verify_chat_message_actions(page, url):
     expect(alpha).to_contain_text('Revised alpha prompt')
     expect(beta).to_contain_text('beta prompt')
     expect(beta).to_contain_text('beta answer')
-    beta.locator('.regenerate-btn').click()
+    beta.locator('[data-test-id="regenerate-btn"]').click()
     assert page.evaluate('calls') == [
         ['alpha', 'edit', 'Revised alpha prompt'], ['beta', 'regenerate', 'beta answer'],
     ]
@@ -6351,11 +6351,11 @@ def verify_chat_feedback_matrix(page, url):
             ['a1b2c3d4e5f6', 'b2c3d4e5f6a7', 'c3d4e5f6a7b8', 'd4e5f6a7b8c9', 'e5f6a7b8c9d0', 'f6a7b8c9d0e1']):
         msg = msgs.nth(index)
         expect(msg.locator('.msg-actions')).to_have_count(1)
-        msg.locator('.msg-more-btn').click()
-        menu = msg.locator('.msg-more-menu')
+        msg.locator('[data-test-id="msg-more-btn"]').click()
+        menu = msg.locator('[data-test-id="msg-more-menu"]')
         expect(menu).to_be_visible()
-        up = menu.locator('.feedback-btn[data-value="up"]')
-        down = menu.locator('.feedback-btn[data-value="down"]')
+        up = menu.locator('[data-test-id="feedback-btn"][data-value="up"]')
+        down = menu.locator('[data-test-id="feedback-btn"][data-value="down"]')
         # (CSS locators, not get_by_role: the menu hides again once
         # the button is clicked, and a hidden button leaves the
         # accessibility tree, so the post-click class assertions
@@ -6376,7 +6376,7 @@ def verify_chat_feedback_matrix(page, url):
         expect(up).to_have_attribute('aria-pressed', 'true')
         expect(page.locator('#toastContainer')).to_contain_text('Thanks!')
         # Toggle-off: re-clicking the active thumb clears it.
-        msg.locator('.msg-more-btn').click()
+        msg.locator('[data-test-id="msg-more-btn"]').click()
         expect(menu).to_be_visible()
         before = len(feedback_calls)
         up.click()
@@ -6392,15 +6392,15 @@ def verify_chat_feedback_matrix(page, url):
     # the live tail) renders no feedback buttons at all, but keeps
     # Continue reply for recovery.
     interrupted = msgs.nth(7)
-    expect(interrupted.locator('.feedback-btn')).to_have_count(0)
-    expect(interrupted.locator('.continue-reply-btn')).to_be_visible()
-    expect(interrupted.locator('.msg-stopped')).to_contain_text('Stopped')
+    expect(interrupted.locator('[data-test-id="feedback-btn"]')).to_have_count(0)
+    expect(interrupted.locator('[data-test-id="continue-reply-btn"]')).to_be_visible()
+    expect(interrupted.locator('[data-test-id="msg-stopped"]')).to_contain_text('Stopped')
     print('PASS: interrupted reply without an id renders no feedback buttons')
     # A message rendered with saved feedback shows the active thumb
     # on load, without any click.
     liked = msgs.nth(6)
-    liked.locator('.msg-more-btn').click()
-    liked_up = liked.locator('.msg-more-menu .feedback-btn[data-value="up"]')
+    liked.locator('[data-test-id="msg-more-btn"]').click()
+    liked_up = liked.locator('[data-test-id="msg-more-menu"] [data-test-id="feedback-btn"][data-value="up"]')
     expect(liked_up).to_have_class(re.compile('feedback-active'))
     expect(liked_up).to_have_attribute('aria-pressed', 'true')
     print('PASS: saved feedback renders active on load; feedback matrix covers plain, artifact, code, research, tool-call and media replies')
@@ -6435,7 +6435,7 @@ def verify_chat_agent_stream(page, url):
         return {requests, results};
     }''')
     assert result == {'requests': ['alpha', 'beta'], 'results': ['alpha', '']}, result
-    expect(page.locator('#alpha .assistant-response')).to_have_text('alpha')
+    expect(page.locator('#alpha [data-test-id="assistant-response"]')).to_have_text('alpha')
     expect(page.locator('#beta')).to_contain_text('The Agent stream ended before completion.')
     print('PASS: Chat Agent sends its owning model and commits only a complete stream')
 
@@ -6553,7 +6553,7 @@ def verify_streaming_code_view(page, url):
             : new Response('[]');
         window.codeJob = workspace.runGeneration({content:'Show two code samples.', fileIds:[], regenerate:false});
     }''')
-    live = page.locator('#owner .assistant-response pre[data-stream-code]')
+    live = page.locator('#owner [data-test-id="assistant-response"] pre[data-stream-code]')
     expect(live).to_have_count(2)
     block = live.last
     expect(block).to_contain_text('$literal$')
@@ -6582,7 +6582,7 @@ def verify_streaming_code_view(page, url):
         endCodeReply();
         await codeJob;
     }''')
-    final_block = page.locator('#owner .assistant-response .code-block pre').last
+    final_block = page.locator('#owner [data-test-id="assistant-response"] .code-block pre').last
     expect(final_block).to_be_focused()
     assert final_block.evaluate('node => node.scrollLeft') == offset
     expect(final_block.locator('code')).to_contain_text('$literal$";')
@@ -6787,20 +6787,20 @@ def verify_reasoning_rewrite_finalisation(page, url):
     equation = reasoning.get_by_role('region', name=re.compile(r'Scrollable inline equation'))
     expect(equation).to_be_visible()
     assert equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
-    expect(page.locator('.msg.assistant .msg-body > article.assistant-response')).to_have_text('The trend is upward.')
+    expect(page.locator('[data-test-id="msg-assistant"] .msg-body > article[data-test-id="assistant-response"]')).to_have_text('The trend is upward.')
     print('PASS: streamed reasoning keeps its content, disclosure state and focus through final rendering, with its table and equation finalised')
     # Natural rewrite: the rewritten text gets the same final pass, and the
     # original reply stays untouched.
-    page.locator('.msg.assistant').get_by_role('button', name='More message actions').press('Enter')
-    page.locator('.msg.assistant').get_by_role('button', name='Rewrite this message in plainer, more natural phrasing').click()
+    page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='More message actions').press('Enter')
+    page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='Rewrite this message in plainer, more natural phrasing').click()
     panel = page.locator('.msg-quality-panel')
-    expect(panel.locator('.assistant-response')).to_contain_text('Plain version.')
+    expect(panel.locator('[data-test-id="assistant-response"]')).to_contain_text('Plain version.')
     expect(panel.get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
     rewrite_equation = panel.get_by_role('region', name=re.compile(r'Scrollable inline equation'))
     expect(rewrite_equation).to_be_visible()
     assert rewrite_equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
     expect(panel.get_by_role('button', name='Copy rewrite')).to_be_visible()
-    expect(page.locator('.msg.assistant .msg-body > article.assistant-response')).to_have_text('The trend is upward.')
+    expect(page.locator('[data-test-id="msg-assistant"] .msg-body > article[data-test-id="assistant-response"]')).to_have_text('The trend is upward.')
     print('PASS: a Natural rewrite panel finalises its table and equation without changing the original reply')
 
 
@@ -8351,7 +8351,7 @@ def verify_running_workspace_close(page, url):
     close = page.locator('#toolViewClose')
     # REF-9 (D-REF-20): the running-workspace close confirm is the
     # styled overlay now — Cancel keeps the job running, Close stops it.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     close.click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -8420,7 +8420,7 @@ def verify_code_workspace_recovery(page, url):
         prompts = []
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -8535,7 +8535,7 @@ def verify_devqa_draft_protection(page, url):
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay. closeTab is async now, so the evaluate must not await
         # it — the overlay answer comes from the test afterwards.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -8653,7 +8653,7 @@ def verify_security_allowlist_draft(page, url):
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay. closeTab is async now, so the evaluate must not await
         # it — the overlay answer comes from the test afterwards.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -8728,7 +8728,7 @@ def verify_media_job_close(page, url):
         prompts = []
         # REF-9 (D-REF-20): closing a workspace confirms through the
         # styled overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         page.locator('#toolViewClose').click()
         expect(overlay).to_be_visible()
         prompts.append(overlay.inner_text())
@@ -8802,7 +8802,7 @@ def verify_media_job_completion_announced(page, url):
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('succeeded')
-        toast = page.locator('#toastContainer .toast.success', has_text='succeeded')
+        toast = page.locator('#toastContainer [data-test-id="toast"].success', has_text='succeeded')
         expect(toast).to_have_count(1)
         expect(toast).to_contain_text('mj-one')
         expect(body.locator('#mjList')).to_contain_text('succeeded')
@@ -8866,7 +8866,7 @@ def verify_media_job_failure_announced(page, url):
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('failed')
         expect(status).to_contain_text('Fixture transcription failed')
-        toast = page.locator('#toastContainer .toast.error', has_text='failed')
+        toast = page.locator('#toastContainer [data-test-id="toast"].error', has_text='failed')
         expect(toast).to_have_count(1)
         expect(toast).to_contain_text('Fixture transcription failed')
         expect(body.locator('#mjList')).to_contain_text('Error: Fixture transcription failed')
@@ -8933,7 +8933,7 @@ def verify_media_job_awaiting_approval_announced(page, url):
         page.wait_for_timeout(2500)
         assert poll_count[0] > count_before
         # Announced exactly once despite the repeated polls.
-        expect(page.locator('#toastContainer .toast.info', has_text='awaiting approval')).to_have_count(1)
+        expect(page.locator('#toastContainer [data-test-id="toast"].info', has_text='awaiting approval')).to_have_count(1)
         print('PASS: a media job paused for approval announces once, re-renders the paused state, stays pending, and keeps polling')
     finally:
         page.unroute(route_pattern, route_media)
@@ -9154,7 +9154,7 @@ def verify_workflow_run_close(page, url):
         prompts = []
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -9293,7 +9293,7 @@ def verify_nested_workspaces(page, url):
     expect(code.locator('[data-spec-output]')).to_contain_text('Generated task')
     # REF-9 (D-REF-20): replacing the coding task draft confirms
     # through the styled overlay — Cancel keeps it, Replace swaps it.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     code.locator('[data-spec-run]').click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -9904,7 +9904,7 @@ def verify_knowledge_state(page, url):
     expect(editor).not_to_have_attribute('data-workspace-pending-action', '')
     # REF-9 (D-REF-20): switching records with unsaved memory edits
     # confirms through the styled overlay — Cancel keeps the draft.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     # REF-6: the first edit switched to the Tools tab; the rows live in Memories.
     a.locator('[data-knsection="memories"]').click()
     a.locator('.kn-mem[data-id="memory-b"]').get_by_role('button', name='Edit memory').click()
@@ -10122,7 +10122,7 @@ def verify_study_scenes(page, url):
     answer.fill('Scene answer in progress')
     # REF-9 (D-REF-20): returning to the full lesson with unfinished
     # answers confirms through the styled overlay — Cancel stays.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     root.get_by_role('button', name='Back to full lesson').press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -10353,7 +10353,7 @@ def verify_study_drafts(page, url):
     expect(a.get_by_role('button', name='Check my answer')).to_be_enabled()
     # REF-9 (D-REF-20): starting another lesson with unfinished
     # answers confirms through the styled overlay — Cancel keeps them.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     a.get_by_role('button', name='Start lesson').click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -10426,7 +10426,7 @@ def verify_skill_import_drafts(page, url):
     prompts = []
     # REF-9 (D-REF-20): discarding the skill draft confirms through
     # the styled overlay, not a native dialog — Cancel keeps the draft.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     content.press('Escape')
     expect(overlay).to_be_visible()
     prompts.append(overlay.inner_text())
@@ -11086,7 +11086,7 @@ def verify_restoration(page, url):
     page.evaluate("tabs.switchTab('tool-work'); document.querySelector('#tabbody-tool-work').dataset.documentDirty = 'true'")
     # REF-9 (D-REF-20): closing workspaces confirms through the
     # styled overlay — Cancel keeps them, Close closes them.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     for confirm_close in (False, True):
         create.click(button='right')
         page.get_by_role('menuitem', name='Close other tabs').click()
@@ -11327,7 +11327,7 @@ def verify_export_download_surfaces(page, url):
         expect(export_btn).to_be_visible()
         # REF-9 (D-REF-20): the export confirm is the styled overlay
         # now — confirming starts the download.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_download() as snapshot_dl:
             export_btn.click()
             expect(overlay).to_be_visible()
@@ -11531,7 +11531,7 @@ def verify_studio_pipeline_job_close(page, url):
         prompts = []
         # REF-9 (D-REF-20): closing a workspace confirms through the
         # styled overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         page.locator('#toolViewClose').click()
         expect(overlay).to_be_visible()
         prompts.append(overlay.inner_text())
@@ -12323,12 +12323,12 @@ def verify_ui_polish_typography_reading(page, url):
             page.set_viewport_size({'width': width, 'height': 800})
             m = page.evaluate('''() => {
               const cs = (el, p) => getComputedStyle(el)[p];
-              const content = document.querySelector('.msg.assistant .assistant-response p');
+              const content = document.querySelector('[data-test-id="msg-assistant"] [data-test-id="assistant-response"] p');
               const range = document.createRange();
               range.selectNodeContents(content);
               const lines = range.getClientRects().length;
               const col = document.querySelector('.chat-column');
-              const resp = document.querySelector('.assistant-response');
+              const resp = document.querySelector('[data-test-id="assistant-response"]');
               const ratio = (el) => parseFloat(cs(el, 'lineHeight')) / parseFloat(cs(el, 'fontSize'));
               return {
                 bodyFont: parseFloat(cs(document.body, 'fontSize')),
@@ -12337,7 +12337,7 @@ def verify_ui_polish_typography_reading(page, url):
                 msgLine: ratio(document.querySelector('.msg-content')),
                 respFont: parseFloat(cs(resp, 'fontSize')),
                 respLine: ratio(resp),
-                h2Font: parseFloat(cs(document.querySelector('.assistant-response h2'), 'fontSize')),
+                h2Font: parseFloat(cs(document.querySelector('[data-test-id="assistant-response"] h2'), 'fontSize')),
                 timeFont: parseFloat(cs(document.querySelector('.msg-time'), 'fontSize')),
                 actionFont: parseFloat(cs(document.querySelector('.msg-action-btn'), 'fontSize')),
                 gap: cs(document.querySelector('.messages'), 'gap'),
@@ -12410,11 +12410,11 @@ def verify_ui_polish_response_actions(page, url):
     expect(msgs).to_have_count(4)
     first, user, second, last = (msgs.nth(i) for i in range(4))
     # Regenerate/continue are gated to the last assistant message by CSS.
-    expect(first.locator('.regenerate-btn')).to_be_hidden()
-    expect(second.locator('.regenerate-btn')).to_be_hidden()
-    expect(last.locator('.regenerate-btn')).to_be_visible()
-    expect(last.locator('.continue-reply-btn')).to_be_visible()
-    expect(last.locator('.msg-stopped')).to_contain_text('Stopped')
+    expect(first.locator('[data-test-id="regenerate-btn"]')).to_be_hidden()
+    expect(second.locator('[data-test-id="regenerate-btn"]')).to_be_hidden()
+    expect(last.locator('[data-test-id="regenerate-btn"]')).to_be_visible()
+    expect(last.locator('[data-test-id="continue-reply-btn"]')).to_be_visible()
+    expect(last.locator('[data-test-id="msg-stopped"]')).to_contain_text('Stopped')
     # A complete message renders at most 4 primary actions; an interrupted
     # message adds exactly one more (Continue reply). The long tail lives
     # behind the More menu, hidden until opened. (The copy-selection button
@@ -12428,8 +12428,8 @@ def verify_ui_polish_response_actions(page, url):
     assert rendered_actions(last).count() == 5, rendered_actions(last).count()
     assert visible_actions(first).count() == 3, visible_actions(first).count()
     assert visible_actions(last).count() == 5, visible_actions(last).count()
-    more = last.locator('.msg-more-btn')
-    menu = last.locator('.msg-more-menu')
+    more = last.locator('[data-test-id="msg-more-btn"]')
+    menu = last.locator('[data-test-id="msg-more-menu"]')
     expect(menu).to_be_hidden()
     expect(menu.get_by_role('button', name='Save as document')).to_be_hidden()
     more.click()
@@ -12442,10 +12442,10 @@ def verify_ui_polish_response_actions(page, url):
     expect(more).to_be_focused()
     # While generating, regenerate/continue are hidden by CSS too.
     page.evaluate("document.getElementById('messages').setAttribute('data-generating', '')")
-    expect(last.locator('.regenerate-btn')).to_be_hidden()
-    expect(last.locator('.continue-reply-btn')).to_be_hidden()
+    expect(last.locator('[data-test-id="regenerate-btn"]')).to_be_hidden()
+    expect(last.locator('[data-test-id="continue-reply-btn"]')).to_be_hidden()
     page.evaluate("document.getElementById('messages').removeAttribute('data-generating')")
-    expect(last.locator('.regenerate-btn')).to_be_visible()
+    expect(last.locator('[data-test-id="regenerate-btn"]')).to_be_visible()
     # Quiet styling: 12px tertiary buttons on a transparent background.
     style = page.evaluate('''() => {
         const btn = document.querySelector('#messages .msg-action-btn');
@@ -12536,7 +12536,7 @@ def verify_ui_polish_rendering_parity(page, url):
                 sidebarW: Math.round(box.width),
                 sidebarPosition: cs(sidebar, 'position'),
                 modelName: cs(document.querySelector('.model-name'), 'display'),
-                respFont: parseFloat(cs(document.querySelector('.assistant-response'), 'fontSize')),
+                respFont: parseFloat(cs(document.querySelector('[data-test-id="assistant-response"]'), 'fontSize')),
                 sendVisible: (() => { const b = document.getElementById('sendBtn').getBoundingClientRect();
                     return b.width > 0 && b.left >= 0 && b.right <= window.innerWidth; })(),
                 inputVisible: (() => { const b = document.getElementById('messageInput').getBoundingClientRect();
@@ -12969,7 +12969,7 @@ def verify_engineering_advance_close(page, url):
         prompts = []
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -13053,7 +13053,7 @@ def verify_knowledge_crawl_close(page, url):
     prompts = []
     # REF-9 (D-REF-20): workspace closes confirm through the styled
     # overlay, not a native dialog.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def cancel_close():
         expect(overlay).to_be_visible()
@@ -13128,7 +13128,7 @@ def verify_teams_debate_close(page, url):
     prompts = []
     # REF-9 (D-REF-20): workspace closes confirm through the styled
     # overlay, not a native dialog.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def cancel_close():
         expect(overlay).to_be_visible()
@@ -13334,7 +13334,7 @@ def verify_command_code_separation(page, url):
         const tool = document.querySelector('#messages .tool-call');
         return code !== tool && !code.contains(tool) && !tool.contains(code);
     }''')
-    expect(msg.locator('.assistant-response')).to_contain_text('It returns one.')
+    expect(msg.locator('[data-test-id="assistant-response"]')).to_contain_text('It returns one.')
     print('PASS: commands, code and output occupy separate regions in the Code tab and in chat messages')
 
 
@@ -13390,12 +13390,12 @@ def verify_response_action_parity(page, url):
     labels = ['plain', 'doc artifact', 'code', 'citation', 'tool-call', 'media', 'failed tool-call']
     for index, label in enumerate(labels):
         msg = msgs.nth(index)
-        expect(msg.locator('.copy-msg-btn'), f'Copy missing on {label}').to_have_count(1)
-        msg.locator('.msg-more-btn').click()
-        menu = msg.locator('.msg-more-menu')
+        expect(msg.locator('[data-test-id="copy-msg-btn"]'), f'Copy missing on {label}').to_have_count(1)
+        msg.locator('[data-test-id="msg-more-btn"]').click()
+        menu = msg.locator('[data-test-id="msg-more-menu"]')
         expect(menu).to_be_visible()
-        expect(menu.locator('.feedback-btn[data-value="up"]'), f'thumbs-up missing on {label}').to_be_visible()
-        expect(menu.locator('.feedback-btn[data-value="down"]'), f'thumbs-down missing on {label}').to_be_visible()
+        expect(menu.locator('[data-test-id="feedback-btn"][data-value="up"]'), f'thumbs-up missing on {label}').to_be_visible()
+        expect(menu.locator('[data-test-id="feedback-btn"][data-value="down"]'), f'thumbs-down missing on {label}').to_be_visible()
         page.keyboard.press('Escape')
         print(f'PASS: core actions (Copy, thumbs up/down) present on {label}')
     expect(msgs.nth(2).locator('.code-block .copy-code-btn[aria-label="Copy code"]')).to_have_count(1)
@@ -13461,10 +13461,10 @@ def verify_feedback_thumbs_down(page, url):
     for index, message_id in enumerate(
             ['a1b2c3d4e5f6', 'b2c3d4e5f6a7', 'c3d4e5f6a7b8', 'd4e5f6a7b8c9', 'e5f6a7b8c9d0', 'f6a7b8c9d0e1']):
         msg = msgs.nth(index)
-        msg.locator('.msg-more-btn').click()
-        menu = msg.locator('.msg-more-menu')
+        msg.locator('[data-test-id="msg-more-btn"]').click()
+        menu = msg.locator('[data-test-id="msg-more-menu"]')
         expect(menu).to_be_visible()
-        down = menu.locator('.feedback-btn[data-value="down"]')
+        down = menu.locator('[data-test-id="feedback-btn"][data-value="down"]')
         expect(down).to_be_visible()
         before = len(feedback_calls)
         down.click()
@@ -13479,7 +13479,7 @@ def verify_feedback_thumbs_down(page, url):
         expect(down).to_have_class(re.compile('feedback-active'))
         expect(down).to_have_attribute('aria-pressed', 'true')
         expect(page.locator('#toastContainer')).to_contain_text('Thanks!')
-        msg.locator('.msg-more-btn').click()
+        msg.locator('[data-test-id="msg-more-btn"]').click()
         expect(menu).to_be_visible()
         before = len(feedback_calls)
         down.click()
@@ -13493,10 +13493,10 @@ def verify_feedback_thumbs_down(page, url):
         print(f'PASS: thumbs-down posts and toggles off for {message_id}')
     # A message saved with feedback "down" renders active on load.
     saved = msgs.nth(6)
-    saved.locator('.msg-more-btn').click()
-    expect(saved.locator('.feedback-btn[data-value="down"]')).to_have_class(re.compile('feedback-active'))
-    expect(saved.locator('.feedback-btn[data-value="down"]')).to_have_attribute('aria-pressed', 'true')
-    expect(saved.locator('.feedback-btn[data-value="up"]')).not_to_have_class(re.compile('feedback-active'))
+    saved.locator('[data-test-id="msg-more-btn"]').click()
+    expect(saved.locator('[data-test-id="feedback-btn"][data-value="down"]')).to_have_class(re.compile('feedback-active'))
+    expect(saved.locator('[data-test-id="feedback-btn"][data-value="down"]')).to_have_attribute('aria-pressed', 'true')
+    expect(saved.locator('[data-test-id="feedback-btn"][data-value="up"]')).not_to_have_class(re.compile('feedback-active'))
     print('PASS: saved thumbs-down renders active on load')
 
 
@@ -13537,27 +13537,27 @@ def verify_feedback_states_matrix(page, url):
     msg = page.locator('#messages > .msg').first
     toasts = page.locator('#toastContainer')
     # (1) Copy success -> success toast.
-    msg.locator('.copy-msg-btn').click()
-    expect(toasts.locator('.toast.success')).to_contain_text('Message copied')
+    msg.locator('[data-test-id="copy-msg-btn"]').click()
+    expect(toasts.locator('[data-test-id="toast"].success')).to_contain_text('Message copied')
     print('PASS: copy success shows a success toast')
     # (2) Copy failure (clipboard rejects) -> error toast, distinct type.
     page.evaluate('''() => {
         window.__origWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
         navigator.clipboard.writeText = async () => { throw new Error('denied'); };
     }''')
-    msg.locator('.copy-msg-btn').click()
-    expect(toasts.locator('.toast.error')).to_contain_text('Could not copy the message')
+    msg.locator('[data-test-id="copy-msg-btn"]').click()
+    expect(toasts.locator('[data-test-id="toast"].error')).to_contain_text('Could not copy the message')
     print('PASS: copy failure shows an error toast')
     page.evaluate('() => { navigator.clipboard.writeText = window.__origWrite; }')
     # (3) Feedback click -> thanks toast.
-    msg.locator('.msg-more-btn').click()
-    msg.locator('.feedback-btn[data-value="up"]').click()
+    msg.locator('[data-test-id="msg-more-btn"]').click()
+    msg.locator('[data-test-id="feedback-btn"][data-value="up"]').click()
     expect(toasts).to_contain_text('Thanks!')
     print('PASS: feedback click shows a thanks toast')
     # (6) Toast dismiss removes the toast.
-    first = toasts.locator('.toast').first
+    first = toasts.locator('[data-test-id="toast"]').first
     first.locator('.toast-close').click()
-    expect(toasts.locator('.toast')).to_have_count(2)
+    expect(toasts.locator('[data-test-id="toast"]')).to_have_count(2)
     print('PASS: dismissing a toast removes it')
     # (4)+(5) In-progress + failed action, on an Engineering advance:
     # held open it shows the status line and disables the controls;
@@ -13591,7 +13591,7 @@ def verify_feedback_states_matrix(page, url):
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
         print('PASS: an in-progress action shows a status line and disables its controls')
         running[0].fulfill(status=500, json={'detail': 'Fixture advance failure'})
-        expect(page.locator('#toastContainer .toast.error')).to_contain_text('Advance failed')
+        expect(page.locator('#toastContainer [data-test-id="toast"].error')).to_contain_text('Advance failed')
         expect(first.locator('[data-eng-advance-status]')).to_have_text('')
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_enabled()
         print('PASS: a failed action shows an error toast, clears the status, and recovers its controls')
@@ -13661,7 +13661,7 @@ def verify_agents_knowledge_sources(page, url):
         root.get_by_label('Source', exact=True).select_option('file-1')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/knowledge-sources')):
             root.get_by_role('button', name='Attach').click()
-        expect(page.locator('#toastContainer .toast.success')).to_contain_text('Knowledge source attached')
+        expect(page.locator('#toastContainer [data-test-id="toast"].success')).to_contain_text('Knowledge source attached')
         expect(root.locator('[data-knowledge-list]')).to_contain_text('file-1')
         print('PASS: the Agent Hub attaches a caller-owned file as a knowledge source')
         with page.expect_request(lambda req: req.method == 'DELETE' and 'knowledge-sources/ks-1' in req.url):
@@ -13763,7 +13763,7 @@ def verify_prompt_library(page, url):
         print('PASS: "Use in chat" records a prompt use')
         # REF-9 (D-REF-20): the prompt delete confirms through the
         # styled overlay now.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda req: req.method == 'DELETE' and req.url.endswith('/prompts/p-2')):
             root.locator('.lib-card', has_text='Triage note').get_by_role('button', name='Delete prompt').click()
             expect(overlay).to_be_visible()
@@ -13792,10 +13792,10 @@ def verify_prompt_library(page, url):
         }''')
         msg = page.locator('#messages > .msg')
         expect(msg).to_have_count(1)
-        msg.locator('.msg-more-btn').click()
+        msg.locator('[data-test-id="msg-more-btn"]').click()
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts')):
             msg.locator('.save-prompt-msg-btn').click()
-        expect(page.locator('#toastContainer .toast.success').last).to_contain_text('Saved to Prompt library')
+        expect(page.locator('#toastContainer [data-test-id="toast"].success').last).to_contain_text('Saved to Prompt library')
         assert calls[-1] == ('create', {'title': 'Ship it Friday',
                                         'body': 'Ship it Friday\nSecond line here.',
                                         'category': 'general'}), calls
@@ -14514,7 +14514,7 @@ def verify_project_members(page, url):
         print('PASS: the project Sharing section grants access by username')
         # REF-9 (D-REF-20): removing a member confirms through the
         # styled overlay now.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda req: req.method == 'DELETE' and 'members/user-2' in req.url):
             root.get_by_role('button', name='Remove teammate from this project').click()
             expect(overlay).to_be_visible()
@@ -15688,9 +15688,9 @@ def verify_accessibility_tree_main_flows(page, url):
     msgs = page.locator('#messages > .msg')
     expect(msgs).to_have_count(3)
     expect(page.get_by_role('article', name='Your message, 10:00')).to_be_visible()
-    user_content = page.locator('#messages .msg.user .msg-content')
+    user_content = page.locator('#messages [data-test-id="msg-user"] .msg-content')
     assert user_content.get_attribute('aria-live') is None, 'user content must not be a live region'
-    assistant_article = page.locator('#messages .msg.assistant .assistant-response').first
+    assistant_article = page.locator('#messages [data-test-id="msg-assistant"] [data-test-id="assistant-response"]').first
     assert assistant_article.get_attribute('aria-live') is None, 'assistant article must not be a live region'
     expect(page.locator('#messages').get_by_role('button', name='Copy message').first).to_be_visible()
     expect(page.locator('#messages').get_by_role('button', name='Edit message')).to_be_visible()
@@ -15720,7 +15720,7 @@ def verify_accessibility_tree_main_flows(page, url):
             signal: new AbortController().signal});
     }''')
     agent = page.locator('#agentRun .agent-mode-msg')
-    assert agent.locator('.assistant-response').get_attribute('aria-live') is None
+    assert agent.locator('[data-test-id="assistant-response"]').get_attribute('aria-live') is None
     agent_status = agent.locator('[data-agent-status]')
     expect(agent_status).to_have_attribute('role', 'status')
     expect(agent_status).to_have_text('Agent response complete')
@@ -15768,7 +15768,7 @@ def verify_accessibility_tree_main_flows(page, url):
         showToast({type: 'error', title: 'Audit failed', message: 'Fixture error', duration: 60000});
         showToast({type: 'info', title: 'Audit note', message: 'Fixture note', duration: 60000});
     }''')
-    toasts = page.locator('#toastContainer .toast')
+    toasts = page.locator('#toastContainer [data-test-id="toast"]')
     expect(toasts).to_have_count(2)
     expect(toasts.nth(0)).to_have_attribute('role', 'alert')
     assert toasts.nth(1).get_attribute('role') is None, 'info toasts stay polite via the container'
@@ -16037,7 +16037,7 @@ def main():
             # REF-9 (D-REF-20): the workspace-close confirm is the
             # styled overlay — Cancel keeps the draft. closeTab is
             # async now, so the evaluate must not await it.
-            overlay = page.locator('.confirm-overlay')
+            overlay = page.locator('[data-test-id="confirm-overlay"]')
             page.evaluate("() => { void tabs.closeTab('tool-work'); }")
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Cancel').click()
