@@ -217,6 +217,32 @@ async def claim_task(db: Any, *, user_id: str, worker_id: str,
     return row
 
 
+async def claim_specific_task(db: Any, *, task_id: str, user_id: str,
+                              worker_id: str) -> DurableTask | None:
+    """Claim one queued-or-due task by id for a worker (P3-59: the
+    durable-task worker claims the task it is about to execute,
+    instead of racing the oldest-queued claim). Returns None when
+    the row is missing, foreign, not queued, or not yet due for
+    retry. A claim is a lease (same caveat as ``claim_task``): the
+    reconciler, not a second claim, is what returns a dead worker's
+    task."""
+    row = await get_task(db, task_id=task_id, user_id=user_id)
+    if row is None or row.status != "queued":
+        return None
+    if row.next_retry_at is not None:
+        retry_at = row.next_retry_at
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=UTC)
+        if retry_at > datetime.now(UTC):
+            return None
+    row.status = "claimed"
+    row.claimed_at = datetime.now(UTC)
+    row.claimed_by = worker_id
+    row.next_retry_at = None
+    await db.commit()
+    return row
+
+
 async def complete_task(db: Any, *, task_id: str, user_id: str,
                         run_id: str | None = None) -> bool:
     """Mark a claimed task done (optionally linking its AgentRun).

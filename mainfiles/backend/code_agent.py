@@ -452,7 +452,18 @@ async def run_agent(task: str, model_id: str, db: Any,
                     # model call; a blocking finding yields a single
                     # error step and the model is never called.
                     preflight: bool = False,
-                    planned_writes: list[str] | None = None):
+                    planned_writes: list[str] | None = None,
+                    # Phase 3 P3-59: durable conversation checkpoint
+                    # (pi-durable). ``initial_messages`` resumes a run
+                    # from a checkpointed conversation (the checkpoint
+                    # carries system + history verbatim; the fresh
+                    # enrichment below is skipped for it). ``persist_
+                    # conversation`` saves the message history after
+                    # every turn under ``run_id`` (off by default, so
+                    # existing resume semantics do not change silently;
+                    # a save failure never breaks the run).
+                    initial_messages: list[dict] | None = None,
+                    persist_conversation: bool = False):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -494,6 +505,15 @@ async def run_agent(task: str, model_id: str, db: Any,
     allowed tools, and a call the contract refuses yields the same
     "unavailable" tool result as before.
 
+    P3-59 (pi-durable, D-P59-1/D-P59-2): the offered schemas now
+    come from the same registry the contract is built from (before,
+    a restricted registry still offered the dropped tool's schema —
+    the contract refused it, but the model saw it). ``initial_
+    messages`` resumes a run from a durable conversation checkpoint
+    (``durable_conversations``); ``persist_conversation`` saves the
+    message history after every turn under ``run_id`` (off by
+    default, so existing resume semantics do not change silently).
+
     P3-34 (per-turn tool selection): before each turn the loop
     narrows the allowed list to the relevant subset
     (``LoopCore.select_for_turn`` — embedding match against tool
@@ -520,17 +540,22 @@ async def run_agent(task: str, model_id: str, db: Any,
     )
 
     allowed_tools = CHAT_AGENT_TOOLS if tool_names is None else tool_names
-    tools = _tools_schema(allowed_tools)
-    # P3-21 (pi layering): the loop core freezes the turn contract
-    # from the allowed list and the registry (offered = allowed ∩
-    # registered). The schemas above are still built from the default
-    # registry — what the model is OFFERED — while the contract below
-    # is what is EXECUTABLE; a call the contract refuses is never
-    # executed and never substituted, even when the offered list
-    # names the tool.
+    # P3-59 (pi layering, D-P59-1): the offered schemas come from the
+    # SAME registry the contract is built from — before this fix
+    # they came from the default registry even when a restricted
+    # registry was injected, so the model was offered tools the
+    # contract refuses. With the default registry this is the same
+    # object, so behaviour is unchanged for every existing caller.
     core = LoopCore(
         registry=tool_registry if tool_registry is not None
         else _default_tool_registry)
+    tools = core.registry.schemas(allowed_tools)
+    # P3-21 (pi layering): the loop core freezes the turn contract
+    # from the allowed list and the registry (offered = allowed ∩
+    # registered). The schemas above are what the model is OFFERED
+    # and the contract below is what is EXECUTABLE — now from the
+    # same registry, so offered ⊆ executable by construction; a call
+    # the contract refuses is never executed and never substituted.
     core.begin_turn(allowed_tools)
     system = system_prompt
     instincts = get_relevant_instincts(task)
@@ -587,10 +612,23 @@ async def run_agent(task: str, model_id: str, db: Any,
                        + "\n\n".join(chunks))
     if extra_system:
         system += "\n" + extra_system
-    messages = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": task},
-    ]
+    if initial_messages:
+        # P3-59 resume path: the checkpoint carries system + history
+        # verbatim — the fresh enrichment above (instincts, learnings,
+        # fired skills, extra_system) is already baked into the
+        # recorded system message, so it is not re-applied here.
+        messages = [dict(m) for m in initial_messages
+                    if isinstance(m, dict)]
+        if not messages:
+            messages = [
+                {"role": "system", "content": system},
+                {"role": "user", "content": task},
+            ]
+    else:
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": task},
+        ]
 
     # Phase 3 P3-37: opt-in pre-flight scan, before the first model
     # call. A block yields one error step and the run ends here — the
@@ -685,6 +723,26 @@ async def run_agent(task: str, model_id: str, db: Any,
             return None
         return AgentStep(kind="thought", content=report)
 
+    async def _checkpoint_conversation() -> None:
+        """Phase 3 P3-59: persist the loop's message history for this
+        run when ``persist_conversation`` is on (needs a run id + a
+        user + a db session). Best-effort — a checkpoint failure
+        never breaks the run; the loop keeps its in-memory history
+        and the next turn tries again."""
+        if not persist_conversation or not run_id or not user_id \
+                or db is None:
+            return
+        try:
+            from .durable_conversations import (  # noqa: PLC0415 — lazy: keeps the loop importable without the durable store
+                save_conversation_checkpoint,
+            )
+
+            await save_conversation_checkpoint(
+                db, run_id=run_id, user_id=user_id, messages=messages)
+        except Exception:  # noqa: BLE001 — checkpointing never breaks the run
+            logger.warning("conversation checkpoint failed for run %s",
+                           run_id, exc_info=True)
+
     for _ in range(max_iterations):
         # P3-34: per-turn tool selection — narrow the offered set
         # by relevance to the task + the latest turn text, then
@@ -714,7 +772,7 @@ async def run_agent(task: str, model_id: str, db: Any,
                 _selection = {"selected": _selected, "scores": {},
                               "narrowed": False, "fallback": True,
                               "offered": list(allowed_tools)}
-            tools = _tools_schema(_selected)
+            tools = core.registry.schemas(_selected)
             core.begin_turn(allowed_tools, selected=_selected)
             if _selection.get("narrowed"):
                 _scores = _selection.get("scores") or {}
@@ -783,6 +841,10 @@ async def run_agent(task: str, model_id: str, db: Any,
             last_text = text
             yield AgentStep(kind="thought", content=text)
             messages.append({"role": "assistant", "content": text})
+            # P3-59: checkpoint after the assistant turn (the model
+            # may not call tools on this turn — the answer path
+            # returns right after, so checkpoint here).
+            await _checkpoint_conversation()
 
         if not tool_calls:
             # Phase 3 P3-15: the decision check runs at finalisation
@@ -1163,6 +1225,10 @@ async def run_agent(task: str, model_id: str, db: Any,
                 "name": fname,
                 "content": result_str,
             })
+
+        # P3-59: the turn's messages are checkpointed (tool results
+        # included) so a restart mid-run can resume from here.
+        await _checkpoint_conversation()
 
     step = _stop_report_step()
     if step is not None:

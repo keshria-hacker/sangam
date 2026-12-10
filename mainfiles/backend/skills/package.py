@@ -46,6 +46,7 @@ import logging
 import re
 import shutil
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -58,6 +59,15 @@ logger = logging.getLogger(__name__)
 # Manifest file names: packs use pack.yaml; packages use package.yaml.
 # load_package accepts either so the bundled packs validate as-is.
 MANIFEST_NAMES = ("package.yaml", "pack.yaml")
+
+# Phase 3 P3-59 (pi package model): a package may ship a SHA-256
+# manifest (``manifest.json``: {"version": 1, "files": {relpath:
+# sha256}}, same per-file hash as audit.py's ``file_hash``) and an
+# install is recorded in the packages lock (``packages-lock.json``,
+# next to the P3-57 ``skills-lock.json`` — NOT ``packs-lock.json``,
+# whose values are plain version strings for bundled packs).
+MANIFEST_FILE_NAME = "manifest.json"
+PACKAGES_LOCK_FILE_NAME = "packages-lock.json"
 
 # A package name is a directory name too: lowercase letters, digits,
 # dashes, dots — no path separators, no leading dot.
@@ -305,17 +315,28 @@ def export_package_manifest(pkg: SangamPackage) -> dict:
 
 
 def install_package(src: Path | str, packs_root: Path | None = None,
-                    *, overwrite: bool = False) -> SangamPackage:
+                    *, overwrite: bool = False,
+                    config_root: Path | None = None) -> SangamPackage:
     """Install a package directory into the packs root.
 
-    Validates first (a bad package is never copied), refuses a name
-    collision unless ``overwrite=True``, then copies the directory
-    (``package.yaml``/``pack.yaml`` + ``skills/`` + ``templates/`` +
-    ``themes/``). Returns the installed manifest. Install is data
-    only — no code runs.
+    Validates first (a bad package is never copied), then verifies
+    the shipped ``manifest.json`` when one is present (P3-59: a
+    hash mismatch is REFUSED, never silently installed — the P3-57
+    rule, applied to install instead of only to enable), refuses a
+    name collision unless ``overwrite=True``, then copies the
+    directory (``package.yaml``/``pack.yaml`` + ``skills/`` +
+    ``templates/`` + ``themes/``) and records the install in the
+    packages lock (name → version + bundle hash + per-file hashes +
+    source + timestamp). Returns the installed manifest. Install is
+    data only — no code runs.
     """
     source = Path(src)
     pkg = load_package(source)  # raises ValueError when invalid
+    errors = verify_package_manifest(source)
+    if errors:
+        raise ValueError(
+            f"package {pkg.name!r} failed hash verification: "
+            + "; ".join(errors))
     root = Path(packs_root) if packs_root is not None else PACKS_ROOT
     dest = root / pkg.name
     if dest.exists() and not overwrite:
@@ -326,7 +347,211 @@ def install_package(src: Path | str, packs_root: Path | None = None,
         shutil.rmtree(dest)
     root.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, dest)
+    _record_package_lock(
+        pkg, package_bundle_hash(dest), compute_package_hashes(dest),
+        source=str(source), config_root=config_root)
     return pkg
+
+
+def install_package_archive(archive: Path | str,
+                            packs_root: Path | None = None,
+                            *, overwrite: bool = False,
+                            config_root: Path | None = None) -> SangamPackage:
+    """Install a package from a .zip archive (P3-59: pi packages
+    travel via npm/git; a zip is Sangam's shareable form).
+
+    The archive must contain exactly one top-level directory, which
+    is the package; members with absolute paths or ``..`` segments
+    are refused (zip-slip guard) and the temp extraction is always
+    removed. Validation + hash verification + lock recording are
+    the same as :func:`install_package` (which does the work once
+    extracted).
+    """
+    import tempfile  # noqa: PLC0415 — local: only the archive path needs it
+    import zipfile  # noqa: PLC0415 — local: same reason
+
+    path = Path(archive)
+    if path.suffix.lower() != ".zip":
+        raise ValueError(
+            f"package archive must be a .zip file: {path.name}")
+    if not path.is_file():
+        raise ValueError(f"no such archive: {path}")
+    with tempfile.TemporaryDirectory(prefix="sangam-package-") as tmp:
+        tmp_path = Path(tmp)
+        with zipfile.ZipFile(path) as zf:
+            for member in zf.infolist():
+                name = member.filename
+                if not name or name.startswith("/") \
+                        or ".." in Path(name).parts:
+                    raise ValueError(
+                        f"unsafe archive member: {name!r}")
+            zf.extractall(tmp_path)
+        entries = list(tmp_path.iterdir())
+        if len(entries) != 1 or not entries[0].is_dir():
+            raise ValueError(
+                "archive must contain exactly one top-level directory "
+                f"(the package), found {len(entries)} entries")
+        return install_package(
+            entries[0], packs_root=packs_root, overwrite=overwrite,
+            config_root=config_root)
+
+
+def uninstall_package(name: str, packs_root: Path | None = None,
+                      *, config_root: Path | None = None) -> bool:
+    """Uninstall a package installed via :func:`install_package`.
+
+    Only names present in the packages lock can be uninstalled —
+    the shipped packs are repo content and are never uninstallable
+    (they are not in the lock, so they are refused here). Removes
+    the directory + lock entry + enabled state and reloads the
+    skill registry. A lock entry whose directory is already gone
+    is cleaned up (lock entry dropped, True) instead of erroring.
+    Raises ValueError when the name was never installed. Returns
+    True on success.
+    """
+    lock = read_packages_lock(config_root)
+    if name not in lock:
+        raise ValueError(
+            f"package {name!r} is not installed "
+            "(not in the packages lock; shipped packs cannot be "
+            "uninstalled)")
+    root = Path(packs_root) if packs_root is not None else PACKS_ROOT
+    dest = root / name
+    if dest.exists():
+        # Drop the enabled state first (same-package private
+        # helpers as packs.enable/disable use).
+        try:
+            from . import packs as _packs  # noqa: PLC0415 — lazy: packs imports are deferred at call sites in this module
+
+            enabled = _packs._read_enabled()
+            if name in enabled:
+                enabled.discard(name)
+                _packs._write_enabled(enabled)
+        except Exception as exc:  # noqa: BLE001 — state cleanup never blocks uninstall
+            logger.warning("pack state cleanup failed for %s: %s", name, exc)
+        shutil.rmtree(dest)
+    del lock[name]
+    _write_packages_lock(lock, config_root)
+    try:
+        from .registry import reload_registry  # noqa: PLC0415 — lazy: same reason as above
+
+        reload_registry()
+    except Exception as exc:  # noqa: BLE001 — reload never blocks uninstall
+        logger.warning("skill registry reload failed: %s", exc)
+    return True
+
+
+# ------------------------------------------------------- hash verification
+def compute_package_hashes(pack_dir: Path | str) -> dict[str, str]:
+    """Per-file SHA-256 over a package directory (``manifest.json``
+    excluded — a manifest cannot hash itself). Same per-file hash
+    as audit.py's ``file_hash``."""
+    # Lazy import: verify imports the packs module; keep it out of
+    # the module top level (same pattern as the other lazy imports).
+    from .verify import file_hash, skill_files  # noqa: PLC0415
+
+    directory = Path(pack_dir)
+    out: dict[str, str] = {}
+    for path in skill_files(directory):
+        rel = path.relative_to(directory).as_posix()
+        if rel == MANIFEST_FILE_NAME:
+            continue
+        out[rel] = file_hash(path)
+    return out
+
+
+def package_bundle_hash(pack_dir: Path | str) -> str:
+    """The bundle hash for a package directory (same definition as
+    audit.py's per-skill bundle hash: SHA-256 over sorted
+    relpath + content pairs)."""
+    from .verify import compute_skill_hash  # noqa: PLC0415 — lazy: same reason as above
+
+    return compute_skill_hash(Path(pack_dir))
+
+
+def verify_package_manifest(pack_dir: Path | str) -> list[str]:
+    """Verify a package directory against its shipped ``manifest.json``.
+
+    The manifest is ``{"version": 1, "files": {relpath: sha256}}``.
+    Returns error strings (empty = valid, or no manifest shipped —
+    with no manifest there is nothing to verify against, and the
+    install records the computed hashes in the packages lock
+    instead; the P3-57 no-manifest pass-through rule). A missing
+    file, a mismatched hash, or a file on disk that the manifest
+    does not list is an error — the manifest must describe the
+    whole package.
+    """
+    directory = Path(pack_dir)
+    manifest_path = directory / MANIFEST_FILE_NAME
+    if not manifest_path.exists():
+        return []
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [f"manifest.json unreadable: {exc}"]
+    if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+        return ["manifest.json must be a mapping with a 'files' mapping"]
+    recorded = {str(k): str(v) for k, v in data["files"].items()}
+    actual = compute_package_hashes(directory)
+    errors: list[str] = []
+    for rel, digest in sorted(recorded.items()):
+        if rel not in actual:
+            errors.append(f"manifest file missing: {rel}")
+        elif actual[rel] != digest:
+            errors.append(f"manifest hash mismatch: {rel}")
+    for rel in sorted(actual):
+        if rel not in recorded:
+            errors.append(f"file not in manifest: {rel}")
+    return errors
+
+
+# ------------------------------------------------------------ packages lock
+def _packages_lock_file(config_root: Path | None = None) -> Path:
+    """The packages-lock path (``config_root`` overrides the global
+    skills config dir — tests redirect it; production uses the
+    global dir, read at call time so tests can redirect it, the
+    audit.py pattern)."""
+    if config_root is not None:
+        return Path(config_root) / PACKAGES_LOCK_FILE_NAME
+    from .packs import SKILLS_CONFIG_ROOT  # noqa: PLC0415 — read at call time, see above
+
+    return SKILLS_CONFIG_ROOT / PACKAGES_LOCK_FILE_NAME
+
+
+def read_packages_lock(config_root: Path | None = None) -> dict:
+    """Installed-package lock: name -> {version, bundle_hash, files,
+    source, installed_at} ({} when none recorded)."""
+    try:
+        data = json.loads(
+            _packages_lock_file(config_root).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_packages_lock(data: dict,
+                         config_root: Path | None = None) -> None:
+    path = _packages_lock_file(config_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, sort_keys=True),
+                    encoding="utf-8")
+
+
+def _record_package_lock(pkg: SangamPackage, bundle_hash: str,
+                         files: dict[str, str], *,
+                         source: str,
+                         config_root: Path | None = None) -> None:
+    """Record an install in the packages lock (name → version +
+    bundle hash + per-file hashes + source + timestamp)."""
+    data = read_packages_lock(config_root)
+    data[pkg.name] = {
+        "version": pkg.version,
+        "bundle_hash": bundle_hash,
+        "files": files,
+        "source": source,
+        "installed_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    _write_packages_lock(data, config_root)
 
 
 def package_manifest_json(pkg: SangamPackage) -> str:

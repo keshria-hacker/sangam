@@ -1,0 +1,111 @@
+"""agent_runtime/tool_audit.py — pi "four built-in tools only" design check (P3-59).
+
+pi ships exactly four built-in tools (read / bash / edit / write) in
+``pi-coding-agent``; everything else is an extension. Sangam ships 13
+registered built-ins (P3-21 count pin). This module is the design
+check, not a deletion spree (D-P59-4): it enumerates the registered
+tools, classifies each against pi's four, and returns a per-tool
+verdict — ``keep`` with the reason, or ``flag`` as a candidate for
+removal/merge with the reason. Nothing is deleted here; a flagged
+tool keeps working until a later batch decides on the merits.
+
+A tool the audit table does not know is ``unreviewed`` — the audit
+never silently passes a tool nobody reviewed (a new built-in, or a
+dynamically registered MCP/connector tool, shows up as unreviewed
+until the table grows a verdict for it).
+"""
+from __future__ import annotations
+
+from typing import Any
+
+# pi's four built-in tools (earendil-works/pi, pi-coding-agent).
+PI_FOUR = ("read", "bash", "edit", "write")
+
+# Per-tool verdicts, recorded in D-P59-4 (batch file P3-59.md).
+# (pi_class, verdict, reason)
+_TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
+    # pi's four, verbatim.
+    "read_file": ("read", "keep",
+                  "pi read — read a file in the workspace"),
+    "list_files": ("read", "keep",
+                   "pi read — directory listing, a read specialisation"),
+    "write_file": ("write", "keep",
+                   "pi write — create or overwrite a file"),
+    "edit_file": ("edit", "keep",
+                  "pi edit — surgical edit of a file"),
+    "run_bash": ("bash", "keep",
+                 "pi bash — run a shell command"),
+    # Sangam tools outside pi's four, kept with a recorded reason.
+    "code_map": ("read", "keep",
+                 "read-only workspace index — a read specialisation"),
+    "web_search": ("other", "keep",
+                   "outside pi's four; core to Sangam's research loop"),
+    "generate_image": ("other", "keep",
+                       "media generation, outside pi's four"),
+    "render_motion_scene": ("other", "keep",
+                            "chat motion rendering (P3-41), outside "
+                            "pi's four"),
+    "create_bar_chart": ("other", "keep",
+                         "deterministic chart rendering (read-only output)"),
+    # Flagged: candidates for removal/merge, kept working for now.
+    "execute_code": ("bash", "flag",
+                     "overlaps run_bash — both execute arbitrary code; "
+                     "kept because the sandboxed snippet runner differs "
+                     "from shell — candidate for merge behind one "
+                     "'execute' tool"),
+    "calculate_arithmetic": ("other", "flag",
+                             "deterministic arithmetic the model can do "
+                             "inline — candidate for removal; kept because "
+                             "deterministic results beat model arithmetic"),
+    "create_line_chart": ("other", "flag",
+                          "candidate for merge with create_bar_chart into "
+                          "one chart tool with a kind parameter; kept — "
+                          "both have distinct MIME contracts"),
+}
+
+
+def audit_tool_surface(registry: Any = None) -> dict:
+    """Audit the code-agent tool surface against pi's four built-ins.
+
+    ``registry`` is an ``AgentToolRegistry`` (default: the loop's
+    default registry). Returns ``{"tools": [...], "counts": {...},
+    "pi_four": [...]}``; each tool entry carries its name, enabled
+    state, membership in the chat/code-agent offered sets, pi class,
+    verdict (``keep`` / ``flag`` / ``unreviewed``) and reason.
+    MCP/connector tools registered at runtime are not built-ins —
+    they appear as ``unreviewed`` until the table grows a verdict.
+    """
+    if registry is None:
+        from .tool_registry import default_registry  # noqa: PLC0415 — lazy: same reason as the other seams
+
+        registry = default_registry
+    # Lazy import: code_agent is heavy and imports the agent_runtime
+    # package lazily itself; importing it at module level here would
+    # risk a cycle.
+    from backend.code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS  # noqa: PLC0415
+
+    chat_tools = set(CHAT_AGENT_TOOLS)
+    code_tools = set(CODE_AGENT_TOOLS)
+    tools = []
+    counts = {"registered": 0, "keep": 0, "flag": 0, "unreviewed": 0}
+    for name in sorted(registry.names()):
+        counts["registered"] += 1
+        known = _TOOL_VERDICTS.get(name)
+        if known is None:
+            pi_class, verdict, reason = (
+                "other", "unreviewed",
+                "not in the P3-59 audit table (new built-in or "
+                "dynamically registered tool) — needs a verdict")
+        else:
+            pi_class, verdict, reason = known
+        counts[verdict] += 1
+        tools.append({
+            "name": name,
+            "enabled": bool(registry.is_enabled(name)),
+            "in_chat_tools": name in chat_tools,
+            "in_code_tools": name in code_tools,
+            "pi_class": pi_class,
+            "verdict": verdict,
+            "reason": reason,
+        })
+    return {"tools": tools, "counts": counts, "pi_four": list(PI_FOUR)}

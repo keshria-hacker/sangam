@@ -876,7 +876,12 @@ def test_load_package_and_install_roundtrip(tmp_path):
     assert pkg.themes == ["demo-theme"]
     assert pkg.template_files == ["intro"]
     root = tmp_path / "packs"
-    installed = install_package(src, packs_root=root)
+    # P3-59: install records the packages lock — redirect it into
+    # the test's tmp tree so the neighbour run never writes the
+    # real skills config dir.
+    config_root = tmp_path / "config"
+    installed = install_package(src, packs_root=root,
+                                config_root=config_root)
     assert installed.name == "demo-pack"
     assert (root / "demo-pack" / "package.yaml").exists()
     assert (root / "demo-pack" / "themes" / "demo-theme.json").exists()
@@ -884,9 +889,9 @@ def test_load_package_and_install_roundtrip(tmp_path):
     # A second install without overwrite is refused; with overwrite
     # it replaces the directory.
     with pytest.raises(ValueError, match="already installed"):
-        install_package(src, packs_root=root)
-    assert install_package(src, packs_root=root, overwrite=True).name \
-        == "demo-pack"
+        install_package(src, packs_root=root, config_root=config_root)
+    assert install_package(src, packs_root=root, overwrite=True,
+                           config_root=config_root).name == "demo-pack"
     # list_packages over the installed root finds it.
     assert [p.name for p in list_packages(packs_root=root)] == ["demo-pack"]
 

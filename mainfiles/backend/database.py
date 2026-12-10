@@ -280,12 +280,19 @@ async def init_db() -> None:
     database needs its column here AND a new Alembic revision.
     """
     # Import models to register them with Base.metadata
-    from . import crew, hook_monitor, phone_approval  # noqa: F401 — D-STAB6-5
-
     # These two modules define tables (hook_approvals,
     # phone_approval_tokens) but nothing imported them at startup, so
     # create_all never created them; deep_routes imported them lazily
     # inside handlers. Importing here registers them before create_all.
+    # Phase 3 P3-59: same trap for durable_conversations — the loop
+    # and the worker import it lazily inside functions, so it is
+    # registered here or the checkpoint table never exists.
+    from . import (  # noqa: F401 — D-STAB6-5
+        crew,
+        durable_conversations,  # noqa: F401
+        hook_monitor,
+        phone_approval,
+    )
     from .models import message_history_index
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -297,7 +304,13 @@ async def init_db() -> None:
 async def reset_db() -> None:
     """Drop and recreate all tables (for testing)."""
     # Import models to register them with Base.metadata
-    from . import crew, hook_monitor, models, phone_approval  # noqa: F401 — D-STAB6-5
+    from . import (  # noqa: F401 — D-STAB6-5 + P3-59 (durable_conversations: same lazy-import trap as init_db)
+        crew,
+        durable_conversations,
+        hook_monitor,
+        models,
+        phone_approval,
+    )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
