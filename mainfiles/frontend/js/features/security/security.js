@@ -183,6 +183,26 @@ export async function renderSecurityPage(bodyEl) {
               ${(v.gotchas || []).length ? `<p>Lessons for the next run:</p><ul>${v.gotchas.map((g) => `<li>${escapeHtml(g)}</li>`).join('')}</ul>` : ''}`;
           }
         } catch { judgeHtml = ''; }
+        // P3-42: the verified-action replay report — the latest
+        // `browser.replayed` audit row carries the compact report
+        // (status + per-step outcomes + model calls). Rendered next
+        // to the judge block; a missing/parsable row renders nothing.
+        let replayHtml = '';
+        try {
+          const a = await (await apiGet(`/security/runs/${r.id}/audit`)).json();
+          const rows = (a.audit || []).filter((x) => x.action === 'browser.replayed');
+          const last = rows[rows.length - 1];
+          if (last && last.poc_reference) {
+            const rep = JSON.parse(last.poc_reference);
+            const label = { replayed: 'Replay: all steps replayed',
+              healed: 'Replay: a renamed control healed',
+              needs_agent: 'Replay: the agent is needed',
+              failed: 'Replay: failed' }[rep.status] || `Replay: ${rep.status}`;
+            replayHtml = `<p><strong>${escapeHtml(label)}</strong> — recording ${escapeHtml(rep.recording || '')} · ${Number(rep.model_calls || 0)} model calls</p>
+              <ul>${(rep.steps || []).map((s) => `<li>Step ${Number(s.index) + 1}${s.target ? ` (${escapeHtml(s.target)})` : ''}: ${escapeHtml(s.status)}</li>`).join('')}</ul>
+              ${rep.fingerprint_changed ? '<p>The app changed since this recording was made (fingerprint differs) — the live page check is what decided each step.</p>' : ''}`;
+          }
+        } catch { replayHtml = ''; }
         const next = PHASES[PHASES.indexOf(r.phase) + 1];
         return `<article>
           <h4>${escapeHtml(r.target)}</h4>
@@ -195,6 +215,7 @@ export async function renderSecurityPage(bodyEl) {
           <div data-report-out="${escapeHtml(r.id)}" role="region" aria-label="Report output"></div>
           ${barrierHtml ? `<div data-barrier="${escapeHtml(r.id)}" role="region" aria-label="Access barrier for ${escapeHtml(r.target)}">${barrierHtml}</div>` : ''}
           ${judgeHtml ? `<div data-judge="${escapeHtml(r.id)}" role="region" aria-label="Browser judge verdict for ${escapeHtml(r.target)}">${judgeHtml}</div>` : ''}
+          ${replayHtml ? `<div data-replay="${escapeHtml(r.id)}" role="region" aria-label="Browser replay report for ${escapeHtml(r.target)}">${replayHtml}</div>` : ''}
           <div data-downloads="${escapeHtml(r.id)}" role="region" aria-label="Downloads for ${escapeHtml(r.target)}">
             <button type="button" class="btn" data-show-downloads="${escapeHtml(r.id)}" aria-expanded="false" aria-label="Show downloads for ${escapeHtml(r.target)}">Show downloads</button>
             <div data-downloads-list="${escapeHtml(r.id)}" hidden></div>

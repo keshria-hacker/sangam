@@ -1090,7 +1090,9 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
                         driver: Path | None = None,
                         timeout: float = DRIVER_TIMEOUT_SECONDS,
                         patterns: list[str] | None = None,
-                        execution_mode: str = "selector") -> BrowserResult:
+                        execution_mode: str = "selector",
+                        cancel_file: str | Path | None = None,
+                        pause_file: str | Path | None = None) -> BrowserResult:
     """Run a validated action list through the driver.
 
     ``driver_runner`` is the injection point for tests (a fake driver);
@@ -1104,7 +1106,11 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     as ``executionMode``; results are scrubbed of any secret values
     (``secret`` names on `type` actions) before they are returned, so
     no caller of this function can leak a typed secret into a trace,
-    audit row, or response.
+    audit row, or response. P3-42: ``cancel_file`` / ``pause_file``
+    override the marker files the driver polls (default: under
+    ``profile_dir``) — the replay heal pass runs in a scratch profile
+    but must still see cancels/pauses posted against the run's own
+    profile dir.
     """
     if mode not in MODES:
         raise BrowserActionError(f"Unknown browser mode {mode!r}; expected one of {MODES}")
@@ -1127,8 +1133,8 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     # live URL after every navigate/click (continuous scope enforcement —
     # the pre-run check alone cannot see redirects or onward navigation).
     payload = {"actions": clean, "profileDir": str(profile),
-               "cancelFile": str(cancel_marker_path(profile)),
-               "pauseFile": str(pause_marker_path(profile)),
+               "cancelFile": str(cancel_file or cancel_marker_path(profile)),
+               "pauseFile": str(pause_file or pause_marker_path(profile)),
                "allowedPatterns": list(patterns or []),
                # P3-17: ultrafast addressing is a driver-side concern
                # (getByRole / accessibility snapshot).
