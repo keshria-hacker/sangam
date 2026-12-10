@@ -57,6 +57,7 @@ import backend.api  # noqa: F401 - registers all route-module models
 from backend import durable_conversations, hook_monitor, phone_approval  # noqa: F401
 from backend import embedding_guard, quality_loop, run_memory  # noqa: F401
 from backend import gotify, team_pipeline  # noqa: F401
+from backend import hunt_campaign, typed_decisions  # noqa: F401
 from backend.database import Base
 from backend.models import message_history_index
 from sqlalchemy.ext.asyncio import create_async_engine
