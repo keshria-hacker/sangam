@@ -55,8 +55,8 @@ from anyio import move_on_after
 
 from backend.agent_runtime import ponytail
 
-from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
 from .agent_runtime.behaviour_contract import BEHAVIOUR_CONTRACT
+from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
 from .hooks import transition_approval_row
 from .resource_limits import truncate_tool_result
 from .run_board import (
