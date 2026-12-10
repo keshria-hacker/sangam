@@ -255,7 +255,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 63 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 68 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -278,6 +278,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `connectors_routes.py` | Connector platform (`/connectors`, search/items/actions/permissions/health/audit) |
 | `data_analysis_routes.py` | Datasets + runs (`/data-analysis/*`) |
 | `deep_routes.py` | Council/debate/hive/hooks/worktrees/personas/lessons (`/teams/council/*`, `/teams/debate/*`) |
+| `durable_tasks_routes.py` | Durable task queue (`/durable-tasks/*`) — enqueue/claim/complete/fail/cancel/retry + document-progress checkpoints (Phase 3 P3-21) |
 | `devices_routes.py` | LAN pairing + devices (`/devices/*`) |
 | `devqa_routes.py` | Dev & QA helpers (`/devqa/*`: node catalogue, workflow templates, spec checks, cassette replay) |
 | `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) + IR import/export + type catalogue (`/diagrams/types`, `/diagrams/import-ir`, `/diagrams/export-svg`, `/diagrams/export-png`) (Phase 3 P3-10) |
@@ -319,7 +320,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `writing_routes.py` | Writing Studio (Phase 3 P3-6): invisible-char purge, BibTeX citations, tone rewrite, comment-only rewrite (`/writing/*`) + writing polish check/apply (Phase 3 P3-20) |
 | `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) + browser judge, secret redaction and ultrafast mode (Phase 3 P3-17) |
 | `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
-| `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) |
+| `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) + validation-checklist validate (`POST /{name}/checklist/validate`, Phase 3 P3-22) |
 | `spec_routes.py` | Spec builder (`/spec/build`, `/spec/to-task`) |
 | `spec_workflow_routes.py` | Per-project spec workflow (Phase 3 P3-12): project specs (`/projects/{id}/specs`), convergence loop, bug-fix flow and idea assessment on the engineering chain (`/engineering/{id}/chain/converge`, `/chain/bugs`, `/chain/ideas`) |
 | `suggestions_routes.py` | Proactive suggestions (`/suggestions`, SG-0733: read-only computed view — workflow runs needing attention, unapproved eval tasks, open tasks) |
@@ -1858,6 +1859,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/discover` | Yes | Repository skill discovery (loaded / discovered / unparseable + cooking workspace record) |
 | GET | `/api/skills/provenance` | Yes | Per-skill provenance review (source, author, license, attribution) |
 | GET | `/api/skills/{name}/checks` | Yes | Per-skill checks |
+| GET | `/api/skills/{name}/checklist` | Yes | One skill's validation checklist items, parsed from its SKILL.md (Phase 3 P3-22) |
+| POST | `/api/skills/{name}/checklist/validate` | Yes | Run a skill's validation checklist against supplied evidence; a missing item or a missing checklist fails the step (Phase 3 P3-22) |
 | POST | `/api/skills/install` | Yes | Hash-verified skill install + auto-scan |
 | POST | `/api/skills/install/dry-run` | Yes | Install preview (files + hashes, writes nothing) |
 | POST | `/api/skills/verify` | Yes | Recompute lockfile hashes (OK/MISMATCH per skill) |
@@ -1963,6 +1966,12 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/tasks` | Yes | Open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope, SG-0093) (Deep-read Wave-2) |
 | GET | `/api/tasks/{task_id}` | Yes | One task (Deep-read Wave-2) |
 | PATCH | `/api/tasks/{task_id}` | Yes | Update task status/priority/work_ref/assignee (Deep-read Wave-2) |
+| POST | `/api/durable-tasks` | Yes | Enqueue a durable task (201 + task; kind general/document) (Phase 3 P3-21) |
+| GET | `/api/durable-tasks` | Yes | List the account's durable tasks (Phase 3 P3-21) |
+| GET | `/api/durable-tasks/{task_id}` | Yes | One durable task (Phase 3 P3-21) |
+| POST | `/api/durable-tasks/{task_id}/cancel` | Yes | Cancel a queued/claimed durable task (Phase 3 P3-21) |
+| POST | `/api/durable-tasks/{task_id}/retry` | Yes | Re-queue a failed durable task (Phase 3 P3-21) |
+| POST | `/api/durable-tasks/{task_id}/document-progress` | Yes | Save document-task section checkpoints into the task row (Phase 3 P3-21) |
 | POST | `/api/knowledge/crawl` | Yes | BFS deep crawl; requires approved:true, RunStore-mirrored (Deep-read Wave-2) |
 | GET | `/api/knowledge/crawls/{crawl_id}` | Yes | Deep-crawl job status/pages (Deep-read Wave-2) |
 | POST | `/api/knowledge/crawls/{crawl_id}/cancel` | Yes | Request cooperative cancel of a running crawl; stops before the next page fetch, keeps fetched pages, status `cancelled` (P1 resilience, SG-0429) |
