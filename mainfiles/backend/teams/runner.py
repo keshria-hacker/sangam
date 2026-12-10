@@ -14,6 +14,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.database import AsyncSessionLocal
 from .definitions import AgentSpec, TeamDefinition, get_team
 from ..feature_flags import is_enabled
 
@@ -119,6 +122,25 @@ async def _run_specialist(
         return AgentResult(spec.id, spec.role, error=str(exc), elapsed_s=time.monotonic() - started)
 
 
+def _fanout_sessions(db: Any, count: int) -> tuple[list[Any], bool]:
+    """One session per fan-out specialist when ``db`` is a real session.
+
+    Phase 3 P3-65-F1: an ``AsyncSession`` is not safe for concurrent
+    use — the specialists share one under ``asyncio.gather`` and each
+    one's provider key resolution does ``await db.execute(...)`` on
+    it, which SQLAlchemy rejects ("This session is provisioning a new
+    connection; concurrent operations are not permitted"). Each
+    specialist therefore gets its own session from the factory; the
+    second return value says whether the caller must close them.
+    Anything that is not a real session (``None`` in tests, mocks)
+    keeps being shared as before — the provider path never touches
+    it concurrently in that case, and no behaviour changes.
+    """
+    if isinstance(db, AsyncSession):
+        return [AsyncSessionLocal() for _ in range(count)], True
+    return [db] * count, False
+
+
 async def run_team(
     team_id: str,
     task: str,
@@ -143,9 +165,24 @@ async def run_team(
 
     started = time.monotonic()
     # Fan-out: specialists run concurrently (the teams engine pattern).
-    specialist_results = await asyncio.gather(
-        *(_run_specialist(spec, task, model_id, db, user_id=user_id) for spec in team.specialists)
-    )
+    # Each specialist gets its own session when the caller passed a
+    # real one (P3-65-F1: a shared AsyncSession cannot serve concurrent
+    # db.execute calls from the provider key resolution inside each
+    # specialist). The provider path's DB use is read-only selects, so
+    # separate sessions change no write/commit behaviour; the fan-in
+    # coordinator below keeps the caller's original session.
+    sessions, sessions_owned = _fanout_sessions(db, len(team.specialists))
+    try:
+        specialist_results = await asyncio.gather(
+            *(
+                _run_specialist(spec, task, model_id, session, user_id=user_id)
+                for spec, session in zip(team.specialists, sessions, strict=True)
+            )
+        )
+    finally:
+        if sessions_owned:
+            for session in sessions:
+                await session.close()
     succeeded = [r for r in specialist_results if r.ok and r.output]
     if not succeeded:
         return TeamResult(

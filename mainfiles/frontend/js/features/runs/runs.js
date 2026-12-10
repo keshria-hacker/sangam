@@ -153,6 +153,28 @@ export function renderRunsTab(bodyEl) {
         <div data-crew-list></div>
         <div data-crew-detail></div>
       </div>
+      <h3 id="teamTitle">Team runs</h3>
+      <div id="teamRuns" role="region" aria-labelledby="teamTitle">
+        <p class="settings-hint">Run a staged team pipeline: plan → spec → execute → verify → fix (bounded loop). A Lookout pre-flight scan runs first; a blocked briefing needs your explicit confirmation below.</p>
+        <form class="artifact-filters" aria-label="Start a team run" data-team-form>
+          <label>Briefing
+            <textarea name="briefing" id="teamBriefing" class="provider-key-input" rows="3" maxlength="8000" required placeholder="Add a farewell helper beside greet"></textarea>
+          </label>
+          <label>Team
+            <select name="team" id="teamSelect" class="provider-key-input" aria-label="Team for the pipeline run">
+              <option value="code">Code</option>
+            </select>
+          </label>
+          <label>Fix loop bound
+            <input type="number" name="fix_bound" id="teamFixBound" class="provider-key-input" min="1" max="10" value="3">
+          </label>
+          <label><input type="checkbox" name="persistent"> Persistent mode (keep going until the goal is met or you stop it)</label>
+          <label><input type="checkbox" name="lookout_confirmed"> Proceed even if Lookout blocks this briefing</label>
+          <button type="submit" class="btn" id="teamStart">Start team run</button>
+        </form>
+        <p class="settings-hint" data-team-status role="status"></p>
+        <div data-team-result></div>
+      </div>
       <h3 id="needsYouTitle">Needs you</h3>
       <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint">Loading…</p></div>
       <h3 id="historyTitle">Run history</h3>
@@ -272,6 +294,9 @@ export function renderRunsTab(bodyEl) {
   // appearing while it runs; an open crew detail refreshes while the
   // crew is running.
   initCrewView(bodyEl);
+  // Phase 3 P3-65-F1: team-run start form (same surface as the crew
+  // form, wired to POST /teams/pipeline).
+  initTeamView(bodyEl);
   const snapshot = { runs: [], ready: false, error: '', controller: new AbortController() };
   liveSnapshots.set(bodyEl, snapshot);
   let animationFrame = 0;
@@ -297,6 +322,7 @@ export function renderRunsTab(bodyEl) {
     history.controller?.abort();
     history.detailController.abort();
     crewViews.delete(bodyEl);
+    teamViews.delete(bodyEl);
   };
   renderLive(bodyEl, snapshot);
   void loadAll(bodyEl);
@@ -416,6 +442,92 @@ async function submitCrewRun(bodyEl, form) {
   } catch (err) {
     crewStatusText(bodyEl, `Crew run failed: ${err?.message || err}`);
     showToast({ type: 'error', title: 'Crew run failed', message: err?.message || String(err) });
+  } finally {
+    view.busy = false;
+  }
+}
+
+const teamViews = new WeakMap();
+
+function teamView(bodyEl) {
+  let view = teamViews.get(bodyEl);
+  if (!view) {
+    view = { busy: false };
+    teamViews.set(bodyEl, view);
+  }
+  return view;
+}
+
+function teamStatusText(bodyEl, message) {
+  const el = bodyEl.querySelector('[data-team-status]');
+  if (el) el.textContent = message || '';
+}
+
+function initTeamView(bodyEl) {
+  const form = bodyEl.querySelector('[data-team-form]');
+  if (!form) return;
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submitTeamRun(bodyEl, form);
+  });
+  // Populate the team select from GET /teams; the static "code"
+  // option above stays as the fallback when teams are unavailable
+  // (flag off) — the backend then reports the real error on submit.
+  void (async () => {
+    try {
+      const teams = await (await apiGet('/teams')).json();
+      const select = form.elements.team;
+      if (!select || !Array.isArray(teams) || !teams.length) return;
+      const current = select.value || 'code';
+      select.innerHTML = teams.map((team) => `<option value="${escapeHtml(String(team?.id || ''))}">${escapeHtml(String(team?.name || team?.id || ''))}</option>`).join('');
+      if (teams.some((team) => team?.id === current)) select.value = current;
+    } catch { /* fallback option stands; submit reports the error */ }
+  })();
+}
+
+async function submitTeamRun(bodyEl, form) {
+  const view = teamView(bodyEl);
+  if (view.busy) return;
+  const briefing = form.elements.briefing.value.trim();
+  if (!briefing) {
+    teamStatusText(bodyEl, 'A team run needs a briefing — say what the team should do.');
+    return;
+  }
+  const fixBound = Number(form.elements.fix_bound.value);
+  view.busy = true;
+  teamStatusText(bodyEl, 'Starting team run — Lookout scan first, then plan → spec → execute → verify → fix…');
+  try {
+    const summary = await (await apiPost('/teams/pipeline', {
+      briefing,
+      team_id: form.elements.team.value || 'code',
+      fix_bound: Number.isFinite(fixBound) ? Math.min(10, Math.max(1, Math.trunc(fixBound))) : 3,
+      persistent: form.elements.persistent.checked,
+      lookout_confirmed: form.elements.lookout_confirmed.checked,
+    })).json();
+    const verdicts = Array.isArray(summary.verdicts) ? summary.verdicts : [];
+    teamStatusText(bodyEl, `Team run ${summary.status || 'finished'} — fix loop ${Number(summary.fix_iterations) || 0} of ${Number(summary.fix_bound) || 0}, ${verdicts.length} verdict(s).`);
+    const result = bodyEl.querySelector('[data-team-result]');
+    if (result) {
+      result.innerHTML = summary.run_id
+        ? `<p class="settings-hint">Run ${escapeHtml(String(summary.run_id))} — find it in Run history below (kind: team) and open it for the team pipeline block, verdicts and goal artifact.</p>`
+        : '';
+    }
+    // The new run is a normal run row (kind "team") — reload history
+    // so it appears without a manual refresh.
+    await loadHistory(bodyEl);
+  } catch (err) {
+    // A 409 is Lookout blocking the briefing: the detail carries the
+    // scan, so tell the user what blocked it and how to proceed
+    // explicitly instead of a bare failure.
+    if (err?.status === 409) {
+      const signals = Array.isArray(err?.detail?.lookout?.signals)
+        ? err.detail.lookout.signals.map((s) => `${s?.pattern || s?.severity || 'blocked'}${s?.matched_text_redacted ? `: ${s.matched_text_redacted}` : ''}`).filter(Boolean).join('; ')
+        : '';
+      teamStatusText(bodyEl, `Lookout blocked this briefing${signals ? ` — ${signals}` : ''}. Tick "Proceed even if Lookout blocks this briefing" and start again to run it anyway.`);
+    } else {
+      teamStatusText(bodyEl, `Team run failed: ${err?.message || err}`);
+      showToast({ type: 'error', title: 'Team run failed', message: err?.message || String(err) });
+    }
   } finally {
     view.busy = false;
   }
@@ -1286,7 +1398,7 @@ async function loadRunDetails(details, id, signal) {
     const teamGoal = run.team_goal_artifact && typeof run.team_goal_artifact === 'object' ? run.team_goal_artifact : null;
     const teamLine = (teamFix || teamVerdicts.length) ? `<h4>Team pipeline</h4>`
       + (teamFix ? `<p>Status ${escapeHtml(String(teamFix.status))} · fix loop ${Number(teamFix.iterations) || 0} of ${Number(teamFix.bound) || 0}${Array.isArray(teamFix.unmet_goals) && teamFix.unmet_goals.length ? ` · ${teamFix.unmet_goals.length} unmet evidence goal(s): ${teamFix.unmet_goals.slice(0, 3).map((g) => escapeHtml(String(g?.step || '')).slice(0, 120)).join('; ')}` : ''}</p>` : '')
-      + (teamVerdicts.length ? `<ol>${teamVerdicts.map((v) => `<li>${escapeHtml(String(v?.verdict || ''))} (${escapeHtml(String(v?.stage || ''))} · ${escapeHtml(String(v?.reviewer_role || ''))})${Array.isArray(v?.findings) && v.findings.length ? ` — ${v.findings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.claim || ''} (evidence: ${f?.evidence || 'no_evidence'}`.slice(0, 180))).join('; ')}` : ' — no findings'}</li>`).join('')}</ol>` : '') : '';
+      + (teamVerdicts.length ? `<ol>${teamVerdicts.map((v) => `<li>${escapeHtml(String(v?.verdict || ''))} (${escapeHtml(String(v?.stage || ''))} · ${escapeHtml(String(v?.reviewer_role || ''))})${Array.isArray(v?.findings) && v.findings.length ? ` — ${v.findings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.claim || ''} (evidence: ${f?.evidence || 'no_evidence'})`.slice(0, 180))).join('; ')}` : ' — no findings'}</li>`).join('')}</ol>` : '') : '';
     const goalLine = teamGoal ? `<h4>Goal artifact</h4><p>${escapeHtml(String(teamGoal.goal || '').slice(0, 500))}</p>`
       + (Array.isArray(teamGoal.checkpoints) && teamGoal.checkpoints.length ? `<ol>${teamGoal.checkpoints.map((c) => `<li>${escapeHtml(String(c?.label || ''))} — ${escapeHtml(String(c?.status || ''))}${c?.evidence_ref ? ` · evidence: ${escapeHtml(String(c.evidence_ref).slice(0, 120))}` : ''}</li>`).join('')}</ol>` : '<p class="settings-hint">No checkpoints recorded.</p>') : '';
     body.innerHTML = `

@@ -1055,7 +1055,7 @@ export async function renderGotifySection(container) {
       <input type="password" id="gotify-token" class="provider-key-input" data-gotify-token
              placeholder="${settings.token_set ? 'Paste a new token to replace it…' : 'Paste application token…'}"
              autocomplete="off" aria-label="Gotify application token">
-      <span class="provider-state ${settings.token_set ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(settings.token_set ? (settings.token_masked || 'Token saved') : 'No token saved')}</span>
+      <span class="provider-state ${settings.token_set ? 'online' : 'offline'}" data-gotify-token-state style="font-family:var(--font-mono);">${escapeHtml(settings.token_set ? (settings.token_masked || 'Token saved') : 'No token saved')}</span>
     </div>
     <fieldset data-gotify-events>
       <legend class="settings-hint">Send a push when…</legend>
@@ -1119,6 +1119,16 @@ export async function renderGotifySection(container) {
       }
       settings = data;
       tokenInput.value = '';
+      // Phase 3 P3-65-F1: the save response carries token_set /
+      // token_masked, so update the token-state span in place — the
+      // same text a re-render would show — instead of leaving it on
+      // "No token saved" until the section reloads.
+      const tokenState = body.querySelector('[data-gotify-token-state]');
+      if (tokenState) {
+        tokenState.textContent = data.token_set ? (data.token_masked || 'Token saved') : 'No token saved';
+        tokenState.classList.toggle('online', Boolean(data.token_set));
+        tokenState.classList.toggle('offline', !data.token_set);
+      }
       status.textContent = 'Push notification settings saved. Nothing is sent until an event above is switched on.';
       showToast({ type: 'success', title: 'Push notifications', message: 'Settings saved.' });
       const testButton = body.querySelector('[data-gotify-test]');
