@@ -75,6 +75,16 @@ export async function renderKnowledgeTab(bodyEl) {
     selectedNode: null, zoom: 1, searchTimer: null, graphRequest: 0, searchRequest: 0,
     // P3-39: the enricher registry, fetched once for the node menu.
     enrichers: null, enrichersPromise: null,
+    // P3-62: teach-first graph layer — detail level is user-controlled
+    // (overview / standard / deep) and persisted per view, never
+    // picked by role; teachView tracks which teaching panel is open.
+    detailLevel: (() => {
+      try {
+        const saved = localStorage.getItem('knGraphDetailLevel');
+        return ['overview', 'standard', 'deep'].includes(saved) ? saved : 'standard';
+      } catch { return 'standard'; }
+    })(),
+    teachView: null,
     memoryActions: new Set(),
     // SG-0086/SG-0033 canvas keyboard navigation: roving-tabindex node id
     // (the single Tab stop in the graph), which node focus arrived from
@@ -115,6 +125,22 @@ export async function renderKnowledgeTab(bodyEl) {
       </div>
       <div id="knGraphText" class="kn-graph-text"></div>
       <div id="knGraphEmpty"></div>
+      <!-- P3-62: teach-first graph layer — detail switch (user-controlled,
+           persisted per view), domain view, mind map, guided tour, reviewer. -->
+      <div class="kn-teach-bar">
+        <label class="kn-toggle">Detail
+          <select id="knDetailLevel" class="provider-key-input" aria-label="Graph detail level">
+            <option value="overview">Overview</option>
+            <option value="standard">Standard</option>
+            <option value="deep">Deep</option>
+          </select>
+        </label>
+        <button class="btn-secondary" id="knDomainView" type="button" aria-pressed="false">Domain view</button>
+        <button class="btn-secondary" id="knMindMap" type="button" aria-pressed="false">Mind map</button>
+        <button class="btn-secondary" id="knTourBtn" type="button">Guided tour</button>
+        <button class="btn-secondary" id="knReviewBtn" type="button">Review graph</button>
+      </div>
+      <div id="knTeachPanel" class="kn-teach-panel hidden" role="region" aria-label="Graph teaching panel"></div>
       <section class="kn-section">
         <h3><i class="fa-solid fa-brain"></i> Memories</h3>
         <div class="kn-mem-controls">
@@ -342,7 +368,8 @@ export async function renderKnowledgeTab(bodyEl) {
   const codeToggle = bodyEl.querySelector('#knIncludeCode')?.closest('.kn-toggle');
   graphPanel.append(...(codeToggle ? [codeToggle] : []),
     bodyEl.querySelector('.kn-graph-row'),
-    bodyEl.querySelector('#knGraphText'), bodyEl.querySelector('#knGraphEmpty'));
+    bodyEl.querySelector('#knGraphText'), bodyEl.querySelector('#knGraphEmpty'),
+    bodyEl.querySelector('.kn-teach-bar'), bodyEl.querySelector('#knTeachPanel'));
   const templateSections = [...bodyEl.querySelectorAll('.knowledge-view > .kn-section')];
   const sectionBy = (test) => templateSections.find(test);
   const memoriesSection = sectionBy((s) => s.querySelector('#knMemories'));
@@ -505,6 +532,20 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knZoomOut').addEventListener('click', () => { state.zoom = Math.max(state.zoom / 1.2, 0.4); applyZoom(bodyEl); });
   bodyEl.querySelector('#knZoomReset').addEventListener('click', () => { state.zoom = 1; applyZoom(bodyEl); });
 
+  // P3-62: teach-first graph layer — detail switch (persisted per view),
+  // domain view, mind map, guided tour, graph reviewer.
+  const detailSelect = bodyEl.querySelector('#knDetailLevel');
+  if (detailSelect) {
+    detailSelect.value = state.detailLevel;
+    detailSelect.addEventListener('change', (e) => {
+      state.detailLevel = e.target.value;
+      try { localStorage.setItem('knGraphDetailLevel', state.detailLevel); } catch { /* private mode: keep in-memory */ }
+      layoutAndRender(bodyEl);
+      renderDetail(bodyEl);
+    });
+  }
+  wireTeachBar(bodyEl);
+
   // SG-0086/SG-0033 canvas keyboard navigation: Escape inside the detail
   // panel closes it via the Close button, reusing its focus return
   // exactly (the panel element survives renderDetail's innerHTML swaps,
@@ -601,6 +642,189 @@ async function loadGraph(bodyEl) {
     bodyEl.querySelector('#knGraphText')?.replaceChildren();
   } finally {
     if (isCurrent()) svg.setAttribute('aria-busy', 'false');
+  }
+}
+
+// --- P3-62 teach-first graph layer ---------------------------------------
+// Guided tours, domain view, mind map, graph reviewer. The deterministic
+// structure comes from the backend; the UI only renders it and never
+// invents notes, labels or relationships of its own.
+
+const TEACH_HUB_COUNT = 8;
+
+/** Deterministic per-node summary (mirrors backend derive_summary). */
+function deriveNodeSummary(nd) {
+  const meta = nd.metadata || {};
+  const kind = meta.kind || nd.type || 'node';
+  let loc = meta.file || '';
+  if (meta.line) loc += `:${meta.line}`;
+  const sig = meta.signature || '';
+  return [kind, loc ? `in ${loc}` : '', sig ? `— ${sig}` : ''].filter(Boolean).join(' ');
+}
+
+/** The nodes/edges the canvas draws at the current detail level. */
+function visibleGraphData(state) {
+  const nodes = state.graphData.nodes || [];
+  const edges = state.graphData.edges || [];
+  if (state.detailLevel !== 'overview') return { nodes, edges };
+  const degree = new Map();
+  for (const e of edges) {
+    degree.set(e.from, (degree.get(e.from) || 0) + 1);
+    degree.set(e.to, (degree.get(e.to) || 0) + 1);
+  }
+  const ranked = [...nodes].sort((a, b) => (degree.get(b.id) || 0) - (degree.get(a.id) || 0)
+    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const keep = new Set(ranked.slice(0, TEACH_HUB_COUNT).map((n) => n.id));
+  for (const n of nodes) if (n.type === 'wing') keep.add(n.id);
+  return {
+    nodes: nodes.filter((n) => keep.has(n.id)),
+    edges: edges.filter((e) => keep.has(e.from) && keep.has(e.to)),
+  };
+}
+
+function wireTeachBar(bodyEl) {
+  bodyEl.querySelector('#knDomainView')?.addEventListener('click', () => showDomainView(bodyEl));
+  bodyEl.querySelector('#knMindMap')?.addEventListener('click', () => showMindMap(bodyEl));
+  bodyEl.querySelector('#knTourBtn')?.addEventListener('click', () => generateTour(bodyEl));
+  bodyEl.querySelector('#knReviewBtn')?.addEventListener('click', () => runGraphReview(bodyEl));
+}
+
+function setTeachPanel(bodyEl, view, html) {
+  const state = knowledgeStates.get(bodyEl);
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  const domainBtn = bodyEl.querySelector('#knDomainView');
+  const mindBtn = bodyEl.querySelector('#knMindMap');
+  if (state.teachView === view) {
+    state.teachView = null;
+    panel.classList.add('hidden');
+    panel.innerHTML = '';
+    domainBtn?.setAttribute('aria-pressed', 'false');
+    mindBtn?.setAttribute('aria-pressed', 'false');
+    return;
+  }
+  state.teachView = view;
+  panel.classList.remove('hidden');
+  panel.innerHTML = html;
+  domainBtn?.setAttribute('aria-pressed', String(view === 'domain'));
+  mindBtn?.setAttribute('aria-pressed', String(view === 'mindmap'));
+}
+
+function teachError(bodyEl, view, message) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = view;
+  panel.innerHTML = `<h4>Could not load ${escapeHtml(view)}</h4><p class="settings-hint">${escapeHtml(message)}</p>`;
+}
+
+async function showDomainView(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  if (state.teachView === 'domain') { setTeachPanel(bodyEl, 'domain', ''); return; }
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  panel.innerHTML = '<p class="settings-hint">Loading domain view…</p>';
+  try {
+    const data = await (await apiFetch('/code-graph/domains')).json();
+    const cols = (data.view?.columns || []).map((col) => {
+      const d = col.domain || {};
+      const nodes = (col.nodes || []).slice(0, 20);
+      return `<div class="kn-domain-col">
+        <h4>${escapeHtml(d.label || d.id || '')}</h4>
+        <p class="settings-hint">${escapeHtml(String(d.node_count ?? nodes.length))} nodes · ${escapeHtml(String(d.edge_count ?? 0))} internal edges · snapshot ${escapeHtml(String(d.snapshot || ''))}</p>
+        <details><summary>Supporting nodes (${escapeHtml(String(nodes.length))})</summary>
+          <ul>${nodes.map((n) => `<li><code>${escapeHtml(n)}</code></li>`).join('')}</ul>
+        </details>
+      </div>`;
+    }).join('');
+    const cross = (data.view?.edges || []).map((e) => `<li><code>${escapeHtml(e.from_domain)}</code> → <code>${escapeHtml(e.to_domain)}</code> (${escapeHtml(String(e.count))} ${escapeHtml((e.types || []).join(', '))})</li>`).join('');
+    setTeachPanel(bodyEl, 'domain', `<h4>Domain view — horizontal graph</h4>
+      <p class="settings-hint">Domains are grouped from the graph's structure; every domain lists its supporting nodes. A domain with no supporting nodes is never shown.</p>
+      <div class="kn-domain-row">${cols || '<p class="settings-hint">No domains yet — build the code graph first.</p>'}</div>
+      ${cross ? `<h5>Across domains</h5><ul>${cross}</ul>` : ''}`);
+  } catch (err) {
+    teachError(bodyEl, 'domain', err.message);
+  }
+}
+
+async function showMindMap(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  if (state.teachView === 'mindmap') { setTeachPanel(bodyEl, 'mindmap', ''); return; }
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  panel.innerHTML = '<p class="settings-hint">Loading mind map…</p>';
+  try {
+    const data = await (await apiFetch(`/knowledge/graph/mind-map?include_code=${state.includeCode}&max_nodes=200`)).json();
+    const byId = new Map((data.nodes || []).map((n) => [n.id, n]));
+    const links = new Map();
+    for (const e of data.edges || []) {
+      if (!links.has(e.from)) links.set(e.from, []);
+      links.get(e.from).push(e);
+    }
+    const items = (data.nodes || []).slice(0, 60).map((n) => {
+      const outs = (links.get(n.id) || []).map((e) => {
+        const target = byId.get(e.to);
+        return `<li>${escapeHtml(e.type || 'related')} → ${escapeHtml(target?.label || e.to)}</li>`;
+      }).join('');
+      return `<li><strong>${escapeHtml(n.label || n.id)}</strong> <small>${escapeHtml(n.kind || '')}</small>${outs ? `<ul>${outs}</ul>` : ''}</li>`;
+    }).join('');
+    setTeachPanel(bodyEl, 'mindmap', `<h4>Mind map — read-only concept graph</h4>
+      <p class="settings-hint">${escapeHtml(String(data.stats?.concepts ?? 0))} concepts · ${escapeHtml(String(data.stats?.relationships ?? 0))} relationships. This view never edits the graph.</p>
+      <ul class="kn-mindmap">${items || '<li>No concepts yet — save memories or upload documents.</li>'}</ul>`);
+  } catch (err) {
+    teachError(bodyEl, 'mindmap', err.message);
+  }
+}
+
+async function generateTour(bodyEl) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = 'tour';
+  panel.innerHTML = '<p class="settings-hint">Generating guided tour…</p>';
+  try {
+    const tour = await (await apiFetch('/code-graph/tour', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ save: true }),
+    })).json();
+    const stops = (tour.stops || []).map((s, i) => `<li>
+        <strong>${i + 1}. <code>${escapeHtml(s.node)}</code></strong>
+        ${s.note ? `<p>${escapeHtml(s.note)}</p>` : '<p class="settings-hint">Note unavailable (structure-only tour).</p>'}
+        ${s.why_next ? `<p class="settings-hint">${escapeHtml(s.why_next)}</p>` : ''}
+      </li>`).join('');
+    const notesState = tour.notes_available
+      ? ''
+      : `<p class="settings-hint">${escapeHtml(tour.notes_unavailable_reason || 'Notes unavailable — structure-only tour.')}</p>`;
+    panel.innerHTML = `<h4>Guided tour — ${escapeHtml(tour.project || '')}</h4>
+      <p class="settings-hint">Dependency-first order · graph snapshot ${escapeHtml(String(tour.basis?.graph_snapshot || ''))} · ${escapeHtml(String(tour.stops?.length ?? 0))} stops${tour.basis?.cycle_breaks?.length ? ` · cycles broken at ${escapeHtml(tour.basis.cycle_breaks.join(', '))}` : ''}</p>
+      ${notesState}
+      <ol class="kn-tour">${stops || '<li>No stops — the code graph is empty.</li>'}</ol>
+      ${tour.document_id ? `<p><button class="btn-secondary" type="button" id="knTourOpenLib">Open tour in Library</button></p>` : ''}`;
+    panel.querySelector('#knTourOpenLib')?.addEventListener('click', () => {
+      import('../tabs/tabs.js').then(({ openToolTab }) => openToolTab('library')).catch(() => {});
+    });
+  } catch (err) {
+    teachError(bodyEl, 'tour', err.message);
+  }
+}
+
+async function runGraphReview(bodyEl) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = 'review';
+  panel.innerHTML = '<p class="settings-hint">Reviewing graph…</p>';
+  try {
+    const report = await (await apiFetch('/code-graph/review')).json();
+    const findings = (report.findings || []).map((f) => `<li>
+        <strong>${escapeHtml(f.type)}</strong> <small>(${escapeHtml(f.severity || '')})</small>
+        <p>${escapeHtml(f.detail || '')}</p>
+        ${f.node ? `<p><code>${escapeHtml(f.node)}</code></p>` : ''}
+      </li>`).join('');
+    const gaps = (report.gaps || []).map((g) => `<li><strong>${escapeHtml(g.type)}</strong><p>${escapeHtml(g.detail || '')}</p></li>`).join('');
+    panel.innerHTML = `<h4>Graph review — ${report.clean ? 'clean' : `${escapeHtml(String(report.counts?.findings ?? 0))} finding(s)`}</h4>
+      <p class="settings-hint">${escapeHtml(report.absence_note || '')}</p>
+      ${findings ? `<ul class="kn-review">${findings}</ul>` : '<p>No findings — the graph is internally consistent.</p>'}
+      ${gaps ? `<h5>Gaps (checked, not proven)</h5><ul>${gaps}</ul>` : ''}`;
+  } catch (err) {
+    teachError(bodyEl, 'review', err.message);
   }
 }
 
@@ -771,8 +995,11 @@ function layoutAndRender(bodyEl) {
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.innerHTML = '';
 
-  const nodes = graphData.nodes || [];
-  const edges = graphData.edges || [];
+  // P3-62: the detail level filters what the canvas draws (overview:
+  // hubs + groups only; deep: the full graph with edge labels). The
+  // text view below stays the complete accessible alternative.
+  const { nodes, edges } = visibleGraphData(state);
+
   const emptyBox = bodyEl.querySelector('#knGraphEmpty');
   if (!nodes.length) {
     renderGraphText(bodyEl);
@@ -817,11 +1044,24 @@ function layoutAndRender(bodyEl) {
       showEdgeDetail(bodyEl, e);
     });
     g.appendChild(line);
+    // P3-62 deep detail: label every edge with its type + provenance.
+    if (state.detailLevel === 'deep') {
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', (a.x + b.x) / 2);
+      label.setAttribute('y', (a.y + b.y) / 2);
+      label.setAttribute('class', 'kn-edge-label');
+      label.textContent = `${e.type || ''}${e.provenance ? ` (${e.provenance})` : ''}`;
+      g.appendChild(label);
+    }
   }
 
   // Nodes — roving tabindex: exactly one circle is the Tab stop.
   const tooltip = bodyEl.querySelector('#knTooltip');
-  const rovingId = graphRovingId(state);
+  // P3-62: the roving node must be one of the VISIBLE nodes (overview
+  // hides the rest) or keyboard entry would land on no circle.
+  const visibleIds = new Set(nodes.map((n) => n.id));
+  const wantedRoving = graphRovingId(state);
+  const rovingId = visibleIds.has(wantedRoving) ? wantedRoving : nodes[0]?.id;
   state.graphFocusNodeId = rovingId;
   for (const nd of nodes) {
     const p = pos.get(nd.id);
@@ -1152,6 +1392,7 @@ function renderDetail(bodyEl) {
       <button class="icon-btn" id="knDetailClose" aria-label="Close details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <h4>${escapeHtml(nd.label || nd.id)}</h4>
+    ${state.detailLevel === 'deep' ? `<p class="settings-hint">${escapeHtml(deriveNodeSummary(nd))}</p>` : ''}
     ${metaRows ? `<div class="kn-meta">${metaRows}</div>` : ''}
     ${related.length ? `<h5>Related (${related.length})</h5>
       <ul class="kn-related">${related.slice(0, 12).map((r) => `

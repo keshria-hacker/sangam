@@ -190,18 +190,17 @@ async def llm_grade_evidence(
     return value if 0.0 <= value <= 1.0 else None
 
 
-@router.get("/knowledge/graph")
-async def get_knowledge_graph(
-    db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user),
-    include_code: bool = Query(default=False),
-    max_nodes: int = Query(default=200, le=500),
-    as_of: str | None = Query(default=None),
-    include_structure: bool = Query(default=False),
+async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_knowledge_graph (pre-existing); keyword-only options
+    db: AsyncSession, user,
+    *,
+    include_code: bool = False,
+    max_nodes: int = 200,
+    as_of: str | None = None,
+    include_structure: bool = False,
 ):
-    """Unified knowledge graph: memories, documents, code, chats,
-    plus memory-graph relations (entity nodes, predicate edges with
-    confidence + source_ref). ``as_of`` (ISO datetime) filters
+    """Shared loader for GET /knowledge/graph and the P3-62 mind-map
+    view: the unified graph dict (memories, documents, code, chats,
+    memory-graph relations). ``as_of`` (ISO datetime) filters
     relations to those true at that instant; without it, relations
     true right now are shown. ``include_structure`` (P3-25) adds
     per-document section + element nodes with ``belongs_to`` edges,
@@ -270,6 +269,48 @@ async def get_knowledge_graph(
         relations=relations, as_of=as_of,
         structures=structures if include_structure else None,
     )
+
+
+@router.get("/knowledge/graph")
+async def get_knowledge_graph(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+    include_code: bool = Query(default=False),
+    max_nodes: int = Query(default=200, le=500),
+    as_of: str | None = Query(default=None),
+    include_structure: bool = Query(default=False),
+):
+    """Unified knowledge graph: memories, documents, code, chats,
+    plus memory-graph relations (entity nodes, predicate edges with
+    confidence + source_ref). ``as_of`` (ISO datetime) filters
+    relations to those true at that instant; without it, relations
+    true right now are shown. ``include_structure`` (P3-25) adds
+    per-document section + element nodes with ``belongs_to`` edges,
+    recomputed from each document's stored text."""
+    return await _load_knowledge_graph(
+        db, user, include_code=include_code, max_nodes=max_nodes,
+        as_of=as_of, include_structure=include_structure)
+
+
+@router.get("/knowledge/graph/mind-map")
+async def get_knowledge_mind_map(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+    include_code: bool = Query(default=False),
+    max_nodes: int = Query(default=200, le=500),
+    as_of: str | None = Query(default=None),
+):
+    """Mind-map view for Knowledge collections (P3-62, D-P62-1): the
+    unified knowledge graph rendered as a read-only concept graph
+    (entities, documents, memories as concept nodes; the graph's own
+    relationships as edges). No generated-lesson machinery — the
+    read-only visualisation half of the mind-map idea."""
+    from backend.graph_teaching import mind_map_from_knowledge  # noqa: PLC0415 — lazy: teaching import
+
+    kg = await _load_knowledge_graph(
+        db, user, include_code=include_code, max_nodes=max_nodes,
+        as_of=as_of)
+    return mind_map_from_knowledge(kg)
 
 
 # ------------------------------------------------- graph enrichers (P3-39)

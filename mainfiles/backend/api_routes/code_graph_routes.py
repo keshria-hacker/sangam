@@ -23,9 +23,22 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from backend.code_graph import probe_fingerprint
+from backend.database import get_db
+from backend.graph_teaching import (
+    build_tour,
+    compute_domains,
+    domain_payload,
+    review_graph,
+    tour_markdown,
+)
+from backend.models import UploadedFile as UserFile
 from fastapi import Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..code_graph import (
@@ -344,3 +357,162 @@ async def graph_diagram(root: str | None = Query(default=None),
     doc = diagram_from_code_graph(graph, repo_root=base)
     return {"diagram": doc, "validation": validate_diagram(doc),
             "warning": warning}
+
+
+# ------------------------------------------------- teach-first graph layer
+# Phase 3 P3-62 (#71 Understand-Anything, MIT, ideas only): guided
+# tours, domain view, graph reviewer. Deterministic-structure /
+# LLM-semantics split (D-P62-2): structure is computed from the graph;
+# the LLM supplies only plain-English stop notes, and only when the
+# caller asks for them. Diff impact is NOT re-built here — /impact,
+# /blast-radius, /affected and /explain-change already cover it
+# (D-P62-3).
+
+class TourIn(BaseModel):
+    root: str | None = None
+    save: bool = True
+    with_notes: bool = False
+    model_id: str | None = None
+    max_stops: int = 200
+
+
+async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
+                      user_id: str | None) -> dict[str, str] | None:
+    """One batched LLM call for plain-English notes on the first 12
+    tour stops (D-P62-2: notes are the only LLM part). Any failure —
+    no model, provider error, unparseable reply — returns None and
+    the tour degrades to structure-only with an honest state, never
+    invented notes."""
+    from backend.llm import default_model_id, stream_completion  # noqa: PLC0415 — lazy: llm import (classroom.py precedent)
+
+    if not model_id:
+        model_id = await default_model_id(db, user_id=user_id)
+    if not model_id:
+        return None
+    listed = "\n".join(
+        f"{i + 1}. {s['node']}" for i, s in enumerate(stops[:12]))
+    prompt = (
+        "Write one plain-English sentence for each codebase item below, "
+        "explaining what it does in one line a newcomer would understand. "
+        "Reply with exactly one line per item, in order, numbered the same way. "
+        "Do not invent behaviour you cannot see from the name and location.\n\n"
+        f"{listed}")
+    try:
+        parts: list[str] = []
+        async for chunk in stream_completion(
+                model_id, [{"role": "user", "content": prompt}], db,
+                temperature=0.3, max_tokens=1200, user_id=user_id):
+            text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+            if text:
+                parts.append(text)
+        text = "".join(parts).strip()
+    except Exception:  # noqa: BLE001 — notes are best-effort; the tour must still land
+        return None
+    notes: dict[str, str] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or not line[0].isdigit():
+            continue
+        num, _, rest = line.partition(".")
+        try:
+            idx = int(num.strip()) - 1
+        except ValueError:
+            continue
+        if 0 <= idx < len(stops[:12]) and rest.strip():
+            notes[stops[idx]["node"]] = rest.strip()[:300]
+    return notes or None
+
+
+@router.post("/code-graph/tour")
+async def graph_tour(payload: TourIn,
+                     db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Guided tour: dependency-ordered walkthrough of the code graph
+    (D-P62-4). Stored as a Library document by default — a
+    ``Guided tour — <project>.md`` UploadedFile whose extracted text
+    is the tour markdown; re-generation records the previous tour's
+    document id so tours stay comparable across graph changes."""
+    graph, warning = await _graph_or_error(payload.root)
+    base = _resolve_root(payload.root)
+    project = base.name or "workspace"
+    tour = build_tour(graph, project=project,
+                      max_stops=max(1, min(payload.max_stops, 500)))
+    notes_reason = None
+    if payload.with_notes:
+        notes = await _tour_notes(tour["stops"], payload.model_id or "", db, user.id)
+        if notes:
+            tour = build_tour(graph, project=project, notes=notes,
+                              max_stops=max(1, min(payload.max_stops, 500)))
+        else:
+            notes_reason = ("Notes requested but no model produced them — "
+                            "tour is structure-only.")
+    tour["notes_unavailable_reason"] = tour.get("notes_unavailable_reason") or notes_reason
+    document_id = None
+    previous_document_id = None
+    filename = f"Guided tour — {project}.md"
+    if payload.save:
+        from backend.rag import index_document  # noqa: PLC0415 — lazy: rag import (knowledge_routes precedent)
+
+        previous = (await db.execute(
+            select(UserFile).where(
+                UserFile.filename == filename,
+                UserFile.visible_to(user.id))
+            .order_by(UserFile.created_at.desc())
+        )).scalars().first()
+        if previous is not None:
+            previous_document_id = previous.id
+        text = tour_markdown(tour, previous_document_id=previous_document_id)
+        record = UserFile(
+            filename=filename,
+            owner_id=user.id,
+            stored_path="",
+            extension="md",
+            size_bytes=len(text.encode("utf-8")),
+            extracted_text=text,
+        )
+        db.add(record)
+        await db.commit()
+        await db.refresh(record)
+        document_id = record.id
+        tour["document_id"] = document_id
+        tour["previous_document_id"] = previous_document_id
+        await run_in_threadpool(index_document, record.id, text, filename)
+    tour["warning"] = warning
+    return tour
+
+
+@router.get("/code-graph/domains")
+async def graph_domains(root: str | None = Query(default=None),
+                        user=Depends(get_current_user)):
+    """Domain view (D-P62-5): the structural graph grouped into
+    business domains/flows as a horizontal graph. Every domain lists
+    its supporting nodes/edges as evidence; a domain with no
+    supporting nodes is never shown. Labels are deterministic from
+    structure in this batch (no model pass wired yet — the label hook
+    is ``label_fn`` in graph_teaching.compute_domains)."""
+    graph, warning = await _graph_or_error(root)
+    computed = compute_domains(graph)
+    return {"domains": computed["domains"],
+            "view": domain_payload(graph, computed["domains"]),
+            "snapshot": computed["snapshot"],
+            "dropped_empty": computed["dropped_empty"],
+            "warning": warning}
+
+
+@router.get("/code-graph/review")
+async def graph_review(root: str | None = Query(default=None),
+                       user=Depends(get_current_user)):
+    """Graph-reviewer integrity check: dangling edges, orphaned
+    nodes, nodes with no source, stale fingerprints. Gaps are
+    reported as gaps — an absent edge is never presented as proof of
+    no relationship."""
+    graph, warning = await _graph_or_error(root)
+    base = _resolve_root(root)
+    try:
+        _new_fp, drift = probe_fingerprint(base, graph.get("fingerprint") or {},
+                                           max_files=(graph.get("stats") or {}).get("max_files"))
+    except Exception:  # noqa: BLE001 — the review must still report what it can
+        drift = None
+    out = review_graph(graph, drift=drift)
+    out["warning"] = warning
+    return out

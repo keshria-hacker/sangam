@@ -3722,6 +3722,20 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .kn-related-btn i{font-size:var(--text-micro);}
 .kn-related-btn small{margin-left:auto; color:var(--text-tertiary); font-size:var(--text-label);}
 .kn-graph-text{margin-bottom:var(--space-10);}
+/* P3-62: teach-first graph layer — detail switch bar, teaching panel,
+   horizontal domain columns, tour / review / mind-map lists. */
+.kn-teach-bar{display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center; margin-bottom:var(--space-8);}
+.kn-teach-panel{background:var(--surface-raised); border:1px solid var(--border-soft);
+  border-radius:var(--radius-md); padding:var(--space-8); margin-bottom:var(--space-10);
+  max-height:480px; overflow-y:auto;}
+.kn-teach-panel.hidden{display:none;}
+.kn-domain-row{display:flex; gap:var(--space-6); overflow-x:auto; padding-bottom:var(--space-4);}
+.kn-domain-col{flex:1 0 220px; background:var(--bg-elevated); border:1px solid var(--border-soft);
+  border-radius:var(--radius-md); padding:var(--space-6);}
+.kn-domain-col h4{margin:0 0 var(--space-3); font-size:var(--text-sm);}
+.kn-edge-label{fill:var(--text-tertiary); font-size:var(--text-label); pointer-events:none;}
+.kn-tour, .kn-review, .kn-mindmap{list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:var(--space-4);}
+.kn-tour li, .kn-review li, .kn-mindmap li{padding:var(--space-4) 0; border-bottom:1px solid var(--border-soft);}
 .kn-graph-text .kn-graph-node-btn.selected{background:var(--bg-hover);}
 .kn-graph-text .kn-graph-node-btn[aria-current="true"]{font-weight:600;}
 .kn-section{margin-bottom:var(--space-12);}
