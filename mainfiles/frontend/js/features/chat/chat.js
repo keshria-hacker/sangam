@@ -1274,7 +1274,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       box.innerHTML = sources.map((s) => {
         const alreadyExcluded = s.context_mode === 'excluded';
         const unchecked = chatNotebookPicker.excludedSourceIds.includes(s.id);
-        return `<label class="settings-hint" style="display:flex;gap:8px;align-items:center;">
+        return `<label class="settings-hint" style="display:flex;gap:var(--space-4);align-items:center;">
           <input type="checkbox" data-nb-picker-source="${escapeHtml(s.id)}"
             ${alreadyExcluded || unchecked ? '' : 'checked'}
             ${alreadyExcluded ? 'disabled' : ''}
