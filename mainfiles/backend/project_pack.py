@@ -1,5 +1,6 @@
 """
-backend/project_pack.py — P3-1 "Pack for AI" (repomix #67, ADOPT).
+backend/project_pack.py — P3-1 "Pack project" (repomix #67, ADOPT),
+extended by P3-50.
 
 Packs a Sangam project's linked sources (uploaded files, saved documents,
 notes, webpages) into ONE AI-friendly file — Markdown by default, XML on
@@ -9,10 +10,11 @@ ignore rules and secret scrubbing.
 Inspired by repomix (https://github.com/yamadashy/repomix, MIT): the output
 shape (single file, tree, per-file token counts, git-aware ignore, secret
 scrubbing) follows repomix's design. The implementation is original Sangam
-code — no repomix code is vendored, and the feature is branded "Pack for AI",
+code — no repomix code is vendored, and the feature is branded "Pack project",
 never "Repomix".
 
-Design notes (see ``~/workspace/sangam-phase3/batches/p3-1-repomix-pack.md``):
+Design notes (see ``~/workspace/sangam-phase3/batches/p3-1-repomix-pack.md``
+and ``P3-50.md``):
 
 - Pure functions over ``(kind, path, content)`` triples: no DB, no HTTP, so
   the packer is unit-testable in isolation. The route layer translates the
@@ -26,14 +28,28 @@ Design notes (see ``~/workspace/sangam-phase3/batches/p3-1-repomix-pack.md``):
   the virtual pack paths. ``pathspec`` is deliberately NOT used: it is in
   the dev venv but is not a declared dependency (absent from
   requirements.txt / pyproject.toml).
-- Secret scrubbing uses ``memory/defense``: credential filenames are
-  EXCLUDED and named (never silent); block-severity content matches are
-  redacted in place with ``[REDACTED]`` and the file is flagged — the pack
-  never fails outright because of one bad file, and a secret value never
-  appears in the output (the scan report never echoes match values).
+- A root ``.gitignore`` linked to the project is consumed as pack config:
+  its lines become extra ignore patterns and the file itself is excluded
+  (reason "pack configuration (.gitignore)").
+- Secret scrubbing uses ``memory/defense``. Lenient mode (the default,
+  P3-1): credential filenames are EXCLUDED and named (never silent);
+  block-severity content matches are redacted in place with ``[REDACTED]``
+  and the file is flagged — the pack never fails outright because of one
+  bad file, and a secret value never appears in the output (the scan report
+  never echoes match values). Strict mode (``fail_on_secrets=True``, the
+  HTTP routes' default, P3-50 D-P50-2): any file matching a credential
+  filename or a block-severity content pattern FAILS the whole pack —
+  ``PackSecretsError`` names every offending file and nothing is rendered.
 - Binary/asset suffixes and empty content are excluded with a reason.
 - Per-file content is truncated at ``MAX_FILE_CHARS`` (same convention as
   ``research/pack.py``) and flagged ``truncated: true``.
+- Splitting (P3-50 D-P50-3): when ``max_tokens_per_part`` is set and the
+  pack total exceeds it, files are greedily packed into parts of at most
+  that many tokens (a single over-cap file forms its own part) and every
+  part renders its own Markdown/XML with an explicit "Part i of N"
+  header. Nothing is silently truncated to fit a cap.
+- Compression: none in v1 (D-P50-8) — no trimming is verifiably lossless
+  across languages, so the pack ships full file contents only.
 """
 
 from __future__ import annotations
@@ -45,6 +61,38 @@ from xml.sax.saxutils import escape
 from .memory.defense import scan_text, secret_filename
 
 MAX_FILE_CHARS = 200_000
+
+# P3-50 D-P50-5: a part holds at most this many tokens by default. Small
+# projects pack as one part (unchanged behaviour); large ones split into
+# an explicit part list instead of being truncated or refused.
+DEFAULT_MAX_TOKENS_PER_PART = 100_000
+
+
+class PackSecretsError(ValueError):
+    """Strict-mode pack failure (P3-50 D-P50-2): one or more selected files
+    match a known credential format. ``files`` names every offending file
+    (``{path, reason, patterns}``) — pattern NAMES only, never a secret
+    value, so the error is safe to return to the caller and to log."""
+
+    def __init__(self, files: list[dict]):
+        self.files = files
+        names = ", ".join(f["path"] for f in files)
+        super().__init__(
+            f"Pack refused: {len(files)} file(s) match known credential formats: {names}"
+        )
+
+
+def parse_gitignore_text(content: str) -> list[str]:
+    """Pattern lines from a ``.gitignore`` file: blank lines and ``#``
+    comments dropped, everything else kept verbatim for the matcher."""
+    lines: list[str] = []
+    for raw in (content or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        lines.append(line)
+    return lines
+
 
 # Sangam ignore list, applied to the virtual pack paths. Mirrors the
 # directory packer's SKIP_DIRS / SKIP_SUFFIXES (backend/research/pack.py)
@@ -133,6 +181,19 @@ _PEM_BLOCK = re.compile(
 def _redact_pem_blocks(content: str) -> tuple[str, bool]:
     redacted, count = _PEM_BLOCK.subn("[REDACTED]", content)
     return redacted, count > 0
+
+
+def _matches_rules(matcher: IgnoreMatcher, path: str) -> bool:
+    """True when ``matcher`` matches ``path`` — either against the full
+    virtual pack path (``files/src/app.py``) or against the path with the
+    top-level kind folder stripped (``src/app.py``). Users write globs in
+    project-relative terms, and a rooted ``.gitignore`` line means the
+    same; the virtual ``files/`` prefix must not force them to spell it.
+    ``IgnoreMatcher`` itself stays raw-path (its unit tests pin that)."""
+    if matcher.is_ignored(path):
+        return True
+    stripped = "/".join(path.split("/")[1:])
+    return bool(stripped) and matcher.is_ignored(stripped)
 
 
 def _pattern_to_regex(pattern: str) -> re.Pattern:  # noqa: PLR0912 — one branch per glob token kind
@@ -270,11 +331,14 @@ def _dedupe_paths(paths: list[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def pack_sources(
+def pack_sources(  # noqa: PLR0912, PLR0913, PLR0915 — one exclusion/redaction/split decision chain per source; splitting the chain would scatter the fail/ignore/redact contract
     sources: list[dict],
     *,
-    project_name: str = "project",  # noqa: PLR0912 — one exclusion/redaction decision chain per source
+    project_name: str = "project",
     ignore_patterns: list[str] | tuple[str, ...] | None = None,
+    include_patterns: list[str] | tuple[str, ...] | None = None,
+    fail_on_secrets: bool = False,
+    max_tokens_per_part: int | None = None,
     generated_at: str = "",
 ) -> dict:
     """Pack ``sources`` — each ``{kind, title?, filename?, notebook?, url?,
@@ -283,25 +347,45 @@ def pack_sources(
         {
             project_name,
             token_method,
-            files,
-            excluded,
+            files,  # per-file summaries, each with inclusion="included"
+            excluded,  # every left-out file, named with a reason
             total_tokens,
             file_count,
             redacted_count,
+            part_count,
+            max_tokens_per_part,
+            parts,  # [{part, part_count, file_count, total_tokens,
+            #   files, tree, text_markdown, text_xml}]
             tree,
-            text_markdown,
-            text_xml,
+            text_markdown,  # whole-pack render when part_count == 1, else None
+            text_xml,  # whole-pack render when part_count == 1, else None
         }
 
-    ``files`` entries carry ``path``, ``kind``, ``tokens`` and ``redacted``
-    (no content — the rendered texts carry that). ``excluded`` entries carry
-    ``path`` and ``reason`` and are ALWAYS named, never silent.
-    """
-    matcher = IgnoreMatcher(list(DEFAULT_IGNORE_PATTERNS) + list(ignore_patterns or ()))
-    files: list[dict] = []
-    excluded: list[dict] = []
-    token_method = "cl100k_base"
+    ``files`` entries carry ``path``, ``kind``, ``tokens``, ``redacted``,
+    ``redacted_patterns``, ``truncated`` and ``inclusion`` (no content —
+    the rendered texts carry that). ``excluded`` entries carry ``path``,
+    ``reason`` and ``inclusion="excluded"`` and are ALWAYS named, never
+    silent.
 
+    ``include_patterns`` (P3-50 D-P50-6): when non-empty, only files
+    matching at least one include glob are packed — a glob may target a
+    single file, which is the per-file inclusion control. The rest are
+    excluded with reason "not matching include patterns".
+
+    ``fail_on_secrets`` (P3-50 D-P50-2): when True, a selected file whose
+    filename looks like a credential store, or whose content matches a
+    block-severity credential pattern (incl. a whole PEM private-key
+    block), FAILS the whole pack — ``PackSecretsError`` names every
+    offending file and nothing is rendered. "Redact"-severity findings
+    (e.g. an e-mail address) still redact in place. When False (the
+    default, P3-1 behaviour) credential files are excluded-and-named and
+    block matches are redacted in place.
+
+    ``max_tokens_per_part`` (P3-50 D-P50-3): when set and the pack total
+    exceeds it, files split greedily into parts of at most that many
+    tokens; a single over-cap file forms its own part. ``None`` means no
+    splitting (one part, the P3-1 shape).
+    """
     raw_paths = [
         virtual_path(
             s.get("kind", "files"),
@@ -313,6 +397,21 @@ def pack_sources(
         for s in sources
     ]
     paths = _dedupe_paths(raw_paths)
+    # P3-50 D-P50-6: a root .gitignore linked to the project is pack
+    # config, not pack content — its lines become ignore patterns.
+    gitignore_patterns: list[str] = []
+    for source, path in zip(sources, paths, strict=True):
+        if path == "files/.gitignore" and isinstance(source.get("content"), str):
+            gitignore_patterns = parse_gitignore_text(source["content"])
+            break
+    matcher = IgnoreMatcher(
+        list(DEFAULT_IGNORE_PATTERNS) + list(ignore_patterns or ()) + gitignore_patterns
+    )
+    include_matcher = IgnoreMatcher(list(include_patterns)) if include_patterns else None
+    files: list[dict] = []
+    excluded: list[dict] = []
+    offenders: list[dict] = []
+    token_method = "cl100k_base"
 
     for source, path in zip(sources, paths, strict=True):
         kind = source.get("kind", "files")
@@ -320,19 +419,46 @@ def pack_sources(
         if content is None:
             excluded.append({"path": path, "reason": "no extractable text"})
             continue
-        if secret_filename(path) or secret_filename(source.get("filename", "") or ""):
-            excluded.append({"path": path, "reason": "credential filename"})
+        if path == "files/.gitignore":
+            excluded.append({"path": path, "reason": "pack configuration (.gitignore)"})
             continue
-        if matcher.is_ignored(path):
+        if include_matcher is not None and not _matches_rules(include_matcher, path):
+            excluded.append({"path": path, "reason": "not matching include patterns"})
+            continue
+        if _matches_rules(matcher, path):
             excluded.append({"path": path, "reason": "ignored by ignore rules"})
             continue
         if not content.strip():
             excluded.append({"path": path, "reason": "empty content"})
             continue
+        if secret_filename(path) or secret_filename(source.get("filename", "") or ""):
+            if fail_on_secrets:
+                offenders.append(
+                    {
+                        "path": path,
+                        "reason": "credential filename",
+                        "patterns": ["credential_filename"],
+                    }
+                )
+            else:
+                excluded.append({"path": path, "reason": "credential filename"})
+            continue
         # Whole PEM blocks go first: the defense scan masks only the
         # BEGIN marker, which would leave the key body in the pack.
         content, pem_redacted = _redact_pem_blocks(content)
         scan = scan_text(content)
+        block_patterns = [f["pattern"] for f in scan["findings"] if f.get("severity") == "block"]
+        if pem_redacted and "private_key" not in block_patterns:
+            block_patterns.insert(0, "private_key")
+        if fail_on_secrets and (pem_redacted or block_patterns):
+            offenders.append(
+                {
+                    "path": path,
+                    "reason": "matches known credential format",
+                    "patterns": block_patterns,
+                }
+            )
+            continue
         redacted = False
         findings: list[str] = []
         if pem_redacted:
@@ -357,9 +483,15 @@ def pack_sources(
                 "redacted": redacted,
                 "redacted_patterns": findings,
                 "truncated": truncated,
+                "inclusion": "included",
                 "content": content,
             }
         )
+
+    if offenders:
+        # Strict mode fails the WHOLE pack: nothing is rendered, the
+        # caller reports the named list (D-P50-2).
+        raise PackSecretsError(offenders)
 
     total = sum(f["tokens"] for f in files)
     tree = _render_tree([f["path"] for f in files])
@@ -372,20 +504,97 @@ def pack_sources(
         "redacted_count": sum(1 for f in files if f["redacted"]),
         "generated_at": generated_at,
     }
+    file_summaries = [
+        {
+            k: f[k]
+            for k in (
+                "path",
+                "kind",
+                "tokens",
+                "redacted",
+                "redacted_patterns",
+                "truncated",
+                "inclusion",
+            )
+        }
+        for f in files
+    ]
+    excluded_named = [{**e, "inclusion": "excluded"} for e in excluded]
+    part_groups = _split_into_parts(files, max_tokens_per_part)
+    part_count = len(part_groups)
+    parts: list[dict] = []
+    for index, group in enumerate(part_groups, start=1):
+        part_header = {
+            **header,
+            "file_count": len(group),
+            "total_tokens": sum(f["tokens"] for f in group),
+            "part": index,
+            "part_count": part_count,
+        }
+        part_tree = _render_tree([f["path"] for f in group])
+        parts.append(
+            {
+                "part": index,
+                "part_count": part_count,
+                "file_count": len(group),
+                "total_tokens": part_header["total_tokens"],
+                "files": [
+                    {
+                        k: f[k]
+                        for k in (
+                            "path",
+                            "kind",
+                            "tokens",
+                            "redacted",
+                            "redacted_patterns",
+                            "truncated",
+                            "inclusion",
+                        )
+                    }
+                    for f in group
+                ],
+                "tree": part_tree,
+                "text_markdown": _render_markdown(part_header, part_tree, group, excluded),
+                "text_xml": _render_xml(part_header, part_tree, group, excluded),
+            }
+        )
     return {
         **header,
-        "files": [
-            {
-                k: f[k]
-                for k in ("path", "kind", "tokens", "redacted", "redacted_patterns", "truncated")
-            }
-            for f in files
-        ],
-        "excluded": excluded,
+        "part_count": part_count,
+        "max_tokens_per_part": max_tokens_per_part,
+        "files": file_summaries,
+        "excluded": excluded_named,
         "tree": tree,
-        "text_markdown": _render_markdown(header, tree, files, excluded),
-        "text_xml": _render_xml(header, tree, files, excluded),
+        "parts": parts,
+        # Single-part packs keep the P3-1 shape (whole-pack texts at the
+        # top level); multi-part packs force callers to use parts[] so a
+        # truncated-looking single file is never mistaken for the pack.
+        "text_markdown": parts[0]["text_markdown"] if part_count == 1 else None,
+        "text_xml": parts[0]["text_xml"] if part_count == 1 else None,
     }
+
+
+def _split_into_parts(files: list[dict], max_tokens_per_part: int | None) -> list[list[dict]]:
+    """Greedy in-order bin-packing by token count. No cap (or a total
+    under the cap) is one part; a single over-cap file forms its own
+    part rather than being split or silently truncated."""
+    if not max_tokens_per_part or max_tokens_per_part <= 0:
+        return [files]
+    if sum(f["tokens"] for f in files) <= max_tokens_per_part:
+        return [files]
+    parts: list[list[dict]] = []
+    current: list[dict] = []
+    current_tokens = 0
+    for item in files:
+        if current and current_tokens + item["tokens"] > max_tokens_per_part:
+            parts.append(current)
+            current = []
+            current_tokens = 0
+        current.append(item)
+        current_tokens += item["tokens"]
+    if current:
+        parts.append(current)
+    return parts or [files]
 
 
 def _render_tree(paths: list[str]) -> str:
@@ -413,8 +622,13 @@ def _render_markdown(header: dict, tree: str, files: list[dict], excluded: list[
         if header["token_method"] == "cl100k_base"
         else "chars/4 ESTIMATES, not tokenizer counts"
     )
+    part_note = (
+        f" (Part {header['part']} of {header['part_count']})"
+        if header.get("part_count", 1) > 1
+        else ""
+    )
     parts = [
-        f"# Pack for AI — {header['project_name']}",
+        f"# Pack project — {header['project_name']}{part_note}",
         "",
         f"Generated: {header['generated_at'] or 'unknown'} · "
         f"Files: {header['file_count']} · Total tokens: {header['total_tokens']} "
@@ -446,12 +660,17 @@ def _render_markdown(header: dict, tree: str, files: list[dict], excluded: list[
 
 def _render_xml(header: dict, tree: str, files: list[dict], excluded: list[dict]) -> str:
     method = header["token_method"]
+    part_attrs = (
+        f' part="{header["part"]}" part_count="{header["part_count"]}"'
+        if header.get("part_count", 1) > 1
+        else ""
+    )
     parts = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         f'<sangam-pack project="{escape(header["project_name"])}" '
         f'generated="{escape(header["generated_at"] or "")}" '
         f'files="{header["file_count"]}" total_tokens="{header["total_tokens"]}" '
-        f'token_method="{method}">',
+        f'token_method="{method}"{part_attrs}>',
         "<file_tree>",
         escape(tree),
         "</file_tree>",
@@ -478,7 +697,10 @@ def _render_xml(header: dict, tree: str, files: list[dict], excluded: list[dict]
 
 
 def pack_summary(bundle: dict) -> dict:
-    """Preview payload: everything except the rendered texts and content."""
+    """Preview payload: everything except the rendered texts and content.
+    Per-file inclusion levels ride along (``included`` on files,
+    ``excluded`` on excluded entries), plus the explicit part list so a
+    large pack never downloads as a surprise single file."""
     return {
         "project_name": bundle["project_name"],
         "token_method": bundle["token_method"],
@@ -487,6 +709,19 @@ def pack_summary(bundle: dict) -> dict:
         "excluded_count": bundle["excluded_count"],
         "redacted_count": bundle["redacted_count"],
         "generated_at": bundle["generated_at"],
+        "part_count": bundle["part_count"],
+        "max_tokens_per_part": bundle["max_tokens_per_part"],
+        "parts": [
+            {
+                "part": part["part"],
+                "part_count": part["part_count"],
+                "file_count": part["file_count"],
+                "total_tokens": part["total_tokens"],
+                "files": part["files"],
+                "tree": part["tree"],
+            }
+            for part in bundle["parts"]
+        ],
         "files": bundle["files"],
         "excluded": bundle["excluded"],
         "tree": bundle["tree"],

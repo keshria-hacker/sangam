@@ -46,16 +46,25 @@ export async function renderProjectsWorkspace(body) {
       <section data-project-members hidden>
         <button type="button" class="btn-secondary" data-export>Export project snapshot</button>
         <label><input type="checkbox" data-export-source-text> Include saved source text</label>
-        <button type="button" class="btn-secondary" data-pack-preview>Pack for AI preview</button>
+        <h3>Pack project</h3>
+        <p class="settings-hint">Pack the whole project into one Markdown or XML file — file tree, per-file token counts and a total — to hand to a model. Files matching known credential formats refuse the pack and are named, never silently dropped. Large projects split into numbered parts instead of being truncated.</p>
+        <button type="button" class="btn-secondary" data-pack-preview>Pack project preview</button>
         <label>Pack format
           <select class="provider-key-input" data-pack-format>
             <option value="markdown">Markdown</option>
             <option value="xml">XML</option>
           </select>
         </label>
-        <button type="button" class="btn-secondary" data-pack-download hidden>Download packed file</button>
-        <button type="button" class="btn-secondary" data-pack-copy hidden>Copy packed file</button>
+        <label>Include only (glob patterns, comma-separated)
+          <input class="provider-key-input" data-pack-include placeholder="e.g. src/**, *.md">
+        </label>
+        <label>Ignore (glob patterns, comma-separated)
+          <input class="provider-key-input" data-pack-ignore placeholder="e.g. **/test_*.py">
+        </label>
         <p class="settings-hint" data-pack-status role="status"></p>
+        <div data-pack-parts hidden></div>
+        <button type="button" class="btn-secondary" data-pack-to-chat hidden>Copy to chat</button>
+        <button type="button" class="btn-secondary" data-pack-redacted hidden>Pack anyway (redact secrets)</button>
         <button type="button" class="btn-secondary" data-archive>Archive project</button>
         <button type="button" class="btn-secondary" data-delete-project aria-haspopup="dialog">Delete project…</button>
         <section data-project-sharing>
@@ -1341,75 +1350,174 @@ export async function renderProjectsWorkspace(body) {
       button.disabled = false;
     }
   });
-  // P3-1 Pack for AI: preview totals before exporting, then download the
-  // packed file or copy it to the clipboard. Credential files are excluded
-  // (and named) and planted secrets are redacted server-side, so review
-  // the preview's excluded/redacted counts before sharing.
+  // P3-50 Pack project: preview totals (with the explicit part list)
+  // before exporting, then download or copy per part, or attach the
+  // whole pack as the context of a new chat. Strict secret failure names
+  // the offending files; the user may explicitly retry with redaction —
+  // a secret value is never emitted either way.
   const packStatus = members.querySelector('[data-pack-status]');
-  const packDownload = members.querySelector('[data-pack-download]');
-  const packCopy = members.querySelector('[data-pack-copy]');
+  const packParts = members.querySelector('[data-pack-parts]');
+  const packToChat = members.querySelector('[data-pack-to-chat]');
+  const packRedacted = members.querySelector('[data-pack-redacted]');
   const packFormat = members.querySelector('[data-pack-format]');
-  function packFileName(id, format) {
-    return `sangam-project-${id}-pack.${format === 'xml' ? 'xml' : 'md'}`;
+  const packInclude = members.querySelector('[data-pack-include]');
+  const packIgnore = members.querySelector('[data-pack-ignore]');
+  // Whether the last preview ran strict (true) or redacted (false);
+  // downloads and copies follow the preview so they never disagree.
+  let packStrict = true;
+  function packSecretMessage(error) {
+    const secretFiles = error.detail?.secret_files;
+    if (error.status !== 422 || !Array.isArray(secretFiles) || !secretFiles.length) return null;
+    return `Pack refused — ${secretFiles.length} ${secretFiles.length === 1 ? 'file matches' : 'files match'} known credential formats and ${secretFiles.length === 1 ? 'was' : 'were'} NOT packed: ${secretFiles.map((entry) => entry.path).join(', ')}. Remove ${secretFiles.length === 1 ? 'it' : 'them'} from the project, or pack with secrets redacted.`;
   }
-  async function fetchPackText(id, format) {
-    const response = await apiGet(`/projects/${encodeURIComponent(id)}/pack?format=${format}`);
+  function packQuery(failOnSecrets) {
+    const params = new URLSearchParams();
+    if (packInclude.value.trim()) params.set('include', packInclude.value.trim());
+    if (packIgnore.value.trim()) params.set('ignore', packIgnore.value.trim());
+    if (!failOnSecrets) params.set('fail_on_secrets', 'false');
+    return params.toString();
+  }
+  function packFileName(id, format, part, partCount) {
+    return `sangam-project-${id}-pack${partCount > 1 ? `-part${part}-of-${partCount}` : ''}.${format === 'xml' ? 'xml' : 'md'}`;
+  }
+  async function fetchPackText(id, format, part, failOnSecrets) {
+    const params = new URLSearchParams({ format });
+    if (part) params.set('part', String(part));
+    if (packInclude.value.trim()) params.set('include', packInclude.value.trim());
+    if (packIgnore.value.trim()) params.set('ignore', packIgnore.value.trim());
+    if (!failOnSecrets) params.set('fail_on_secrets', 'false');
+    const response = await apiGet(`/projects/${encodeURIComponent(id)}/pack?${params}`);
     return response.text();
   }
-  members.querySelector('[data-pack-preview]').addEventListener('click', async (event) => {
+  function renderPackParts(id, data) {
+    packParts.innerHTML = '';
+    packParts.hidden = false;
+    for (const part of data.parts) {
+      const row = document.createElement('p');
+      row.className = 'settings-hint';
+      row.textContent = `Part ${part.part} of ${data.part_count} — ${part.file_count} ${part.file_count === 1 ? 'file' : 'files'} · ${part.total_tokens.toLocaleString()} tokens `;
+      const download = document.createElement('button');
+      download.type = 'button';
+      download.className = 'btn-secondary';
+      download.textContent = `Download part ${part.part}`;
+      download.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const format = packFormat.value;
+          const url = URL.createObjectURL(new Blob([await fetchPackText(id, format, part.part, packStrict)], {
+            type: format === 'xml' ? 'application/xml' : 'text/markdown',
+          }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = packFileName(id, format, part.part, data.part_count);
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          packStatus.textContent = `Part ${part.part} downloaded. Review it before sharing it.`;
+        } catch (error) {
+          packStatus.textContent = packSecretMessage(error) || error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn-secondary';
+      copy.textContent = `Copy part ${part.part}`;
+      copy.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          await navigator.clipboard.writeText(await fetchPackText(id, packFormat.value, part.part, packStrict));
+          packStatus.textContent = `Part ${part.part} copied to clipboard. Review it before pasting it anywhere.`;
+        } catch (error) {
+          packStatus.textContent = packSecretMessage(error) || error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      row.append(download, ' ', copy);
+      packParts.append(row);
+    }
+  }
+  async function runPackPreview(failOnSecrets) {
     const id = projects.value;
-    const button = event.currentTarget;
     if (!id) return;
-    button.disabled = true;
     packStatus.textContent = 'Packing preview…';
+    packRedacted.hidden = true;
     try {
-      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/pack-preview`)).json();
+      const query = packQuery(failOnSecrets);
+      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/pack-preview${query ? `?${query}` : ''}`)).json();
+      packStrict = failOnSecrets;
       const method = data.token_method === 'cl100k_base' ? 'exact token counts' : 'estimated token counts';
       const excluded = data.excluded.map((entry) => `${entry.path} (${entry.reason})`).join(', ');
       packStatus.textContent = `${data.file_count} ${data.file_count === 1 ? 'file' : 'files'} · `
         + `${data.total_tokens.toLocaleString()} tokens (${method})`
+        + (data.part_count > 1 ? ` · splits into ${data.part_count} parts` : '')
         + (data.redacted_count ? ` · ${data.redacted_count} ${data.redacted_count === 1 ? 'file' : 'files'} with secrets redacted` : '')
-        + (data.excluded_count ? ` · excluded: ${excluded}` : ' · nothing excluded');
-      packDownload.hidden = false;
-      packCopy.hidden = false;
+        + (data.excluded_count ? ` · excluded: ${excluded}` : ' · nothing excluded')
+        + (failOnSecrets ? '' : ' · packed with secrets redacted');
+      renderPackParts(id, data);
+      packToChat.hidden = false;
     } catch (error) {
-      packStatus.textContent = error.message;
+      packParts.hidden = true;
+      packToChat.hidden = true;
+      const secretMessage = packSecretMessage(error);
+      if (secretMessage) {
+        packStatus.textContent = secretMessage;
+        packRedacted.hidden = false;
+      } else {
+        packStatus.textContent = error.message;
+      }
+    }
+  }
+  members.querySelector('[data-pack-preview]').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await runPackPreview(true);
     } finally {
       button.disabled = false;
     }
   });
-  packDownload.addEventListener('click', async (event) => {
-    const id = projects.value;
+  packRedacted.addEventListener('click', async (event) => {
     const button = event.currentTarget;
-    if (!id) return;
     button.disabled = true;
     try {
-      const format = packFormat.value;
-      const url = URL.createObjectURL(new Blob([await fetchPackText(id, format)], {
-        type: format === 'xml' ? 'application/xml' : 'text/markdown',
-      }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = packFileName(id, format);
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      packStatus.textContent = 'Packed file downloaded. Review it before sharing it.';
-    } catch (error) {
-      packStatus.textContent = error.message;
+      await runPackPreview(false);
     } finally {
       button.disabled = false;
     }
   });
-  packCopy.addEventListener('click', async (event) => {
+  packToChat.addEventListener('click', async (event) => {
     const id = projects.value;
     const button = event.currentTarget;
     if (!id) return;
+    const model = savedModelId || getSelectedModel()?.id;
+    if (!model) {
+      packStatus.textContent = 'Choose a model in Chat or set a default model here.';
+      return;
+    }
     button.disabled = true;
+    packStatus.textContent = 'Packing project into a new chat…';
     try {
-      await navigator.clipboard.writeText(await fetchPackText(id, packFormat.value));
-      packStatus.textContent = 'Packed file copied to clipboard. Review it before pasting it anywhere.';
+      const data = await (await apiPost(`/projects/${encodeURIComponent(id)}/pack-to-chat`, {
+        format: packFormat.value,
+        model,
+        ...(packInclude.value.trim() ? { include: packInclude.value.trim() } : {}),
+        ...(packIgnore.value.trim() ? { ignore: packIgnore.value.trim() } : {}),
+        fail_on_secrets: packStrict,
+      })).json();
+      packStatus.textContent = `New chat created with the pack as context (${data.file_count} ${data.file_count === 1 ? 'file' : 'files'}, ${data.total_tokens.toLocaleString()} tokens${data.part_count > 1 ? `, ${data.part_count} parts` : ''}).`;
+      await openConversation(data.chat_id);
     } catch (error) {
-      packStatus.textContent = error.message;
+      const secretMessage = packSecretMessage(error);
+      if (secretMessage) {
+        packStatus.textContent = secretMessage;
+        packRedacted.hidden = false;
+      } else {
+        packStatus.textContent = error.message;
+      }
     } finally {
       button.disabled = false;
     }
