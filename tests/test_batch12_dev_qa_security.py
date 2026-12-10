@@ -225,7 +225,7 @@ def test_tool_availability_never_installs():
 # ---------------------------------------------------------- QA depth
 
 def test_cassette_to_test_rejects_auth_and_never_saves():
-    from backend.qa.devqa import cassette_to_pytest, replay_diff
+    from backend.qa.devqa import REPLAY_NOISE_COMMON, cassette_to_pytest, replay_diff
 
     with pytest.raises(ValueError, match="sensitive header"):
         cassette_to_pytest({"name": "x", "exchanges": [
@@ -235,11 +235,15 @@ def test_cassette_to_test_rejects_auth_and_never_saves():
         {"method": "GET", "url": "/api/health", "status": 200}]})
     assert gen["review_required"] is True
     assert "def test_recorded_health_check" in gen["code"]
+    # P3-30: the noise filter is explicit per call now — the old silent
+    # timestamp/id regex is gone, so the volatile fields are named here.
     diff = replay_diff({"a": 1, "updated_at": "old", "id": "1"},
-                       {"a": 2, "updated_at": "new", "id": "2"})
+                       {"a": 2, "updated_at": "new", "id": "2"},
+                       ignore=REPLAY_NOISE_COMMON)
     assert diff["match"] is False
     assert [d["field"] for d in diff["semantic_diffs"]] == ["a"]
-    assert replay_diff({"a": 1, "created_at": "x"}, {"a": 1, "created_at": "y"})["match"] is True
+    assert replay_diff({"a": 1, "created_at": "x"}, {"a": 1, "created_at": "y"},
+                       ignore=["created_at"])["match"] is True
 
 
 def test_js_lint_and_suite_report():

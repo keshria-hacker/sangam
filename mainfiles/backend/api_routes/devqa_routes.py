@@ -273,7 +273,19 @@ async def qa_cassette_to_test(payload: AnyIn, user=Depends(get_current_user)):
 @router.post("/devqa/qa/replay-diff")
 async def qa_replay_diff(payload: AnyIn, user=Depends(get_current_user)):
     d = payload.data()
-    return devqa.replay_diff(d.get("recorded") or {}, d.get("live") or {})
+    # P3-30: the noise filter is explicit per call — payload "ignore" is
+    # a field name or dot-path (or a list of them); absent means STRICT
+    # (nothing ignored). A non-list/non-string value is a 422.
+    ignore = d.get("ignore")
+    if ignore is None:
+        ignore = []
+    elif isinstance(ignore, str):
+        ignore = [ignore]
+    if not isinstance(ignore, list) or not all(isinstance(x, str) for x in ignore):
+        raise HTTPException(status_code=422,
+                            detail="ignore must be a list of field names/dot-paths")
+    return devqa.replay_diff(d.get("recorded") or {}, d.get("live") or {},
+                             ignore=ignore)
 
 
 @router.post("/devqa/qa/js-lint")

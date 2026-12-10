@@ -598,7 +598,8 @@ def cassette_to_pytest(cassette: dict) -> dict:
     safe = re.sub(r"[^A-Za-z0-9_]", "_", cassette["name"])[:60].strip("_") or "recorded"
     lines = [f"def test_recorded_{safe}(client, auth_headers):",
              '    """Generated from a recorded cassette — REVIEW BEFORE SAVING.',
-             "    Replay diff ignores timestamp/id noise fields (see replay_diff).\"\"\""]
+             "    Replay diff ignores ONLY the fields you name in ignore= "
+             "(see replay_diff / REPLAY_NOISE_COMMON).\"\"\""]
     for i, ex in enumerate(exchanges):
         lines.append(f"    r = client.{ex.get('method', 'GET').lower()}({ex.get('url')!r}, headers=auth_headers)")
         lines.append(f"    assert r.status_code == {ex.get('status', 200)}  # exchange {i}")
@@ -609,30 +610,144 @@ def cassette_to_pytest(cassette: dict) -> dict:
                     "separate, user-confirmed step."}
 
 
-def replay_diff(recorded: dict, live: dict) -> dict:
-    """Replay diff with noise stripping (cassette._strip_noise_fields
-    semantics, re-implemented here so the QA surface does not depend
-    on test-fixture internals): timestamp/id-like keys are ignored;
-    every other difference is reported field by field."""
-    noise = re.compile(r"(timestamp|_at$|_id$|^id$|csrf|token)", re.I)
+# ---------------------------------------------------------------------------
+# Record-replay noise filters (Keploy pattern, P3-30)
+# ---------------------------------------------------------------------------
+# Keploy's noise filters declare, per test, the fields to ignore during
+# comparison (e.g. ``body.createdAt``). Sangam's version is the same idea
+# applied to replay_diff: the ignore list is EXPLICIT per call — the
+# default is strict (nothing ignored). There is deliberately no global or
+# implicit ignore: a previous version of replay_diff silently ignored
+# every key matching (timestamp|_at$|_id$|^id$|csrf|token) at any depth,
+# which hid real regressions (a changed id, a rotated token) and could
+# never be opted out of. That regex is gone; callers name what varies.
+#
+# An ignore entry is either:
+# - a bare field name (``"created_at"``) — matches that key at ANY depth.
+#   Convenient, but broad: prefer dot-paths when the field name also
+#   carries meaning elsewhere in the payload.
+# - a dot-path (``"data.items.*.id"``) — matches that exact path, where
+#   ``*`` is one path segment and list items are addressed by index
+#   (``items.0.price``). This is the Keploy ``body.<path>`` form.
+#
+# The presets below are OPT-IN constants, not defaults: passing them is
+# still an explicit choice at the call site. ``REPLAY_NOISE_COMMON`` is
+# the usual starting point for API responses (timestamps + ids + dates).
 
-    def _strip(value):
-        if isinstance(value, dict):
-            return {k: _strip(v) for k, v in value.items() if not noise.search(k)}
-        if isinstance(value, list):
-            return [_strip(v) for v in value]
-        return value
+REPLAY_NOISE_TIMESTAMPS = ("created_at", "updated_at", "timestamp",
+                           "created", "updated", "date")
+REPLAY_NOISE_IDS = ("id", "request_id", "trace_id", "run_id")
+REPLAY_NOISE_COMMON = REPLAY_NOISE_TIMESTAMPS + REPLAY_NOISE_IDS
 
-    a, b = _strip(recorded), _strip(live)
-    diffs = []
+
+def _ignore_matches(path: tuple, entry: str) -> bool:
+    """Does ignore entry ``entry`` cover the dotted ``path`` (tuple of
+    segments; list items are str(index))? Bare names match the last
+    segment at any depth; dot-paths must match segment for segment,
+    with ``*`` as a single-segment wildcard."""
+    parts = entry.split(".")
+    if len(parts) == 1:
+        return bool(path) and (parts[0] == "*" or path[-1] == parts[0])
+    if len(parts) != len(path):
+        return False
+    return all(p in ("*", seg) for p, seg in zip(parts, path, strict=True))
+
+
+def _strip_ignored(value, ignore, path=()):
+    """Remove ignored fields from ``value``. Returns (stripped, paths)
+    where paths are the dotted paths actually removed — so the caller
+    can see what the ignore list did (an ignore that matched nothing
+    shows up as an empty list, never as silent success)."""
+    if isinstance(value, dict):
+        out, ignored = {}, []
+        for key, item in value.items():
+            child = path + (str(key),)
+            if any(_ignore_matches(child, entry) for entry in ignore):
+                ignored.append(".".join(child))
+                continue
+            stripped, sub = _strip_ignored(item, ignore, child)
+            ignored.extend(sub)
+            out[key] = stripped
+        return out, ignored
+    if isinstance(value, list):
+        out, ignored = [], []
+        for index, item in enumerate(value):
+            stripped, sub = _strip_ignored(item, ignore, path + (str(index),))
+            ignored.extend(sub)
+            out.append(stripped)
+        return out, ignored
+    return value, []
+
+
+def _diff_values(a, b, path):
+    """Recursive field-by-field diff. Returns [{field, recorded, live}]
+    with dotted field paths (``items.0.price``); a missing key reports
+    None on the absent side, matching the previous top-level behaviour."""
     if isinstance(a, dict) and isinstance(b, dict):
+        diffs = []
         for key in sorted(set(a) | set(b)):
-            if a.get(key) != b.get(key):
-                diffs.append({"field": key, "recorded": a.get(key), "live": b.get(key)})
-    elif a != b:
-        diffs.append({"field": "(body)", "recorded": a, "live": b})
+            child = f"{path}.{key}" if path else str(key)
+            if key not in a:
+                diffs.append({"field": child, "recorded": None, "live": b[key]})
+            elif key not in b:
+                diffs.append({"field": child, "recorded": a[key], "live": None})
+            else:
+                diffs.extend(_diff_values(a[key], b[key], child))
+        return diffs
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return [{"field": path or "(body)", "recorded": a, "live": b}]
+        diffs = []
+        for index, (x, y) in enumerate(zip(a, b, strict=True)):
+            diffs.extend(_diff_values(x, y, f"{path}.{index}" if path else str(index)))
+        return diffs
+    if a != b:
+        return [{"field": path or "(body)", "recorded": a, "live": b}]
+    return []
+
+
+def replay_diff(recorded: dict, live: dict, *, ignore=()) -> dict:
+    """Compare a recorded response against a live one, ignoring ONLY the
+    fields named in ``ignore`` (Keploy-style noise filter).
+
+    ``ignore`` is a list/tuple of bare field names (match at any depth)
+    or dot-paths (``"data.items.*.id"``, ``*`` = one segment). Pass a
+    named preset such as ``REPLAY_NOISE_COMMON`` to ignore the usual
+    volatile API fields (timestamps, ids, dates). The default
+    ``ignore=()`` is STRICT: nothing is ignored, so a response differing
+    only in a timestamp fails unless the caller says otherwise.
+
+    Returns {"semantic_diffs": [{field, recorded, live}], "match": bool,
+    "ignore": [declared list, echoed], "ignored_paths": [dotted paths
+    actually stripped from either side], "ignored_noise_fields": str —
+    the declared list as text ("none" when empty), kept for backward
+    compatibility with the previous result shape}.
+    """
+    ignore = tuple(ignore or ())
+    a, ignored_a = _strip_ignored(recorded, ignore)
+    b, ignored_b = _strip_ignored(live, ignore)
+    diffs = _diff_values(a, b, "")
+    ignored_paths = sorted(set(ignored_a) | set(ignored_b))
     return {"semantic_diffs": diffs, "match": not diffs,
-            "ignored_noise_fields": "timestamp/id/token-like keys"}
+            "ignore": list(ignore), "ignored_paths": ignored_paths,
+            "ignored_noise_fields": ", ".join(ignore) if ignore else "none"}
+
+
+def assert_replay_equal(recorded: dict, live: dict, *, ignore=()) -> None:
+    """pytest-side assert for replay_diff: passes when the live response
+    matches the recorded one under the explicit ``ignore`` list, else
+    raises AssertionError naming every differing field and the declared
+    ignore list (so a failure shows exactly what was — and was not —
+    allowed to vary)."""
+    result = replay_diff(recorded, live, ignore=ignore)
+    if result["match"]:
+        return
+    lines = ["recorded response != live response "
+             f"(ignore={result['ignore'] or 'none — strict comparison'}):"]
+    for diff in result["semantic_diffs"]:
+        lines.append(f"  {diff['field']}: recorded={diff['recorded']!r} "
+                     f"live={diff['live']!r}")
+    raise AssertionError("\n".join(lines))
 
 
 # JS best-practices ruleset (goldbergyoni guide, codified as checks over
