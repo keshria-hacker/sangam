@@ -18,7 +18,7 @@ validators assume the shape). A shape-valid result proceeds to
 semantic validation unchanged. A validator exception fails open (log
 + proceed as valid) so a validator bug can never crash a turn.
 
-Scope (D-VC-11): the 12 builtin tools registered by
+Scope (D-VC-11): the 13 builtin tools registered by
 ``register_builtin_tools``. MCP-bridged tools and extension-registered
 tools are out of scope — their result shapes are provider- /
 third-party-defined, not Sangam-defined — and ``validate_tool_result_shape``
@@ -143,6 +143,15 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
             }, ["path", "message"]),
         ],
     },
+    # render_motion_scene_handler returns {"job_id", "status": "rendering",
+    # "engine", "note"} on success (P3-41; the video renders async, so the
+    # tool never returns a video path). Error dicts are never shape-validated.
+    "render_motion_scene": _schema({
+        "job_id": {"type": "string"},
+        "status": {"const": "rendering"},
+        "engine": {"type": "string"},
+        "note": {"type": "string"},
+    }, ["job_id", "status", "engine", "note"]),
     # create_bar_chart returns {"title", "rows": [{label, value}]}.
     "create_bar_chart": _schema({
         "title": {"type": "string"},

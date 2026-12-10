@@ -5,6 +5,12 @@ requirement with bracketed extras and any range pin, so the SBOM counted
 26 direct dependencies while ``requirements.txt`` pins 28 packages with
 ``==`` plus chromadb on a range. These tests pin the fixed behaviour:
 extras parse, range pins parse, and the generated SBOM agrees.
+
+Count history: 29 at STAB-13 (28 ``==`` + chromadb range) -> 30 in the
+close-out re-baseline (2026-12-10): P3-55 added ``playwright==1.64.0``
+(the server-side render check, backend/render_browser.py), so the
+totals are 29 exact + 1 range = 30. The pin moves when
+requirements.txt gains a dependency — that is the test working, not drift.
 """
 
 import os
@@ -42,20 +48,20 @@ def test_parse_pins_covers_extras_and_range(tmp_path):
     assert len(pins) == 5
 
 
-def test_parse_pins_real_requirements_counts_29():
+def test_parse_pins_real_requirements_counts_30():
     pins = sbom.parse_pins(_ROOT / "requirements.txt")
-    assert len(pins) == 29, f"expected 29 direct pins, got {len(pins)}: {sorted(pins)}"
+    assert len(pins) == 30, f"expected 30 direct pins, got {len(pins)}: {sorted(pins)}"
     assert pins["uvicorn"] == "==0.34.0"
     assert pins["sqlalchemy"] == "==2.0.51"
     assert pins["chromadb"] == ">=1.5.0,<2.0.0"
     exact = [n for n, spec in pins.items() if spec.startswith("==")]
-    assert len(exact) == 28
+    assert len(exact) == 29
 
 
 def test_generate_records_range_pin_and_no_gpl():
     generated = sbom.generate(sys.executable)
-    assert generated["checks"]["pinned_count"] == 29
-    assert generated["checks"]["exact_pinned_count"] == 28
+    assert generated["checks"]["pinned_count"] == 30
+    assert generated["checks"]["exact_pinned_count"] == 29
     assert generated["checks"]["range_pinned"] == ["chromadb"]
     assert generated["checks"]["missing_from_venv"] == []
     assert generated["checks"]["gpl_family_among_direct"] == []
@@ -66,5 +72,5 @@ def test_generate_records_range_pin_and_no_gpl():
     assert chroma["installed_version"] == "1.5.9"
     assert "Range-pinned" in chroma["note"]
     rendered = sbom.render_md(generated)
-    assert "Pinned direct dependencies: 29" in rendered
+    assert "Pinned direct dependencies: 30" in rendered
     assert "range-pinned: chromadb" in rendered

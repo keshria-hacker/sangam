@@ -31,6 +31,14 @@ inserted 12 token-only lines into style.css at line ~569, shifting every
 pinned line and token range after it by +12 (verified: every waived
 literal and scrim present with identical content at its new line; the
 two token ranges after the insertion re-based the same way).
+Pins re-based again in the Phase 3 close-out re-baseline (2026-12-10):
+P3-58/P3-61/P3-62 CSS insertions shifted pinned lines after ~1600
+(diagram block +5, accent blocks and scrims after it +16, preview
+frames +34, QR +100) and moved the two token blocks after 1600 —
+high-contrast (1607,1613)->(1612,1618), accent overrides
+(1731,1748)->(1747,1758). Every waived literal and scrim verified
+present with identical content at its new line; hex total still 123,
+rgba total still 93 — no new hardcoded value was introduced.
 """
 import re
 from pathlib import Path
@@ -56,7 +64,11 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # verified identical). Every waived literal and scrim verified present
 # with identical content at its new line (coordinator check,
 # 2026-12-10).
-TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1607, 1613), (1731, 1748)]
+# Close-out re-baseline (2026-12-10): P3-58/P3-61/P3-62 CSS insertions
+# moved the two token blocks after 1600 again — high-contrast
+# (1607,1613)->(1612,1618), accent overrides (1731,1748)->(1747,1758);
+# contents verified identical, hex total still 123.
+TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1612, 1618), (1747, 1758)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -102,18 +114,23 @@ def _contrast(a, b):
 # still 93); lines after 3086 move +17. Every waived literal verified
 # present with identical content at its new line (coordinator check,
 # 2026-12-10).
+# Close-out re-baseline (2026-12-10): P3-58/P3-61/P3-62 CSS insertions
+# shifted the diagram block +5 (1648->1653), the preview frames +34
+# (3882->3916, 3883->3917) and the QR quiet zone +100 (4137->4237);
+# every literal verified present with identical content at its new
+# line, hex total still 123.
 WAIVED_HEX = [
     (653, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1648, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1648, "#222"),   # D-FIN-4-1 diagram text
-    (1656, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1657, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1657, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1658, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1659, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3882, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3883, "#fff"),   # D-FIN-4-2 React preview frame
-    (4137, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (1653, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1653, "#222"),   # D-FIN-4-1 diagram text
+    (1661, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1662, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1662, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1663, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1664, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (3916, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3917, "#fff"),   # D-FIN-4-2 React preview frame
+    (4237, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -157,15 +174,19 @@ def test_no_hex_outside_token_blocks_except_waived():
 # --- rgb()/rgba() audit -------------------------------------------------------
 # Numeric scrims outside token blocks (D-FIN-4-4/D-FIN-4-5): a scrim must
 # darken in both themes, so no theme token applies. (line, literal)
+# Close-out re-baseline (2026-12-10): P3-58/P3-61/P3-62 CSS insertions
+# shifted the four scrims after line 2500 by +16 (2586->2602,
+# 2764->2780, 2896->2912, 2906->2922); values identical, rgba total
+# still 93.
 WAIVED_SCRIMS = [
     (649, "rgba(0,0,0,.6)"),    # gallery gradient
     (653, "rgba(0,0,0,.5)"),    # gallery icon button
     (966, "rgba(10,10,12,.6)"),  # sidebar scrim
     (1081, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2586, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2764, "rgba(10,10,12,.6)"),  # modal overlay
-    (2896, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2906, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (2602, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2780, "rgba(10,10,12,.6)"),  # modal overlay
+    (2912, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2922, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 

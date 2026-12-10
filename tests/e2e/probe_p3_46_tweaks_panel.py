@@ -384,6 +384,27 @@ def _probe(frontend_url, backend_url, backend) -> int:
                     "el => getComputedStyle(el).stroke"
                 )
 
+            # wait_until conditions as named functions (ruff PLC3002:
+            # a lambda called directly must be inlined — these read
+            # better named, and _gap_widened is used by three checks).
+            # base_gap/base_font/base_stroke are bound below; closures
+            # resolve them at call time, after the baselines are read.
+            def _gap_widened():
+                rs = node_rects()
+                return rs if rs[1]["x"] - rs[0]["x"] > base_gap + 20 else None
+
+            def _gap_reset():
+                rs = node_rects()
+                return rs if abs((rs[1]["x"] - rs[0]["x"]) - base_gap) < 1 else None
+
+            def _font_grew():
+                f = label_font_size()
+                return f if f > base_font + 2 else None
+
+            def _stroke_changed():
+                s = node_stroke()
+                return s if s != base_stroke else None
+
             try:
                 base_rects = wait_until(
                     "3 Mermaid nodes to render",
@@ -414,11 +435,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             _set_range(page, panel, "nodeSpacing", 2)
             wide = wait_until(
                 "node gap to widen after nodeSpacing=2",
-                lambda: (
-                    (lambda rs: rs if rs[1]["x"] - rs[0]["x"] > base_gap + 20 else None)(
-                        node_rects()
-                    )
-                ),
+                _gap_widened,
                 timeout=30,
             )
             wide_gap = wide[1]["x"] - wide[0]["x"]
@@ -426,14 +443,14 @@ def _probe(frontend_url, backend_url, backend) -> int:
             _set_range(page, panel, "labelSize", 1.5)
             big_font = wait_until(
                 "label font to grow after labelSize=1.5",
-                lambda: (lambda f: f if f > base_font + 2 else None)(label_font_size()),
+                _font_grew,
                 timeout=30,
             )
             print(f"  labelSize=1.5: font {base_font} -> {big_font}px")
             _set_select(page, panel, "themeAccent", "amber")
             accented = wait_until(
                 "node stroke to change after accent=amber",
-                lambda: (lambda s: s if s != base_stroke else None)(node_stroke()),
+                _stroke_changed,
                 timeout=30,
             )
             print(f"  themeAccent=amber: stroke {base_stroke} -> {accented}")
@@ -445,11 +462,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             panel.locator("button", has_text="Reset").click()
             reset_gap = wait_until(
                 "node gap to return to base after Reset",
-                lambda: (
-                    (lambda rs: rs if abs((rs[1]["x"] - rs[0]["x"]) - base_gap) < 1 else None)(
-                        node_rects()
-                    )
-                ),
+                _gap_reset,
                 timeout=30,
             )
             assert abs(label_font_size() - base_font) < 0.5, (
@@ -466,11 +479,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             _set_range(page, panel, "nodeSpacing", 2)
             wait_until(
                 "node gap to widen again before Save",
-                lambda: (
-                    (lambda rs: rs if rs[1]["x"] - rs[0]["x"] > base_gap + 20 else None)(
-                        node_rects()
-                    )
-                ),
+                _gap_widened,
                 timeout=30,
             )
             with page.expect_response(
@@ -493,11 +502,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             expect(preview.locator("svg")).to_be_visible(timeout=30000)
             saved_gap = wait_until(
                 "reloaded preview to keep the saved spacing",
-                lambda: (
-                    (lambda rs: rs if rs[1]["x"] - rs[0]["x"] > base_gap + 20 else None)(
-                        node_rects()
-                    )
-                ),
+                _gap_widened,
                 timeout=30,
             )
             print(f"  after reload: slider=2, gap {saved_gap[1]['x'] - saved_gap[0]['x']:.1f}px")
@@ -521,6 +526,13 @@ def _probe(frontend_url, backend_url, backend) -> int:
                     "el => el.viewBox.baseVal.width"
                 )
 
+            def _viewbox_is(target):
+                def _check():
+                    w = art_viewbox_width()
+                    return w if w == target else None
+
+                return _check
+
             base_vb = art_viewbox_width()
             # The diagram surface's saved nodeSpacing=2 (CHECK 4) applies
             # here on mount too — same surface, same saved tweaks — and
@@ -531,14 +543,14 @@ def _probe(frontend_url, backend_url, backend) -> int:
             _set_range(page, art_panel, "nodeSpacing", 1)
             wait_until(
                 "native viewBox to narrow after nodeSpacing=1",
-                lambda: (lambda w: w if w == 440 else None)(art_viewbox_width()),
+                _viewbox_is(440),
                 timeout=30,
             )
             print("  nodeSpacing=1: native viewBox width 840 -> 440")
             _set_range(page, art_panel, "nodeSpacing", 2)
             wide_vb = wait_until(
                 "native viewBox to widen after nodeSpacing=2",
-                lambda: (lambda w: w if w == 840 else None)(art_viewbox_width()),
+                _viewbox_is(840),
                 timeout=30,
             )
             print(f"  nodeSpacing=2: native viewBox width 440 -> {wide_vb}")
@@ -547,7 +559,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             art_panel.locator("button", has_text="Reset").click()
             wait_until(
                 "native viewBox to return to defaults after Reset",
-                lambda: (lambda w: w if w == 440 else None)(art_viewbox_width()),
+                _viewbox_is(440),
                 timeout=30,
             )
             assert art_panel.locator('[data-tweak-id="nodeSpacing"]').input_value() == "1"
@@ -583,6 +595,14 @@ def _probe(frontend_url, backend_url, backend) -> int:
                     "el => getComputedStyle(el).maxWidth"
                 )
 
+            def _code_font_grew():
+                f = code_font_size()
+                return f if f > base_code_font + 2 else None
+
+            def _code_width_capped():
+                w = code_max_width()
+                return w if "480" in w else None
+
             base_code_font = code_font_size()
             base_code_width = art_preview.locator(".create-code-pre").evaluate(
                 "el => el.getBoundingClientRect().width"
@@ -590,7 +610,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             _set_range(page, art_panel, "fontScale", 1.5)
             big_code_font = wait_until(
                 "code font to grow after fontScale=1.5",
-                lambda: (lambda f: f if f > base_code_font + 2 else None)(code_font_size()),
+                _code_font_grew,
                 timeout=30,
             )
             print(f"  fontScale=1.5: code font {base_code_font} -> {big_code_font}px")
@@ -599,7 +619,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             _set_range(page, art_panel, "lineWidth", 480)
             capped = wait_until(
                 "code max-width to cap after lineWidth=480",
-                lambda: (lambda w: w if "480" in w else None)(code_max_width()),
+                _code_width_capped,
                 timeout=30,
             )
             capped_width = art_preview.locator(".create-code-pre").evaluate(

@@ -3028,6 +3028,12 @@ def verify_project_source_option_preserved(page, url):
     # on an empty value (no POST, no feedback) and the REF-6 smoke run
     # lost a webpage membership that way. The selection must survive the
     # reload, and Add must POST the kept id.
+    # Strengthened 2026-12-10 (close-out re-baseline): REF-15's
+    # keep/restore only repaired the value AFTER the fetch — the window
+    # during the fetch stayed open and the smoke lost the same
+    # membership again ("Choose a webpage first"). The options are now
+    # replaced only once the new values arrive, so the selection is
+    # kept THROUGHOUT the reload, not just restored after it.
     page.goto(url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
@@ -3077,10 +3083,12 @@ def verify_project_source_option_preserved(page, url):
     webpages = root.get_by_role('combobox', name='Add saved webpage')
     webpages.select_option('page-1')
     # Reload the options while a selection is made (the filter submit is
-    # the user-visible trigger); the select empties, then repopulates.
+    # the user-visible trigger); the selection is kept throughout the
+    # reload — it used to empty first and only be restored after the
+    # fetch, leaving a window where Add read an empty value.
     root.get_by_role('button', name='Find webpages').click()
     page.wait_for_function('webpageLoads.length === 2')
-    expect(webpages).to_have_value('')
+    expect(webpages).to_have_value('page-1')
     page.evaluate('''webpageLoads[1](Response.json({webpages: [
       {id:'page-1', url:'https://example.com/a', notebook:'nb'},
       {id:'page-2', url:'https://example.com/b', notebook:'nb'},
@@ -5211,7 +5219,10 @@ def verify_live_activity(page, url):
         expect(history).not_to_contain_text('fixture-hidden-input')
         history.get_by_role('button', name='Next runs').press('Enter')
         retry = history.get_by_role('button', name='Retry run history')
-        expect(history.get_by_role('status')).to_contain_text('Showing the previous results.')
+        # Scope to the history status: P3-65's quality score renders a
+        # second role=status inside the Run history region, so the bare
+        # get_by_role('status') is a strict-mode violation while it loads.
+        expect(history.locator('[data-history-status]')).to_contain_text('Showing the previous results.')
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
         expect(history.get_by_text('Reviewed <draft> · done', exact=True)).to_be_visible()
         expect(retry).to_be_focused()
@@ -5224,7 +5235,7 @@ def verify_live_activity(page, url):
         query = page.get_by_role('searchbox', name='Search run title')
         query.fill('missing')
         query.press('Enter')
-        expect(history.get_by_role('status')).to_contain_text('Showing the previous results.')
+        expect(history.locator('[data-history-status]')).to_contain_text('Showing the previous results.')
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
         expect(history.get_by_role('navigation', name='Run history pages')).to_be_hidden()
         expect(query).to_have_value('missing')
@@ -5960,25 +5971,30 @@ def verify_model_fit_recovery(page, url):
     fit = page.locator('.fit-section')
     page.evaluate("finishModel(0, {detail:'Fixture unavailable'}, 503)")
     fit.get_by_role('button', name='Retry hardware check').press('Enter')
-    page.evaluate("finishModel(1, {cpu_count:4,cpu_model:'Fixture CPU',ram_gb:8})")
+    # P3-35: render also auto-loads the cookbook (GET /models/recommend,
+    # index 1), so the hardware retry is index 2 and every later call
+    # shifts by one. The cookbook resolves empty here — this check is
+    # about the hardware/recommend/benchmark/pull flow, not the cookbook.
+    page.evaluate("finishModel(1, {recommendations:[]})")
+    page.evaluate("finishModel(2, {cpu_count:4,cpu_model:'Fixture CPU',ram_gb:8})")
     expect(fit.locator('[data-fit-hardware]')).to_contain_text('RAM 8 GB · VRAM unknown')
     expect(fit.get_by_role('combobox', name='Use case')).to_be_focused()
     recommend = fit.get_by_role('button', name='Recommend models')
     recommend.press('Enter')
     fit.get_by_role('combobox', name='Use case').select_option('code')
     recommend.press('Enter')
-    assert page.evaluate('modelCalls[3].body.use_case') == 'code'
-    page.evaluate("finishModel(3, {recommendations:[]})")
-    page.evaluate("finishModel(2, {recommendations:[{name:'Earlier recommendation'}]})")
+    assert page.evaluate('modelCalls[4].body.use_case') == 'code'
+    page.evaluate("finishModel(4, {recommendations:[]})")
+    page.evaluate("finishModel(3, {recommendations:[{name:'Earlier recommendation'}]})")
     expect(fit.locator('[data-fit-recommend-status]')).to_have_text('No models match those filters.')
     expect(fit).not_to_contain_text('Earlier recommendation')
     benchmark_model = fit.get_by_role('textbox', name='Benchmark model')
     benchmark_model.fill('ollama:fixture')
     benchmark_model.press('Enter')
     expect(fit).to_have_attribute('data-workspace-pending-action', '')
-    assert page.evaluate('modelCalls[4].body') == {'model_id': 'ollama:fixture', 'allow_remote': False}
+    assert page.evaluate('modelCalls[5].body') == {'model_id': 'ollama:fixture', 'allow_remote': False}
     benchmark_model.fill('ollama:next')
-    page.evaluate("""finishModel(4, {model_id:'ollama:fixture',ttft_s:0.1,tok_per_s:12,
+    page.evaluate("""finishModel(5, {model_id:'ollama:fixture',ttft_s:0.1,tok_per_s:12,
         tokens:4,token_source:'provider-usage'})""")
     expect(fit.locator('[data-fit-bench-out]')).to_contain_text('ollama:fixture · First text 0.1s')
     expect(benchmark_model).to_have_value('ollama:next')
@@ -5989,16 +6005,16 @@ def verify_model_fit_recovery(page, url):
     pull = fit.get_by_role('button', name='Pull model')
     pull.press('Enter')
     expect(pull).to_be_disabled()
-    assert page.evaluate('modelCalls[5].body.model') == 'fixture:latest'
-    page.evaluate("finishModel(5, {id:'fixture-id',status:'pulling'}, 202)")
-    page.wait_for_function('modelCalls.length === 7')
-    page.evaluate("finishModel(6, {detail:'Fixture status unavailable'}, 503)")
+    assert page.evaluate('modelCalls[6].body.model') == 'fixture:latest'
+    page.evaluate("finishModel(6, {id:'fixture-id',status:'pulling'}, 202)")
+    page.wait_for_function('modelCalls.length === 8')
+    page.evaluate("finishModel(7, {detail:'Fixture status unavailable'}, 503)")
     expect(fit).to_have_attribute('data-workspace-pending-action', '')
     expect(fit.get_by_role('button', name='Delete model')).to_be_disabled()
     retry = fit.get_by_role('button', name='Retry download status')
     retry.press('Enter')
-    assert page.evaluate('modelCalls[7].path.endsWith("/pulls/fixture-id")')
-    page.evaluate("finishModel(7, {status:'success'})")
+    assert page.evaluate('modelCalls[8].path.endsWith("/pulls/fixture-id")')
+    page.evaluate("finishModel(8, {status:'success'})")
     expect(pull).to_be_focused()
     expect(fit.locator('[data-fit-ollama-out]')).to_have_text('fixture:latest downloaded.')
     expect(fit).not_to_have_attribute('data-workspace-pending-action', '')
@@ -6010,12 +6026,12 @@ def verify_model_fit_recovery(page, url):
     delete.press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
-    assert page.evaluate('modelCalls.length') == 8
+    assert page.evaluate('modelCalls.length') == 9
     delete.press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Delete').click()
-    assert page.evaluate('modelCalls[8].method') == 'DELETE'
-    page.evaluate("finishModel(8, {deleted:true})")
+    assert page.evaluate('modelCalls[9].method') == 'DELETE'
+    page.evaluate("finishModel(9, {deleted:true})")
     expect(fit.locator('[data-fit-ollama-out]')).to_have_text('Deleted fixture:latest.')
     print('PASS: Model Fit tracks submitted benchmarks, retries the existing download and confirms removal')
 
@@ -6811,7 +6827,12 @@ def verify_compare_and_arena(page, url):
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
         window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
-            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            // Record the query string too: P3-35's blind-prefs fetch hits
+            // '/arena/leaderboard?blind=true', the same pathname as the
+            // leaderboard fetch. Without the query, finishCompare('/arena/
+            // leaderboard', ..., 503) resolves the blind-prefs call instead
+            // of the leaderboard call and the Retry button never appears.
+            compareCalls.push({path:new URL(url).pathname + new URL(url).search, body:options.body && JSON.parse(options.body), resolve});
             options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
         });
         window.finishCompare = (path, data, status=200, headers={}) => compareCalls
@@ -10034,7 +10055,10 @@ def verify_knowledge_state(page, url):
     question.fill('New draft while researching')
     page.evaluate("knowledgeWrites[5].resolve(new Response(JSON.stringify({id:'rj-fixture'})))")
     page.wait_for_function('knowledgeWrites.length === 7')
-    assert page.evaluate('knowledgeWrites[5].payload') == {'question': 'First research question', 'depth': 2}
+    # P3-40: the job-create payload carries the depth dial as depth_mode
+    # ('balanced' is the checked default) plus the domain scope — the old
+    # numeric `depth: 2` key no longer exists.
+    assert page.evaluate('knowledgeWrites[5].payload') == {'question': 'First research question', 'depth_mode': 'balanced', 'domains': []}
     assert page.evaluate('knowledgeWrites[6].path') == '/api/research/jobs/rj-fixture/run'
     assert page.evaluate('knowledgeWrites[6].payload.expected_search_provider') == 'tavily'
     expect(research).to_have_attribute('data-workspace-draft', 'true')
@@ -12304,9 +12328,9 @@ def verify_ui_polish_typography_reading(page, url):
               <button class="msg-action-btn">Edit</button><button class="msg-action-btn">Copy</button>
             </div>
           </div></div>
-          <div class="msg assistant"><div class="msg-body">
+          <div class="msg assistant" data-test-id="msg-assistant"><div class="msg-body">
             <div class="msg-meta"><span class="msg-author">Assistant</span><span class="msg-time">12:01</span></div>
-            <article class="assistant-response"><p>{long_para}</p><h2>Heading two</h2><p>Short paragraph.</p></article>
+            <article class="assistant-response" data-test-id="assistant-response"><p>{long_para}</p><h2>Heading two</h2><p>Short paragraph.</p></article>
             <div class="msg-actions always-visible" role="group" aria-label="Message actions">
               <button class="msg-action-btn">Copy</button><button class="msg-action-btn">Regenerate</button>
             </div>
@@ -12513,7 +12537,7 @@ def verify_ui_polish_rendering_parity(page, url):
           </header>
           <div id="chatScroll" class="chat-scroll">
             <div class="chat-column"><div class="messages"><div class="msg assistant"><div class="msg-body">
-              <article class="assistant-response"><p>The quick brown fox jumps over the lazy dog.</p></article>
+              <article class="assistant-response" data-test-id="assistant-response"><p>The quick brown fox jumps over the lazy dog.</p></article>
             </div></div></div></div>
           </div>
           <div class="composer"><textarea id="messageInput" aria-label="Message" placeholder="Message"></textarea><button id="sendBtn" class="send-btn">Send</button></div>

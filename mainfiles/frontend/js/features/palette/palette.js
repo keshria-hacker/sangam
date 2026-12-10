@@ -500,10 +500,13 @@ export function isPaletteOpen() {
 }
 
 export async function initPalette() {
-  await loadFlags();
-  // D-SB-1: the sidebar-footer "Search everything" button is gone — the
-  // palette itself (Ctrl+P / Ctrl+Shift+F / the "Search everything"
-  // command) is the canonical entry point, so there is no button to wire.
+  // Register the shortcut FIRST, before awaiting loadFlags() below: a
+  // Ctrl+P pressed while the flags fetch was still in flight used to
+  // vanish silently — no listener existed yet, so the palette never
+  // opened and the app-smoke lost the Library open twice (Dec 2026).
+  // The handler only calls openPalette(), which awaits loadFlags()
+  // itself before showing anything, so registering early changes
+  // nothing except that the press is never dropped.
   document.addEventListener('keydown', (e) => {
     // SG-0175 (D-EXT-5): the palette openers are rebindable actions; the
     // effective binding comes from the `customShortcuts` setting.
@@ -518,6 +521,10 @@ export async function initPalette() {
       closePalette(true);
     }
   });
+  // D-SB-1: the sidebar-footer "Search everything" button is gone — the
+  // palette itself (Ctrl+P / Ctrl+Shift+F / the "Search everything"
+  // command) is the canonical entry point, so there is no button to wire.
+  await loadFlags();
   // Phase 8 B5: the topbar terminal button is removed (redundant with Ctrl+P).
   // The palette stays available via Ctrl+P / Cmd+P.
 }

@@ -83,10 +83,11 @@ def test_serve_frontend_gzips_text_assets():
         assert resp.getheader("Vary") == "Accept-Encoding"
         assert gzip.decompress(body) == (FRONTEND / "css" / "style.css").read_bytes()
         # gzip -6 lands within a few hundred bytes of gzip -9 (41,030 B at
-        # OPT-8; 46,403 B after the polish round grew style.css — the
+        # OPT-8; 46,403 B after the polish round grew style.css; 50,557 B
+        # measured 2026-12-10 after the P3-58/61/62 CSS growth — the
         # bound is a tripwire against a second stylesheet, not a contract
         # on the exact byte count).
-        assert len(body) < 50_000, f"style.css gzipped to {len(body)} B"
+        assert len(body) < 51_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():

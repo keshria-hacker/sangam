@@ -91,11 +91,12 @@ MODEL_A = "openai::gpt-4o-mini"
 MODEL_B = "groq::llama-3.3-70b-versatile"
 MODEL_C = "anthropic::claude-sonnet-4-20250514"
 
-# 20 tools for the non-vacuity selection test: the 12 real
-# registered tools + 8 invented ones with clearly distinct
-# descriptions. The query is a web-search prompt, so web_search
-# must rank in and play_music (music, nothing to do with the web)
-# must rank out — proven by the real embedding, not a keyword stub.
+# 21 tools for the non-vacuity selection test: the 13 real
+# registered tools (P3-41 added render_motion_scene) + 8 invented
+# ones with clearly distinct descriptions. The query is a web-search
+# prompt, so web_search must rank in and play_music (music, nothing
+# to do with the web) must rank out — proven by the real embedding,
+# not a keyword stub.
 _EXTRA_TOOLS = [
     ("play_music", "Play a song from the music library on the speaker."),
     ("send_email", "Send an email message to a contact."),
@@ -108,7 +109,7 @@ _EXTRA_TOOLS = [
 ]
 
 
-def _twenty_candidates() -> list[dict[str, str]]:
+def _all_candidates() -> list[dict[str, str]]:
     cands = [
         {"name": name,
          "description": default_registry.definition(name).description}
@@ -116,11 +117,11 @@ def _twenty_candidates() -> list[dict[str, str]]:
     ]
     cands += [{"name": name, "description": desc}
               for name, desc in _EXTRA_TOOLS]
-    assert len(cands) == 20, f"expected 20 candidates, got {len(cands)}"
+    assert len(cands) == 21, f"expected 21 candidates, got {len(cands)}"
     return cands
 
 
-def _twenty_schemas(cands: list[dict[str, str]]) -> list[dict]:
+def _candidate_schemas(cands: list[dict[str, str]]) -> list[dict]:
     out = []
     for cand in cands:
         entry = default_registry.schema(cand["name"])
@@ -165,13 +166,16 @@ def test_select_tools_caps_at_n_and_is_deterministic():
 
 
 def test_select_tools_skips_embedding_when_everything_fits():
-    """5 tools under a cap of 5: no embedding runs at all (an
-    embed_fn that raises proves it) and all 5 are selected."""
+    """6 chat tools under a cap of 6: no embedding runs at all (an
+    embed_fn that raises proves it) and all 6 are selected. (Was 5
+    under a cap of 5 before P3-41 added render_motion_scene as the
+    6th chat tool — the cap moves with the set so the premise,
+    "everything fits", still holds.)"""
     def _boom(_texts):
         raise AssertionError("embedding must not run when nothing narrows")
 
     cands = [{"name": name, "description": "d"} for name in CHAT_AGENT_TOOLS]
-    result = select_tools("anything", cands, max_tools=5, embed_fn=_boom)
+    result = select_tools("anything", cands, max_tools=6, embed_fn=_boom)
     assert result["selected"] == list(CHAT_AGENT_TOOLS)
     assert result["narrowed"] is False and result["fallback"] is False
     assert result["scores"] == {}
@@ -183,7 +187,7 @@ def test_select_tools_fails_open_on_embedding_error():
     def _boom(_texts):
         raise RuntimeError("model file missing")
 
-    cands = _twenty_candidates()
+    cands = _all_candidates()
     result = select_tools("query", cands, max_tools=5, embed_fn=_boom)
     assert result["selected"] == [c["name"] for c in cands]
     assert result["narrowed"] is False and result["fallback"] is True
@@ -195,12 +199,12 @@ def test_default_cap_is_five():
 
 # ------------------------------------------- select_tools: real embedding
 
-def test_select_tools_real_embedding_20_tools():
-    """NON-VACUITY: a real local ONNX MiniLM match over 20 tools.
+def test_select_tools_real_embedding_21_tools():
+    """NON-VACUITY: a real local ONNX MiniLM match over 21 tools.
     ``web_search`` IS in the top-5 for a web-search prompt and the
     irrelevant ``play_music`` is NOT. A keyword stub could fake the
     ranking; this test only passes if the embedding ranks them."""
-    cands = _twenty_candidates()
+    cands = _all_candidates()
     result = select_tools(
         "search the web for the current weather in Berlin", cands,
         max_tools=DEFAULT_MAX_TOOLS_PER_TURN)
@@ -209,9 +213,9 @@ def test_select_tools_real_embedding_20_tools():
     assert "web_search" in result["selected"], result
     assert "play_music" not in result["selected"], result
     assert result["scores"]["web_search"] > result["scores"]["play_music"]
-    # Measured token reduction on this 20-tool turn (chars/4 estimate
+    # Measured token reduction on this 21-tool turn (chars/4 estimate
     # over the real schemas): full set vs selected subset.
-    full_tokens = schema_token_estimate(_twenty_schemas(cands))
+    full_tokens = schema_token_estimate(_candidate_schemas(cands))
     selected_tokens = schema_token_estimate(
         default_registry.schemas(result["selected"]) + [
             {"type": "function", "function": {
@@ -221,7 +225,7 @@ def test_select_tools_real_embedding_20_tools():
             if name in result["selected"]])
     assert selected_tokens < full_tokens
     reduction = 100.0 * (1 - selected_tokens / full_tokens)
-    print(f"\n[P3-34] 20-tool turn: schema tokens est. "
+    print(f"\n[P3-34] 21-tool turn: schema tokens est. "
           f"{full_tokens} -> {selected_tokens} ({reduction:.1f}% reduction)")
     assert reduction > 50.0
 
@@ -270,11 +274,11 @@ def test_loop_core_selection_narrows_but_contract_keeps_ceiling():
     core = LoopCore(registry=_registry_with_twenty())
     selection = core.select_for_turn(
         "search the web for the current weather in Berlin",
-        [c["name"] for c in _twenty_candidates()], max_tools=5)
+        [c["name"] for c in _all_candidates()], max_tools=5)
     assert len(selection["selected"]) == 5
     assert "web_search" in selection["selected"]
     contract = core.begin_turn(
-        [c["name"] for c in _twenty_candidates()],
+        [c["name"] for c in _all_candidates()],
         selected=selection["selected"])
     assert contract.offered == selection["selected"]
     # Allowed but not selected: refused by the contract.
@@ -341,11 +345,11 @@ def _new_session():
 @pytest.mark.asyncio
 async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
         tmp_path, monkeypatch):
-    """NON-VACUITY: with an injected selector picking 2 of the 5 chat
+    """NON-VACUITY: with an injected selector picking 2 of the 6 chat
     tools, the model is sent exactly those 2 schemas, the selection
     is recorded on a run step, and a call to an unselected tool
     (``execute_code``) is refused with the legacy message and never
-    executed — a bypass of the selection seam would send all 5 and
+    executed — a bypass of the selection seam would send all 6 and
     execute it."""
     await _setup_db_async(tmp_path, monkeypatch)
     from backend import code_agent
@@ -360,7 +364,7 @@ async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
         return {"selected": ["read_file", "web_search"],
                 "scores": {"read_file": 0.9, "web_search": 0.8,
                            "list_files": 0.1, "execute_code": 0.05,
-                           "code_map": 0.02},
+                           "code_map": 0.02, "render_motion_scene": 0.01},
                 "narrowed": True, "fallback": False,
                 "offered": list(CHAT_AGENT_TOOLS)}
 
@@ -385,7 +389,7 @@ async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
         f"no selection record on any run step: {[(s.kind, s.content[:60]) for s in steps]}")
     assert "read_file" in selection_steps[0].content
     assert "web_search" in selection_steps[0].content
-    assert "2 of 5" in selection_steps[0].content
+    assert "2 of 6" in selection_steps[0].content
     assert executed == [], "an unselected tool must never execute"
     refused = [s for s in steps if s.kind == "tool_result"
                and s.content == UNAVAILABLE_DETAIL]
@@ -396,20 +400,27 @@ async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
 @pytest.mark.asyncio
 async def test_run_agent_no_selection_step_when_nothing_narrows(
         tmp_path, monkeypatch):
-    """5 chat tools under the cap of 5: no embedding, no selection
+    """5 tools under the cap of 5: no embedding, no selection
     step, and the model is sent all 5 — the common case is
-    byte-identical in behaviour to before P3-34."""
+    byte-identical in behaviour to before P3-34. The 5 are the
+    pre-P3-41 chat tools: P3-41 added render_motion_scene as a 6th
+    chat tool, so the default chat set no longer fits the cap of 5
+    and narrows on every turn — the no-narrowing path is exercised
+    here with the 5-tool subset instead."""
     await _setup_db_async(tmp_path, monkeypatch)
     from backend import code_agent
 
+    five_tools = ["web_search", "read_file", "list_files", "execute_code",
+                  "code_map"]
     scripted = _ScriptedLLM([_llm_resp(text="done")])
     monkeypatch.setattr(code_agent, "_llm_with_tools", scripted)
     steps = []
     async with _new_session() as db:
         async for step in code_agent.run_agent(
-                "hello", "mock::smoke-test", db, user_id="user-p334"):
+                "hello", "mock::smoke-test", db, user_id="user-p334",
+                tool_names=five_tools):
             steps.append(step)
-    assert scripted.offered == [list(CHAT_AGENT_TOOLS)]
+    assert scripted.offered == [five_tools]
     assert not [s for s in steps if s.kind == "thought"
                 and s.content.startswith("Tools selected for this turn")]
     assert any(s.kind == "answer" for s in steps)

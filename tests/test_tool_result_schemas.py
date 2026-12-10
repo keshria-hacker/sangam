@@ -31,7 +31,7 @@ def test_all_builtin_tools_have_result_schemas():
 
     register_builtin_tools()
     assert set(TOOL_RESULT_SCHEMAS) == set(registry.list_all())
-    assert len(TOOL_RESULT_SCHEMAS) == 12
+    assert len(TOOL_RESULT_SCHEMAS) == 13  # P3-41 added render_motion_scene
 
 
 def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
@@ -50,6 +50,10 @@ def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
         "generate_image": {
             "image_url": "https://x.test/i.png", "media_id": "m1",
             "mime_type": "image/png", "markdown": "![generated image](https://x.test/i.png)",
+        },
+        "render_motion_scene": {
+            "job_id": "mj-abc123", "status": "rendering",
+            "engine": "manim-ce (auto)", "note": "The video renders in the background.",
         },
         "code_map": {"symbol": "f", "called_by": ["g"], "calls": [], "call_count": 1, "call_out_count": 0},
         "create_bar_chart": {"title": "T", "rows": [{"label": "a", "value": 1}]},
@@ -78,6 +82,11 @@ def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
         "run_bash": {"ok": True, "returncode": 0, "stderr": "", "command": "ls"},
         # generate_image: mime type is not an image.
         "generate_image": {"image_url": "u", "media_id": "m", "mime_type": "text/plain", "markdown": "x"},
+        # render_motion_scene: status is not "rendering".
+        "render_motion_scene": {
+            "job_id": "mj-abc123", "status": "done",
+            "engine": "manim-ce (auto)", "note": "n",
+        },
         # code_map: neither the explain shape nor a path shape.
         "code_map": {"symbol": "f", "called_by": "g"},
         # create_bar_chart: a row value that is not a number.

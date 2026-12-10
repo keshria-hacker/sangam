@@ -232,6 +232,11 @@ export async function renderProjectsWorkspace(body) {
   let linkedFileIds = new Set();
   let linkedDocumentIds = new Set();
   let pending = false;
+  // True only while a membership change (Add/Remove) is in flight —
+  // distinct from the shared `pending` flag, which other writers
+  // (save, archive, upload) also set. renderKnowledge reads this so a
+  // list rebuilt by a save never disables its Remove buttons.
+  let membershipChanging = false;
   let baseline = '';
   let selected = '';
   let memberDraftProject = '';
@@ -287,21 +292,26 @@ export async function renderProjectsWorkspace(body) {
     const lookup = group.lookup = Symbol();
     const isCurrent = () => projectRequest === request && group.lookup === lookup && body.isConnected;
     const query = new URLSearchParams(term ? { q: term } : {});
-    // REF-15: preserve a just-made selection across the reload. The
-    // select used to be emptied first, so a reload landing between
-    // picking an option and clicking Add silently dropped the choice —
-    // changeMembership no-ops on an empty value (no POST, no feedback)
-    // and the smoke run lost a webpage membership that way (REF-6).
-    // A kept value is restored only if it is still offered after the
-    // reload (e.g. it is not restored once the item is linked).
-    const keep = group.select.value;
-    fillOptions(group.select, `Choose a ${group.label}`, []);
+    // REF-15 (strengthened 2026-12-10): preserve a just-made selection
+    // across the reload. The select used to be emptied BEFORE the fetch,
+    // so a reload landing between picking an option and clicking Add
+    // dropped the choice mid-flight — changeMembership read an empty
+    // value and no-op'd ("Choose a webpage first", no POST) and the
+    // smoke run lost a webpage membership that way (REF-6). REF-15's
+    // keep/restore only repaired the value AFTER the fetch; the window
+    // during the fetch stayed open and the smoke lost the same
+    // membership again. Now the options are replaced only once the new
+    // values arrive (render() swaps them atomically), so the selection
+    // is never empty mid-flight. A kept value is restored only if it
+    // is still offered after the reload (e.g. it is not restored once
+    // the item is linked).
     group.status.textContent = `Loading ${group.label} options…`;
     if (kind === 'chats') retryChats.hidden = true;
     try {
       const response = await apiGet(group.url(encodeURIComponent(id), query));
       const values = await response.json();
       if (isCurrent()) {
+        const keep = group.select.value;
         group.render(values);
         if (keep && [...group.select.options].some((option) => option.value === keep)) {
           group.select.value = keep;
@@ -632,9 +642,18 @@ export async function renderProjectsWorkspace(body) {
       const badge = document.createElement('span');
       badge.className = 'lib-kind';
       badge.textContent = entry.kind;
+      const removeButton = action(`Remove ${entry.title}`,
+        () => changeMembership(entry.removeKind, entry.id, false));
+      // Same race as changeMembership: this list re-renders mid-flight
+      // (showProject refreshes it before its trailing awaits finish),
+      // so a Remove rendered while a membership change is in flight
+      // must start disabled — otherwise the guard in changeMembership
+      // would silently drop the click. changeMembership re-enables the
+      // live buttons when the flight ends.
+      if (membershipChanging) removeButton.disabled = true;
       item.append(badge, ' ',
         action(entry.title, (event) => entry.open(event.currentTarget)), ' ',
-        action(`Remove ${entry.title}`, () => changeMembership(entry.removeKind, entry.id, false)));
+        removeButton);
       knowledgeList.append(item);
     }
   }
@@ -823,6 +842,27 @@ export async function renderProjectsWorkspace(body) {
       return;
     }
     pending = true;
+    membershipChanging = true;
+    // Smoke race (2026-12-10): `pending` stays true through
+    // showProject's trailing awaits (tasks, glossary) AFTER the
+    // Knowledge list already shows the previous change — a fast
+    // second Add/Remove click landed in that window and the guard
+    // above silently dropped it (no request, no feedback; the
+    // app-smoke lost a webpage membership that way, twice). Disable
+    // the membership buttons for the flight so the click waits for
+    // the first change to land instead of vanishing — a disabled
+    // button is also the honest state for keyboard users. The
+    // buttons are re-queried live when the flight ends: showProject
+    // rebuilds the Knowledge list mid-flight, so buttons captured
+    // here would be detached by then.
+    const setMemberButtonsDisabled = (disabled) => {
+      members.querySelectorAll('[data-add-chat], [data-add-file], [data-add-document], [data-add-note], [data-add-webpage]')
+        .forEach((button) => { button.disabled = disabled; });
+      [...knowledgeList.querySelectorAll('button')]
+        .filter((button) => button.textContent.startsWith('Remove '))
+        .forEach((button) => { button.disabled = disabled; });
+    };
+    setMemberButtonsDisabled(true);
     const finishWrite = beginWrite();
     const id = projects.value;
     try {
@@ -832,6 +872,8 @@ export async function renderProjectsWorkspace(body) {
       if (projects.value === id) status.textContent = error.message;
     } finally {
       finishWrite();
+      setMemberButtonsDisabled(false);
+      membershipChanging = false;
       pending = false;
     }
   }

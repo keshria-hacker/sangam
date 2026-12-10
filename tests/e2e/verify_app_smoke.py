@@ -1596,6 +1596,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # read the rail item's active state; the tab's aria-selected
             # is the equivalent now.
             page.keyboard.press('Control+p')
+            # The palette open is async (openPalette awaits feature flags
+            # and the tabs import), so wait for the overlay to unhide
+            # before typing into it.
+            page.wait_for_selector('#paletteOverlay:not(.hidden)', timeout=5000)
             page.locator('#paletteInput').fill('Open Library')
             page.locator('#paletteInput').press('Enter')
             # Opening Library creates no Home tab (the old assertion
@@ -2188,6 +2192,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert [message['content'] for message in saved_chat['messages'] if message['role'] == 'user'] == [
                 'Use my selected project source in smoke', 'Follow up without a project source in smoke',
             ]
+            # The second reply streams into a live typing node and is
+            # only swapped for its final msg-assistant node ~600 ms
+            # after the stream ends (chat.js finalisation delay). The
+            # text assertion above passes as soon as the streamed text
+            # appears, so wait for both replies to finalise before
+            # picking `.last` — otherwise the save below targets the
+            # first reply's id and the artifact is titled with its text.
+            expect(page.locator('#messages [data-test-id="msg-assistant"]')).to_have_count(2)
             reply = page.locator('#messages [data-test-id="msg-assistant"]').last
             reply.get_by_role('button', name='More message actions').click()
             with page.expect_response(lambda response: response.url.endswith('/document') and
@@ -2693,7 +2705,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 usage_panel = settings.get_by_role('region', name='Usage', exact=True)
                 usage_range = usage_panel.get_by_role('combobox', name='Usage date range')
                 expect(usage_range).to_be_focused()
-                providers = usage_panel.get_by_role('table', name='Chat usage by provider')
+                # P3-26 added a second table whose caption starts with
+                # the same words ("Chat usage by provider and model"),
+                # so the name must match exactly — otherwise both
+                # tables' "mock" rowheaders match and the assertion
+                # below never resolves to one visible node.
+                providers = usage_panel.get_by_role(
+                    'table', name='Chat usage by provider', exact=True)
                 expect(providers.get_by_role('rowheader', name='mock')).to_be_visible()
                 expect(providers.get_by_role('cell', name='Unavailable')).to_have_count(2)
                 expect(providers.get_by_role('cell', name=re.compile(r'\d+ ms'))).to_have_count(2)

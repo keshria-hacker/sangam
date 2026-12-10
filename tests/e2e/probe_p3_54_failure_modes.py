@@ -405,7 +405,7 @@ def _probe(frontend_url, backend_url) -> int:
             page.locator("#diagnosePassedInput").check()
             page.locator("#diagnoseAdvanceForm button[type=submit]").click()
             expect(page.locator("#diagnoseStatus")).to_contain_text("minimise", timeout=30000)
-            for phase, evidence, next_phase in [
+            for _phase, evidence, next_phase in [
                 ("minimise", "empty password field", "hypothesise"),
                 ("hypothesise", "missing user lookup on empty password", "instrument"),
                 ("instrument", "logged user=None at auth.py:42", "fix"),
