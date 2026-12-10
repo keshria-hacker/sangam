@@ -190,6 +190,44 @@ async function renderSavedRevision(root, artifactId, revisionId) {
   });
 }
 
+// P3-55: render-gate verdict text — "not-converged" is a first-class
+// verdict and is never rendered as a pass; the done state follows the
+// gate (passed = done, anything else = not done).
+function renderCheckVerdictText(check) {
+  const rounds = check.rounds ?? 0;
+  const roundWord = rounds === 1 ? 'round' : 'rounds';
+  const failing = (check.failing_rules || []).join(', ');
+  if (check.verdict === 'passed') return `Render check passed — this page is done (${rounds} ${roundWord}).`;
+  if (check.verdict === 'not-converged') {
+    return `Render check not converged after ${rounds} ${roundWord} — this page is not done.`
+      + (failing ? ` Failing: ${failing}.` : '')
+      + (check.reason ? ` ${check.reason}` : '');
+  }
+  return `Render check ${check.verdict || 'failed'} — this page is not done.`
+    + (failing ? ` Failing: ${failing}.` : '');
+}
+
+function showRenderCheck(resultEl, reportEl, data) {
+  if (!resultEl || !data) return;
+  const counts = data.report?.counts || data.render_check?.counts || data.counts || {};
+  const countText = counts.PASS !== undefined
+    ? ` (${counts.PASS} PASS, ${counts.WARN} WARN, ${counts.FAIL} FAIL)` : '';
+  resultEl.textContent = renderCheckVerdictText(data) + countText;
+  if (!reportEl) return;
+  const table = data.report?.table;
+  if (!table) { reportEl.innerHTML = ''; return; }
+  const widths = [...new Set(table.map((row) => row.width))].sort((x, y) => y - x);
+  const rules = [...new Set(table.map((row) => row.rule))];
+  reportEl.innerHTML = `<table class="render-check-table"><thead><tr><th>Rule</th>${widths.map((w) => `<th>${w}px</th>`).join('')}</tr></thead><tbody>${
+    rules.map((rule) => `<tr><th>${escapeHtml(rule)}</th>${widths.map((w) => {
+      const row = table.find((r) => r.rule === rule && r.width === w);
+      const status = row?.status || 'PASS';
+      const title = (row?.findings || []).join('; ');
+      return `<td data-status="${status}" title="${escapeHtml(title)}">${status}</td>`;
+    }).join('')}</tr>`).join('')
+  }</tbody></table>`;
+}
+
 export async function renderDocumentsView(bodyEl, { artifactId = null, revisionId = null } = {}) {
   if (artifactId && revisionId) return renderSavedRevision(bodyEl, artifactId, revisionId);
   const root = bodyEl;
@@ -379,7 +417,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       if (editing && editing.id !== id) discardDocumentDraft(workspace, editing.id);
       editing = { id: a.id, title: a.title, type: a.type, language: a.language || 'plaintext',
                   content: a.content || '', version: a.version, revisionId: a.revision_id, dirty: false,
-                  reproduce: a.reproduce || null };
+                  reproduce: a.reproduce || null, render_check: a.render_check || null };
       const draft = restoreDraft ? getDocumentDraft(workspace, a.id) : null;
       if (draft) {
         const { title, content, language, version, revisionId } = draft;
@@ -416,6 +454,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           </div>
           <button type="button" class="btn-danger btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
           ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
+          ${a.type === 'html' ? '<button type="button" class="btn-secondary btn-sm" id="ceRenderCheck"><i class="fa-solid fa-eye" aria-hidden="true"></i> Render check</button>' : ''}
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
         ${a.reproduce ? `<details class="create-ed-reproduce">
@@ -429,6 +468,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           </dl>
           <p class="settings-hint" id="ceReproduceResult" role="status"></p>
         </details>` : ''}
+        ${a.type === 'html' ? `<section class="create-ed-render-check" aria-label="Render check">
+          <p class="settings-hint" id="ceRenderCheckResult" role="status"></p>
+          <div id="ceRenderCheckReport"></div>
+        </section>` : ''}
         ${a.type === 'code' ? `
         <div class="create-ed-tools">
           <label class="settings-hint">Language
@@ -628,6 +671,32 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       } catch (err) {
         if (resultEl) resultEl.textContent = `Reproduce failed: ${err?.message || String(err)}`;
         showToast({ type: 'error', title: 'Reproduce failed', message: err?.message || String(err) });
+      } finally {
+        if (button.isConnected) button.disabled = false;
+      }
+    });
+    // P3-55: Render check — explicit action on HTML artifacts only.
+    // Runs the server-side render gate and shows the report + verdict;
+    // "not-converged" is shown honestly, never as a pass.
+    const renderCheckResultEl = wrap.querySelector('#ceRenderCheckResult');
+    const renderCheckReportEl = wrap.querySelector('#ceRenderCheckReport');
+    if (a.render_check) showRenderCheck(renderCheckResultEl, renderCheckReportEl, a.render_check);
+    wrap.querySelector('#ceRenderCheck')?.addEventListener('click', async () => {
+      const button = wrap.querySelector('#ceRenderCheck');
+      if (!button || !renderCheckResultEl) return;
+      button.disabled = true;
+      renderCheckResultEl.textContent = 'Running render check…';
+      try {
+        const res = await (await apiPost(`/artifacts/${a.id}/render-check`, {})).json();
+        if (editing !== a || !root.isConnected) return;
+        a.render_check = res.render_check || null;
+        showRenderCheck(renderCheckResultEl, renderCheckReportEl, res);
+        showToast({ type: res.done ? 'success' : 'info',
+                    title: res.done ? 'Render check passed' : 'Render check: not converged',
+                    message: res.reason || '' });
+      } catch (err) {
+        if (renderCheckResultEl.isConnected) renderCheckResultEl.textContent = `Render check failed: ${err?.message || String(err)}`;
+        showToast({ type: 'error', title: 'Render check failed', message: err?.message || String(err) });
       } finally {
         if (button.isConnected) button.disabled = false;
       }

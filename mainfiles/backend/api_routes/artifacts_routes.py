@@ -29,6 +29,13 @@ from backend.artifact_reproduce import (
     save_manifest,
 )
 from ..artifact_capability import chart_from_rows, regenerate_content, validate_react_source
+from backend.artifact_render_check import (
+    delete_render_check,
+    load_render_check,
+    run_artifact_render_check,
+    save_render_check,
+)
+from backend.render_browser import BrowserUnavailableError
 from ..auth import get_current_user
 from ..config import settings
 from ..contracts import (
@@ -447,10 +454,60 @@ async def get_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     if not ver and (version or revision_id is not None):
         raise HTTPException(status_code=404, detail="Version not found")
     manifest = load_manifest(art.id)
+    # P3-55: surface the latest render-check verdict only when it was
+    # run against this version — a stale verdict is never presented as
+    # the current gate state.
+    render_check = None
+    stored_check = load_render_check(art.id)
+    if stored_check and stored_check.get("version") == (ver.version if ver else 1):
+        render_check = stored_check
     return {"id": art.id, "title": art.title, "type": art.type,
             "language": art.language, "content": ver.content if ver else "",
             "version": ver.version if ver else 1, "revision_id": ver.id if ver else None,
-            "reproduce": manifest.model_dump(mode="json") if manifest is not None else None}
+            "reproduce": manifest.model_dump(mode="json") if manifest is not None else None,
+            "render_check": render_check}
+
+
+@router.post("/artifacts/{artifact_id}/render-check")
+async def render_check_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Render check (P3-55, D-P55-1/2/6): run the P3-53 render gate over
+    an HTML artifact's current version in headless Chromium (server-side,
+    via ``artifact_render_check.run_artifact_render_check``) and return
+    the per-width/per-rule report + verdict.
+
+    ``done`` is True only when the gate passed — a fixable FAIL
+    outstanding means ``done`` is False and the verdict is
+    ``"not-converged"``, never a silent pass. The outcome is stored as
+    the artifact's latest render check (surfaced by GET, bound to this
+    version). Owner-only: another account's artifact is 404. Non-HTML
+    artifacts are 422 — the checker only applies to HTML. No browser
+    on the machine is a 503, not a faked report. Explicit action only:
+    no rendering happens inside create/regenerate/save requests.
+    """
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    if art.type != "html":
+        raise HTTPException(
+            status_code=422,
+            detail="Render check only applies to HTML artifacts.")
+    latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
+    if latest is None:
+        raise HTTPException(status_code=404, detail="Artifact has no saved version")
+    try:
+        outcome = await run_in_threadpool(
+            run_artifact_render_check, latest.content or "",
+            label=f"artifact {artifact_id}")
+    except BrowserUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    record = save_render_check(artifact_id, latest.version, outcome)
+    return {"id": artifact_id, "version": latest.version,
+            "revision_id": latest.id, "done": outcome["done"],
+            "verdict": outcome["verdict"], "rounds": outcome["rounds"],
+            "failing_rules": outcome["failing_rules"],
+            "reason": outcome["reason"], "report": outcome["report"],
+            "render_check": record}
 
 
 @router.post("/artifacts/{artifact_id}/reproduce", status_code=200)
@@ -588,6 +645,7 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     await db.delete(art)
     await db.commit()
     delete_manifest(artifact_id)
+    delete_render_check(artifact_id)
     return {"ok": True}
 
 
