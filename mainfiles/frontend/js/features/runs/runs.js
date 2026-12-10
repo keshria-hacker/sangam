@@ -169,6 +169,10 @@ export function renderRunsTab(bodyEl) {
             <input type="number" name="fix_bound" id="teamFixBound" class="provider-key-input" min="1" max="10" value="3">
           </label>
           <label><input type="checkbox" name="persistent"> Persistent mode (keep going until the goal is met or you stop it)</label>
+          <label>Evidence goals — persistent mode only, one per line
+            <textarea name="criteria" id="teamCriteria" class="provider-key-input" rows="2" maxlength="4000" placeholder="Add the helper -> verify: the new test passes"></textarea>
+          </label>
+          <p class="settings-hint">Persistent mode needs at least one evidence goal above, written as “Step -&gt; verify: check”. Without a goal the run cannot start in persistent mode.</p>
           <label><input type="checkbox" name="lookout_confirmed"> Proceed even if Lookout blocks this briefing</label>
           <button type="submit" class="btn" id="teamStart">Start team run</button>
         </form>
@@ -463,6 +467,26 @@ function teamStatusText(bodyEl, message) {
   if (el) el.textContent = message || '';
 }
 
+// P3-63-68-F1 (D-S1-1): one evidence-goal line → `{step, verify}`.
+// Mirrors `behaviour_contract._parse_criterion` (`Step -> verify:
+// check`, `→` accepted, `verify:`-only fallback) — a line that does
+// not parse to a non-empty step AND a non-empty verify is skipped,
+// never sent as a criterion with an empty check.
+function parseTeamCriteria(text) {
+  const criteria = [];
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trim().replace(/^[-*]\s+/, '');
+    if (!line) continue;
+    const match = line.match(/^(.*?)\s*(?:→|->)\s*verify\s*:\s*(.+)$/i)
+      || line.match(/^(.*?)\s*verify\s*:\s*(.+)$/i);
+    if (!match) continue;
+    const step = match[1].trim();
+    const verify = match[2].trim();
+    if (step && verify) criteria.push({ step, verify });
+  }
+  return criteria;
+}
+
 function initTeamView(bodyEl) {
   const form = bodyEl.querySelector('[data-team-form]');
   if (!form) return;
@@ -493,6 +517,21 @@ async function submitTeamRun(bodyEl, form) {
     teamStatusText(bodyEl, 'A team run needs a briefing — say what the team should do.');
     return;
   }
+  // P3-63-68-F1 (D-S1-1): persistent mode needs at least one evidence
+  // goal, so the form collects them in the P3-60 contract line format
+  // (`Step -> verify: check`) and refuses — client-side, with the
+  // format named — rather than sending a request the backend must
+  // reject. A line with no `verify:` part is not a criterion: the
+  // backend would score an empty verify as unmet forever.
+  const persistent = form.elements.persistent.checked;
+  let criteria = null;
+  if (persistent) {
+    criteria = parseTeamCriteria(form.elements.criteria.value);
+    if (!criteria.length) {
+      teamStatusText(bodyEl, 'Persistent mode needs at least one evidence goal — add a line like "Add the helper -> verify: the new test passes".');
+      return;
+    }
+  }
   const fixBound = Number(form.elements.fix_bound.value);
   view.busy = true;
   teamStatusText(bodyEl, 'Starting team run — Lookout scan first, then plan → spec → execute → verify → fix…');
@@ -501,7 +540,8 @@ async function submitTeamRun(bodyEl, form) {
       briefing,
       team_id: form.elements.team.value || 'code',
       fix_bound: Number.isFinite(fixBound) ? Math.min(10, Math.max(1, Math.trunc(fixBound))) : 3,
-      persistent: form.elements.persistent.checked,
+      persistent,
+      ...(criteria ? { criteria } : {}),
       lookout_confirmed: form.elements.lookout_confirmed.checked,
     })).json();
     const verdicts = Array.isArray(summary.verdicts) ? summary.verdicts : [];
@@ -1221,9 +1261,21 @@ function deriveReplayStages(steps, upTo, run, band) {
 }
 
 function gatePanelHtml(waiting) {
+  // P3-63-68-F1 (D-S1-2): the typed decision behind the wait — the
+  // question, the probability distribution, confidence vs threshold,
+  // and the routing (routed-to-human / acted) with the abstained
+  // flag. Display-only; the approval semantics are untouched.
+  const decision = waiting.decision && typeof waiting.decision === 'object' ? waiting.decision : null;
+  const probs = decision && decision.probabilities && typeof decision.probabilities === 'object' ? decision.probabilities : null;
+  const probLine = probs ? Object.entries(probs).map(([answer, p]) => `${answer} ${Number(p).toFixed(2)}`).join(' · ') : '';
+  const decisionLine = decision ? `<div data-board-decision>
+    <p><strong>Typed decision</strong>${decision.id ? ` ${escapeHtml(String(decision.id))}` : ''}: ${escapeHtml(String(decision.question || '').slice(0, 500))}</p>
+    ${probLine ? `<p class="settings-hint">${escapeHtml(probLine)}; confidence ${Number(decision.confidence || 0).toFixed(2)} vs threshold ${Number(decision.threshold_applied || 0).toFixed(2)} → ${escapeHtml(String(decision.outcome || ''))}${decision.abstained ? ' — abstained' : ''}${decision.engine ? ` (engine: ${escapeHtml(String(decision.engine))})` : ''}</p>` : ''}
+  </div>` : '';
   return `<div data-board-gate>
     <p><strong>Waiting for approval</strong>${waiting.stage ? ` before the ${escapeHtml(waiting.stage)} stage` : ''}${waiting.reason ? `: ${escapeHtml(String(waiting.reason).slice(0, 500))}` : ''}</p>
     ${waiting.detail ? `<p class="settings-hint">Previous stage: ${escapeHtml(String(waiting.detail).slice(0, 300))}</p>` : ''}
+    ${decisionLine}
     <label>Edit before continuing
       <textarea data-gate-edit rows="2" class="provider-key-input" placeholder="Optional direction for the next stage…"></textarea>
     </label>

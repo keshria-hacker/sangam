@@ -246,6 +246,25 @@ def _waiting_from_pending(pending: list[dict]) -> dict | None:
     }
 
 
+def _latest_decision(steps: list[dict]) -> dict | None:
+    """The latest recorded typed decision, from its recorded step.
+
+    The code-agent loop records a ``kind="decision"`` step whose
+    ``tool_args.decision`` is the full decision record dict (P3-68).
+    Only that shape counts: a step without a dict decision, or one
+    without a question, is not a decision record.
+    """
+    for step in reversed(steps):
+        if step.get("kind") != "decision":
+            continue
+        tool_args = step.get("tool_args")
+        decision = (tool_args.get("decision")
+                    if isinstance(tool_args, dict) else None)
+        if isinstance(decision, dict) and decision.get("question"):
+            return decision
+    return None
+
+
 def derive_run_board(steps: list[dict] | None, *,  # noqa: PLR0913 — the board is one explicit snapshot of run + steps
                      run_id: str, kind: str, title: str,
                      model: str | None, status: str,
@@ -274,6 +293,19 @@ def derive_run_board(steps: list[dict] | None, *,  # noqa: PLR0913 — the board
     waiting = _waiting_from_pending(pending_approvals or [])
     if waiting is None:
         waiting = _waiting_from_steps(steps, status)
+    if waiting is not None:
+        # P3-63-68-F1 (D-S1-2): the typed decision behind the wait,
+        # display-only — the gate panel shows the question,
+        # probabilities, threshold and routing the live log showed,
+        # so they survive once the live log is gone. When no decision
+        # was consulted for the wait (the policy itself asked), no
+        # decision is attached and nothing is invented.
+        decision = _latest_decision(steps)
+        if decision is not None:
+            from .typed_decisions import decision_summary_text  # noqa: PLC0415 — lazy: keeps run_board importable without the decisions module
+
+            waiting["decision"] = decision
+            waiting["decision_text"] = decision_summary_text(decision)
     timeline = [{
         "index": i,
         "ts": _step_ts(step),

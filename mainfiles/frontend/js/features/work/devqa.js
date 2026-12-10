@@ -87,6 +87,18 @@ export function renderDevQaPage(bodyEl) {
           <button type="button" class="btn-secondary" id="dqHuntTriage" disabled>Run batch triage</button>
           <button type="button" class="btn-secondary" id="dqHuntReport" disabled>Render report</button>
         </div>
+        <div class="kn-mem-controls" style="margin-top:var(--space-4)">
+          <label class="flex-1">What approach worked (needed to finish — the learn stage)
+            <textarea id="dqHuntApproach" class="provider-key-input" rows="2" maxlength="4000" placeholder="Scan, then PoC-validate each finding, then gate"></textarea>
+          </label>
+          <label>Outcome
+            <select id="dqHuntOutcome" class="provider-key-input" aria-label="Learn outcome">
+              <option value="done">done</option>
+              <option value="partial">partial</option>
+              <option value="failed">failed</option>
+            </select>
+          </label>
+        </div>
         <p class="settings-hint" id="dqHuntStatus" role="status"></p>
         <div id="dqHuntOut" class="kn-mem-list">${EMPTY('No hunt campaign yet.')}</div>
       </section>
@@ -394,6 +406,11 @@ export function renderDevQaPage(bodyEl) {
   const huntTriage = find('#dqHuntTriage');
   const huntReport = find('#dqHuntReport');
   const huntStatus = find('#dqHuntStatus');
+  // P3-63-68-F1 (D-S1-3): the learn stage needs an approach + an
+  // outcome, which the panel never collected — these fields supply
+  // them. The outcome is the campaign's plain outcome word.
+  const huntApproach = find('#dqHuntApproach');
+  const huntOutcome = find('#dqHuntOutcome');
   let huntId = null;
   let huntCurrent = 'new';
   let huntPending = false;
@@ -419,13 +436,19 @@ export function renderDevQaPage(bodyEl) {
 
   function syncHuntDraft() {
     huntCreate.disabled = huntPending || !huntName.value.trim() || !huntTarget.value.trim();
-    huntAdvance.disabled = huntPending || !huntId || huntCurrent === 'learn';
+    // The learn advance needs an approach: the button stays disabled
+    // until one is written, so the panel never sends a learn advance
+    // the route must reject.
+    const nextStage = HUNT_STAGES[HUNT_STAGES.indexOf(huntCurrent) + 1];
+    const learnBlocked = nextStage === 'learn' && !huntApproach.value.trim();
+    huntAdvance.disabled = huntPending || !huntId || huntCurrent === 'learn' || learnBlocked;
     huntTriage.disabled = huntPending || !huntId;
     huntReport.disabled = huntPending || !huntId;
   }
 
   huntName.addEventListener('input', syncHuntDraft);
   huntTarget.addEventListener('input', syncHuntDraft);
+  huntApproach.addEventListener('input', syncHuntDraft);
   huntCreate.addEventListener('click', async () => {
     if (huntCreate.disabled) return;
     huntPending = true;
@@ -453,6 +476,19 @@ export function renderDevQaPage(bodyEl) {
     if (huntAdvance.disabled) return;
     const next = HUNT_STAGES[HUNT_STAGES.indexOf(huntCurrent) + 1];
     if (!next) return;
+    // P3-63-68-F1 (D-S1-3): the learn advance needs an approach +
+    // outcome, and an advance failure now shows the server's real
+    // message instead of a generic one. The missing-code hint survives
+    // only as a pre-send check for the stages that actually run over
+    // the Security review box.
+    if ((next === 'surface' || next === 'hunt' || next === 'validate') && !secCode.value.trim()) {
+      huntStatus.textContent = 'Surface, hunt and validate need code in the Security review box — paste it there first.';
+      return;
+    }
+    if (next === 'learn' && !huntApproach.value.trim()) {
+      huntStatus.textContent = 'The learn stage needs an approach — write what worked in the approach box first.';
+      return;
+    }
     huntPending = true;
     huntStatus.textContent = `Advancing to ${next}…`;
     syncHuntDraft();
@@ -462,13 +498,17 @@ export function renderDevQaPage(bodyEl) {
         payload.code = secCode.value;
         payload.language = secLang.value === 'auto' ? null : secLang.value;
       }
+      if (next === 'learn') {
+        payload.approach = huntApproach.value.trim();
+        payload.outcome = huntOutcome.value;
+      }
       const data = await (await apiPost(`/hunt-campaigns/${huntId}/advance`, {
         to_stage: next, payload,
       })).json();
       if (data.detail) throw new Error(data.detail);
       renderHunt(data);
-    } catch {
-      huntStatus.textContent = 'Advance failed. Surface, hunt and validate need code in the Security review box.';
+    } catch (err) {
+      huntStatus.textContent = `Advance failed: ${err?.message || err}`;
     } finally {
       huntPending = false;
       syncHuntDraft();
