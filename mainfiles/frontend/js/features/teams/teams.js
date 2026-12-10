@@ -47,6 +47,49 @@ export async function renderTeamsTab(bodyEl) {
       <p class="team-error" data-team-load-error role="alert" hidden></p>
       <button class="btn-secondary btn-sm" data-team-load-retry type="button" hidden>Retry loading teams</button>
       <div class="teams-results hidden" id="teamsResults"></div>
+      <section class="teams-mailbox-board" aria-label="Team mailbox, board and monitor">
+        <h3>Team mailbox, board &amp; monitor</h3>
+        <p class="settings-hint">Messages, kanban cards and live agent rows for the team picked above. Cards are real tasks — moving one updates its state; monitor rows show live state, tokens and model per agent.</p>
+        <div class="tm-agent-row">
+          <label class="settings-hint">Agent
+            <select id="tmAgent" class="provider-key-input" aria-label="Mailbox agent"></select>
+          </label>
+          <button class="btn-secondary btn-sm" id="tmRefresh" type="button">Refresh</button>
+        </div>
+        <div class="tm-mailbox">
+          <h4>Mailbox</h4>
+          <div class="tm-mailbox-tabs">
+            <button class="btn-secondary btn-sm" data-tm-box="inbox" type="button">Inbox <span data-tm-unread></span></button>
+            <button class="btn-secondary btn-sm" data-tm-box="outbox" type="button">Outbox</button>
+          </div>
+          <div data-tm-messages><p class="settings-hint">No messages yet.</p></div>
+          <form id="tmSendForm" class="tm-send">
+            <select id="tmTo" class="provider-key-input" aria-label="To agent"></select>
+            <input id="tmSubject" class="provider-key-input" maxlength="200" placeholder="Subject" aria-label="Subject">
+            <textarea id="tmBody" rows="2" maxlength="8000" placeholder="Message…" aria-label="Message body"></textarea>
+            <button class="btn-primary btn-sm" type="submit">Send message</button>
+          </form>
+          <p class="settings-hint" data-tm-send-status role="status"></p>
+        </div>
+        <div class="tm-board">
+          <h4>Board</h4>
+          <div class="tm-board-cols" data-tm-board><p class="settings-hint">Loading board…</p></div>
+          <form id="tmTaskForm" class="tm-send">
+            <input id="tmTaskTitle" class="provider-key-input" maxlength="500" placeholder="New task title…" aria-label="New task title">
+            <button class="btn-primary btn-sm" type="submit">Add task</button>
+          </form>
+          <p class="settings-hint" data-tm-board-status role="status"></p>
+        </div>
+        <div class="tm-monitor">
+          <h4>Monitor</h4>
+          <div data-tm-monitor><p class="settings-hint">Loading monitor…</p></div>
+          <div class="tm-send">
+            <input id="tmRestartTask" class="provider-key-input" placeholder="Restart task for the selected agent…" aria-label="Restart task">
+            <button class="btn-secondary btn-sm" id="tmRestart" type="button">Restart agent</button>
+          </div>
+          <p class="settings-hint" data-tm-monitor-status role="status"></p>
+        </div>
+      </section>
       <section class="teams-rosters" aria-label="Team templates and rosters">
         <h3>Team templates &amp; rosters</h3>
         <p class="settings-hint">Start from a ready-made team, or move a roster of agents between accounts as JSON. Import always previews first: nothing is created until you confirm the preview.</p>
@@ -133,6 +176,276 @@ export async function renderTeamsTab(bodyEl) {
   await loadTeams();
   wireDebate(bodyEl);
   wireTeamRosters(bodyEl);
+  wireTeamMailboxBoard(bodyEl);
+}
+
+/** P3-31: team mailbox + kanban board + live per-agent monitor.
+ *  All three read the team picked in #teamsSelect. The monitor polls
+ *  every 5 s while the tab is open (a plain refresh — no full page
+ *  reload); the poll stops itself once the tab body disconnects. */
+async function wireTeamMailboxBoard(bodyEl) {
+  const section = bodyEl.querySelector('.teams-mailbox-board');
+  if (!section) return;
+  const select = bodyEl.querySelector('#teamsSelect');
+  const agentSelect = section.querySelector('#tmAgent');
+  const toSelect = section.querySelector('#tmTo');
+  const messagesEl = section.querySelector('[data-tm-messages]');
+  const unreadEl = section.querySelector('[data-tm-unread]');
+  const boardEl = section.querySelector('[data-tm-board]');
+  const boardStatus = section.querySelector('[data-tm-board-status]');
+  const monitorEl = section.querySelector('[data-tm-monitor]');
+  const monitorStatus = section.querySelector('[data-tm-monitor-status]');
+  const sendStatus = section.querySelector('[data-tm-send-status]');
+  const sendForm = section.querySelector('#tmSendForm');
+  const taskForm = section.querySelector('#tmTaskForm');
+  let box = 'inbox';
+  let agents = [];
+  let models = null;
+  let pollTimer = null;
+
+  const teamId = () => select.value;
+  const agentId = () => agentSelect.value;
+
+  const loadAgents = async () => {
+    const id = teamId();
+    if (!id) return;
+    try {
+      const teams = await (await apiFetch('/teams')).json();
+      const team = (Array.isArray(teams) ? teams : []).find((t) => t.id === id);
+      const specs = team?.specialists || [];
+      agents = [...specs.map((s) => ({ id: s.id, role: s.role })), { id: 'coordinator', role: 'Coordinator' }];
+      agentSelect.innerHTML = agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.role || a.id)}</option>`).join('');
+      toSelect.innerHTML = agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.role || a.id)}</option>`).join('');
+      if (toSelect.options.length > 1) toSelect.selectedIndex = 1;
+    } catch (err) {
+      messagesEl.innerHTML = `<p class="settings-hint">Could not load team agents: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  };
+
+  const loadMailbox = async () => {
+    const id = teamId();
+    const agent = agentId();
+    if (!id || !agent) return;
+    try {
+      const data = await (await apiFetch(`/teams/${encodeURIComponent(id)}/mailbox/${box}?agent_id=${encodeURIComponent(agent)}`)).json();
+      if (box === 'inbox') unreadEl.textContent = data.unread_count ? `(${data.unread_count})` : '';
+      const rows = data.messages || [];
+      messagesEl.innerHTML = rows.length ? rows.map((m) => `
+        <div class="tm-message" data-tm-message-id="${escapeHtml(m.id)}">
+          <strong>${escapeHtml(m.subject || '(no subject)')}</strong>
+          <span class="settings-hint">${escapeHtml(m.sender_agent)} → ${escapeHtml(m.recipient_agent)} · ${escapeHtml(m.status)}</span>
+          <p>${escapeHtml(m.body || '')}</p>
+          ${box === 'inbox' && m.status === 'unread' ? '<button class="btn-secondary btn-sm" data-tm-read type="button">Mark read</button>' : ''}
+        </div>`).join('') : '<p class="settings-hint">No messages yet.</p>';
+      messagesEl.querySelectorAll('[data-tm-read]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const mid = btn.closest('[data-tm-message-id]')?.dataset.tmMessageId;
+          if (!mid) return;
+          btn.disabled = true;
+          try {
+            await apiFetch(`/teams/${encodeURIComponent(id)}/mailbox/messages/${encodeURIComponent(mid)}/read?agent_id=${encodeURIComponent(agent)}`, { method: 'POST' });
+            await loadMailbox();
+          } catch (err) {
+            showToast({ type: 'error', title: 'Could not mark read', message: err?.message });
+            btn.disabled = false;
+          }
+        });
+      });
+    } catch (err) {
+      messagesEl.innerHTML = `<p class="settings-hint">Could not load mailbox: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  };
+
+  const loadBoard = async () => {
+    const id = teamId();
+    if (!id) return;
+    try {
+      const data = await (await apiFetch(`/teams/${encodeURIComponent(id)}/board`)).json();
+      const cols = data.columns || [];
+      boardEl.innerHTML = cols.map((col) => `
+        <div class="tm-board-col" data-tm-col="${escapeHtml(col.id)}">
+          <h5>${escapeHtml(col.title)}</h5>
+          ${(col.cards || []).map((card) => `
+            <div class="tm-card" data-tm-task-id="${escapeHtml(card.id)}">
+              <strong>${escapeHtml(card.title)}</strong>
+              <span class="settings-hint">${escapeHtml(card.owner_agent)}</span>
+              <label class="settings-hint">Move to
+                <select class="provider-key-input" data-tm-move aria-label="Move card">
+                  ${cols.map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === col.id ? 'selected' : ''}>${escapeHtml(c.title)}</option>`).join('')}
+                </select>
+              </label>
+            </div>`).join('') || '<p class="settings-hint">Empty</p>'}
+        </div>`).join('');
+      boardEl.querySelectorAll('[data-tm-move]').forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          const card = sel.closest('[data-tm-task-id]');
+          const taskId = card?.dataset.tmTaskId;
+          if (!taskId) return;
+          sel.disabled = true;
+          boardStatus.textContent = '';
+          try {
+            await (await apiFetch(`/teams/${encodeURIComponent(id)}/board/tasks/${encodeURIComponent(taskId)}/move`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ column: sel.value }),
+            })).json();
+            await loadBoard();
+          } catch (err) {
+            boardStatus.textContent = `Could not move card: ${err?.message || err}`;
+            showToast({ type: 'error', title: 'Could not move card', message: err?.message });
+            await loadBoard();
+          }
+        });
+      });
+    } catch (err) {
+      boardEl.innerHTML = `<p class="settings-hint">Could not load board: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  };
+
+  const loadModels = async () => {
+    if (models) return models;
+    try {
+      models = await (await apiFetch('/models')).json();
+    } catch {
+      models = [];
+    }
+    return models;
+  };
+
+  const loadMonitor = async () => {
+    const id = teamId();
+    if (!id) return;
+    try {
+      const data = await (await apiFetch(`/teams/${encodeURIComponent(id)}/monitor`)).json();
+      const rows = data.agents || [];
+      const modelList = await loadModels();
+      monitorEl.innerHTML = rows.length ? `<table class="tm-monitor-table">
+        <thead><tr><th>Agent</th><th>State</th><th>Tokens</th><th>Context</th><th>Model</th><th></th></tr></thead>
+        <tbody>${rows.map((row) => `
+          <tr data-tm-agent-row="${escapeHtml(row.agent_id)}">
+            <td><strong>${escapeHtml(row.role || row.agent_id)}</strong></td>
+            <td data-tm-state>${escapeHtml(row.state || 'idle')}</td>
+            <td data-tm-tokens>${row.tokens === null || row.tokens === undefined ? '—' : escapeHtml(String(row.tokens))}</td>
+            <td>${row.context_pct === null || row.context_pct === undefined ? '—' : `${escapeHtml(String(row.context_pct))}%`}</td>
+            <td>
+              <select class="provider-key-input" data-tm-model aria-label="Model for ${escapeHtml(row.agent_id)}">
+                ${(modelList || []).map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === row.model ? 'selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('')}
+                ${row.model && !(modelList || []).some((m) => m.id === row.model) ? `<option value="${escapeHtml(row.model)}" selected>${escapeHtml(row.model)}</option>` : ''}
+              </select>
+            </td>
+            <td><button class="btn-secondary btn-sm" data-tm-switch type="button">Switch model</button></td>
+          </tr>`).join('')}</tbody></table>` : '<p class="settings-hint">No agents in this team.</p>';
+      monitorEl.querySelectorAll('[data-tm-switch]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const tr = btn.closest('[data-tm-agent-row]');
+          const aid = tr?.dataset.tmAgentRow;
+          const model = tr?.querySelector('[data-tm-model]')?.value;
+          if (!aid || !model) return;
+          btn.disabled = true;
+          monitorStatus.textContent = '';
+          try {
+            await (await apiFetch(`/teams/${encodeURIComponent(id)}/monitor/${encodeURIComponent(aid)}/switch-model`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ model }),
+            })).json();
+            monitorStatus.textContent = `Model for ${aid} switched to ${model}.`;
+            await loadMonitor();
+          } catch (err) {
+            monitorStatus.textContent = `Could not switch model: ${err?.message || err}`;
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+    } catch (err) {
+      monitorEl.innerHTML = `<p class="settings-hint">Could not load monitor: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  };
+
+  const refreshAll = async () => {
+    await loadAgents();
+    await Promise.all([loadMailbox(), loadBoard(), loadMonitor()]);
+  };
+
+  section.querySelectorAll('[data-tm-box]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      box = btn.dataset.tmBox;
+      loadMailbox();
+    });
+  });
+  agentSelect.addEventListener('change', loadMailbox);
+  section.querySelector('#tmRefresh')?.addEventListener('click', refreshAll);
+  select.addEventListener('change', refreshAll);
+  sendForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = teamId();
+    const to = toSelect.value;
+    const subject = section.querySelector('#tmSubject').value.trim();
+    const body = section.querySelector('#tmBody').value.trim();
+    if (!id || !to || !body) return;
+    sendStatus.textContent = '';
+    try {
+      await (await apiFetch(`/teams/${encodeURIComponent(id)}/mailbox/messages`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sender_agent: agentId(), recipient_agent: to, subject, body }),
+      })).json();
+      sendForm.reset();
+      if (toSelect.options.length > 1) toSelect.selectedIndex = 1;
+      await loadMailbox();
+      sendStatus.textContent = 'Message sent.';
+    } catch (err) {
+      sendStatus.textContent = `Could not send: ${err?.message || err}`;
+    }
+  });
+  taskForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = teamId();
+    const title = section.querySelector('#tmTaskTitle').value.trim();
+    if (!id || !title) return;
+    boardStatus.textContent = '';
+    try {
+      await (await apiFetch(`/teams/${encodeURIComponent(id)}/board/tasks`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, owner_agent: agentId() }),
+      })).json();
+      taskForm.reset();
+      await loadBoard();
+    } catch (err) {
+      boardStatus.textContent = `Could not add task: ${err?.message || err}`;
+    }
+  });
+  section.querySelector('#tmRestart')?.addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    const id = teamId();
+    const aid = agentId();
+    const task = section.querySelector('#tmRestartTask').value.trim();
+    if (!id || !aid || !task) {
+      monitorStatus.textContent = 'Pick an agent and write a restart task first.';
+      return;
+    }
+    btn.disabled = true;
+    monitorStatus.textContent = `Restarting ${aid}…`;
+    try {
+      const data = await (await apiFetch(`/teams/${encodeURIComponent(id)}/monitor/${encodeURIComponent(aid)}/restart`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task }),
+      })).json();
+      monitorStatus.textContent = data.error ? `Restart failed: ${data.error}` : `Restarted ${aid} — new run ${data.run_id}.`;
+      section.querySelector('#tmRestartTask').value = '';
+      await loadMonitor();
+    } catch (err) {
+      monitorStatus.textContent = `Could not restart: ${err?.message || err}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  await refreshAll();
+  pollTimer = setInterval(() => {
+    if (!bodyEl.isConnected) {
+      clearInterval(pollTimer);
+      return;
+    }
+    loadMonitor().catch(() => {});
+  }, 5000);
 }
 
 /** P3-13: team templates (ready-made rosters) + roster export/import.

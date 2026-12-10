@@ -262,6 +262,7 @@ from .api_routes.teams_routes import (  # noqa: F401
     get_teams,
     run_team_endpoint,
 )
+from .api_routes import team_mailbox_routes  # noqa: F401
 from .api_routes.learn_routes import (  # noqa: F401
     answer_feedback,
     create_lesson,

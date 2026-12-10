@@ -512,11 +512,19 @@ async def _run_single_worker(*, worker: dict, workers: list[dict],  # noqa: PLR0
         logger.warning("could not capture diff for %s: %s",
                        worker["id"], exc)
     if run_id is not None:
+        # close_run takes its tokens/cost from ``usage``, not from the
+        # outcome (the stream callers pass the CostMeter snapshot there)
+        # — passing the worker's reported usage is what lands the real
+        # tokens on the durable row. Without it the row recorded 0 even
+        # though the worker reported real tokens (found by the P3-31
+        # monitor, which reads this row).
         await close_run(run_id, user_id, RunOutcome(
             status="error" if outcome.get("error") else "done",
             error=outcome.get("error"),
             steps=outcome.get("steps") or [],
-            tokens=worker["tokens"], cost_usd=worker["cost_usd"]))
+            tokens=worker["tokens"], cost_usd=worker["cost_usd"]),
+            usage={"total_tokens": worker["tokens"],
+                   "cost_usd": worker["cost_usd"]})
     await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
     return worker
 
@@ -890,7 +898,8 @@ async def run_crew(*, user_id: str, task: str, repo: str,  # noqa: PLR0913 — o
         partial=partial, partial_reason=partial_reason)
     await close_run(coordinator_run_id, user_id, RunOutcome(
         status="cancelled" if cancelled else "done",
-        steps=steps, tokens=spent_tokens, cost_usd=spent_cost))
+        steps=steps, tokens=spent_tokens, cost_usd=spent_cost),
+        usage={"total_tokens": spent_tokens, "cost_usd": spent_cost})
     row = await _load_crew(crew_id)
     out = row.to_dict() if row is not None else {"id": crew_id}
     out["spent_tokens"] = spent_tokens

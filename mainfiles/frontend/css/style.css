@@ -3084,6 +3084,23 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .team-card-actions{display:flex; gap:var(--space-3);}
 .team-card-body{padding:var(--space-4) var(--space-6); font-size:var(--text-sm); max-height:320px; overflow-y:auto; white-space:pre-wrap;}
 .team-card-body.assistant-response{white-space:normal;}
+/* P3-31: team mailbox + kanban board + live per-agent monitor. Sangam
+   tokens only; the board is a plain grid, no office-floor metaphor. */
+.teams-mailbox-board{display:flex; flex-direction:column; gap:var(--space-5); margin-top:var(--space-6); padding-top:var(--space-5); border-top:1px solid var(--border-soft);}
+.tm-agent-row{display:flex; align-items:end; gap:var(--space-4);}
+.tm-agent-row label{display:flex; flex-direction:column; gap:var(--space-2);}
+.tm-mailbox,.tm-board,.tm-monitor{display:flex; flex-direction:column; gap:var(--space-4);}
+.tm-mailbox-tabs{display:flex; gap:var(--space-3);}
+.tm-message{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4); margin-bottom:var(--space-3); display:flex; flex-direction:column; gap:var(--space-2);}
+.tm-message p{margin:0; white-space:pre-wrap;}
+.tm-send{display:flex; flex-direction:column; gap:var(--space-3);}
+.tm-board-cols{display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:var(--space-4);}
+.tm-board-col{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4); display:flex; flex-direction:column; gap:var(--space-3); min-width:0;}
+.tm-board-col h5{margin:0; font-size:var(--text-sm);}
+.tm-card{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); display:flex; flex-direction:column; gap:var(--space-2); background:var(--surface-sunken);}
+.tm-card strong{overflow-wrap:anywhere;}
+.tm-monitor-table{width:100%; border-collapse:collapse; font-size:var(--text-sm);}
+.tm-monitor-table th,.tm-monitor-table td{padding:var(--space-3); border-bottom:1px solid var(--border-soft); text-align:left; vertical-align:middle;}
 .team-card-body:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
 .provider-health{font-size:var(--text-label); padding:var(--space-1) var(--space-3); border-radius:var(--radius-pill); text-transform:uppercase; letter-spacing:.04em;}
 .provider-health-open{background:var(--danger-bg); color:var(--danger);}
