@@ -287,7 +287,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `extensions_routes.py` | Extensions (`/extensions`, enable/disable) |
 | `features_routes.py` | Feature flags (`/features`, toggles) |
 | `files_routes.py` | Document upload (validation → storage → extraction → RAG index) |
-| `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) |
+| `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) + provider-model scoring against this machine (Phase 3 P3-19: `GET /models/recommend`, `GET /models/advisor/providers`) |
 | `gateway_routes.py` | Smart gateway (`/gateway/status`, config, sync) |
 | `goals_routes.py` | Goals + tasks (`/goals`, `/tasks`) |
 | `image_routes.py` | Image generation + analysis/edit (`/image/*`, incl. `/image/analyze`, `/image/edit`) |
@@ -316,7 +316,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `redteam_routes.py` | Red-team guardrail probing (Phase 3 P3-5): probe list (`/redteam/probes`), run corpus (`/redteam/run`) |
 | `runs_routes.py` | Runs (`/runs`, `/runs/live`, live run board `GET …/runs/{run_id}/board`, pre-run estimate `POST /runs/estimate`) (Phase 3 P3-11) |
 | `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`); PoC-validated review (`/security-review/poc-run`, `/security-review/taxonomy`) (Phase 3 P3-14) |
-| `writing_routes.py` | Writing Studio (Phase 3 P3-6): invisible-char purge, BibTeX citations, tone rewrite, comment-only rewrite (`/writing/*`) |
+| `writing_routes.py` | Writing Studio (Phase 3 P3-6): invisible-char purge, BibTeX citations, tone rewrite, comment-only rewrite (`/writing/*`) + writing polish check/apply (Phase 3 P3-20) |
 | `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) + browser judge, secret redaction and ultrafast mode (Phase 3 P3-17) |
 | `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
 | `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) |
@@ -1744,6 +1744,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/writing/citation` | Yes | Generate a BibTeX citation from title/author/year/venue metadata (Phase 3 P3-6) |
 | POST | `/api/writing/rewrite` | Yes | Rewrite text in a tone preset via the configured provider (Phase 3 P3-6) |
 | POST | `/api/writing/rewrite-comments` | Yes | Rewrite code comments/docstrings only in a chosen persona; refuses with 422 if non-comment code changes (Phase 3 P3-6) |
+| POST | `/api/writing/polish` | Yes | Writing polish check (Phase 3 P3-20): offline grammar check over a draft; returns suggestions with spans + replacements (fix/review), engine + not_checked honesty fields; stateless, opt-in, English only |
+| POST | `/api/writing/polish/apply` | Yes | Apply accepted writing-polish suggestions to text; span-verified (mismatches skipped with a reason) (Phase 3 P3-20) |
 | POST | `/api/security-review/scan` | Yes | Scan pasted code for hardcoded secrets, injection sinks, unsafe deserialization and path traversal; findings carry severity + redacted evidence (Phase 3 P3-7) |
 | GET | `/api/security-review/routing-benchmark` | Yes | Run the skill-router regression benchmark; returns pass/fail counts (Phase 3 P3-7) |
 | POST | `/api/security-review/poc-run` | Yes | PoC-validated security review, recon → exploit → validate → report; only validated findings reported, with CVSS + OWASP + fix patch (Phase 3 P3-14) |
@@ -1892,6 +1894,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/models/hardware` | Yes | Host CPU/RAM/VRAM detection; VRAM unknown unless nvidia-smi answers (Batch 7) |
 | GET | `/api/models/catalogue` | Yes | Built-in model catalogue estimates, embeddings marked non-runnable (Batch 7) |
 | POST | `/api/models/recommend` | Yes | Ranked fit/speed/quality/context recommendations (Batch 7); Batch 13 adds shown per-use-case weights, weighted scores, bandwidth speed estimate, measured-benchmark override |
+| GET | `/api/models/recommend` | Yes | Scriptable recommend-JSON (Phase 3 P3-19): same ranked fit/speed/quality/context payload as POST, via query params for curl/agents |
+| GET | `/api/models/advisor/providers` | Yes | Configured providers' models scored against this machine (Phase 3 P3-19): local Ollama models matched to the catalogue, cloud models marked remote, Ollama reachability probe |
 | POST | `/api/models/route` | Yes | smart-gateway strategy choice (priority / cost-optimized / headroom / quota-weighted / round-robin / fail-closed) with reasons + session pinning (Batch 13) |
 | POST | `/api/models/benchmark` | Yes | Timed generation via provider stream; local-only unless allow_remote=true (Batch 7) |
 | GET | `/api/models/benchmarks` | Yes | Stored benchmark results, newest first (Batch 7) |

@@ -193,7 +193,9 @@ def test_docs_table_matches_live_routes():
     # batch does not touch ARCHITECTURE.md), so the set-equality
     # assertion below reports exactly those rows missing until they land.
     assert len(live) == 669, f"expected 669 live routes, found {len(live)}"
-    assert len(table) == 665, f"expected 665 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
+    # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
+    assert len(table) == 669, f"expected 669 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
