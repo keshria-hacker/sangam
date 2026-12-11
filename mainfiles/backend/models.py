@@ -884,6 +884,43 @@ class Automation(Base):
     last_run: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     next_run: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    # P7-10 programmable automations: optional end date (after it the
+    # automation disables itself instead of firing), the persisted
+    # check state (last value hash/excerpt/condition — the cheap check
+    # compares against this so the model runs only on change), and run
+    # counters backing the max-runs / max-model-runs caps.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    check_state_json: Mapped[str] = mapped_column(Text, default="{}")
+    total_runs: Mapped[int] = mapped_column(default=0)
+    model_runs: Mapped[int] = mapped_column(default=0)
+
+
+class AutomationRun(Base):
+    """One execution of an automation (P7-10 run history).
+
+    Recorded for every execution — changed, unchanged, baseline,
+    failed, expired, capped, budget-blocked — with the check state
+    before/after and a bounded diff, so the history shows exactly
+    why the model did or did not run. ``model_invoked`` is the
+    no-silent-spend evidence: unchanged checks record False.
+    """
+
+    __tablename__ = "automation_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    automation_id: Mapped[str] = mapped_column(
+        ForeignKey("automations.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    changed: Mapped[bool] = mapped_column(default=False)
+    model_invoked: Mapped[bool] = mapped_column(default=False)
+    state_before_json: Mapped[str] = mapped_column(Text, default="{}")
+    state_after_json: Mapped[str] = mapped_column(Text, default="{}")
+    diff_text: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), index=True)
 
 class Workflow(Base):
     """Visual DAG workflow (Phase 3, all-in-one plan).

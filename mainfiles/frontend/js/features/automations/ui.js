@@ -30,9 +30,17 @@ async function getModels() {
 
 function triggerLabel(trigger) {
   if (trigger === 'hourly') return 'Every hour';
-  if (trigger === 'daily') return 'Every day';
   if (trigger === 'weekly') return 'Every week';
+  const day = /^(daily|weekdays|weekends)(?:@(\d{2}:\d{2}))?$/.exec(trigger || '');
+  if (day) {
+    const base = day[1] === 'daily' ? 'Every day' : day[1] === 'weekdays' ? 'Weekdays' : 'Weekends';
+    return day[2] ? `${base} at ${day[2]} UTC` : base;
+  }
   return trigger; // cron expression
+}
+
+function isDayTrigger(trigger) {
+  return /^(daily|weekdays|weekends)(@\d{2}:\d{2})?$/.test(trigger || '');
 }
 
 /** Humanize a next-run ISO timestamp relative to now. */
@@ -322,7 +330,7 @@ async function loadAutomations(bodyEl) {
       return;
     }
     wrap.innerHTML = autos.map((a) => {
-      const isCron = !['hourly', 'daily', 'weekly'].includes(a.trigger);
+      const isCron = !['hourly', 'weekly'].includes(a.trigger) && !isDayTrigger(a.trigger);
       const icon = a.action === 'agent' ? 'fa-robot' : a.action === 'briefing' ? 'fa-newspaper' : a.action === 'backup' ? 'fa-box-archive' : 'fa-comment';
       return `
       <div class="hub-card${a.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(a.id)}">
@@ -337,7 +345,11 @@ async function loadAutomations(bodyEl) {
         <div class="hub-tools">
           <span class="auto-badge" title="${escapeHtml(triggerLabel(a.trigger))}"><i class="fa-solid fa-clock"></i> ${escapeHtml(isCron ? a.trigger : triggerLabel(a.trigger))}</span>
           <span class="auto-badge"><i class="fa-solid ${icon}"></i> ${escapeHtml(a.action)}</span>
+          ${a.config?.check ? `<span class="auto-badge" title="Cheap check first — the action runs only on change"><i class="fa-solid fa-magnifying-glass"></i> check: ${escapeHtml(a.config.check.kind)}</span>` : ''}
+          ${a.expires_at ? `<span class="auto-badge" title="End date"><i class="fa-solid fa-flag-checkered"></i> ${a.expired ? 'expired' : 'ends'} ${escapeHtml(String(a.expires_at).slice(0, 10))}</span>` : ''}
+          <span class="auto-badge" title="Total runs / model runs">${a.total_runs || 0} runs · ${a.model_runs || 0} model</span>
         </div>
+        ${a.check_state?.excerpt ? `<div class="auto-runs"><span title="Last checked value">Last check: ${escapeHtml(String(a.check_state.excerpt).slice(0, 80))}</span></div>` : ''}
         <div class="auto-runs">
           <span title="Last run"><i class="fa-solid fa-history"></i> ${escapeHtml(humanizeLast(a.last_run))}</span>
           <span title="Next run"><i class="fa-solid fa-calendar-clock"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
@@ -345,6 +357,7 @@ async function loadAutomations(bodyEl) {
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="run"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play"></i> Run now</button>
           ${a.action === 'briefing' ? '<button class="btn-secondary btn-sm" data-act="briefings"><i class="fa-solid fa-newspaper"></i> Deliveries</button>' : ''}
+          <button class="btn-secondary btn-sm" data-act="history"><i class="fa-solid fa-list"></i> History</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash"></i></button>
         </div>
@@ -364,7 +377,8 @@ async function loadAutomations(bodyEl) {
           const result = await (await apiFetch(`/automations/${encodeURIComponent(id)}/run`, { method: 'POST' })).json();
           if (!result.ok) throw new Error(result.error || 'The server could not run this automation.');
           if (bodyEl.isConnected) {
-            showToast({ type: 'success', title: result.note ? 'Automation submitted' : 'Automation completed', message: result.note });
+            const titles = { unchanged: 'Checked — nothing changed', baseline: 'Check baseline recorded', changed: 'Change detected — automation ran', expired: 'Automation expired', capped: 'Automation hit its run cap' };
+            showToast({ type: 'success', title: titles[result.status] || (result.note ? 'Automation submitted' : 'Automation completed'), message: result.detail || result.note });
             await loadAutomations(bodyEl);
           }
         } catch (err) {
@@ -384,14 +398,14 @@ async function loadAutomations(bodyEl) {
         toggle.disabled = true;
         try {
           const path = `/automations/${encodeURIComponent(id)}`;
-          const { name, trigger, action, config } = await (await apiFetch(path)).json();
+          const { name, trigger, action, config, expires_at } = await (await apiFetch(path)).json();
           if (!config || typeof config !== 'object' || Array.isArray(config)) {
             throw new Error('The automation’s settings are unavailable.');
           }
           await apiFetch(path, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, trigger, action, config, enabled }),
+            body: JSON.stringify({ name, trigger, action, config, enabled, expires_at: expires_at || null }),
           });
           showToast({ type: 'success', title: enabled ? 'Automation enabled' : 'Automation paused' });
           await loadAutomations(bodyEl);
@@ -421,6 +435,9 @@ async function loadAutomations(bodyEl) {
       });
       card.querySelector('[data-act="briefings"]')?.addEventListener('click', () => {
         void renderBriefings(bodyEl, auto);
+      });
+      card.querySelector('[data-act="history"]')?.addEventListener('click', () => {
+        void renderHistory(bodyEl, auto);
       });
     });
   } catch (e) {
@@ -466,6 +483,32 @@ async function renderBriefings(bodyEl, auto) {
   }
 }
 
+// P7-10: run history with check state diffs — shows exactly why the
+// model did or did not run on each execution.
+async function renderHistory(bodyEl, auto) {
+  const mount = bodyEl.querySelector('#autoDeliveries');
+  if (!mount) return;
+  mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(auto.name)}</h4><p class="settings-hint">Loading…</p></div>`;
+  try {
+    const { runs } = await (await apiFetch(`/automations/${encodeURIComponent(auto.id)}/runs`)).json();
+    if (!runs.length) {
+      mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(auto.name)}</h4><p class="settings-hint">No runs yet. Use Run now, or wait for the schedule.</p></div>`;
+      return;
+    }
+    mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(auto.name)}</h4>
+      <div class="lib-grid">${runs.map((r) => `
+        <div class="lib-card">
+          <div class="lib-card-head"><strong>${escapeHtml(r.status.replaceAll('_', ' '))}</strong>
+            <span class="auto-badge">${r.model_invoked ? 'model ran' : 'no model call'}</span></div>
+          ${r.detail ? `<p class="settings-hint">${escapeHtml(r.detail)}</p>` : ''}
+          ${r.diff ? `<pre class="lib-template-body">${escapeHtml(r.diff.slice(0, 600))}</pre>` : ''}
+          <div class="lib-card-meta settings-hint">${escapeHtml(humanizeLast(r.created_at))}</div>
+        </div>`).join('')}</div></div>`;
+  } catch (err) {
+    mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(auto.name)}</h4><p class="settings-hint">Could not load history: ${escapeHtml(err?.message || err)}</p></div>`;
+  }
+}
+
 async function openForm(bodyEl, auto) {
   const wrap = bodyEl.querySelector('#autoFormWrap');
   if (wrap.querySelector('[aria-busy="true"]')) return;
@@ -482,8 +525,12 @@ async function openForm(bodyEl, auto) {
   const isEdit = !!auto;
   const cfg = auto?.config || {};
   const trigger = auto?.trigger || 'daily';
-  const isCron = !['hourly', 'daily', 'weekly'].includes(trigger);
+  const isCron = !['hourly', 'weekly'].includes(trigger) && !isDayTrigger(trigger);
+  const dayParts = /^(daily|weekdays|weekends)(?:@(\d{2}:\d{2}))?$/.exec(trigger);
+  const triggerChoice = isCron ? 'custom' : (dayParts ? dayParts[1] : trigger);
+  const scheduleTime = dayParts?.[2] || '';
   const action = auto?.action || 'agent';
+  const check = cfg.check || {};
 
   wrap.innerHTML = `
     <form class="hub-form" id="autoForm">
@@ -491,11 +538,17 @@ async function openForm(bodyEl, auto) {
       <label>Name<input type="text" name="name" required maxlength="200" value="${escapeHtml(auto?.name || '')}" class="provider-key-input" placeholder="e.g. Morning brief"></label>
       <label>Trigger
         <select name="trigger" id="autoTrigger" class="provider-key-input">
-          <option value="hourly"${trigger === 'hourly' ? ' selected' : ''}>Hourly</option>
-          <option value="daily"${trigger === 'daily' ? ' selected' : ''}>Daily</option>
-          <option value="weekly"${trigger === 'weekly' ? ' selected' : ''}>Weekly</option>
+          <option value="hourly"${triggerChoice === 'hourly' ? ' selected' : ''}>Hourly</option>
+          <option value="daily"${triggerChoice === 'daily' ? ' selected' : ''}>Daily</option>
+          <option value="weekdays"${triggerChoice === 'weekdays' ? ' selected' : ''}>Weekdays (Mon–Fri)</option>
+          <option value="weekends"${triggerChoice === 'weekends' ? ' selected' : ''}>Weekends (Sat–Sun)</option>
+          <option value="weekly"${triggerChoice === 'weekly' ? ' selected' : ''}>Weekly</option>
           <option value="custom"${isCron ? ' selected' : ''}>Custom (cron)</option>
         </select>
+      </label>
+      <label id="autoTimeWrap" class="${dayParts ? '' : 'hidden'}">Time of day (UTC, optional)
+        <input type="time" name="schedule_time" value="${escapeHtml(scheduleTime)}" class="provider-key-input">
+        <small class="settings-hint">For daily / weekdays / weekends. Leave empty to run at the time you create it.</small>
       </label>
       <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Cron expression
         <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Cron expression">
@@ -531,6 +584,39 @@ async function openForm(bodyEl, auto) {
         <label>Keep newest<input type="number" name="backup_retention" min="1" max="100" value="${escapeHtml(String(cfg.retention || 7))}" class="provider-key-input"></label>
         <small class="settings-hint">Snapshots the database and vector index, then proves the restore. Success and failure follow your backup notification events.</small>
       </div>
+      <fieldset class="hub-tools-field"><legend>Check first (optional) — run only on change</legend>
+        <small class="settings-hint">A cheap check runs on schedule; the action — and any model spend — happens only when the checked value changes. The first check records a baseline.</small>
+        <label>Check
+          <select name="check_kind" id="autoCheckKind" class="provider-key-input">
+            <option value=""${!check.kind ? ' selected' : ''}>No check — run every time</option>
+            <option value="url"${check.kind === 'url' ? ' selected' : ''}>Web page text (URL)</option>
+            <option value="file"${check.kind === 'file' ? ' selected' : ''}>Workspace file</option>
+            <option value="internal"${check.kind === 'internal' ? ' selected' : ''}>Sangam counts</option>
+          </select>
+        </label>
+        <div id="autoCheckFields" class="${check.kind ? '' : 'hidden'}">
+          <label>URL<input type="url" name="check_url" value="${escapeHtml(check.url || '')}" class="provider-key-input" placeholder="https://example.com/status"></label>
+          <label>File path (inside workspace)<input type="text" name="check_path" value="${escapeHtml(check.path || '')}" class="provider-key-input" placeholder="notes/watch.txt"></label>
+          <label>Count
+            <select name="check_source" class="provider-key-input">
+              ${['tasks', 'chats', 'files', 'workflows'].map((src) => `<option value="${src}"${check.source === src ? ' selected' : ''}>${src === 'tasks' ? 'Open tasks' : src === 'workflows' ? 'Workflow runs needing attention' : src[0].toUpperCase() + src.slice(1)}</option>`).join('')}
+            </select>
+          </label>
+          <label>Fire when
+            <select name="check_compare" class="provider-key-input">
+              ${[['changed', 'Value changes'], ['contains', 'Value contains text'], ['not_contains', 'Value stops containing text'], ['gt', 'Number greater than'], ['gte', 'Number at least'], ['lt', 'Number less than'], ['lte', 'Number at most']].map(([v, label]) => `<option value="${v}"${(check.compare || 'changed') === v ? ' selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </label>
+          <label>Text / number threshold<input type="text" name="check_threshold" value="${escapeHtml(String(check.threshold ?? ''))}" class="provider-key-input" placeholder="Only for contains / number comparisons"></label>
+          <label>Extract pattern (optional regex, group 1)<input type="text" name="check_extract" value="${escapeHtml(check.extract_regex || '')}" class="provider-key-input" placeholder="Price: ([0-9.]+)"></label>
+          <label class="popover-check"><input type="checkbox" name="check_fire_first"${check.fire_on_first ? ' checked' : ''}> <span><strong>Run on first check too</strong><small>Otherwise the first check only records a baseline</small></span></label>
+          <label class="popover-check"><input type="checkbox" name="check_notify"${check.notify_on_change !== false ? ' checked' : ''}> <span><strong>Notify on change</strong><small>Unchanged checks never notify</small></span></label>
+        </div>
+      </fieldset>
+      <label>End date (optional)<input type="date" name="expires_at" value="${escapeHtml(String(auto?.expires_at || '').slice(0, 10))}" class="provider-key-input">
+        <small class="settings-hint">After this date the automation disables itself instead of running.</small></label>
+      <label>Max runs (optional)<input type="number" name="max_runs" min="1" max="10000" value="${escapeHtml(String(cfg.max_runs || ''))}" class="provider-key-input" placeholder="No cap"></label>
+      <label>Max model runs (optional)<input type="number" name="max_model_runs" min="1" max="10000" value="${escapeHtml(String(cfg.max_model_runs || ''))}" class="provider-key-input" placeholder="No cap"></label>
       <label class="popover-check"><input type="checkbox" name="enabled"${auto?.enabled ?? true ? ' checked' : ''}> <span><strong>Enabled</strong><small>Run on schedule</small></span></label>
       <div class="hub-form-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save' : 'Create'}</button>
@@ -578,6 +664,11 @@ async function openForm(bodyEl, auto) {
 
   triggerSel?.addEventListener('change', () => {
     cronWrap.classList.toggle('hidden', triggerSel.value !== 'custom');
+    wrap.querySelector('#autoTimeWrap')?.classList.toggle(
+      'hidden', !['daily', 'weekdays', 'weekends'].includes(triggerSel.value));
+  });
+  wrap.querySelector('#autoCheckKind')?.addEventListener('change', (e) => {
+    wrap.querySelector('#autoCheckFields')?.classList.toggle('hidden', !e.target.value);
   });
   actionSel?.addEventListener('change', () => {
     agentFields.classList.toggle('hidden', actionSel.value !== 'agent');
@@ -609,6 +700,9 @@ async function openForm(bodyEl, auto) {
         showToast({ type: 'error', title: 'Cron expression required' });
         return;
       }
+    } else if (['daily', 'weekdays', 'weekends'].includes(triggerChoice)) {
+      const time = (fd.get('schedule_time') || '').trim();
+      if (time) triggerVal = `${triggerChoice}@${time}`;
     }
     const actionVal = fd.get('action');
     const config = savedAction === actionVal ? { ...savedConfig } : {};
@@ -639,12 +733,37 @@ async function openForm(bodyEl, auto) {
       }
       config.message = message;
     }
+    const checkKind = fd.get('check_kind');
+    if (checkKind) {
+      const compare = fd.get('check_compare') || 'changed';
+      const rawThreshold = (fd.get('check_threshold') || '').trim();
+      const nextCheck = {
+        kind: checkKind, compare,
+        fire_on_first: !!fd.get('check_fire_first'),
+        notify_on_change: !!fd.get('check_notify'),
+      };
+      if (checkKind === 'url') nextCheck.url = (fd.get('check_url') || '').trim();
+      if (checkKind === 'file') nextCheck.path = (fd.get('check_path') || '').trim();
+      if (checkKind === 'internal') nextCheck.source = fd.get('check_source');
+      if (['gt', 'gte', 'lt', 'lte'].includes(compare)) nextCheck.threshold = Number(rawThreshold);
+      else if (compare !== 'changed') nextCheck.threshold = rawThreshold;
+      const extract = (fd.get('check_extract') || '').trim();
+      if (extract) nextCheck.extract_regex = extract;
+      config.check = nextCheck;
+    } else {
+      delete config.check;
+    }
+    for (const capKey of ['max_runs', 'max_model_runs']) {
+      const raw = (fd.get(capKey) || '').trim();
+      if (raw) config[capKey] = Number(raw); else delete config[capKey];
+    }
     const payload = {
       name: fd.get('name'),
       trigger: triggerVal,
       action: actionVal,
       config,
       enabled: !!fd.get('enabled'),
+      expires_at: (fd.get('expires_at') || '').trim() || null,
     };
     const submitted = fingerprint();
     const updating = Boolean(automationId);

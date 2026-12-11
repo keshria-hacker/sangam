@@ -12,11 +12,32 @@ time (5-field: minute hour day-of-month month day-of-week; lists,
 ranges and steps; standard dom/dow OR semantics when both are
 restricted) in UTC, matching the UTC ``next_run`` storage. Before this,
 any 5-field expression scheduled now+1h, so ``0 9 * * 1`` fired hourly.
+
+Phase 7 P7-10 (programmable automations, idea-level adaptation):
+an automation may carry a cheap declarative ``check`` in its config
+(URL text / workspace file / internal counts, optional regex extract
+and comparison). The check runs first against the persisted state;
+the action — and any model spend — happens only when the check
+detects a change (edge-triggered for threshold/contains comparisons,
+first run is a baseline unless ``fire_on_first``). Every execution
+records an ``AutomationRun`` history row with state before/after and
+a bounded diff. Automations gain an optional expiry/end date,
+weekday/weekend schedules (``weekdays``, ``weekends``, optionally
+``@HH:MM`` UTC, as is ``daily@HH:MM``), run/model-run caps, a
+budget gate before agent runs, and a due-automation tick in the
+existing opt-in scheduler (``SANGAM_RUN_TRIGGERS=1``) so a schedule
+actually fires without a separate trigger row. Deliberately no
+arbitrary-code check: declarative checks cover the watch-this cases
+without executing user code on a timer.
 """
 from __future__ import annotations
 
+import difflib
+import hashlib
 import json
-from datetime import datetime, timedelta, UTC
+import re
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 # SG-0724 (D-WF2-7): the sections a briefing digest may include.
@@ -27,14 +48,112 @@ WORKFLOW_ATTENTION_STATUSES = ("failed", "paused", "awaiting_input", "interrupte
 OPEN_TASK_STATUSES = ("todo", "in_progress", "in_review", "blocked")
 
 
+_DAY_TRIGGER_RE = re.compile(r"^(daily|weekdays|weekends)(?:@([01]\d|2[0-3]):([0-5]\d))?$")
+
+
+def _is_day_trigger(trigger: Any) -> bool:
+    return isinstance(trigger, str) and _DAY_TRIGGER_RE.match(trigger.strip()) is not None
+
+
 def validate_automation(trigger: str, action: str) -> str | None:
     """Return error message or None if valid."""
-    valid_triggers = {"hourly", "daily", "weekly"}
-    if trigger not in valid_triggers and not _is_cron(trigger):
-        return f"Invalid trigger: {trigger}. Use hourly/daily/weekly or cron."
+    valid_triggers = {"hourly", "weekly"}
+    if trigger not in valid_triggers and not _is_day_trigger(trigger) \
+            and not _is_cron(trigger):
+        return (f"Invalid trigger: {trigger}. Use hourly/daily/weekly/"
+                "weekdays/weekends (optionally @HH:MM UTC) or cron.")
     if action not in {"agent", "chat", "briefing", "backup", "dependency-brief"}:
         return f"Invalid action: {action}. Use agent/chat/briefing/backup/dependency-brief."
     return None
+
+
+# ---------------------------------------------------------------------------
+# P7-10: declarative check config
+# ---------------------------------------------------------------------------
+
+CHECK_KINDS = ("url", "file", "internal")
+CHECK_SOURCES = ("tasks", "chats", "files", "workflows")
+CHECK_COMPARES = ("changed", "contains", "not_contains",
+                  "gt", "gte", "lt", "lte")
+_NUMERIC_COMPARES = ("gt", "gte", "lt", "lte")
+MAX_CHECK_BYTES = 2 * 1024 * 1024
+MAX_RUN_CAP = 10_000
+
+
+def validate_check_config(config: Any) -> str | None:
+    """Validate the optional P7-10 ``check`` block + run caps.
+
+    Returns an error message or None. No check block is valid (a
+    plain scheduled automation); a present-but-malformed block is
+    refused at save time rather than failing silently on schedule.
+    """
+    if not isinstance(config, dict):
+        return "Automation config must be an object."
+    for cap_key in ("max_runs", "max_model_runs"):
+        cap = config.get(cap_key)
+        if cap is not None and (not isinstance(cap, int)
+                                or isinstance(cap, bool)
+                                or not 1 <= cap <= MAX_RUN_CAP):
+            return f"{cap_key} must be an integer between 1 and {MAX_RUN_CAP}."
+    check = config.get("check")
+    if check is None:
+        return None
+    if not isinstance(check, dict):
+        return "Check config must be an object."
+    kind = check.get("kind")
+    if kind not in CHECK_KINDS:
+        return f"Check kind must be one of: {', '.join(CHECK_KINDS)}."
+    if kind == "url":
+        url = str(check.get("url") or "").strip()
+        if not url.lower().startswith(("http://", "https://")) or len(url) > 2000:
+            return "URL check needs an http(s) URL."
+    elif kind == "file":
+        path = str(check.get("path") or "").strip()
+        if not path or len(path) > 1000:
+            return "File check needs a path inside the workspace."
+    elif check.get("source") not in CHECK_SOURCES:
+        return f"Internal check source must be one of: {', '.join(CHECK_SOURCES)}."
+    compare = check.get("compare", "changed")
+    if compare not in CHECK_COMPARES:
+        return f"Check compare must be one of: {', '.join(CHECK_COMPARES)}."
+    if compare in _NUMERIC_COMPARES:
+        threshold = check.get("threshold")
+        if not isinstance(threshold, (int, float)) or isinstance(threshold, bool):
+            return f"Compare '{compare}' needs a numeric threshold."
+    if compare in ("contains", "not_contains"):
+        if not str(check.get("threshold") or "").strip():
+            return f"Compare '{compare}' needs text to look for."
+    pattern = check.get("extract_regex")
+    if pattern is not None:
+        if not isinstance(pattern, str) or not pattern or len(pattern) > 200:
+            return "extract_regex must be a pattern of at most 200 characters."
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            return f"extract_regex is not a valid pattern: {exc}"
+    for flag in ("fire_on_first", "notify_on_change"):
+        if flag in check and not isinstance(check[flag], bool):
+            return f"Check {flag} must be true or false."
+    return None
+
+
+def parse_expires_at(raw: Any) -> datetime | None:
+    """Parse an expiry/end date: ISO datetime or plain YYYY-MM-DD.
+
+    A plain date means the end of that day (UTC) — "until Friday"
+    includes Friday. Raises ValueError on anything unparseable;
+    None/empty means no expiry.
+    """
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo else raw.replace(tzinfo=UTC)
+    text = str(raw).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        day = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
+        return day + timedelta(days=1) - timedelta(seconds=1)
+    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def validate_briefing_config(config: Any) -> str | None:
@@ -161,16 +280,207 @@ def _cron_next(fields: list[set[int]], expr: str, now: datetime) -> datetime | N
 def parse_schedule(trigger: str, now: datetime | None = None) -> datetime | None:
     """Compute next run time (UTC). ``now`` is injectable for tests."""
     now = now or datetime.now(UTC)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
     if trigger == "hourly":
         return now + timedelta(hours=1)
-    if trigger == "daily":
-        return now + timedelta(days=1)
     if trigger == "weekly":
         return now + timedelta(weeks=1)
+    day_match = _DAY_TRIGGER_RE.match(trigger.strip()) \
+        if isinstance(trigger, str) else None
+    if day_match:
+        kind, hour, minute = day_match.group(1), day_match.group(2), day_match.group(3)
+        if hour is None:
+            # No explicit time: keep the established daily shape
+            # (same time tomorrow) and step to the next matching day.
+            candidate = now + timedelta(days=1)
+        else:
+            candidate = now.replace(hour=int(hour), minute=int(minute),
+                                    second=0, microsecond=0)
+            if candidate <= now:
+                candidate += timedelta(days=1)
+        # weekday(): Mon=0 .. Sun=6.
+        wanted = (range(7) if kind == "daily"
+                  else range(5) if kind == "weekdays" else (5, 6))
+        while candidate.weekday() not in wanted:
+            candidate += timedelta(days=1)
+        return candidate
     fields = _parse_cron(trigger)
     if fields is not None:
         return _cron_next(fields, trigger, now)
     return None
+
+
+def _as_aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def compute_next_run(trigger: str, expires_at: datetime | None = None,
+                     now: datetime | None = None) -> datetime | None:
+    """Next fire time, honouring expiry.
+
+    When the next scheduled fire would fall after the expiry, the
+    automation is instead due AT the expiry moment so the scheduler
+    records the expiry (disable + history + notification) rather
+    than leaving a zombie enabled row that never fires again.
+    """
+    now = now or datetime.now(UTC)
+    nxt = parse_schedule(trigger, now)
+    expiry = _as_aware(expires_at)
+    if expiry is not None and (nxt is None or nxt > expiry):
+        return max(expiry, now)
+    return nxt
+
+
+# ---------------------------------------------------------------------------
+# P7-10: running the cheap check
+# ---------------------------------------------------------------------------
+
+def _check_state(auto: Any) -> dict:
+    try:
+        state = json.loads(getattr(auto, "check_state_json", None) or "{}")
+    except (ValueError, TypeError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+async def _check_value(auto: Any, db: Any, check: dict,
+                       fetcher: Any = None) -> str:
+    """The raw value a check observes. Raises on honest failure
+    (unreachable URL, missing/escaping file) — never invents a value."""
+    kind = check.get("kind")
+    if kind == "url":
+        if fetcher is not None:
+            text = await fetcher(str(check["url"]))
+            return text[0] if isinstance(text, tuple) else str(text)
+        from .ingest_url import fetch_page_text
+
+        text, _content_type = await fetch_page_text(str(check["url"]))
+        return text
+    if kind == "file":
+        from .config import settings
+
+        root = Path(settings.WORKSPACE_ROOT).resolve()
+        raw = Path(str(check["path"])).expanduser()
+        candidate = (raw if raw.is_absolute() else root / raw).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            raise RuntimeError(
+                "File check path must be inside the workspace.") from None
+        if not candidate.is_file():
+            raise RuntimeError(f"File check: no such file: {check['path']}")
+        if candidate.stat().st_size > MAX_CHECK_BYTES:
+            raise RuntimeError("File check: file exceeds the 2 MB check limit.")
+        return candidate.read_bytes().decode("utf-8", errors="replace")
+    # internal: owner-scoped counts + latest row id, so both a count
+    # change and a same-count replacement register as a change.
+    from sqlalchemy import func, select
+
+    user_id = getattr(auto, "user_id", None)
+    source = check.get("source")
+    if source == "tasks":
+        from .goal_models import Task
+
+        stmt = select(func.count(), func.max(Task.id)).where(
+            Task.user_id == user_id, Task.status.in_(OPEN_TASK_STATUSES))
+        label = "open tasks"
+    elif source == "chats":
+        from .models import Chat
+
+        stmt = select(func.count(), func.max(Chat.id)).where(
+            Chat.owner_id == user_id)
+        label = "chats"
+    elif source == "files":
+        from .models import UploadedFile
+
+        stmt = select(func.count(), func.max(UploadedFile.id)).where(
+            UploadedFile.owner_id == user_id,
+            UploadedFile.deletion_pending.is_(False))
+        label = "files"
+    else:  # workflows needing attention
+        from .models import WorkflowRun
+
+        stmt = select(func.count(), func.max(WorkflowRun.id)).where(
+            WorkflowRun.user_id == user_id,
+            WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES))
+        label = "workflow runs needing attention"
+    count, latest = (await db.execute(stmt)).one()
+    return f"{label}: {count} (latest {latest or 'none'})"
+
+
+def _extract(check: dict, value: str) -> str:
+    pattern = check.get("extract_regex")
+    if not pattern:
+        return value
+    match = re.search(pattern, value, re.DOTALL)
+    if match is None:
+        raise RuntimeError(
+            "Check extract pattern did not match the observed value.")
+    return match.group(1) if match.groups() else match.group(0)
+
+
+def _condition(check: dict, extracted: str) -> bool | None:
+    """Edge-trigger condition for threshold/contains compares.
+
+    None for the plain ``changed`` compare (hash comparison decides).
+    A numeric compare over a non-numeric value is an honest check
+    failure, not a silent False.
+    """
+    compare = check.get("compare", "changed")
+    if compare == "changed":
+        return None
+    if compare in ("contains", "not_contains"):
+        present = str(check.get("threshold") or "") in extracted
+        return present if compare == "contains" else not present
+    try:
+        number = float(str(extracted).strip().replace(",", ""))
+    except ValueError:
+        raise RuntimeError(
+            f"Check value {extracted[:80]!r} is not numeric, so the "
+            f"'{compare}' comparison cannot run.") from None
+    threshold = float(check["threshold"])
+    return {"gt": number > threshold, "gte": number >= threshold,
+            "lt": number < threshold, "lte": number <= threshold}[compare]
+
+
+def _state_for(check: dict, extracted: str, condition: bool | None) -> dict:
+    return {
+        "hash": hashlib.sha256(extracted.encode("utf-8")).hexdigest(),
+        "excerpt": extracted[:500],
+        "condition": condition,
+        "checked_at": datetime.now(UTC).isoformat(),
+    }
+
+
+def _diff_text(before: dict, after: dict) -> str:
+    old = str(before.get("excerpt") or "")
+    new = str(after.get("excerpt") or "")
+    if old == new:
+        return (f"Condition changed: {before.get('condition')} → "
+                f"{after.get('condition')} (value: {new[:200]})")
+    lines = list(difflib.unified_diff(
+        old.splitlines(), new.splitlines(),
+        fromfile="before", tofile="after", lineterm="", n=2))
+    diff = "\n".join(lines) if lines else f"{old[:200]} → {new[:200]}"
+    return diff[:2000]
+
+
+def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
+                status: str, changed: bool = False,
+                model_invoked: bool = False, before: dict | None = None,
+                after: dict | None = None, diff: str = "",
+                detail: str = "") -> None:
+    from .models import AutomationRun
+
+    db.add(AutomationRun(
+        id=run_id, automation_id=auto_id, user_id=user_id or "",
+        status=status, changed=changed, model_invoked=model_invoked,
+        state_before_json=json.dumps(before or {}),
+        state_after_json=json.dumps(after or {}),
+        diff_text=diff[:2000], detail=detail[:1000]))
 
 
 async def execute_automation(auto: Any, db: Any) -> dict:
@@ -237,20 +547,187 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             return f"recipient {recipient['model']} ({recipient['provider']})"
         return "no provider call"
 
+    # -- P7-10 pre-phase: expiry, caps, cheap check, budget gate. --
+    # Nothing here calls a model. The action below runs only when
+    # there is no check, or the check detected a change.
+    expires_at = _as_aware(getattr(auto, "expires_at", None))
+    check_cfg = config.get("check") if isinstance(config.get("check"), dict) else None
+    before_state = _check_state(auto)
+    after_state: dict = {}
+    diff = ""
+    changed: bool | None = None
+    check_error: Exception | None = None
+    now = datetime.now(UTC)
+
+    def _advance(target: Any) -> None:
+        """Stamp last/next run; disable when a cap is now reached."""
+        target.last_run = datetime.now(UTC)
+        max_runs = config.get("max_runs")
+        if isinstance(max_runs, int) and (target.total_runs or 0) >= max_runs:
+            target.enabled = False
+            target.next_run = None
+        else:
+            target.next_run = compute_next_run(auto_trigger, expires_at)
+
+    async def _finish_early(status: str, *, ok: bool, detail: str,
+                            notify: bool, disable: bool = False,
+                            count_run: bool = True) -> dict:
+        if count_run:
+            auto.total_runs = (auto.total_runs or 0) + 1
+        if disable:
+            auto.enabled = False
+            auto.next_run = None
+            auto.last_run = datetime.now(UTC)
+        else:
+            _advance(auto)
+        _record_run(db, run_id=run_id, auto_id=auto_id, user_id=user_id,
+                    status=status, changed=bool(changed),
+                    before=before_state, after=after_state,
+                    diff=diff, detail=detail)
+        if notify:
+            from .notifications import dedup_key_for_automation_run, record_notification
+
+            await record_notification(
+                db, user_id=user_id,
+                dedup_key=dedup_key_for_automation_run(auto_id, run_id),
+                kind="automation_completed" if ok else "automation_failed",
+                title=f"Automation {auto_name}: {status.replace('_', ' ')}",
+                body=detail, source_type="automation",
+                source_id=auto_id, run_id=run_id)
+        db.add(audit_row(
+            run_id=run_id, user_id=user_id or "", action="automation.run",
+            summary=(f"Automation {auto_name} ({auto_action}) {status}: "
+                     f"{detail} — no provider call.")))
+        await db.commit()
+        return {"ok": ok, "status": status, "changed": bool(changed),
+                "model_invoked": False, "diff": diff, "detail": detail,
+                "run_id": run_id, "recipient": None,
+                "recipient_note": "no provider call",
+                **({} if ok else {"error": detail})}
+
+    if expires_at is not None and now >= expires_at:
+        return await _finish_early(
+            "expired", ok=True, disable=True, count_run=False, notify=True,
+            detail=(f"'{auto_name}' reached its end date "
+                    f"({expires_at.isoformat()}) and was disabled. "
+                    "It did not run."))
+    max_runs_cap = config.get("max_runs")
+    if isinstance(max_runs_cap, int) and (auto.total_runs or 0) >= max_runs_cap:
+        return await _finish_early(
+            "capped", ok=True, disable=True, count_run=False, notify=True,
+            detail=(f"'{auto_name}' reached its run cap "
+                    f"({max_runs_cap}) and was disabled. It did not run."))
+
+    if check_cfg is not None:
+        try:
+            raw_value = await _check_value(auto, db, check_cfg)
+            extracted = _extract(check_cfg, raw_value)
+            condition = _condition(check_cfg, extracted)
+            after_state = _state_for(check_cfg, extracted, condition)
+        except Exception as exc:  # noqa: BLE001 — recorded + raised below
+            check_error = exc
+        if check_error is None:
+            first = not before_state.get("hash")
+            if condition is None:  # plain changed compare
+                changed = (not first
+                           and after_state["hash"] != before_state.get("hash"))
+            else:  # edge-triggered: fire on entering the condition
+                changed = bool(condition) and (
+                    first or not before_state.get("condition"))
+            if first and check_cfg.get("fire_on_first"):
+                changed = True if condition is None else bool(condition)
+            diff = _diff_text(before_state, after_state) if not first else ""
+            if not changed:
+                # Baseline / unchanged: persist state, record history,
+                # spend nothing, notify nobody (that is the point).
+                auto.check_state_json = json.dumps(after_state)
+                status = "baseline" if first else "unchanged"
+                return await _finish_early(
+                    status, ok=True, notify=False,
+                    detail=("Check baseline recorded; the action will run "
+                            "only when this changes."
+                            if first else
+                            "Check ran; nothing changed, so the action "
+                            "and any model call were skipped."))
+            # Changed: caps + budget gate BEFORE any model spend.
+            max_model_cap = config.get("max_model_runs")
+            if auto_action == "agent" and isinstance(max_model_cap, int) \
+                    and (auto.model_runs or 0) >= max_model_cap:
+                return await _finish_early(
+                    "capped", ok=True, disable=True, notify=True,
+                    detail=(f"Change detected in '{auto_name}', but it "
+                            f"reached its model-run cap ({max_model_cap}) "
+                            "and was disabled without calling the model."))
+            if auto_action == "agent":
+                from .run_guardrails import check_budget, worst_case_estimate
+
+                estimate = worst_case_estimate(
+                    str(config.get("task") or "") + diff, steps=5,
+                    model_id=model_id or None)
+                verdict = await check_budget(
+                    db, user_id or "", "global",
+                    estimated_tokens=estimate["estimated_tokens"],
+                    estimated_cost_usd=estimate["estimated_cost_usd"])
+                if not verdict.allowed:
+                    # State deliberately NOT advanced: the change is
+                    # still pending and will retry on the next run.
+                    return await _finish_early(
+                        "budget_blocked", ok=False, notify=True,
+                        detail=(f"Change detected in '{auto_name}', but "
+                                f"the model was not called: {verdict.reason}"))
+
+    elif auto_action == "agent":
+        # Plain scheduled agent runs get the same pre-spend budget
+        # gate; a hard-stop budget refuses before the model call.
+        from .run_guardrails import check_budget, worst_case_estimate
+
+        estimate = worst_case_estimate(
+            str(config.get("task") or ""), steps=5,
+            model_id=model_id or None)
+        verdict = await check_budget(
+            db, user_id or "", "global",
+            estimated_tokens=estimate["estimated_tokens"],
+            estimated_cost_usd=estimate["estimated_cost_usd"])
+        if not verdict.allowed:
+            return await _finish_early(
+                "budget_blocked", ok=False, notify=True,
+                detail=(f"'{auto_name}' did not call the model: "
+                        f"{verdict.reason}"))
+
     try:
+        if check_error is not None:
+            raise check_error
         if auto.action == "agent":
             if not model_id:
                 raise RuntimeError("No model available for automation agent run.")
             # Run agent task (simplified — full SSE in Phase 3 agent engine)
             from .code_agent import run_agent
             task = config.get("task", "")
+            if changed:
+                task = (f"{task}\n\nA monitored change was detected:\n"
+                        f"{diff}\nCurrent value:\n"
+                        f"{after_state.get('excerpt', '')}")
             steps = []
             async for step in run_agent(task, model_id, db, user_id=user_id, max_iterations=5):
                 steps.append({"kind": step.kind, "content": step.content[:500]})
             result = {"ok": True, "steps": len(steps)}
         elif auto.action == "chat":
-            # Chat action: create a chat with the message (simplified)
-            result = {"ok": True, "note": "Chat automation queued"}
+            # Chat action: deliver the message as a real chat (with
+            # the detected diff when a check fired) — no model call.
+            from .models import Chat, Message
+
+            message = str(config.get("message") or "")
+            if changed:
+                message = (f"{message}\n\nChange detected:\n{diff}\n"
+                           f"Current value:\n{after_state.get('excerpt', '')}")
+            chat = Chat(title=f"Automation: {auto_name}", owner_id=user_id)
+            db.add(chat)
+            await db.flush()
+            db.add(Message(chat_id=chat.id, role="assistant",
+                           content=message, model="automation"))
+            await db.flush()
+            result = {"ok": True, "chat_id": chat.id,
+                      "note": "Delivered to a new chat"}
         elif auto.action == "briefing":
             # SG-0724 (D-WF2-8): deterministic monitored-updates digest.
             # No model call — the digest is counts + top items from the
@@ -311,7 +788,19 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                     user_id=user_id)
         if auto_action != "briefing":
             target.last_run = datetime.now(UTC)
-            target.next_run = parse_schedule(auto_trigger)
+            target.next_run = compute_next_run(auto_trigger, expires_at)
+        # P7-10 history: the check state is NOT advanced on failure,
+        # so a detected change retries instead of being lost.
+        if hasattr(target, "total_runs"):
+            target.total_runs = (target.total_runs or 0) + 1
+        if auto_id:
+            _record_run(
+                db, run_id=run_id, auto_id=auto_id, user_id=user_id,
+                status="check_failed" if check_error is not None else "failed",
+                changed=bool(changed),
+                model_invoked=auto_action == "agent" and check_error is None,
+                before=before_state, after=after_state, diff=diff,
+                detail=detail)
         await record_automation_notification(
             db, target, run_id=run_id, ok=False, detail=detail,
             event_type="backup_failed" if auto_action == "backup" else None)
@@ -320,11 +809,11 @@ async def execute_automation(auto: Any, db: Any) -> dict:
         # the durable notifications table; user re-enables manually.
         if auto_id and hasattr(target, "enabled") and target.enabled:
             try:
+                from .notifications import record_notification
                 from .notify_channels import (
                     automation_failure_streak,
                     should_auto_disable_task,
                 )
-                from .notifications import record_notification
 
                 streak, oldest = await automation_failure_streak(
                     db, user_id=user_id, automation_id=auto_id)
@@ -365,19 +854,46 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                   f"({'restore verified' if result.get('verified') else 'not verified'})")
     else:
         detail = ""
-    auto.last_run = datetime.now(UTC)
-    auto.next_run = parse_schedule(auto.trigger)
-    await record_automation_notification(
-        db, auto, run_id=run_id, ok=True, detail=detail,
-        event_type="backup_succeeded" if auto.action == "backup" else None)
+    # P7-10: advance persisted check state only after the action
+    # succeeded (at-least-once: a failed action retries the change).
+    if check_cfg is not None and after_state:
+        auto.check_state_json = json.dumps(after_state)
+    auto.total_runs = (auto.total_runs or 0) + 1
+    if auto.action == "agent":
+        auto.model_runs = (auto.model_runs or 0) + 1
+    _advance(auto)
+    status = "changed" if changed else "completed"
+    _record_run(db, run_id=run_id, auto_id=auto_id, user_id=user_id,
+                status=status, changed=bool(changed),
+                model_invoked=auto.action == "agent",
+                before=before_state, after=after_state, diff=diff,
+                detail=detail)
+    if changed and (check_cfg or {}).get("notify_on_change", True):
+        from .notifications import dedup_key_for_automation_run, record_notification
+
+        await record_notification(
+            db, user_id=user_id,
+            dedup_key=dedup_key_for_automation_run(auto_id, run_id),
+            kind="automation_changed",
+            title=f"Automation {auto_name}: change detected",
+            body=(f"'{auto_name}' detected a change and ran"
+                  + (f" ({detail})" if detail else "") + f".\n{diff[:800]}"),
+            source_type="automation", source_id=auto_id, run_id=run_id)
+    else:
+        await record_automation_notification(
+            db, auto, run_id=run_id, ok=True, detail=detail,
+            event_type="backup_succeeded" if auto.action == "backup" else None)
     db.add(audit_row(
         run_id=run_id, user_id=user_id or "", action="automation.run",
         summary=(f"Automation {auto.name} ({auto.action}) ran"
                  + (f": {detail}" if detail else "")
+                 + (f" — change detected: {diff[:200]}" if changed else "")
                  + f" — {_recipient_summary()}."),
     ))
     await db.commit()
     return {**result, "run_id": run_id, "recipient": recipient,
+            "status": status, "changed": bool(changed),
+            "model_invoked": auto.action == "agent", "diff": diff,
             **({"recipient_note": recipient_note} if recipient_note else {})}
 
 
@@ -464,3 +980,44 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
     await db.flush()
     return {"ok": True, "briefing_id": delivery.id, "chat_id": chat.id,
             "counts": counts}
+
+
+async def fire_due_automations(db: Any, now: datetime | None = None,
+                               limit: int = 20) -> list[dict]:
+    """Fire enabled automations whose ``next_run`` has come (P7-10).
+
+    Before this, an automation's own schedule was display-only: it
+    fired only when a separate run-trigger targeted it. This tick
+    runs inside the existing opt-in scheduler loop
+    (``SANGAM_RUN_TRIGGERS=1``), so nothing runs on a schedule the
+    user did not enable twice over (automation enabled + scheduler
+    env flag). One automation's failure never stops the others;
+    each result is reported honestly. Bounded per tick.
+    """
+    from sqlalchemy import select
+
+    from .models import Automation
+
+    now = now or datetime.now(UTC)
+    rows = (await db.execute(
+        select(Automation).where(
+            Automation.enabled.is_(True),
+            Automation.next_run.is_not(None),
+            Automation.next_run <= now,
+        ).order_by(Automation.next_run).limit(limit)
+    )).scalars().all()
+    results: list[dict] = []
+    for auto in rows:
+        auto_id, auto_name = auto.id, auto.name
+        try:
+            result = await execute_automation(auto, db)
+            results.append({"automation_id": auto_id, "name": auto_name,
+                            "ok": bool(result.get("ok")),
+                            "status": result.get("status", "completed"),
+                            "run_id": result.get("run_id")})
+        except Exception as exc:  # noqa: BLE001 — tick continues
+            results.append({"automation_id": auto_id, "name": auto_name,
+                            "ok": False, "status": "failed",
+                            "error": str(exc)[:300],
+                            "run_id": getattr(exc, "run_id", None)})
+    return results

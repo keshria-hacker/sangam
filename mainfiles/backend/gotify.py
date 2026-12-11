@@ -104,6 +104,7 @@ KIND_TO_EVENT = {
     "workflow_attention": "agent_needs_input",
     "automation_completed": "scheduled_task_done",
     "automation_failed": "scheduled_task_done",
+    "automation_changed": "scheduled_task_done",
     "automation_attention": "agent_needs_input",
     "backup_completed": "backup_succeeded",
     "backup_failed": "backup_failed",

@@ -1152,5 +1152,14 @@ async def start_run_trigger_scheduler(app=None) -> None:
                 if fired:
                     logger.info("Run triggers fired: %s",
                                 [(r["trigger_id"], r["fired"]) for r in fired])
+                # P7-10: automations' own schedules fire in the same
+                # opt-in loop (check-first; model only on change).
+                from .automations import fire_due_automations
+
+                autos = await fire_due_automations(db)
+                if autos:
+                    logger.info("Automations fired: %s",
+                                [(r["automation_id"], r["status"])
+                                 for r in autos])
         except Exception:  # noqa: BLE001 — the scheduler never crashes the app
             logger.warning("run-trigger tick failed", exc_info=True)

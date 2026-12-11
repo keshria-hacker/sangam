@@ -1,7 +1,7 @@
 """p7-5: multi-key pool per provider + per-model lockouts
 
 Revision ID: a75c0ffee001
-Revises: f5c0a1b2c3d4
+Revises: p71a1b2c3d4e
 Create Date: 2026-12-12
 
 Phase 7 P7-5 (OmniRoute ADAPT, MIT): ``provider_keys`` moves from

@@ -294,6 +294,18 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
         if any_note is not None:
             skipped += 1
             continue
+        # P7-10: an automation whose runs are all recorded in the
+        # run history (e.g. unchanged checks, which deliberately
+        # notify nobody) is not missing a notification.
+        from .models import AutomationRun
+
+        any_run = (await db.execute(
+            select(AutomationRun).where(
+                AutomationRun.automation_id == auto.id)
+        )).scalars().first()
+        if any_run is not None:
+            skipped += 1
+            continue
         await record_notification(
             db, user_id=user_id,
             dedup_key=dedup_key_for_automation_backfill(auto.id, auto.last_run),

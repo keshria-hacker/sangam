@@ -1,7 +1,7 @@
 """p7-2: personal API tokens + TOTP 2FA tables
 
 Revision ID: a7c2e5f19b04
-Revises: f5c0a1b2c3d4
+Revises: a75c0ffee001
 Create Date: 2026-12-12
 
 Phase 7 P7-2 security foundation: creates the 3 tables

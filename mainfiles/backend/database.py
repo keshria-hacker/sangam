@@ -195,6 +195,15 @@ async def _add_missing_columns(conn: Any) -> None:
             "last_checked_at": "ALTER TABLE watched_folders ADD COLUMN last_checked_at DATETIME",
             "source_ref": "ALTER TABLE watched_folders ADD COLUMN source_ref VARCHAR(200) NOT NULL DEFAULT ''",
         },
+        # P7-10: programmable automations (expiry, persisted check
+        # state, run counters). automation_runs is a new table and is
+        # covered by create_all.
+        "automations": {
+            "expires_at": "ALTER TABLE automations ADD COLUMN expires_at DATETIME",
+            "check_state_json": "ALTER TABLE automations ADD COLUMN check_state_json TEXT NOT NULL DEFAULT '{}'",
+            "total_runs": "ALTER TABLE automations ADD COLUMN total_runs INTEGER NOT NULL DEFAULT 0",
+            "model_runs": "ALTER TABLE automations ADD COLUMN model_runs INTEGER NOT NULL DEFAULT 0",
+        },
         "memory_relations": {
             "confidence":
                 "ALTER TABLE memory_relations ADD COLUMN confidence FLOAT DEFAULT 1.0",
