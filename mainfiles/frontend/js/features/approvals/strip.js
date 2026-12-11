@@ -138,7 +138,7 @@ async function loadPlanPill(el) {
       const quota = p.limit != null
         ? `${escapeHtml(String(p.used ?? '?'))}/${escapeHtml(String(p.limit))}`
         : `${escapeHtml(String(p.remaining ?? '?'))} left`;
-      return `<span class="plan-pill" title="Provider quota as reported to Sangam">${escapeHtml(p.provider)} ${quota}</span>`;
+      return `<span class="plan-pill" title="Requests counted by Sangam in the last hour, against its hourly cap">${escapeHtml(p.provider)} ${quota}</span>`;
     }).join('');
   } catch { el.hidden = true; }
 }

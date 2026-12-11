@@ -55,6 +55,25 @@ _flush_task: asyncio.Task | None = None
 
 _collection: Any = None
 
+# P4-G3 (D-P4-G3-2): monotonic mutation counter for the recall
+# keyword-pool record cache (retrieval.py). Every write path in this
+# module bumps it after the Chroma write lands; the cache clears
+# whenever the version it was filled under no longer matches, so a
+# saved/deleted/claimed/updated/touched memory is never served stale.
+# All collection writes live in this module (grep-verified); readers
+# elsewhere go through these functions.
+_mutation_version = 0
+
+
+def mutation_version() -> int:
+    """Current memory-store mutation version (cache invalidation)."""
+    return _mutation_version
+
+
+def _bump_mutation_version() -> None:
+    global _mutation_version  # noqa: PLW0603 — module singleton (cf. _collection)
+    _mutation_version += 1
+
 
 def _get_collection() -> Any:
     global _collection
@@ -82,6 +101,7 @@ def reset_memory_for_testing() -> None:
     # its staged touches and cancel the task so it cannot write
     # into whatever collection the next test builds.
     _pending_touches.clear()
+    _bump_mutation_version()
     if _flush_task is not None and not _flush_task.done():
         # The task's loop may already be closed: then the task can
         # never run, so there is nothing to cancel.
@@ -163,6 +183,7 @@ async def save_memory(
             documents=[record.content],
             metadatas=[record.to_metadata()],
         )
+        _bump_mutation_version()
         return record
     except Exception as exc:  # noqa: BLE001 — memory must never break chat
         logger.warning("save_memory failed: %s", exc)
@@ -187,6 +208,7 @@ async def get_memory(memory_id: str) -> MemoryRecord | None:
 async def delete_memory(memory_id: str) -> bool:
     try:
         _get_collection().delete(ids=[memory_id])
+        _bump_mutation_version()
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_memory failed: %s", exc)
@@ -300,6 +322,7 @@ async def claim_memory(memory_id: str, user_id: str) -> MemoryRecord | None:
             return record
         record.user_id = user_id
         _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])
+        _bump_mutation_version()
         return record
     except Exception as exc:  # noqa: BLE001
         logger.warning("claim_memory failed: %s", exc)
@@ -348,6 +371,7 @@ async def touch_memory(record: MemoryRecord) -> None:
         record.access_count += 1
         record.last_accessed = datetime.now(UTC)
         _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])
+        _bump_mutation_version()
     except Exception as exc:  # noqa: BLE001
         logger.debug("touch_memory failed: %s", exc)
 
@@ -417,6 +441,7 @@ async def flush_pending_touches() -> int:
     try:
         _get_collection().update(
             ids=list(pending), metadatas=list(pending.values()))
+        _bump_mutation_version()
         return len(pending)
     except Exception as exc:  # noqa: BLE001 — best-effort signal
         logger.debug("flush_pending_touches failed: %s", exc)
@@ -456,6 +481,7 @@ async def update_memory(
             metadatas=[record.to_metadata()],
             **content_update,
         )
+        _bump_mutation_version()
         return record
     except Exception as exc:  # noqa: BLE001
         logger.warning("update_memory failed: %s", exc)
@@ -469,6 +495,7 @@ async def update_importance(memory_id: str, importance: float) -> bool:
             return False
         record.importance = max(0.0, min(1.0, importance))
         _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])
+        _bump_mutation_version()
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("update_importance failed: %s", exc)
@@ -516,6 +543,7 @@ async def store_memory(chat_id: str, summary: str, key_topics: list[str], user_i
         meta["topics"] = ",".join(key_topics)[:500]
         col = _get_collection()
         col.upsert(documents=[record.content], ids=[record.id], metadatas=[meta])
+        _bump_mutation_version()
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("store_memory failed: %s", exc)

@@ -443,12 +443,28 @@ def dictation_stats(sessions: list[dict], *,
 # C12: plan-usage pill (honest unknown, never invented)
 # ---------------------------------------------------------------------------
 
-def plan_usage(provider_states: dict) -> dict:
+def plan_usage(
+    provider_states: dict,
+    configured: set[str] | frozenset[str] | None = None,
+) -> dict:
     """Shape fallback-chain quota state for the pill. Pure.
 
     A provider whose quota is None exposes no quota to Sangam: it is
     reported ``known: false`` and the pill renders nothing for it.
+
+    P4-G3 (D-P4-G3-3): the fallback chain auto-configures every
+    provider with a default internal hourly cap, so a quota dict
+    alone does not mean the user configured (or ever used) that
+    provider — rendering all of them showed eleven ``0/1000`` chips
+    for unconfigured providers. A provider is ``known`` only when it
+    is in ``configured`` (the calling account has a key for it) or it
+    has actually been used (``used > 0`` or a quota-exhausted
+    cooldown — covers keyless local providers once really used).
+    Unconfigured providers stay in the payload as ``known: false``
+    and their full state remains at ``/providers/status``; the
+    numbers themselves are unchanged.
     """
+    configured = configured or frozenset()
     providers = []
     for pid, state in sorted((provider_states or {}).items()):
         quota = (state or {}).get("quota")
@@ -456,13 +472,23 @@ def plan_usage(provider_states: dict) -> dict:
             providers.append({"provider": pid, "known": False,
                               "note": "provider exposes no quota to Sangam"})
             continue
+        used = quota.get("used")
+        exhausted = (state or {}).get("quota_exhausted")
+        if pid not in configured and not exhausted and not (
+            isinstance(used, (int, float)) and used > 0
+        ):
+            providers.append({
+                "provider": pid, "known": False,
+                "note": "provider not configured for this account",
+            })
+            continue
         providers.append({
             "provider": pid,
             "known": True,
-            "used": quota.get("used"),
+            "used": used,
             "limit": quota.get("limit"),
             "remaining": quota.get("remaining"),
-            "quota_exhausted": (state or {}).get("quota_exhausted"),
+            "quota_exhausted": exhausted,
         })
     return {"providers": providers,
             "any_known": any(p["known"] for p in providers)}

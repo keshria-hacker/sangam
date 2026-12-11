@@ -4425,6 +4425,14 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .approval-option{display:flex; gap:var(--space-2); align-items:center;}
 .approval-strip-pill{display:flex; gap:var(--space-2); flex-wrap:wrap;}
 .plan-pill{font-size:var(--text-sm); padding:var(--space-1) var(--space-3); border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--bg-surface);}
+/* P4-G3: quota pills take one scrolling row on small screens — wrapping
+   ate ~25% of a 390px viewport. Approvals (separate list) unaffected. */
+@media (max-width:760px){
+  .approval-strip{padding:var(--space-2) var(--space-4);}
+  .approval-strip-pill{flex-wrap:nowrap; overflow-x:auto; max-width:100%; scrollbar-width:none;}
+  .approval-strip-pill::-webkit-scrollbar{display:none;}
+  .plan-pill{white-space:nowrap; flex:0 0 auto;}
+}
 .builder-steps{display:flex; gap:var(--space-2); flex-wrap:wrap; margin:var(--space-3) 0;}
 .builder-step{font-size:var(--text-sm); padding:var(--space-1) var(--space-3); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
 .builder-step.active{border-color:var(--accent, var(--border-soft)); font-weight:600;}

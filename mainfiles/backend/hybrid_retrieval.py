@@ -156,17 +156,32 @@ def query_term_coverage(query: str, text: str) -> float:
 GRADE_MIN_COVERAGE = 0.5
 
 
-def bm25_scores(query: str, documents: list[str]) -> list[float]:
+def bm25_scores(
+    query: str,
+    documents: list[str],
+    tokenized: list[list[str] | None] | None = None,
+) -> list[float]:
     """Standard BM25 scores, one per document, in input order.
 
     IDF is computed from the candidate corpus itself (``log(1 +
     (N - df + 0.5) / (df + 0.5))``), so scores are comparable within a
     retrieval call but not across calls — which is all reranking needs.
+
+    P4-G3: ``tokenized`` optionally supplies pre-tokenized documents
+    (aligned with ``documents``; a None entry is tokenized here) so a
+    caller scoring the same pool through several signals tokenizes
+    each document once. Scores are identical either way.
     """
     query_terms = tokenize(query)
     if not query_terms or not documents:
         return [0.0] * len(documents)
-    tokenized = [tokenize(d) for d in documents]
+    if tokenized is None:
+        tokenized = [tokenize(d) for d in documents]
+    else:
+        tokenized = [
+            toks if toks is not None else tokenize(d)
+            for toks, d in zip(tokenized, documents, strict=True)
+        ]
     n = len(documents)
     doc_lens = [len(t) for t in tokenized]
     avg_len = sum(doc_lens) / n if n else 0.0
@@ -224,6 +239,8 @@ def rrf_fuse(
 def rerank(
     query: str,
     candidates: list[dict[str, Any]],
+    tokenized: list[list[str] | None] | None = None,
+    citations: bool = True,
 ) -> list[dict[str, Any]]:
     """Rerank fused candidates by a vector + BM25 blend.
 
@@ -240,7 +257,7 @@ def rerank(
     if not candidates:
         return []
     texts = [c.get("text", "") for c in candidates]
-    kw = bm25_scores(query, texts)
+    kw = bm25_scores(query, texts, tokenized=tokenized)
     vec_sim = [
         (1.0 / (1.0 + c["vector_score"]))
         if isinstance(c.get("vector_score"), (int, float)) else None
@@ -259,7 +276,11 @@ def rerank(
         merged["score"] = (
             RERANK_VECTOR_WEIGHT * vec_norm + RERANK_KEYWORD_WEIGHT * kw_norm
         )
-        merged["citation"] = make_citation(merged)
+        # P4-G3: memory recall reads only the blend score; building a
+        # citation dict (excerpt slice) for every fused candidate is
+        # wasted work there. RAG keeps citations (the default).
+        if citations:
+            merged["citation"] = make_citation(merged)
         out.append(merged)
     out.sort(key=lambda c: c["score"], reverse=True)
     return out
@@ -277,11 +298,13 @@ def make_citation(candidate: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def hybrid_rank(
+def hybrid_rank(  # noqa: PLR0913, PLR0917 — pipeline signature; new args are keyword-only in practice
     query: str,
     vector_candidates: list[dict[str, Any]],
     keyword_candidates: list[dict[str, Any]],
     top_k: int = 5,
+    tokenized_by_key: dict[str, list[str]] | None = None,
+    citations: bool = True,
 ) -> list[dict[str, Any]]:
     """Full pipeline: fuse the two rankings, rerank, take top_k.
 
@@ -294,11 +317,22 @@ def hybrid_rank(
         return []
     # Keyword side: rank by BM25, keeping only candidates with a
     # non-zero score, so zero-match chunks do not dilute the fusion.
-    kw_scores = bm25_scores(query, [c.get("text", "") for c in keyword_candidates])
+    kw_tokenized = (
+        [tokenized_by_key.get(_candidate_key(c)) for c in keyword_candidates]
+        if tokenized_by_key is not None else None
+    )
+    kw_scores = bm25_scores(
+        query, [c.get("text", "") for c in keyword_candidates],
+        tokenized=kw_tokenized)
     kw_ranked = [
         c for c, s in sorted(
             zip(keyword_candidates, kw_scores), key=lambda p: p[1], reverse=True
         ) if s > 0
     ]
     fused = rrf_fuse(vector_candidates, kw_ranked)
-    return rerank(query, fused)[:top_k]
+    fused_tokenized = (
+        [tokenized_by_key.get(_candidate_key(c)) for c in fused]
+        if tokenized_by_key is not None else None
+    )
+    return rerank(
+        query, fused, tokenized=fused_tokenized, citations=citations)[:top_k]

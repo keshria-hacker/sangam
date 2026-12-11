@@ -452,8 +452,20 @@ async def dictation_stats_route(payload: DictationStatsIn,
 
 
 @router.get("/plan-usage")
-async def plan_usage_route(user=Depends(get_current_user)):
-    """Provider quota at a glance; unknown stays unknown."""
-    from backend.providers.fallback_chain import get_fallback_chain  # noqa: PLC0415 — lazy: provider chain loads on demand
+async def plan_usage_route(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Provider quota at a glance; unknown stays unknown.
 
-    return plan_usage(get_fallback_chain().get_states())
+    P4-G3: only providers configured for this account (own key or
+    operator env key — ``list_linked_providers``, owner-scoped, no
+    network probe) or actually used render as known; the rest of
+    the auto-configured chain would be all-zero noise. Full state
+    remains at ``/providers/status``.
+    """
+    from backend.providers.fallback_chain import get_fallback_chain  # noqa: PLC0415 — lazy: provider chain loads on demand
+    from backend.providers.key_resolver import list_linked_providers  # noqa: PLC0415 — lazy: provider chain loads on demand
+
+    configured = await list_linked_providers(db, user_id=user.id)
+    return plan_usage(get_fallback_chain().get_states(), configured)
