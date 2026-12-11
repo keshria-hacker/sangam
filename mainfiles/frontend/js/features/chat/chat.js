@@ -3140,7 +3140,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         // composer. Clear the interrupted-transcript snapshot then, so a
         // reload restores the composer draft once, not the same prompt in
         // both places. Partial/aborted replies keep Continue recovery.
-        if (restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
+        // A failed continuation/regeneration (previousReply) keeps that
+        // recovery instead: the prompt is already in the transcript, so
+        // restoring it would duplicate it ahead of any unsent draft
+        // (P5-D smoke pin); the pending draft stays armed for Retry.
+        if (!previousReply && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
           clearInterruptedReply(genChatId, tabId);
         }
         elements.errorState?.classList.remove('hidden');

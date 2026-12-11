@@ -909,7 +909,9 @@ def verify_chat_history_ordering(page, url):
     composer.fill('Inactive Alpha draft')
     await_beta = "async () => { await sidebar.openChat('beta'); }"
     page.evaluate(await_beta)
-    expect(composer).to_have_value('')
+    # P4-G6 never-lose: the late Agent answer was discarded after the
+    # switch, so its exact prompt returns as Beta's composer draft.
+    expect(composer).to_have_value('Agent question in Beta')
     composer.click()
     page.once('dialog', lambda dialog: dialog.dismiss())
     with page.expect_event('dialog') as warning:
@@ -6191,15 +6193,28 @@ def verify_privacy_overview(page, url):
         page.get_by_role('button', name='Refresh overview').click()
         expect(page.locator('[data-privacy-memories]')).to_contain_text('3 saved memories on this installation')
         assert requests.count('/api/memory/stats') == 2
-        for label, prefix in [('Chat', 'chat'), ('Documents', 'document')]:
-            checkbox = page.get_by_role('checkbox', name=f'Recover {label} drafts on reload')
-            key_count = '''(prefix) => Object.keys(sessionStorage).filter(key =>
-                key.startsWith(`sangam:${prefix}-drafts:`) && key.endsWith(':privacy-fixture')).length'''
-            checkbox.check()
-            expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
-            assert page.evaluate(key_count, prefix) == 1
-            checkbox.uncheck()
-            assert page.evaluate(key_count, prefix) == 0
+        # P4-G6: Chat recovery is default-on in localStorage (the
+        # :preference key survives opt-out); Documents stays opt-in
+        # sessionStorage. Toggle each from its real initial state.
+        chat_box = page.get_by_role('checkbox', name='Recover Chat drafts on reload')
+        chat_keys = '''() => Object.keys(localStorage).filter(key =>
+            key.startsWith('sangam:chat-drafts:') && key.endsWith(':privacy-fixture')).length'''
+        expect(chat_box).to_be_checked()
+        assert page.evaluate(chat_keys) == 1
+        chat_box.uncheck()
+        expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
+        assert page.evaluate(chat_keys) == 0
+        chat_box.check()
+        expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
+        assert page.evaluate(chat_keys) == 1
+        doc_box = page.get_by_role('checkbox', name='Recover Documents drafts on reload')
+        doc_keys = '''() => Object.keys(sessionStorage).filter(key =>
+            key.startsWith('sangam:document-drafts:') && key.endsWith(':privacy-fixture')).length'''
+        doc_box.check()
+        expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
+        assert page.evaluate(doc_keys) == 1
+        doc_box.uncheck()
+        assert page.evaluate(doc_keys) == 0
         print('PASS: Privacy & Data recovers partial failures and controls account-scoped browser draft storage')
     finally:
         page.unroute(pattern, serve_privacy)
@@ -8208,13 +8223,14 @@ def verify_chat_draft_storage(page, url):
         sessionStorage.setItem(draftKey + 'account-b', '{malformed');
         recovery.initDraftRecovery('account-b');
     }''')
-    assert page.evaluate('recovery.getDraftRecoveryPreference()') == {'available': True, 'enabled': False}
+    # P4-G6: default-on; the malformed legacy session snapshot is ignored.
+    assert page.evaluate('recovery.getDraftRecoveryPreference()') == {'available': True, 'enabled': True}
     assert page.evaluate("recovery.setDraftRecoveryEnabled(true)")
     assert page.evaluate("recovery.saveRecoverableDrafts(new Map([[null, 'Second account draft']]))")
     assert page.evaluate("""recovery.saveRecoverableDrafts(new Map([['000000000001', 'Private workspace text']]),
         {tabId:'chat-workspace-1', chatId:'000000000001'})""")
-    assert not page.evaluate("recovery.saveRecoverableDrafts(new Map([[null, 'x'.repeat(200001)]]))")
-    assert page.evaluate("JSON.parse(sessionStorage.getItem(draftKey + 'account-b')).drafts") == [
+    assert not page.evaluate("recovery.saveRecoverableDrafts(new Map([[null, 'x'.repeat(1000001)]]))")  # P4-G6 bound
+    assert page.evaluate("JSON.parse(localStorage.getItem(draftKey + 'account-b')).drafts") == [
         [None, 'Second account draft'],
     ]
     assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000002')") == []
@@ -8233,7 +8249,7 @@ def verify_chat_draft_storage(page, url):
     page.evaluate("recovery.discardWorkspaceChatDrafts('chat-workspace-1')")
     assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000001')") == []
     assert page.evaluate("recovery.setDraftRecoveryEnabled(false)")
-    assert page.evaluate("sessionStorage.getItem(draftKey + 'account-b')") is None
+    assert page.evaluate("localStorage.getItem(draftKey + 'account-b')") is None
     assert page.evaluate("JSON.parse(sessionStorage.getItem(draftKey + 'account-a')).drafts") == [[None, 'Private draft']]
     print('PASS: Chat draft storage isolates accounts and workspaces, bounds snapshots and handles malformed data')
 
@@ -8338,7 +8354,8 @@ def verify_chat_tool_selection(page, url):
     workspace.get_by_role('button', name='Send message').click()
     page.wait_for_function('toolRequests.length === 3')
     expect(workspace.get_by_role('button', name='Stop generating')).to_be_hidden()
-    expect(restrict).not_to_be_checked()
+    # P4-G6: the failed send restores the draft with its reply options.
+    expect(restrict).to_be_checked()
     page.evaluate('window.failToolRequest = false')
     workspace.get_by_role('button', name='Retry', exact=True).press('Enter')
     page.wait_for_function('toolRequests.length === 4')

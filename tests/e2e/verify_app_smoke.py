@@ -5772,7 +5772,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             _set_chat_draft_recovery(page, True)
             composer.fill('Recover this blank-conversation draft')
             page.wait_for_function("() => Object.keys(localStorage).some(key => key.startsWith('sangam:chat-drafts:') "
-                                   "&& sessionStorage.getItem(key).includes('Recover this blank-conversation draft'))")
+                                   "&& (localStorage.getItem(key) || '').includes('Recover this blank-conversation draft'))")  # P4-G6: drafts live in localStorage
             saved_chat = page.locator(f'#chatHistory [data-chat-id="{source_chat_id}"]')
             saved_chat.click()
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
@@ -5805,13 +5805,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(composer).to_have_value('Recover this conversation draft')
             # FIN-6 (D-FIN-6-2): same REF-4 move as block A.
             _set_chat_draft_recovery(page, False)
-            assert page.evaluate("Object.keys(localStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
+            assert page.evaluate("Object.keys(localStorage).filter(key => key.startsWith('sangam:chat-drafts:') && !key.endsWith(':preference')).length") == 0
             expect(composer).to_have_value('Recover this conversation draft')
             assert not page_errors, page_errors
             print('PASS: Chat text recovers per conversation on reload and clears on disable', flush=True)
             _set_chat_draft_recovery(page, True)
             page.evaluate("window.dispatchEvent(new Event('pagehide'))")
-            assert page.evaluate("Object.keys(localStorage).some(key => key.startsWith('sangam:chat-drafts:'))")
+            assert page.evaluate("Object.keys(localStorage).some(key => key.startsWith('sangam:chat-drafts:') && !key.endsWith(':preference'))")
             verify_code_document_action(page)
             verify_chat_escalation_suggestions(page)
             composer.fill('')
@@ -5824,7 +5824,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Log out').click()
             expect(page.locator('#authUsername')).to_be_visible(timeout=30000)
-            assert page.evaluate("Object.keys(localStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
+            assert page.evaluate("Object.keys(localStorage).filter(key => key.startsWith('sangam:chat-drafts:') && !key.endsWith(':preference')).length") == 0
             print('PASS: successful sign-out removes recoverable Chat text from the browser', flush=True)
         except Exception:
             if page_errors:

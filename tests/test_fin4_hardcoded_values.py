@@ -86,7 +86,11 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # (1648,1654)->(1651,1657) and accent/font overrides
 # (1793,1810)->(1804,1821); contents verified identical, hex total
 # still 123, rgba total still 93 — no new hardcoded value.
-TOKEN_RANGES = [(15, 108), (111, 178), (181, 252), (352, 357), (1651, 1657), (1804, 1821)]
+# P5-D re-baseline (2026-12-11): P5-A CSS insertions shifted the
+# high-contrast block (1651,1657)->(1653,1659) and accent/font
+# overrides (1804,1821)->(1809,1826); contents verified identical,
+# hex total still 123, rgba total still 93 — no new hardcoded value.
+TOKEN_RANGES = [(15, 108), (111, 178), (181, 252), (352, 357), (1653, 1659), (1809, 1826)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -148,18 +152,23 @@ def _contrast(a, b):
 # preview frames +11 (3983->3994, 3984->3995), QR +11 (4308->4319);
 # every literal verified present with identical content at its new
 # line, hex total still 123.
+# P5-D re-baseline: P5-A CSS insertions moved gallery +2 (684->686),
+# diagram +2 (1692->1694, 1700->1702, 1701->1703, 1702->1704,
+# 1703->1705), preview frames +6 (3994->4000, 3995->4001), QR +7
+# (4319->4326); every literal verified identical at its new line,
+# hex total still 123.
 WAIVED_HEX = [
-    (684, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1692, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1692, "#222"),   # D-FIN-4-1 diagram text
-    (1700, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1701, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1701, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1702, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (686, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1694, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1694, "#222"),   # D-FIN-4-1 diagram text
+    (1702, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1703, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1705, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1704, "#556781"),  # D-FIN-4-1 diagram edge strokes
     (1703, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3994, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3995, "#fff"),   # D-FIN-4-2 React preview frame
-    (4319, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (4000, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4001, "#fff"),   # D-FIN-4-2 React preview frame
+    (4326, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -214,15 +223,18 @@ def test_no_hex_outside_token_blocks_except_waived():
 # P4-G4 re-baseline: scrims moved 677->680, 681->684, 997->1000,
 # 1117->1120, 2648->2659, 2828->2839, 2966->2977, 2976->2987;
 # values identical, rgba total still 93.
+# P5-D re-baseline: P5-A CSS insertions moved scrims 680->682,
+# 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
+# 2977->2982, 2987->2992; values identical, rgba total still 93.
 WAIVED_SCRIMS = [
-    (680, "rgba(0,0,0,.6)"),    # gallery gradient
-    (684, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1000, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1120, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2659, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2839, "rgba(10,10,12,.6)"),  # modal overlay
-    (2977, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2987, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (682, "rgba(0,0,0,.6)"),    # gallery gradient
+    (686, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1002, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1122, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2664, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2844, "rgba(10,10,12,.6)"),  # modal overlay
+    (2982, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2992, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 

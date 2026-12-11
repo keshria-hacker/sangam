@@ -28,7 +28,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 # ------------------------------------------------------------------ pure
 def test_providers_all_strings_and_star_import():
-    import backend.providers as providers
+    from backend import providers
 
     assert all(isinstance(name, str) for name in providers.__all__)
     namespace: dict = {}

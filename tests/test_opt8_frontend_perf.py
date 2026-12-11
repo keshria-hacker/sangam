@@ -85,10 +85,11 @@ def test_serve_frontend_gzips_text_assets():
         # gzip -6 lands within a few hundred bytes of gzip -9 (41,030 B at
         # OPT-8; 46,403 B after the polish round grew style.css; 50,557 B
         # measured 2026-12-10 after the P3-58/61/62 CSS growth; 52,403 B
-        # measured 2026-12-11 after the Phase 4 CSS growth — the
+        # measured 2026-12-11 after the Phase 4 CSS growth; 53,117 B
+        # measured 2026-12-11 after the Phase 5 P5-A CSS growth — the
         # bound is a tripwire against a second stylesheet, not a contract
         # on the exact byte count).
-        assert len(body) < 53_000, f"style.css gzipped to {len(body)} B"
+        assert len(body) < 54_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():

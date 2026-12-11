@@ -27,7 +27,7 @@ def test_no_top_level_heavy_imports():
     # The lazy imports still exist at their single use sites.
     assert "    from PIL import Image" in openrouter
     assert "from tenacity import (" in executor
-    assert vad.count("    import numpy as np") == 2
+    assert vad.count("    import numpy as np") == 3  # 2 runtime lazy + 1 TYPE_CHECKING (P5-C)
 
 
 def test_backend_main_import_does_not_load_heavy_libraries(tmp_path):
@@ -47,6 +47,7 @@ def test_backend_main_import_does_not_load_heavy_libraries(tmp_path):
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.strip().endswith("[]"), result.stdout

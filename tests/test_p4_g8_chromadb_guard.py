@@ -22,7 +22,7 @@ def _chroma_dir(extra_env):
     result = subprocess.run(
         [sys.executable, "-c",
          "from backend.rag import CHROMA_DB_DIR; print(CHROMA_DB_DIR)"],
-        cwd=MAINFILES, env=env, capture_output=True, text=True, timeout=60,
+        cwd=MAINFILES, env=env, capture_output=True, text=True, timeout=60, check=False,
     )
     assert result.returncode == 0, result.stderr[-2000:]
     return result.stdout.strip().splitlines()[-1]
