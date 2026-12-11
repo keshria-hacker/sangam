@@ -307,6 +307,55 @@ class BudgetVerdict:
     reason: str = ""
     warning: str | None = None
     budget_id: str | None = None
+    # P3-71: the worst-case estimate the verdict was computed against
+    # (None when the caller supplied no estimate / price unknown).
+    estimated_tokens: int | None = None
+    estimated_cost_usd: float | None = None
+
+
+# P3-71 worst-case planning ceiling for one model call's output. The
+# agent loop sets no per-call output cap of its own (provider default
+# applies), so a worst-case estimate needs a stated ceiling: 4096
+# output tokens per step. It is a planning bound, not a promise about
+# any provider — callers with a real ceiling pass their own.
+WORST_CASE_OUTPUT_TOKENS_PER_STEP = 4096
+
+
+def worst_case_estimate(prompt_text: str, *, steps: int = 1,
+                        model_id: str | None = None,
+                        output_tokens_per_step: int =
+                        WORST_CASE_OUTPUT_TOKENS_PER_STEP) -> dict:
+    """Worst-case token/cost estimate for a run, before any model call.
+
+    Input: the prompt (task + system + attached context) is re-sent
+    every step as history grows, so worst-case input is the prompt's
+    token estimate (house approximation: 4 chars/token) times the
+    step count. Output: ``steps`` times the per-step ceiling. Cost
+    uses the model's real per-token prices
+    (``providers.pricing.model_prices``); an unknown price yields
+    ``estimated_cost_usd=None`` — never an invented rate — and the
+    token axis still enforces.
+    """
+    steps = max(1, int(steps))
+    prompt_tokens = max(1, (len(prompt_text or "") + 3) // 4)
+    input_tokens = prompt_tokens * steps
+    output_tokens = max(0, int(output_tokens_per_step)) * steps
+    cost = None
+    if model_id:
+        try:
+            from .providers.pricing import model_prices  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+            prices = model_prices(model_id)
+        except Exception:  # noqa: BLE001 — pricing is best-effort
+            prices = None
+        if prices is not None:
+            cost = round(prices[0] * input_tokens
+                         + prices[1] * output_tokens, 10)
+    return {"estimated_tokens": input_tokens + output_tokens,
+            "estimated_input_tokens": input_tokens,
+            "estimated_output_tokens": output_tokens,
+            "estimated_cost_usd": cost,
+            "steps": steps}
 
 
 async def _guardrail_rows(db: Any, stmt: Any) -> list:
@@ -335,7 +384,10 @@ async def _guardrail_rows(db: Any, stmt: Any) -> list:
 
 
 async def check_budget(db: Any, user_id: str, scope: str,
-                       scope_id: str | None = None) -> BudgetVerdict:
+                       scope_id: str | None = None,
+                       estimated_tokens: int | None = None,
+                       estimated_cost_usd: float | None = None,
+                       ) -> BudgetVerdict:
     """Pre-run hard-stop check for one budget scope.
 
     No budget row, or a row with no caps, allows the run. A row whose
@@ -343,6 +395,14 @@ async def check_budget(db: Any, user_id: str, scope: str,
     (warn-only rows allow with a warning). The caller checks the
     agent scope and the global scope; project scope is checked by
     the trigger/automation path when a project id is supplied.
+
+    P3-71 worst-case refusal: when the caller supplies a worst-case
+    estimate (see ``worst_case_estimate``), a hard-stop budget also
+    refuses BEFORE the run when spent + estimate would cross the
+    cap — the call is refused before it can spend, not stopped after
+    the ledger crosses. Warn-only budgets allow with a warning that
+    names the estimate. An estimate of None on an axis (unknown
+    price) cannot prove a crossing on that axis and does not refuse.
     """
     from sqlalchemy import select
 
@@ -357,7 +417,41 @@ async def check_budget(db: Any, user_id: str, scope: str,
     )
     row = rows[0] if rows else None
     if row is None:
-        return BudgetVerdict(allowed=True)
+        return BudgetVerdict(allowed=True,
+                             estimated_tokens=estimated_tokens,
+                             estimated_cost_usd=estimated_cost_usd)
+    # P3-71: worst-case crossing — spent + estimate over the cap.
+    est_over_token = (
+        estimated_tokens is not None and row.token_cap > 0
+        and row.spent_tokens + max(0, int(estimated_tokens)) > row.token_cap
+        and row.spent_tokens < row.token_cap)
+    est_over_cost = (
+        estimated_cost_usd is not None and row.cost_cap_usd > 0
+        and row.spent_cost_usd + max(0.0, float(estimated_cost_usd))
+        > row.cost_cap_usd
+        and row.spent_cost_usd < row.cost_cap_usd)
+    if est_over_token or est_over_cost:
+        which = "token cap" if est_over_token else "spend cap"
+        estimate_text = (
+            f"worst-case estimate {estimated_tokens} tokens"
+            + (f" / ${estimated_cost_usd:.4f}"
+               if estimated_cost_usd is not None else "")
+            + f" would cross the {which} for {scope} {key or 'account'} "
+            f"({row.spent_tokens} tokens, ${row.spent_cost_usd:.2f} "
+            f"already spent; caps {row.token_cap} tokens / "
+            f"${row.cost_cap_usd:.2f})")
+        if row.hard_stop:
+            return BudgetVerdict(
+                allowed=False, budget_id=row.id,
+                reason=f"Budget hard stop: {estimate_text}. Refused "
+                       "before the model call.",
+                estimated_tokens=estimated_tokens,
+                estimated_cost_usd=estimated_cost_usd)
+        return BudgetVerdict(
+            allowed=True, budget_id=row.id,
+            warning=f"Budget {row.id} is warn-only; {estimate_text}.",
+            estimated_tokens=estimated_tokens,
+            estimated_cost_usd=estimated_cost_usd)
     over_token = row.token_cap > 0 and row.spent_tokens >= row.token_cap
     over_cost = row.cost_cap_usd > 0 and row.spent_cost_usd >= row.cost_cap_usd
     if not (over_token or over_cost):

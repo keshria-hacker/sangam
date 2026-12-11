@@ -46,7 +46,9 @@ Rewriter = Callable[[dict], None]
 def draft_skill(skill_dir: Path, name: str, description: str, body: str,
                 category: str = "misc", invocation: str = "both",
                 model_invocation: bool = True, tags: list[str] | None = None,
-                triggers: list[str] | None = None) -> Path:
+                triggers: list[str] | None = None,
+                assertions: list[str] | None = None,
+                note: str = "") -> Path:
     """Write a contract-format SKILL.md into skill_dir (created if needed).
 
     Raises ValueError on unknown frontmatter (closed contract) or a
@@ -64,6 +66,13 @@ def draft_skill(skill_dir: Path, name: str, description: str, body: str,
         frontmatter["tags"] = tags
     if triggers:
         frontmatter["triggers"] = triggers
+    if assertions:
+        # P3-71: validate at authoring time; a guard that does not
+        # parse must never reach disk as if it protected the run.
+        from .assertions import parse_assertions  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+        parse_assertions(assertions)
+        frontmatter["assertions"] = list(assertions)
     unknown = sorted(set(frontmatter) - ALLOWED_FRONTMATTER_KEYS)
     if unknown:
         raise ValueError(f"Unknown frontmatter keys: {unknown}")
@@ -72,10 +81,12 @@ def draft_skill(skill_dir: Path, name: str, description: str, body: str,
         raise ValueError(f"SKILL.md would be {len(text.splitlines())} lines "
                          f"(max {MAX_SKILL_MD_LINES}); move depth to references/")
     skill_dir = Path(skill_dir)
-    skill_dir.mkdir(parents=True, exist_ok=True)
-    md = skill_dir / "SKILL.md"
-    md.write_text(text, encoding="utf-8")
-    return md
+    # P3-71 versioned save: editing an existing draft archives the
+    # prior SKILL.md and appends a changelog entry (skills/versioning).
+    from .versioning import save_skill_md  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+    save_skill_md(skill_dir, text, note=note or "draft save")
+    return skill_dir / "SKILL.md"
 
 
 def _evaluate_case(case: dict, output: str) -> dict:

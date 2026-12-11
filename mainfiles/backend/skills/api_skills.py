@@ -328,6 +328,7 @@ async def get_skill(sid: str):
         ],
         "deps": sk.dependencies,
         "allowed_tools": sk.allowed_tools,
+        "assertions": getattr(sk, "assertions", []),
         "compatibility": sk.compatibility,
         "model_invocation": sk.model_invocation,
         "tags": sk.tags,

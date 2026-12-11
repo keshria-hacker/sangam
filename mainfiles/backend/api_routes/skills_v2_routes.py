@@ -332,6 +332,18 @@ async def validate_skill_checklist_endpoint(name: str, payload: ChecklistValidat
     return validate_step_for_dir(skill_dir, payload.evidence)
 
 
+# Phase D P3-71: versioned skill saves. Every edit over an existing
+# SKILL.md (draft save or install/update) archives the prior content
+# under .skill-history/ and appends a changelog entry; this reads it.
+@router.get("/{name}/changelog")
+async def skill_changelog_endpoint(name: str):
+    from ..skills.versioning import read_changelog  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+    skill_dir = _skill_dir_or_404(name)
+    entries = read_changelog(skill_dir)
+    return {"skill": name, "changelog": entries, "count": len(entries)}
+
+
 @router.post("/{name}/run")
 async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
@@ -656,6 +668,7 @@ class DraftSaveIn(BaseModel):
     invocation: str = "both"
     tags: list[str] = Field(default_factory=list)
     triggers: list[str] = Field(default_factory=list)
+    assertions: list[str] = Field(default_factory=list)
 
 
 @router.post("/drafts/save")
@@ -670,7 +683,8 @@ async def save_skill_draft(payload: DraftSaveIn):
         md = draft_skill(drafts_root / safe, payload.name, payload.description,
                          payload.body, category=payload.category,
                          invocation=payload.invocation, tags=payload.tags,
-                         triggers=payload.triggers)
+                         triggers=payload.triggers,
+                         assertions=payload.assertions or None)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"saved": str(md), "draft": safe,

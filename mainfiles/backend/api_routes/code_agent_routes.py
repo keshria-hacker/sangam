@@ -172,10 +172,17 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     # for the build runner below.
     from ..run_guardrails import (
         check_budget, record_resume_link, record_run_spend,
-        tightest_token_cap,
+        tightest_token_cap, worst_case_estimate,
     )
 
-    _verdict = await check_budget(db, user.id, "global", None)
+    # P3-71: worst-case estimate before any model call (see
+    # run_guardrails.worst_case_estimate).
+    _estimate = worst_case_estimate(task, steps=max_iter,
+                                    model_id=model_id)
+    _verdict = await check_budget(
+        db, user.id, "global", None,
+        estimated_tokens=_estimate["estimated_tokens"],
+        estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
         raise HTTPException(status_code=429, detail=_verdict.reason)
     max_tokens = await tightest_token_cap(db, user.id)
@@ -447,9 +454,15 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         check_budget as _check_budget,
         record_run_spend as _record_run_spend,
         tightest_token_cap as _tightest_token_cap,
+        worst_case_estimate as _worst_case_estimate,
     )
 
-    _verdict = await _check_budget(db, user.id, "global", None)
+    _estimate = _worst_case_estimate(message, steps=max_steps,
+                                     model_id=model_id)
+    _verdict = await _check_budget(
+        db, user.id, "global", None,
+        estimated_tokens=_estimate["estimated_tokens"],
+        estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
         raise HTTPException(status_code=429, detail=_verdict.reason)
     _max_tokens = await _tightest_token_cap(db, user.id)

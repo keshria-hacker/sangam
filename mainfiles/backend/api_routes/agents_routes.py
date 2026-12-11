@@ -376,12 +376,23 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     # budget is surfaced as a first thought step instead of refusing.
     from ..run_guardrails import (
         check_budget, record_resume_link, record_run_spend,
-        tightest_token_cap,
+        tightest_token_cap, worst_case_estimate,
     )
 
+    # P3-71: worst-case estimate for the whole run (prompt re-sent
+    # each step + per-step output ceiling, priced from the model's
+    # real rates) — a hard-stop budget refuses before any model call
+    # when spent + estimate would cross its cap.
+    _estimate = worst_case_estimate(
+        "\n".join(part for part in
+                  (agent.system_prompt or "", task) if part),
+        steps=max_steps, model_id=model_id)
     budget_warnings: list[str] = []
     for _scope, _scope_id in (("agent", agent.id), ("global", None)):
-        _verdict = await check_budget(db, current_user.id, _scope, _scope_id)
+        _verdict = await check_budget(
+            db, current_user.id, _scope, _scope_id,
+            estimated_tokens=_estimate["estimated_tokens"],
+            estimated_cost_usd=_estimate["estimated_cost_usd"])
         if not _verdict.allowed:
             raise HTTPException(status_code=429, detail=_verdict.reason)
         if _verdict.warning:

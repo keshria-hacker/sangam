@@ -248,6 +248,28 @@ class SkillExecutor:
                 duration_ms=int((time.monotonic() - start_time) * 1000),
             )
 
+        # P3-71: executable assertions — the skill's declared
+        # preconditions are checked before dependencies or any model
+        # call; a failed assertion refuses the run with the failures
+        # named, so a learned procedure never runs on a broken setup.
+        if getattr(skill, "assertions", None):
+            from .assertions import check_assertions  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+            verdict = check_assertions(
+                skill.assertions, validated_params,
+                available_tools=available_tools)
+            if not verdict["ok"]:
+                reasons = "; ".join(
+                    f"{r['assertion']} ({r['reason']})"
+                    for r in verdict["results"] if not r["passed"])
+                return ExecutionResult(
+                    skill_id=skill_id,
+                    skill_name=skill.name,
+                    error=redact_secrets_and_pii(
+                        f"Skill assertion failed: {reasons}"),
+                    duration_ms=int((time.monotonic() - start_time) * 1000),
+                )
+
         # Build the prompt, resolving dependencies first
         try:
             prompt = await self._build_prompt_with_deps(

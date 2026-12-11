@@ -39,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -70,6 +71,8 @@ ALLOWED_FRONTMATTER_KEYS = {
     # bootstrap. ``allowed_tools`` must be a list of tool names;
     # ``bootstrap_command`` must be a single shell-free command.
     "allowed_tools", "bootstrap_command", "last_reviewed",
+    # P3-71: executable preconditions (skills/assertions.py).
+    "assertions",
 }
 # Anthropic guidance: SKILL.md under 500 lines; deeper material goes to
 # references/ and is lazy-loaded, never pasted into the body.
@@ -134,7 +137,10 @@ def skill_files(skill_dir: Path) -> list[Path]:
         if not p.is_file():
             continue
         rel = p.relative_to(skill_dir)
-        if "__pycache__" in rel.parts or ".git" in rel.parts:
+        # .skill-history is Sangam-managed save history (P3-71), not
+        # bundle content: recording a save must not change the hash.
+        if ("__pycache__" in rel.parts or ".git" in rel.parts
+                or ".skill-history" in rel.parts):
             continue
         out.append(p)
     return out
@@ -342,9 +348,39 @@ def install_skill(source: Path, version: str = "1.0.0") -> dict:
     name = preview["name"]
     dest = USER_SKILLS_ROOT / name
     USER_SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
+    # P3-71 versioned save: an install over an existing skill is an
+    # edit, not a silent overwrite — carry the save history across the
+    # replace and record the change (identical reinstall records
+    # nothing; see skills/versioning.py).
+    from .versioning import HISTORY_DIR_NAME, record_save  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+    prior_md = dest / "SKILL.md"
+    prior_text = (prior_md.read_text(encoding="utf-8")
+                  if prior_md.is_file() else None)
+    prior_history = dest / HISTORY_DIR_NAME
+    saved_history = None
+    if prior_history.is_dir():
+        saved_history = Path(tempfile.mkdtemp(prefix="sangam-skill-history-"))
+        shutil.copytree(prior_history, saved_history / HISTORY_DIR_NAME)
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(source, dest, ignore=shutil.ignore_patterns("__pycache__", ".git"))
+    shutil.copytree(source, dest, ignore=shutil.ignore_patterns(
+        "__pycache__", ".git", HISTORY_DIR_NAME))
+    if saved_history is not None:
+        shutil.copytree(saved_history / HISTORY_DIR_NAME,
+                        dest / HISTORY_DIR_NAME)
+        shutil.rmtree(saved_history, ignore_errors=True)
+    elif (Path(source) / HISTORY_DIR_NAME).is_dir():
+        # First install of a drafted skill: carry the draft's save
+        # history across publish instead of dropping it.
+        shutil.copytree(Path(source) / HISTORY_DIR_NAME,
+                        dest / HISTORY_DIR_NAME)
+    new_md = dest / "SKILL.md"
+    changelog_entry = None
+    if prior_text is not None and new_md.is_file():
+        changelog_entry = record_save(
+            dest, prior_text, new_md.read_text(encoding="utf-8"),
+            note=f"install version {version}")
     bundle_hash = compute_skill_hash(dest)
     # The review must never break an install that already copied: a
     # scan failure records an "unrecorded" verdict, not an exception.
@@ -370,7 +406,8 @@ def install_skill(source: Path, version: str = "1.0.0") -> dict:
     _write_lock(lock)
     return {"name": name, "version": version, "hash": bundle_hash,
             "bundle_hash": bundle_hash, "audit": audit_summary,
-            "files": preview["files"], "file_count": preview["file_count"]}
+            "files": preview["files"], "file_count": preview["file_count"],
+            "changelog_entry": changelog_entry}
 
 
 # ------------------------------------------------------------------ checks
@@ -497,6 +534,20 @@ def run_skill_checks(skill_dir: Path) -> dict:
             "unknown frontmatter keys: " + ", ".join(unknown))
     else:
         add("frontmatter-keys", "passed")
+    # P3-71: declared assertions must parse in the closed DSL — an
+    # unparseable guard fails authoring, and fails closed at run time.
+    declared_assertions = data.get("assertions")
+    if declared_assertions is None:
+        add("assertions", "skipped", "none declared")
+    else:
+        from .assertions import parse_assertions  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+        try:
+            parsed_assertions = parse_assertions(declared_assertions)
+            add("assertions", "passed",
+                f"{len(parsed_assertions)} declared")
+        except ValueError as exc:
+            add("assertions", "failed", str(exc))
     # -- Batch 11: agentskills.io spec identifier (D-STAB11-4) --------
     # Sangam dialect: the spec's `name` (slug matching the parent dir)
     # lives in Sangam's `id`; `name` holds the human display title.
