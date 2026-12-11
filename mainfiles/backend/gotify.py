@@ -63,14 +63,31 @@ from .security import decrypt_field, encrypt_field
 
 logger = logging.getLogger("sangam.gotify")
 
-# The four event types (D-P66-2). Exactly these; anything else is a 422.
-EVENT_TYPES = ("run_finished", "run_failed", "agent_needs_input", "scheduled_task_done")
+# The event types (D-P66-2, extended P3-74 D-P3-74-3 to a per-channel
+# matrix grouped by area). Exactly these; anything else is a 422.
+EVENT_TYPES = (
+    "run_finished", "run_failed", "agent_needs_input",
+    "backup_succeeded", "backup_failed",
+    "scheduled_task_done", "system_alert",
+)
 EVENT_LABELS = {
     "run_finished": "Run finished",
     "run_failed": "Run failed",
     "agent_needs_input": "Agent needs input",
+    "backup_succeeded": "Backup succeeded",
+    "backup_failed": "Backup failed",
     "scheduled_task_done": "Scheduled task done",
+    "system_alert": "System alert",
 }
+EVENT_GROUPS = {
+    "runs": ("run_finished", "run_failed", "agent_needs_input"),
+    "backups": ("backup_succeeded", "backup_failed"),
+    "scheduled_tasks": ("scheduled_task_done",),
+    "system": ("system_alert",),
+}
+# P3-74 D-P3-74-4: a channel is auto-disabled after this many failed
+# deliveries in a row; any success (or saving settings) re-enables it.
+CHANNEL_FAILURE_LIMIT = 3
 # The test action is not an event toggle; its attempts are logged under
 # this marker so the delivery log shows the test honestly.
 TEST_EVENT_TYPE = "test"
@@ -88,6 +105,9 @@ KIND_TO_EVENT = {
     "automation_completed": "scheduled_task_done",
     "automation_failed": "scheduled_task_done",
     "automation_attention": "agent_needs_input",
+    "backup_completed": "backup_succeeded",
+    "backup_failed": "backup_failed",
+    "system_alert": "system_alert",
 }
 
 # D-P66-5: one honest attempt, 10 s total timeout, no retries.
@@ -128,6 +148,13 @@ class GotifyChannel(Base):
     notify_run_failed: Mapped[bool] = mapped_column(default=False)
     notify_agent_needs_input: Mapped[bool] = mapped_column(default=False)
     notify_scheduled_task_done: Mapped[bool] = mapped_column(default=False)
+    notify_backup_succeeded: Mapped[bool] = mapped_column(default=False)
+    notify_backup_failed: Mapped[bool] = mapped_column(default=False)
+    notify_system_alert: Mapped[bool] = mapped_column(default=False)
+    # P3-74 failure hygiene (D-P3-74-4).
+    consecutive_failures: Mapped[int] = mapped_column(default=0)
+    auto_disabled: Mapped[bool] = mapped_column(default=False)
+    disabled_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
@@ -155,33 +182,48 @@ class GotifyChannel(Base):
         except Exception:  # noqa: BLE001 — an undecryptable token masks as a stub
             return "···"
 
+    _TOGGLE_ATTRS = {
+        "run_finished": "notify_run_finished",
+        "run_failed": "notify_run_failed",
+        "agent_needs_input": "notify_agent_needs_input",
+        "scheduled_task_done": "notify_scheduled_task_done",
+        "backup_succeeded": "notify_backup_succeeded",
+        "backup_failed": "notify_backup_failed",
+        "system_alert": "notify_system_alert",
+    }
+
     def toggle_for(self, event_type: str) -> bool:
         """Whether ``event_type`` is toggled on for this channel."""
-        return bool(
-            {
-                "run_finished": self.notify_run_finished,
-                "run_failed": self.notify_run_failed,
-                "agent_needs_input": self.notify_agent_needs_input,
-                "scheduled_task_done": self.notify_scheduled_task_done,
-            }.get(event_type, False)
-        )
+        attr = self._TOGGLE_ATTRS.get(event_type)
+        return bool(getattr(self, attr)) if attr else False
 
     def set_toggle(self, event_type: str, value: bool) -> None:
         """Set one event toggle; raises KeyError for unknown types."""
-        if event_type == "run_finished":
-            self.notify_run_finished = bool(value)
-        elif event_type == "run_failed":
-            self.notify_run_failed = bool(value)
-        elif event_type == "agent_needs_input":
-            self.notify_agent_needs_input = bool(value)
-        elif event_type == "scheduled_task_done":
-            self.notify_scheduled_task_done = bool(value)
-        else:
+        attr = self._TOGGLE_ATTRS.get(event_type)
+        if attr is None:
             raise KeyError(event_type)
+        setattr(self, attr, bool(value))
 
     def events_out(self) -> dict[str, bool]:
-        """The four toggles as a plain dict for API responses."""
+        """The toggles as a plain dict for API responses."""
         return {event: self.toggle_for(event) for event in EVENT_TYPES}
+
+    def note_delivery_outcome(self, ok: bool) -> None:
+        """Failure hygiene (P3-74 D-P3-74-4): 3 failures in a row
+        auto-disables the channel; any success resets and re-enables."""
+        if ok:
+            self.consecutive_failures = 0
+            self.auto_disabled = False
+            self.disabled_reason = None
+            return
+        self.consecutive_failures = (self.consecutive_failures or 0) + 1
+        if self.consecutive_failures >= CHANNEL_FAILURE_LIMIT:
+            self.auto_disabled = True
+            self.disabled_reason = (
+                f"Auto-disabled after {self.consecutive_failures} failed "
+                "deliveries in a row. Fix the channel, then save settings "
+                "or send a successful test to re-enable it."
+            )
 
 
 class GotifyDeliveryAttempt(Base):
@@ -248,7 +290,9 @@ def event_type_for_kind(kind: str | None) -> str | None:
 def priority_for_event(event_type: str) -> int:
     """Failed runs and attention events are urgent; the rest are normal."""
     return (
-        URGENT_PRIORITY if event_type in ("run_failed", "agent_needs_input") else DEFAULT_PRIORITY
+        URGENT_PRIORITY
+        if event_type in ("run_failed", "agent_needs_input", "backup_failed", "system_alert")
+        else DEFAULT_PRIORITY
     )
 
 
@@ -431,11 +475,12 @@ async def deliver_event(  # noqa: PLR0913 — delivery is identity + event + con
     """
     try:
         channel = await db.get(GotifyChannel, user_id)
-        if channel is None or not channel.toggle_for(event_type):
+        if channel is None or not channel.toggle_for(event_type) or channel.auto_disabled:
             return None
         try:
             token = channel.get_token()
         except Exception:  # noqa: BLE001 — undecryptable token is a failed attempt
+            channel.note_delivery_outcome(False)
             attempt = await _record_attempt(
                 db,
                 user_id=user_id,
@@ -458,6 +503,7 @@ async def deliver_event(  # noqa: PLR0913 — delivery is identity + event + con
             priority=prio,
             http_post=http_post,
         )
+        channel.note_delivery_outcome(error is None)
         attempt = await _record_attempt(
             db,
             user_id=user_id,

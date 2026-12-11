@@ -122,6 +122,27 @@ export async function renderArtifactsTab(bodyEl) {
   await load();
 }
 
+// P3-74 (#55 K7): host resource strip beside the live run board —
+// CPU / memory / disk / health, honest "unavailable" when unmeasured.
+async function loadOpsStrip(bodyEl) {
+  const strip = bodyEl.querySelector('#opsStrip');
+  if (!strip) return;
+  try {
+    const d = await (await apiFetch('/ops/resources')).json();
+    if (!strip.isConnected) return;
+    const gb = (n) => (n == null ? 'unavailable' : `${(n / 1073741824).toFixed(1)} GB`);
+    const pct = (n) => (n == null ? 'unavailable' : `${Number(n).toFixed(0)}%`);
+    const cpu = d.cpu || {}; const mem = d.memory || {}; const disk = d.disk || {};
+    strip.innerHTML = `<p class="settings-hint" data-ops-strip>
+      Host · health ${escapeHtml(d.health?.status || 'unknown')}
+      · CPU ${escapeHtml(pct(cpu.used_percent))}${cpu.load_1m != null ? ` (load ${escapeHtml(String(cpu.load_1m))}${cpu.cores ? ` / ${escapeHtml(String(cpu.cores))} cores` : ''})` : ''}
+      · memory ${escapeHtml(pct(mem.used_percent))} used (${escapeHtml(gb(mem.available_bytes))} available)
+      · disk ${escapeHtml(pct(disk.used_percent))} used (${escapeHtml(gb(disk.free_bytes))} free)</p>`;
+  } catch {
+    if (strip.isConnected) strip.innerHTML = '<p class="settings-hint">Host resources unavailable.</p>';
+  }
+}
+
 export function renderRunsTab(bodyEl) {
   liveSnapshots.get(bodyEl)?.dispose?.();
   bodyEl.innerHTML = `
@@ -130,6 +151,7 @@ export function renderRunsTab(bodyEl) {
       <p class="sr-only" id="runsLiveStatus" role="status"></p>
       <h3 id="liveRunsTitle">Live runs</h3>
       <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
+      <div id="opsStrip" role="region" aria-label="Host resources"><p class="settings-hint">Loading host resources…</p></div>
       <h3 id="crewTitle">Crew runs</h3>
       <div id="crewRuns" role="region" aria-labelledby="crewTitle">
         <p class="settings-hint">Hand a big task to a coordinator: it splits the work across worker runs, each in its own git worktree of a repo in your workspace, then merges the results back here with per-worker attribution. Worktrees are removed after the merge unless you keep them.</p>
@@ -330,6 +352,11 @@ export function renderRunsTab(bodyEl) {
     teamViews.delete(bodyEl);
   };
   renderLive(bodyEl, snapshot);
+  void loadOpsStrip(bodyEl);
+  const opsTimer = window.setInterval(() => {
+    if (!bodyEl.isConnected) window.clearInterval(opsTimer);
+    else if (!document.hidden && bodyEl.getClientRects().length) void loadOpsStrip(bodyEl);
+  }, 15000);
   void loadAll(bodyEl);
   // Phase 3 P3-63: the quality-loop panel (capability graph, datasets,
   // compare-models, measurements) lives in its own module; a failed

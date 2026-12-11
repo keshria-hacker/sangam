@@ -19,6 +19,7 @@ from typing import Any
 from backend.auth import get_current_user
 from backend.database import get_db
 from backend.gotify import (
+    EVENT_GROUPS,
     EVENT_LABELS,
     EVENT_TYPES,
     TEST_EVENT_TYPE,
@@ -58,6 +59,11 @@ def _channel_out(row: GotifyChannel | None) -> dict:
             "token_set": False,
             "token_masked": None,
             "events": dict.fromkeys(EVENT_TYPES, False),
+            "event_groups": {k: list(v) for k, v in EVENT_GROUPS.items()},
+            "event_labels": EVENT_LABELS,
+            "auto_disabled": False,
+            "disabled_reason": None,
+            "consecutive_failures": 0,
         }
     return {
         "configured": True,
@@ -65,6 +71,11 @@ def _channel_out(row: GotifyChannel | None) -> dict:
         "token_set": bool(row.token_encrypted),
         "token_masked": row.token_masked(),
         "events": row.events_out(),
+        "event_groups": {k: list(v) for k, v in EVENT_GROUPS.items()},
+        "event_labels": EVENT_LABELS,
+        "auto_disabled": bool(row.auto_disabled),
+        "disabled_reason": row.disabled_reason,
+        "consecutive_failures": row.consecutive_failures or 0,
     }
 
 
@@ -103,6 +114,11 @@ async def put_gotify_settings(
     if payload.events is not None:
         for event, value in payload.events.items():
             row.set_toggle(event, value)
+    # Saving settings is the user's explicit fix-it action: it clears
+    # an auto-disable (P3-74 D-P3-74-4).
+    row.auto_disabled = False
+    row.disabled_reason = None
+    row.consecutive_failures = 0
     await db.commit()
     return _channel_out(row)
 
@@ -142,6 +158,7 @@ async def test_gotify(db: AsyncSession = Depends(get_db), user=Depends(get_curre
         message="This is a test push notification from Sangam.",
         priority=5,
     )
+    row.note_delivery_outcome(error is None)
     await record_delivery_attempt(
         db,
         user_id=user.id,

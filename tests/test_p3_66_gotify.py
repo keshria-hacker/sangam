@@ -257,11 +257,15 @@ def test_toggles_default_off_and_delete_removes_channel(tmp_path, monkeypatch):
         "/api/notifications/gotify", json={"server_url": SERVER, "token": TOKEN}, headers=h
     )
     assert r.status_code == 200, r.text
+    # P3-74 (#55): matrix extended with backup/system events, still OFF.
     assert r.json()["events"] == {
         "run_finished": False,
         "run_failed": False,
         "agent_needs_input": False,
+        "backup_succeeded": False,
+        "backup_failed": False,
         "scheduled_task_done": False,
+        "system_alert": False,
     }
     r = client.delete("/api/notifications/gotify", headers=h)
     assert r.status_code == 200, r.text

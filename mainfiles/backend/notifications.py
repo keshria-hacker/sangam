@@ -18,11 +18,13 @@ The delivery guarantee for scheduled tasks, defined:
   pre-batch automation run that has none, under the same key scheme,
   so re-running it is also a no-op.
 
-Live external delivery: P3-66 adds ONE opt-in push channel (Gotify, the
-user's own server) via the hook at the end of ``record_notification`` —
-see ``gotify.maybe_deliver_for_notification``. In-app recording stays
-the guarantee; a failed push is a recorded ``failed`` delivery attempt,
-never a broken notification. Email delivery is still out of scope.
+Live external delivery: P3-66 added the Gotify push channel; P3-74
+(#55) extends the hook at the end of ``record_notification`` to fan out
+to Gotify + Telegram/Discord/Slack/email with per-channel event
+selection and failure hygiene — see
+``notify_channels.dispatch_notification``. In-app recording stays the
+guarantee; a failed push is a recorded ``failed`` delivery attempt,
+never a broken notification.
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from .gotify import maybe_deliver_for_notification
+from .notify_channels import dispatch_notification
 from .models import Automation, Notification, WorkflowRun
 from .security_guardrails import audit_row
 
@@ -98,7 +100,7 @@ def workflow_kind_for_status(status: str) -> str:
 async def record_notification(  # noqa: PLR0913 — db + identity + content + source + run is the call's full identity; a params object would hide it (pre-existing: 9 args before P3-66 added deliver)
     db: Any, *, user_id: str, dedup_key: str, kind: str, title: str,
     body: str = "", source_type: str, source_id: str, run_id: str | None = None,
-    deliver: bool = True,
+    deliver: bool = True, event_type: str | None = None,
 ) -> Notification | None:
     """Record one notification + its audit row, idempotently.
 
@@ -161,10 +163,12 @@ async def record_notification(  # noqa: PLR0913 — db + identity + content + so
         # notification; the POST happens while the transaction is
         # open, bounded at 10 s.
         try:
-            await maybe_deliver_for_notification(
-                db, user_id=user_id, kind=kind, title=title, body=body)
+            await dispatch_notification(
+                db, user_id=user_id, kind=kind, title=title, body=body,
+                source_type=source_type, source_id=source_id,
+                event_type=event_type)
         except Exception:  # noqa: BLE001 — delivery never breaks recording
-            logger.warning("gotify delivery hook failed for %s",
+            logger.warning("notification dispatch hook failed for %s",
                            dedup_key, exc_info=True)
     return note
 
@@ -203,7 +207,7 @@ async def record_workflow_run_notification(
 
 async def record_automation_notification(  # noqa: PLR0913 — db + automation + run identity + outcome + deliver is the call's full identity (P3-66 added deliver; was 5 args)
     db: Any, auto: Any, *, run_id: str, ok: bool, detail: str = "",
-    deliver: bool = True,
+    deliver: bool = True, event_type: str | None = None,
 ) -> Notification | None:
     """Record the notification for one automation execution.
 
@@ -222,7 +226,7 @@ async def record_automation_notification(  # noqa: PLR0913 — db + automation +
         dedup_key=dedup_key_for_automation_run(auto.id, run_id),
         kind=kind, title=title, body=body,
         source_type="automation", source_id=auto.id, run_id=run_id,
-        deliver=deliver,
+        deliver=deliver, event_type=event_type,
     )
 
 

@@ -159,6 +159,15 @@ async def _add_missing_columns(conn: Any) -> None:
             "evidence_json":
                 "ALTER TABLE research_jobs ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '[]'",
         },
+        # P3-74 (#55): Gotify event matrix + failure hygiene columns.
+        "gotify_channels": {
+            "notify_backup_succeeded": "ALTER TABLE gotify_channels ADD COLUMN notify_backup_succeeded BOOLEAN NOT NULL DEFAULT 0",
+            "notify_backup_failed": "ALTER TABLE gotify_channels ADD COLUMN notify_backup_failed BOOLEAN NOT NULL DEFAULT 0",
+            "notify_system_alert": "ALTER TABLE gotify_channels ADD COLUMN notify_system_alert BOOLEAN NOT NULL DEFAULT 0",
+            "consecutive_failures": "ALTER TABLE gotify_channels ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0",
+            "auto_disabled": "ALTER TABLE gotify_channels ADD COLUMN auto_disabled BOOLEAN NOT NULL DEFAULT 0",
+            "disabled_reason": "ALTER TABLE gotify_channels ADD COLUMN disabled_reason TEXT",
+        },
         "memory_relations": {
             "confidence":
                 "ALTER TABLE memory_relations ADD COLUMN confidence FLOAT DEFAULT 1.0",
@@ -297,7 +306,9 @@ async def init_db() -> None:
         crew,
         durable_conversations,  # noqa: F401
         embedding_guard,  # noqa: F401 — P3-64: same lazy-import trap
+        backup_jobs,  # noqa: F401 — P3-74: backup_runs table registration
         gotify,  # noqa: F401 — P3-66: same lazy-import trap (hook import)
+        notify_channels,  # noqa: F401 — P3-74: channel tables registration
         hook_monitor,
         phone_approval,
         quality_loop,  # noqa: F401 — P3-63: same lazy-import trap as durable_conversations
@@ -321,7 +332,9 @@ async def reset_db() -> None:
         crew,
         durable_conversations,
         embedding_guard,
+        backup_jobs,  # P3-74: same trap as init_db
         gotify,  # P3-66: same lazy-import trap as init_db
+        notify_channels,  # P3-74: same trap as init_db
         hook_monitor,
         models,
         phone_approval,

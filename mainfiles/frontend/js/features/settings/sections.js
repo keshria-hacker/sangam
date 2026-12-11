@@ -998,7 +998,10 @@ export const GOTIFY_EVENT_LABELS = {
   run_finished: 'Run finished',
   run_failed: 'Run failed',
   agent_needs_input: 'Agent needs input',
+  backup_succeeded: 'Backup succeeded',
+  backup_failed: 'Backup failed',
   scheduled_task_done: 'Scheduled task done',
+  system_alert: 'System alert',
 };
 
 export async function renderGotifySection(container) {
@@ -1040,6 +1043,7 @@ export async function renderGotifySection(container) {
              autocomplete="off" aria-label="Gotify application token">
       <span class="provider-state ${settings.token_set ? 'online' : 'offline'}" data-gotify-token-state style="font-family:var(--font-mono);">${escapeHtml(settings.token_set ? (settings.token_masked || 'Token saved') : 'No token saved')}</span>
     </div>
+    ${settings.auto_disabled ? `<p class="settings-hint" data-gotify-disabled role="alert">${escapeHtml(settings.disabled_reason || 'This channel was auto-disabled after repeated failed deliveries. Save settings or send a successful test to re-enable it.')}</p>` : ''}
     <fieldset data-gotify-events>
       <legend class="settings-hint">Send a push when…</legend>
       ${Object.entries(GOTIFY_EVENT_LABELS).map(([event, label]) => `
@@ -1160,4 +1164,200 @@ export async function renderGotifySection(container) {
       setPending(false);
     }
   });
+}
+
+/**
+ * P3-74 (#55): Telegram / Discord / Slack / email channels + backups.
+ * Each channel: encrypted secret (masked only), per-event toggles grouped
+ * by area (runs / backups / scheduled tasks / system), send-test,
+ * delivery log, auto-disable banner after repeated failures. Opt-in —
+ * nothing is sent until a channel is saved and an event switched on.
+ */
+const CHANNEL_FIELDS = {
+  telegram: [
+    { key: 'target', label: 'Chat id', type: 'text', placeholder: '123456789 or @channel' },
+    { key: 'secret', label: 'Bot token', type: 'password', placeholder: 'Paste bot token…' },
+  ],
+  discord: [{ key: 'secret', label: 'Webhook URL', type: 'password', placeholder: 'Paste webhook URL…' }],
+  slack: [{ key: 'secret', label: 'Webhook URL', type: 'password', placeholder: 'Paste webhook URL…' }],
+  email: [
+    { key: 'target', label: 'Recipient', type: 'email', placeholder: 'you@example.com' },
+    { key: 'config.host', label: 'SMTP host', type: 'text', placeholder: 'smtp.example.com' },
+    { key: 'config.port', label: 'SMTP port', type: 'number', placeholder: '587' },
+    { key: 'config.from', label: 'From', type: 'email', placeholder: 'sangam@example.com' },
+    { key: 'secret', label: 'SMTP password', type: 'password', placeholder: 'Paste SMTP password…' },
+  ],
+};
+const EVENT_GROUP_LABELS = { runs: 'Runs', backups: 'Backups', scheduled_tasks: 'Scheduled tasks', system: 'System' };
+
+export async function renderNotifyChannelsSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Notification channels</h3>
+    <p class="settings-hint">Send alerts to Telegram, Discord, Slack or email. Each channel picks its own events; nothing is sent until you save a channel and switch an event on. A channel that fails 3 deliveries in a row is switched off automatically.</p>
+    <div class="sp-section-body" data-channels-body><p class="settings-hint">Loading…</p></div>
+    <p role="status" data-channels-status></p>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-channels-body]');
+  const status = wrap.querySelector('[data-channels-status]');
+  let data = null;
+  try { data = await (await apiFetch('/notifications/channels')).json(); } catch { data = null; }
+  if (!wrap.isConnected) return;
+  const channels = Array.isArray(data?.channels) ? data.channels : null;
+  if (!channels) { body.innerHTML = '<p class="settings-hint">Could not load notification channels.</p>'; return; }
+
+  body.innerHTML = channels.map((ch) => `
+    <section data-channel="${escapeHtml(ch.channel)}" aria-label="${escapeHtml(ch.label)} channel">
+      <h4>${escapeHtml(ch.label)}${ch.configured ? '' : ' <span class="settings-hint">(not configured)</span>'}</h4>
+      ${ch.auto_disabled ? `<p class="settings-hint" role="alert" data-channel-disabled>${escapeHtml(ch.disabled_reason || 'Auto-disabled after repeated failed deliveries.')}</p>` : ''}
+      ${(CHANNEL_FIELDS[ch.channel] || []).map((f) => {
+        const value = f.key === 'target' ? (ch.target || '')
+          : f.key.startsWith('config.') ? (ch.config?.[f.key.slice(7)] ?? '') : '';
+        const secretState = f.key === 'secret'
+          ? ` <span class="provider-state ${ch.secret_set ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(ch.secret_set ? (ch.secret_masked || 'Saved') : 'Not saved')}</span>` : '';
+        return `<div class="provider-status-row"><label>${escapeHtml(f.label)}
+          <input type="${f.type}" class="provider-key-input" data-field="${escapeHtml(f.key)}"
+                 placeholder="${escapeHtml(f.placeholder)}" autocomplete="off"
+                 value="${escapeHtml(String(value))}" aria-label="${escapeHtml(ch.label)} ${escapeHtml(f.label)}"></label>${secretState}</div>`;
+      }).join('')}
+      ${Object.entries(ch.event_groups || {}).map(([group, events]) => `
+        <fieldset><legend class="settings-hint">${escapeHtml(EVENT_GROUP_LABELS[group] || group)}</legend>
+        ${events.map((event) => `<label><input type="checkbox" data-channel-event="${escapeHtml(event)}" ${ch.events?.[event] ? 'checked' : ''}> ${escapeHtml(ch.event_labels?.[event] || event)}</label>`).join('')}
+        </fieldset>`).join('')}
+      <div class="qp-actions">
+        <button class="btn-primary btn-sm" type="button" data-channel-save>Save</button>
+        <button class="btn-secondary btn-sm" type="button" data-channel-test ${ch.configured ? '' : 'disabled'}>Send test</button>
+        ${ch.configured ? '<button class="btn-secondary btn-sm" type="button" data-channel-remove>Remove channel</button>' : ''}
+      </div>
+      <div data-channel-deliveries><p class="settings-hint">Loading deliveries…</p></div>
+    </section>`).join('');
+
+  for (const section of body.querySelectorAll('[data-channel]')) {
+    const channel = section.dataset.channel;
+    const loadDeliveries = async () => {
+      const list = section.querySelector('[data-channel-deliveries]');
+      try {
+        const d = await (await apiFetch(`/notifications/channels/${channel}/deliveries?limit=5`)).json();
+        const rows = Array.isArray(d.deliveries) ? d.deliveries : [];
+        if (!list.isConnected) return;
+        list.innerHTML = rows.length ? `<ul>${rows.map((r) => `<li><strong>${escapeHtml(r.status === 'sent' ? 'Sent' : 'Failed')}</strong> — ${escapeHtml(r.event_type || 'event')}${r.http_status != null ? ` (HTTP ${escapeHtml(String(r.http_status))})` : ''}${r.error_summary ? ` — ${escapeHtml(r.error_summary)}` : ''} <span class="settings-hint">${escapeHtml(r.attempted_at || '')}</span></li>`).join('')}</ul>`
+          : '<p class="settings-hint">No delivery attempts yet.</p>';
+      } catch { if (list.isConnected) list.innerHTML = '<p class="settings-hint">Could not load deliveries.</p>'; }
+    };
+    void loadDeliveries();
+    section.querySelector('[data-channel-save]')?.addEventListener('click', async () => {
+      const payload = { target: '', config: {}, events: {} };
+      for (const input of section.querySelectorAll('[data-field]')) {
+        const value = input.value.trim();
+        if (input.dataset.field === 'target') payload.target = value;
+        else if (input.dataset.field === 'secret') { if (value) payload.secret = value; }
+        else if (input.dataset.field.startsWith('config.')) {
+          const key = input.dataset.field.slice(7);
+          payload.config[key] = key === 'port' ? Number(value || 587) : value;
+        }
+      }
+      for (const box of section.querySelectorAll('[data-channel-event]')) payload.events[box.dataset.channelEvent] = box.checked;
+      status.textContent = `Saving ${channel}…`;
+      try {
+        const response = await apiFetch(`/notifications/channels/${channel}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        });
+        const saved = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(saved.detail || `HTTP ${response.status}`);
+        showToast({ type: 'success', title: 'Notification channels', message: `${channel} settings saved.` });
+        wrap.remove();
+        await renderNotifyChannelsSection(container);
+        const freshStatus = container.querySelector('[data-channels-status]');
+        if (freshStatus) freshStatus.textContent = `${channel} saved. Nothing is sent until an event above is switched on.`;
+      } catch (error) { if (wrap.isConnected) status.textContent = `Could not save ${channel}. ${error.message}`; }
+    });
+    section.querySelector('[data-channel-test]')?.addEventListener('click', async () => {
+      status.textContent = `Sending ${channel} test…`;
+      try {
+        const d = await (await apiPost(`/notifications/channels/${channel}/test`, {})).json();
+        if (!wrap.isConnected) return;
+        status.textContent = d.ok ? `${channel} test sent${d.http_status != null ? ` (HTTP ${d.http_status})` : ''}.`
+          : `${channel} test failed: ${d.error || 'unknown error'}`;
+        void loadDeliveries();
+      } catch (error) { if (wrap.isConnected) status.textContent = `${channel} test failed: ${error.message}`; }
+    });
+    section.querySelector('[data-channel-remove]')?.addEventListener('click', async () => {
+      const confirmed = await showConfirmDialog({
+        title: `Remove ${channel} channel?`,
+        message: 'This deletes the saved secret and settings. Delivery history is kept.',
+        confirmLabel: 'Remove',
+      });
+      if (!confirmed) return;
+      await apiFetch(`/notifications/channels/${channel}`, { method: 'DELETE' });
+      if (!wrap.isConnected) return;
+      wrap.remove();
+      await renderNotifyChannelsSection(container);
+    });
+  }
+}
+
+export async function renderBackupsSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Backups</h3>
+    <p class="settings-hint">Snapshot the database and vector index into a folder, then prove it restores. Schedule it with a Backup automation; run one now here. Old backups beyond the retention count are pruned (only Sangam backup folders).</p>
+    <div class="sp-section-body" data-backups-body><p class="settings-hint">Loading…</p></div>
+    <p role="status" data-backups-status></p>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-backups-body]');
+  const status = wrap.querySelector('[data-backups-status]');
+  let data = null;
+  try { data = await (await apiFetch('/backups?limit=10')).json(); } catch { data = null; }
+  if (!wrap.isConnected) return;
+  if (!data || !Array.isArray(data.backups)) { body.innerHTML = '<p class="settings-hint">Could not load backups.</p>'; return; }
+  const fmtSize = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  body.innerHTML = `
+    <div class="provider-status-row"><label>Destination folder
+      <input type="text" class="provider-key-input" data-backup-destination autocomplete="off"
+             placeholder="${escapeHtml(data.default_destination || '')}" aria-label="Backup destination folder"></label></div>
+    <div class="provider-status-row"><label>Keep newest
+      <input type="number" class="provider-key-input" data-backup-retention min="1" max="100" value="7" aria-label="Backup retention count"></label></div>
+    <div class="qp-actions"><button class="btn-primary btn-sm" type="button" data-backup-run>Back up now</button></div>
+    <h4>Recent backups</h4>
+    ${data.backups.length ? `<ul>${data.backups.map((b) => `<li>
+      <strong>${escapeHtml(b.status)}</strong>${b.verified ? ' · restore verified' : ' · not verified'}
+      · ${escapeHtml(fmtSize(b.size_bytes || 0))} · <span class="settings-hint">${escapeHtml(b.created_at || '')}</span>
+      ${b.path ? `<br><span style="font-family:var(--font-mono);">${escapeHtml(b.path)}</span>` : ''}
+      ${b.error ? `<br>${escapeHtml(b.error)}` : ''}
+      ${b.path ? ` <button class="btn-secondary btn-sm" type="button" data-backup-verify="${escapeHtml(b.id)}">Verify restore</button>` : ''}
+    </li>`).join('')}</ul>` : '<p class="settings-hint">No backups yet.</p>'}`;
+  body.querySelector('[data-backup-run]')?.addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    status.textContent = 'Backing up and verifying the restore…';
+    try {
+      const response = await apiFetch('/backups/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          destination: body.querySelector('[data-backup-destination]').value.trim(),
+          retention: Number(body.querySelector('[data-backup-retention]').value || 7),
+          verify: true,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+      const message = result.ok
+        ? `Backup complete${result.verified ? ' and restore verified' : ''}: ${result.path}`
+        : `Backup failed: ${result.error || 'unknown error'}`;
+      wrap.remove();
+      await renderBackupsSection(container);
+      const freshStatus = container.querySelector('[data-backups-status]');
+      if (freshStatus) freshStatus.textContent = message;
+    } catch (error) { if (wrap.isConnected) status.textContent = `Backup failed: ${error.message}`; }
+  });
+  for (const button of body.querySelectorAll('[data-backup-verify]')) {
+    button.addEventListener('click', async () => {
+      status.textContent = 'Verifying restore into a scratch folder…';
+      try {
+        const d = await (await apiPost(`/backups/${encodeURIComponent(button.dataset.backupVerify)}/verify`, {})).json();
+        if (wrap.isConnected) status.textContent = d.ok ? `Restore verified. ${d.detail}` : `Verification failed: ${d.detail}`;
+      } catch (error) { if (wrap.isConnected) status.textContent = `Verification failed: ${error.message}`; }
+    });
+  }
 }

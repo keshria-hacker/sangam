@@ -23,6 +23,7 @@ import { escapeHtml } from '../../shared/utils.js';
 import {
   renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
   renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection, renderGotifySection,
+  renderNotifyChannelsSection, renderBackupsSection,
   renderPresetsSection, renderSetupPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
   FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
 } from './sections.js';
@@ -63,6 +64,13 @@ const CUSTOM_SECTIONS = [
   { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
     description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
     terms: 'gotify push notifications phone alerts server token run finished failed' },
+  // P3-74 (#55): Telegram/Discord/Slack/email channels + scheduled backups.
+  { id: 'notify-channels', category: 'general', label: 'Notification channels', render: renderNotifyChannelsSection,
+    description: 'Send alerts to Telegram, Discord, Slack or email, each with its own events.',
+    terms: 'telegram discord slack email notifications channels alerts webhook bot smtp' },
+  { id: 'backups', category: 'general', label: 'Backups', render: renderBackupsSection,
+    description: 'Snapshot the database and vector index to a folder and verify the restore.',
+    terms: 'backup restore snapshot retention schedule database chroma folder' },
   { id: 'theme-tokens', category: 'appearance', label: 'Theme Studio', render: renderThemeTokensSection,
     description: 'Design your theme: colours, radii, preview, saved themes, import and export.',
     terms: 'theme tokens colors accent background radius custom studio preview saved import export' },

@@ -32,8 +32,8 @@ def validate_automation(trigger: str, action: str) -> str | None:
     valid_triggers = {"hourly", "daily", "weekly"}
     if trigger not in valid_triggers and not _is_cron(trigger):
         return f"Invalid trigger: {trigger}. Use hourly/daily/weekly or cron."
-    if action not in {"agent", "chat", "briefing"}:
-        return f"Invalid action: {action}. Use agent/chat/briefing."
+    if action not in {"agent", "chat", "briefing", "backup"}:
+        return f"Invalid action: {action}. Use agent/chat/briefing/backup."
     return None
 
 
@@ -228,7 +228,7 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             model_id = await default_model_id(db, user_id=user_id) or ""
         if model_id:
             recipient = recipient_for_model(model_id)
-    elif auto.action in ("chat", "briefing"):
+    elif auto.action in ("chat", "briefing", "backup"):
         # Deterministic actions: no model call by design.
         recipient_note = "no provider call"
 
@@ -256,6 +256,17 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             # No model call — the digest is counts + top items from the
             # caller's own rows, so it never needs a live provider.
             result = await _execute_briefing(auto, db, config)
+        elif auto.action == "backup":
+            # P3-74 (#55 K1+K2): scheduled backup job type in the trigger
+            # layer. No model call. A verification failure is a backup
+            # failure (folder kept, record marked) — raised so the
+            # failure notification + streak hygiene below apply.
+            from .backup_jobs import run_backup
+
+            result = await run_backup(db, user_id=user_id,
+                                      automation_id=auto_id, config=config)
+            if not result.get("ok"):
+                raise RuntimeError(result.get("error") or "Backup failed.")
         else:
             return {"ok": False, "error": "Unknown action"}
     except Exception as exc:
@@ -288,7 +299,36 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             target.last_run = datetime.now(UTC)
             target.next_run = parse_schedule(auto_trigger)
         await record_automation_notification(
-            db, target, run_id=run_id, ok=False, detail=detail)
+            db, target, run_id=run_id, ok=False, detail=detail,
+            event_type="backup_failed" if auto_action == "backup" else None)
+        # P3-74 D-P3-74-4c: auto-disable a scheduled task after 10
+        # consecutive failures when the first is >24h old. Derived from
+        # the durable notifications table; user re-enables manually.
+        if auto_id and hasattr(target, "enabled") and target.enabled:
+            try:
+                from .notify_channels import (
+                    automation_failure_streak,
+                    should_auto_disable_task,
+                )
+                from .notifications import record_notification
+
+                streak, oldest = await automation_failure_streak(
+                    db, user_id=user_id, automation_id=auto_id)
+                if should_auto_disable_task(streak, oldest):
+                    target.enabled = False
+                    await record_notification(
+                        db, user_id=user_id,
+                        dedup_key=f"automation:{auto_id}:auto-disabled:{run_id}",
+                        kind="system_alert",
+                        title=f"Scheduled task {auto_name} auto-disabled",
+                        body=(f"'{auto_name}' failed {streak} times in a row "
+                              f"(first failure {oldest.isoformat() if oldest else 'unknown'}), "
+                              "so Sangam disabled it. Fix the cause, then "
+                              "re-enable it in Automations."),
+                        source_type="automation", source_id=auto_id,
+                        run_id=run_id)
+            except Exception:  # noqa: BLE001 — hygiene never masks the failure
+                pass
         db.add(audit_row(
             run_id=run_id, user_id=user_id or "", action="automation.run",
             summary=(f"Automation {auto_name} ({auto_action}) failed: {detail} — "
@@ -306,12 +346,16 @@ async def execute_automation(auto: Any, db: Any) -> dict:
         detail = f"{result.get('steps', 0)} step(s)"
     elif auto.action == "briefing":
         detail = f"briefing {result.get('briefing_id')}"
+    elif auto.action == "backup":
+        detail = (f"backup {result.get('path')} "
+                  f"({'restore verified' if result.get('verified') else 'not verified'})")
     else:
         detail = ""
     auto.last_run = datetime.now(UTC)
     auto.next_run = parse_schedule(auto.trigger)
     await record_automation_notification(
-        db, auto, run_id=run_id, ok=True, detail=detail)
+        db, auto, run_id=run_id, ok=True, detail=detail,
+        event_type="backup_succeeded" if auto.action == "backup" else None)
     db.add(audit_row(
         run_id=run_id, user_id=user_id or "", action="automation.run",
         summary=(f"Automation {auto.name} ({auto.action}) ran"

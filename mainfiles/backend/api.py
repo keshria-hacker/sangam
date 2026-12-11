@@ -193,6 +193,7 @@ from .api_routes import eval_routes  # noqa: F401 — SG-0718 eval tasks
 from .api_routes import quality_loop_routes  # noqa: F401 — P3-63 agent quality loop
 from .api_routes import output_validation_routes  # noqa: F401 — SG-0475 output validation
 from .api_routes import gotify_routes  # noqa: F401 — P3-66 Gotify push channel
+from .api_routes import ops_routes  # noqa: F401 — P3-74 channels/backups/ops resources
 from .api_routes import typed_decisions_routes  # noqa: F401 — P3-68 typed decisions
 from .api_routes import notifications_routes  # noqa: F401 — SG-0647 scheduled-task notification inbox
 from .api_routes import prompts_routes  # noqa: F401 — SG-0722 personal prompt library

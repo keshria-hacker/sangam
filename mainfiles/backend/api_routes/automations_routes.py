@@ -34,6 +34,11 @@ async def create_automation(payload: AutomationIn, db: AsyncSession = Depends(ge
         err = validate_briefing_config(payload.config)
         if err:
             raise HTTPException(status_code=422, detail=err)
+    if payload.action == "backup":
+        from ..backup_jobs import validate_backup_config
+        err = validate_backup_config(payload.config)
+        if err:
+            raise HTTPException(status_code=422, detail=err)
     auto = Automation(
         id=f"auto-{uuid.uuid4().hex[:12]}",
         user_id=user.id,
@@ -94,6 +99,11 @@ async def update_automation(automation_id: str, payload: AutomationIn,
         raise HTTPException(status_code=422, detail=err)
     if payload.action == "briefing":
         err = validate_briefing_config(payload.config)
+        if err:
+            raise HTTPException(status_code=422, detail=err)
+    if payload.action == "backup":
+        from ..backup_jobs import validate_backup_config
+        err = validate_backup_config(payload.config)
         if err:
             raise HTTPException(status_code=422, detail=err)
     auto.name = payload.name[:200]

@@ -323,7 +323,7 @@ async function loadAutomations(bodyEl) {
     }
     wrap.innerHTML = autos.map((a) => {
       const isCron = !['hourly', 'daily', 'weekly'].includes(a.trigger);
-      const icon = a.action === 'agent' ? 'fa-robot' : a.action === 'briefing' ? 'fa-newspaper' : 'fa-comment';
+      const icon = a.action === 'agent' ? 'fa-robot' : a.action === 'briefing' ? 'fa-newspaper' : a.action === 'backup' ? 'fa-box-archive' : 'fa-comment';
       return `
       <div class="hub-card${a.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(a.id)}">
         <div class="hub-card-head">
@@ -506,6 +506,7 @@ async function openForm(bodyEl, auto) {
           <option value="agent"${action === 'agent' ? ' selected' : ''}>Agent (run a task)</option>
           <option value="chat"${action === 'chat' ? ' selected' : ''}>Chat (send a message)</option>
           <option value="briefing"${action === 'briefing' ? ' selected' : ''}>Briefing (scheduled summary)</option>
+          <option value="backup"${action === 'backup' ? ' selected' : ''}>Backup (snapshot + verify restore)</option>
         </select>
       </label>
       <div id="autoAgentFields" class="${action === 'agent' ? '' : 'hidden'}">
@@ -525,6 +526,11 @@ async function openForm(bodyEl, auto) {
         </fieldset>
         <small class="settings-hint">Delivered as a chat message and saved under Deliveries. A digest of monitored updates — no model-written summary.</small>
       </div>
+      <div id="autoBackupFields" class="${action === 'backup' ? '' : 'hidden'}">
+        <label>Destination folder<input type="text" name="backup_destination" value="${escapeHtml(cfg.destination || '')}" class="provider-key-input" placeholder="Default backup folder"></label>
+        <label>Keep newest<input type="number" name="backup_retention" min="1" max="100" value="${escapeHtml(String(cfg.retention || 7))}" class="provider-key-input"></label>
+        <small class="settings-hint">Snapshots the database and vector index, then proves the restore. Success and failure follow your backup notification events.</small>
+      </div>
       <label class="popover-check"><input type="checkbox" name="enabled"${auto?.enabled ?? true ? ' checked' : ''}> <span><strong>Enabled</strong><small>Run on schedule</small></span></label>
       <div class="hub-form-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save' : 'Create'}</button>
@@ -539,6 +545,7 @@ async function openForm(bodyEl, auto) {
   const agentFields = wrap.querySelector('#autoAgentFields');
   const chatFields = wrap.querySelector('#autoChatFields');
   const briefingFields = wrap.querySelector('#autoBriefingFields');
+  const backupFields = wrap.querySelector('#autoBackupFields');
   const name = form.elements.namedItem('name');
   const model = form.elements.namedItem('model');
   const submit = form.querySelector('[type="submit"]');
@@ -576,6 +583,7 @@ async function openForm(bodyEl, auto) {
     agentFields.classList.toggle('hidden', actionSel.value !== 'agent');
     chatFields.classList.toggle('hidden', actionSel.value !== 'chat');
     briefingFields.classList.toggle('hidden', actionSel.value !== 'briefing');
+    backupFields.classList.toggle('hidden', actionSel.value !== 'backup');
   });
   const cancel = wrap.querySelector('#autoFormCancel');
   cancel.addEventListener('click', async () => {
@@ -619,6 +627,10 @@ async function openForm(bodyEl, auto) {
         return;
       }
       config.include = include;
+    } else if (actionVal === 'backup') {
+      config.destination = (fd.get('backup_destination') || '').trim();
+      config.retention = Number(fd.get('backup_retention') || 7);
+      config.verify = true;
     } else {
       const message = (fd.get('message') || '').trim();
       if (!message) {
