@@ -1051,6 +1051,37 @@ class ToolPermission(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
+class OpenAPIToolServer(Base):
+    """One imported OpenAPI tool server (P7-12), owner-scoped.
+
+    ``operations_json`` holds the parsed operations (method/path/
+    params/tier/enabled + tool parameter schema) — the spec itself is
+    not retained. The auth secret is Fernet-encrypted
+    (``security.encrypt_field``) and never returned by the API.
+    ``allow_private_host`` is the explicit per-server opt-in that lets
+    the SSRF guard accept a local/LAN base host.
+    """
+
+    __tablename__ = "openapi_tool_servers"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    spec_url: Mapped[str] = mapped_column(Text, default="")
+    base_url: Mapped[str] = mapped_column(Text)
+    auth_type: Mapped[str] = mapped_column(String(24), default="none")
+    auth_name: Mapped[str] = mapped_column(String(100), default="")
+    auth_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    allow_private_host: Mapped[bool] = mapped_column(default=False)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    operations_json: Mapped[str] = mapped_column(Text, default="[]")
+    last_test_json: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC))
+
+
 class MediaJob(Base):
     """Observable media worker job (Phase 4).
 

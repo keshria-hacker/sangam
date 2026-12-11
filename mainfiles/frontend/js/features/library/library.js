@@ -1113,6 +1113,13 @@ function renderExtensions(wrap, state) {
   });
   wireToggles(wrap);
   refreshCapabilityStatuses(wrap, state);
+  // P7-12: Tools panel (programmatic calling + OpenAPI import) lives
+  // under the Extensions list — same destination, no new tab.
+  const toolsHost = document.createElement('div');
+  wrap.append(toolsHost);
+  import('./tools.js').then((m) => {
+    if (toolsHost.isConnected) m.renderToolsPanel(toolsHost);
+  }).catch(() => {});
 }
 
 // --- Templates ---

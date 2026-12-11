@@ -92,6 +92,9 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/devices(/|$)"),
     # P7-4: gateway aliases are account configuration, not chat.
     re.compile(r"^/gateway/aliases$"),
+    # P7-12: programmatic code runs + credential-bearing OpenAPI tool
+    # servers are session-only, whatever the token's scopes.
+    re.compile(r"^/tools(/|$)"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

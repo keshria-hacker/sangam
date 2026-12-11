@@ -464,6 +464,7 @@ def register_builtin_tools() -> None:
     registry.register(email_list_messages_tool)
     registry.register(email_read_message_tool)
     registry.register(email_create_draft_tool)
+    registry.register(programmatic_tools_tool)
 
 
 
@@ -1020,6 +1021,47 @@ email_create_draft_tool = ToolDefinition(
     safety_level="caution",
     read_only=False,
     requires_confirmation=True,
+)
+
+
+async def _programmatic_tools_handler(code: str,
+                                      approved_tools: list[str] | None = None) -> dict[str, Any]:
+    from ..programmatic_tools import programmatic_tool_handler
+    return await programmatic_tool_handler(code, approved_tools)
+
+
+programmatic_tools_tool = ToolDefinition(
+    name="run_programmatic_tools",
+    description=(
+        "Run a small sandboxed Python program that calls several safe "
+        "read-only tools and reduces their results in code, returning "
+        "only a compact answer. Inside the program use "
+        "tools.<tool_name>(**arguments) or tools.call(name, {...}); "
+        "assign the final answer to `result`. No filesystem, network, "
+        "or imports beyond math/json/re/statistics/itertools/"
+        "collections/datetime/decimal/fractions/random. Only safe "
+        "read-only tools are available from a model call; write/"
+        "destructive tools need user approval in Library → "
+        "Extensions → Tools."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "code": {"type": "string", "maxLength": 20000},
+            "approved_tools": {
+                "type": "array", "items": {"type": "string"},
+                "description": "Safe tools the program may call; defaults to all safe tools",
+            },
+        },
+        "required": ["code"],
+        "additionalProperties": False,
+    },
+    handler=_programmatic_tools_handler,
+    capabilities=["programmatic_tools"],
+    category="general",
+    safety_level="safe",
+    read_only=True,
+    requires_confirmation=False,
 )
 
 
