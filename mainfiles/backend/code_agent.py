@@ -490,7 +490,17 @@ async def run_agent(task: str, model_id: str, db: Any,
                     # for the destructive-command ask tier (tests pass
                     # a stub; production builds the provider engine
                     # from model_id). None = provider engine.
-                    decision_engine: Any = None):
+                    decision_engine: Any = None,
+                    # P7-13: deferred tool search + mid-run steering.
+                    # ``deferred_tools`` offers only the search_tools
+                    # meta tool first; matched tools load for later
+                    # iterations and unloaded tools are refused by
+                    # the turn contract. ``steering_source`` is an
+                    # async callable returning pending user steering
+                    # messages, drained at each iteration boundary
+                    # and injected as user messages.
+                    deferred_tools: bool = False,
+                    steering_source: Any = None):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -770,7 +780,30 @@ async def run_agent(task: str, model_id: str, db: Any,
             logger.warning("conversation checkpoint failed for run %s",
                            run_id, exc_info=True)
 
+    _loaded_tools: list[str] = []
     for _ in range(max_iterations):
+        # P7-13 steering: drain pending user steering at the
+        # iteration boundary and inject it before the next model
+        # call, so it genuinely redirects the run.
+        if steering_source is not None:
+            try:
+                _steer = await steering_source()
+            except Exception:  # noqa: BLE001 — steering never breaks a run
+                _steer = []
+            for _note in _steer or []:
+                if str(_note).strip():
+                    messages.append({"role": "user", "content": (
+                        "[Steering from the user mid-run — adjust your "
+                        f"approach accordingly]\n{_note}")})
+                    yield AgentStep(kind="thought",
+                                    content=f"Steering received: {_note}")
+        # P7-13 deferred tool search: only loaded tools are offered
+        # (plus the search meta tool); the contract refuses anything
+        # not yet loaded, so the model must search before calling.
+        if deferred_tools:
+            from .chat_depth import SEARCH_TOOLS_SCHEMA  # noqa: PLC0415
+            tools = [SEARCH_TOOLS_SCHEMA] + core.registry.schemas(_loaded_tools)
+            core.begin_turn(allowed_tools, selected=list(_loaded_tools))
         # P3-34: per-turn tool selection — narrow the offered set
         # by relevance to the task + the latest turn text, then
         # re-freeze the contract on the narrowed set (the contract
@@ -782,7 +815,7 @@ async def run_agent(task: str, model_id: str, db: Any,
         # (``select_for_turn`` returns it whole, without embedding).
         # A narrowed selection is yielded as a thought step — the
         # chosen subset + scores, recorded on the run.
-        if max_tools_per_turn > 0:
+        if max_tools_per_turn > 0 and not deferred_tools:
             _selection_query = task
             if messages:
                 _last = messages[-1].get("content") if isinstance(messages[-1], dict) else ""
@@ -975,6 +1008,32 @@ async def run_agent(task: str, model_id: str, db: Any,
             # list — a tool the registry does not have is refused
             # even when the allowed list names it. The message is
             # byte-identical to before.
+            if deferred_tools and fname == "search_tools":
+                from .chat_depth import search_tools as _search_tools  # noqa: PLC0415
+                try:
+                    _query = str(parse_tool_arguments(
+                        _field(fn, "arguments") or "{}").get("query", ""))
+                except Exception:  # noqa: BLE001
+                    _query = ""
+                _defs = [core.registry.definition(n) for n in allowed_tools]
+                _matches = _search_tools(
+                    _query, [d for d in _defs if d is not None],
+                    allowed=set(allowed_tools))
+                for _match in _matches:
+                    if _match["name"] not in _loaded_tools:
+                        _loaded_tools.append(_match["name"])
+                yield AgentStep(
+                    kind="tool_result",
+                    content=("Loaded tools: " + ", ".join(
+                        m["name"] for m in _matches)
+                        if _matches else "No tools matched that search."),
+                    tool_name="search_tools")
+                messages.append({
+                    "role": "tool", "tool_call_id": _field(tc, "id", ""),
+                    "name": fname,
+                    "content": json.dumps({"loaded_tools": _matches}),
+                })
+                continue
             refusal = core.refusal_for(fname)
             if refusal is not None:
                 detail = refusal["error"]

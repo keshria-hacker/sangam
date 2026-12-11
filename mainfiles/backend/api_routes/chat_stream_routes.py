@@ -1505,7 +1505,25 @@ async def chat_stream(  # noqa: PLR0912
         # essential) so it survives while old history is dropped.
         # When the transcript fits, the summary is redundant — every
         # decision is still in the transcript — and is left out.
-        if chat.summary and context_manager.count_tokens(messages) > context_manager.budget.available_for_context:
+        if chat.summary and getattr(chat, "compacted_through_message_id", None):
+            # P7-13 manual compaction: the compacted prefix is
+            # represented by the summary and is NOT resent verbatim,
+            # even when it would fit. The DB pairs identify the
+            # prefix in the client-sent history; a mismatch drops
+            # nothing (apply_compaction never loses context silently).
+            from ..chat_depth import apply_compaction  # noqa: PLC0415
+            _rows = list(await db.scalars(
+                select(Message).where(Message.chat_id == chat.id)
+                .order_by(Message.created_at, Message.id)))
+            _pairs = []
+            for _row in _rows:
+                _pairs.append((_row.role, _row.content))
+                if _row.id == chat.compacted_through_message_id:
+                    break
+            else:
+                _pairs = []
+            messages = apply_compaction(messages, _pairs, chat.summary)
+        elif chat.summary and context_manager.count_tokens(messages) > context_manager.budget.available_for_context:
             messages.insert(0, {"role": "system", "content": f"[Conversation summary so far]\n{chat.summary}"})
         stage_timings.start("context_build_ms")
         truncation_result = context_manager.prepare_messages(messages)

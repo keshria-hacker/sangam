@@ -731,6 +731,9 @@ async def branch_chat(
     branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
                   instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
                   owner_id=current_user.id,
+                  # P7-13: record the fork tree link + fork point.
+                  parent_chat_id=source.id,
+                  forked_from_message_id=source_message.id,
                   use_saved_memory=source.use_saved_memory,
                   archive_retention_days=source.archive_retention_days,
                   created_at=now, updated_at=now)
@@ -786,6 +789,8 @@ async def branch_chat(
     await db.commit()
     return {
         "id": branch.id,
+        "parent_chat_id": source.id,
+        "forked_from_message_id": source_message.id,
         "file_ids": source_message.file_ids.split(",") if content is not None and source_message.file_ids else [],
     }
 
@@ -1012,6 +1017,9 @@ async def get_chat(
         archived_at=chat.archived_at,
         group_name=chat.group_name,
         project_id=chat.project_id,
+        parent_chat_id=chat.parent_chat_id,
+        forked_from_message_id=chat.forked_from_message_id,
+        compacted_through_message_id=chat.compacted_through_message_id,
         project_allows_model_tools=project.allow_model_tools if project else True,
         project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
         project_context_revision=project_context_revision(project),

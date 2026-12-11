@@ -287,6 +287,10 @@ class ChatOut(BaseModel):
     archived_at: datetime | None = None
     group_name: str | None = None
     project_id: str | None = None
+    # P7-13 fork tree + compaction marker (additive).
+    parent_chat_id: str | None = None
+    forked_from_message_id: str | None = None
+    compacted_through_message_id: str | None = None
     created_at: datetime
     updated_at: datetime
 

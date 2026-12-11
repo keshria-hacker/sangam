@@ -240,6 +240,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // endpoint and never touch draft recovery; queued follow-ups send
   // in order when the current reply finishes and can be cancelled.
   let temporaryMode = false;
+  // P7-13: background turns poll + follow-up chips for this workspace.
+  let backgroundPollTimer = null;
+  let backgroundKnownStatus = new Map();
   let queuedMessages = [];
   let queueDrainTimer = null;
 
@@ -291,6 +294,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       taskMode: find('chatWorkspaceMode'),
       taskModeStatus: find('chatWorkspaceModeStatus'),
       temporaryBtn: find('chatTemporaryBtn'),
+      backgroundBtn: find('chatBackgroundBtn'),
+      backgroundBar: find('chatBackgroundBar'),
+      followups: find('chatFollowups'),
+      branchesBtn: find('chatBranchesBtn'),
       temporaryBanner: find('chatTemporaryBanner'),
       chatQueue: find('chatQueue'),
       tune: find('chatWorkspaceTune'),
@@ -419,6 +426,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       messages?.classList.remove('hidden');
       autoscroll?.restore(conversationScrollPositions.get(chatId));
       void loadFailedTurn(chatId);
+      void refreshChatDepth(chatId);
     } catch (error) {
       if (getChatHistoryLoad() !== load) return;
       load.status = 'failed';
@@ -2156,6 +2164,240 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
+
+  // ---- P7-13: background turns, steer/queue, branches, follow-ups ----
+
+  function stopBackgroundPoll() {
+    if (backgroundPollTimer) { clearInterval(backgroundPollTimer); backgroundPollTimer = null; }
+  }
+
+  async function refreshChatDepth(chatId) {
+    stopBackgroundPoll();
+    backgroundKnownStatus = new Map();
+    if (elements.followups) { elements.followups.hidden = true; elements.followups.replaceChildren(); }
+    if (!chatId || temporaryMode) { renderBackgroundBar([]); return; }
+    await pollBackgroundTurns(chatId, true);
+    void loadFollowupChips(chatId);
+  }
+
+  async function pollBackgroundTurns(chatId, first = false) {
+    if (getActiveChatId() !== chatId) { stopBackgroundPoll(); return; }
+    let turns = [];
+    try {
+      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}/background-turns`, {}, false);
+      if (!res.ok) return;
+      turns = (await res.json()).turns || [];
+    } catch { return; }
+    if (getActiveChatId() !== chatId) return;
+    let finishedNow = false;
+    for (const turn of turns) {
+      const before = backgroundKnownStatus.get(turn.id);
+      if (!first && before && ['queued', 'running'].includes(before)
+          && ['done', 'failed', 'cancelled', 'interrupted'].includes(turn.status)) {
+        finishedNow = true;
+        showToast(turn.status === 'done'
+          ? { type: 'success', title: 'Background reply ready' }
+          : { type: 'info', title: `Background reply ${turn.status}`,
+              message: turn.error || '' });
+      }
+      backgroundKnownStatus.set(turn.id, turn.status);
+    }
+    renderBackgroundBar(turns);
+    const active = turns.some((t) => ['queued', 'running'].includes(t.status));
+    if (active && !backgroundPollTimer) {
+      backgroundPollTimer = setInterval(() => void pollBackgroundTurns(chatId), 3000);
+    } else if (!active) {
+      stopBackgroundPoll();
+    }
+    if (finishedNow && !getIsGenerating() && !elements.messageInput?.value.trim()) {
+      // The reply landed in the chat; reload so it is visible in place.
+      void openConversation(chatId);
+    }
+  }
+
+  function renderBackgroundBar(turns) {
+    const bar = elements.backgroundBar;
+    if (!bar) return;
+    const visible = turns.filter((t) => ['queued', 'running'].includes(t.status)
+      || (t.status === 'done' && backgroundKnownStatus.get(t.id) === 'done'));
+    const active = visible.filter((t) => ['queued', 'running'].includes(t.status));
+    bar.hidden = active.length === 0;
+    bar.replaceChildren(...active.map((turn) => {
+      const row = document.createElement('div');
+      row.className = 'chat-queue-item chat-background-item';
+      const label = document.createElement('span');
+      const steerNote = turn.pending_steer?.length
+        ? ` · steering queued: ${turn.pending_steer.join('; ')}` : '';
+      label.textContent = `${turn.status === 'running' ? 'Background reply running' : 'Background reply queued'}: ${turn.content}${steerNote}`;
+      const steer = document.createElement('button');
+      steer.type = 'button';
+      steer.textContent = 'Steer';
+      steer.title = 'Send guidance that redirects this reply while it runs';
+      steer.addEventListener('click', () => void steerBackgroundTurn(turn));
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      cancel.addEventListener('click', async () => {
+        try {
+          await apiPost(`/background-turns/${encodeURIComponent(turn.id)}/cancel`, {});
+          void pollBackgroundTurns(getActiveChatId());
+        } catch (error) {
+          showToast({ type: 'error', title: 'Could not cancel', message: error.message });
+        }
+      });
+      row.append(label, steer, cancel);
+      return row;
+    }));
+  }
+
+  async function sendBackgroundTurn() {
+    const chatId = getActiveChatId();
+    const text = elements.messageInput?.value.trim() || '';
+    if (temporaryMode) {
+      showToast({ type: 'info', title: 'Temporary chat is not saved', message: 'Background replies need a saved conversation.' });
+      return;
+    }
+    if (!chatId) {
+      showToast({ type: 'info', title: 'Send a first message normally', message: 'Background replies attach to a saved conversation.' });
+      return;
+    }
+    if (!text) {
+      showToast({ type: 'info', title: 'Type a message first', message: 'It will run in the background and land here when done.' });
+      elements.messageInput?.focus();
+      return;
+    }
+    const model = getWorkspaceModel();
+    if (!model) {
+      showToast({ type: 'info', title: 'Model required', message: 'Select a model before sending.' });
+      return;
+    }
+    try {
+      const res = await apiPost(`/chats/${encodeURIComponent(chatId)}/background-turns`, {
+        content: text, model: model.id, use_tools: getAgentModeEnabled(),
+      });
+      const turn = await res.json();
+      elements.messageInput.value = '';
+      autoResizeTextarea();
+      showToast({ type: 'success',
+        title: turn.queued_position > 0 ? 'Queued as a follow-up' : 'Running in the background',
+        message: 'You can close this tab — you will be notified when the reply lands.' });
+      void pollBackgroundTurns(chatId);
+    } catch (error) {
+      showToast({ type: 'error', title: 'Could not start background reply', message: error.message });
+    }
+  }
+
+  async function steerBackgroundTurn(turn) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'file-preview-dialog';
+    dialog.innerHTML = `<h2>Steer this reply</h2>
+      <p>Guidance is applied while the reply runs — the agent lane picks it up at the next step; a plain reply is revised with it before landing.</p>
+      <form><label>Steering <input class="provider-key-input" required maxlength="4000" placeholder="e.g. focus on cost, skip the history"></label>
+      <p role="status"></p>
+      <button type="button" data-cancel class="btn-secondary">Cancel</button>
+      <button type="submit" class="btn-primary">Send steering</button></form>`;
+    const input = dialog.querySelector('input');
+    const status = dialog.querySelector('[role="status"]');
+    dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.querySelector('form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        await apiPost(`/background-turns/${encodeURIComponent(turn.id)}/steer`,
+          { message: input.value.trim() });
+        dialog.close();
+        showToast({ type: 'success', title: 'Steering sent' });
+        void pollBackgroundTurns(getActiveChatId());
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    input.focus();
+  }
+
+  async function loadFollowupChips(chatId) {
+    const box = elements.followups;
+    if (!box || getActiveChatId() !== chatId || temporaryMode) return;
+    const last = getMessages().at(-1);
+    if (!last || last.role !== 'assistant' || getIsGenerating()) {
+      box.hidden = true;
+      return;
+    }
+    try {
+      const res = await apiPost(`/chats/${encodeURIComponent(chatId)}/follow-up-suggestions`,
+        { model: getWorkspaceModel()?.id || null });
+      const data = await res.json();
+      if (getActiveChatId() !== chatId || !data.suggestions?.length) return;
+      box.replaceChildren(...data.suggestions.map((text) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chat-followup-chip';
+        chip.textContent = text;
+        chip.title = data.source === 'model' ? 'Suggested follow-up' : 'Suggested follow-up (from the reply itself)';
+        chip.addEventListener('click', () => {
+          box.hidden = true;
+          if (getIsGenerating()) { queueFollowUp(text); return; }
+          elements.messageInput.value = text;
+          autoResizeTextarea();
+          void handleSend();
+        });
+        return chip;
+      }));
+      box.hidden = false;
+    } catch { /* chips are optional; never block the chat */ }
+  }
+
+  async function openBranchTree() {
+    const chatId = getActiveChatId();
+    if (!chatId) return;
+    let tree;
+    try {
+      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}/tree`, {}, false);
+      if (!res.ok) throw new Error(`Could not load branches (${res.status})`);
+      tree = await res.json();
+    } catch (error) {
+      showToast({ type: 'error', title: 'Branches unavailable', message: error.message });
+      return;
+    }
+    const dialog = document.createElement('dialog');
+    dialog.className = 'file-preview-dialog chat-branch-dialog';
+    dialog.setAttribute('aria-label', 'Conversation branches');
+    const heading = document.createElement('h2');
+    heading.textContent = 'Conversation branches';
+    const note = document.createElement('p');
+    note.textContent = tree.nodes.length > 1
+      ? 'Every fork of this conversation. Branch from any message with its Branch action; the original is never changed.'
+      : 'No branches yet. Use a message’s Branch action to fork the conversation from that point — the original stays untouched.';
+    const list = document.createElement('div');
+    list.className = 'chat-branch-list';
+    for (const node of tree.nodes) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'chat-branch-row';
+      row.style.marginLeft = `${node.depth * 1.25}rem`;
+      row.disabled = node.current;
+      row.textContent = `${node.depth ? '↳ ' : ''}${node.title || 'Untitled'}${node.current ? ' (this conversation)' : ''}`;
+      row.addEventListener('click', () => {
+        dialog.close();
+        void openConversation(node.id);
+      });
+      list.append(row);
+    }
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const close = document.createElement('button');
+    close.className = 'btn-secondary';
+    close.textContent = 'Close';
+    close.autofocus = true;
+    form.append(close);
+    dialog.append(heading, note, list, form);
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   async function handleSend() {
     const history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory()) return;
@@ -3847,6 +4089,58 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const actions = dialog.querySelector('form');
       actions.before(heading, delivery);
     }
+    // P7-13: server context breakdown + manual Compact.
+    const chatId = getActiveChatId();
+    if (chatId && !temporaryMode) {
+      const section = document.createElement('div');
+      section.className = 'chat-context-breakdown';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Conversation context';
+      const body = document.createElement('p');
+      body.textContent = 'Loading breakdown…';
+      const compactBtn = document.createElement('button');
+      compactBtn.type = 'button';
+      compactBtn.className = 'btn-secondary';
+      compactBtn.textContent = 'Compact conversation';
+      compactBtn.title = 'Summarise older messages; future replies send the summary plus recent history instead of the full transcript. Nothing is deleted.';
+      section.append(heading, body, compactBtn);
+      dialog.querySelector('form').before(section);
+      const renderBreakdown = (data) => {
+        const c = data.categories || {};
+        const rows = [
+          ['Instructions', c.instructions], ['Summary', c.summary],
+          ['Your messages', c.user_history], ['Replies', c.assistant_history],
+          ['Already compacted (not resent)', c.compacted_history],
+        ].filter(([, v]) => v > 0)
+          .map(([label, v]) => `${label}: ~${v.toLocaleString()} tokens`);
+        body.textContent = rows.join(' · ')
+          + ` — estimated sent ~${data.estimated_sent_tokens.toLocaleString()} tokens`
+          + (data.context_window ? ` of ${data.context_window.toLocaleString()} (${data.utilization_pct}%)` : '')
+          + '. Estimates only.';
+      };
+      apiFetch(`/chats/${encodeURIComponent(chatId)}/context`, {}, false)
+        .then((res) => res.ok ? res.json() : Promise.reject(new Error(String(res.status))))
+        .then(renderBreakdown)
+        .catch(() => { body.textContent = 'Breakdown unavailable right now.'; });
+      compactBtn.addEventListener('click', async () => {
+        compactBtn.disabled = true;
+        body.textContent = 'Compacting…';
+        try {
+          const res = await apiPost(`/chats/${encodeURIComponent(chatId)}/compact`,
+            { model: getWorkspaceModel()?.id || null, keep_recent: 6 });
+          const data = await res.json();
+          body.textContent = `Compacted ${data.compacted_messages} messages into a summary `
+            + `(${data.summary_source === 'model' ? 'model-written' : 'extractive — no model answered'}). `
+            + `Estimated sent context ~${data.estimated_sent_before.toLocaleString()} → `
+            + `~${data.estimated_sent_after.toLocaleString()} tokens. Full transcript stays readable.`;
+          showToast({ type: 'success', title: 'Conversation compacted' });
+        } catch (error) {
+          body.textContent = error.message;
+        } finally {
+          compactBtn.disabled = false;
+        }
+      });
+    }
     dialog.addEventListener('close', () => {
       if (budgetDialog === dialog) budgetDialog = undefined;
       dialog.remove();
@@ -4225,6 +4519,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // Send button — always sends a message.
     elements.sendBtn?.addEventListener('click', handleSend, { signal });
     elements.temporaryBtn?.addEventListener('click', () => void setTemporaryMode(!temporaryMode), { signal });
+    elements.backgroundBtn?.addEventListener('click', () => void sendBackgroundTurn(), { signal });
+    elements.branchesBtn?.addEventListener('click', () => void openBranchTree(), { signal });
     syncTemporaryUi();
     renderQueue();
     elements.replyMedia?.addEventListener('change', () => {

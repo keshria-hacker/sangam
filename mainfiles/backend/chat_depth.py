@@ -1,0 +1,622 @@
+"""chat_depth.py — Phase 7 P7-13: LibreChat-depth + chat perfection.
+
+Mechanisms adapted (ideas only, Sangam-native code, no names/branding
+in the product; credits in THIRD_PARTY_NOTICES.md +
+ADAPTED_CODE_REGISTER.md):
+
+- Background responses/tools: a chat turn detached from the browser
+  connection (``BackgroundTurn``), running server-side, appending its
+  reply to the chat and announcing completion through the existing
+  notification inbox (deduped, Gotify fan-out rides along).
+- Steer mid-run + queued follow-ups: steering messages are consumed
+  by the running loop (agent lane: injected at iteration boundaries
+  via ``run_agent(steering_source=...)``; plain lane: an extra round
+  that answers with the steering applied — a plain completion cannot
+  honestly be redirected mid-stream, so it is applied at the first
+  honest boundary and the result says so). Follow-ups queue behind
+  the running turn for the same chat, strictly in order.
+- Conversation forking tree: branch chats record their parent +
+  fork-point message; the tree endpoint walks ancestors/descendants.
+- Follow-up suggestion chips: model-generated when a model answers,
+  deterministic extraction otherwise (labelled by source), cached on
+  the assistant message so reopening a chat costs no model call.
+- Context breakdown + manual Compact: per-category token estimates
+  against the model's window; compaction summarises older history
+  into ``chat.summary`` and marks ``compacted_through_message_id`` —
+  future provider prompts carry the summary instead of the verbatim
+  compacted prefix (wired in chat_stream_routes).
+- Deferred tool search: tools are found by ranked keyword search over
+  the registry and only matched schemas are loaded into a run
+  (``run_agent(deferred_tools=True)`` offers a ``search_tools`` meta
+  tool first; unloaded tools are refused by the turn contract).
+
+Single-user shape throughout: every read/write is owner-scoped via
+``Chat.visible_to`` / the turn's ``user_id``; another account's chat
+or turn is a plain 404.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+
+logger = logging.getLogger("sangam.chat_depth")
+
+MAX_STEER_MESSAGES = 20
+MAX_QUEUED_PER_CHAT = 10
+MAX_FOLLOWUPS = 4
+_HISTORY_LIMIT = 100
+
+# Live worker tasks, keyed by turn id. The DB row is the durable
+# record; this dict only lets cancel reach a running task in-process.
+_TASKS: dict[str, asyncio.Task] = {}
+
+
+# ---------------------------------------------------------------- tokens
+def estimate_tokens(text: str | None) -> int:
+    """Rough token estimate (~4 chars/token), matching the fallback
+    the context manager itself uses when no tokenizer is available.
+    Estimates are always labelled as estimates in the UI."""
+    if not text:
+        return 0
+    return max(1, len(text) // 4)
+
+
+def context_breakdown(chat: Any, messages: list[Any], model_info: Any) -> dict:
+    """Per-category context accounting for one chat."""
+    compacted_id = getattr(chat, "compacted_through_message_id", None)
+    seen_compacted = compacted_id is None
+    cats = {
+        "instructions": estimate_tokens(getattr(chat, "instructions", None)),
+        "summary": estimate_tokens(getattr(chat, "summary", None)),
+        "user_history": 0,
+        "assistant_history": 0,
+        "other_history": 0,
+        "compacted_history": 0,
+    }
+    counts = {"user": 0, "assistant": 0, "other": 0, "compacted": 0}
+    attachments = 0
+    for msg in messages:
+        tokens = estimate_tokens(msg.content) + 3  # role overhead
+        if not seen_compacted:
+            cats["compacted_history"] += tokens
+            counts["compacted"] += 1
+            if msg.id == compacted_id:
+                seen_compacted = True
+            continue
+        if msg.role == "user":
+            cats["user_history"] += tokens
+            counts["user"] += 1
+        elif msg.role == "assistant":
+            cats["assistant_history"] += tokens
+            counts["assistant"] += 1
+        else:
+            cats["other_history"] += tokens
+            counts["other"] += 1
+        if getattr(msg, "file_ids", None):
+            attachments += len([f for f in msg.file_ids.split(",") if f])
+    # What a new turn actually sends: instructions + summary (when a
+    # compaction marker exists the summary always rides along;
+    # otherwise it only joins when history overflows — counted here
+    # only in the compacted case so the number stays honest) + live
+    # history. Compacted history is NOT resent.
+    sent = cats["instructions"] + cats["user_history"] \
+        + cats["assistant_history"] + cats["other_history"]
+    if compacted_id:
+        sent += cats["summary"]
+    window = getattr(model_info, "context_window", None) if model_info else None
+    return {
+        "model": getattr(model_info, "id", None) if model_info else None,
+        "context_window": window,
+        "categories": cats,
+        "message_counts": counts,
+        "attachment_refs": attachments,
+        "estimated_sent_tokens": sent,
+        "compacted_through_message_id": compacted_id,
+        "has_summary": bool(getattr(chat, "summary", None)),
+        "utilization_pct": round(100.0 * sent / window, 1) if window else None,
+        "estimate": True,
+    }
+
+
+def apply_compaction(messages: list[dict], compacted_pairs: list[tuple[str, str]],
+                     summary: str | None) -> list[dict]:
+    """Drop the compacted prefix from a client-sent history.
+
+    ``messages`` is the provider-bound list (system additions already
+    inserted may sit anywhere); ``compacted_pairs`` is the DB
+    (role, content) sequence up to the compaction marker. The longest
+    matching subsequence of non-system messages, in order, is removed
+    and the summary is inserted as an essential system message. If
+    nothing matches (history edited since compaction), nothing is
+    dropped but the summary still rides along — never lose context
+    silently."""
+    if not summary:
+        return messages
+    remaining = list(compacted_pairs)
+    out: list[dict] = []
+    dropped = 0
+    for msg in messages:
+        if remaining and msg.get("role") != "system" \
+                and (msg.get("role"), msg.get("content")) == remaining[0]:
+            remaining.pop(0)
+            dropped += 1
+            continue
+        out.append(msg)
+    if dropped == 0 and compacted_pairs:
+        out = list(messages)
+    out.insert(0, {"role": "system",
+                   "content": f"[Conversation summary so far]\n{summary}"})
+    return out
+
+
+def extractive_summary(messages: list[Any], focus: str = "") -> str:
+    """Deterministic fallback summary when no model answers: first
+    line of each turn, capped. Labelled as extractive by callers —
+    never passed off as a model summary."""
+    lines = []
+    for msg in messages:
+        text = " ".join((msg.content or "").split())
+        if not text:
+            continue
+        who = "You" if msg.role == "user" else "Assistant" if msg.role == "assistant" else msg.role
+        lines.append(f"{who}: {text[:160]}")
+    body = "\n".join(lines[-40:])
+    if focus:
+        body = f"Focus: {focus}\n{body}"
+    return body[:6000]
+
+
+# ------------------------------------------------------------- follow-ups
+_QUESTION_RE = re.compile(r"[^.!?\n]{8,140}\?")
+
+
+def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
+    """Deterministic follow-up chips from the last reply's own shape:
+    its questions first, then its headings, then generic deepenings.
+    Used when no model is configured/answers — labelled heuristic."""
+    chips: list[str] = []
+    for match in _QUESTION_RE.findall(last_assistant or ""):
+        q = match.strip().lstrip("-*# >")
+        if q and q not in chips and len(q) <= 140:
+            chips.append(q)
+        if len(chips) >= 2:
+            break
+    for line in (last_assistant or "").splitlines():
+        heading = line.strip().lstrip("#").strip().strip("*")
+        if line.strip().startswith("#") and 3 <= len(heading) <= 60:
+            chip = f"Go deeper on: {heading}"
+            if chip not in chips:
+                chips.append(chip)
+        if len(chips) >= MAX_FOLLOWUPS:
+            break
+    for generic in ("Give me a concrete example",
+                    "What are the trade-offs?",
+                    "Summarise this in 3 bullet points",
+                    "What should I do next?"):
+        if len(chips) >= MAX_FOLLOWUPS:
+            break
+        if generic not in chips:
+            chips.append(generic)
+    return chips[:MAX_FOLLOWUPS]
+
+
+def parse_followups(text: str) -> list[str]:
+    """Parse a model reply into chips: JSON list preferred, else
+    one-per-line with bullets/numbering stripped. Bounded + deduped."""
+    chips: list[str] = []
+    raw = (text or "").strip()
+    start, end = raw.find("["), raw.rfind("]")
+    if 0 <= start < end:
+        try:
+            parsed = json.loads(raw[start:end + 1])
+            if isinstance(parsed, list):
+                chips = [str(c).strip() for c in parsed if str(c).strip()]
+        except (ValueError, RecursionError):
+            chips = []
+    if not chips:
+        for line in raw.splitlines():
+            cleaned = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip('"')
+            if 3 <= len(cleaned) <= 160:
+                chips.append(cleaned)
+    seen: set[str] = set()
+    out = []
+    for chip in chips:
+        key = chip.lower()
+        if key not in seen and len(chip) <= 160:
+            seen.add(key)
+            out.append(chip)
+    return out[:MAX_FOLLOWUPS]
+
+
+# --------------------------------------------------------- deferred tools
+def search_tools(query: str, definitions: list[Any], *, limit: int = 8,
+                 allowed: set[str] | None = None) -> list[dict]:
+    """Ranked keyword search over tool definitions.
+
+    Scoring: exact name token > name substring > description token >
+    parameter-name token. Deterministic (score desc, name asc). Only
+    matched tools' schemas are returned — that is the deferred load:
+    the caller (a run, or the UI) receives full schemas for matches
+    and nothing for the rest of the catalogue."""
+    terms = [t for t in re.split(r"[^a-z0-9]+", (query or "").lower()) if len(t) >= 2]
+    results = []
+    for definition in definitions:
+        name = getattr(definition, "name", "") or ""
+        if allowed is not None and name not in allowed:
+            continue
+        description = getattr(definition, "description", "") or ""
+        params = getattr(definition, "parameters", None) or {}
+        param_names = []
+        if isinstance(params, dict):
+            props = params.get("properties")
+            if isinstance(props, dict):
+                param_names = list(props.keys())
+        name_l, desc_l = name.lower(), description.lower()
+        name_tokens = set(re.split(r"[^a-z0-9]+", name_l))
+        score = 0
+        for term in terms:
+            if term in name_tokens:
+                score += 10
+            elif term in name_l:
+                score += 6
+            if term in desc_l:
+                score += 3
+            if any(term in p.lower() for p in param_names):
+                score += 2
+        if terms and score == 0:
+            continue
+        results.append({
+            "name": name,
+            "description": description,
+            "read_only": bool(getattr(definition, "read_only", False)),
+            "score": score,
+            "parameters": params if isinstance(params, dict) else {},
+        })
+    results.sort(key=lambda r: (-r["score"], r["name"]))
+    return results[:max(1, min(limit, 25))]
+
+
+SEARCH_TOOLS_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "search_tools",
+        "description": (
+            "Search the available tool catalogue by keyword and load the "
+            "matching tools for this run. Tools are not loaded until "
+            "searched for: call this first with what you need to do "
+            "(e.g. 'read file', 'web search'), then call the loaded tool."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string",
+                          "description": "Keywords describing the capability needed"},
+            },
+            "required": ["query"],
+        },
+    },
+}
+
+
+# ------------------------------------------------------- background turns
+def turn_out(turn: Any) -> dict:
+    try:
+        steer = json.loads(turn.steer_json or "[]")
+        if not isinstance(steer, list):
+            steer = []
+    except (ValueError, RecursionError):
+        steer = []
+    return {
+        "id": turn.id,
+        "chat_id": turn.chat_id,
+        "model": turn.model,
+        "content": turn.content,
+        "use_tools": bool(turn.use_tools),
+        "status": turn.status,
+        "pending_steer": steer,
+        "result_message_id": turn.result_message_id,
+        "error": turn.error,
+        "created_at": turn.created_at.isoformat() if turn.created_at else None,
+        "started_at": turn.started_at.isoformat() if turn.started_at else None,
+        "finished_at": turn.finished_at.isoformat() if turn.finished_at else None,
+    }
+
+
+async def _collect_completion(model_id: str, messages: list[dict], db: Any,
+                              user_id: str) -> str:
+    from . import llm
+
+    parts: list[str] = []
+    async for chunk in llm.stream_completion(
+            model_id, messages, db, user_id=user_id, usage_modality="chat"):
+        text = chunk if isinstance(chunk, str) else getattr(chunk, "text", "") or ""
+        if text:
+            parts.append(text)
+    return "".join(parts).strip()
+
+
+async def _drain_steer(turn_id: str) -> list[str]:
+    """Atomically take pending steering messages for a turn."""
+    from .database import AsyncSessionLocal
+    from .models import BackgroundTurn
+
+    async with AsyncSessionLocal() as db:
+        turn = await db.get(BackgroundTurn, turn_id)
+        if turn is None:
+            return []
+        try:
+            steer = json.loads(turn.steer_json or "[]")
+        except (ValueError, RecursionError):
+            steer = []
+        if not steer:
+            return []
+        turn.steer_json = "[]"
+        await db.commit()
+        return [str(s) for s in steer if str(s).strip()]
+
+
+async def _run_turn(turn_id: str) -> None:  # noqa: PLR0912, PLR0915 — one linear turn lifecycle
+    """Execute one background turn end to end on its own sessions."""
+    from .database import AsyncSessionLocal
+    from .models import BackgroundTurn, Chat, Message
+    from .notifications import record_notification
+
+    async with AsyncSessionLocal() as db:
+        turn = await db.get(BackgroundTurn, turn_id)
+        if turn is None or turn.status != "queued":
+            return
+        chat = await db.get(Chat, turn.chat_id)
+        if chat is None:
+            turn.status = "failed"
+            turn.error = "The conversation no longer exists."
+            turn.finished_at = datetime.now(UTC)
+            await db.commit()
+            return
+        turn.status = "running"
+        turn.started_at = datetime.now(UTC)
+        user_message = Message(chat_id=chat.id, role="user", content=turn.content)
+        db.add(user_message)
+        chat.updated_at = datetime.now(UTC)
+        await db.commit()
+        chat_id, user_id, model_id = chat.id, turn.user_id, turn.model
+        content, use_tools = turn.content, bool(turn.use_tools)
+        instructions, summary = chat.instructions, chat.summary
+        compacted_id = chat.compacted_through_message_id
+        history_rows = list(await db.scalars(
+            select(Message).where(Message.chat_id == chat_id)
+            .order_by(Message.created_at, Message.id)))
+    # History for the provider: everything before this turn's user
+    # message, with the compacted prefix replaced by the summary.
+    history = history_rows[:-1] if history_rows else []
+    messages: list[dict] = []
+    if instructions:
+        messages.append({"role": "system", "content": instructions})
+    if compacted_id and summary:
+        pairs, seen = [], False
+        for row in history:
+            if not seen:
+                pairs.append((row.role, row.content))
+                if row.id == compacted_id:
+                    seen = True
+        live = [{"role": r.role, "content": r.content} for r in history]
+        messages.extend(apply_compaction(live, pairs, summary))
+    else:
+        messages.extend({"role": r.role, "content": r.content}
+                        for r in history[-_HISTORY_LIMIT:])
+    messages.append({"role": "user", "content": content})
+
+    answer = ""
+    error: str | None = None
+    steered: list[str] = []
+    try:
+        if use_tools:
+            answer, steered = await _run_tool_lane(
+                turn_id, model_id, content, messages, user_id)
+        else:
+            async with AsyncSessionLocal() as db:
+                answer = await _collect_completion(model_id, messages, db, user_id)
+            # Plain lane steering boundary: apply queued steering in
+            # one follow-up round so it genuinely shapes the reply
+            # the user reads, instead of being dropped.
+            for _ in range(3):
+                pending = await _drain_steer(turn_id)
+                if not pending:
+                    break
+                steered.extend(pending)
+                messages.append({"role": "assistant", "content": answer})
+                messages.append({"role": "user", "content": (
+                    "Steering from the user while you were answering — "
+                    "revise your reply accordingly and give the full "
+                    "revised answer:\n" + "\n".join(f"- {s}" for s in pending))})
+                async with AsyncSessionLocal() as db:
+                    revised = await _collect_completion(
+                        model_id, messages, db, user_id)
+                if revised:
+                    answer = revised
+        if not answer:
+            error = "The model returned an empty reply."
+    except asyncio.CancelledError:
+        await _finish_turn(turn_id, status="cancelled",
+                           error="Cancelled by you.")
+        raise
+    except Exception as exc:  # noqa: BLE001 — recorded on the turn, never lost
+        logger.warning("background turn %s failed: %s", turn_id, exc)
+        error = str(exc)[:500] or "The background turn failed."
+
+    if error:
+        await _finish_turn(turn_id, status="failed", error=error)
+        return
+    if steered:
+        answer += ("\n\n_Steering applied: "
+                   + "; ".join(steered)[:300] + "_")
+    async with AsyncSessionLocal() as db:
+        turn = await db.get(BackgroundTurn, turn_id)
+        chat = await db.get(Chat, chat_id)
+        if turn is None or chat is None:
+            return
+        reply = Message(chat_id=chat_id, role="assistant", content=answer,
+                        model=model_id)
+        db.add(reply)
+        await db.flush()
+        turn.status = "done"
+        turn.result_message_id = reply.id
+        turn.finished_at = datetime.now(UTC)
+        chat.updated_at = datetime.now(UTC)
+        await record_notification(
+            db, user_id=user_id, dedup_key=f"background-turn:{turn_id}",
+            kind="background_turn_done",
+            title="Background reply ready",
+            body=(chat.title or "Conversation")[:200],
+            source_type="chat", source_id=chat_id, run_id=turn_id)
+        await db.commit()
+
+
+async def _run_tool_lane(turn_id: str, model_id: str, content: str,
+                         messages: list[dict], user_id: str) -> tuple[str, list[str]]:
+    """Agent lane: deferred tool search + mid-run steering injection."""
+    from .code_agent import CHAT_AGENT_TOOLS, run_agent
+    from .database import AsyncSessionLocal
+
+    steered: list[str] = []
+    pending: list[str] = []
+
+    async def steering_source() -> list[str]:
+        got = await _drain_steer(turn_id)
+        steered.extend(got)
+        return got
+
+    context = "\n".join(
+        f"{m['role']}: {m['content'][:500]}" for m in messages[:-1][-10:])
+    answer = ""
+    async with AsyncSessionLocal() as db:
+        async for step in run_agent(
+                content, model_id, db, user_id=user_id,
+                tool_names=list(CHAT_AGENT_TOOLS),
+                extra_system=(f"Conversation so far:\n{context}" if context else ""),
+                deferred_tools=True, steering_source=steering_source):
+            if step.kind == "answer":
+                answer = step.content or answer
+            elif step.kind == "error":
+                raise RuntimeError(step.content or "Agent run failed")
+    pending = await _drain_steer(turn_id)
+    if pending:
+        # Steering that arrived after the final iteration still gets
+        # one honest revision round rather than vanishing.
+        steered.extend(pending)
+        messages.append({"role": "assistant", "content": answer})
+        messages.append({"role": "user", "content": (
+            "Steering from the user — revise your reply accordingly "
+            "and give the full revised answer:\n"
+            + "\n".join(f"- {s}" for s in pending))})
+        async with AsyncSessionLocal() as db:
+            revised = await _collect_completion(model_id, messages, db, user_id)
+        if revised:
+            answer = revised
+    return answer.strip(), steered
+
+
+async def _finish_turn(turn_id: str, *, status: str, error: str) -> None:
+    from .database import AsyncSessionLocal
+    from .models import BackgroundTurn, Chat
+    from .notifications import record_notification
+
+    async with AsyncSessionLocal() as db:
+        turn = await db.get(BackgroundTurn, turn_id)
+        if turn is None or turn.status in ("done", "failed", "cancelled"):
+            return
+        turn.status = status
+        turn.error = error
+        turn.finished_at = datetime.now(UTC)
+        chat = await db.get(Chat, turn.chat_id)
+        await record_notification(
+            db, user_id=turn.user_id, dedup_key=f"background-turn:{turn_id}",
+            kind=f"background_turn_{status}",
+            title="Background reply " + ("cancelled" if status == "cancelled" else "failed"),
+            body=((chat.title if chat else "") or "Conversation")[:200],
+            source_type="chat", source_id=turn.chat_id, run_id=turn_id)
+        await db.commit()
+
+
+async def _pump(chat_id: str) -> None:
+    """Run queued turns for one chat in order, one at a time."""
+    from .database import AsyncSessionLocal
+    from .models import BackgroundTurn
+
+    while True:
+        async with AsyncSessionLocal() as db:
+            running = await db.scalar(
+                select(BackgroundTurn.id).where(
+                    BackgroundTurn.chat_id == chat_id,
+                    BackgroundTurn.status == "running"))
+            nxt = None if running else await db.scalar(
+                select(BackgroundTurn.id).where(
+                    BackgroundTurn.chat_id == chat_id,
+                    BackgroundTurn.status == "queued")
+                .order_by(BackgroundTurn.created_at, BackgroundTurn.id))
+        if not nxt:
+            return
+        task = asyncio.create_task(_run_turn(nxt))
+        _TASKS[nxt] = task
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            _TASKS.pop(nxt, None)
+
+
+_PUMPS: dict[str, asyncio.Task] = {}
+
+
+def schedule_pump(chat_id: str) -> None:
+    """Ensure a pump task exists for this chat (idempotent)."""
+    existing = _PUMPS.get(chat_id)
+    if existing is not None and not existing.done():
+        return
+    try:
+        task = asyncio.create_task(_pump(chat_id))
+    except RuntimeError:  # no running loop (sync test harness)
+        return
+    _PUMPS[chat_id] = task
+    task.add_done_callback(lambda _t, cid=chat_id: _PUMPS.pop(cid, None))
+
+
+def cancel_turn_task(turn_id: str) -> bool:
+    task = _TASKS.get(turn_id)
+    if task is not None and not task.done():
+        task.cancel()
+        return True
+    return False
+
+
+async def reconcile_background_turns(db: Any, user_id: str) -> dict:
+    """Honest restart recovery for the caller's turns: a turn still
+    marked running with no live task in this process was interrupted
+    by a restart — mark it interrupted (never silently re-run, the
+    model may already have been billed); queued turns resume."""
+    from .models import BackgroundTurn
+
+    rows = list(await db.scalars(select(BackgroundTurn).where(
+        BackgroundTurn.user_id == user_id,
+        BackgroundTurn.status.in_(("running", "queued")))))
+    interrupted = 0
+    chats_to_pump: set[str] = set()
+    for turn in rows:
+        if turn.status == "running" and turn.id not in _TASKS:
+            turn.status = "interrupted"
+            turn.error = ("Interrupted by a restart while running. "
+                          "Send it again if you still want this reply.")
+            turn.finished_at = datetime.now(UTC)
+            interrupted += 1
+        elif turn.status == "queued":
+            chats_to_pump.add(turn.chat_id)
+    if interrupted:
+        await db.commit()
+    for chat_id in chats_to_pump:
+        schedule_pump(chat_id)
+    return {"interrupted": interrupted, "resumed_chats": len(chats_to_pump)}

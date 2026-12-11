@@ -225,6 +225,19 @@ class Chat(Base):
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     key_topics: Mapped[str | None] = mapped_column(String(500), nullable=True)  # comma-separated
     summarized_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # P7-13: conversation forking tree + manual compaction marker.
+    # ``parent_chat_id`` links a branch to the chat it forked from
+    # (SET NULL when the parent is deleted — the branch stays a full
+    # conversation); ``forked_from_message_id`` is the message the
+    # fork point was (plain id, no FK: the source message may be
+    # deleted while the branch lives on). ``compacted_through_
+    # message_id`` marks manual compaction: history up to and
+    # including that message is represented by ``summary`` in future
+    # provider prompts instead of being resent verbatim.
+    parent_chat_id: Mapped[str | None] = mapped_column(
+        ForeignKey("chats.id", ondelete="SET NULL"), nullable=True, index=True)
+    forked_from_message_id: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    compacted_through_message_id: Mapped[str | None] = mapped_column(String(12), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC),
@@ -874,6 +887,39 @@ class Notification(Base):
     run_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     read: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class BackgroundTurn(Base):
+    """One detached chat turn (P7-13 background responses).
+
+    The turn runs server-side independent of any browser connection:
+    the user message is persisted when the turn starts, the assistant
+    reply is appended to the chat when it finishes, and a deduped
+    Notification row announces completion. Turns for one chat run
+    strictly in creation order (queued follow-ups); ``steer_json``
+    holds mid-run steering messages not yet consumed by the loop.
+    Status: queued | running | done | failed | cancelled |
+    interrupted (was running when the process stopped — reconciled
+    honestly, never silently re-run).
+    """
+
+    __tablename__ = "background_turns"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    chat_id: Mapped[str] = mapped_column(
+        ForeignKey("chats.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(200), default="")
+    content: Mapped[str] = mapped_column(Text)
+    use_tools: Mapped[bool] = mapped_column(default=False)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    steer_json: Mapped[str] = mapped_column(Text, default="[]")
+    result_message_id: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class ProjectMember(Base):
