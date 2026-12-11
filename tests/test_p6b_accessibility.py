@@ -96,7 +96,7 @@ def test_auth_errors_associated_and_focused():
 
 
 def test_profile_popup_is_labelled_dialog_with_arrows():
-    assert 'id="profilePopup" role="dialog" aria-label="Account"' in INDEX
+    assert 'id="profilePopup" role="dialog" aria-modal="true" aria-label="Account"' in INDEX
     js = _js("features/auth/auth.js")
     assert "ArrowDown" in js and "ArrowUp" in js
 

@@ -265,7 +265,8 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
         # Auth error: associated with fields, focus lands on first field.
         page.locator("#authUsername").fill("p6bprobe")
         page.locator("#authPassword").fill("wrong-password")
-        page.locator("#authSubmit").click(); page.wait_for_timeout(1500)
+        page.locator("#authSubmit").click()
+        page.wait_for_timeout(1500)
         auth = page.evaluate("""() => { const u=document.querySelector('#authUsername'),
             p=document.querySelector('#authPassword');
           return {text:document.querySelector('#authError').textContent,
@@ -291,10 +292,12 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
               bool(hint) and hint["h"] >= 24 and hint["paraH"] < 42, str(hint))
 
         # Keyboard trail: named stops, visible focus, no trap.
-        page.reload(); page.wait_for_timeout(2000)
+        page.reload()
+        page.wait_for_timeout(2000)
         stops = []
         for _ in range(28):
-            page.keyboard.press("Tab"); page.wait_for_timeout(50)
+            page.keyboard.press("Tab")
+            page.wait_for_timeout(50)
             stops.append(page.evaluate("""() => { const e=document.activeElement;
               if(!e || e===document.body) return {name:'(body)', indicator:true};
               const s=getComputedStyle(e);
@@ -313,28 +316,36 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
               and any("Message" in s["name"] for s in stops), str([s["name"] for s in stops]))
 
         # Profile popup: labelled dialog, arrows, Esc focus return.
-        page.locator("#profileSection").focus(); page.keyboard.press("Enter"); page.wait_for_timeout(600)
+        page.locator("#profileSection").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(600)
         prof = page.evaluate("""() => { const p=document.querySelector('#profilePopup');
           return {role:p.getAttribute('role'), label:p.getAttribute('aria-label'),
                   active:document.activeElement.id}; }""")
         check("profile popup is a labelled dialog, focus inside",
               prof["role"] == "dialog" and prof["label"] == "Account"
               and prof["active"] == "accountSettingsBtn", str(prof))
-        page.keyboard.press("ArrowDown"); page.wait_for_timeout(250)
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(250)
         check("profile ArrowDown moves to next action",
               page.evaluate("() => document.activeElement.id") == "preferencesBtn")
-        page.keyboard.press("Escape"); page.wait_for_timeout(350)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(350)
         check("profile Esc returns focus to profile button",
               page.evaluate("() => document.activeElement.id") == "profileSection")
 
         # Mode popover arrows + Esc return.
-        page.locator("#modeBtn").focus(); page.keyboard.press("Enter"); page.wait_for_timeout(600)
+        page.locator("#modeBtn").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(600)
         first = page.evaluate("() => document.activeElement.dataset.mode")
-        page.keyboard.press("ArrowDown"); page.wait_for_timeout(250)
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(250)
         second = page.evaluate("() => document.activeElement.dataset.mode")
         check("mode popover ArrowDown moves between options",
               bool(first) and bool(second) and first != second, f"{first}->{second}")
-        page.keyboard.press("Escape"); page.wait_for_timeout(350)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(350)
         check("mode Esc returns focus to Mode button",
               page.evaluate("() => document.activeElement.id") == "modeBtn")
 
@@ -364,8 +375,10 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
           await fetch(base+'/automations',{method:'POST',headers:H,
             body:JSON.stringify({name:'Morning brief probe',trigger:'daily',action:'chat',config:{},enabled:false})});
         }""")
-        page.reload(); page.wait_for_timeout(2000)
-        page.locator("#chatHistory [data-chat-id]").first.click(); page.wait_for_timeout(800)
+        page.reload()
+        page.wait_for_timeout(2000)
+        page.locator("#chatHistory [data-chat-id]").first.click()
+        page.wait_for_timeout(800)
         page.locator("#messageInput").fill("Hello from the P6-B probe")
         page.locator("#sendBtn").click()
         expect(page.locator('#messages [data-test-id="assistant-response"]').first).to_contain_text("Smoke", timeout=30000)
@@ -437,11 +450,13 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
         page.evaluate("() => document.querySelector('.kn-node[tabindex=\"0\"]')?.focus()")
         page.wait_for_timeout(300)
         before = page.evaluate("() => document.activeElement.getAttribute('aria-label')")
-        page.keyboard.press("ArrowDown"); page.wait_for_timeout(300)
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(300)
         after = page.evaluate("() => document.activeElement.getAttribute('aria-label')")
         check("graph ArrowDown moves node focus", bool(before) and before != after,
               f"{before} -> {after}")
-        page.keyboard.press("Enter"); page.wait_for_timeout(800)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(800)
         detail = page.evaluate("""() => { const d=document.querySelector('.kn-detail');
           return d && !d.classList.contains('hidden') ? d.innerText.trim().slice(0,60) : null; }""")
         check("graph Enter selects node, detail opens", bool(detail), str(detail))
@@ -452,13 +467,15 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
                 page.evaluate(f"""() => {{ const r=document.documentElement;
                   r.setAttribute('data-theme','{theme}'); r.dataset.accent='{accent}';
                   r.removeAttribute('data-high-contrast'); }}""")
-                show("home"); page.wait_for_timeout(350)
+                show("home")
+                page.wait_for_timeout(350)
                 a = page.evaluate(AUDIT_JS)
                 check(f"contrast {theme}/{accent}: no low-contrast text, no unnamed controls",
                       not a["low"] and not a["unnamed"], str(a))
         page.evaluate("""() => { const r=document.documentElement;
           r.setAttribute('data-theme','dark'); r.setAttribute('data-high-contrast',''); }""")
-        show("home"); page.wait_for_timeout(350)
+        show("home")
+        page.wait_for_timeout(350)
         hc = page.evaluate("""() => ({bodyBg:getComputedStyle(document.body).backgroundColor,
           audit:null})""")
         a = page.evaluate(AUDIT_JS)
@@ -467,7 +484,8 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
         page.evaluate("() => document.documentElement.removeAttribute('data-high-contrast')")
 
         # Extreme accent: Theme Studio warns about accent-as-text.
-        show("settings", "theme-tokens"); page.wait_for_timeout(1500)
+        show("settings", "theme-tokens")
+        page.wait_for_timeout(1500)
         page.evaluate("""async () => {
           const m=await import('/js/shared/settings_store.js');
           m.setSetting('theme','light'); }""")
@@ -493,7 +511,8 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
             check("extreme accent warns about accent-as-text contrast", False, "no accent input")
 
         # Settings reset button full opacity on focus.
-        show("settings"); page.wait_for_timeout(1200)
+        show("settings")
+        page.wait_for_timeout(1200)
         reset = page.evaluate("""() => { const b=document.querySelector('.sp-reset-btn');
           if(!b) return null; b.focus(); return getComputedStyle(b).opacity; }""")
         check("settings reset button full opacity on focus", reset == "1", str(reset))
@@ -507,7 +526,8 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
         check("error toast announces assertively", toast == "alert", str(toast))
 
         # Reduced motion.
-        page.emulate_media(reduced_motion="reduce"); page.wait_for_timeout(300)
+        page.emulate_media(reduced_motion="reduce")
+        page.wait_for_timeout(300)
         motion = page.evaluate("""() => { const e=document.querySelector('.tab')||document.body;
           return getComputedStyle(e).transitionDuration; }""")
         check("reduced motion collapses transitions", motion in ("1e-06s", "0s"), motion)
@@ -516,12 +536,14 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
         # 200% zoom reflow (640 CSS px) + 320px.
         page.set_viewport_size({"width": 640, "height": 450})
         for dest, sec in [("home", None), ("knowledge", None), ("settings", None)]:
-            show(dest, sec); page.wait_for_timeout(500)
+            show(dest, sec)
+            page.wait_for_timeout(500)
             a = page.evaluate(AUDIT_JS)
             check(f"200% zoom reflow {dest}: no horizontal overflow",
                   a["overflow"] <= 0, str(a["overflow"]))
         page.set_viewport_size({"width": 320, "height": 450})
-        show("home"); page.wait_for_timeout(500)
+        show("home")
+        page.wait_for_timeout(500)
         a = page.evaluate(AUDIT_JS)
         check("320px reflow: no horizontal overflow", a["overflow"] <= 0, str(a["overflow"]))
 
