@@ -4929,3 +4929,14 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
 - Smoke 154/0/1, tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL,
   fresh-DB 30/30. Evidence `~/workspace/sangam-perfect/evidence/P4-G4.md`.
   Counts **729/4/0**. Local only, no push.
+
+## 53. Phase 4 P4-G5 — explicit-selection RAG exemption (2026-12-11, HEAD `b5d1c36b`)
+
+- Worktree `64916d96` cherry-picked onto `0190dd99`, 3 files; counts
+  **729/4/0**. Attached/picked file chunks never withheld by corrective
+  grade; ambient refusal unchanged; grade reported honestly.
+- Verification: 4 baseline failures reproduced → fixed; 10 new pins,
+  picker 22 passed, neighbours 200 passed; mutant kills exactly the 4;
+  probe 2/2 PASS 0 page errors; frontend 124/124; slop 0 FAIL.
+  Merged-tree green. **Phase 4 complete** except gated items.
+  Local only, no push.

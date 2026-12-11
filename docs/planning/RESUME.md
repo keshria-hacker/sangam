@@ -5291,3 +5291,22 @@ Smoke 154 PASS / 0 FAIL / 1 SKIP; workspace tabs 368 PASS / 0 FAIL
 frontend 124/124; slop 0 FAIL / 1 WARN; fresh-DB 30/30. Evidence
 `~/workspace/sangam-perfect/evidence/P4-G4.md`. Counts **729/4/0**.
 Local only, no push.
+
+## Phase 4 P4-G5 — explicit-selection RAG exemption (2026-12-11; HEAD `b5d1c36b`)
+
+Fixes the 4 genuine P4-G4 failures. Worktree commit `64916d96`
+cherry-picked onto `0190dd99` as `b5d1c36b`, 3 files, +210/−16.
+Counts unchanged **729/4/0**. Decision in
+`~/workspace/sangam-perfect/batches/P4-G5.md` before implementing:
+explicit user selection is intent — chunks from attached/picked files
+are never withheld by the corrective grade (grade still reported
+honestly, still drives rewrite retry; weak mixed pool returns explicit
+chunks only; ambient weak evidence still refused; follow-up file reuse
+stays ambient). Verification: baseline 4 failures reproduced first;
+10 new pins + picker file 22 passed; neighbours 200 passed; mutant
+(exemption disabled) → exactly the 4 failures return, cmp-clean
+restore; probe 2/2 PASS 0 page errors; frontend 124/124; slop 0 FAIL.
+Merged-tree (coordinator): new tests + drift + records green.
+**Phase 4 complete** except gated items (G-01 decision, white-box
+approval, click-to-run pick, .chromadb cleanup, push instruction).
+Local only, no push.
