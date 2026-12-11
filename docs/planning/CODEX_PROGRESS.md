@@ -4703,3 +4703,41 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   Phase F complete extraction (D-P4-6) under D-P4-7/D-P4-8, build-first
   (D-P4-9): #53 coucou, #54 rea, #55 coolify, #37 candidates,
   deep-extraction second passes. Local only, no push.
+
+## 44. Phase F P3-72 — #53 coucou mechanisms (2026-12-11, HEAD `68c2ce7a`)
+
+- First Phase F batch. #53 Louis-CFM/coucou (MIT code; name/character/
+  sounds excluded; credit **A104**). Worktree commit cherry-picked onto
+  `93e97200` as `68c2ce7a`, 15 files, +2086/−4. No new table/Alembic;
+  14 new routes. Counts unchanged **729/4/0**. Decisions D-P3-72-1…8 in
+  the batch file before implementing. Overlap finding: the per-tool
+  "always allow" store already existed (`permission_policy.py`
+  `ToolPermission`, `GET/PUT /permissions/tools`); only missing pieces
+  built.
+- **Approval strip BUILT**: under the tab strip, hidden when empty, 5s
+  poll (closes P3-3 liveness note); Allow/Deny reuse exactly-once
+  decide; **Always** approves + stores `allow_always` (gates/questions
+  refused 422); revoke list; inline multi-choice (≤4 validated
+  questions parked on an owned run, answered exactly-once, resume via
+  edited-instruction channel). **Nine repo templates BUILT** (separate
+  `REPO_AGENT_TEMPLATES`, `output_waits_for_click` via `always_ask`;
+  PR Triage + Weekly Recap Monday routines created disabled; no live
+  PR queue — GitHub connector `capabilities=[]`, recorded). **Miner +
+  ranking BUILT** (deterministic clustering ≥3 repeats, proposals only;
+  memory ranking with disclosed basis). **Weekly recap BUILT**
+  (read-only 7-day aggregation). **Lead report + 4-step builder BUILT**
+  (roster import already existed, linked). **Voice BUILT + evaluated**:
+  hold-to-talk in composer, dictation stats, notetaker with honest
+  failure text, delete-after-transcribe; **Parakeet evaluated, not
+  shipped** (x86_64, no runtime, no measured comparison possible;
+  SG-0676 stays Partial). **Galaxy SKIPPED with reasons**; **plan pill
+  BUILT** honest-unknown.
+- Verification: 13 new tests; neighbours **162 passed**; probe **8/8
+  PASS, 0 page errors** (question in strip via poll, answered inline);
+  mutants 4/4 killed, cmp-clean restore; ruff clean; frontend
+  **123/123**; slop 0 FAIL / 1 WARN; two genuine bugs found by own
+  tests and fixed. Merged-tree (coordinator): **23 passed, 1 skipped**;
+  frontend 123/123; slop 0 FAIL. §13.2 rows added, drift pins
+  851 → 865; frontend_js_files 122 → 123.
+- **Next:** #54 rea, #55 coolify, #37 candidates, deep-extraction
+  second passes. Local only, no push.

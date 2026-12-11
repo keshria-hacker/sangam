@@ -323,7 +323,13 @@ def test_docs_table_matches_live_routes():
     # P3-71 (2026-12-11): +1 route — GET /api/skills/{name}/changelog
     # (hachi mechanisms, #91) — pin moves 850 -> 851; the §13.2
     # table row lands with the coordinator's doc consolidation.
-    assert len(live) == 851, f"expected 851 live routes, found {len(live)}"
+    # P3-72 (2026-12-11): +14 routes — approvals strip/always/questions/
+    # answer, repo-agent-templates + instantiate, routine-templates +
+    # instantiate, insights repeated-tasks/memory-effectiveness/weekly-
+    # recap, teams lead-report, voice dictation-stats, plan-usage
+    # (coucou mechanisms, #53) — pin moves 851 -> 865; the §13.2
+    # table rows land with the coordinator's doc consolidation.
+    assert len(live) == 865, f"expected 865 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -367,7 +373,9 @@ def test_docs_table_matches_live_routes():
     # ARCHITECTURE.md, so the table pin moves 847 -> 850 too.
     # Coordinator (2026-12-11): the 1 P3-71 §13.2 row landed in
     # ARCHITECTURE.md, so the table pin moves 850 -> 851 too.
-    assert len(table) == 851, f"expected 851 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-11): the 14 P3-72 §13.2 rows landed in
+    # ARCHITECTURE.md, so the table pin moves 851 -> 865 too.
+    assert len(table) == 865, f"expected 865 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -458,8 +466,11 @@ def test_ia_counts_match_architecture():
         # Model catalog section in Settings -> Models, so
         # settings_custom_sections 21 -> 22; ARCHITECTURE.md §4.2
         # updated in the same fix.
+        # NOTE (coordinator, 2026-12-11): P3-72 added
+        # features/approvals/strip.js, so frontend_js_files 122 -> 123
+        # on the merged tree.
         "settings_custom_sections": 22,
-        "frontend_js_files": 122,
+        "frontend_js_files": 123,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

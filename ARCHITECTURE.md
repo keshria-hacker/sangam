@@ -1367,7 +1367,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 122 frontend JS files (1 `app.js` + 3 `core/` + 87 `features/` + 24 `shared/` + 7
+all 123 frontend JS files (1 `app.js` + 3 `core/` + 88 `features/` + 24 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1845,6 +1845,20 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/run-triggers/{trigger_id}/webhook` | Yes | Webhook fire for a trigger, token-authenticated (Phase 3 P3-3) |
 | GET | `/api/approvals/pending` | Yes | List pending permission approvals — the durable "Needs you" inbox (Phase 3 P3-3) |
 | POST | `/api/approvals/{approval_id}/decide` | Yes | Allow or deny a pending approval; a second decision is refused (Phase 3 P3-3) |
+| GET | `/api/approvals/strip` | Yes | Approval strip feed (Phase F P3-72): pending approvals + parked questions for the always-visible strip under the tab strip, polled on the live-runs interval |
+| POST | `/api/approvals/{approval_id}/always` | Yes | Approve + store a per-tool always-allow rule (Phase F P3-72); stage gates and questions are refused 422 — a gate is never blanket-approved; revoke via `PUT /permissions/tools` |
+| POST | `/api/approvals/questions` | Yes | Park up to 4 validated multi-choice questions on an owned run for inline answering (Phase F P3-72) |
+| POST | `/api/approvals/{approval_id}/answer` | Yes | Answer parked questions inline, exactly once; answers resume the waiting run via the edited-instruction channel (Phase F P3-72) |
+| GET | `/api/repo-agent-templates` | Yes | Nine ready-made repo-agent templates (Phase F P3-72): Night Shift, PR Reviewer, CI Fixer, Issue Triage, Deps & Security, Ship Log, Release Prep, Memory Gardener, Prod Watch — output waits for your click |
+| POST | `/api/repo-agent-templates/{slug}/instantiate` | Yes | Instantiate a repo-agent template with the always-ask policy that enforces output-waits-for-click (Phase F P3-72) |
+| GET | `/api/routine-templates` | Yes | Routine templates (Phase F P3-72): PR Triage and Weekly Recap Monday routines, created disabled |
+| POST | `/api/routine-templates/{slug}/instantiate` | Yes | Instantiate a routine template, disabled until the user enables it (Phase F P3-72) |
+| GET | `/api/insights/repeated-tasks` | Yes | Repeated-task miner (Phase F P3-72): deterministic clustering over own user messages + run titles, proposals only, never auto-create |
+| GET | `/api/insights/memory-effectiveness` | Yes | Memory-effectiveness ranking (Phase F P3-72): access count / recency / importance with the basis disclosed |
+| GET | `/api/insights/weekly-recap` | Yes | Weekly recap (Phase F P3-72): read-only 7-day aggregation over run/step logs; longest run by step count, labelled |
+| GET | `/api/teams/pipeline/{run_id}/lead-report` | Yes | Team lead report (Phase F P3-72): one consolidated report per team run — pipeline, verdicts, findings, unmet goals |
+| POST | `/api/voice/dictation-stats` | Yes | On-device dictation stats (Phase F P3-72): words, WPM, streak — counted locally, never sent anywhere |
+| GET | `/api/plan-usage` | Yes | Plan-usage pill feed (Phase F P3-72): provider plan limits where known; honest unknown renders nothing, never an invented number |
 | GET | `/api/artifacts` | Yes | List artifacts with optional type, title and current-content filters |
 | POST | `/api/artifacts` | Yes | Create artifact |
 | GET | `/api/artifacts/{id}` | Yes | Get artifact |

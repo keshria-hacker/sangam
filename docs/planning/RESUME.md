@@ -4809,3 +4809,87 @@ complete extraction (D-P4-6) under D-P4-7/D-P4-8, build-first (D-P4-9):
 #53 coucou, #54 rea, #55 coolify, #37 candidates, deep-extraction second
 passes — scope in `~/workspace/sangam-perfect/extraction-analysis.md`.
 Local only, no push.
+
+## Phase F P3-72 — #53 coucou mechanisms (2026-12-11; HEAD `68c2ce7a`)
+
+First Phase F batch. #53 Louis-CFM/coucou (MIT code; name/character/
+sounds © the author — none enters Sangam; credit **A104**). Worktree
+commit cherry-picked onto `93e97200` as `68c2ce7a`, 15 files,
++2086/−4. No new table/Alembic; 14 new routes. Counts unchanged
+**729/4/0**. Decisions D-P3-72-1…8 in
+`~/workspace/sangam-perfect/batches/P3-72.md` before implementing.
+
+Key overlap finding: the per-tool "always allow" store already existed
+(`permission_policy.py` `ToolPermission` table, `load_tool_choice`,
+blacklist > deny_always > allow_always; `GET/PUT /permissions/tools`,
+revoke = PUT `ask`). `hooks.py` has no such store. Only the missing
+pieces were built.
+
+Per item:
+1. **Approval strip (C1+C2) — BUILT.** Strip under the tab strip
+   (sidebar minimal rule untouched), hidden when empty, 5s poll
+   (live-runs interval, closes the P3-3 liveness note). Allow/Deny reuse
+   the exactly-once decide endpoints; **Always** = new endpoint
+   approving + storing `allow_always` (stage gates/questions refused
+   422 — never blanket-approve a gate); revoke list in Approvals view.
+   Inline multi-choice: park ≤4 validated questions on an owned run,
+   answer inline exactly-once, answers resume the waiting run via the
+   edited-instruction channel. No new agent tool.
+2. **Nine repo templates (C3+C4+C5) — BUILT.** Separate
+   `REPO_AGENT_TEMPLATES` (starter 20 = 4×5 pin untouched), Sangam
+   wording, `output_waits_for_click` enforced by `always_ask`
+   instantiation + prompt rule. PR Triage + Weekly Recap as Monday
+   routine templates created **disabled**. GitHub connector
+   `capabilities=[]` → no live PR queue; recorded in the template note,
+   prompt works from local/pasted data.
+3. **Miner + ranking (C8+C9) — BUILT.** Deterministic clustering over
+   own user messages + run titles (≥3 repeats), proposals only. Memory
+   ranking from `access_count`/recency/importance with disclosed basis;
+   the P3-2 harness is fixture-only so not reused for live ranking —
+   stated in the API note rather than pretended.
+4. **Weekly recap (C11) — BUILT.** Read-only 7-day aggregation; longest
+   run by step count (no duration stored, labelled); Monday routine
+   delivery; no share-as-image.
+5. **Lead report + 4-step builder (C6+C7) — BUILT.** Lead report
+   consolidates pipeline + verdicts + findings + unmet goals; 4-step
+   wizard over `POST /agents`; team roster import already existed —
+   linked, not rebuilt.
+6. **Voice (C13+C14+C15) — BUILT + evaluated.** Hold-to-talk in the
+   composer (click toggle/keyboard preserved; no OS-global hotkey,
+   stated in UI), on-device dictation stats with tested math, notetaker
+   mic + optional shared-tab audio with honest failure text,
+   delete-after-transcribe. **Parakeet evaluated, not shipped:** x86_64
+   machine, no FluidAudio/Neural Engine, no parakeet/nemo/onnx runtime,
+   faster-whisper also absent from the venv — no measured comparison
+   possible; SG-0676 stays Partial.
+7. **Galaxy (C10) — SKIPPED with reasons** (teach-first
+   keyboard-navigable graph already clearer; galaxy fails the Phase 4
+   bar). **Plan pill (C12) — BUILT**, honest-unknown (renders nothing
+   when no quota known).
+
+Routes added (14): `GET /approvals/strip`, `POST /approvals/{id}/always`,
+`POST /approvals/questions`, `POST /approvals/{id}/answer`,
+`GET /repo-agent-templates`,
+`POST /repo-agent-templates/{slug}/instantiate`,
+`GET /routine-templates`, `POST /routine-templates/{slug}/instantiate`,
+`GET /insights/repeated-tasks`, `GET /insights/memory-effectiveness`,
+`GET /insights/weekly-recap`, `GET /teams/pipeline/{run_id}/lead-report`,
+`POST /voice/dictation-stats`, `GET /plan-usage`.
+
+Verification: 13 new tests; neighbours **162 passed** (p3_72 + p3_13 +
+permission matrix + batch10 + p3_3 guardrails). Browser probe (real
+Chromium): **8/8 PASS, 0 page errors** — question appeared in the strip
+via poll without refresh and answered inline; tray approval allowed
+from strip; repo/routine cards + instantiate; builder created agent;
+insights rendered. Mutants 4/4 killed (answer-validation bypass, miner
+min-count removal, Always gate-check removal, repo policy
+always_ask→default), cmp-verified restore. Ruff clean; frontend
+**123/123** parse+link; slop 0 FAIL / 1 WARN. Two genuine bugs found by
+own tests and fixed (weekly-recap generator precedence, dictation
+streak poisoned by malformed date). Merged-tree verification
+(coordinator): new tests + drift + records **23 passed, 1 skipped**;
+frontend 123/123; slop 0 FAIL. §13.2 rows for the 14 routes added,
+drift pins 851 → 865; frontend_js_files pin 122 → 123 (`strip.js`).
+
+**Next:** Phase F continues — #54 rea, #55 coolify, #37 candidates,
+deep-extraction second passes. Local only, no push.
