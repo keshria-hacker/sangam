@@ -184,9 +184,9 @@ def test_stream_persists_evidence_and_reload_returns_it(client, monkeypatch):
     monkeypatch.setattr(csr, "analyze_request", _no_guidance)
 
     async def _no_recall(*args, **kwargs):
-        return []
+        return [], {}
 
-    monkeypatch.setattr(csr, "recall", _no_recall)
+    monkeypatch.setattr(csr, "recall_with_status", _no_recall)
 
     async def _never_summarize(*args, **kwargs):
         return False

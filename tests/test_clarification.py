@@ -2612,7 +2612,7 @@ async def test_parallel_comparison_uses_distinct_sessions_and_isolates_failures(
     entered = asyncio.Event()
     calls = {}
 
-    async def provider(model_id, messages, db, *, max_tokens, user_id=None):
+    async def provider(model_id, messages, db, *, max_tokens, user_id=None, **_kwargs):
         assert messages == [{"role": "user", "content": "Compare the same prompt."}]
         assert max_tokens == 500
         calls[model_id] = db
@@ -2723,10 +2723,10 @@ async def test_project_memory_and_conversation_summaries_stay_scoped(auth_client
 
     async def track_recall(_query, **kwargs):
         recalled.append(kwargs)
-        return []
+        return [], {}
 
     monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
-    monkeypatch.setattr(chat_stream_routes, "recall", track_recall)
+    monkeypatch.setattr(chat_stream_routes, "recall_with_status", track_recall)
     monkeypatch.setattr(chat_stream_routes, "extract_from_turn_background",
                         lambda *_args, **kwargs: extracted.append(kwargs))
     monkeypatch.setattr(chat_stream_routes, "extract_from_turn_llm_background",
@@ -3947,8 +3947,8 @@ async def test_saved_chat_instructions_are_scoped_and_conflict_safe(auth_client,
 
     monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
     saved_memory = "Fixture long-term memory context"
-    recall = AsyncMock(return_value=[SimpleNamespace(id="fixture", content=saved_memory, kind="fact")])
-    monkeypatch.setattr(chat_stream_routes, "recall", recall)
+    recall = AsyncMock(return_value=([SimpleNamespace(id="fixture", content=saved_memory, kind="fact")], {}))
+    monkeypatch.setattr(chat_stream_routes, "recall_with_status", recall)
     observations = AsyncMock(return_value=("Fixture observation context", []))
     monkeypatch.setattr("backend.memory.observations.observation_context_block", observations)
     extraction = []
@@ -3990,8 +3990,8 @@ async def test_new_chats_respect_account_default_and_request_opt_out(auth_client
 
     model = "ollama::test-model"
     body = {"model": model, "messages": [{"role": "user", "content": "Explain the key design requirements."}]}
-    recall = AsyncMock(return_value=[])
-    monkeypatch.setattr(chat_stream_routes, "recall", recall)
+    recall = AsyncMock(return_value=([], {}))
+    monkeypatch.setattr(chat_stream_routes, "recall_with_status", recall)
 
     async def fixture(**request):
         builder = ResponseEventBuilder("ollama", model, request["message_id"])

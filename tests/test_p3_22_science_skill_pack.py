@@ -348,10 +348,11 @@ def test_report_gate_mutants_each_fail_their_own_item():
     ]
     thin_report = write_report("Rovers", thin, thin_claims)
     assert "Evidence is thin" in thin_report
-    unlabelled = thin_report.replace(
-        "- Evidence is thin: Only 1 source(s) and 11 word(s) of evidence "
-        "(need 2 sources, 40 words). Treat these findings as provisional.\n",
-        "",
+    # Strip whichever line carries the thin-evidence label (the report
+    # renders it as a "- Limitation: Evidence is thin: ..." line).
+    unlabelled = "\n".join(
+        line for line in thin_report.splitlines()
+        if "Evidence is thin" not in line
     )
     assert "Evidence is thin" not in unlabelled
     gate = validate_report_checklist(unlabelled, thin, thin_claims)

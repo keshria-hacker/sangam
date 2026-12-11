@@ -204,7 +204,7 @@ def live_app(tmp_path_factory):
         "providers.fetch_ollama_models = AsyncMock(return_value=[]); "
         "model_discovery._ollama_reachable = AsyncMock(return_value=False); "
         "from backend.api_routes import chat_stream_routes; "
-        "chat_stream_routes.recall = AsyncMock(return_value=[]); "
+        "chat_stream_routes.recall_with_status = AsyncMock(return_value=([], {})); "
         "chat_stream_routes.extract_from_turn_background = lambda *a, **k: None; "
         "chat_stream_routes.extract_from_turn_llm_background = lambda *a, **k: None; "
         f"import uvicorn; uvicorn.run('backend.main:app', host='127.0.0.1', port={backend_port})"

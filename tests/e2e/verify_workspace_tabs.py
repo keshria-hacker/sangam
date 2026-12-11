@@ -4936,6 +4936,9 @@ def verify_diagnostics_preview(page, url):
           {state: 'online', label: 'private-provider-account'},
           {state: 'local', label: 'local-machine-name'}, {state: 'offline'},
         ]));
+        if (path.endsWith('/system/doctor')) return Promise.resolve(Response.json({
+          checks: [{name: 'Engines', status: 'ok', detail: 'private-doctor-detail'}],
+        }));
         return realFetch(url, options);
       };
       const {renderDoctor} = await import('/js/features/home/home.js');
@@ -4957,6 +4960,7 @@ def verify_diagnostics_preview(page, url):
         assert not any(value in preview for value in (
             'person@example.test', 'private-provider-account', 'private-db.sqlite',
             'local-machine-name', 'https://host.invalid', 'private-endpoint',
+            'private-doctor-detail',
         ))
         assert page.evaluate('copiedDiagnostic') is None
         assert dialog.evaluate('(node) => node.scrollWidth <= node.clientWidth + 1')
@@ -4967,7 +4971,8 @@ def verify_diagnostics_preview(page, url):
             dialog.get_by_role('button', name='Download JSON').press('Enter')
         assert event.value.suggested_filename == 'sangam-diagnostics.json'
         assert event.value.path().read_text(encoding='utf-8') == preview
-        assert page.evaluate('doctorRequests') == ['/api/health', '/api/providers']
+        doctor_requests = page.evaluate('doctorRequests')
+        assert doctor_requests == ['/api/health', '/api/providers', '/api/system/doctor'], doctor_requests
         page.keyboard.press('Escape')
         expect(review).to_be_focused()
     finally:
@@ -5147,7 +5152,7 @@ def verify_live_activity(page, url):
             window.activityJobs = await import('/js/core/jobs.js');
             const original = window.setInterval;
             const originalClear = window.clearInterval;
-            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.setInterval = (callback, delay) => { if (delay === 5000) window.activityTick = callback; return 12345678; };
             window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = original; }
@@ -5345,7 +5350,7 @@ def verify_browser_br2_controls(page, url):
             window.activityJobs = await import('/js/core/jobs.js');
             const original = window.setInterval;
             const originalClear = window.clearInterval;
-            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.setInterval = (callback, delay) => { if (delay === 5000) window.activityTick = callback; return 12345678; };
             window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = original; }
@@ -5550,7 +5555,7 @@ def verify_runs_live_announcements(page, url):
             window.activityJobs = await import('/js/core/jobs.js');
             const original = window.setInterval;
             const originalClear = window.clearInterval;
-            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.setInterval = (callback, delay) => { if (delay === 5000) window.activityTick = callback; return 12345678; };
             window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = original; }
@@ -14966,7 +14971,7 @@ def verify_runs_history_kind_filter(page, url):
         page.evaluate('''async () => {
             const {renderRunsTab} = await import('/js/features/runs/runs.js');
             const original = window.setInterval;
-            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.setInterval = (callback, delay) => { if (delay === 5000) window.activityTick = callback; return 12345678; };
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = original; }
         }''')

@@ -81,7 +81,12 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # by brace matching; every waived literal and scrim verified present
 # with identical content at its new line (hex total still 123 once
 # P4-A2's comment hex pair was reworded out, rgba total still 93).
-TOKEN_RANGES = [(15, 108), (111, 178), (181, 252), (352, 357), (1648, 1654), (1793, 1810)]
+# P4-G4 re-baseline (2026-12-11): post-milestone CSS insertions
+# (quota strip, md-image rules) shifted the high-contrast block
+# (1648,1654)->(1651,1657) and accent/font overrides
+# (1793,1810)->(1804,1821); contents verified identical, hex total
+# still 123, rgba total still 93 — no new hardcoded value.
+TOKEN_RANGES = [(15, 108), (111, 178), (181, 252), (352, 357), (1651, 1657), (1804, 1821)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -138,18 +143,23 @@ def _contrast(a, b):
 # preview frames +67 (3916->3983, 3917->3984) and the QR quiet zone
 # +71 (4237->4308); every literal verified present with identical
 # content at its new line, hex total still 123.
+# P4-G4 re-baseline: gallery +3 (681->684), diagram +3
+# (1689->1692, 1697->1700, 1698->1701, 1699->1702, 1700->1703),
+# preview frames +11 (3983->3994, 3984->3995), QR +11 (4308->4319);
+# every literal verified present with identical content at its new
+# line, hex total still 123.
 WAIVED_HEX = [
-    (681, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1689, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1689, "#222"),   # D-FIN-4-1 diagram text
-    (1697, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1698, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1698, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1699, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1700, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3983, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3984, "#fff"),   # D-FIN-4-2 React preview frame
-    (4308, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (684, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1692, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1692, "#222"),   # D-FIN-4-1 diagram text
+    (1700, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1701, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1701, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1702, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1703, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (3994, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3995, "#fff"),   # D-FIN-4-2 React preview frame
+    (4319, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -201,15 +211,18 @@ def test_no_hex_outside_token_blocks_except_waived():
 # every scrim (649->677, 653->681, 966->997, 1081->1117, 2602->2648,
 # 2780->2828, 2912->2966, 2922->2976); values identical, rgba total
 # still 93.
+# P4-G4 re-baseline: scrims moved 677->680, 681->684, 997->1000,
+# 1117->1120, 2648->2659, 2828->2839, 2966->2977, 2976->2987;
+# values identical, rgba total still 93.
 WAIVED_SCRIMS = [
-    (677, "rgba(0,0,0,.6)"),    # gallery gradient
-    (681, "rgba(0,0,0,.5)"),    # gallery icon button
-    (997, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1117, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2648, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2828, "rgba(10,10,12,.6)"),  # modal overlay
-    (2966, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2976, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (680, "rgba(0,0,0,.6)"),    # gallery gradient
+    (684, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1000, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1120, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2659, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2839, "rgba(10,10,12,.6)"),  # modal overlay
+    (2977, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2987, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 

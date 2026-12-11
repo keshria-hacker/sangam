@@ -72,7 +72,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
             super().copyfile(source, outputfile)
 
 
-def _api(backend_url, path, data=None, token=None, csrf=None, method=None):
+def _api(backend_url, path, data=None, *, token=None, csrf=None, method=None):
     req = urllib.request.Request(
         backend_url + path,
         data=json.dumps(data).encode() if data is not None else None,

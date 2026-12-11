@@ -6273,7 +6273,7 @@ def main():  # noqa: PLR0912 — smoke-script main dispatches suites by CLI flag
                         'model_discovery._ollama_reachable = AsyncMock(return_value=False)\n'
                         'from backend.providers import mock_provider\n'
                         'from backend.api_routes import chat_stream_routes\n'
-                        'chat_stream_routes.recall = AsyncMock(return_value=[])\n'
+                        'chat_stream_routes.recall_with_status = AsyncMock(return_value=([], {}))\n'
                         'chat_stream_routes.extract_from_turn_background = lambda *args, **kwargs: None\n'
                         'chat_stream_routes.extract_from_turn_llm_background = lambda *args, **kwargs: None\n'
                         'original_mock_model_info = mock_provider.mock_model_info\n'
