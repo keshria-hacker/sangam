@@ -36,6 +36,32 @@ export function setRoutes(rules) {
   setSetting('routingRules', JSON.stringify(rules));
 }
 
+export const COMBO_STRATEGIES = [
+  ['priority', 'Priority — steps in written order'],
+  ['auto', 'Auto — balanced cost/speed/quota'],
+  ['cost-optimized', 'Cheapest first'],
+  ['headroom', 'Most quota remaining first'],
+  ['quota-weighted', 'Highest quota fraction first'],
+  ['reset-aware', 'Quota resetting soonest first'],
+  ['fill-first', 'Fill soonest-resetting window first'],
+  ['least-used', 'Least used first'],
+  ['round-robin', 'Round-robin'],
+  ['weighted', 'Weighted random (quota + cost)'],
+  ['p2c', 'Power of two choices'],
+  ['random', 'Random'],
+  ['context-optimized', 'Best context fit first'],
+  ['lkgp', 'Last known good first'],
+];
+
+export function getAliases() {
+  try {
+    const aliases = JSON.parse(getSetting('modelAliases') || '{}');
+    if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return {};
+    return Object.fromEntries(Object.entries(aliases)
+      .filter(([name, target]) => typeof name === 'string' && typeof target === 'string' && target.trim()));
+  } catch { return {}; }
+}
+
 export function getCombos() {
   try {
     const combos = JSON.parse(getSetting('modelCombos') || '[]');
@@ -102,9 +128,23 @@ export async function renderRoutesTab(bodyEl) {
 
       <section class="routes-section">
         <h4>Combos</h4>
-        <p class="settings-hint">Save an ordered list of models. When a reply from the first model fails with a rate limit or server error, Sangam automatically tries the next model in the combo.</p>
+        <p class="settings-hint">Save a named list of models with a routing strategy. A combo is selectable as a model in the picker; the strategy decides which step answers first and the rest are fallbacks. When a reply fails with a rate limit or server error, Sangam automatically tries the next step.</p>
         <div id="comboList"></div>
         <button class="btn-secondary btn-sm" id="comboAdd">+ Add combo</button>
+      </section>
+
+      <section class="routes-section">
+        <h4>Model aliases</h4>
+        <p class="settings-hint">Give a model, an Auto variant, or a combo a short name (for example <code>fast</code> → Auto · Fast). Aliases appear in the model picker.</p>
+        <div id="aliasList"></div>
+        <button class="btn-secondary btn-sm" id="aliasAdd">+ Add alias</button>
+      </section>
+
+      <section class="routes-section">
+        <h4>Provider quota</h4>
+        <p class="settings-hint">Quota exactly as each provider reports it — from rate-limit response headers, or its key endpoint where one exists. Unknown means the provider has not reported quota yet; Sangam never estimates it.</p>
+        <div id="quotaTelemetry"><p class="settings-hint">Loading…</p></div>
+        <button class="btn-secondary btn-sm" id="quotaRefresh" type="button">Refresh quota</button>
       </section>
 
       <section class="routes-section">
@@ -138,12 +178,23 @@ export async function renderRoutesTab(bodyEl) {
 
   renderRouteList(bodyEl);
   renderComboList(bodyEl);
+  renderAliasList(bodyEl);
+  loadQuotaTelemetry(bodyEl);
   loadQuota(bodyEl);
   loadPresets(bodyEl);
   loadPerformance(bodyEl);
 
   bodyEl.querySelector('#routeAdd')?.addEventListener('click', () => showRouteForm(bodyEl));
   bodyEl.querySelector('#comboAdd')?.addEventListener('click', () => showComboForm(bodyEl));
+  bodyEl.querySelector('#aliasAdd')?.addEventListener('click', () => showAliasForm(bodyEl));
+  bodyEl.querySelector('#quotaRefresh')?.addEventListener('click', async (event) => {
+    event.target.disabled = true;
+    try {
+      await apiFetch('/routing/quota/refresh', { method: 'POST' });
+      await loadQuotaTelemetry(bodyEl);
+    } catch { showToast({ type: 'info', message: 'Could not refresh quota.' }); }
+    event.target.disabled = false;
+  });
   // REF-5 (D-REF-5-A4): eval tasks moved out — this is a labelled link to
   // their new home, not a second copy.
   bodyEl.querySelector('#evalTasksOpen')?.addEventListener('click', () => {
@@ -261,7 +312,7 @@ function loadFormModels(form) {
         const label = model.provider ? `${name} (${model.provider})` : name;
         return `<option value="${escapeHtml(model.id)}">${escapeHtml(label)}</option>`;
       }).join('');
-      form.querySelectorAll('select').forEach(fill);
+      form.querySelectorAll('select:not([data-combo-strategy])').forEach(fill);
       controls.disabled = false;
       status.textContent = '';
     } catch {
@@ -355,7 +406,7 @@ function renderComboList(bodyEl) {
   const combos = getCombos();
   list.innerHTML = combos.length ? combos.map((c, i) => `
     <div class="route-row">
-      <span><strong>${escapeHtml(c.name)}</strong>: ${escapeHtml(c.steps.join(' → '))}</span>
+      <span><strong>${escapeHtml(c.name)}</strong> (${escapeHtml(c.strategy || 'priority')}): ${escapeHtml(c.steps.join(' → '))}</span>
       <button class="icon-btn" data-del="${i}" aria-label="Delete combo"><i class="fa-solid fa-trash"></i></button>
     </div>`).join('')
     : '<p class="settings-hint">No combos yet. Example: "Fast draft" = gpt-4o-mini → gpt-4o.</p>';
@@ -376,6 +427,9 @@ function showComboForm(bodyEl) {
   form.dataset.comboForm = '';
   form.innerHTML = `
     <input class="provider-key-input" data-combo-name placeholder="Combo name" aria-label="Combo name" required>
+    <select class="provider-key-input" data-combo-strategy aria-label="Combo routing strategy">
+      ${COMBO_STRATEGIES.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
+    </select>
     <div data-combo-steps>
       <select class="provider-key-input" data-combo-step aria-label="Model step 1" required disabled></select>
     </div>
@@ -408,7 +462,7 @@ function showComboForm(bodyEl) {
     if (!name) { showToast({ type: 'info', message: 'Enter a combo name.' }); nameInput.focus(); return; }
     if (!steps.length) { showToast({ type: 'info', message: 'Choose at least one model step.' }); return; }
     const combos = getCombos();
-    combos.push({ name, steps });
+    combos.push({ name, steps, strategy: form.querySelector('[data-combo-strategy]').value });
     setSetting('modelCombos', JSON.stringify(combos));
     close();
     renderComboList(bodyEl);
@@ -424,6 +478,99 @@ export function getRoutingCostCap() {
 
 export function setRoutingCostCap(value) {
   setSetting('routingCostCapUsd', value);
+}
+
+function renderAliasList(bodyEl) {
+  const list = bodyEl.querySelector('#aliasList');
+  if (!list) return;
+  const aliases = getAliases();
+  const names = Object.keys(aliases).sort();
+  list.innerHTML = names.length ? names.map((name) => `
+    <div class="route-row">
+      <span><strong>${escapeHtml(name)}</strong> → ${escapeHtml(aliases[name])}</span>
+      <button class="icon-btn" data-alias-del="${escapeHtml(name)}" aria-label="Delete alias ${escapeHtml(name)}"><i class="fa-solid fa-trash"></i></button>
+    </div>`).join('')
+    : '<p class="settings-hint">No aliases yet. Example: "fast" → Auto · Fast.</p>';
+  list.querySelectorAll('[data-alias-del]').forEach((b) => b.addEventListener('click', () => {
+    const aliases = getAliases();
+    delete aliases[b.dataset.aliasDel];
+    setSetting('modelAliases', JSON.stringify(aliases));
+    renderAliasList(bodyEl);
+  }));
+}
+
+function showAliasForm(bodyEl) {
+  const existing = bodyEl.querySelector('[data-alias-form]');
+  if (existing) { existing.querySelector('input')?.focus(); return; }
+  const list = bodyEl.querySelector('#aliasList');
+  const form = document.createElement('form');
+  form.className = 'route-row';
+  form.dataset.aliasForm = '';
+  form.innerHTML = `
+    <input class="provider-key-input" data-alias-name placeholder="Alias (e.g. fast)" aria-label="Alias name" required pattern="[a-z0-9][a-z0-9._-]{0,63}">
+    <select class="provider-key-input" data-alias-target aria-label="Alias target model" required disabled></select>
+    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit">Save</button></fieldset>
+    <button class="btn-secondary btn-sm" type="button" data-alias-cancel>Cancel</button>
+    ${modelLoadStatus}`;
+  list.before(form);
+  const nameInput = form.querySelector('[data-alias-name]');
+  const close = protectFormDraft(form, bodyEl.querySelector('#aliasAdd'));
+  loadFormModels(form);
+  nameInput.focus();
+  form.querySelector('[data-alias-cancel]').addEventListener('click', close);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = nameInput.value.trim().toLowerCase();
+    const target = form.querySelector('[data-alias-target]').value.trim();
+    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(name) || name.startsWith('auto')) {
+      showToast({ type: 'info', message: 'Alias names are lowercase letters, digits, dots, dashes or underscores, and cannot start with "auto".' });
+      nameInput.focus();
+      return;
+    }
+    if (!target) { showToast({ type: 'info', message: 'Choose a target model.' }); return; }
+    const aliases = getAliases();
+    aliases[name] = target;
+    setSetting('modelAliases', JSON.stringify(aliases));
+    close();
+    renderAliasList(bodyEl);
+    showToast({ type: 'success', title: 'Alias added' });
+  });
+}
+
+async function loadQuotaTelemetry(bodyEl) {
+  const view = bodyEl.querySelector('#quotaTelemetry');
+  if (!view) return;
+  try {
+    const data = await (await apiFetch('/routing/quota')).json();
+    if (!view.isConnected) return;
+    const rows = data.providers || [];
+    if (!rows.length) {
+      view.innerHTML = '<p class="settings-hint">No providers linked yet.</p>';
+      return;
+    }
+    view.innerHTML = rows.map((row) => {
+      if (!row.known) {
+        return `<p><strong>${escapeHtml(row.provider_id)}</strong>: quota unknown — this provider has not reported it yet.</p>`;
+      }
+      const parts = [];
+      for (const bucketName of ['requests', 'tokens', 'credits']) {
+        const bucket = row[bucketName];
+        if (!bucket) continue;
+        const remaining = bucket.remaining == null ? 'remaining unknown'
+          : `${Number(bucket.remaining).toLocaleString()} remaining`;
+        const limit = bucket.limit == null ? '' : ` of ${Number(bucket.limit).toLocaleString()}`;
+        const fraction = bucket.remaining_fraction == null ? ''
+          : ` (${Math.round(bucket.remaining_fraction * 100)}%)`;
+        const reset = bucket.reset_in_seconds == null ? ''
+          : `, resets in ${Math.max(1, Math.round(bucket.reset_in_seconds / 60))} min`;
+        parts.push(`${bucketName}: ${remaining}${limit}${fraction}${reset}`);
+      }
+      const stale = row.stale ? ' (stale — window has reset since; routing treats headroom as unknown)' : '';
+      return `<p><strong>${escapeHtml(row.provider_id)}</strong>: ${escapeHtml(parts.join('; ') || 'reported without remaining numbers')}${escapeHtml(stale)}</p>`;
+    }).join('');
+  } catch {
+    if (view.isConnected) view.textContent = 'Could not load provider quota.';
+  }
 }
 
 async function loadPresets(bodyEl) {

@@ -944,7 +944,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       elements.taskModeStatus.hidden = !requestedModeUnavailable;
       elements.taskModeStatus.textContent = requestedModeUnavailable ? `Using Chat. ${requestedModeUnavailable}` : '';
     }
-    if (select.value === 'think') workspaceTune?.applyThinkPreset();
+    workspaceTune?.applyModePreset?.(select.value);
     if (effectiveTaskMode !== previous) setWebSearchEnabled(effectiveTaskMode === 'research');
   }
 
@@ -2752,6 +2752,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function runGeneration({
     content, fileIds, mediaIds, requireImageInput = false, submittedFiles, regenerate, resumeResponse, replaceResponse, webSearch = false,
     taskMode = (isPinned ? getMode() : elements.taskMode?.value) === 'analyze' ? 'analyze' : 'chat',
+    routingMode = isPinned ? getMode() : elements.taskMode?.value,
     allowTools = true, toolNames = null, source, retryAttemptId, replyMedia, audioInput, audioDraft, pendingDraftId,
     model = getWorkspaceModel(), budgetConfirmed = false,
   }) {
@@ -2896,6 +2897,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(replyMedia ? { reply_media: replyMedia } : {}),
       ...(audioInput ? { audio_input: audioInput } : {}),
       ...(taskMode === 'analyze' ? { task_mode: taskMode } : {}),
+      // P7-6 mode dial bias for auto/combo/alias resolution.
+      ...(['fast', 'think', 'heavy', 'analyze', 'research'].includes(routingMode)
+        ? { routing_mode: routingMode } : {}),
       regenerate,
       web_search: webSearch && getSetting('webSearchEnabled') !== false,
       ...(webSearch ? { search_depth: getSearchDepth() } : {}),

@@ -395,6 +395,10 @@ class AnthropicProvider(BaseProvider):
             ) as client, client.stream(
                 "POST", f"{base_url}/messages", json=payload, headers=headers,
             ) as response:
+                # P7-6: capture provider-reported quota headers.
+                from .quota_telemetry import record_headers_for_attempt
+
+                record_headers_for_attempt("anthropic", response.headers)
                 if not response.is_success:
                     raise _claude_status_error(response, response.status_code)
                 async for chunk in _claude_stream_chunks(response, chart_tool_name=chart_name):

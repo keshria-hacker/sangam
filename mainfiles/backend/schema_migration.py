@@ -76,6 +76,7 @@ SETTINGS_TABLE: dict[str, dict] = {
                          "options": ["auto", "512", "1024", "2048", "4096", "8192"]},
     "routingRules": {"type": "string", "default": "[]"},
     "modelCombos": {"type": "string", "default": "[]"},
+    "modelAliases": {"type": "string", "default": "{}"},
     "routingCostCapUsd": {"type": "number", "default": 0, "min": 0, "max": 100},
     "showThinking": {"type": "select", "default": "collapse",
                      "options": ["expand", "collapse", "hide"]},

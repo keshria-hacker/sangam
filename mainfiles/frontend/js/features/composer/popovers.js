@@ -575,6 +575,25 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
       setValues({ ...values, effort });
       syncModel();
     },
+    // P7-6 mode dial: Fast drops reasoning effort to off/lowest,
+    // Heavy raises it to the model's highest. Only efforts the
+    // selected model actually offers are ever set.
+    applyModePreset(mode) {
+      const efforts = getModelReasoningEfforts(getModel());
+      if (!efforts.length) return;
+      let effort = null;
+      if (mode === 'fast') {
+        effort = efforts.includes('off') ? 'off'
+          : efforts.find((entry) => entry !== 'off') || null;
+      } else if (mode === 'heavy') {
+        effort = [...efforts].reverse().find((entry) => entry !== 'off') || null;
+      } else if (mode === 'think') {
+        effort = thinkEffort(efforts, values.effort);
+      }
+      if (!effort || effort === values.effort) return;
+      setValues({ ...values, effort });
+      syncModel();
+    },
     open() {
       setOpen(true);
       button.focus();
@@ -586,11 +605,17 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
 export function getMode() { return currentMode; }
 
 export function isChatPreset(mode) {
-  return mode === 'chat' || mode === 'think' || mode === 'analyze' || mode === 'research';
+  // P7-6 mode dial: Fast/Heavy join Chat/Think/Analyze/Research.
+  // With an Auto model selected they also bias routing (fast ->
+  // fastest recorded, heavy -> reasoning+tools capable); with a
+  // concrete model they set reasoning effort via the Tune preset.
+  return mode === 'chat' || mode === 'fast' || mode === 'think'
+    || mode === 'heavy' || mode === 'analyze' || mode === 'research';
 }
 
 export function modeUnavailableReason(mode, model = getSelectedModel()) {
-  if (mode === 'think' && !getModelReasoningEfforts(model).some((effort) => effort !== 'off')) {
+  if ((mode === 'think' || mode === 'heavy')
+      && !getModelReasoningEfforts(model).some((effort) => effort !== 'off')) {
     return 'Choose a model with adjustable reasoning.';
   }
   if (mode === 'research' && getSetting('webSearchEnabled') === false) {

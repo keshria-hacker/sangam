@@ -104,6 +104,8 @@ export const SETTINGS_SCHEMA = [
     default: '[]', category: 'models' },
   { key: 'modelCombos', label: 'Model combos', description: 'Named model chains (JSON array). The Combos section below is the easier way to edit these.', type: 'string',
     default: '[]', category: 'models' },
+  { key: 'modelAliases', label: 'Model aliases', description: 'Short names for models (JSON object, alias → model/auto/combo). The Model aliases section in Routes is the easier way to edit these.', type: 'string',
+    default: '{}', category: 'models' },
   { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection. The cap excludes models whose estimated run cost exceeds it from preset selection; 0 = no limit.', type: 'number',
     default: 0, min: 0, max: 100, category: 'models' },
   // REF-4 (D-REF-12): the Thinking block control is a 3-way select that

@@ -256,8 +256,11 @@ async def load_user_combos(db: Any, user_id: str | None) -> list[dict[str, Any]]
 
     Returns [] when there is no db/user, no preference, or no valid
     combos — a missing combo list is "no explicit chains", never an
-    error. A combo is ``{"name": str, "steps": [model_id, ...]}``;
-    malformed entries are dropped, never guessed at.
+    error. A combo is ``{"name": str, "steps": [model_id, ...],
+    "strategy": str}`` (P7-6: strategy orders the steps per request
+    when the combo is used as a model; absent/unknown strategy means
+    "priority", the written order — exactly the pre-P7-6 behaviour).
+    Malformed entries are dropped, never guessed at.
     """
     if db is None or not user_id:
         return []
@@ -283,9 +286,15 @@ async def load_user_combos(db: Any, user_id: str | None) -> list[dict[str, Any]]
         if not isinstance(steps, list) or not steps:
             continue
         clean_steps = [s.strip() for s in steps if isinstance(s, str) and s.strip()]
-        if len(clean_steps) < 2:
-            continue  # a one-step combo is not a chain
-        combos.append({"name": name.strip(), "steps": clean_steps})
+        if not clean_steps:
+            continue
+        from .auto_routing import COMBO_STRATEGIES
+
+        strategy = entry.get("strategy")
+        if strategy not in COMBO_STRATEGIES:
+            strategy = "priority"
+        combos.append({"name": name.strip(), "steps": clean_steps,
+                       "strategy": strategy})
     return combos
 
 

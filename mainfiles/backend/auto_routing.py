@@ -1,0 +1,936 @@
+"""auto_routing.py — selectable ``auto`` models, combo strategies,
+model aliases (P7-6).
+
+OmniRoute inventory rows #12/#13/#14/#15/#16 (ADAPT, MIT, idea-level):
+a zero-config ``auto`` virtual model with variants, combos usable as
+a model with a named routing strategy, model aliases, and the routing
+decision shown to the user. Reimplemented natively over Sangam's own
+catalog, recorded performance, key-pool health and provider-reported
+quota telemetry — no code copied, no branding.
+
+What lives here:
+
+- :data:`AUTO_MODELS` — ``auto``, ``auto/cheap``, ``auto/fast``,
+  ``auto/coding``, ``auto/thrifty``. They appear in the model picker
+  whenever at least one real model is connected and resolve, per
+  request, to a concrete connected model. ``auto/thrifty`` is
+  fail-closed: only local or known-zero-cost models qualify, and it
+  refuses honestly rather than spending money.
+- :func:`rank_auto_candidates` — the pure scorer. Capability needs
+  first (a candidate matching more required flags outranks one
+  matching fewer; unknown flags count as unmet, never assumed),
+  then the variant's preference over *known* numbers only:
+  estimated cost from catalog/LiteLLM prices (local = $0, unknown
+  stays unknown and sorts after known for cheap), recorded average
+  latency from the account's own runs (no runs = unknown, sorts
+  after known for fast), provider-reported quota headroom (unknown
+  is neutral, a reported-empty bucket excludes), and cooled-down
+  providers excluded outright. Every score row carries the exact
+  numbers used, so the decision shown to the user is the decision
+  that was made.
+- :data:`COMBO_STRATEGIES` + :func:`order_combo_steps` — the genuine
+  subset of the old dead ``providers/enhanced`` strategy classes,
+  rewired over real candidate data (see the deletion note below).
+  A combo's ``strategy`` field orders its steps per request; the
+  first step answers, the rest are the fallback chain.
+- Aliases: the ``modelAliases`` setting maps a short name to a model
+  id, an ``auto`` variant, or ``combo:<name>``. Alias chains resolve
+  with cycle detection.
+- :func:`resolve_virtual_model` — the one entry point both llm entry
+  points and the chat route use. Returns the concrete model, the
+  ordered fallback models, and the decision record the UI renders
+  ("Routed to X — Auto (cheap) picked …").
+
+Wire-or-delete verdict on ``providers/enhanced`` (18 strategy classes,
+never imported by production code): the selection strategies that
+have real inputs in Sangam are integrated here — priority, weighted,
+round-robin, fill-first, p2c, random, least-used, cost-optimized,
+headroom, quota-weighted, reset-aware, context-optimized, lkgp,
+auto. Deleted with the package: strict-random (duplicate of
+random), reset-window (duplicate of reset-aware), cache-optimized
+(no prompt-cache affinity data exists yet — P7-7; the old class
+scored a random placeholder), context-relay (a handoff summary, not
+a selection rule — P7-7), fusion and pipeline (parallel/sequential
+execution shapes Sangam already has as council/teams/workflows, not
+model selection; the old classes just returned the healthiest
+candidate). The old classes also scored invented numbers (simulated
+reset windows, placeholder tier scores); nothing here invents one.
+"""
+from __future__ import annotations
+
+import json
+import random
+import re
+import time
+from typing import Any
+
+#: Local providers run on the user's own machine: known $0 per run.
+LOCAL_PROVIDERS = frozenset({"ollama", "mock"})
+
+AUTO_MODELS: dict[str, dict[str, Any]] = {
+    "auto": {
+        "label": "Auto",
+        "blurb": "Picks a connected model per request, balancing capability, "
+                 "estimated cost, recorded speed and reported quota headroom.",
+        "needs": [],
+        "prefer": "balanced",
+    },
+    "auto/cheap": {
+        "label": "Auto · Cheap",
+        "blurb": "Picks the connected model with the lowest estimated run cost "
+                 "(local models cost nothing; unknown prices rank after known ones).",
+        "needs": [],
+        "prefer": "cost",
+    },
+    "auto/fast": {
+        "label": "Auto · Fast",
+        "blurb": "Picks the connected model with the fastest recorded replies "
+                 "from your own runs (models with no recorded runs rank after).",
+        "needs": [],
+        "prefer": "latency",
+    },
+    "auto/coding": {
+        "label": "Auto · Coding",
+        "blurb": "Picks a connected model that can call tools and reason, "
+                 "then balances cost, recorded speed and quota headroom.",
+        "needs": ["tools", "reasoning"],
+        "prefer": "balanced",
+    },
+    "auto/thrifty": {
+        "label": "Auto · Thrifty (free/local only)",
+        "blurb": "Only local or known-zero-cost models. Refuses rather than "
+                 "spending money when none is connected.",
+        "needs": [],
+        "prefer": "cost",
+        "fail_closed": True,
+    },
+}
+
+#: Composer mode dial -> routing bias (same-feature combine: the task
+#: mode and the auto model are one decision, not two). ``fast``/``heavy``
+#: also set reasoning effort in the composer; here they bias which
+#: model answers when an auto/alias/combo model is selected.
+MODE_ROUTING: dict[str, dict[str, Any]] = {
+    "chat": {"needs": []},
+    "fast": {"needs": [], "prefer": "latency"},
+    "think": {"needs": ["reasoning"]},
+    "heavy": {"needs": ["reasoning", "tools"], "prefer": "capability"},
+    "analyze": {"needs": ["reasoning"]},
+    "research": {"needs": ["citations", "documents"]},
+}
+
+COMBO_STRATEGIES: dict[str, str] = {
+    "priority": "Steps in the order written (first healthy step answers).",
+    "weighted": "Weighted random, favouring quota headroom and lower cost.",
+    "round-robin": "Rotate the starting step each request.",
+    "fill-first": "Use the step whose reported quota window resets soonest first.",
+    "p2c": "Power of two choices: sample two steps, take the less used.",
+    "random": "Uniform random starting step.",
+    "least-used": "Step used least by this account (in this session).",
+    "cost-optimized": "Lowest estimated run cost first (unknown prices last).",
+    "headroom": "Most provider-reported quota remaining first.",
+    "quota-weighted": "Highest remaining quota fraction first.",
+    "reset-aware": "Quota window resetting soonest first, then most headroom.",
+    "context-optimized": "Best context-window fit for this request first.",
+    "lkgp": "Last known good: the step that answered last time goes first.",
+    "auto": "Balanced auto scoring over the combo steps.",
+}
+
+_ALIAS_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+COMBO_PREFIX = "combo:"
+
+# In-process combo state, per account: round-robin cursor, usage
+# counts (least-used / p2c), last-known-good step. Session-scoped by
+# design — a restart honestly starts rotation over.
+_combo_state: dict[tuple[str, str], dict[str, Any]] = {}
+
+
+def is_auto_model(model_id: Any) -> bool:
+    return isinstance(model_id, str) and model_id in AUTO_MODELS
+
+
+def is_virtual_model(model_id: Any) -> bool:
+    """Auto variant, combo reference, or a bare alias-shaped name.
+
+    A bare name (no ``::``) that is not a known model form *may* be
+    an alias; resolution decides (unknown bare names stay unknown
+    models, exactly as before)."""
+    if not isinstance(model_id, str) or not model_id.strip():
+        return False
+    model_id = model_id.strip()
+    if model_id in AUTO_MODELS or model_id.startswith(COMBO_PREFIX):
+        return True
+    return "::" not in model_id and not model_id.startswith("ollama:")
+
+
+def auto_model_entries() -> list[dict[str, Any]]:
+    """Picker entries for the auto variants (provider ``auto``)."""
+    return [
+        {
+            "id": model_id,
+            "name": spec["label"],
+            "provider_id": "auto",
+            "provider_label": "Auto routing",
+            "litellm_id": None,
+            "context_window": None,
+            "description": spec["blurb"],
+            "capabilities": {
+                "streaming": True, "tools": True, "reasoning": True,
+                "reasoning_efforts": ["low", "medium", "high"],
+                "vision": True, "chat_image_input": True,
+                "documents": True, "citations": True,
+                "structured_output": True,
+            },
+        }
+        for model_id, spec in AUTO_MODELS.items()
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Candidate normalisation + scoring (pure)
+# ---------------------------------------------------------------------------
+
+def _field(candidate: Any, name: str) -> Any:
+    if isinstance(candidate, dict):
+        return candidate.get(name)
+    return getattr(candidate, name, None)
+
+
+def _capabilities(candidate: Any) -> dict[str, Any]:
+    caps = _field(candidate, "capabilities")
+    if caps is None:
+        # Dataclass ModelInfo without capabilities: fall back to the
+        # supports_* booleans it was built from.
+        return {
+            "tools": bool(_field(candidate, "supports_tools")),
+            "reasoning": bool(_field(candidate, "supports_reasoning")),
+            "vision": bool(_field(candidate, "supports_vision")),
+            "chat_image_input": bool(_field(candidate, "supports_vision")),
+        }
+    if isinstance(caps, dict):
+        return caps
+    if hasattr(caps, "model_dump"):
+        try:
+            dumped = caps.model_dump()
+            return dumped if isinstance(dumped, dict) else {}
+        except Exception:  # noqa: BLE001
+            return {}
+    return {k: getattr(caps, k) for k in dir(caps) if not k.startswith("_")}
+
+
+def candidate_cost_usd(candidate: Any) -> float | None:
+    """Estimated USD for one run (1k in / 500 out), or None if unknown.
+
+    Local models are a known $0. Catalog prices win; LiteLLM's
+    bundled table is the fallback; anything else stays unknown."""
+    provider = _field(candidate, "provider_id") or _field(candidate, "provider")
+    if provider in LOCAL_PROVIDERS:
+        return 0.0
+    in_price = _field(candidate, "input_price_per_token_usd")
+    out_price = _field(candidate, "output_price_per_token_usd")
+    if in_price is None or out_price is None:
+        litellm_id = _field(candidate, "litellm_id") or _field(candidate, "id")
+        if isinstance(litellm_id, str) and litellm_id:
+            try:
+                from .providers.pricing import model_prices  # noqa: PLC0415 — lazy: cycle avoidance
+
+                priced = model_prices(litellm_id)
+            except Exception:  # noqa: BLE001 — pricing is best-effort
+                priced = None
+            if priced is not None:
+                in_price, out_price = priced
+    if in_price is None or out_price is None:
+        return None
+    try:
+        in_price, out_price = float(in_price), float(out_price)
+    except (TypeError, ValueError):
+        return None
+    if in_price < 0 or out_price < 0:
+        return None
+    return round(in_price * 1000 + out_price * 500, 10)
+
+
+def _score_rows(
+    candidates: list[Any],
+    *,
+    stats: dict[str, dict[str, Any]] | None,
+    quota: dict[str, dict[str, Any]] | None,
+    cooled_down: frozenset[str] | set[str],
+    needs: list[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(eligible rows, excluded rows) with every number used attached."""
+    stats = stats or {}
+    quota = quota or {}
+    rows: list[dict[str, Any]] = []
+    excluded: list[dict[str, Any]] = []
+    for candidate in candidates:
+        model_id = _field(candidate, "id")
+        if not isinstance(model_id, str) or not model_id:
+            continue
+        provider = _field(candidate, "provider_id") or _field(candidate, "provider") or ""
+        if provider in ("auto", "combo", "alias") or is_virtual_model(model_id) \
+                and "::" not in model_id:
+            continue  # virtual entries never route to themselves
+        caps = _capabilities(candidate)
+        stat = stats.get(model_id) or {}
+        latency = stat.get("avg_duration_ms")
+        latency = float(latency) if isinstance(latency, (int, float)) else None
+        snap = quota.get(provider) or {}
+        fraction = snap.get("remaining_fraction")
+        fraction = float(fraction) if isinstance(fraction, (int, float)) else None
+        row = {
+            "model": model_id,
+            "name": _field(candidate, "name") or model_id,
+            "provider": provider,
+            "local": provider in LOCAL_PROVIDERS,
+            "estimated_cost_usd": candidate_cost_usd(candidate),
+            "avg_duration_ms": latency,
+            "runs": stat.get("runs", 0) if isinstance(stat.get("runs"), int) else 0,
+            "capability_matches": sum(1 for flag in needs if caps.get(flag) is True),
+            "capabilities": {flag: caps.get(flag) is True for flag in needs},
+            "capability_richness": sum(
+                1 for flag in ("tools", "reasoning", "vision", "documents",
+                               "citations", "structured_output")
+                if caps.get(flag) is True) / 6.0,
+            "context_window": _field(candidate, "context_window"),
+            "quota_known": bool(snap.get("known")) and not snap.get("stale"),
+            "quota_remaining_fraction": fraction,
+            "quota_reset_at": snap.get("reset_at"),
+            "quota_source": snap.get("source"),
+        }
+        if provider in cooled_down:
+            excluded.append({**row, "excluded_reason":
+                             f"provider {provider} is cooled down (quota exhausted)"})
+            continue
+        if fraction is not None and fraction <= 0:
+            excluded.append({**row, "excluded_reason":
+                             f"{provider} reports its quota window empty"})
+            continue
+        rows.append(row)
+    return rows, excluded
+
+
+def _balanced_score(row: dict[str, Any], rows: list[dict[str, Any]]) -> float:
+    """0..1 balanced score over known numbers; unknown is neutral.
+
+    Absolute transforms, not pool-relative: a free local model is
+    cheaper than a $0.02/run model, but not infinitely better — pool
+    log-normalisation made $0 vs anything a blowout and ``auto``
+    would always pick the local model regardless of capability.
+    Capability richness (how many of tools/reasoning/vision/documents/
+    citations/structured-output the catalog flags) is the only
+    quality-adjacent signal Sangam actually has; it is labelled as
+    capability, never as quality."""
+    cost = row["estimated_cost_usd"]
+    cost_score = 0.5 if cost is None else 1.0 / (1.0 + cost * 50.0)
+    latency = row["avg_duration_ms"]
+    latency_score = 0.5 if latency is None else 1.0 / (1.0 + latency / 5000.0)
+    quota_score = row["quota_remaining_fraction"]
+    quota_score = 0.5 if quota_score is None else max(0.0, min(1.0, quota_score))
+    return round(
+        0.25 * cost_score + 0.30 * latency_score + 0.20 * quota_score
+        + 0.25 * row.get("capability_richness", 0.0), 6)
+
+
+def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + variant + signals
+    candidates: list[Any],
+    variant: str = "auto",
+    *,
+    stats: dict[str, dict[str, Any]] | None = None,
+    quota: dict[str, dict[str, Any]] | None = None,
+    cooled_down_providers: frozenset[str] | set[str] | None = None,
+    extra_needs: list[str] | None = None,
+    prefer_override: str | None = None,
+) -> dict[str, Any]:
+    """Rank connected models for one auto variant (pure, auditable).
+
+    Returns ``{"variant", "ordered": [model_id...], "scores": [row...],
+    "excluded": [...], "reason": str, "refused": bool}``. Capability
+    needs (variant + mode-dial ``extra_needs``) form the top tier:
+    only candidates matching the most needs are ordered first, the
+    rest follow as fallbacks. ``auto/thrifty`` refuses when no local
+    or known-zero-cost candidate is eligible.
+    """
+    spec = AUTO_MODELS.get(variant)
+    if spec is None:
+        raise ValueError(f"Unknown auto model: {variant!r}")
+    needs = list(dict.fromkeys([*spec["needs"], *(extra_needs or [])]))
+    prefer = prefer_override or spec["prefer"]
+    rows, excluded = _score_rows(
+        candidates, stats=stats, quota=quota,
+        cooled_down=set(cooled_down_providers or ()), needs=needs)
+    if spec.get("fail_closed"):
+        kept = []
+        for row in rows:
+            if row["local"] or row["estimated_cost_usd"] == 0:
+                kept.append(row)
+            else:
+                excluded.append({**row, "excluded_reason":
+                                 "thrifty is free/local only and this model "
+                                 "is not known to be free"})
+        rows = kept
+    base: dict[str, Any] = {
+        "variant": variant, "needs": needs, "prefer": prefer,
+        "ordered": [], "scores": [], "excluded": excluded,
+        "refused": False, "reason": "",
+    }
+    if not rows:
+        base["refused"] = True
+        base["reason"] = (
+            "Auto · Thrifty found no local or known-free model connected; "
+            "it refuses to spend money. Connect a local model or pick "
+            "another model." if spec.get("fail_closed") else
+            f"{spec['label']} found no connected model that can serve now"
+            + (" (every provider is cooled down or reports an empty quota window)."
+               if excluded else ". Connect a provider first."))
+        return base
+    for row in rows:
+        row["score"] = _balanced_score(row, rows)
+
+    def _key(row: dict[str, Any]) -> tuple:
+        cost, latency = row["estimated_cost_usd"], row["avg_duration_ms"]
+        fraction = row["quota_remaining_fraction"]
+        if prefer == "cost":
+            primary = (cost is None, cost if cost is not None else 0.0)
+        elif prefer == "latency":
+            primary = (latency is None, latency if latency is not None else 0.0)
+        elif prefer == "capability":
+            context = row["context_window"]
+            primary = (-(context if isinstance(context, int) else 0),)
+        else:  # balanced
+            primary = (-row["score"],)
+        return (
+            -row["capability_matches"],
+            *primary,
+            -(fraction if fraction is not None else -1.0),
+            cost is None, cost if cost is not None else 0.0,
+            latency is None, latency if latency is not None else 0.0,
+            row["model"],
+        )
+
+    rows.sort(key=_key)
+    base["ordered"] = [row["model"] for row in rows]
+    base["scores"] = rows
+    base["reason"] = _decision_reason(spec, rows[0], needs, prefer)
+    return base
+
+
+def _decision_reason(spec: dict[str, Any], best: dict[str, Any],
+                     needs: list[str], prefer: str) -> str:
+    """One honest sentence naming why this model, from known numbers."""
+    parts = [f"{spec['label']} picked {best['name']} ({best['provider']})"]
+    facts: list[str] = []
+    if needs:
+        facts.append(
+            f"matches {best['capability_matches']}/{len(needs)} needed "
+            f"capabilities ({', '.join(needs)})")
+    if best["local"]:
+        facts.append("runs locally, so it costs nothing")
+    elif best["estimated_cost_usd"] is not None:
+        facts.append(f"estimated ${best['estimated_cost_usd']:.4f} per run")
+    else:
+        facts.append("price unknown")
+    if best["avg_duration_ms"] is not None:
+        facts.append(f"recorded avg reply {best['avg_duration_ms'] / 1000:.1f}s "
+                     f"over {best['runs']} run(s)")
+    if best["quota_remaining_fraction"] is not None:
+        reset = ""
+        if isinstance(best.get("quota_reset_at"), (int, float)):
+            reset = f", resets {datetime_label(best['quota_reset_at'])}"
+        facts.append(f"{best['provider']} reports "
+                     f"{best['quota_remaining_fraction']:.0%} quota remaining{reset}")
+    elif best["quota_known"]:
+        facts.append(f"{best['provider']} reports quota without a remaining fraction")
+    why = {"cost": "cheapest eligible", "latency": "fastest recorded",
+           "capability": "most capable eligible",
+           "balanced": "best balance of cost, speed and quota headroom"}[prefer]
+    return f"{parts[0]} — {why}: " + "; ".join(facts) + "."
+
+
+def datetime_label(epoch: float) -> str:
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    return datetime.fromtimestamp(epoch, UTC).strftime("%H:%M UTC")
+
+
+# ---------------------------------------------------------------------------
+# Combo strategies (pure ordering over step rows)
+# ---------------------------------------------------------------------------
+
+def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strategy, kept together
+    rows: list[dict[str, Any]],
+    strategy: str = "priority",
+    *,
+    state: dict[str, Any] | None = None,
+    rng: random.Random | None = None,
+    context_need_tokens: int | None = None,
+) -> list[dict[str, Any]]:
+    """Order combo step rows by strategy; first row answers.
+
+    ``rows`` are score rows (see :func:`_score_rows`) in written
+    order, each with ``model``/``provider``/cost/latency/quota.
+    ``state`` is the caller-owned per-combo dict (round-robin cursor,
+    usage counts, last-known-good) and is updated in place for the
+    strategies that need memory. Unknown numbers never win a
+    dimension they are unknown in (headroom with no reported quota
+    keeps written order and the decision says so)."""
+    if strategy not in COMBO_STRATEGIES:
+        raise ValueError(f"Unknown combo strategy: {strategy!r} "
+                         f"(known: {', '.join(sorted(COMBO_STRATEGIES))})")
+    if len(rows) <= 1 or strategy == "priority":
+        return list(rows)
+    state = state if state is not None else {}
+    rng = rng or random
+    usage: dict[str, int] = state.setdefault("usage", {})
+
+    def _cost(row: dict[str, Any]) -> tuple:
+        cost = row.get("estimated_cost_usd")
+        return (cost is None, cost if cost is not None else 0.0)
+
+    def _fraction(row: dict[str, Any]) -> float | None:
+        value = row.get("quota_remaining_fraction")
+        return float(value) if isinstance(value, (int, float)) else None
+
+    if strategy == "round-robin":
+        cursor = int(state.get("cursor", 0) or 0) % len(rows)
+        state["cursor"] = cursor + 1
+        return rows[cursor:] + rows[:cursor]
+    if strategy == "random":
+        order = list(rows)
+        rng.shuffle(order)
+        return order
+    if strategy == "weighted":
+        weights = []
+        for row in rows:
+            fraction = _fraction(row)
+            cost = row.get("estimated_cost_usd")
+            weight = 0.25 + (fraction if fraction is not None else 0.25)
+            if cost is not None:
+                weight += 1.0 / (1.0 + cost * 1000.0)
+            weights.append(max(weight, 0.01))
+        picked = rng.choices(rows, weights=weights, k=1)[0]
+        return [picked, *[r for r in rows if r is not picked]]
+    if strategy == "p2c":
+        pair = rng.sample(rows, 2)
+        picked = min(pair, key=lambda r: usage.get(r["model"], 0))
+        return [picked, *[r for r in rows if r is not picked]]
+    if strategy == "least-used":
+        return sorted(rows, key=lambda r: (usage.get(r["model"], 0), rows.index(r)))
+    if strategy == "cost-optimized":
+        return sorted(rows, key=lambda r: (*_cost(r), rows.index(r)))
+    if strategy in ("headroom", "quota-weighted"):
+        # Headroom = absolute remaining when the provider reported a
+        # limit; quota-weighted = the fraction. Both keep unknown
+        # quota after known, written order within a tier.
+        def _headroom(row: dict[str, Any]) -> tuple:
+            fraction = _fraction(row)
+            remaining = row.get("quota_remaining")
+            value = remaining if strategy == "headroom" and isinstance(
+                remaining, (int, float)) else fraction
+            return (value is None, -(value if value is not None else 0.0),
+                    rows.index(row))
+
+        return sorted(rows, key=_headroom)
+    if strategy in ("fill-first", "reset-aware"):
+        # Spend the window that resets soonest first (it refills
+        # first); unknown reset times go last, then most headroom.
+        def _reset(row: dict[str, Any]) -> tuple:
+            reset_at = row.get("quota_reset_at")
+            fraction = _fraction(row)
+            return (not isinstance(reset_at, (int, float)),
+                    reset_at if isinstance(reset_at, (int, float)) else 0.0,
+                    -(fraction if fraction is not None else -1.0),
+                    rows.index(row))
+
+        return sorted(rows, key=_reset)
+    if strategy == "context-optimized":
+        need = context_need_tokens or 0
+
+        def _fit(row: dict[str, Any]) -> tuple:
+            window = row.get("context_window")
+            if not isinstance(window, int) or window <= 0:
+                return (2, 0, rows.index(row))  # unknown window last
+            if need and window < need:
+                return (1, -window, rows.index(row))  # too small, biggest first
+            # Fits: smallest sufficient window first (least waste).
+            return (0, window, rows.index(row))
+
+        return sorted(rows, key=_fit)
+    if strategy == "lkgp":
+        last_good = state.get("last_good")
+        if last_good:
+            for row in rows:
+                if row["model"] == last_good:
+                    return [row, *[r for r in rows if r is not row]]
+        return list(rows)
+    # auto: balanced score over the steps.
+    for row in rows:
+        row.setdefault("score", _balanced_score(row, rows))
+    return sorted(rows, key=lambda r: (-r["score"], rows.index(r)))
+
+
+def combo_state(user_id: str | None, combo_name: str) -> dict[str, Any]:
+    return _combo_state.setdefault((user_id or "", combo_name), {})
+
+
+def record_combo_success(user_id: str | None, combo_name: str, model_id: str) -> None:
+    """Remember which step answered (lkgp) and count usage."""
+    state = combo_state(user_id, combo_name)
+    state["last_good"] = model_id
+    usage = state.setdefault("usage", {})
+    usage[model_id] = usage.get(model_id, 0) + 1
+
+
+def clear_combo_state() -> None:
+    _combo_state.clear()
+
+
+# ---------------------------------------------------------------------------
+# Aliases + settings loading
+# ---------------------------------------------------------------------------
+
+def valid_alias_name(name: Any) -> bool:
+    return (isinstance(name, str) and bool(_ALIAS_NAME.match(name))
+            and name not in AUTO_MODELS and not name.startswith("auto"))
+
+
+def parse_aliases(raw: Any) -> dict[str, str]:
+    """Validated ``modelAliases`` setting: alias -> target.
+
+    Accepts a dict or its JSON string form. Invalid names/targets
+    are dropped, never guessed at."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "{}")
+        except (ValueError, TypeError):
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    aliases: dict[str, str] = {}
+    for raw_name, raw_target in raw.items():
+        if not isinstance(raw_name, str) or not isinstance(raw_target, str):
+            continue
+        name, target = raw_name.strip().lower(), raw_target.strip()
+        if valid_alias_name(name) and target and name != target.lower():
+            aliases[name] = target
+    return aliases
+
+
+async def _load_settings(db: Any, user_id: str | None) -> dict[str, Any]:
+    if db is None or not user_id:
+        return {}
+    try:
+        from .models import UserPreference  # noqa: PLC0415 — lazy: cycle avoidance
+
+        pref = await db.get(UserPreference, user_id)
+        settings = json.loads(pref.settings_json) if pref and pref.settings_json else {}
+        return settings if isinstance(settings, dict) else {}
+    except Exception:  # noqa: BLE001 — settings are best-effort here
+        return {}
+
+
+async def load_user_aliases(db: Any, user_id: str | None) -> dict[str, str]:
+    return parse_aliases((await _load_settings(db, user_id)).get("modelAliases"))
+
+
+# ---------------------------------------------------------------------------
+# Resolution service (the live path)
+# ---------------------------------------------------------------------------
+
+class VirtualModelError(RuntimeError):
+    """A virtual model that cannot resolve; message is user-facing."""
+
+
+async def _catalog_and_stats(db: Any, user_id: str | None):
+    from . import llm  # noqa: PLC0415 — lazy: cycle avoidance
+    from .analytics.stats import get_model_performance  # noqa: PLC0415 — lazy: cycle avoidance
+    from .providers.fallback_chain import get_fallback_chain  # noqa: PLC0415 — lazy: cycle avoidance
+    from .providers.quota_telemetry import quota_by_provider  # noqa: PLC0415 — lazy: cycle avoidance
+
+    models = await llm.list_models(db, user_id=user_id)
+    real = [m for m in models
+            if getattr(m, "provider_id", None) not in ("auto", "combo", "alias")]
+    stats: dict[str, dict[str, Any]] = {}
+    if db is not None and user_id:
+        try:
+            performance = await get_model_performance(db, user_id, days=14)
+            stats = {
+                row["model"]: {"avg_duration_ms": row["avg_duration_ms"],
+                               "runs": row["runs"]}
+                for row in performance["models"]
+            }
+        except Exception:  # noqa: BLE001 — no recorded stats is honest unknown
+            stats = {}
+    chain = get_fallback_chain()
+    providers = {getattr(m, "provider_id", "") for m in real}
+    return real, stats, quota_by_provider(user_id, providers), \
+        chain.cooled_down_providers(user_id)
+
+
+def _needs_from_request(
+    *, reasoning_effort: str | None, allow_tools: bool,
+    messages: list[dict] | None, routing_mode: str | None,
+) -> tuple[list[str], str | None]:
+    """Capability needs + preference override from the request shape
+    and the composer mode dial."""
+    needs: list[str] = []
+    prefer: str | None = None
+    mode = MODE_ROUTING.get(routing_mode or "")
+    if mode:
+        needs.extend(mode["needs"])
+        prefer = mode.get("prefer")
+    if reasoning_effort and reasoning_effort not in ("off", "none"):
+        needs.append("reasoning")
+    if allow_tools:
+        needs.append("tools")
+    for message in messages or []:
+        parts = message.get("content_parts") if isinstance(message, dict) else None
+        if isinstance(parts, list) and any(
+                isinstance(p, dict) and p.get("type") in ("image_url", "input_image")
+                for p in parts):
+            needs.append("chat_image_input")
+            break
+    return list(dict.fromkeys(needs)), prefer
+
+
+async def resolve_virtual_model(  # noqa: PLR0913 — request shape for needs inference
+    requested: str,
+    db: Any,
+    *,
+    user_id: str | None = None,
+    messages: list[dict] | None = None,
+    reasoning_effort: str | None = None,
+    allow_tools: bool = False,
+    routing_mode: str | None = None,
+    context_need_tokens: int | None = None,
+) -> dict[str, Any] | None:
+    """Resolve an auto/combo/alias model to a concrete model.
+
+    Returns ``None`` when ``requested`` is not virtual (the caller
+    proceeds exactly as before). Otherwise returns::
+
+        {"requested_model", "model", "provider", "kind",
+         "reason", "fallback_models": [...], "decision": {...}}
+
+    Raises :class:`VirtualModelError` with a user-facing message
+    when the virtual model cannot resolve (thrifty refusal, unknown
+    combo/alias target, alias cycle, no connected models).
+    """
+    if not is_virtual_model(requested):
+        return None
+    requested = requested.strip()
+    from .quota_routing import load_user_combos  # noqa: PLC0415 — lazy: cycle avoidance
+
+    combos = await load_user_combos(db, user_id)
+    aliases = await load_user_aliases(db, user_id)
+    needs, prefer = _needs_from_request(
+        reasoning_effort=reasoning_effort, allow_tools=allow_tools,
+        messages=messages, routing_mode=routing_mode)
+
+    target = requested
+    via: list[str] = []
+    seen: set[str] = set()
+    while True:
+        if target in AUTO_MODELS:
+            return await _resolve_auto(
+                requested, target, db, user_id=user_id, needs=needs,
+                prefer=prefer, via=via)
+        if target.startswith(COMBO_PREFIX):
+            return await _resolve_combo(
+                requested, target[len(COMBO_PREFIX):], combos, db,
+                user_id=user_id, needs=needs,
+                context_need_tokens=context_need_tokens, via=via)
+        combo = next((c for c in combos if c["name"] == target), None)
+        if combo is not None:
+            return await _resolve_combo(
+                requested, target, combos, db, user_id=user_id,
+                needs=needs, context_need_tokens=context_need_tokens, via=via)
+        alias_target = aliases.get(target.lower())
+        if alias_target is None:
+            if via or target != requested:
+                raise VirtualModelError(
+                    f"Model alias '{requested}' points at '{target}', "
+                    "which is not a connected model, auto model, combo or alias.")
+            return None  # a bare unknown name: not virtual after all
+        if target.lower() in seen:
+            raise VirtualModelError(
+                f"Model alias '{requested}' loops back on itself; "
+                "fix it in Routes → Model aliases.")
+        seen.add(target.lower())
+        via.append(target)
+        if len(via) > 5:
+            raise VirtualModelError(
+                f"Model alias '{requested}' chains through too many aliases.")
+        target = alias_target
+        if "::" in target or target.startswith("ollama:"):
+            from .quota_routing import split_model_id  # noqa: PLC0415 — lazy: cycle avoidance
+
+            provider, _ = split_model_id(target)
+            return {
+                "requested_model": requested,
+                "model": target,
+                "provider": provider,
+                "kind": "alias",
+                "reason": f"Alias '{requested}' → {target}.",
+                "fallback_models": [],
+                "decision": {"kind": "alias", "via": via, "target": target},
+            }
+
+
+async def _resolve_auto(requested, variant, db, *, user_id, needs, prefer, via):  # noqa: PLR0913
+    real, stats, quota, cooled = await _catalog_and_stats(db, user_id)
+    ranked = rank_auto_candidates(
+        real, variant, stats=stats, quota=quota,
+        cooled_down_providers=cooled, extra_needs=needs,
+        prefer_override=prefer)
+    if ranked["refused"] or not ranked["ordered"]:
+        raise VirtualModelError(ranked["reason"])
+    best = ranked["scores"][0]
+    reason = ranked["reason"]
+    if via:
+        reason = f"Alias '{requested}' → {variant}. " + reason
+    if needs and best["capability_matches"] < len(ranked["needs"]):
+        missing = [f for f in ranked["needs"] if not best["capabilities"].get(f)]
+        reason += (f" No connected model offers {', '.join(missing)}; "
+                   "this is the closest match.")
+    return {
+        "requested_model": requested,
+        "model": best["model"],
+        "provider": best["provider"],
+        "kind": "auto",
+        "reason": reason,
+        "fallback_models": ranked["ordered"][1:5],
+        "decision": {
+            "kind": "auto", "variant": variant, "via": via,
+            "needs": ranked["needs"], "prefer": ranked["prefer"],
+            "scores": ranked["scores"][:5],
+            "excluded": [
+                {"model": e["model"], "reason": e["excluded_reason"]}
+                for e in ranked["excluded"][:5]
+            ],
+        },
+    }
+
+
+async def _resolve_combo(requested, name, combos, db, *, user_id, needs,  # noqa: PLR0913
+                         context_need_tokens, via):
+    combo = next((c for c in combos if c["name"] == name), None)
+    if combo is None:
+        raise VirtualModelError(
+            f"Combo '{name}' does not exist. Create it in Routes → Combos.")
+    strategy = combo.get("strategy") or "priority"
+    real, stats, quota, cooled = await _catalog_and_stats(db, user_id)
+    by_id = {getattr(m, "id", None): m for m in real}
+    # A step may itself be an auto variant: it resolves to its best
+    # connected model for this request, then competes as that model.
+    expanded_steps: list[str] = []
+    for step in combo["steps"]:
+        if step in AUTO_MODELS:
+            ranked = rank_auto_candidates(
+                real, step, stats=stats, quota=quota,
+                cooled_down_providers=cooled, extra_needs=needs)
+            if ranked["ordered"]:
+                expanded_steps.append(ranked["ordered"][0])
+            continue
+        expanded_steps.append(step)
+    steps = [by_id[step] for step in expanded_steps if step in by_id]
+    missing = [step for step in expanded_steps if step not in by_id]
+    if not steps:
+        raise VirtualModelError(
+            f"Combo '{name}' has no connected model steps"
+            + (f" (missing: {', '.join(missing)})." if missing else "."))
+    rows, excluded = _score_rows(
+        steps, stats=stats, quota=quota, cooled_down=set(cooled), needs=needs)
+    # Written order is the combo author's order, whatever the catalog said.
+    written = {step: i for i, step in enumerate(expanded_steps)}
+    rows.sort(key=lambda r: written.get(r["model"], 99))
+    for row in rows:
+        snap = quota.get(row["provider"]) or {}
+        bucket = snap.get("requests") or snap.get("tokens") or {}
+        row["quota_remaining"] = bucket.get("remaining")
+    if not rows:
+        raise VirtualModelError(
+            f"Combo '{name}': every step's provider is cooled down or "
+            "reports an empty quota window right now.")
+    ordered = order_combo_steps(
+        rows, strategy, state=combo_state(user_id, name),
+        context_need_tokens=context_need_tokens)
+    best = ordered[0]
+    reason = (f"Combo '{name}' ({strategy}) picked {best['name']} "
+              f"({best['provider']})"
+              + (f"; {len(ordered) - 1} fallback step(s) behind it."
+                 if len(ordered) > 1 else "."))
+    if via:
+        reason = f"Alias '{requested}' → combo '{name}'. " + reason
+    return {
+        "requested_model": requested,
+        "model": best["model"],
+        "provider": best["provider"],
+        "kind": "combo",
+        "combo_name": name,
+        "reason": reason,
+        "fallback_models": [row["model"] for row in ordered[1:5]],
+        "decision": {
+            "kind": "combo", "combo": name, "strategy": strategy,
+            "via": via, "ordered_steps": [row["model"] for row in ordered],
+            "missing_steps": missing,
+            "excluded": [
+                {"model": e["model"], "reason": e["excluded_reason"]}
+                for e in excluded
+            ],
+        },
+    }
+
+
+def virtual_model_entries(
+    combos: list[dict[str, Any]], aliases: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Picker entries for the user's combos and aliases."""
+    entries: list[dict[str, Any]] = []
+    for combo in combos:
+        entries.append({
+            "id": f"{COMBO_PREFIX}{combo['name']}",
+            "name": f"Combo · {combo['name']}",
+            "provider_id": "combo",
+            "provider_label": "Combos",
+            "litellm_id": None,
+            "context_window": None,
+            "description": (
+                f"{combo.get('strategy') or 'priority'} over "
+                + " → ".join(combo["steps"])),
+            "capabilities": {
+                "streaming": True, "tools": True, "reasoning": True,
+                "reasoning_efforts": ["low", "medium", "high"],
+                "vision": True, "chat_image_input": True,
+            },
+        })
+    for alias, target in sorted(aliases.items()):
+        entries.append({
+            "id": alias,
+            "name": f"Alias · {alias}",
+            "provider_id": "alias",
+            "provider_label": "Aliases",
+            "litellm_id": None,
+            "context_window": None,
+            "description": f"{alias} → {target}",
+            "capabilities": {
+                "streaming": True, "tools": True, "reasoning": True,
+                "reasoning_efforts": ["low", "medium", "high"],
+                "vision": True, "chat_image_input": True,
+            },
+        })
+    return entries
+
+
+def decision_out(resolved: dict[str, Any]) -> dict[str, Any]:
+    """The routing-decision record the chat UI renders (P3-34 shape)."""
+    return {
+        "requested_model": resolved["requested_model"],
+        "model": resolved["model"],
+        "provider": resolved.get("provider"),
+        "kind": resolved["kind"],
+        "reason": resolved["reason"],
+        "fallback_models": resolved.get("fallback_models", []),
+        "decision": resolved.get("decision", {}),
+        "decided_at": time.time(),
+    }

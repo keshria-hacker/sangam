@@ -270,6 +270,13 @@ class OpenAICompatibleProvider(BaseProvider):
         if (profile or deepseek_model or groq_model) and not reply_media:
             async with _async_openai_cls()(api_key=effective_key, base_url=base_url, max_retries=0) as client:
                 async with await client.chat.completions.create(**completion_kwargs) as response:
+                    # P7-6: capture provider-reported quota headers
+                    # when the SDK exposes the raw response.
+                    from .quota_telemetry import record_headers_for_attempt
+
+                    record_headers_for_attempt(
+                        self.config.provider_id,
+                        getattr(getattr(response, "response", None), "headers", None))
                     async for chunk in response:
                         normalized = _normalize_groq_chunk(chunk) if groq_model else parse_litellm_stream_chunk(chunk)
                         if normalized is not None:
@@ -322,6 +329,17 @@ class OpenAICompatibleProvider(BaseProvider):
         import litellm
 
         response = await litellm.acompletion(**completion_kwargs)
+        # P7-6: capture provider-reported quota headers when LiteLLM
+        # surfaces them; absent headers stay honestly unknown.
+        try:
+            from .quota_telemetry import record_headers_for_attempt
+
+            _hidden = getattr(response, "_hidden_params", None) or {}
+            record_headers_for_attempt(
+                self.config.provider_id,
+                _hidden.get("additional_headers") if isinstance(_hidden, dict) else None)
+        except Exception:  # noqa: BLE001 — telemetry never breaks a call
+            pass
         include_metadata = bool(kwargs.get("include_metadata"))
         async for chunk in response:
             normalized = parse_litellm_stream_chunk(chunk)
@@ -433,6 +451,10 @@ class MistralProvider(OpenAICompatibleProvider):
         ) as client, client.stream(
             "POST", f"{self.config.api_base.rstrip('/')}/chat/completions", json=payload, headers=headers,
         ) as response:
+            # P7-6: capture provider-reported quota headers.
+            from .quota_telemetry import record_headers_for_attempt
+
+            record_headers_for_attempt("mistral", response.headers)
             response.raise_for_status()
             async for frame in iter_json_sse(response):
                 if frame.get("error"):

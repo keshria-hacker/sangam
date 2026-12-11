@@ -465,6 +465,16 @@ def normalize_error(  # noqa: PLR0912
     exc: BaseException, provider: str | None = None, model: str | None = None
 ) -> NormalizedError:
     response = getattr(exc, "response", None)
+    # P7-6: an error response often carries the provider's quota
+    # report (remaining/reset headers) — record it for routing.
+    # Best-effort and account-scoped via the attempt context.
+    if response is not None and provider:
+        try:
+            from .providers.quota_telemetry import record_headers_for_attempt
+
+            record_headers_for_attempt(provider, getattr(response, "headers", None))
+        except Exception:  # noqa: BLE001 — telemetry never breaks error handling
+            pass
     status = getattr(response, "status_code", None) or getattr(exc, "status_code", None)
     status = status if type(status) is int and 100 <= status <= 599 else None
     msg = redact_secrets(str(exc))

@@ -658,7 +658,7 @@ export function renderSettingsPage(bodyEl) {
     // human version. Collapse them behind a labelled toggle in rendering
     // only; the schema keys, values and search results are unchanged.
     if (activeCategory === 'models') {
-      const jsonKeys = new Set(['routingRules', 'modelCombos']);
+      const jsonKeys = new Set(['routingRules', 'modelCombos', 'modelAliases']);
       const jsonRows = [...rowsEl.querySelectorAll('.sp-setting-row')]
         .filter((row) => jsonKeys.has(row.dataset.key));
       if (jsonRows.length) {

@@ -65,6 +65,7 @@ FORBIDDEN_SETTINGS_KEYS = frozenset(
         "savedThemes",
         "routingRules",
         "modelCombos",
+        "modelAliases",
     }
 )
 

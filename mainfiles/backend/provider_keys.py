@@ -79,10 +79,10 @@ def pool_order(rows: list[ProviderKey]) -> list[ProviderKey]:
     """
     epoch = datetime.min
     return sorted(rows, key=lambda r: (
-        r.priority if r.priority is not None else 0,
-        r.last_used_at or epoch,
-        r.created_at or epoch,
-        r.id or "",
+        getattr(r, "priority", None) or 0,
+        getattr(r, "last_used_at", None) or epoch,
+        getattr(r, "created_at", None) or epoch,
+        getattr(r, "id", None) or "",
     ))
 
 
@@ -93,19 +93,22 @@ def primary_order(rows: list[ProviderKey]) -> list[ProviderKey]:
     always act on the same primary."""
     epoch = datetime.min
     return sorted(rows, key=lambda r: (
-        r.priority if r.priority is not None else 0,
-        r.created_at or epoch,
-        r.id or "",
+        getattr(r, "priority", None) or 0,
+        getattr(r, "created_at", None) or epoch,
+        getattr(r, "id", None) or "",
     ))
 
 
 def key_state(row: ProviderKey, *, now: datetime | None = None) -> str:
     """Honest per-key state: disabled | terminal | cooldown | healthy."""
-    if row.enabled is False:
+    # getattr defaults: a pre-pool row shape (no health columns)
+    # is a healthy key, not a crash.
+    if getattr(row, "enabled", None) is False:
         return "disabled"
-    if row.terminal_reason:
+    if getattr(row, "terminal_reason", None):
         return "terminal"
-    if row.cooldown_until is not None and row.cooldown_until > (now or _now()):
+    cooldown_until = getattr(row, "cooldown_until", None)
+    if cooldown_until is not None and cooldown_until > (now or _now()):
         return "cooldown"
     return "healthy"
 

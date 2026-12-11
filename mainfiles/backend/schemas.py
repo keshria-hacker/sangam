@@ -133,6 +133,10 @@ class ChatStreamRequest(BaseModel):
     resume_prefix: str = Field(default="", max_length=100_000)
     output_style: Literal["normal", "concise", "adhd", "no-slop", "verbose", "teacher", "formal"] = "normal"
     task_mode: Literal["chat", "analyze"] = "chat"
+    # P7-6 composer mode dial: biases auto/combo/alias resolution
+    # (fast -> latency, think/heavy -> reasoning capability, research
+    # -> citations/documents). Absent = no bias beyond the request.
+    routing_mode: Literal["chat", "fast", "think", "heavy", "analyze", "research"] | None = None
     reply_media: Literal["image", "audio"] | None = None
     audio_input: str | None = Field(
         default=None, min_length=1, max_length=MAX_CHAT_WAV_BASE64, repr=False,

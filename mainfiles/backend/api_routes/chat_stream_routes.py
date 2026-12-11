@@ -321,6 +321,39 @@ async def chat_stream(  # noqa: PLR0912
     # run on a turn (e.g. retrieval on a file-less turn) stay absent from
     # the dict rather than recording 0 ms.
     stage_timings = StageTimer()
+    # P7-6: an auto/combo/alias selection resolves to a concrete
+    # model BEFORE validation, so capabilities, reasoning vocabulary
+    # and context limits are checked against the model that will
+    # actually answer. The requested virtual id is kept for the
+    # chat's stored model (auto stays selected next turn); the
+    # decision record rides the stream so the user sees why.
+    requested_model_id = payload.model
+    virtual_decision: dict | None = None
+    virtual_fallbacks: list[str] | None = None
+    virtual_combo_name: str | None = None
+    try:
+        from ..auto_routing import decision_out, is_virtual_model, resolve_virtual_model
+
+        if is_virtual_model(payload.model):
+            _resolved = await resolve_virtual_model(
+                payload.model, db, user_id=current_user.id,
+                messages=[m.model_dump() for m in payload.messages],
+                reasoning_effort=payload.reasoning_effort,
+                allow_tools=payload.allow_tools,
+                routing_mode=payload.routing_mode
+                or ("analyze" if payload.task_mode == "analyze" else None),
+            )
+            if _resolved is not None:
+                virtual_decision = decision_out(_resolved)
+                virtual_fallbacks = list(_resolved["fallback_models"])
+                virtual_combo_name = _resolved.get("combo_name")
+                payload.model = _resolved["model"]
+    except Exception as exc:
+        from ..auto_routing import VirtualModelError
+
+        if isinstance(exc, VirtualModelError):
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise
     # Validate the model exists before allocating any resources — a fast 400
     # is much better than failing mid-stream after the chat has been created.
     model_info = get_catalog_model(payload.model)
@@ -722,7 +755,7 @@ async def chat_stream(  # noqa: PLR0912
     if chat is None:
         first_user_msg = next((m.content for m in payload.messages if m.role == "user"), "New chat")
         use_saved_memory = not payload.disable_saved_memory and await new_chat_uses_saved_memory(db, current_user.id, request)
-        chat = Chat(title=first_user_msg[:60], model=payload.model,
+        chat = Chat(title=first_user_msg[:60], model=requested_model_id,
                     owner_id=current_user.id, use_saved_memory=use_saved_memory)
         db.add(chat)
         await db.flush()
@@ -1778,6 +1811,12 @@ async def chat_stream(  # noqa: PLR0912
                     **({"tool_prompt": tool_prompt} if allow_tools else {}),
                     **({"reply_media": payload.reply_media} if payload.reply_media else {}),
                     budget_confirmed=payload.budget_confirmed,
+                    **({"routing_decision": virtual_decision,
+                        "fallback_models": virtual_fallbacks,
+                        "combo_name": virtual_combo_name}
+                       if virtual_decision is not None else {}),
+                    **({"routing_mode": payload.routing_mode}
+                       if payload.routing_mode else {}),
                 ):
                     # P3-26: the answering attempt announces itself on
                     # every event (provider/model of the builder that
@@ -2112,7 +2151,7 @@ async def chat_stream(  # noqa: PLR0912
                         except Exception:  # noqa: BLE001 — never break persistence
                             logger.warning("Uncertainty-communication check failed")
                             uncertainty_communication = None
-                await advance_chat_history(stream_db, chat.id, previous_revision, payload.model, user_id=current_user.id)
+                await advance_chat_history(stream_db, chat.id, previous_revision, requested_model_id, user_id=current_user.id)
                 if user_message_id:
                     stream_db.add(Message(id=user_message_id, chat_id=chat.id, role="user",
                                    content=payload.messages[-1].content,
@@ -2406,8 +2445,11 @@ async def repair_structured_output(
         validate_schema,
     )
 
+    # P7-6: auto/combo/alias resolves inside stream_completion.
+    from ..auto_routing import is_virtual_model as _is_virtual
+
     model_info = get_catalog_model(payload.model) or llm._resolve_model(payload.model)
-    if model_info is None:
+    if model_info is None and not _is_virtual(payload.model):
         raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
     if payload.json_schema is not None:
         schema_check = validate_schema(payload.json_schema)
@@ -2504,8 +2546,12 @@ async def temporary_chat_stream(
     messages = payload.messages
     if messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="The final chat message must be from the user")
+    # P7-6: auto/combo/alias resolves inside stream_completion.
+    from ..auto_routing import is_virtual_model as _is_virtual
+
     model_info = get_catalog_model(payload.model) or llm._resolve_model(payload.model)
-    if model_info is None or model_info.provider_id not in _ROUTABLE_PROVIDERS:
+    if not _is_virtual(payload.model) and (
+            model_info is None or model_info.provider_id not in _ROUTABLE_PROVIDERS):
         raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
     generation_slot = concurrency.try_acquire_generation(current_user.id)
     if generation_slot is None:

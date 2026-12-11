@@ -206,7 +206,20 @@ function clearSelectedModel(name, description) {
  * 'unknown' → 'Status unavailable' even though it is the only working
  * model. Label it honestly as a local test model instead.
  */
+const VIRTUAL_PROVIDERS = {
+  auto: 'Auto routing', combo: 'Combos', alias: 'Aliases',
+};
+
 export function getProviderInfo(providerId) {
+  // P7-6: virtual auto/combo/alias entries are selectors over the
+  // connected providers, not providers themselves.
+  if (VIRTUAL_PROVIDERS[providerId]) {
+    return {
+      label: VIRTUAL_PROVIDERS[providerId], state: 'online',
+      statusLabel: 'Picks a connected model per request',
+      color: PROVIDER_COLORS[providerId] || '#9AA1AC',
+    };
+  }
   const status = getProviders().find((p) => p.id === providerId);
   const isMock = providerId === 'mock';
   const state = isMock && !status ? 'local' : (status?.state || 'unknown');
@@ -364,7 +377,10 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
     return;
   }
 
-  for (const [pid, models] of grouped) {
+  // Auto/combo/alias selectors first, then providers as listed.
+  const groupOrder = (pid) => ({ auto: 0, combo: 1, alias: 2 }[pid] ?? 3);
+  const orderedGroups = [...grouped].sort((a, b) => groupOrder(a[0]) - groupOrder(b[0]));
+  for (const [pid, models] of orderedGroups) {
     const info = getProviderInfo(pid);
     const label = document.createElement('div');
     label.className = 'model-group-label';

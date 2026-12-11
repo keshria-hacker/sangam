@@ -215,12 +215,23 @@ async def routing_health(
                 "healthy_keys": sum(
                     1 for e in entries if e["state"] == "healthy"),
             }
+    from ..auto_routing import AUTO_MODELS, COMBO_STRATEGIES
+    from ..providers.quota_telemetry import quota_by_provider
+
     return {
         "providers": states,
         "provider_order": chain.provider_order,
         "usable_providers": usable,
         "cooled_down_providers": sorted(chain.cooled_down_providers(user.id)),
         "strategies": list(STRATEGIES),
+        # P7-6: combo strategies, auto variants, and the live
+        # provider-reported quota the router ranks on.
+        "combo_strategies": COMBO_STRATEGIES,
+        "auto_models": [
+            {"id": model_id, "label": spec["label"], "blurb": spec["blurb"]}
+            for model_id, spec in AUTO_MODELS.items()
+        ],
+        "quota": quota_by_provider(user.id, chain.provider_order),
         "connections": connections,
         "model_lockouts": [lockout_out(lock) for lock in lockouts],
         "scoped_connection_state": chain.connection_states(user.id),
@@ -274,6 +285,7 @@ async def routing_fallback_chain(
         "model_id": payload.model_id,
         "chain": resolved,
         "combo": matching_combo["name"] if matching_combo else None,
+        "combo_strategy": matching_combo.get("strategy") if matching_combo else None,
         "cooled_down_providers": sorted(chain.cooled_down_providers(user.id)),
         "max_fallbacks": MAX_FALLBACK_ATTEMPTS,
         "note": ("No fallback available: no combo starts with this model "
@@ -324,3 +336,99 @@ async def routing_multimodal(
     checked = validate_parts([p.model_dump() for p in payload.parts],
                              match.get("capabilities"))
     return {"model_id": payload.model_id, **checked}
+
+
+class RoutingAutoIn(BaseModel):
+    """Dry-run one auto/combo/alias resolution (P7-6) — no provider call."""
+
+    model_id: str = Field(min_length=1, max_length=200)
+    routing_mode: str | None = Field(default=None, max_length=20)
+
+
+@router.post("/routing/auto")
+async def routing_auto(
+    payload: RoutingAutoIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Preview what an auto/combo/alias model would pick right now,
+    and why — the same decision record a chat turn renders. A
+    refusal (thrifty with no free model, missing combo) is a 422
+    with the honest reason; a non-virtual model is a 422 too."""
+    from ..auto_routing import (
+        VirtualModelError,
+        decision_out,
+        resolve_virtual_model,
+    )
+
+    try:
+        resolved = await resolve_virtual_model(
+            payload.model_id, db, user_id=user.id,
+            routing_mode=payload.routing_mode)
+    except VirtualModelError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if resolved is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{payload.model_id!r} is not an auto, combo or alias model.")
+    return decision_out(resolved)
+
+
+@router.get("/routing/quota")
+async def routing_quota(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Live provider-reported quota per linked provider (P7-6).
+
+    Known only where the provider reported it (rate-limit headers
+    from a real response, or the OpenRouter key endpoint after a
+    refresh); everything else is honestly ``known: false``."""
+    from .. import llm
+    from ..providers.quota_telemetry import (
+        QUOTA_ENDPOINT_PROVIDERS,
+        snapshot_out,
+    )
+
+    status = await llm.list_provider_status(db, user_id=user.id)
+    provider_ids = [row["id"] for row in status if isinstance(row, dict) and row.get("id")]
+    # Keyed-but-currently-unreachable providers still belong on the
+    # quota card (honest unknown), not silently absent.
+    try:
+        for pid in await llm.get_db_keys(db, user_id=user.id):
+            if pid not in provider_ids:
+                provider_ids.append(pid)
+    except Exception:  # noqa: BLE001 — status list alone still answers
+        pass
+    return {
+        "providers": [
+            {**snapshot_out(user.id, pid),
+             "quota_endpoint": pid in QUOTA_ENDPOINT_PROVIDERS}
+            for pid in provider_ids
+        ],
+        "note": ("Quota is shown only where the provider itself reported "
+                 "it. Unknown means the provider has not reported quota "
+                 "to Sangam yet — it is never estimated."),
+    }
+
+
+@router.post("/routing/quota/refresh")
+async def routing_quota_refresh(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Refresh quota from providers that publish a per-key quota
+    endpoint (OpenRouter today). Other providers keep learning from
+    response headers; the response says so per provider."""
+    from .. import llm
+    from ..providers.quota_telemetry import refresh_provider_quota
+
+    status = await llm.list_provider_status(db, user_id=user.id)
+    results = []
+    for row in status:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        pid = row["id"]
+        api_key = await llm.resolve_api_key(pid, db, user_id=user.id)
+        results.append(await refresh_provider_quota(user.id, pid, api_key))
+    return {"providers": results}

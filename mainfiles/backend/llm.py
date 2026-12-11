@@ -245,12 +245,48 @@ def sanitize_error(msg: str) -> str:
 # Async API — delegated to the providers package at call time
 # ---------------------------------------------------------------------------
 
-async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: str | None = None) -> list[ModelInfo]:
-    """Return all selectable models from all linked providers."""
+async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: str | None = None,
+                      include_virtual: bool = False) -> list[ModelInfo]:
+    """Return all selectable models from all linked providers.
+
+    P7-6: with ``include_virtual`` (the model-picker surface,
+    GET /models) the selectable auto variants plus the account's
+    combos and aliases are appended — but only when at least one
+    real model is connected, so an empty setup never offers an
+    ``auto`` that cannot resolve. Internal catalog consumers keep
+    the real-models-only default."""
     from . import providers
     if incomplete is None:
-        return await providers.list_models(db, user_id=user_id)
-    return await providers.list_models(db, incomplete=incomplete, user_id=user_id)
+        models = await providers.list_models(db, user_id=user_id)
+    else:
+        models = await providers.list_models(db, incomplete=incomplete, user_id=user_id)
+    if include_virtual and models:
+        try:
+            from .auto_routing import (
+                auto_model_entries,
+                load_user_aliases,
+                virtual_model_entries,
+            )
+            from .quota_routing import load_user_combos
+            from .response_events import ModelCapabilities
+
+            combos = await load_user_combos(db, user_id)
+            aliases = await load_user_aliases(db, user_id)
+            entries = auto_model_entries() + virtual_model_entries(combos, aliases)
+            models = [*models, *(
+                ModelInfo(
+                    id=entry["id"], name=entry["name"],
+                    provider_id=entry["provider_id"],
+                    provider_label=entry["provider_label"],
+                    litellm_id=entry["litellm_id"],
+                    context_window=entry["context_window"],
+                    description=entry["description"],
+                    capabilities=ModelCapabilities(**entry["capabilities"]),
+                ) for entry in entries
+            )]
+        except Exception:  # noqa: BLE001 — virtual entries never break the catalog
+            pass
+    return models
 
 
 async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[dict[str, Any]]:
@@ -419,6 +455,27 @@ def _fallback_reason(error: Any) -> dict[str, Any]:
     }
 
 
+async def _resolve_virtual_or_raise(
+    model_id: str, db: Any, *, user_id: str | None,
+    messages: list[dict], reasoning_effort: str | None,
+    allow_tools: bool = False, routing_mode: str | None = None,
+) -> dict[str, Any] | None:
+    """P7-6: resolve auto/combo/alias to a concrete model (or None).
+
+    A bare unknown name is not virtual and returns None, preserving
+    the existing unknown-model behaviour. A virtual model that
+    cannot resolve raises VirtualModelError with a user-facing
+    message (thrifty refusal, missing combo, alias cycle)."""
+    from .auto_routing import is_virtual_model, resolve_virtual_model
+
+    if not is_virtual_model(model_id):
+        return None
+    return await resolve_virtual_model(
+        model_id, db, user_id=user_id, messages=messages,
+        reasoning_effort=reasoning_effort, allow_tools=allow_tools,
+        routing_mode=routing_mode)
+
+
 async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one linear attempt loop + fallback bookkeeping; splitting would scatter the give-up path
     model_id: str,
     messages: list[dict],
@@ -431,6 +488,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
     routing_rules: bool = True,
     budget_confirmed: bool = False,
     usage_modality: str = "agent",
+    routing_mode: str | None = None,
 ) -> AsyncGenerator[str | ProviderStreamChunk]:
     """Stream completion from the appropriate provider.
 
@@ -454,6 +512,18 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
 
     chain = get_fallback_chain()
     model_to_try = model_id
+    # P7-6: an explicitly selected auto/combo/alias model IS the
+    # routing decision — resolve it first and do not let keyword
+    # routing rules silently override it. The ranked runners-up
+    # become the fallback chain. A refusal (thrifty with no free
+    # model, missing combo) raises honestly before any provider call.
+    _virtual = await _resolve_virtual_or_raise(
+        model_id, db, user_id=user_id, messages=messages,
+        reasoning_effort=reasoning_effort, routing_mode=routing_mode)
+    _combo_name = None
+    if _virtual is not None:
+        model_to_try = _virtual["model"]
+        _combo_name = _virtual.get("combo_name")
     # P3-76 (#80): routing rules evaluate on this path too (previously
     # only stream_response_events did, so compare/automation/agent
     # callers bypassed the user's rules). Callers whose model choice
@@ -461,7 +531,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
     # only, billing) — pass routing_rules=False. A rule naming an
     # unavailable/cooled-down model falls through to the requested
     # model; evaluation failure never breaks the call.
-    if routing_rules and user_id:
+    if routing_rules and user_id and _virtual is None:
         try:
             from .quota_routing import apply_routing_rules, load_user_routing_rules
 
@@ -487,6 +557,14 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
                     model_to_try = _checked["model_id"]
         except Exception:  # noqa: BLE001 — routing rules never break a call
             model_to_try = model_id
+    if _virtual is None and model_to_try != model_id:
+        # A routing rule may name an auto/combo/alias model.
+        _virtual = await _resolve_virtual_or_raise(
+            model_to_try, db, user_id=user_id, messages=messages,
+            reasoning_effort=reasoning_effort, routing_mode=routing_mode)
+        if _virtual is not None:
+            model_to_try = _virtual["model"]
+            _combo_name = _virtual.get("combo_name")
     # P7-3: worst-case budget pre-flight before any provider spend
     # (raises BudgetExceededError on refusal / confirmation needed).
     budget_ctx = await _budget_gate(
@@ -495,7 +573,8 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
     budget_usage: Any = None
     tried: list[str] = []
     first_raised: BaseException | None = None
-    holder: dict[str, Any] = {"chain": None}
+    holder: dict[str, Any] = {
+        "chain": list(_virtual["fallback_models"]) if _virtual else None}
     rotations = 0
 
     while True:
@@ -531,6 +610,12 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
             eligible = True  # a provider that cannot serve now is always skippable
         else:
             yielded_anything = False
+            from .providers.quota_telemetry import (
+                reset_attempt_context,
+                set_attempt_context,
+            )
+
+            _quota_token = set_attempt_context(user_id, provider_id)
             try:
                 async for chunk in providers.stream_completion(
                     model_to_try, messages, db, temperature, max_tokens, reasoning_effort,
@@ -544,6 +629,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
                         budget_usage = chunk.usage
                     yield chunk
             except Exception as exc:
+                reset_attempt_context(_quota_token)
                 if yielded_anything:
                     # Content already left the building: no fallback,
                     # propagate the failure that actually happened.
@@ -578,6 +664,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
                             selection.connection_id)):
                     rotate = True
             else:
+                reset_attempt_context(_quota_token)
                 # Success: record it
                 if provider_id:
                     await chain.breakers.get(provider_id).record_success()
@@ -590,6 +677,10 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
                 await _budget_record(
                     budget_ctx, user_id, status="ok", usage=budget_usage,
                     model=model_to_try, provider=provider_id)
+                if _combo_name:
+                    from .auto_routing import record_combo_success
+
+                    record_combo_success(user_id, _combo_name, model_to_try)
                 return
 
         if rotate:
@@ -634,6 +725,10 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
     reply_media: str | None = None,
     user_id: str | None = None,
     budget_confirmed: bool = False,
+    routing_mode: str | None = None,
+    routing_decision: dict[str, Any] | None = None,
+    fallback_models: list[str] | None = None,
+    combo_name: str | None = None,
 ) -> AsyncGenerator[Any]:
     """Stream canonical Sangam response events from providers.
 
@@ -667,7 +762,30 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
     chain = get_fallback_chain()
     model_to_try = model_id
     tried: list[str] = []
-    holder: dict[str, Any] = {"chain": None}
+    holder: dict[str, Any] = {
+        "chain": list(fallback_models) if fallback_models is not None else None}
+    # P7-6: a preset routing_decision means the caller (the chat
+    # route) already resolved an auto/combo/alias model to this
+    # concrete model and validated against it; the decision record
+    # rides message_start so the user sees why this model answered.
+    # Without a preset, resolve a virtual model here. Either way an
+    # explicit virtual selection is the routing decision — keyword
+    # rules do not silently override it.
+    _virtual: dict[str, Any] | None = None
+    _virtual_error: BaseException | None = None
+    _combo_name = combo_name
+    if routing_decision is None:
+        try:
+            _virtual = await _resolve_virtual_or_raise(
+                model_id, db, user_id=user_id, messages=messages,
+                reasoning_effort=reasoning_effort, allow_tools=allow_tools,
+                routing_mode=routing_mode)
+        except Exception as exc:  # noqa: BLE001 — yielded as an ERROR event below
+            _virtual_error = exc
+        if _virtual is not None:
+            model_to_try = _virtual["model"]
+            _combo_name = _virtual.get("combo_name")
+            holder["chain"] = list(_virtual["fallback_models"])
     # P3-34 (D-P334-4): routing rules are evaluated BEFORE the
     # quota/fallback chain, as a thin layer over the P3-26 router.
     # The gap they close is server-side: the Routes tab already
@@ -680,8 +798,18 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
     # A rule naming an unavailable or cooled-down provider falls
     # through to the next matching rule, then to the requested
     # model — never a hard failure.
-    routing_info: dict[str, Any] | None = None
+    class _SkipRoutingRules(Exception):
+        pass
+
+    routing_info: dict[str, Any] | None = routing_decision
+    if _virtual is not None:
+        from .auto_routing import decision_out
+
+        routing_info = decision_out(_virtual)
     try:
+        if routing_decision is not None or _virtual is not None \
+                or _virtual_error is not None:
+            raise _SkipRoutingRules
         from .quota_routing import apply_routing_rules, load_user_routing_rules
 
         _rules = await load_user_routing_rules(db, user_id)
@@ -744,12 +872,34 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
                     "reason": _decision.get("reason", ""),
                     "fell_through": _decision.get("fell_through") or [],
                 }
+    except _SkipRoutingRules:
+        pass
     except Exception as exc:  # noqa: BLE001 — routing rules never break a chat turn
         import logging as _logging  # noqa: PLC0415 — local, mirrors the module's lazy style
 
         _logging.getLogger(__name__).warning(
             "routing-rule evaluation failed, using requested model: %s", exc)
         routing_info = None
+    # A routing rule may name an auto/combo/alias model: resolve it
+    # and merge the two reasons into the one decision the user sees.
+    if _virtual is None and _virtual_error is None and model_to_try != model_id:
+        try:
+            _virtual = await _resolve_virtual_or_raise(
+                model_to_try, db, user_id=user_id, messages=messages,
+                reasoning_effort=reasoning_effort, allow_tools=allow_tools,
+                routing_mode=routing_mode)
+        except Exception as exc:  # noqa: BLE001 — yielded as an ERROR event below
+            _virtual_error = exc
+        if _virtual is not None:
+            from .auto_routing import decision_out
+
+            _rule_reason = (routing_info or {}).get("reason", "")
+            routing_info = decision_out(_virtual)
+            if _rule_reason:
+                routing_info["reason"] = f"{_rule_reason}. {routing_info['reason']}"
+            model_to_try = _virtual["model"]
+            _combo_name = _virtual.get("combo_name")
+            holder["chain"] = list(_virtual["fallback_models"])
     # P7-3: worst-case budget pre-flight before any provider spend.
     # A refusal is a terminal ERROR event pair (the chat path's native
     # failure shape) carrying the refusal in metadata — the call
@@ -812,6 +962,15 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
             error_provider, error_model, message_id, request_id)
         return [error_builder.message_start(), error_builder.error(error)]
 
+    if _virtual_error is not None:
+        # Honest refusal (thrifty with no free model, missing combo,
+        # alias cycle): an ERROR event, no provider call.
+        for _event in _synthetic_error_events(
+                None, model_id,
+                normalize_error(_virtual_error, provider=None, model=model_id)):
+            yield _event
+        return
+
     while True:
         tried.append(model_to_try)
         provider_id = None
@@ -858,6 +1017,12 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
         else:
             released = False
             succeeded = False
+            from .providers.quota_telemetry import (
+                reset_attempt_context,
+                set_attempt_context,
+            )
+
+            _quota_token = set_attempt_context(user_id, provider_id)
             try:
                 async for event in providers.stream_response_events(
                     model_to_try, messages, db, temperature, max_tokens, reasoning_effort,
@@ -936,6 +1101,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
                         succeeded = True
                         break
             except Exception as exc:
+                reset_attempt_context(_quota_token)
                 if released:
                     # Content already streamed: no fallback, propagate.
                     if provider_id:
@@ -963,6 +1129,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
                     first_failure_kind = "raise"
                     first_error_events = _synthetic_error_events(
                         provider_id, model_to_try, attempt_error)
+            reset_attempt_context(_quota_token)
             if succeeded:
                 if provider_id:
                     await chain.breakers.get(provider_id).record_success()
@@ -975,6 +1142,10 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
                 await _budget_record(
                     budget_ctx, user_id, status="ok", usage=budget_usage,
                     model=model_to_try, provider=provider_id)
+                if _combo_name:
+                    from .auto_routing import record_combo_success
+
+                    record_combo_success(user_id, _combo_name, model_to_try)
                 return
 
         if not attempt_failed:

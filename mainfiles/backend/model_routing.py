@@ -394,7 +394,10 @@ async def select_routing_model(payload: "RoutingSelectIn", db: AsyncSession, use
             f"(expected one of {sorted(KNOWN_CAPABILITY_FLAGS)})"
         )
     if payload.candidates is not None:
-        candidates = [c.model_dump() for c in payload.candidates]
+        # P7-6: virtual auto/combo/alias entries are selectors, not
+        # candidates — recommending "auto" to the auto scorer is a loop.
+        candidates = [c.model_dump() for c in payload.candidates
+                      if c.provider not in ("auto", "combo", "alias")]
     else:
         models = await llm.list_models(db, user_id=user.id)
         candidates = []

@@ -74,7 +74,7 @@ async def get_models(
     measurements.
     """
     incomplete: set[str] = set()
-    models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete, user_id=user.id)]
+    models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete, user_id=user.id, include_virtual=True)]
     if incomplete:
         response.headers["X-Sangam-Incomplete-Providers"] = ",".join(sorted(incomplete))
     ollama_models = []
