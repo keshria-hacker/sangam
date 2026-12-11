@@ -4540,3 +4540,94 @@ cleaned without asking.
 #91, D-P4-3), then Phase F complete extraction (D-P4-6) under D-P4-7
 (language) and D-P4-8 (licensing). Phase D/E/F implementation was NOT
 started by this milestone.
+
+## Phase 4 Phase E — Competitive bar fixes (2026-12-11; HEAD `92493ba6`)
+
+Directive (voice note, 2026-12-11 ~10:03 IST): the perfection bar is
+competitive — Sangam one-vs-all against Claude, ChatGPT, Codex, Copilot
+and the rest, winning on structure, UI, design, speed and memory (D-P4-5).
+The comparison (`~/workspace/sangam-perfect/competitive.md`, live-fetched
+competitor sources + Sangam's measured numbers) scored 1 WINS / 4 PARITY /
+2 LOSES by area; Sangam wins offline/local-first, loses chat experience and
+code agent. The ranked gaps list is G-01…G-18. Then D-P4-9 (Abhishek,
+2026-12-11 ~10:18 IST — "Skip this unnecessary think, focused on sangam"):
+BUILD FIRST — no new analysis documents, no deliberation rounds unless a
+decision genuinely blocks the build; perfection fixes in priority order,
+then queued #90/#91/#19; report progress as landed work. The top four gaps
+landed as batches P4-E1…E4 (worktrees off `0f81eeff`, cherry-picked onto
+the milestone tree `16e06186`; only conflict E1×E3 parameter/step-kind
+additions, resolved by keeping both):
+
+- **P4-E1 `da46fc00`** (G-04, P0) — code-agent file-restore rewind.
+  `backend/run_file_snapshots.py`: every file a run touches is snapshotted
+  before its first edit (hash + pre-run bytes in the run record, caps
+  1 MiB/file, 10 MiB/run, git-aware but not git-dependent).
+  `POST /runs/{run_id}/restore` (code | conversation | both; terminal runs
+  only; owner-scoped; outcome recorded as a `restore` step); conversation
+  reuses the P3-59 checkpoint. D-P4-E1-7 (probe-found): plain code-agent
+  runs never saved a P3-59 checkpoint, so `run_code_agent`/
+  `run_lifecycle_agent` gained `persist_conversation` (route passes True
+  for build + lifecycle). Alembic revision `c41e9f2a7b08` (chain now 34
+  revisions, single head; metadata 128 → 130 tables — `run_file_snapshots`
+  new, `durable_conversations` now registered via the `backend.api`
+  import chain). Probe 7/7 PASS, 0 page errors; 8 new tests; neighbours
+  151 passed; mutants M-01…M-04 caught. Left: shell (`run_bash`) edits are
+  not snapshotted — the restore response says so honestly.
+- **P4-E2 `d6a2e248`** (G-07 + G-02, P0) — fused retrieval path. One fused
+  scorer (`_finalize_candidate_scores` in `memory/retrieval.py`: RRF k=60 +
+  0.6/0.4 rerank blend, entity boost, query-term-coverage factor, recency
+  × importance × access, temporal/superseded ×0.5); the FTS/keyword ladder
+  is fused into the same ordering over a 50-candidate pool — no third path.
+  Baseline correction: the comparison's "recall@1 0/12, MRR 0.361" was the
+  P4-B2 isolation artifact; re-measured before on the same fixture, live
+  10/12, MRR 0.917. After: **live 12/12, MRR 1.000; fixture fused 12/12,
+  MRR 1.000**; 8-query stab4 bench identical before/after (P2-10 closed —
+  the audit had compared against the stale OPT-4 `after.json`). G-02:
+  `recall_with_status()` reports `{degraded, fallback, reason}`; chat
+  appends `"memory"` to `degraded_parts`, so an ungrounded reply never
+  passes as grounded. 145 tests passed; mutants caught. Left: other P2-11
+  swallows out of scope; G-08 source scoping not attempted.
+- **P4-E3 `008e9821`** (G-05, P1) — code-agent test gate.
+  `backend/test_gate.py`: declared-command discovery (`package.json`
+  scripts.test → `Makefile` test target → `pyproject.toml` [tool.pytest];
+  no match = no command, never invented), runner (300 s timeout), verdict
+  builders. After edits the declared command runs; a failure feeds back for
+  exactly one fix turn + re-run; still failing → `error`, no `done`; no
+  declared command → honest `untested` step. `compute_run_band` folds gate
+  verdicts into `test_status`. Probe-found genuine bug: the mock provider's
+  deterministic tool-call id made the P3-3 exactly-once journal replay the
+  stored write instead of executing the fix turn — mock ids now carry a
+  random suffix, covered by a uniqueness test. Probe 5/5 PASS; 17 new
+  tests, neighbours 66 passed; mutants M1…M7 caught. Left: lifecycle test
+  stage not rewired (D-P4-E3-4).
+- **P4-E4 `92493ba6`** (G-13, P1) — startup profile. Router warm-up moved
+  off the blocking path (background thread; `/health` and `/` register
+  before the `include_router` calls — skipping warm-up alone made the first
+  `/health` pay 6.21 s); lazy `openai` SDK import in `gemini.py` /
+  `openai_compatible.py`. **Target cold < 5 s NOT met — reported honestly:**
+  best measured cold 7.98 s (binding constraint: the ~6 s import ball +
+  spawn + one-time route materialisation). In-process A/B: import
+  7.79/6.40 s → 5.89/5.89 s; lifespan 6.39/6.31 s → 1.25/1.40 s;
+  spawn→first-`/health` 14.2/12.7 s → 8.0/8.2 s; warm < cold now holds
+  (warm mean 8.65 s, the most stable number measured). Tests 5 + 172 + 168
+  passed; mutants caught.
+
+Merged-tree verification (coordinator, on `92493ba6`): new-batch files +
+alembic chain + recall benchmark **48 passed**; agent-engine neighbours
+**47 passed**; frontend **122/122 parse + link**; design-slop **0 FAIL /
+1 WARN** (SLOP-07 deliberate). Counts unchanged **729/4/0** — Phase E
+closed no requirement. Docs: ARCHITECTURE.md re-pinned (34 revisions, head
+`c41e9f2a7b08`, 130-table metadata, 72 tables outside `models.py` —
+measured; the old "35" was a stale carry-over); DUPLICATION_AUDIT.md
+regenerated (33 → 34 revisions).
+
+**Still needs Abhishek:** G-01 (composer draft autosave, P0\*) blocked on
+the pinned no-save contract decision — the one decision that blocks a
+build; final white-box verification approval; click-to-run Stage 1 vs
+Stage 2 pick; the `.chromadb` fixture memories (not cleaned without
+asking). Local only, no push.
+
+**Next:** Phase D (#90 locally-uncensored → #19 archify → #91 hachi,
+D-P4-3), then Phase F complete extraction (D-P4-6) under D-P4-7/D-P4-8,
+build-first per D-P4-9. Remaining Phase E gaps G-08…G-18 stay ranked in
+`competitive.md` for later batches.

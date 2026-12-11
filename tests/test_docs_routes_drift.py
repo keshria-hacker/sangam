@@ -313,7 +313,10 @@ def test_docs_table_matches_live_routes():
     # POST /api/decisions/{id}/confirm, GET /api/decisions/calibration.
     # Coordinator merge: pin moves 825 -> 846; the §13.2 table rows
     # belong to the coordinator's doc consolidation.
-    assert len(live) == 846, f"expected 846 live routes, found {len(live)}"
+    # P4-E1 (2026-12-11): +1 route — POST /api/runs/{run_id}/restore
+    # (file-restore rewind, G-04) — pin moves 846 -> 847; the §13.2
+    # table row lands with the coordinator's doc consolidation.
+    assert len(live) == 847, f"expected 847 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -351,7 +354,9 @@ def test_docs_table_matches_live_routes():
     # Coordinator (2026-12-10): the 13 P3-65 + 5 P3-66 §13.2 rows
     # landed in ARCHITECTURE.md, so the table pin moves 807 -> 825
     # too.
-    assert len(table) == 846, f"expected 846 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-11): the 1 P4-E1 §13.2 row landed in
+    # ARCHITECTURE.md, so the table pin moves 846 -> 847 too.
+    assert len(table) == 847, f"expected 847 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

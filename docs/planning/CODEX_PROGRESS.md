@@ -4534,3 +4534,70 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   (not cleaned without asking). **Next:** Phase E (D-P4-5), then
   Phase D (D-P4-3), then Phase F (D-P4-6) under D-P4-7/D-P4-8 — none
   started by this milestone.
+
+## 40. Phase 4 Phase E — competitive bar fixes P4-E1…E4 (2026-12-11, HEAD `92493ba6`)
+
+- **Comparison first (D-P4-5):** `~/workspace/sangam-perfect/competitive.md`
+  — live-fetched competitor sources + Sangam's measured numbers; 1 WINS /
+  4 PARITY / 2 LOSES by area (wins offline/local-first; loses chat
+  experience and code agent); ranked gaps G-01…G-18. Then D-P4-9
+  (Abhishek, 2026-12-11 ~10:18 IST — "Skip this unnecessary think, focused
+  on sangam"): BUILD FIRST, no new analysis documents, fixes in priority
+  order, then #90/#91/#19. Top four gaps landed as worktree batches off
+  `0f81eeff`, cherry-picked onto the milestone tree `16e06186` (only
+  conflict E1×E3 parameter/step-kind additions, resolved keeping both).
+- **P4-E1 `da46fc00` (G-04, P0) — file-restore rewind:**
+  `backend/run_file_snapshots.py` snapshots every file a run touches
+  before its first edit (hash + pre-run bytes, caps 1 MiB/file,
+  10 MiB/run, git-aware not git-dependent);
+  `POST /runs/{run_id}/restore` (code | conversation | both, terminal
+  runs only, owner-scoped, `restore` step recorded); conversation reuses
+  the P3-59 checkpoint. D-P4-E1-7 (probe-found): plain code-agent runs
+  never saved a P3-59 checkpoint — `persist_conversation` param added,
+  route passes True for build + lifecycle. Alembic `c41e9f2a7b08` (chain
+  34 revisions, single head; metadata 128 → 130 tables —
+  `run_file_snapshots` new, `durable_conversations` now registered via
+  the `backend.api` import chain). Probe 7/7 PASS, 0 page errors; 8 new
+  tests; neighbours 151 passed; mutants M-01…M-04 caught. Left: shell
+  edits not snapshotted (restore response says so honestly).
+- **P4-E2 `d6a2e248` (G-07 + G-02, P0) — fused retrieval:** one fused
+  scorer in `memory/retrieval.py` (RRF k=60 + 0.6/0.4 rerank, entity
+  boost, query-term coverage, recency × importance × access,
+  temporal/superseded ×0.5); FTS/keyword ladder fused into the same
+  ordering, no third path. Baseline correction: the comparison's
+  "recall@1 0/12, MRR 0.361" was the P4-B2 isolation artifact;
+  re-measured before on the same fixture live 10/12, MRR 0.917 → after
+  **live 12/12, MRR 1.000; fixture fused 12/12, MRR 1.000**; stab4 bench
+  identical before/after (P2-10 closed — stale OPT-4 `after.json`).
+  G-02: `recall_with_status()` + `"memory"` in `degraded_parts`. 145
+  tests passed; mutants caught.
+- **P4-E3 `008e9821` (G-05, P1) — test gate:** `backend/test_gate.py`
+  declared-command discovery (package.json → Makefile → pyproject;
+  never invented), runner, verdicts; one fix turn + re-run on failure;
+  still failing → `error`, no `done`; no command → honest `untested`.
+  Probe-found bug: mock provider's deterministic tool-call id made the
+  P3-3 journal replay the stored write instead of executing the fix —
+  mock ids now carry a random suffix + uniqueness test. Probe 5/5 PASS;
+  17 new tests, neighbours 66 passed; mutants M1…M7 caught. Left:
+  lifecycle test stage not rewired (D-P4-E3-4).
+- **P4-E4 `92493ba6` (G-13, P1) — startup profile:** router warm-up to a
+  background thread (`/health` + `/` register first — skipping warm-up
+  alone made first `/health` pay 6.21 s); lazy `openai` SDK import.
+  **Cold < 5 s target NOT met, reported honestly:** best cold 7.98 s
+  (import ball ~6 s + spawn + route materialisation). A/B: import
+  7.79/6.40 → 5.89/5.89 s; lifespan 6.39/6.31 → 1.25/1.40 s;
+  spawn→`/health` 14.2/12.7 → 8.0/8.2 s; warm < cold holds (mean
+  8.65 s). Tests 5 + 172 + 168 passed; mutants caught.
+- **Merged-tree verification (coordinator, `92493ba6`):** new-batch
+  files + alembic chain + recall benchmark **48 passed**; agent-engine
+  neighbours **47 passed**; frontend **122/122 parse + link**;
+  design-slop **0 FAIL / 1 WARN** (SLOP-07 deliberate). Counts unchanged
+  **729/4/0**. Docs: ARCHITECTURE.md re-pinned (34 revisions, head
+  `c41e9f2a7b08`, 130-table metadata, 72 tables outside `models.py`
+  measured — old "35" was stale); DUPLICATION_AUDIT.md regenerated
+  (33 → 34 revisions). **Still needs Abhishek:** G-01 decision (pinned
+  no-save contract), final white-box approval, click-to-run Stage 1 vs
+  Stage 2, `.chromadb` cleanup. **Next:** Phase D (#90 → #19 → #91),
+  then Phase F (D-P4-6) under D-P4-7/D-P4-8, build-first (D-P4-9);
+  remaining gaps G-08…G-18 stay ranked in `competitive.md`. Local only,
+  no push.
