@@ -21,6 +21,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from .api import public_router
 from .api import router as api_router
 from .api_routes.agent_mcp_routes import mcp_router
+from .api_routes.gateway_v1_routes import gateway_router
+from .gateway import GatewayError
 from .auth import bind_tool_owner, get_current_user, verify_csrf
 from .auth import router as auth_router
 from .config import APP_VERSION, BASE_DIR, settings
@@ -610,6 +612,11 @@ def create_app() -> FastAPI:
     # keep working and new clients can rely on error.code +
     # correlation_id. The 500 path in RequestLoggingMiddleware already
     # returns this shape and is unchanged.
+    @app.exception_handler(GatewayError)
+    async def gateway_error_handler(request: Request, exc: GatewayError):
+        # P7-4: /v1 errors are OpenAI-shaped for external tools.
+        return JSONResponse(status_code=exc.status, content=exc.body())
+
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
         from .contracts import correlation_id_for, http_error_body
@@ -786,6 +793,11 @@ def create_app() -> FastAPI:
     # drift pin are unaffected. Same auth as the API (bind_tool_owner
     # implies get_current_user); no anonymous access.
     app.include_router(mcp_router, dependencies=[Depends(bind_tool_owner)])
+    # P7-4 ONE SANGAM KEY: OpenAI-compatible inbound gateway at /v1
+    # (app root, like MCP — external tools use base_url=<origin>/v1).
+    # Auth + PAT scope rules run inside gateway_user so failures leave
+    # in OpenAI shape, not the Sangam envelope.
+    app.include_router(gateway_router)
 
     # Foundation F6: versioned API aliases. /api/v1/* mirrors /api/* so future
     # breaking changes can ship under /api/v2 while clients migrate.

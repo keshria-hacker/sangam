@@ -12,7 +12,8 @@ Decisions (D-P72-1…D-P72-6):
 * D-P72-1 Scopes are ``read`` / ``chat`` / ``admin-lite`` (union when a
   token carries several). ``read`` = safe methods only. ``chat`` =
   read + create a chat, append messages, stream a reply, feedback.
-  ``admin-lite`` = the rest of the API *except* account-security
+  ``chat`` also spends through the P7-4 ``/v1`` gateway (read may only
+  list its models). ``admin-lite`` = the rest of the API *except* account-security
   management: a PAT can never mint/revoke tokens, touch TOTP, set or
   test provider keys, manage paired devices, or call /auth/* (except
   GET /auth/me). A leaked token therefore cannot make itself permanent
@@ -85,8 +86,12 @@ _PAT_ALWAYS_BLOCKED_PREFIXES = (
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
-    re.compile(r"^/settings/providers/[^/]+/key(/test)?$"),
+    # Legacy single key, its test, and the P7-5 key pool (add/replace/
+    # re-enable/remove) are all session-only.
+    re.compile(r"^/settings/providers/[^/]+/keys?(/.*)?$"),
     re.compile(r"^/devices(/|$)"),
+    # P7-4: gateway aliases are account configuration, not chat.
+    re.compile(r"^/gateway/aliases$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -153,6 +158,15 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
         pattern.match(rel) for pattern in _PAT_BLOCKED_MUTATION_PATTERNS
     ):
         return False
+
+    # P7-4 ONE SANGAM KEY gateway (/v1 at the app root, not /api):
+    # deliberate scope rules — any scope may list models, but spending
+    # (chat completions, embeddings) needs "chat" or "admin-lite"; a
+    # read-only token can never spend the account's provider keys.
+    if rel == "/v1" or rel.startswith("/v1/"):
+        if method in _SAFE_METHODS:
+            return True
+        return "chat" in scopes or "admin-lite" in scopes
 
     if method in _SAFE_METHODS:
         return True  # every scope includes read

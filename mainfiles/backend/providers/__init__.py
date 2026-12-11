@@ -440,6 +440,9 @@ async def stream_completion(
     *,
     user_id: str | None = None,
     api_key_override: str | None = None,
+    tools: list[dict] | None = None,
+    tool_choice: Any = None,
+    sampling: dict[str, Any] | None = None,
 ) -> AsyncGenerator[str]:
     """Stream completion from the appropriate provider.
 
@@ -484,6 +487,15 @@ async def stream_completion(
         "reasoning_effort": reasoning_effort,
         "api_key": api_key,
     }
+    # P7-4 gateway pass-through: caller tools are the caller's to
+    # execute; providers that support tools forward them, the rest
+    # ignore the kwarg (their stream_completion takes **kwargs).
+    if tools:
+        _kwargs["tools"] = tools
+    if tool_choice is not None:
+        _kwargs["tool_choice"] = tool_choice
+    if sampling:
+        _kwargs["sampling"] = sampling
     async for chunk in _stream_with_resilience(
         provider_id,
         lambda _kw=_kwargs: provider.stream_completion(**_kw),

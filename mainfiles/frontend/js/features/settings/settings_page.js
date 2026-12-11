@@ -128,7 +128,7 @@ const CUSTOM_SECTIONS = [
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security api tokens personal access token pat totp two factor 2fa authenticator recovery codes' },
+    terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp two factor 2fa authenticator recovery codes aliases' },
 ];
 
 // REF-5 (D-REF-5-A1): the most-used custom sections as first-class

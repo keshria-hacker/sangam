@@ -55,6 +55,12 @@ ENDPOINT_LIMITS = {
                               RateLimitConfig(requests=20, window_seconds=60, scope="user")],
     "/api/files":           [RateLimitConfig(requests=20, window_seconds=60, scope="ip"),
                               RateLimitConfig(requests=40, window_seconds=60, scope="user")],
+    # P7-4 gateway: generation endpoints get chat-stream-like ceilings
+    # on top of the per-key limit inside the gateway itself.
+    "/v1/chat/completions": [RateLimitConfig(requests=60, window_seconds=60, scope="ip"),
+                              RateLimitConfig(requests=120, window_seconds=60, scope="user")],
+    "/v1/embeddings":       [RateLimitConfig(requests=60, window_seconds=60, scope="ip"),
+                              RateLimitConfig(requests=120, window_seconds=60, scope="user")],
     "/api/skills/execute":  [RateLimitConfig(requests=10, window_seconds=60, scope="ip"),
                               RateLimitConfig(requests=10, window_seconds=60, scope="user")],
 }

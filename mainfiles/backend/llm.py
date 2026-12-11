@@ -489,6 +489,9 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
     budget_confirmed: bool = False,
     usage_modality: str = "agent",
     routing_mode: str | None = None,
+    tools: list[dict] | None = None,
+    tool_choice: Any = None,
+    sampling: dict[str, Any] | None = None,
 ) -> AsyncGenerator[str | ProviderStreamChunk]:
     """Stream completion from the appropriate provider.
 
@@ -619,7 +622,8 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
             try:
                 async for chunk in providers.stream_completion(
                     model_to_try, messages, db, temperature, max_tokens, reasoning_effort,
-                    user_id=user_id,
+                    user_id=user_id, tools=tools, tool_choice=tool_choice,
+                    sampling=sampling,
                     **({"api_key_override": selection.api_key}
                        if selection is not None
                        and selection.status == "selected" else {}),

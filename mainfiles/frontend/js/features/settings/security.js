@@ -1,7 +1,9 @@
 /**
  * Security (P7-2) — Settings custom section (Privacy & Data).
  *
- * Personal API tokens (scoped, shown once, revocable) and TOTP
+ * Your Sangam key (P7-4: one key + base URL for every model/agent/
+ * workspace/combo, OpenAI-compatible), personal API tokens (scoped,
+ * shown once, revocable) and TOTP
  * two-factor authentication (enrol with QR + secret, verify, recovery
  * codes shown once, disable needs password + code).
  *
@@ -11,7 +13,7 @@
  * is attached. Secrets (new token, TOTP secret, recovery codes) are
  * rendered once from the creation response and never re-fetched.
  */
-import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
+import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -20,7 +22,7 @@ console.log('[Module] settings/security.js loaded');
 
 const SCOPE_LABELS = {
   read: 'Read only — view chats, models and settings; no changes.',
-  chat: 'Chat — read, plus create chats and send messages.',
+  chat: 'Chat — read, create chats, send messages, and use the /v1 gateway (your Sangam key).',
   'admin-lite': 'Admin-lite — use the full API, except account security, provider keys and device pairing.',
 };
 
@@ -67,9 +69,11 @@ export async function renderSecuritySection(container) {
 
   let tokens = null;
   let totp = null;
+  let gateway = null;
   try {
     tokens = (await (await apiGet('/security/api-tokens')).json()).tokens;
     totp = await (await apiGet('/security/totp')).json();
+    gateway = await (await apiGet('/gateway/info')).json();
   } catch {
     tokens = null;
   }
@@ -81,6 +85,7 @@ export async function renderSecuritySection(container) {
 
   const render = () => {
     body.innerHTML = `
+      <div data-sangam-key></div>
       <h4>Personal API tokens</h4>
       <div data-token-list>${tokens.length ? `<ul>${tokens.map((row) => `
         <li>
@@ -118,6 +123,7 @@ export async function renderSecuritySection(container) {
       <h4>Two-factor authentication</h4>
       <div data-totp-area></div>`;
     wireTokens();
+    renderSangamKey();
     renderTotp();
   };
 
@@ -172,6 +178,120 @@ export async function renderSecuritySection(container) {
           await reloadTokens();
         } catch (error) {
           if (wrap.isConnected) status.textContent = `Could not revoke. ${error.message}`;
+        }
+      });
+    }
+  };
+
+
+  // P7-4 ONE SANGAM KEY: provider keys/local models are added once in
+  // Settings → Models; this key + base URL reaches all of them (and
+  // agents, workspaces, combos, aliases) from any OpenAI-compatible
+  // tool. The key is a chat-scope token, shown once.
+  const renderSangamKey = () => {
+    const area = body.querySelector('[data-sangam-key]');
+    if (!area) return;
+    if (!gateway) {
+      area.innerHTML = '<h4>Your Sangam key</h4><p class="settings-hint">Gateway information unavailable.</p>';
+      return;
+    }
+    const spend = gateway.spend || {};
+    const money = (v) => (typeof v === 'number' ? `$${v.toFixed(4)}` : '—');
+    const aliases = gateway.aliases || {};
+    const aliasRows = Object.entries(aliases).map(([alias, target]) => `
+      <li><code style="font-family:var(--font-mono);">${escapeHtml(alias)}</code>
+        <span class="settings-hint">→ ${escapeHtml(target)}</span>
+        <button class="btn-secondary btn-sm" type="button" data-alias-remove="${escapeHtml(alias)}">Remove</button></li>`).join('');
+    const curlExample = (key) => `curl ${gateway.chat_completions_url} \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}]}'`;
+    area.innerHTML = `
+      <h4>Your Sangam key</h4>
+      <p class="settings-hint">One key for everything in Sangam: every provider model and local model you added in Settings → Models, plus your agents (<code>agent/name</code>), workspaces (<code>workspace/name</code>), combos (<code>combo/name</code>) and <code>auto</code>. Use it in any tool that speaks the OpenAI API — routing, fallback, your key pool and budgets apply underneath. Agent/workspace models carry their instructions and knowledge; they do not run Sangam tools for external callers (your tool's own tools pass through).</p>
+      <div class="provider-status-row">
+        <span>Base URL</span>
+        <code data-gateway-base style="font-family:var(--font-mono);word-break:break-all;">${escapeHtml(gateway.base_url)}</code>
+        <button class="btn-secondary btn-sm" type="button" data-copy-base>Copy</button>
+      </div>
+      <p class="settings-hint">${escapeHtml(String(gateway.model_count))} models available to this key · spent today ${money(spend.daily?.spent_usd)} · this month ${money(spend.monthly?.spent_usd)} · ${escapeHtml(String(gateway.usage_30d?.calls ?? 0))} calls in 30 days · limit ${escapeHtml(String(gateway.rate_limit_per_minute))} requests/minute per key. Caps live in Settings → Usage → Budgets.</p>
+      <div data-sangam-key-created></div>
+      <div class="qp-actions">
+        <button class="btn-primary btn-sm" type="button" data-sangam-key-create>Create my Sangam key</button>
+      </div>
+      <pre data-gateway-curl style="font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;">${escapeHtml(curlExample('YOUR_SANGAM_KEY'))}</pre>
+      <div class="qp-actions">
+        <button class="btn-secondary btn-sm" type="button" data-copy-curl>Copy example</button>
+      </div>
+      <h5>Model aliases</h5>
+      <p class="settings-hint">Give a model, agent, workspace or combo a short name other tools can use, e.g. <code>fast</code> → <code>auto</code>.</p>
+      <div data-alias-list>${aliasRows ? `<ul>${aliasRows}</ul>` : '<p class="settings-hint">No aliases yet.</p>'}</div>
+      <div class="provider-status-row">
+        <label for="gateway-alias-name">Alias</label>
+        <input type="text" id="gateway-alias-name" class="provider-key-input" data-alias-name placeholder="fast" autocomplete="off" maxlength="80">
+        <label for="gateway-alias-target">Points to</label>
+        <input type="text" id="gateway-alias-target" class="provider-key-input" data-alias-target placeholder="auto" autocomplete="off" maxlength="200">
+      </div>
+      <div class="qp-actions">
+        <button class="btn-secondary btn-sm" type="button" data-alias-add>Add alias</button>
+      </div>`;
+    area.querySelector('[data-copy-base]')?.addEventListener('click', () => {
+      void copyText(gateway.base_url, status, 'Base URL');
+    });
+    area.querySelector('[data-copy-curl]')?.addEventListener('click', () => {
+      void copyText(area.querySelector('[data-gateway-curl]').textContent, status, 'Example');
+    });
+    area.querySelector('[data-sangam-key-create]')?.addEventListener('click', async () => {
+      status.textContent = 'Creating your Sangam key…';
+      try {
+        const created = await (await apiPost('/security/api-tokens',
+          { name: 'Sangam key', scopes: ['chat'] })).json();
+        if (!wrap.isConnected) return;
+        await reloadTokens();
+        const slot = body.querySelector('[data-sangam-key-created]');
+        const curl = body.querySelector('[data-gateway-curl]');
+        if (curl) curl.textContent = curlExample(created.token);
+        if (slot) {
+          slot.innerHTML = `
+            <p class="settings-hint" role="alert">Copy your Sangam key now — it will not be shown again. Paste it as the API key in your other tool, with the base URL above.</p>
+            <div class="provider-status-row">
+              <code data-created-sangam-key style="font-family:var(--font-mono);word-break:break-all;">${escapeHtml(created.token)}</code>
+              <button class="btn-secondary btn-sm" type="button" data-copy-sangam-key>Copy</button>
+            </div>`;
+          slot.querySelector('[data-copy-sangam-key]')?.addEventListener('click', () => {
+            void copyText(created.token, status, 'Sangam key');
+          });
+        }
+        status.textContent = 'Your Sangam key is ready.';
+      } catch (error) {
+        if (wrap.isConnected) status.textContent = `Could not create key. ${error.message}`;
+      }
+    });
+    const saveAliases = async (next) => {
+      const saved = await (await apiPut('/gateway/aliases', { aliases: next })).json();
+      gateway.aliases = saved.aliases;
+      renderSangamKey();
+    };
+    area.querySelector('[data-alias-add]')?.addEventListener('click', async () => {
+      const name = area.querySelector('[data-alias-name]').value.trim();
+      const target = area.querySelector('[data-alias-target]').value.trim();
+      if (!name || !target) { status.textContent = 'Give the alias a name and a target first.'; return; }
+      try {
+        await saveAliases({ ...aliases, [name]: target });
+        status.textContent = `Alias "${name}" saved.`;
+      } catch (error) {
+        if (wrap.isConnected) status.textContent = `Could not save alias. ${error.message}`;
+      }
+    });
+    for (const button of area.querySelectorAll('[data-alias-remove]')) {
+      button.addEventListener('click', async () => {
+        const next = { ...aliases };
+        delete next[button.dataset.aliasRemove];
+        try {
+          await saveAliases(next);
+          status.textContent = 'Alias removed.';
+        } catch (error) {
+          if (wrap.isConnected) status.textContent = `Could not remove alias. ${error.message}`;
         }
       });
     }

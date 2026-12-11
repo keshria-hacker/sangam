@@ -77,6 +77,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     "routingRules": {"type": "string", "default": "[]"},
     "modelCombos": {"type": "string", "default": "[]"},
     "modelAliases": {"type": "string", "default": "{}"},
+    # P7-4: gateway model aliases (JSON object string, edited in
+    # Settings → Security → Your Sangam key, not as raw JSON).
+    "gatewayAliases": {"type": "string", "default": "{}"},
     "routingCostCapUsd": {"type": "number", "default": 0, "min": 0, "max": 100},
     "showThinking": {"type": "select", "default": "collapse",
                      "options": ["expand", "collapse", "hide"]},

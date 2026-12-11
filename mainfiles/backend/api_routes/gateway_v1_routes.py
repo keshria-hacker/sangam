@@ -1,0 +1,534 @@
+"""api_routes/gateway_v1_routes.py — P7-4 ONE SANGAM KEY gateway routes.
+
+Mounted at ``/v1`` on the app root (see ``backend/gateway.py`` D-P74-1):
+``GET /v1/models``, ``GET /v1/models/{id}``, ``POST /v1/chat/completions``
+(streaming + non-streaming, caller tools passed through),
+``POST /v1/embeddings`` (Sangam's local model). Management lives on the
+shared ``/api`` router: ``GET /api/gateway/info`` + ``PUT
+/api/gateway/aliases`` (session-only writes; a PAT cannot manage the
+account, D-P74-2).
+
+Every error leaves in OpenAI shape — handlers return JSONResponses and
+raise only ``GatewayError`` (handled in ``main.py``), never
+``HTTPException``, whose Sangam envelope external tools cannot parse.
+Auth failures are converted the same way by ``gateway_user``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import time
+import uuid
+from typing import Any
+
+from backend import llm
+from backend.auth import get_current_user
+from backend.budgets import (
+    BudgetExceededError,
+    messages_prompt_chars,
+    preflight,
+    record_usage_own_session,
+    spend_status,
+    usage_analytics,
+    worst_case_estimate,
+)
+from backend.database import get_db
+from backend.embeddings import embed_texts
+from backend.gateway import (
+    EMBEDDING_MODEL_ID,
+    MAX_EMBEDDING_CHARS,
+    MAX_EMBEDDING_INPUTS,
+    GatewayError,
+    apply_stop,
+    list_gateway_models,
+    load_aliases,
+    normalize_messages,
+    normalize_params,
+    normalize_tools,
+    resolve_model,
+    response_format_instruction,
+    save_aliases,
+    validate_aliases,
+)
+from backend.ratelimit_redis import get_rate_limit_store
+from backend.response_events import normalize_error
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .common import router as api_router
+
+gateway_router = APIRouter(prefix="/v1", tags=["gateway"])
+
+
+async def gateway_user(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """get_current_user, with failures re-shaped for OpenAI clients."""
+    try:
+        return await get_current_user(request, authorization, db)
+    except HTTPException as exc:
+        detail = str(exc.detail)
+        if exc.status_code == 403:
+            raise GatewayError(
+                403, detail + " A Sangam key for external tools needs the "
+                "'chat' scope (Settings → Security → Your Sangam key).",
+                code="insufficient_scope", type_="permission_error") from None
+        code = detail if detail in ("token_revoked", "token_expired") \
+            else "invalid_api_key"
+        message = {
+            "token_revoked": "This Sangam key has been revoked. Create a new "
+                             "one in Settings → Security → Your Sangam key.",
+            "token_expired": "This Sangam key has expired. Create a new one "
+                             "in Settings → Security → Your Sangam key.",
+        }.get(code, "Incorrect API key provided. Use your Sangam key "
+                    "(Settings → Security → Your Sangam key) as the Bearer token.")
+        raise GatewayError(401, message, code=code,
+                           type_="authentication_error") from None
+
+
+async def _rate_limit(request: Request, user_id: str, bucket: str) -> dict[str, str]:
+    """Per-key request ceiling (env-tunable; the IP/user middleware also applies)."""
+    try:
+        limit = int(os.environ.get("SANGAM_GATEWAY_RATE_PER_MIN", "60"))
+    except ValueError:
+        limit = 60
+    if limit <= 0:
+        return {}
+    auth = request.headers.get("authorization", "")
+    key_id = hashlib.sha256(auth.encode()).hexdigest()[:16] if auth else "session"
+    store = await get_rate_limit_store()
+    allowed, headers = await store.check_limit(
+        f"gateway:{bucket}:{user_id}:{key_id}", limit, 60)
+    if not allowed:
+        raise GatewayError(
+            429, f"Rate limit reached for this Sangam key ({limit} requests/minute). "
+            "Wait a minute, or raise SANGAM_GATEWAY_RATE_PER_MIN on the Sangam host.",
+            code="rate_limit_exceeded", type_="rate_limit_error")
+    return headers
+
+
+def _error_response(exc: GatewayError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.body())
+
+
+def _provider_error(exc: BaseException, model_id: str) -> GatewayError:
+    """Map a provider failure to an honest OpenAI-shaped error."""
+    if isinstance(exc, BudgetExceededError):
+        refusal = exc.verdict.get("refusal") or {}
+        if refusal.get("confirmation_required"):
+            return GatewayError(
+                429, str(exc) + " External tools cannot confirm this; raise the "
+                "cap or change the policy in Settings → Usage → Budgets.",
+                code="budget_confirmation_required", type_="insufficient_quota")
+        return GatewayError(
+            429, str(exc) + " (Settings → Usage → Budgets.)",
+            code="budget_exceeded", type_="insufficient_quota")
+    normalized = normalize_error(exc, model=model_id)
+    category = str(getattr(normalized.category, "value", normalized.category))
+    message = llm.sanitize_error(normalized.message)[:500]
+    mapping = {
+        "rate_limit": (429, "rate_limit_exceeded", "rate_limit_error"),
+        "quota_exceeded": (429, "insufficient_quota", "insufficient_quota"),
+        "authentication_error": (502, "provider_authentication_error", "api_error"),
+        "model_not_found": (404, "model_not_found", "invalid_request_error"),
+        "context_length_exceeded": (400, "context_length_exceeded",
+                                    "invalid_request_error"),
+        "content_filter": (400, "content_filter", "invalid_request_error"),
+        "invalid_request": (400, "invalid_request", "invalid_request_error"),
+        "timeout": (504, "provider_timeout", "api_error"),
+    }
+    status, code, type_ = mapping.get(category, (502, "provider_error", "api_error"))
+    if category == "authentication_error":
+        message = ("The provider key Sangam holds for this model was rejected "
+                   f"({message}). Fix it in Settings → Models; your Sangam key "
+                   "itself is fine.")
+    return GatewayError(status, message, code=code, type_=type_)
+
+
+async def _budget_precheck(db: AsyncSession, user_id: str, model_id: str,
+                           messages: list[dict], max_tokens: int | None) -> list[str]:
+    """Surface budget refusal as an HTTP error before streaming (D-P74-4).
+
+    ``llm.stream_completion`` gates again inside; this pre-check uses
+    the same estimator so the verdict cannot differ on unchanged spend.
+    """
+    provider, prices = llm._budget_prices(model_id)
+    estimate = worst_case_estimate(
+        prompt_chars=messages_prompt_chars(messages),
+        max_tokens=max_tokens, prices=prices)
+    verdict = await preflight(db, user_id, provider=provider, model=model_id,
+                              estimate=estimate)
+    if not verdict.get("allowed", True):
+        raise _provider_error(BudgetExceededError(verdict), model_id)
+    return verdict.get("warnings") or []
+
+
+# ---------------------------------------------------------------------------
+# Models
+# ---------------------------------------------------------------------------
+
+@gateway_router.get("/models")
+async def gateway_models(db: AsyncSession = Depends(get_db),
+                         user=Depends(gateway_user)):
+    return {"object": "list", "data": await list_gateway_models(db, user.id)}
+
+
+@gateway_router.get("/models/{model_id:path}")
+async def gateway_model(model_id: str, db: AsyncSession = Depends(get_db),
+                        user=Depends(gateway_user)):
+    for entry in await list_gateway_models(db, user.id):
+        if entry["id"] == model_id:
+            return entry
+    raise GatewayError(404, f"Model {model_id!r} is not available to this Sangam key.",
+                       code="model_not_found", param="model")
+
+
+# ---------------------------------------------------------------------------
+# Chat completions
+# ---------------------------------------------------------------------------
+
+def _chunk(  # noqa: PLR0913, PLR0917 — OpenAI chunk shape
+        completion_id: str, created: int, model: str,
+           delta: dict[str, Any], finish_reason: str | None = None,
+           usage: dict[str, Any] | None = None) -> str:
+    body: dict[str, Any] = {
+        "id": completion_id, "object": "chat.completion.chunk",
+        "created": created, "model": model,
+        "choices": [{"index": 0, "delta": delta,
+                     "finish_reason": finish_reason}],
+    }
+    if usage is not None:
+        body["usage"] = usage
+        body["choices"] = []
+    return f"data: {json.dumps(body)}\n\n"
+
+
+def _usage_dict(usage: Any) -> dict[str, Any] | None:
+    if usage is None:
+        return None
+    def field(name: str) -> int | None:
+        value = getattr(usage, name, None)
+        if value is None and isinstance(usage, dict):
+            value = usage.get(name)
+        return int(value) if isinstance(value, int) and value >= 0 else None
+
+    prompt, completion = field("input_tokens"), field("output_tokens")
+    if prompt is None and completion is None:
+        return None
+    out: dict[str, Any] = {
+        "prompt_tokens": prompt or 0,
+        "completion_tokens": completion or 0,
+        "total_tokens": field("total_tokens") or (prompt or 0) + (completion or 0),
+    }
+    cached = field("cached_input_tokens")
+    if cached:
+        out["prompt_tokens_details"] = {"cached_tokens": cached}
+    return out
+
+
+def _finish_reason(raw: Any, *, tool_calls: bool, stopped: bool) -> str:
+    if stopped:
+        return "stop"
+    value = str(getattr(raw, "value", raw) or "")
+    if value in ("stop", "length", "content_filter"):
+        return value
+    if value == "tool" or tool_calls:
+        return "tool_calls"
+    return "stop"
+
+
+async def _collect(stream: Any) -> dict[str, Any]:
+    text_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    tool_calls: dict[int, dict[str, Any]] = {}
+    usage = None
+    finish = None
+    async for chunk in stream:
+        if isinstance(chunk, str):
+            text_parts.append(chunk)
+            continue
+        if getattr(chunk, "text", None):
+            text_parts.append(chunk.text)
+        if getattr(chunk, "reasoning", None):
+            reasoning_parts.append(chunk.reasoning)
+        for position, call in enumerate(getattr(chunk, "tool_calls", None) or []):
+            index = call.get("index", position)
+            slot = tool_calls.setdefault(index, {
+                "id": call.get("id") or f"call_{index}", "type": "function",
+                "function": {"name": "", "arguments": ""}})
+            if call.get("id"):
+                slot["id"] = call["id"]
+            function = call.get("function") or {}
+            if function.get("name"):
+                slot["function"]["name"] = function["name"]
+            arguments = function.get("arguments") or ""
+            if isinstance(arguments, dict):
+                arguments = json.dumps(arguments)
+            slot["function"]["arguments"] += arguments
+        if getattr(chunk, "usage", None) is not None:
+            usage = chunk.usage
+        if getattr(chunk, "finish_reason", None) is not None:
+            finish = chunk.finish_reason
+    return {
+        "text": "".join(text_parts),
+        "reasoning": "".join(reasoning_parts),
+        "tool_calls": [tool_calls[k] for k in sorted(tool_calls)
+                       if tool_calls[k]["function"]["name"]],
+        "usage": usage, "finish": finish,
+    }
+
+
+@gateway_router.post("/chat/completions")
+async def gateway_chat_completions(  # noqa: PLR0915 — one linear request pipeline
+        request: Request, db: AsyncSession = Depends(get_db),
+        user=Depends(gateway_user)):
+    try:
+        payload = await request.json()
+    except Exception:
+        raise GatewayError(400, "Request body must be JSON",
+                           code="invalid_json") from None
+    if not isinstance(payload, dict):
+        raise GatewayError(400, "Request body must be a JSON object",
+                           code="invalid_json")
+    headers = await _rate_limit(request, user.id, "chat")
+    resolved = await resolve_model(db, user.id, str(payload.get("model") or ""))
+    messages = normalize_messages(payload.get("messages"))
+    tools, tool_choice = normalize_tools(payload)
+    params = normalize_params(payload)
+    system_bits = [bit for bit in (resolved.system_prompt,
+                                   response_format_instruction(payload)) if bit]
+    if system_bits:
+        messages = [{"role": "system", "content": "\n\n".join(system_bits)},
+                    *messages]
+    warnings = await _budget_precheck(db, user.id, resolved.model_id,
+                                      messages, params["max_tokens"])
+    if warnings:
+        headers = {**headers, "X-Sangam-Budget-Warning": " | ".join(warnings)[:500]}
+
+    completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
+    created = int(time.time())
+
+    def make_stream():
+        return llm.stream_completion(
+            resolved.model_id, messages, db,
+            temperature=params["temperature"],
+            max_tokens=params["max_tokens"],
+            reasoning_effort=params["reasoning_effort"],
+            user_id=user.id, usage_modality="chat",
+            tools=tools, tool_choice=tool_choice,
+            sampling=params["sampling"])
+
+    if not params["stream"]:
+        try:
+            result = await _collect(make_stream())
+        except GatewayError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — mapped, never a raw 500
+            raise _provider_error(exc, resolved.model_id) from None
+        text, stopped = apply_stop(result["text"], params["stop"])
+        message: dict[str, Any] = {"role": "assistant", "content": text or None}
+        if result["reasoning"]:
+            message["reasoning_content"] = result["reasoning"]
+        if result["tool_calls"]:
+            message["tool_calls"] = result["tool_calls"]
+            if not text:
+                message["content"] = None
+        body = {
+            "id": completion_id, "object": "chat.completion",
+            "created": created, "model": resolved.requested,
+            "sangam_resolved_model": resolved.model_id,
+            "sangam_kind": resolved.kind,
+            "choices": [{
+                "index": 0, "message": message,
+                "finish_reason": _finish_reason(
+                    result["finish"], tool_calls=bool(result["tool_calls"]),
+                    stopped=stopped),
+            }],
+            "usage": _usage_dict(result["usage"]),
+        }
+        return JSONResponse(content=body, headers=headers)
+
+    async def event_stream():  # noqa: PLR0912 — delta kinds branch
+        yield _chunk(completion_id, created, resolved.requested,
+                     {"role": "assistant", "content": ""})
+        seen_text = ""
+        usage = None
+        finish = None
+        saw_tool_calls = False
+        stopped = False
+        try:
+            async for chunk in make_stream():
+                if isinstance(chunk, str):
+                    chunk_text, reasoning, calls = chunk, None, None
+                else:
+                    chunk_text = getattr(chunk, "text", None)
+                    reasoning = getattr(chunk, "reasoning", None)
+                    calls = getattr(chunk, "tool_calls", None)
+                    if getattr(chunk, "usage", None) is not None:
+                        usage = chunk.usage
+                    if getattr(chunk, "finish_reason", None) is not None:
+                        finish = chunk.finish_reason
+                if reasoning:
+                    yield _chunk(completion_id, created, resolved.requested,
+                                 {"reasoning_content": reasoning})
+                if calls:
+                    saw_tool_calls = True
+                    delta_calls = []
+                    for position, call in enumerate(calls):
+                        function = call.get("function") or {}
+                        arguments = function.get("arguments") or ""
+                        if isinstance(arguments, dict):
+                            arguments = json.dumps(arguments)
+                        delta_calls.append({
+                            "index": call.get("index", position),
+                            **({"id": call["id"]} if call.get("id") else {}),
+                            "type": "function",
+                            "function": {
+                                **({"name": function["name"]}
+                                   if function.get("name") else {}),
+                                "arguments": arguments,
+                            },
+                        })
+                    yield _chunk(completion_id, created, resolved.requested,
+                                 {"tool_calls": delta_calls})
+                if chunk_text and not stopped:
+                    seen_text += chunk_text
+                    visible, stopped = apply_stop(seen_text, params["stop"])
+                    already = len(seen_text) - len(chunk_text)
+                    delta_text = visible[already:] if len(visible) > already else ""
+                    if delta_text:
+                        yield _chunk(completion_id, created, resolved.requested,
+                                     {"content": delta_text})
+                    if stopped:
+                        break
+        except Exception as exc:  # noqa: BLE001 — mid-stream error frame
+            error = _provider_error(exc, resolved.model_id)
+            yield f"data: {json.dumps(error.body())}\n\n"
+            yield "data: [DONE]\n\n"
+            return
+        yield _chunk(completion_id, created, resolved.requested, {},
+                     finish_reason=_finish_reason(
+                         finish, tool_calls=saw_tool_calls, stopped=stopped))
+        if params["include_usage"]:
+            yield _chunk(completion_id, created, resolved.requested, {},
+                         usage=_usage_dict(usage))
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream",
+                             headers={**headers, "Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------------------
+# Embeddings (local model, known-zero cost)
+# ---------------------------------------------------------------------------
+
+@gateway_router.post("/embeddings")
+async def gateway_embeddings(request: Request,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(gateway_user)):
+    try:
+        payload = await request.json()
+    except Exception:
+        raise GatewayError(400, "Request body must be JSON",
+                           code="invalid_json") from None
+    if not isinstance(payload, dict):
+        raise GatewayError(400, "Request body must be a JSON object",
+                           code="invalid_json")
+    headers = await _rate_limit(request, user.id, "embeddings")
+    model = str(payload.get("model") or EMBEDDING_MODEL_ID)
+    if model != EMBEDDING_MODEL_ID:
+        raise GatewayError(
+            400, f"Embeddings are served by Sangam's local model "
+            f"{EMBEDDING_MODEL_ID!r}; {model!r} is not an embeddings model here.",
+            code="not_an_embedding_model", param="model")
+    raw_input = payload.get("input")
+    inputs = [raw_input] if isinstance(raw_input, str) else raw_input
+    if not isinstance(inputs, list) or not inputs \
+            or not all(isinstance(item, str) and item for item in inputs):
+        raise GatewayError(400, "input must be a string or an array of strings",
+                           code="invalid_input", param="input")
+    if len(inputs) > MAX_EMBEDDING_INPUTS \
+            or sum(len(item) for item in inputs) > MAX_EMBEDDING_CHARS:
+        raise GatewayError(
+            400, f"At most {MAX_EMBEDDING_INPUTS} inputs / {MAX_EMBEDDING_CHARS} "
+            "characters per embeddings request",
+            code="invalid_input", param="input")
+    if payload.get("encoding_format") not in (None, "float"):
+        raise GatewayError(400, "encoding_format 'base64' is not supported; use 'float'",
+                           code="unsupported_parameter", param="encoding_format")
+    started = time.monotonic()
+    try:
+        vectors = await asyncio.to_thread(embed_texts, list(inputs))
+    except Exception as exc:  # noqa: BLE001
+        raise GatewayError(
+            503, "Sangam's local embedding model could not run: "
+            + llm.sanitize_error(str(exc))[:300],
+            code="embedding_unavailable", type_="api_error") from None
+    await record_usage_own_session(
+        user.id, modality="embedding", provider="local",
+        model=EMBEDDING_MODEL_ID, status="ok", estimated_cost_usd=0.0,
+        latency_ms=(time.monotonic() - started) * 1000)
+    body = {
+        "object": "list", "model": EMBEDDING_MODEL_ID,
+        "data": [{"object": "embedding", "index": index,
+                  "embedding": [float(value) for value in vector]}
+                 for index, vector in enumerate(vectors)],
+        "usage": {"prompt_tokens": sum(max(1, len(item) // 4) for item in inputs),
+                  "total_tokens": sum(max(1, len(item) // 4) for item in inputs)},
+    }
+    return JSONResponse(content=body, headers=headers)
+
+
+# ---------------------------------------------------------------------------
+# Management (shared /api router; writes are session-only via pat_allows)
+# ---------------------------------------------------------------------------
+
+@api_router.get("/gateway/info")
+async def gateway_info(request: Request, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """What Settings → Security → Your Sangam key renders."""
+    models = await list_gateway_models(db, user.id)
+    spend = await spend_status(db, user.id)
+    analytics = await usage_analytics(db, user.id, days=30)
+    origin = str(request.base_url).rstrip("/")
+    return {
+        "base_url": f"{origin}/v1",
+        "models_url": f"{origin}/v1/models",
+        "chat_completions_url": f"{origin}/v1/chat/completions",
+        "embeddings_url": f"{origin}/v1/embeddings",
+        "embedding_model": EMBEDDING_MODEL_ID,
+        "model_count": len(models),
+        "models": models[:200],
+        "aliases": await load_aliases(db, user.id),
+        "spend": spend,
+        "usage_30d": {
+            "calls": analytics.get("totals", {}).get("calls"),
+            "estimated_cost_usd": analytics.get("totals", {}).get("cost_usd"),
+            "unknown_cost_calls": analytics.get("totals", {}).get("unknown_cost_calls"),
+        },
+        "rate_limit_per_minute": int(
+            os.environ.get("SANGAM_GATEWAY_RATE_PER_MIN", "60") or 60),
+    }
+
+
+@api_router.put("/gateway/aliases")
+async def gateway_put_aliases(payload: dict[str, Any],
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    aliases = validate_aliases(payload.get("aliases", payload))
+    # Every target must resolve now — a dangling alias is a typo, caught here.
+    for alias, target in aliases.items():
+        try:
+            await resolve_model(db, user.id, target)
+        except GatewayError as exc:
+            raise GatewayError(
+                400, f"Alias {alias!r} points at {target!r}, which does not "
+                f"resolve: {exc.message}",
+                code="invalid_aliases", param="aliases") from None
+    return {"aliases": await save_aliases(db, user.id, aliases)}

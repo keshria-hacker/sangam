@@ -250,6 +250,8 @@ class OpenAICompatibleProvider(BaseProvider):
                 completion_kwargs["extra_body"] = {"reasoning_effort": effort}
             if kwargs.get("tools") and profile.chat_tools is not False:
                 completion_kwargs["tools"] = kwargs["tools"]
+                if kwargs.get("tool_choice") is not None:
+                    completion_kwargs["tool_choice"] = kwargs["tool_choice"]
         if groq_model:
             completion_kwargs["model"] = groq_model
             completion_kwargs["extra_body"] = {"include_reasoning": False}
