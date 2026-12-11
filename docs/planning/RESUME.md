@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-11, Asia/Calcutta (Phase 6 "Refine deeper" batches P6-A…P6-E landed; Phase 6 milestone verification pending — see the Phase 6 section at the end of this file).
+Updated 2026-12-12, Asia/Calcutta (Phase 7 "Full extraction of the big ones" batches P7-1…P7-17 + P7-UI-1/2 landed on Phase 6 base `cd5181ab`, HEAD `6ede22c9` before this docs consolidation; Phase 7 milestone P7-19 + new-ideas P7-18 still to come — see the Phase 7 section at the end of this file. Counts 729/4/0, local only, no push.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -5535,3 +5535,98 @@ Counts stay **729/4/0**; local only. Milestone verification complete
 **Phase 6 complete. Ready for white-box/black-box verification on
 Abhishek's approval.** Still gated: that approval, click-to-run
 Stage 1 vs 2 pick, push (fresh explicit instruction). 4 Partials stay.
+
+## Phase 7 — Full extraction of the big ones (2026-12-12; base `cd5181ab`, HEAD `6ede22c9` before docs consolidation)
+
+**Goal (Abhishek, 2026-12-12 ~00:34–00:47 IST): install only Sangam, use
+everything — no other software needed for any feature.** Full ideas from
+open-webui, odysseus, OmniRoute and locally-uncensored "and some more",
+plus all 90+ reference projects and the big chat products (Codex,
+ChatGPT/GPT, Grok, Claude, Gemini, Copilot — he uses all of them);
+partial in Sangam → totally perfect, already good → even more perfect;
+UI inside tabs/sub-tabs was "totally bad" and is a first-class workstream
+(locally-uncensored UI as reference). Sangam is for a **single person
+alone** (deprioritise team/multi-user; owner-scoping stays as security).
+Mobile **yes via QR-code scan on the same network**. Same-feature rule:
+when several projects have the same feature with small differences,
+analyse variants and pick the best or combine into one superior Sangam
+version. Plan + inventories: `~/workspace/sangam-phase7/plan.md` and
+`inventory-*.md`; per-project MDs in `~/workspace/sangam-phase7/projects/`;
+per-batch evidence in `~/workspace/sangam-phase7/evidence/P7-*.md`.
+
+**Target set (final, with reasons in plan.md):** #13 open-webui (ideas
+only, branding clause), #69 odysseus (AGPL, ideas only), #12 OmniRoute
+(MIT, adapt with credit), #90 locally-uncensored (AGPL, ideas only),
+#81 LibreChat (MIT), #80 AnythingLLM, #24 Dify (ideas only), #79 ComfyUI
+(GPL, scoped: graph-authoring UX over Sangam's workflow engine only).
+Excluded with reasons: #82 Vane (leftovers = one batch, folded into
+P7-17), #26 Langflow (gaps shared), #31 open-notebook (podcast gap =
+P7-17), #20 OpenPanel SKIP confirmed. Decisions D-P7-1…8 in plan.md
+(no RBAC/SSO/Postgres empire; `/v1` gateway only after PATs + budgets;
+lossless-only compression; no subscription-as-API/stealth/proxies; email
+never auto-sends; ComfyUI = user-run adapter + canvas UX; packaging
+stays the deferred click-to-run decision; Sangam's own code/design, no
+names/branding in product, credits in THIRD_PARTY_NOTICES.md +
+ADAPTED_CODE_REGISTER.md).
+
+**Landed batches (24 commits on `integration/full-program`, local only,
+no push; counts unchanged 729 Implemented / 4 Partially (SG-0095,
+SG-0184, SG-0189, SG-0676) / 0 Not implemented of 733 — verified from
+FEATURE_TRACEABILITY.json at consolidation):**
+
+| Batch | Hash | What |
+| --- | --- | --- |
+| P7-1 | `7375b7f3` | Foreign chat import (ChatGPT/Claude/Gemini exports, preview), temporary no-save chat, message queue |
+| P7-5 | `a72b937a` | Routing resilience: multi-key pool, per-connection cooldown, per-model lockout, terminal states |
+| P7-2 | `aeb8cf87` | Security foundation: scoped personal API tokens + TOTP 2FA |
+| P7-UI-1 | `4ff9e8cc` | Composition system: panel hierarchy, prose cut, density wired, Knowledge landing |
+| P7-10 | `0e73a841` | Programmable automations: check-first, model only on change, expiry, weekday/weekend, run history |
+| P7-8 | `5c11634d` | Calendar core: events, recurrence, reminders, iCal, model tools |
+| P7-3 | `db4b06cd` | Budget enforcement + all-modality usage ledger |
+| P7-6 | `b39d996b` | Auto models, combo strategies, aliases, quota telemetry |
+| P7-9 | `98cd3559` | Email: IMAP inbox, triage, reply drafts, explicit send (never auto-send) |
+| merge fixes | `eb35fad9`, `cc1096c0` | Linearise Alembic chain (email on budget head; P7-1>5>2>10>8>3>9) |
+| P7-2b | `abe37d9b` | Mobile QR pairing: same-origin frontend, LanGate, request-bound approval, cookie device token |
+| merge fix | `59a7afa9` | Close automations columns dict in database merge |
+| P7-4 | `924d8f7c` | ONE SANGAM KEY: inbound OpenAI-compatible `/v1` gateway (PAT-auth, budget-checked) |
+| P7-11 | `2de4a3b6` | Artifact KV storage + attach-note/rewrite + prompt `{{variables}}` |
+| merge fix | `577ab79c` | LanGate static passthrough for `/v1` gateway |
+| P7-7 | `d3f84cce` | Lossless compression + exact cache + prompt-cache affinity + context relay |
+| P7-12 | `f5a77f65` | Programmatic tool calling (sandboxed) + OpenAPI tool import |
+| P7-UI-2 | `73c9ec51` | De-nest Knowledge/Create, decompose Settings, card catalogues |
+| P7-13 | `4dc69177` | LibreChat depth + chat perfection: background turns, steer, fork tree, deferred tool search |
+| P7-15 | `e496c958` | Graph canvas over workflow engine (subgraphs, templates, playground, external lane) |
+| P7-14 | `e7371835` | Personal distribution: publish/embed/packages/annotation→eval |
+| P7-17 | `bceac74e` | Polish cluster: topic-push/notify ingress, OpenSearch focus search, group chat, podcast studio |
+| P7-16 | `6ede22c9` | Local engines: 10-engine detection, model linking, fit marks, HF quant download, llama.cpp lifecycle |
+
+Each batch landed with its own new/neighbour tests and a probe (real
+Chromium where the worker had a browser, HTTP-level otherwise — stated
+honestly per evidence file; no page errors claimed where not run).
+**No Phase 7 milestone suite total is claimed yet.**
+
+**Measured counts at consolidation (base `6ede22c9`,
+`scripts/count_docs_numbers.py` + live-route walk in
+`tests/test_docs_routes_drift.py`):** 1057 `/api` routes (§13.2 rows;
+pin 904 → 1057, 153 Phase 7 rows added incl. `GET /api/gateway/info`,
+`PUT /api/gateway/aliases`, `POST /api/devices/pairing/request`; 0 stale;
+`/v1/*` + `/mcp/*` outside `/api` by design), 99 route modules (§3.4
+completed, `--check-arch` clean), 158 tables (§13.3 regenerated),
+50 Alembic revisions (single head `p717a1b2c3d4`), 362 test files,
+134 frontend JS modules (1 + 3 core + 96 features + 27 shared + 7
+vendor), 27 feature tabs, Work 10 / Create 9 / Knowledge 12 / Library 5,
+Settings 12 categories × 27 custom sections. Drift pins in
+`tests/test_docs_routes_drift.py` moved honestly with the doc rows.
+
+**Still to come / gated:** P7-18 new ideas (Proof Ledger, Egress Ledger,
+calibrated abstention extended, closed self-improvement loop — build in
+that order, each must earn its place); P7-19 milestone verification +
+credits consolidation (reconciled suite, smoke, tabs, slop, gates,
+fresh-DB — no single green run claimed in advance). Deferred honestly
+in batch evidence: CalDAV (after calendar core), OTEL/Langfuse export +
+MCP Apps shape (P7-13), OpenSearch suggestions + quick-notes/activity
+feed/GitHub KB sync follow-ups (P7-17), podcast music beds/MP3.
+**Gated on Abhishek (unchanged):** final white-box/black-box verification
+approval, click-to-run Stage 1 (packaging-only) vs Stage 2 (full IDE)
+pick, push (fresh explicit instruction only; last push `f07edee4`).
+The 4 Partials stay Partial.

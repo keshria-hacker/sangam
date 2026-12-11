@@ -5,6 +5,26 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-17 + P7-UI-1/2 landed, milestone pending)
+
+- **Goal:** Abhishek — "install only Sangam, use everything; no other software needed for any feature" (2026-12-12). Full ideas from open-webui, odysseus, OmniRoute, locally-uncensored, LibreChat, AnythingLLM, Dify and ComfyUI (scoped to graph-authoring UX), plus the big chat products (ChatGPT/Codex/Claude/Gemini/Grok/Copilot) as feature research; same-feature variants compared and the best picked or combined. Single-person shape; mobile via QR pairing on the same network; UI inside tabs/sub-tabs treated as a first-class workstream. Base `cd5181ab`, counts unchanged **729/4/0**, local only, no push. Credits in `THIRD_PARTY_NOTICES.md` + ADAPTED_CODE_REGISTER.md; no names/branding in product.
+- **P7-1 (`7375b7f3`):** foreign chat import (ChatGPT/Claude/Gemini exports with preview, visible branch only), temporary no-save chat, message queue during streaming.
+- **P7-2 (`aeb8cf87`) + P7-2b (`abe37d9b`):** scoped personal API tokens (hashed, revocable) + TOTP 2FA with recovery codes; mobile QR pairing — same-origin frontend, LanGate, request-bound host approval, cookie device token.
+- **P7-3 (`db4b06cd`):** budget enforcement (soft/hard daily+monthly caps on sends, worst-case preflight) + all-modality usage ledger with p95/cache/savings analytics and CSV export.
+- **P7-4 (`924d8f7c`):** ONE SANGAM KEY — inbound OpenAI-compatible `/v1` gateway (`/v1/models`, `/v1/chat/completions`, `/v1/embeddings`) over Sangam models/agents/combos/aliases, PAT-auth and budget-checked; add provider/local keys once inside Sangam, use one Sangam key + base URL in other tools.
+- **P7-5 (`a72b937a`) + P7-6 (`b39d996b`):** multi-key pool per provider with per-connection cooldown, per-model lockout and terminal states; selectable `auto/cheap|fast|coding|thrifty` models, combo strategies, model aliases, live quota telemetry (honest "unknown").
+- **P7-7 (`d3f84cce`):** lossless-only context/tool-output compression (opt-in, fidelity-measured, raw-retrieve marker), exact-match response cache, prompt-cache affinity, context-relay handoff on fallback. Lossy engines skipped.
+- **P7-8 (`5c11634d`) + P7-9 (`98cd3559`):** calendar core (events, DST-correct recurrence, reminders, iCal import/subscribe/export, model tools); email (IMAP inbox, triage, reply drafts, explicit confirmed send — never auto-sends).
+- **P7-10 (`0e73a841`):** programmable automations — check-first actions, model only on change, expiry, weekday/weekend schedules, run history with state diffs.
+- **P7-11 (`2de4a3b6`) + P7-12 (`f5a77f65`):** artifact KV storage + JS bridge, attach-note-to-chat, note AI-rewrite, prompt `{{variables}}`; sandboxed programmatic tool calling + OpenAPI tool-server import.
+- **P7-13 (`4dc69177`):** background turns with steer/cancel/queue, conversation fork tree, context meter, manual compaction, follow-up suggestions, deferred tool search.
+- **P7-14 (`e7371835`):** personal distribution — published pages, embed widgets (token-gated, revocable), export/import packages, annotation → dataset → approved eval loop.
+- **P7-15 (`e496c958`) + P7-16 (`6ede22c9`):** graph canvas over the workflow engine (port-drag, typed forms, subgraphs, templates, playground, user-run graph-server lane); local engines — 10-engine fingerprint-verified detection, model linking, fit marks, HF quant inspect/download, llama.cpp lifecycle. No bundled engines.
+- **P7-17 (`bceac74e`):** polish cluster — notify ingress/topic-push, OpenSearch description + focus search, conversational group chat, multi-speaker podcast studio.
+- **P7-UI-1 (`4ff9e8cc`) + P7-UI-2 (`73c9ec51`):** panel-hierarchy composition system, prose cut, density wired; Knowledge grouped (12 → 6 + More), Create de-nested, Settings decomposed, card catalogues.
+- **Docs consolidation:** measured counts — 1057 `/api` routes (153 Phase 7 §13.2 rows added, 0 stale), 99 route modules, 158 tables, 50 Alembic revisions (single head `p717a1b2c3d4`), 362 test files, 134 frontend JS modules, 27 feature tabs, Work 10 / Create 9 / Settings 12 categories × 27 custom sections; drift pins moved honestly with the rows.
+- **State:** P7-18 (new ideas: Proof/Egress ledgers, calibrated abstention, self-improvement loop) and P7-19 (milestone verification) still to come — no Phase 7 suite total claimed yet. White-box/black-box, click-to-run and push remain gated. The 4 Partials stay Partial.
+
 ### Phase 6 — Refine deeper (2026-12-11; complete)
 
 - **Directive:** Abhishek chose "Keep refining more first" (2026-12-11 ~22:22 IST) over starting white-box/black-box. White-box/black-box, click-to-run and push were NOT started; all stay gated. Base `77d7bcb7`, counts unchanged **729/4/0**, local only, no push.

@@ -5040,3 +5040,38 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   smoke 154/0/1, tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL,
   fresh-DB 30/30, P6-B probe 37/37. Ready for white-box/black-box on
   approval.
+
+## 59. Phase 7 — Full extraction of the big ones (2026-12-12, base `cd5181ab`, HEAD `6ede22c9` before docs consolidation)
+
+- Goal: install only Sangam, use everything (Abhishek 2026-12-12);
+  target set open-webui/odysseus/OmniRoute/locally-uncensored/LibreChat/
+  AnythingLLM/Dify/ComfyUI(scoped) + big chat products as research;
+  single-person shape; mobile QR pairing; same-feature pick-or-combine
+  rule; UI inside tabs first-class. Plan/inventories/evidence:
+  `~/workspace/sangam-phase7/`. Counts **729/4/0**, local only, no push.
+- Landed (24 commits): P7-1 `7375b7f3` foreign import/temporary/queue;
+  P7-5 `a72b937a` key pool/cooldown/lockout; P7-2 `aeb8cf87` PATs+TOTP;
+  P7-UI-1 `4ff9e8cc` composition system; P7-10 `0e73a841` programmable
+  automations; P7-8 `5c11634d` calendar; P7-3 `db4b06cd` budgets+ledger;
+  P7-6 `b39d996b` auto models/aliases/quota; P7-9 `98cd3559` email
+  (never auto-send); merge fixes `eb35fad9`/`cc1096c0` (Alembic
+  linearised), `59a7afa9`, `577ab79c` (LanGate `/v1` passthrough);
+  P7-2b `abe37d9b` QR pairing; P7-4 `924d8f7c` ONE SANGAM KEY `/v1`
+  gateway; P7-11 `2de4a3b6` artifact KV/notes/prompt variables;
+  P7-7 `d3f84cce` lossless compression/cache/affinity/relay;
+  P7-12 `f5a77f65` programmatic + OpenAPI tools; P7-UI-2 `73c9ec51`
+  de-nest/decompose Settings; P7-13 `4dc69177` background turns/steer/
+  fork tree/tool search; P7-15 `e496c958` graph canvas;
+  P7-14 `e7371835` publish/embed/packages/annotation-eval;
+  P7-17 `bceac74e` notify/OpenSearch/group chat/podcast;
+  P7-16 `6ede22c9` 10 local engines/HF quant/llama.cpp lifecycle.
+- Docs consolidation (this entry): ARCHITECTURE §3.4 completed to 99
+  route modules, §4.2 IA counts (27 tabs, Work 10, Create 9, Settings
+  12×27), §13.2 +153 rows (904 → 1057, incl. gateway info/aliases +
+  devices pairing request, 0 stale), §13.3 regenerated at 158 tables,
+  50 Alembic revisions (head `p717a1b2c3d4`), 362 test files, 134 JS
+  modules; drift pins moved with the rows. Measured by
+  `scripts/count_docs_numbers.py` + live-route walk, not hand-counted.
+- Not claimed: Phase 7 milestone suite (P7-19 pending), P7-18 new ideas
+  pending. Gated unchanged: white-box/black-box approval, click-to-run
+  Stage 1 vs 2, push. 4 Partials stay.

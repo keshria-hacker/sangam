@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -161,8 +161,8 @@
 │   │   ├── js/
 │   │   │   ├── app.js          # Main bootstrap
 │   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 25 modules (http, markdown, settings_store, i18n, terminal, …)
-│   │   │   └── features/       # 88 files in 34 feature areas (agents, knowledge, create, …)
+│   │   │   ├── shared/         # 27 modules (http, markdown, settings_store, i18n, terminal, …)
+│   │   │   └── features/       # 96 files in 34 feature areas (agents, knowledge, create, …)
 │   │   ├── assets/logo.png     # Sangam brand logo
 │   │   └── package.json        # {"type": "module"} for node --check
 │   ├── config/
@@ -233,7 +233,7 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 37 revisions, single head `f5c0a1b2c3d4` (Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 133-table metadata (75 tables live in route/feature modules, not `models.py` — measured 2026-12-11; the count rose 128 → 130 in Phase 4 P4-E1 — `run_file_snapshots` is new, and `durable_conversations` is now registered through the `backend.api` import chain — and 130 → 133 in Phase F P3-74 with `notify_channels`, `notify_delivery_attempts` and `backup_runs`); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 50 revisions, single head `p717a1b2c3d4` (Phase 7 P7-17 polish cluster; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 158-table metadata (measured 2026-12-12 by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, +25 in Phase 7 — see §15 Phase 7); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -265,7 +265,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 88 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 99 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -275,7 +275,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `agents_routes.py` | Custom agents CRUD (`/agents`) + run (`/agents/{id}/run` SSE) + per-assistant knowledge sources (`/agents/{id}/knowledge-sources`, SG-0720: caller-owned files/projects/notebooks only, excerpts prepended to the run's system prompt) |
 | `analytics_routes.py` | Opt-in analytics (`/analytics/stats`, `/analytics/summary`, `/analytics/my-events`, `/analytics/chat-stream`) |
 | `artifacts_routes.py` | Typed artifacts CRUD (`/artifacts`) + versions |
-| `automations_routes.py` | Scheduled tasks (`/automations`) + scheduled briefings (`/automations/{id}/briefings`, SG-0724: deterministic monitored-updates digest delivered as a chat + delivery row, no model call) |
+| `automations_routes.py` | Scheduled tasks (`/automations`) + scheduled briefings (SG-0724); Phase 7 P7-10 programmable automations: check-first (model only on change), expiry, weekday/weekend schedules, run history (`/automations/{id}/runs`) |
 | `automation_integrations_routes.py` | Result-posting integrations (`/api/automation-integrations`): Slack / GitHub / webhook-out result posts for triggered runs, one attempt row per (integration, run), bounded retries (Phase 3 P3-29) |
 | `chat_audio.py` | Helpers for the chat-stream audio route (WAV validation, custom APIRoute) — no routes of its own |
 | `chat_media.py` | Helpers for generated tool images in chat (`generated_tool_image`, prune) — no routes of its own |
@@ -292,7 +292,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `data_analysis_routes.py` | Datasets + runs (`/data-analysis/*`) |
 | `deep_routes.py` | Council/debate/hive/hooks/worktrees/personas/lessons (`/teams/council/*`, `/teams/debate/*`) |
 | `durable_tasks_routes.py` | Durable task queue (`/durable-tasks/*`) — enqueue/claim/complete/fail/cancel/retry + document-progress checkpoints (Phase 3 P3-21) |
-| `devices_routes.py` | LAN pairing + devices (`/devices/*`) |
+| `devices_routes.py` | LAN pairing + devices (`/devices/*`); Phase 7 P7-2b adds request-bound QR pairing (`POST /devices/pairing/request`, public, secret/code + host approval) and same-origin frontend serving via LanGate |
 | `devqa_routes.py` | Dev & QA helpers (`/devqa/*`: node catalogue, workflow templates, spec checks, cassette replay) |
 | `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) + IR import/export + type catalogue (`/diagrams/types`, `/diagrams/import-ir`, `/diagrams/export-svg`, `/diagrams/export-png`) (Phase 3 P3-10) |
 | `document_capability_routes.py` | Document capabilities (`/documents/summarize`, extract-structured, compare, report, synthesize, segments) |
@@ -302,7 +302,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `failure_modes_routes.py` | Failure-mode skills (`/projects/{project_id}/grill|glossary|diagnose|handoff`) — grill interview, per-project glossary, diagnosing-bugs run mode, handoff doc (Phase 3 P3-54) |
 | `features_routes.py` | Feature flags (`/features`, toggles) |
 | `files_routes.py` | Document upload (validation → storage → extraction → RAG index) |
-| `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) + provider-model scoring against this machine (Phase 3 P3-19: `GET /models/recommend`, `GET /models/advisor/providers`) |
+| `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) + provider-model scoring (Phase 3 P3-19); Phase 7 P7-16 adds 10-engine local detection/linking, fit marks, HF quant inspect/download, llama.cpp lifecycle + local-files (`/models/hf/*`, `/models/llama-cpp/*`, `/models/local-files`) |
 | `figures_routes.py` | Isometric explainer figures (`/figures/*`) — built-in examples + figure-model validation/audit (Phase 3 P3-23) |
 | `gateway_routes.py` | Smart gateway (`/gateway/status`, config, sync) |
 | `goals_routes.py` | Goals + tasks (`/goals`, `/tasks`) |
@@ -352,12 +352,23 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `teams_routes.py` | Multi-agent teams (`/teams`, `/teams/run`, `/teams/run/stream` SSE, `/teams/retry-agent`) |
 | `team_mailbox_routes.py` | Team mailbox + kanban board + live per-agent monitor (`/api/teams/{team_id}/mailbox`, `/api/teams/{team_id}/board`, `/api/teams/{team_id}/monitor`, `/api/crew/runs/{crew_id}/monitor` — Phase 3 P3-31) |
 | `voice_routes.py` | Voice TTS/STT/VAD/ask (`/voice/*`, incl. `/voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) |
-| `workflows_routes.py` | Workflows (`/workflows/*`: preview, CRUD, runs, pause/resume, run export `GET …/runs/{run_id}/export` as `sangam-workflow-run/1` JSON attachment). Pause/cancel re-read the run after recording the flag: a run that finished in the meantime returns 409 `run already finished (<status>)` instead of a 202 that looks like success (OPT-6, 2026-12-08). The `loop` node yields to the event loop every 1000 items so a long loop cannot starve control endpoints (OPT-6). |
+| `workflows_routes.py` | Workflows (`/workflows/*`: preview, CRUD, runs, pause/resume, run export `GET …/runs/{run_id}/export` as `sangam-workflow-run/1` JSON attachment). Phase 7 P7-15 graph canvas adds typed node catalogue, templates, playground step, rerun-plan and user-run graph-server lane (`/workflows/catalog|templates|playground/step|external/*`, `/workflows/{id}/runs/{run_id}/rerun-plan`). Pause/cancel re-read the run after recording the flag: a run that finished in the meantime returns 409 `run already finished (<status>)` instead of a 202 that looks like success (OPT-6, 2026-12-08). The `loop` node yields to the event loop every 1000 items so a long loop cannot starve control endpoints (OPT-6). |
 
 | `ambient_routes.py` | Ambient approval strip + templates (Phase F P3-72): approval feed/Always/inline answers (`/approvals/strip`, `/approvals/{id}/always`, `/approvals/questions`, `/approvals/{id}/answer`), repo-agent + routine templates (`/repo-agent-templates`, `/routine-templates`) |
 | `evidence_routes.py` | Evidence gates (Phase F P3-73): typed evidence validation (`/evidence/validate`, `/evidence/verification-template`), library tool catalog + practice fixtures (`/library/tool-catalog`, `/library/practice-fixtures`) |
 | `ops_routes.py` | Notification channels, backups, host resources (Phase F P3-74): multi-channel notifications (`/notifications/channels[/{channel}[/test|/deliveries]]`, secrets encrypted, masked only), backups (`/backups/run`, `/backups`) |
 | `review_routes.py` | Review mechanisms (Phase F P3-75): RAG diagnosis, citation validation, panel regroup, release brief, audit chain, skill proposals (proposal-only apply), scope-creep (`/review/*`) |
+| `account_security_routes.py` | Personal API tokens + TOTP 2FA (Phase 7 P7-2): scoped hashed revocable tokens (`/security/api-tokens`), TOTP enrol/verify/disable (`/security/totp/*`) |
+| `artifact_kv_routes.py` | Artifact KV storage (Phase 7 P7-11): owner-scoped key-value per artifact + atomic batch (`/artifacts/{id}/kv`, `/kv/entry`, `/kv/batch`) |
+| `budget_routes.py` | Budgets + usage ledger (Phase 7 P7-3): policy, preflight, all-modality analytics + CSV (`/budgets`, `/budgets/preflight`, `/budgets/usage[.csv]`) |
+| `calendar_routes.py` | Calendar core (Phase 7 P7-8): events/recurrence/exceptions, subscriptions, iCal import/export, reminders (`/calendar/*`) |
+| `chat_depth_routes.py` | Chat depth (Phase 7 P7-13): background turns + steer/cancel, fork tree, context meter, manual compaction, follow-up suggestions, deferred tool search (`/background-turns/*`, `/chats/{id}/tree|context|compact`, `/tools/search`) |
+| `context_efficiency_routes.py` | Context efficiency (Phase 7 P7-7): lossless-compression preview/stats, raw retrieve, exact-cache invalidate (`/context-efficiency/*`) |
+| `distribution_routes.py` | Personal distribution (Phase 7 P7-14): published pages, embed widgets, packages, annotation→eval loop (`/distribution/*`) + public token-gated page/embed (`/public/*`, public router) |
+| `email_routes.py` | Email (Phase 7 P7-9): IMAP accounts/sync, folders/messages/attachments, triage, reply drafts, explicit confirmed send (`/email/*`) |
+| `gateway_v1_routes.py` | ONE SANGAM KEY gateway (Phase 7 P7-4): OpenAI-compatible `/v1/models`, `/v1/models/{id}`, `/v1/chat/completions`, `/v1/embeddings` at app root (outside `/api`, so no §13.2 rows for `/v1/*`), PAT-auth + budget-checked; `/gateway/info` + `PUT /gateway/aliases` are the §13.2 rows |
+| `polish_routes.py` | Polish cluster (Phase 7 P7-17): notify ingress (`/notify`), public OpenSearch description (`/opensearch.xml`), focus search (`/search`, `/search/focus-presets`), group chats (`/group-chats/*`), podcast studio (`/podcasts/*`) |
+| `tools_routes.py` | Programmatic + OpenAPI tools (Phase 7 P7-12): sandboxed programmatic tool calling (`/tools/programmatic/*`), OpenAPI tool-server import/test/call (`/tools/openapi/servers/*`) |
 
 `api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before. Where handler names collide across route modules (`get_run`/`list_runs`/`create_run`), the historically surviving unqualified binding is preserved and every shadowed handler is also exposed under a qualified alias (`runs_get_run`, `security_list_runs`, `data_analysis_create_run`, …) — Phase 6 P6-A; route registration is by decorator side effect and unaffected.
 
@@ -485,22 +496,22 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | Top-level destination | Opens | Contains |
 |-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
-| **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
-| **Create** | `create.*` | 10 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data, Writing Studio (Phase 3 P3-6), Motion (Phase 3 P3-41). |
+| **Work** | `work.*` | 10 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Calendar (P7-8), Email (P7-9), Dev & QA. |
+| **Create** | `create.*` | 9 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More): Documents, Image, Voice, Design, Media, Data, Diagrams, Writing, Motion. |
 | **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
 | **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 24 custom sections (Provider API keys, Model catalog, Doctor, Usage, Model Fit, Evaluation tasks, Push notifications, Backups, …).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 27 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
-**Feature tabs — 25** (`features/tabs/features.js`, one registry; a feature tab
+**Feature tabs — 27** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):
 
 | Destination | Feature tabs |
 |-------------|--------------|
-| Work (8) | Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA |
+| Work (10) | Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Calendar, Email, Dev & QA |
 | Create (8) | Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data |
 | Knowledge (3) | Files, Research, Projects |
 | Settings (1) | Models |
@@ -517,12 +528,12 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 124 modules total (verified by
+feature owns its own DOM, state, and logic. 134 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
-`features/create/writing_studio.js`; later batches brought the total to 124 —
-1 `app.js` + 3 `core/` + 88 `features/` + 25 `shared/` + 7 `vendor/`.)
+`features/create/writing_studio.js`; Phase 7 brought the total to 134 —
+1 `app.js` + 3 `core/` + 96 `features/` + 27 `shared/` + 7 `vendor/`, measured 2026-12-12.)
 
 **Core** (`js/core/`):
 | Module | Responsibility |
@@ -1332,7 +1343,7 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (347 test files: unit,
+The test suite is a single unified tree at `tests/` (362 test files: unit,
 `integration/`, `e2e/`, `manual/`). Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
@@ -1345,7 +1356,7 @@ loggers, and stale e2e locators from OPT-7 labels plus the OPT-8 features cache
 + integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. At Phase 2C batch REF-15 (final deep verification, 2026-12-08) the reconciled
 suite is **3,631 passed / 108 skipped / 0 unreconciled failures (3,739 collected)** — sixths + integration, logs
-`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 P6-G (2026-12-11) reconciled **5,656 passed-equivalent / 0 real failures / 112 skipped**. The backend package is importable via the path setup in
+`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 P6-G (2026-12-11) reconciled **5,656 passed-equivalent / 0 real failures / 112 skipped**. Phase 7 batches P7-1…P7-17 + P7-UI-1/2 each landed with their own new/neighbour tests and probes (evidence in `~/workspace/sangam-phase7/evidence/`); the Phase 7 milestone reconciled suite is P7-19 and has NOT run yet — no Phase 7 suite total is claimed. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
 Representative modules:
@@ -1374,7 +1385,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 124 frontend JS files (1 `app.js` + 3 `core/` + 88 `features/` + 25 `shared/` + 7
+all 134 frontend JS files (1 `app.js` + 3 `core/` + 96 `features/` + 27 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -2398,6 +2409,159 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 
 - About: `GET /api/about` (version, changelog parsed live from repo-root `CHANGELOG.md`, the allowlisted in-repo documents, and a support note naming the in-app documentation plus the project repository `https://github.com/keshria-hacker/sangam` — no support e-mail or status URL exists, so none is claimed) and `GET /api/about/doc/{name}` (allowlist only: `changelog`, `credits`, `notice`, `architecture`). The Settings > General About section renders it, with documents opening in-app.
 - Telemetry: anonymous performance telemetry is opt-in and off by default. The persisted path (`analytics.record_event`) records only when the `FEATURE_ANALYTICS` flag is on AND the caller's `analyticsOptIn` is `true`, failing closed otherwise; the only persisted performance sample is the bounded `ChatStreamSample` schema (counts only, extra fields forbidden). The in-memory provider ledger (`contracts.TelemetryLedger`: provider, model, latency, token counts, cost, success, redacted error category, request correlation id — never message content, user identifiers, file contents or provider keys) is recorded at the single chat-stream USAGE site only when the caller's opt-in resolves true for that stream (`chat_stream_routes.telemetry_opted_in_for_user`, one shared helper with the persisted path). Inspection is local-only: `GET /analytics/my-events` returns the caller's own recorded events; nothing is ever sent to a network endpoint.
+| DELETE | `/api/artifacts/{artifact_id}/kv` | Yes | Clear artifact kv (Phase 7 P7-11) |
+| GET | `/api/artifacts/{artifact_id}/kv` | Yes | List artifact kv (Phase 7 P7-11) |
+| POST | `/api/artifacts/{artifact_id}/kv/batch` | Yes | Atomic batch: every op applies or none does (one transaction). (Phase 7 P7-11) |
+| DELETE | `/api/artifacts/{artifact_id}/kv/entry` | Yes | Delete artifact kv entry (Phase 7 P7-11) |
+| GET | `/api/artifacts/{artifact_id}/kv/entry` | Yes | Get artifact kv entry (Phase 7 P7-11) |
+| PUT | `/api/artifacts/{artifact_id}/kv/entry` | Yes | Set artifact kv entry (Phase 7 P7-11) |
+| GET | `/api/automations/{automation_id}/runs` | Yes | Run history with state diffs (P7-10), newest first, capped. |
+| GET | `/api/background-turns/{turn_id}` | Yes | Get background turn (Phase 7 P7-13) |
+| POST | `/api/background-turns/{turn_id}/cancel` | Yes | Cancel background turn (Phase 7 P7-13) |
+| POST | `/api/background-turns/{turn_id}/steer` | Yes | Steer background turn (Phase 7 P7-13) |
+| GET | `/api/budgets` | Yes | The caller's budget policy + current day/month spend. (Phase 7 P7-3) |
+| PUT | `/api/budgets` | Yes | Replace the caller's budget policy (all-null clears caps). (Phase 7 P7-3) |
+| POST | `/api/budgets/preflight` | Yes | Dry-run the worst-case estimate + cap check for one call. (Phase 7 P7-3) |
+| GET | `/api/budgets/usage` | Yes | All-modality ledger analytics for the caller (p95, cache, …). (Phase 7 P7-3) |
+| GET | `/api/budgets/usage.csv` | Yes | The caller's own ledger rows as CSV (bounded, newest last). (Phase 7 P7-3) |
+| GET | `/api/calendar/events` | Yes | Expanded occurrences overlapping [start, end) (default: next 30d). (Phase 7 P7-8) |
+| POST | `/api/calendar/events` | Yes | Create calendar event (Phase 7 P7-8) |
+| DELETE | `/api/calendar/events/{event_id}` | Yes | Delete calendar event (Phase 7 P7-8) |
+| GET | `/api/calendar/events/{event_id}` | Yes | Get calendar event (Phase 7 P7-8) |
+| PUT | `/api/calendar/events/{event_id}` | Yes | Update calendar event (Phase 7 P7-8) |
+| DELETE | `/api/calendar/events/{event_id}/exceptions` | Yes | Remove event exception (Phase 7 P7-8) |
+| POST | `/api/calendar/events/{event_id}/exceptions` | Yes | Skip one occurrence of a recurring event (adds an exdate). (Phase 7 P7-8) |
+| GET | `/api/calendar/export.ics` | Yes | Export calendar (Phase 7 P7-8) |
+| POST | `/api/calendar/import` | Yes | Import .ics text (JSON ``{ics_text}`` or a raw text/calendar body). (Phase 7 P7-8) |
+| POST | `/api/calendar/reminders/run` | Yes | Fire the caller's due reminders now (the loop does this minutely). (Phase 7 P7-8) |
+| GET | `/api/calendar/subscriptions` | Yes | List subscriptions (Phase 7 P7-8) |
+| POST | `/api/calendar/subscriptions` | Yes | Create subscription (Phase 7 P7-8) |
+| DELETE | `/api/calendar/subscriptions/{sub_id}` | Yes | Delete subscription (Phase 7 P7-8) |
+| POST | `/api/calendar/subscriptions/{sub_id}/sync` | Yes | Sync one subscription (Phase 7 P7-8) |
+| POST | `/api/chat/temporary/stream` | Yes | Stream one temporary-chat reply, persisting nothing (P7-1). |
+| POST | `/api/chats/import/preview` | Yes | Count what an import file holds, without writing anything (P7-1). |
+| GET | `/api/chats/{chat_id}/background-turns` | Yes | List background turns (Phase 7 P7-13) |
+| POST | `/api/chats/{chat_id}/background-turns` | Yes | Start (or queue behind the running turn) a detached reply. (Phase 7 P7-13) |
+| POST | `/api/chats/{chat_id}/compact` | Yes | Compact chat (Phase 7 P7-13) |
+| GET | `/api/chats/{chat_id}/context` | Yes | Chat context (Phase 7 P7-13) |
+| POST | `/api/chats/{chat_id}/follow-up-suggestions` | Yes | Follow up suggestions (Phase 7 P7-13) |
+| GET | `/api/chats/{chat_id}/tree` | Yes | Chat tree (Phase 7 P7-13) |
+| POST | `/api/context-efficiency/cache/invalidate` | Yes | Context efficiency cache invalidate (Phase 7 P7-7) |
+| POST | `/api/context-efficiency/preview` | Yes | Context efficiency preview (Phase 7 P7-7) |
+| GET | `/api/context-efficiency/raw/{raw_id}` | Yes | The retained original behind a ``[sangam:raw id=…]`` marker. (Phase 7 P7-7) |
+| GET | `/api/context-efficiency/stats` | Yes | Context efficiency stats (Phase 7 P7-7) |
+| POST | `/api/devices/pairing/request` | **No** (public/token-gated) | Request pairing (Phase 7 P7-2b) |
+| POST | `/api/distribution/annotations` | Yes | Thumbs + correction on one assistant reply (feeds the eval loop). (Phase 7 P7-14) |
+| GET | `/api/distribution/embeds` | Yes | List embeds (Phase 7 P7-14) |
+| POST | `/api/distribution/embeds` | Yes | Create embed (Phase 7 P7-14) |
+| DELETE | `/api/distribution/embeds/{widget_id}` | Yes | Revoke embed (Phase 7 P7-14) |
+| PUT | `/api/distribution/embeds/{widget_id}` | Yes | Update embed (Phase 7 P7-14) |
+| GET | `/api/distribution/eval-loop/datasets` | Yes | List datasets (Phase 7 P7-14) |
+| POST | `/api/distribution/eval-loop/datasets` | Yes | Collect thumbs/corrections into an (unapproved) eval dataset. (Phase 7 P7-14) |
+| DELETE | `/api/distribution/eval-loop/datasets/{dataset_id}` | Yes | Delete dataset (Phase 7 P7-14) |
+| GET | `/api/distribution/eval-loop/datasets/{dataset_id}` | Yes | Get dataset (Phase 7 P7-14) |
+| POST | `/api/distribution/eval-loop/datasets/{dataset_id}/approve` | Yes | Approve dataset (Phase 7 P7-14) |
+| PATCH | `/api/distribution/eval-loop/datasets/{dataset_id}/cases/{case_id}` | Yes | Patch case (Phase 7 P7-14) |
+| GET | `/api/distribution/eval-loop/datasets/{dataset_id}/results` | Yes | Dataset results (Phase 7 P7-14) |
+| POST | `/api/distribution/eval-loop/datasets/{dataset_id}/run` | Yes | Run an APPROVED dataset against models; deterministic scoring. (Phase 7 P7-14) |
+| POST | `/api/distribution/packages/export` | Yes | Export package (Phase 7 P7-14) |
+| POST | `/api/distribution/packages/import` | Yes | Import package (Phase 7 P7-14) |
+| GET | `/api/distribution/pages` | Yes | List pages (Phase 7 P7-14) |
+| POST | `/api/distribution/pages` | Yes | Publish page (Phase 7 P7-14) |
+| DELETE | `/api/distribution/pages/{page_id}` | Yes | Revoke page (Phase 7 P7-14) |
+| POST | `/api/distribution/pages/{page_id}/republish` | Yes | Fresh snapshot + fresh token (the old link dies immediately). (Phase 7 P7-14) |
+| GET | `/api/email/accounts` | Yes | List email accounts (Phase 7 P7-9) |
+| POST | `/api/email/accounts` | Yes | Create email account (Phase 7 P7-9) |
+| DELETE | `/api/email/accounts/{account_id}` | Yes | Delete email account (Phase 7 P7-9) |
+| PUT | `/api/email/accounts/{account_id}` | Yes | Update email account (Phase 7 P7-9) |
+| POST | `/api/email/accounts/{account_id}/sync` | Yes | Sync email account (Phase 7 P7-9) |
+| POST | `/api/email/accounts/{account_id}/test` | Yes | Test email account (Phase 7 P7-9) |
+| GET | `/api/email/drafts` | Yes | List email drafts (Phase 7 P7-9) |
+| POST | `/api/email/drafts` | Yes | Create email draft (Phase 7 P7-9) |
+| DELETE | `/api/email/drafts/{draft_id}` | Yes | Delete email draft (Phase 7 P7-9) |
+| PUT | `/api/email/drafts/{draft_id}` | Yes | Update email draft (Phase 7 P7-9) |
+| POST | `/api/email/drafts/{draft_id}/send` | Yes | Explicit user send. Requires confirm=true (UI confirm dialog). (Phase 7 P7-9) |
+| GET | `/api/email/folders` | Yes | List email folders (Phase 7 P7-9) |
+| GET | `/api/email/messages` | Yes | List email messages (Phase 7 P7-9) |
+| GET | `/api/email/messages/{message_id}` | Yes | Get email message (Phase 7 P7-9) |
+| GET | `/api/email/messages/{message_id}/attachments/{attachment_id}` | Yes | Download email attachment (Phase 7 P7-9) |
+| POST | `/api/email/messages/{message_id}/flags` | Yes | Local seen/flagged state (not pushed back to IMAP in this batch). (Phase 7 P7-9) |
+| POST | `/api/email/messages/{message_id}/reply-draft` | Yes | Reply draft (optionally AI-written). NEVER sends. (Phase 7 P7-9) |
+| POST | `/api/email/messages/{message_id}/triage` | Yes | Triage email message (Phase 7 P7-9) |
+| POST | `/api/email/triage` | Yes | Triage email bulk (Phase 7 P7-9) |
+| PUT | `/api/gateway/aliases` | Yes | Gateway put aliases (Phase 7 P7-4) |
+| GET | `/api/gateway/info` | Yes | What Settings → Security → Your Sangam key renders. (Phase 7 P7-4) |
+| GET | `/api/group-chats` | Yes | List groups (Phase 7 P7-17) |
+| POST | `/api/group-chats` | Yes | Create group (Phase 7 P7-17) |
+| DELETE | `/api/group-chats/{group_id}` | Yes | Delete group (Phase 7 P7-17) |
+| GET | `/api/group-chats/{group_id}` | Yes | Get group (Phase 7 P7-17) |
+| PATCH | `/api/group-chats/{group_id}` | Yes | Patch group (Phase 7 P7-17) |
+| POST | `/api/group-chats/{group_id}/messages/{message_id}/redo` | Yes | Redo one speaker's reply; the old text stays in its versions. (Phase 7 P7-17) |
+| POST | `/api/group-chats/{group_id}/turn` | Yes | Send one user message; participants reply in speaking order. (Phase 7 P7-17) |
+| POST | `/api/models/hf/download` | Yes | Hf download (Phase 7 P7-16) |
+| GET | `/api/models/hf/downloads/{job_id}` | Yes | Hf download status (Phase 7 P7-16) |
+| POST | `/api/models/hf/downloads/{job_id}/cancel` | Yes | Hf download cancel (Phase 7 P7-16) |
+| POST | `/api/models/hf/inspect` | Yes | Hf inspect (Phase 7 P7-16) |
+| GET | `/api/models/llama-cpp/logs` | Yes | Llama cpp logs (Phase 7 P7-16) |
+| POST | `/api/models/llama-cpp/start` | Yes | Llama cpp start (Phase 7 P7-16) |
+| GET | `/api/models/llama-cpp/status` | Yes | Llama cpp status (Phase 7 P7-16) |
+| POST | `/api/models/llama-cpp/stop` | Yes | Llama cpp stop (Phase 7 P7-16) |
+| GET | `/api/models/local-files` | Yes | GGUF files Sangam downloaded (LOCAL_MODELS_DIR), with fit marks. (Phase 7 P7-16) |
+| POST | `/api/notebooks/{nb_id}/notes/{note_id}/rewrite` | Yes | AI-rewrite a note (or an exact selection of it) — P7-11. |
+| GET | `/api/notes` | Yes | The caller's notes across every notebook (P7-11 attach picker). |
+| GET | `/api/notify` | Yes | The caller's externally-posted notifications, newest first. (Phase 7 P7-17) |
+| POST | `/api/notify` | Yes | Post one notification into the caller's inbox. (Phase 7 P7-17) |
+| GET | `/api/opensearch.xml` | **No** (public/token-gated) | Opensearch description (Phase 7 P7-17) |
+| GET | `/api/podcasts` | Yes | List podcasts (Phase 7 P7-17) |
+| POST | `/api/podcasts` | Yes | Create podcast (Phase 7 P7-17) |
+| GET | `/api/podcasts/profiles` | Yes | Podcast profiles (Phase 7 P7-17) |
+| DELETE | `/api/podcasts/{episode_id}` | Yes | Delete podcast (Phase 7 P7-17) |
+| GET | `/api/podcasts/{episode_id}` | Yes | Get podcast (Phase 7 P7-17) |
+| PATCH | `/api/podcasts/{episode_id}` | Yes | Patch podcast (Phase 7 P7-17) |
+| POST | `/api/podcasts/{episode_id}/lines/{index}/audio` | Yes | Render one script line (per-speaker voice check / redo lane). (Phase 7 P7-17) |
+| POST | `/api/podcasts/{episode_id}/render` | Yes | Render the whole episode to one audio file via the TTS lane. (Phase 7 P7-17) |
+| POST | `/api/podcasts/{episode_id}/script/generate` | Yes | Generate podcast script (Phase 7 P7-17) |
+| POST | `/api/prompts/render` | Yes | Render ``{{variables}}`` in an ad-hoc body (templates, preview). (Phase 7 P7-11) |
+| GET | `/api/public/embed.js` | **No** (public/token-gated) | Embed script (Phase 7 P7-14) |
+| POST | `/api/public/embed/{widget_id}/chat` | **No** (public/token-gated) | Embed chat (Phase 7 P7-14) |
+| GET | `/api/public/page` | **No** (public/token-gated) | Public page shell (Phase 7 P7-14) |
+| POST | `/api/public/page` | **No** (public/token-gated) | Public page content (Phase 7 P7-14) |
+| POST | `/api/routing/auto` | Yes | Preview what an auto/combo/alias model would pick right now (Phase 7 P7-6) |
+| GET | `/api/routing/quota` | Yes | Live provider-reported quota per linked provider (P7-6). |
+| POST | `/api/routing/quota/refresh` | Yes | Routing quota refresh (Phase 7 P7-6) |
+| GET | `/api/search` | Yes | Focused search route (Phase 7 P7-17) |
+| GET | `/api/search/focus-presets` | Yes | Search focus presets (Phase 7 P7-17) |
+| GET | `/api/security/api-tokens` | Yes | List api tokens (Phase 7 P7-2) |
+| POST | `/api/security/api-tokens` | Yes | Create api token (Phase 7 P7-2) |
+| DELETE | `/api/security/api-tokens/{token_id}` | Yes | Revoke api token (Phase 7 P7-2) |
+| GET | `/api/security/totp` | Yes | Totp status (Phase 7 P7-2) |
+| POST | `/api/security/totp/disable` | Yes | Totp disable (Phase 7 P7-2) |
+| POST | `/api/security/totp/enroll` | Yes | Totp enroll (Phase 7 P7-2) |
+| POST | `/api/security/totp/verify` | Yes | Totp verify (Phase 7 P7-2) |
+| POST | `/api/settings/providers/{provider_id}/keys` | Yes | Add another key to the caller's pool for a provider (P7-5). |
+| DELETE | `/api/settings/providers/{provider_id}/keys/{key_id}` | Yes | Remove one pool key (siblings keep serving). (Phase 7 P7-5) |
+| PATCH | `/api/settings/providers/{provider_id}/keys/{key_id}` | Yes | Edit one pool key: label/priority/enabled, replace its secret (Phase 7 P7-5) |
+| POST | `/api/settings/providers/{provider_id}/keys/{key_id}/reenable` | Yes | Manually re-enable a terminal/cooled/model-locked key (P7-5). |
+| GET | `/api/tools/openapi/servers` | Yes | List servers (Phase 7 P7-12) |
+| POST | `/api/tools/openapi/servers` | Yes | Import server (Phase 7 P7-12) |
+| DELETE | `/api/tools/openapi/servers/{server_id}` | Yes | Delete server (Phase 7 P7-12) |
+| PATCH | `/api/tools/openapi/servers/{server_id}` | Yes | Patch server (Phase 7 P7-12) |
+| POST | `/api/tools/openapi/servers/{server_id}/call` | Yes | Call server operation (Phase 7 P7-12) |
+| PATCH | `/api/tools/openapi/servers/{server_id}/operations/{operation_id}` | Yes | Patch operation (Phase 7 P7-12) |
+| POST | `/api/tools/openapi/servers/{server_id}/test` | Yes | Test server (Phase 7 P7-12) |
+| GET | `/api/tools/programmatic/catalog` | Yes | Programmatic catalog (Phase 7 P7-12) |
+| POST | `/api/tools/programmatic/run` | Yes | Programmatic run (Phase 7 P7-12) |
+| GET | `/api/tools/search` | Yes | Deferred tool search (Phase 7 P7-13) |
+| GET | `/api/workflows/catalog` | Yes | Typed node catalogue the canvas palette/forms render from. (Phase 7 P7-15) |
+| PUT | `/api/workflows/external/config` | Yes | Save (or clear, with an empty URL) the caller's graph server. (Phase 7 P7-15) |
+| GET | `/api/workflows/external/jobs/{prompt_id}` | Yes | Poll one queued prompt on the caller's graph server. (Phase 7 P7-15) |
+| GET | `/api/workflows/external/status` | Yes | Honest state of the user-run graph-server lane. (Phase 7 P7-15) |
+| POST | `/api/workflows/external/submit` | Yes | Queue a prompt graph on the caller's own graph server. (Phase 7 P7-15) |
+| POST | `/api/workflows/external/test` | Yes | Probe a candidate graph-server URL without saving it. (Phase 7 P7-15) |
+| POST | `/api/workflows/playground/step` | Yes | Step a (possibly unsaved) graph by N nodes; persists nothing. (Phase 7 P7-15) |
+| GET | `/api/workflows/templates` | Yes | Starter templates gallery (definitions, not yet saved). (Phase 7 P7-15) |
+| POST | `/api/workflows/templates/{template_id}/instantiate` | Yes | Create a real workflow from a gallery template. (Phase 7 P7-15) |
+| POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-plan` | Yes | Rerun plan (Phase 7 P7-15) |
 
 ### 13.3 Database Schema
 
@@ -2505,19 +2669,28 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 
 | Table | Defined in |
 | --- | --- |
+| `account_budgets` | `mainfiles/backend/budgets.py` |
 | `agent_approvals` | `mainfiles/backend/hooks.py` |
 | `agent_runs` | `mainfiles/backend/models.py` |
 | `analytics_events` | `mainfiles/backend/models.py` |
+| `annotation_eval_cases` | `mainfiles/backend/distribution.py` |
+| `annotation_eval_datasets` | `mainfiles/backend/distribution.py` |
+| `annotation_eval_results` | `mainfiles/backend/distribution.py` |
 | `approach_reuses` | `mainfiles/backend/run_memory.py` |
 | `arena_results` | `mainfiles/backend/models.py` |
+| `artifact_kv_entries` | `mainfiles/backend/models.py` |
 | `artifact_versions` | `mainfiles/backend/models.py` |
 | `artifacts` | `mainfiles/backend/models.py` |
 | `auth_sessions` | `mainfiles/backend/models.py` |
 | `automation_integrations` | `mainfiles/backend/automation_integrations.py` |
+| `automation_runs` | `mainfiles/backend/models.py` |
 | `automations` | `mainfiles/backend/models.py` |
+| `background_turns` | `mainfiles/backend/models.py` |
 | `backup_runs` | `mainfiles/backend/backup_jobs.py` |
 | `blind_preferences` | `mainfiles/backend/models.py` |
 | `briefing_deliveries` | `mainfiles/backend/models.py` |
+| `calendar_events` | `mainfiles/backend/calendar_events.py` |
+| `calendar_subscriptions` | `mainfiles/backend/calendar_events.py` |
 | `chat_generated_media` | `mainfiles/backend/models.py` |
 | `chat_generated_media_ownership` | `mainfiles/backend/models.py` |
 | `chat_media_references` | `mainfiles/backend/models.py` |
@@ -2540,6 +2713,12 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `diagram_brands` | `mainfiles/backend/diagrams.py` |
 | `durable_conversations` | `mainfiles/backend/durable_conversations.py` |
 | `durable_tasks` | `mainfiles/backend/durable_tasks.py` |
+| `email_accounts` | `mainfiles/backend/email_inbox.py` |
+| `email_attachments` | `mainfiles/backend/email_inbox.py` |
+| `email_drafts` | `mainfiles/backend/email_inbox.py` |
+| `email_messages` | `mainfiles/backend/email_inbox.py` |
+| `embed_usage` | `mainfiles/backend/distribution.py` |
+| `embed_widgets` | `mainfiles/backend/distribution.py` |
 | `embedding_consistency` | `mainfiles/backend/embedding_guard.py` |
 | `engineering_pipelines` | `mainfiles/backend/engineering_pipeline.py` |
 | `engineering_stages` | `mainfiles/backend/engineering_pipeline.py` |
@@ -2548,6 +2727,8 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `goals` | `mainfiles/backend/goal_models.py` |
 | `gotify_channels` | `mainfiles/backend/gotify.py` |
 | `gotify_delivery_attempts` | `mainfiles/backend/gotify.py` |
+| `group_conversations` | `mainfiles/backend/polish_cluster.py` |
+| `group_messages` | `mainfiles/backend/polish_cluster.py` |
 | `hook_approvals` | `mainfiles/backend/hook_monitor.py` |
 | `hunt_brain_endpoints` | `mainfiles/backend/hunt_campaign.py` |
 | `hunt_campaign_findings` | `mainfiles/backend/hunt_campaign.py` |
@@ -2577,14 +2758,17 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `notify_channels` | `mainfiles/backend/notify_channels.py` |
 | `notify_delivery_attempts` | `mainfiles/backend/notify_channels.py` |
 | `observations` | `mainfiles/backend/memory/observations.py` |
+| `openapi_tool_servers` | `mainfiles/backend/models.py` |
 | `paired_devices` | `mainfiles/backend/lan_pairing.py` |
 | `password_reset_tokens` | `mainfiles/backend/models.py` |
 | `pbl_sessions` | `mainfiles/backend/learn/pbl.py` |
 | `pending_pairings` | `mainfiles/backend/lan_pairing.py` |
+| `personal_api_tokens` | `mainfiles/backend/account_security.py` |
 | `phone_approval_tokens` | `mainfiles/backend/phone_approval.py` |
 | `pipeline_chain_reviews` | `mainfiles/backend/spec_chain.py` |
 | `pipeline_review_packages` | `mainfiles/backend/spec_chain.py` |
 | `pipeline_task_runs` | `mainfiles/backend/spec_chain.py` |
+| `podcast_episodes` | `mainfiles/backend/polish_cluster.py` |
 | `project_documents` | `mainfiles/backend/models.py` |
 | `project_files` | `mainfiles/backend/models.py` |
 | `project_members` | `mainfiles/backend/models.py` |
@@ -2595,7 +2779,9 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `projects` | `mainfiles/backend/models.py` |
 | `prompt_versions` | `mainfiles/backend/models.py` |
 | `provider_keys` | `mainfiles/backend/models.py` |
+| `provider_model_lockouts` | `mainfiles/backend/models.py` |
 | `provider_role_defaults` | `mainfiles/backend/models.py` |
+| `published_pages` | `mainfiles/backend/distribution.py` |
 | `quality_criteria` | `mainfiles/backend/quality_loop.py` |
 | `quality_datasets` | `mainfiles/backend/quality_loop.py` |
 | `quality_measurements` | `mainfiles/backend/quality_loop.py` |
@@ -2629,7 +2815,10 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `team_verdicts` | `mainfiles/backend/team_pipeline.py` |
 | `tool_call_journal` | `mainfiles/backend/run_guardrails.py` |
 | `tool_permissions` | `mainfiles/backend/models.py` |
+| `totp_credentials` | `mainfiles/backend/account_security.py` |
+| `totp_recovery_codes` | `mainfiles/backend/account_security.py` |
 | `uploaded_files` | `mainfiles/backend/models.py` |
+| `usage_ledger` | `mainfiles/backend/budgets.py` |
 | `user_preferences` | `mainfiles/backend/models.py` |
 | `users` | `mainfiles/backend/models.py` |
 | `watched_files` | `mainfiles/backend/kb_sync.py` |
@@ -2639,7 +2828,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 133 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 158 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 ### 13.4 Startup Sequence
 
@@ -2727,7 +2916,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -2839,3 +3028,108 @@ White-box/black-box verification and click-to-run remain gated.
   profile dialog completed with `aria-modal`; reconciled verification as
   above, with split-run artifacts proven standalone and no single green
   full run claimed.
+
+### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-17 + P7-UI-1/2 landed, milestone P7-19 pending)
+
+Goal (Abhishek): **install only Sangam, use everything** — no other software
+needed for any feature. Target set (ideas only unless licence allows adapt,
+credits in `THIRD_PARTY_NOTICES.md` + ADAPTED_CODE_REGISTER.md, no
+names/branding in product): open-webui, odysseus, OmniRoute (MIT),
+locally-uncensored, LibreChat (MIT), AnythingLLM, Dify, ComfyUI (scoped:
+graph-authoring UX only), plus big chat products (ChatGPT/Codex/Claude/
+Gemini/Grok/Copilot) as feature research. Same-feature variants were
+compared and the best picked or combined. Single-person shape throughout;
+team/multi-user deprioritised (owner-scoping stays as security).
+Counts stay **729/4/0**; local only, no push. Measured at consolidation
+(base `6ede22c9`, `scripts/count_docs_numbers.py` + live-route walk):
+**1057 `/api` routes** (§13.2 rows, pin 904 → 1057, 153 added, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **99 route
+modules**, **158 tables**, **50 Alembic revisions** (single head
+`p717a1b2c3d4`), **362 test files**, **134 frontend JS modules**,
+27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
+Library 5, Settings 12 categories × 27 custom sections. No Phase 7
+milestone suite total is claimed — P7-19 (reconciled suite + smoke/tabs/
+slop/gates/fresh-DB) and P7-18 (new ideas: Proof/Egress ledgers,
+calibrated abstention extension, self-improvement loop) are still to come.
+White-box/black-box, click-to-run and push remain gated.
+
+New subsystems, by batch (landed hashes on `integration/full-program`;
+per-batch evidence `~/workspace/sangam-phase7/evidence/P7-*.md`):
+
+- **P7-1 `7375b7f3` foreign chat import + temporary chat + message queue:**
+  ChatGPT/Claude/Gemini export parsers (visible branch only, skipped parts
+  counted), preview-before-import, no-save temporary stream, queue during
+  streaming.
+- **P7-2 `aeb8cf87` security foundation:** scoped personal API tokens
+  (hashed, revocable) + stdlib TOTP 2FA with recovery codes
+  (`account_security.py`, 3 tables) — prerequisite for LAN/API exposure.
+- **P7-2b `abe37d9b` mobile QR pairing:** same-origin frontend serving,
+  LanGate, request-bound host approval, cookie device token; phone on the
+  same LAN pairs by QR (`POST /api/devices/pairing/request`, public).
+- **P7-3 `db4b06cd` budgets + usage ledger:** soft/hard daily+monthly caps
+  enforced on sends, worst-case preflight, all-modality `usage_ledger`
+  with p95/cache/savings analytics + CSV (`budgets.py`).
+- **P7-4 `924d8f7c` ONE SANGAM KEY:** inbound OpenAI-compatible `/v1`
+  gateway (`/v1/models`, `/v1/chat/completions`, `/v1/embeddings`) over
+  Sangam models/agents/combos/aliases, PAT-auth, budget-checked; user adds
+  provider/local keys once inside Sangam and uses one Sangam key + base
+  URL everywhere (`gateway_v1_routes.py`; `GET /api/gateway/info`,
+  `PUT /api/gateway/aliases`).
+- **P7-5 `a72b937a` routing resilience:** multi-key pool per provider
+  (priority + LRU rotation), per-connection cooldown, per-model lockout,
+  terminal states with manual re-enable.
+- **P7-6 `b39d996b` auto models + quota telemetry:** selectable
+  `auto/cheap|fast|coding|thrifty`, combo strategies, model aliases,
+  routing decision shown, live provider quota (honest "unknown").
+- **P7-7 `d3f84cce` context efficiency:** lossless-only compression
+  (dedup, tabular JSON, command-aware truncation + raw-retrieve marker),
+  opt-in and fidelity-measured; exact-match response cache, prompt-cache
+  affinity, context-relay handoff on fallback. Lossy engines skipped.
+- **P7-8 `5c11634d` calendar core:** events/recurrence (DST-correct,
+  exdates), reminders, iCal import/subscribe/export, model tools
+  (`calendar_events.py`, stdlib only). CalDAV deferred.
+- **P7-9 `98cd3559` email:** IMAP inbox, triage, reply drafts, explicit
+  confirmed send — never auto-sends (`email_inbox.py`, stdlib only,
+  encrypted app passwords, SSRF-validated hosts).
+- **P7-10 `0e73a841` programmable automations:** check-first actions
+  (URL/file/internal), model only on change, persisted state, expiry,
+  weekday/weekend schedules, run history with state diffs.
+- **P7-11 `2de4a3b6` artifact KV + notes:** scoped artifact key-value
+  storage + JS bridge (atomic batch, caps), attach-note-to-chat, note
+  AI-rewrite, prompt `{{variables}}` rendering.
+- **P7-12 `f5a77f65` programmatic tools:** sandboxed Python calling
+  approved tools (AST allowlist, isolated process, rlimits) + OpenAPI
+  tool-server import (spec → approved operations).
+- **P7-13 `4dc69177` chat depth:** background turns (detached, steer,
+  cancel, queue), conversation fork tree, context meter, manual
+  compaction, follow-up suggestions, deferred tool search. OTEL/Langfuse
+  export and MCP Apps shape deferred honestly.
+- **P7-14 `e7371835` personal distribution:** published pages and embed
+  widgets (token-gated public routes, revocation kills the link),
+  export/import packages, annotation → dataset → approved eval loop.
+  Publish-as-API is the P7-4 gateway (agent-as-model).
+- **P7-15 `e496c958` graph canvas:** port-drag connect, typed config
+  forms, subgraphs, templates gallery, playground step, rerun-plan
+  preview over the existing workflow engine; user-run graph-server lane
+  (no bundled engine, no model zoo).
+- **P7-16 `6ede22c9` local engines:** 10-engine detection (fingerprint-
+  verified, never guessed), model linking, fit marks, HF quant
+  inspect → confirm → fit-checked download, llama.cpp serve lifecycle
+  for a binary already present. No bundled/installed engines.
+- **P7-17 `bceac74e` polish cluster:** topic-push/notify ingress,
+  OpenSearch description + focus search presets, conversational group
+  chat (speaking order, per-speaker redo), multi-speaker podcast studio.
+- **P7-UI-1 `4ff9e8cc` + P7-UI-2 `73c9ec51` inside-tabs UI:** panel
+  hierarchy composition system, prose cut, density wired, Knowledge
+  landing/grouping (12 → 6 + More), Create de-nested, Settings
+  decomposed, card catalogues. UI inside tabs was the named weakness;
+  tab structure itself unchanged.
+- Merge fixes between batches: `eb35fad9`, `cc1096c0` (Alembic chain
+  linearised P7-1>5>2>10>8>3>9), `59a7afa9`, `577ab79c` (LanGate static
+  passthrough for `/v1`).
+
+Explicit skips honoured: SSO/RBAC empire, Postgres/Redis scaling,
+subscription-as-API/stealth/proxies, lossy compression, bundled engines,
+diffusion model zoo, marketplace hosting. Deferred honestly per batch
+evidence (CalDAV, OTEL export, OpenSearch suggestions, quick-notes/
+activity-feed/GitHub-KB-sync follow-ups, podcast music beds).

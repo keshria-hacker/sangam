@@ -346,7 +346,17 @@ def test_docs_table_matches_live_routes():
     # reader (1) (awesome-llm-apps candidates, #37) — pin moves
     # 880 -> 894; the §13.2 table rows land with the coordinator's
     # doc consolidation.
-    assert len(live) == 904, f"expected 904 live routes, found {len(live)}"
+    # Phase 7 (2026-12-12): +153 routes — P7-1 import/temporary (2),
+    # P7-2 tokens/TOTP (7), P7-2b pairing request (1), P7-3 budgets (5),
+    # P7-4 gateway info/aliases (2; /v1/* is outside /api), P7-5 key
+    # pool (4), P7-6 auto/quota (3), P7-7 context-efficiency (4),
+    # P7-8 calendar (14), P7-9 email (19), P7-10 automation runs (1),
+    # P7-11 artifact KV/notes/prompt render (9), P7-12 tools (9),
+    # P7-13 chat depth (10), P7-14 distribution + public (23),
+    # P7-15 workflows canvas/external (10), P7-16 local engines (9),
+    # P7-17 polish (21) — pin moves 904 -> 1057; the 153 §13.2 rows
+    # land in this same docs consolidation (0 stale rows measured).
+    assert len(live) == 1057, f"expected 1057 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -398,7 +408,10 @@ def test_docs_table_matches_live_routes():
     # ARCHITECTURE.md, so the table pin moves 869 -> 880 too.
     # Coordinator (2026-12-11): the 14 P3-75 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 880 -> 894 too.
-    assert len(table) == 904, f"expected 904 §13.2 rows, found {len(table)}"
+    # Phase 7 docs consolidation (2026-12-12): the 153 Phase 7 §13.2
+    # rows landed in ARCHITECTURE.md, so the table pin moves
+    # 904 -> 1057 too.
+    assert len(table) == 1057, f"expected 1057 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -468,9 +481,9 @@ def test_ia_counts_match_architecture():
     # arrangement — the doc update is the coordinator's.
     expected = {
         "top_level_destinations": 5,
-        "feature_tabs": 25,
-        "work_sections": 8,
-        "create_subviews": 10,
+        "feature_tabs": 27,
+        "work_sections": 10,
+        "create_subviews": 9,
         "knowledge_sections": 12,
         "library_tabs": 5,
         "settings_categories": 12,
@@ -495,8 +508,14 @@ def test_ia_counts_match_architecture():
         # NOTE (coordinator, 2026-12-11): P3-74 added the Backups and
         # notification-channels sections in Settings, so
         # settings_custom_sections 22 -> 24 on the merged tree.
-        "settings_custom_sections": 24,
-        "frontend_js_files": 124,
+        # NOTE (Phase 7, 2026-12-12): feature_tabs 25 -> 27 (Work
+        # Calendar P7-8 + Email P7-9), work_sections 8 -> 10 (same),
+        # create_subviews 10 -> 9 (P7-UI-2 de-nest), settings custom
+        # sections 24 -> 27 (Budgets P7-3, Security P7-2/P7-4,
+        # Distribution P7-14), frontend_js_files 124 -> 134;
+        # ARCHITECTURE.md §4.2/§4.3 updated in the same consolidation.
+        "settings_custom_sections": 27,
+        "frontend_js_files": 134,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
