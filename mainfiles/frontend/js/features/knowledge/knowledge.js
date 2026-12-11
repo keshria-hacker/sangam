@@ -877,10 +877,14 @@ function renderStats(bodyEl) {
   const { graphData } = knowledgeStates.get(bodyEl);
   const s = graphData.stats || {};
   // R-17: singularise at count 1 ("1 chats" -> "1 chat").
+  // P4-A4 (F-P2-23, D-P4-A4-2): the code chip is labelled as the current
+  // view — "0 code" read as a global count even though the code graph was
+  // simply off. Memories/documents/chats are always in the view, so only
+  // the code chip (gated by the "Include code graph" toggle) needs it.
   const SINGULAR = { memories: 'memory', documents: 'document', code: 'code', chats: 'chat' };
   bodyEl.querySelector('#knStats').innerHTML = ['memories', 'documents', 'code', 'chats'].map((t) => `
-    <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}">
-      <i class="fa-solid fa-circle"></i> ${s[t] || 0} ${(s[t] || 0) === 1 ? SINGULAR[t] : t}
+    <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}"${t === 'code' ? ' title="Code nodes in this view — turn on “Include code graph” to show them"' : ''}>
+      <i class="fa-solid fa-circle"></i> ${s[t] || 0} ${(s[t] || 0) === 1 ? SINGULAR[t] : t}${t === 'code' ? ' in view' : ''}
     </span>`).join('');
 }
 

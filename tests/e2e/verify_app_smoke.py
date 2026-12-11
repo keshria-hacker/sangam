@@ -5363,7 +5363,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # REF-9 (D-REF-17): Runs links to the Workflows tab
             # instead of mirroring its runs — the fixture workflow
             # lives in the Workflows section's list.
-            work.get_by_role('button', name='See workflow runs in Workflows').click()
+            work.get_by_role('button', name='See workflow runs', exact=True).click()
             expect(work.locator('#wfList')).to_contain_text('Activity fixture workflow')
             print('PASS: Runs searches and opens recorded run steps through the real API', flush=True)
             work.locator('[data-worksection="agents"]').click()

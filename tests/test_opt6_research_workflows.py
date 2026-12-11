@@ -438,7 +438,7 @@ def test_intro_copy_lists_real_node_types():
     # The intro was restructured in the tabs-refine round: the top
     # paragraph describes the code node ("restricted expressions only")
     # and the node-type list lives in the Canvas "How workflows work"
-    # details as "Nodes (16): ...". Both halves still pin the same
+    # explainer as "Nodes (16): ...". Both halves still pin the same
     # honesty contract — every listed type is real, no invented type.
     intro = re.search(r"Build step-by-step automations.*?</p>", js, re.DOTALL).group(0)
     assert "restricted expressions" in intro

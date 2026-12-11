@@ -36,7 +36,7 @@ async function renderCodeAgentView(bodyEl) {
   bodyEl.innerHTML = `
     <div class="code-agent">
       <div class="ca-input-row">
-        <textarea id="caTask" rows="3" placeholder="Describe the coding task — e.g. 'Add input validation to the signup form and write a test'…" aria-label="Coding task"></textarea>
+        <textarea id="caTask" rows="3" placeholder="Describe the coding task, e.g. add input validation and a test" aria-label="Coding task"></textarea>
         <div class="ca-controls">
           <label class="ca-iter">Max steps
             <select id="caIters" class="provider-key-input">
@@ -86,7 +86,7 @@ async function renderCodeAgentView(bodyEl) {
       <p class="settings-hint" data-ca-phase role="status"></p>
       <section class="ca-debt" aria-label="Shortcut debt ledger">
         <h3>Debt ledger</h3>
-        <p class="settings-hint"><code>shortcut:</code> comments harvested from the workspace, ranked with debt that has no upgrade trigger first. Resolve starts a Code Agent run with the fix.</p>
+        <p class="settings-hint">Comments marked <code>shortcut:</code> in your code are harvested here, ranked with debt that has no upgrade trigger first. Resolve starts a Code Agent run with the fix.</p>
         <button class="btn-secondary btn-sm" id="caDebtLoad" type="button">Load debt ledger</button>
         <p class="settings-hint" id="caDebtStatus" role="status"></p>
         <div id="caDebtList" data-debt-list></div>

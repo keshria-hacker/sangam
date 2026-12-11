@@ -165,7 +165,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'outputStyle', label: 'Output style', description: 'Default response style.', type: 'select',
     options: OUTPUT_STYLE_OPTIONS,
     default: 'normal', category: 'writing' },
-  { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time. Edit only — use the Clean up AI clichés preview Detect mode to audit without rewriting.', type: 'boolean',
+  { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time; Detect mode in the preview audits without rewriting.', type: 'boolean',
     default: false, category: 'writing' },
   // P3-58 "Concise replies" style pack (10-rule action-first output
   // discipline): lead with the next action, numbered steps, one next

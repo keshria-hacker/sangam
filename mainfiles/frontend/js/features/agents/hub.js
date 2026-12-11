@@ -92,6 +92,9 @@ export async function renderAgentHub(bodyEl) {
         </details>
       </div>
       <div id="hubFormWrap"></div>
+      <!-- P4-A4 (F-P2-25): your agents first, the catalogue second. -->
+      <h4 class="hub-section-title">My agents</h4>
+      <div class="hub-grid" id="hubMine"><p class="settings-hint">Loading…</p></div>
       <h4 class="hub-section-title">Built-in agents</h4>
       <div class="hub-grid" id="hubBuiltins"></div>
       <h4 class="hub-section-title">Agent templates</h4>
@@ -108,8 +111,6 @@ export async function renderAgentHub(bodyEl) {
         </label>
       </div>
       <div class="hub-grid" id="hubTemplates"><p class="settings-hint">Loading…</p></div>
-      <h4 class="hub-section-title">My agents</h4>
-      <div class="hub-grid" id="hubMine"><p class="settings-hint">Loading…</p></div>
       <div id="hubRunWrap"></div>
     </div>`;
 
@@ -843,6 +844,8 @@ async function openRunPanel(bodyEl, target) {
 // Sub-views: Agents (hub) | Teams | Compare | Runs | Approvals.
 // Teams and Compare were separate tabs; Runs is now only a link to the
 // Runs (no duplicate list); Approvals shows the policy.
+// P4-A4 (F-P2-31): the Runs sub-view is labelled "Agent runs" — Work's
+// Runs tab is the same word for a different destination.
 // ---------------------------------------------------------------------------
 
 const AGENT_SUBVIEWS = [
@@ -854,7 +857,7 @@ const AGENT_SUBVIEWS = [
   // the compare seam, so it is a sub-view of this page, not a new
   // feature tab (feature-tab count stays 25).
   { id: 'prompt-ide', label: 'Prompt IDE', icon: 'fa-flask' },
-  { id: 'runs',      label: 'Runs',      icon: 'fa-clock-rotate-left' },
+  { id: 'runs',      label: 'Agent runs', icon: 'fa-clock-rotate-left' },
   { id: 'automations', label: 'Automations', icon: 'fa-clock' },
   { id: 'approvals', label: 'Approvals', icon: 'fa-shield-halved' },
 ];

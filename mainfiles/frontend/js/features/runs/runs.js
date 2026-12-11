@@ -213,14 +213,17 @@ export function renderRunsTab(bodyEl) {
         <button type="button" class="btn-secondary" data-history-retry hidden>Retry run history</button>
         <div data-history-results></div>
       </div>
-      <div class="runs-links">
-        <span class="settings-hint">Also in:</span>
-        <button type="button" class="btn-secondary" data-runs-link="artifacts">See all artifacts in Artifacts</button>
-        <button type="button" class="btn-secondary" data-runs-link="media">See media jobs in Media jobs</button>
-        <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs in Workflows</button>
-      </div>
       <h3 id="qualityTitle">Quality loop</h3>
       <div id="qualityLoop" role="region" aria-labelledby="qualityTitle"><p class="settings-hint">Loading…</p></div>
+      <!-- P4-A4 (F-P2-33): the runs themselves first; the cross-links are a
+           footer, not the top of the page. (F-P2-34): no tautologies — the
+           destination is named once. -->
+      <div class="runs-links">
+        <span class="settings-hint">Also in:</span>
+        <button type="button" class="btn-secondary" data-runs-link="artifacts">See all artifacts</button>
+        <button type="button" class="btn-secondary" data-runs-link="media">See media jobs</button>
+        <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs</button>
+      </div>
     </section>`;
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
   const history = { query: '', kind: '', offset: 0, controller: null, detailController: new AbortController() };
@@ -1232,7 +1235,7 @@ function deriveReplayStages(steps, upTo, run, band) {
         if (stageStatus === 'completed') { status = 'done'; outputs = boardStripOutput(step.content) || null; }
         else if (stageStatus === 'skipped') { status = 'skipped'; outputs = boardStripOutput(step.content) || null; }
         else status = terminal ? 'interrupted' : 'active';
-      }
+      } else if (terminal) status = 'skipped'; // P4-A4 (F-P2-27): never started in a finished run
       const quality = id === 'test' && band && band.test_status && band.test_status !== 'unknown'
         ? { test_status: band.test_status } : null;
       const card = { id, title: id.charAt(0).toUpperCase() + id.slice(1), status, inputs: previousOutput, outputs, provider: run.model, cost_usd_so_far: cost, quality };
@@ -1253,7 +1256,7 @@ function deriveReplayStages(steps, upTo, run, band) {
     if (last) {
       outputs = String(last.content || '').slice(0, 500) || null;
       status = terminal || id !== lastStage ? 'done' : 'active';
-    }
+    } else if (terminal) status = 'skipped'; // P4-A4 (F-P2-27): never reached in a finished run
     return { id, title: id.charAt(0).toUpperCase() + id.slice(1), status, inputs: null, outputs, provider: run.model, cost_usd_so_far: cost, quality: null };
   });
 }

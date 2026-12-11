@@ -926,7 +926,10 @@ button[data-notifications-bell]{position:relative;}
 .notifications-panel-header{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-5);}
 .notifications-panel-header strong{flex:1; font-size:var(--text-sm); color:var(--text-primary);}
 /* FIN-5 (M-P53): inbox cross-link to briefing deliveries. */
-.notifications-panel-footer{margin:var(--space-6) 0 0;}
+.notifications-panel-footer{margin:var(--space-6) 0 0; display:flex; flex-direction:column; gap:var(--space-5);}
+/* P4-A4 (F-P2-21): one visible line under each footer button. */
+.notif-action p{margin:var(--space-2) 0 0;}
+.notif-action-hint{margin:0 0 var(--space-5);}
 .notifications-panel [data-notifications-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
 .notif-item{border-top:1px solid var(--border-soft); padding-top:var(--space-5);}
 .notif-item strong{display:block; font-size:var(--text-sm); color:var(--text-primary);}

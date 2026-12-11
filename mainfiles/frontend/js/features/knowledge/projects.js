@@ -16,6 +16,9 @@ export async function renderProjectsWorkspace(body) {
       <label>Project <select class="provider-key-input"></select></label>
       <label><input type="checkbox" data-show-archived> Show archived projects</label>
       <label><input type="checkbox" data-show-shared> Show projects shared with me</label>
+      <!-- P4-A4 (F-P2-24): a small list of existing projects above the form —
+           the select alone hid what exists. Clicking a name opens it. -->
+      <ul data-project-list></ul>
       <form data-project-editor class="field-stack">
         <label>Name <input class="provider-key-input" maxlength="80" required></label>
         <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
@@ -165,6 +168,7 @@ export async function renderProjectsWorkspace(body) {
       </section>
     </section>`;
   const projects = body.querySelector('select');
+  const projectList = body.querySelector('[data-project-list]');
   const showArchived = body.querySelector('[data-show-archived]');
   const showShared = body.querySelector('[data-show-shared]');
   const editor = body.querySelector('[data-project-editor]');
@@ -419,6 +423,34 @@ export async function renderProjectsWorkspace(body) {
     fillOptions(projects, showShared.checked ? 'Choose a shared project' : archived ? 'Choose an archived project' : 'New project',
       rows.map((project) => [project.id, project.name]));
     projects.value = id;
+    // P4-A4 (F-P2-24): the list above the form — name + one line (the
+    // first line of its instructions). Clicking a name opens it through
+    // the select's own change path, draft guard included.
+    projectList.replaceChildren(...rows.map((project) => {
+      const item = document.createElement('li');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'btn-secondary btn-sm';
+      open.textContent = project.name;
+      open.setAttribute('aria-label', `Open project ${project.name}`);
+      open.addEventListener('click', () => {
+        projects.value = project.id;
+        projects.dispatchEvent(new Event('change'));
+      });
+      item.append(open);
+      const line = document.createElement('span');
+      line.className = 'settings-hint';
+      const firstLine = String(project.instructions || '').split('\n')[0].trim();
+      line.textContent = firstLine ? ` — ${firstLine.slice(0, 120)}` : ' — No instructions yet.';
+      item.append(' ', line);
+      return item;
+    }));
+    if (!rows.length) {
+      const empty = document.createElement('li');
+      empty.className = 'settings-hint';
+      empty.textContent = 'No projects yet — create one below.';
+      projectList.append(empty);
+    }
   }
 
   // SG-0732: load a project's members; only the owner sees the add form.

@@ -2536,18 +2536,18 @@ def verify_ref9_canonical_lists(page, url):
     assert 'REF-9 probe document' not in body.inner_text()
     assert 'REF-9 probe agent run' in body.inner_text()
     assert 'REF-9 live agent run' in body.inner_text()
-    for label in ('See all artifacts in Artifacts', 'See media jobs in Media jobs', 'See workflow runs in Workflows'):
-        expect(body.get_by_role('button', name=label)).to_be_visible()
+    for label in ('See all artifacts', 'See media jobs', 'See workflow runs'):
+        expect(body.get_by_role('button', name=label, exact=True)).to_be_visible()
     # The links land in the canonical home showing the same state.
-    body.get_by_role('button', name='See all artifacts in Artifacts').click()
+    body.get_by_role('button', name='See all artifacts', exact=True).click()
     expect(body.get_by_role('tab', name='Artifacts')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('REF-9 probe document')
     page.evaluate("tabs.openToolTab('work.activity')")
-    body.get_by_role('button', name='See media jobs in Media jobs').click()
+    body.get_by_role('button', name='See media jobs', exact=True).click()
     expect(body.get_by_role('tab', name='Track')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('Fixture image failure')
     page.evaluate("tabs.openToolTab('work.activity')")
-    body.get_by_role('button', name='See workflow runs in Workflows').click()
+    body.get_by_role('button', name='See workflow runs', exact=True).click()
     expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('REF-9 probe workflow')
     # Artifacts: each probe artifact listed exactly once, with prune here.
@@ -5167,7 +5167,7 @@ def verify_live_activity(page, url):
         expect(live).not_to_contain_text('app.example.com')
         # REF-9 (D-REF-17): Runs links to the Workflows tab instead
         # of mirroring its runs list.
-        expect(page.get_by_role('button', name='See workflow runs in Workflows')).to_be_visible()
+        expect(page.get_by_role('button', name='See workflow runs', exact=True)).to_be_visible()
         page.evaluate('''() => {
             window.localActivity = activityJobs.startJob({kind:'research', title:'Local review'});
             activityJobs.updateJob(localActivity, {status:'needs-you', progress:0.5});

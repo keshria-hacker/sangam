@@ -133,6 +133,37 @@ def test_terminated_run_with_started_stage_reports_interrupted():
     assert board["replayable"] is True
 
 
+def test_finished_no_tool_run_skips_never_reached_stages():
+    """P4-A4 (F-P2-27): a finished run shows no stage as "pending".
+
+    A run that answers without calling a tool records thought + answer
+    steps and no tool_call step, so Act never appeared — and the board
+    showed it "pending" in a run whose outcome was "done". The
+    derivation is provider-agnostic (only a real tool call lights Act),
+    so this is not a mock-only artifact: any provider answering without
+    tools records the same step shape. The same holds for a lifecycle
+    run whose later stages never started.
+    """
+    board = _board([
+        {"kind": "thought", "content": "thinking"},
+        {"kind": "answer", "content": "hello"},
+    ], status="done")
+    assert board["shape"] == "loop"
+    assert [s["status"] for s in board["stages"]] == ["done", "skipped", "done"]
+    # A live run keeps "pending" — the stage may still happen.
+    live = _board([
+        {"kind": "thought", "content": "thinking"},
+        {"kind": "answer", "content": "hello"},
+    ], status="running")
+    assert [s["status"] for s in live["stages"]] == ["done", "pending", "active"]
+    # Lifecycle: stages never started in a finished run are skipped too.
+    life = _board(_lifecycle_steps(), status="done")
+    by_id = {s["id"]: s for s in life["stages"]}
+    assert by_id["clarify"]["status"] == "done"
+    assert by_id["design"]["status"] == "interrupted"  # started, not finished
+    assert by_id["plan"]["status"] == "skipped"  # never started
+
+
 def test_waiting_from_unresolved_approval_step():
     steps = [
         {"kind": "thought", "content": "hmm"},

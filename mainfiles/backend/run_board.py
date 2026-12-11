@@ -152,6 +152,10 @@ def _lifecycle_stages(steps: list[dict], *, model: str | None,
                 status = "interrupted"
             else:
                 status = "active"
+        elif run_status in _TERMINAL_RUN_STATUSES:
+            # P4-A4 (F-P2-27): a stage the run never started is not still
+            # waiting once the run is over — it was skipped, not pending.
+            status = "skipped"
         quality = None
         if stage_id == "test" and band.get("test_status") not in (None, "unknown"):
             quality = {"test_status": band["test_status"]}
@@ -182,7 +186,12 @@ def _loop_stages(steps: list[dict], *, model: str | None,
     for stage_id in LOOP_STAGE_IDS:
         last = appeared.get(stage_id)
         if last is None:
-            status = "pending"
+            # P4-A4 (F-P2-27): a stage the run never reached is not still
+            # waiting once the run is over. A no-tool answer records no
+            # tool_call step, so Act stayed "pending" in a finished run —
+            # for any provider, not just the mock: only a real tool call
+            # lights Act. A live run keeps "pending" (it may still act).
+            status = "skipped" if run_status in _TERMINAL_RUN_STATUSES else "pending"
             outputs = None
         elif run_status in _TERMINAL_RUN_STATUSES:
             status = "done"

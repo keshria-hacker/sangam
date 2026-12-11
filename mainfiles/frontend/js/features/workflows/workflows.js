@@ -46,12 +46,15 @@ export async function renderWorkflowsTab(bodyEl) {
         <div id="wfList" class="kn-mem-list"></div>
       </section>
       <section>
-        <h3>Canvas</h3>
-        <div id="wfCanvas"><details class="advanced-section"><summary>How workflows work</summary><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result. Nodes (16): text, transform, retrieve, memory_save, http_fetch, llm, agent, tool, code, condition, loop, crawl, extract, prompt_transform, human_input, skill. Runs are idempotent by key; resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p></details></div>
+        <!-- P4-A4 (F-P2-32, D-P4-A4-3): this section is an explainer until a
+             workflow's Canvas button opens a real canvas — it is labelled
+             as one, and its text is visible, not a collapsed disclosure. -->
+        <h3 id="wfCanvasTitle">How workflows work</h3>
+        <div id="wfCanvas"><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result. Nodes (16): text, transform, retrieve, memory_save, http_fetch, llm, agent, tool, code, condition, loop, crawl, extract, prompt_transform, human_input, skill. Runs are idempotent by key; resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p></div>
       </section>
       <section aria-labelledby="wfRunsTitle">
         <h3 id="wfRunsTitle">Workflow runs</h3>
-        <div id="wfRuns" class="kn-mem-list"><p class="settings-hint">Select a workflow and run it to see runs here.</p></div>
+        <div id="wfRuns" class="kn-mem-list"><p class="settings-hint">Loading recent runs…</p></div>
       </section>
     </div>`;
 
@@ -66,6 +69,7 @@ export async function renderWorkflowsTab(bodyEl) {
     history: bodyEl.querySelector('#wfRuns'),
     title: bodyEl.querySelector('#wfRunsTitle'),
     canvas: bodyEl.querySelector('#wfCanvas'),
+    canvasTitle: bodyEl.querySelector('#wfCanvasTitle'),
     drafts: new Map(), pending: new Set(), status: new Map(), selection: null,
   });
   const fingerprint = () => JSON.stringify([nameInput.value, definitionInput.value]);
@@ -136,6 +140,9 @@ export async function renderWorkflowsTab(bodyEl) {
   });
 
   loadWorkflows(bodyEl);
+  // P4-A4 (F-P2-26): the runs section lists recent runs across all
+  // workflows instead of an empty-state message while runs exist.
+  void loadRecentRuns(bodyEl);
 }
 
 async function loadWorkflows(bodyEl) {
@@ -229,8 +236,7 @@ async function loadWorkflows(bodyEl) {
           syncRunDrafts(state);
           if (state.selection?.id === id) {
             state.selection = null;
-            state.title.textContent = 'Workflow runs';
-            state.history.textContent = 'Select a workflow to see its runs.';
+            void loadRecentRuns(bodyEl);
           }
           if (box.isConnected) void loadWorkflows(bodyEl);
         } catch (error) {
@@ -311,6 +317,44 @@ async function pollRun(bodyEl, workflow, runId) {
     if (['succeeded', 'failed', 'cancelled', 'awaiting_input', 'paused', 'interrupted'].includes(data.status)) {
       if (state.selection?.id === workflowId) void loadRuns(bodyEl, workflow);
       return;
+    }
+  }
+}
+
+// P4-A4 (F-P2-26): recent runs across all workflows (GET /workflow-runs,
+// the Activity endpoint — no new backend needed). Renders only while no
+// workflow is selected, so a late response never clobbers a selected
+// workflow's runs; the per-workflow Runs button still drills into one
+// workflow's full list.
+async function loadRecentRuns(bodyEl) {
+  const state = workflowViews.get(bodyEl);
+  const { history: box, title } = state;
+  const request = Symbol();
+  state.recentRequest = request;
+  if (state.selection) return;
+  title.textContent = 'Workflow runs';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading recent runs…</p>';
+  const ownsBox = () => box.isConnected && state.selection === null && state.recentRequest === request;
+  try {
+    const data = await (await apiFetch('/workflow-runs?limit=5')).json();
+    if (!ownsBox()) return;
+    const runs = data.runs || [];
+    if (!runs.length) {
+      box.innerHTML = '<p class="settings-hint">No workflow runs yet — run a workflow to see them here.</p>';
+      return;
+    }
+    box.innerHTML = '<p class="settings-hint">Recent runs across all workflows — open a workflow’s Runs to see all of its runs.</p>'
+      + runs.map((r) => {
+        const summary = r.summary
+          ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} awaiting input` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
+          : '';
+        const when = r.started_at ? new Date(r.started_at).toLocaleString() : '';
+        return `<div class="kn-mem"><span class="kn-mem-content"><strong>${escapeHtml(r.status)}</strong> · ${escapeHtml(r.workflow_name)}${summary ? `<br>${escapeHtml(summary)}` : ''}${when ? `<br>${escapeHtml(when)}` : ''}</span></div>`;
+      }).join('');
+  } catch {
+    if (ownsBox()) {
+      box.innerHTML = '<p class="settings-hint" role="status">Could not load recent runs.</p><button class="btn-secondary" type="button">Retry recent runs</button>';
+      box.querySelector('button').addEventListener('click', () => loadRecentRuns(bodyEl));
     }
   }
 }
@@ -596,6 +640,9 @@ async function openCanvas(bodyEl, workflowId) {
   }
 
   function render() {
+    // P4-A4 (F-P2-32, D-P4-A4-3): a real canvas is open now, so the
+    // section heading says so instead of the explainer title.
+    if (state.canvasTitle) state.canvasTitle.textContent = `Canvas · ${wf.name}`;
     box.innerHTML = `
       <div class="wf-canvas-head">
         <strong>${escapeHtml(wf.name)}</strong> <span class="settings-hint">v${wf.version || 1} · drag nodes to move them; click one to edit it. On a small screen, scroll inside the canvas to reach nodes off to the side.</span>

@@ -92,10 +92,14 @@ const CRITERION_TYPES = [
 const INT_CRITERION_TYPES = new Set(['max_steps', 'min_steps', 'max_tokens']);
 const NUMBER_CRITERION_TYPES = new Set(['max_steps', 'min_steps', 'max_tokens', 'max_cost_usd']);
 
-function criterionRowHtml() {
+function criterionRowHtml(criterion) {
+  // P4-A4 (F-P2-28): a saved criterion pre-fills its row (selected type
+  // + value); no argument keeps the blank row.
+  const type = criterion?.type || 'expected_content';
+  const value = criterion?.value ?? '';
   return `<div data-criterion-row>
-    <select name="type" class="provider-key-input" aria-label="Criterion type">${CRITERION_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('')}</select>
-    <input type="text" name="value" class="provider-key-input" maxlength="200" required placeholder="value" aria-label="Criterion value">
+    <select name="type" class="provider-key-input" aria-label="Criterion type">${CRITERION_TYPES.map((t) => `<option value="${t}"${t === type ? ' selected' : ''}>${t}</option>`).join('')}</select>
+    <input type="text" name="value" class="provider-key-input" maxlength="200" required placeholder="value" aria-label="Criterion value" value="${escapeHtml(String(value))}">
     <button type="button" class="btn-secondary" data-quality-remove-criterion aria-label="Remove criterion">Remove</button>
   </div>`;
 }
@@ -166,6 +170,9 @@ export async function renderQualityPanel(container) {
         <datalist id="quality-capability-list">${capabilityOptions}</datalist>
       </label>
       <div data-criteria-group aria-label="Criteria">${criterionRowHtml()}</div>
+      <!-- P4-A4 (F-P2-28): the current version's criteria load here when a
+           capability is picked — the form is no longer add-only. -->
+      <p class="settings-hint" data-quality-criteria-status role="status"></p>
       <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="criteria" aria-label="Add another criterion">Add criterion</button>
       <button type="submit" class="btn-secondary">Save criteria (new version)</button>
       <p class="settings-hint" data-quality-form-error role="alert"></p>
@@ -222,7 +229,7 @@ export async function renderQualityPanel(container) {
         + ` · delta ${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%</li>`;
     }).join('')}</ul>` : '<p class="settings-hint">No before/after measurements yet. A measurement re-scores one pinned dataset version with the old and the new criteria and records the delta with the version.</p>'}
     <h4>Tool costs</h4>
-    ${tools.length ? `<p class="settings-hint">${tools.filter((t) => t.cost_tier && t.cost_tier !== 'free').length} tool(s) declare a non-free cost tier; ${tools.filter((t) => t.safety_level === 'destructive').length} declare destructive. Full list: ${tools.slice(0, 12).map((t) => `${escapeHtml(String(t.name))} (${escapeHtml(String(t.cost_tier))}/${escapeHtml(String(t.safety_level))})`).join(', ')}${tools.length > 12 ? ` … +${tools.length - 12} more` : ''}</p>` : '<p class="settings-hint">No tools registered.</p>'}`;
+    ${tools.length ? `<details class="advanced-section"><summary>${tools.filter((t) => t.cost_tier && t.cost_tier !== 'free').length} tool(s) declare a non-free cost tier; ${tools.filter((t) => t.safety_level === 'destructive').length} declare destructive — full list (${tools.length} tools)</summary><ul>${tools.map((t) => `<li><strong>${escapeHtml(String(t.name))}</strong> · ${escapeHtml(String(t.cost_tier))} / ${escapeHtml(String(t.safety_level))}</li>`).join('')}</ul></details>` : '<p class="settings-hint">No tools registered.</p>'}`;
   const collectForm = container.querySelector('[data-quality-collect]');
   collectForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -292,6 +299,34 @@ export async function renderQualityPanel(container) {
     } catch (err) {
       if (errorEl) errorEl.textContent = err?.message || String(err);
       showToast({ type: 'error', title: 'Criteria save failed', message: err?.message || String(err) });
+    }
+  });
+  // P4-A4 (F-P2-28): picking a capability loads its current criteria
+  // version into the form — saving then creates the next version. The
+  // load runs on capability change only, so it never clobbers rows the
+  // user is editing for the capability already shown.
+  const capabilityInput = criteriaForm?.elements.capability;
+  capabilityInput?.addEventListener('change', async () => {
+    const group = criteriaForm.querySelector('[data-criteria-group]');
+    const statusEl = criteriaForm.querySelector('[data-quality-criteria-status]');
+    const capability = capabilityInput.value.trim();
+    if (!capability) {
+      group.innerHTML = criterionRowHtml();
+      if (statusEl) statusEl.textContent = '';
+      return;
+    }
+    try {
+      const data = await (await apiFetch(`/quality-loop/capabilities/${encodeURIComponent(capability)}/criteria`)).json();
+      if (!criteriaForm.isConnected || capabilityInput.value.trim() !== capability) return;
+      if (data?.defined && Array.isArray(data.criteria) && data.criteria.length) {
+        group.innerHTML = data.criteria.map((c) => criterionRowHtml(c)).join('');
+        if (statusEl) statusEl.textContent = `Showing criteria v${Number(data.version) || 0} — saving creates v${(Number(data.version) || 0) + 1}.`;
+      } else {
+        group.innerHTML = criterionRowHtml();
+        if (statusEl) statusEl.textContent = 'No saved criteria for this capability yet — saving creates v1.';
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Could not load saved criteria: ${err?.message || String(err)}`;
     }
   });
   const measurementForm = container.querySelector('[data-quality-measurement]');

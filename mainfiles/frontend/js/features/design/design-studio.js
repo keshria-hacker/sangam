@@ -80,7 +80,7 @@ export function renderDesignTab(bodyEl) {
     <div class="design-studio">
       <div class="ds-main">
         <div class="ds-brief-row">
-          <textarea id="dsBrief" rows="2" placeholder="Describe the page — e.g. 'A landing page for a coffee subscription with pricing tiers'…" aria-label="Design brief"></textarea>
+          <textarea id="dsBrief" rows="2" placeholder="Describe the page, e.g. a coffee subscription site" aria-label="Design brief"></textarea>
           <button class="btn-primary" id="dsGenerate" type="button"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate</button>
           <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus"></i> New</button>
           <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
