@@ -73,7 +73,7 @@ from .token_hash import hash_token
 # ---------------------------------------------------------------------------
 
 PAT_PREFIX = "sg_pat_"
-PAT_SCOPES = ("read", "chat", "admin-lite")
+PAT_SCOPES = ("read", "chat", "notify", "admin-lite")
 PAT_PREFIX_LEN = 12  # "sg_pat_" + 5 chars — enough to tell tokens apart
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -173,6 +173,10 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
 
     if method in _SAFE_METHODS:
         return True  # every scope includes read
+    # P7-17: the notify scope may ONLY post into the owner's inbox
+    # (native notification ingress) — nothing else writes.
+    if rel == "/notify" and method == "POST":
+        return "notify" in scopes or "admin-lite" in scopes
     if "admin-lite" in scopes:
         return True
     return (

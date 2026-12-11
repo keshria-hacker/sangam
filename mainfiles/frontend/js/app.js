@@ -485,6 +485,8 @@ export async function startApplication() {
     import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => {});
     // OPT-7 (D-OPT7-6): notifications bell (sidebar footer + mobile topbar).
     import('./features/notifications/notifications.js').then((m) => m.initNotifications()).catch(() => {});
+    // P7-17: /?q=… browser search-engine entry opens focused search.
+    import('./features/polish/polish.js').then((m) => m.initSearchEntry()).catch(() => {});
     // P3-72: approval strip under the tab strip (5s poll, live-runs interval).
     import('./features/approvals/strip.js').then((m) => m.initApprovalStrip()).catch(() => {});
     // Command palette (Ctrl+P).

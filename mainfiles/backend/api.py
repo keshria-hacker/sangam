@@ -214,6 +214,7 @@ from .api_routes import artifact_kv_routes  # noqa: F401 — P7-11 artifact KV s
 from .api_routes import tools_routes  # noqa: F401 — P7-12 programmatic + OpenAPI tools
 from .api_routes import chat_depth_routes  # noqa: F401 — P7-13 background turns/fork tree/compact/follow-ups/tool search
 from .api_routes import distribution_routes  # noqa: F401 — P7-14 publish/embed/packages/annotation-eval
+from .api_routes import polish_routes  # noqa: F401 — P7-17 notify ingress/OpenSearch/group chat/podcast
 # P3-45: importing the module registers the setup-preset endpoints
 # (GET /presets, POST /presets/{name}/preview|apply|undo).
 from .api_routes import setup_presets_routes  # noqa: F401

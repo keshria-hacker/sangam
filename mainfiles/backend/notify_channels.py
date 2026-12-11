@@ -6,7 +6,9 @@ channel after repeated failed deliveries, suppress repeat failure spam);
 no upstream code copied, no names/branding in Sangam. Credit:
 THIRD_PARTY_NOTICES.md + ADAPTED_CODE_REGISTER.md A106.
 
-Channels: Telegram, Discord, Slack, email — each on the P3-66 Gotify
+Channels: Telegram, Discord, Slack, email, and (P7-17) a self-hosted
+topic-push channel (own server + topic, optional access token) — each
+on the P3-66 Gotify
 model (encrypted secret, per-event toggles OFF by default, test action,
 delivery log). This also discharges the #83 second pass (multi-channel
 notifications built once, here). Pushover is deliberately not built
@@ -53,12 +55,13 @@ from .security import decrypt_field, encrypt_field
 
 logger = logging.getLogger("sangam.notify_channels")
 
-CHANNELS = ("telegram", "discord", "slack", "email")
+CHANNELS = ("telegram", "discord", "slack", "email", "ntfy")
 CHANNEL_LABELS = {
     "telegram": "Telegram",
     "discord": "Discord",
     "slack": "Slack",
     "email": "Email",
+    "ntfy": "Topic push (own server)",
 }
 # What the encrypted secret is, per channel (for honest UI copy).
 SECRET_LABELS = {
@@ -66,6 +69,7 @@ SECRET_LABELS = {
     "discord": "Webhook URL",
     "slack": "Webhook URL",
     "email": "SMTP password",
+    "ntfy": "Access token (optional)",
 }
 DELIVERY_RETENTION = 100
 MAX_ERROR_CHARS = 500
@@ -195,7 +199,7 @@ def validate_channel(channel: str, target: str, secret: str | None,  # noqa: PLR
     config = config or {}
     target = (target or "").strip()
     secret = (secret or "").strip()
-    if secret_required and not secret:
+    if secret_required and not secret and channel != "ntfy":
         return f"A {SECRET_LABELS[channel].lower()} is required to configure {CHANNEL_LABELS[channel]}."
     if channel == "telegram":
         if not target:
@@ -217,6 +221,19 @@ def validate_channel(channel: str, target: str, secret: str | None,  # noqa: PLR
                 return "Webhook URL must start with http:// or https:// and include a host."
             if parsed.username or parsed.password:
                 return "Webhook URL must not embed credentials."
+    elif channel == "ntfy":
+        # Own server + topic, opt-in (P7-17): no public default server
+        # is ever assumed — the user names their server explicitly.
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", target):
+            return "A topic (1-64 letters, digits, - or _) is required."
+        server = str(config.get("server_url") or "").strip()
+        if not server:
+            return "Your own server URL is required (no public default is used)."
+        parsed = urlparse(server)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return "Server URL must start with http:// or https:// and include a host."
+        if parsed.username or parsed.password:
+            return "Server URL must not embed credentials."
     elif channel == "email":
         if not _EMAIL_RE.match(target):
             return "A valid recipient email address is required."
@@ -272,9 +289,10 @@ def attempt_out(attempt: NotifyDeliveryAttempt) -> dict:
 # ---------------------------------------------------------------------------
 
 
-async def _http_post_default(url: str, json_body: dict) -> tuple[int, str]:
+async def _http_post_default(url: str, json_body: dict,
+                             headers: dict | None = None) -> tuple[int, str]:
     async with async_client(timeout=TIMEOUT_SECONDS) as client:
-        response = await client.post(url, json=json_body)
+        response = await client.post(url, json=json_body, headers=headers or {})
         return response.status_code, response.text[:2000]
 
 
@@ -308,14 +326,15 @@ _smtp_send = _smtp_send_default
 
 async def send_channel_message(row: NotifyChannel, *, title: str, body: str,  # noqa: PLR0911 — one return per channel/outcome
                                http_post: Any = None,
-                               smtp_send: Any = None) -> tuple[int | None, str | None]:
+                               smtp_send: Any = None,
+                               event_type: str | None = None) -> tuple[int | None, str | None]:
     """Send one message. Returns (http_status, error); error None = sent.
     Never raises; errors have URLs stripped (webhook/token leak guard)."""
     try:
         secret = row.get_secret()
     except Exception:  # noqa: BLE001
         return None, "Stored secret could not be decrypted."
-    if not secret and row.channel != "email":
+    if not secret and row.channel not in ("email", "ntfy"):
         return None, "Channel secret is missing."
     text = f"{title}\n{body}".strip()
     post = http_post or _http_post
@@ -331,6 +350,31 @@ async def send_channel_message(row: NotifyChannel, *, title: str, body: str,  # 
             status, _ = await post(secret, {"content": text[:1900]})
         elif row.channel == "slack":
             status, _ = await post(secret, {"text": text[:4000]})
+        elif row.channel == "ntfy":
+            # Topic-push publish API: POST JSON to the server root
+            # naming the topic; access token (when set) rides as a
+            # Bearer header, never in the URL or the delivery log.
+            server = str(row.config.get("server_url") or "").rstrip("/")
+            if not server or not row.target:
+                return None, "Topic push channel is missing its server or topic."
+            priority = 5 if event_type in (
+                "run_failed", "agent_needs_input", "backup_failed",
+                "system_alert") else 3
+            headers = {"Authorization": f"Bearer {secret}"} if secret else {}
+            try:
+                status, _ = await post(
+                    f"{server}/",
+                    {"topic": row.target, "title": title[:200],
+                     "message": body or title, "priority": priority,
+                     "tags": ["sangam"]},
+                    headers)
+            except TypeError:
+                # Two-arg test transports: headers simply do not ride.
+                status, _ = await post(
+                    f"{server}/",
+                    {"topic": row.target, "title": title[:200],
+                     "message": body or title, "priority": priority,
+                     "tags": ["sangam"]})
         elif row.channel == "email":
             send = smtp_send or _smtp_send
             await asyncio.to_thread(send, row.config, secret, row.target, title, body)
@@ -373,7 +417,8 @@ async def deliver_to_channel(db: Any, row: NotifyChannel, *, event_type: str,  #
     if row.auto_disabled or not row.toggle_for(event_type):
         return None
     http_status, error = await send_channel_message(
-        row, title=title, body=body, http_post=http_post, smtp_send=smtp_send)
+        row, title=title, body=body, http_post=http_post, smtp_send=smtp_send,
+        event_type=event_type)
     row.note_delivery_outcome(error is None)
     attempt = await record_attempt(
         db, user_id=row.user_id, channel=row.channel, event_type=event_type,

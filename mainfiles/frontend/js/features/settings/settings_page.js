@@ -70,7 +70,7 @@ const CUSTOM_SECTIONS = [
   // P3-74 (#55): Telegram/Discord/Slack/email channels + scheduled backups.
   { id: 'notify-channels', category: 'general', label: 'Notification channels', render: renderNotifyChannelsSection,
     description: 'Send alerts to Telegram, Discord, Slack or email, each with its own events.',
-    terms: 'telegram discord slack email notifications channels alerts webhook bot smtp' },
+    terms: 'telegram discord slack email ntfy topic push notifications channels alerts webhook bot smtp' },
   { id: 'backups', category: 'general', label: 'Backups', render: renderBackupsSection,
     description: 'Snapshot the database and vector index to a folder and verify the restore.',
     terms: 'backup restore snapshot retention schedule database chroma folder' },

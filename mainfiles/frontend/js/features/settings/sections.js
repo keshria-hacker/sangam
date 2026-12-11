@@ -1271,6 +1271,11 @@ const CHANNEL_FIELDS = {
   ],
   discord: [{ key: 'secret', label: 'Webhook URL', type: 'password', placeholder: 'Paste webhook URL…' }],
   slack: [{ key: 'secret', label: 'Webhook URL', type: 'password', placeholder: 'Paste webhook URL…' }],
+  ntfy: [
+    { key: 'config.server_url', label: 'Your server URL', type: 'url', placeholder: 'https://push.example.com' },
+    { key: 'target', label: 'Topic', type: 'text', placeholder: 'sangam-alerts' },
+    { key: 'secret', label: 'Access token (optional)', type: 'password', placeholder: 'Paste access token if your server needs one…' },
+  ],
   email: [
     { key: 'target', label: 'Recipient', type: 'email', placeholder: 'you@example.com' },
     { key: 'config.host', label: 'SMTP host', type: 'text', placeholder: 'smtp.example.com' },
@@ -1286,7 +1291,7 @@ export async function renderNotifyChannelsSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Notification channels</h3>
-    <p class="settings-hint">Send alerts to Telegram, Discord, Slack or email. Each channel picks its own events; nothing is sent until you save a channel and switch an event on. A channel that fails 3 deliveries in a row is switched off automatically.</p>
+    <p class="settings-hint">Send alerts to Telegram, Discord, Slack, email, or your own topic-push server (your server + topic; nothing goes to a public default). Each channel picks its own events; nothing is sent until you save a channel and switch an event on. A channel that fails 3 deliveries in a row is switched off automatically.</p>
     <div class="sp-section-body" data-channels-body><p class="settings-hint">Loading…</p></div>
     <p role="status" data-channels-status></p>`;
   container.appendChild(wrap);

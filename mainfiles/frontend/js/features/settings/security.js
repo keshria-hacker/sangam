@@ -23,6 +23,7 @@ console.log('[Module] settings/security.js loaded');
 const SCOPE_LABELS = {
   read: 'Read only — view chats, models and settings; no changes.',
   chat: 'Chat — read, create chats, send messages, and use the /v1 gateway (your Sangam key).',
+  notify: 'Notify only — post notifications into your Sangam inbox (POST /api/notify); nothing else.',
   'admin-lite': 'Admin-lite — use the full API, except account security, provider keys and device pairing.',
 };
 

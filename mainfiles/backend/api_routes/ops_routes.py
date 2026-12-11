@@ -98,6 +98,9 @@ async def put_channel(channel: str, payload: ChannelIn,
         raise HTTPException(status_code=422, detail=error)
     if row is None:
         row = NotifyChannel(user_id=user.id, channel=channel)
+        # P7-17: the topic-push token is optional; store an encrypted
+        # empty secret rather than violating the NOT NULL column.
+        row.set_secret("")
         db.add(row)
     row.target = (payload.target or "").strip()
     if payload.secret and payload.secret.strip():

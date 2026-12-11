@@ -126,6 +126,7 @@ export async function renderAgentHub(bodyEl) {
         <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Automations.</p>
         <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
       </div>
+      <div id="hubGroupChat"></div>
       <div id="hubRunWrap"></div>
     </div>`;
 
@@ -145,6 +146,11 @@ export async function renderAgentHub(bodyEl) {
     });
   });
 
+  // P7-17: conversational group chat section.
+  import('../polish/polish.js').then((m) => {
+    const host = bodyEl.querySelector('#hubGroupChat');
+    if (host && bodyEl.isConnected) return m.renderGroupChatSection(host);
+  }).catch(() => {});
   bodyEl.querySelector('#hubNew')?.addEventListener('click', () => openForm(bodyEl, null));
   bodyEl.querySelector('#hubBuild4')?.addEventListener('click', () => openBuilder4(bodyEl));
   // P3-45: the applied setup preset name is shown where agent defaults

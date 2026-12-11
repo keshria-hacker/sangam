@@ -282,4 +282,9 @@ export async function renderStudioSection(container) {
   }
 
   await loadJobs();
+  // P7-17: multi-speaker podcast studio section.
+  try {
+    const { renderPodcastSection } = await import('../polish/polish.js');
+    if (container.isConnected) await renderPodcastSection(container);
+  } catch { /* studio stays usable without it */ }
 }
