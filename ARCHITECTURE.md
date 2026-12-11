@@ -233,7 +233,7 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 50 revisions, single head `p717a1b2c3d4` (Phase 7 P7-17 polish cluster; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 158-table metadata (measured 2026-12-12 by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, +25 in Phase 7 — see §15 Phase 7); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 51 revisions, single head `p718a1b2c3d4` (Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 162-table metadata (measured 2026-12-12 by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, +29 in Phase 7 — see §15 Phase 7); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -369,6 +369,8 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `gateway_v1_routes.py` | ONE SANGAM KEY gateway (Phase 7 P7-4): OpenAI-compatible `/v1/models`, `/v1/models/{id}`, `/v1/chat/completions`, `/v1/embeddings` at app root (outside `/api`, so no §13.2 rows for `/v1/*`), PAT-auth + budget-checked; `/gateway/info` + `PUT /gateway/aliases` are the §13.2 rows |
 | `polish_routes.py` | Polish cluster (Phase 7 P7-17): notify ingress (`/notify`), public OpenSearch description (`/opensearch.xml`), focus search (`/search`, `/search/focus-presets`), group chats (`/group-chats/*`), podcast studio (`/podcasts/*`) |
 | `tools_routes.py` | Programmatic + OpenAPI tools (Phase 7 P7-12): sandboxed programmatic tool calling (`/tools/programmatic/*`), OpenAPI tool-server import/test/call (`/tools/openapi/servers/*`) |
+| `preferences_routes.py` | Settings/theme/chat perfection (Phase 7 P7-11b): auto title/tags, ghost completion, profile, retrieval tuning/preview (`/chats/{id}/auto-title-tags`, `/composer/complete`, `/user/profile`, `/knowledge/retrieval-*`) |
+| `ledger_routes.py` | New-idea ledgers (Phase 7 P7-18): proof ledger + audit export, egress catalogue/events/preflight, calibrated abstention, self-improvement proposals (`/ledgers/*`) |
 
 `api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before. Where handler names collide across route modules (`get_run`/`list_runs`/`create_run`), the historically surviving unqualified binding is preserved and every shadowed handler is also exposed under a qualified alias (`runs_get_run`, `security_list_runs`, `data_analysis_create_run`, …) — Phase 6 P6-A; route registration is by decorator side effect and unaffected.
 
@@ -502,7 +504,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 27 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, …; P7-UI-2 decomposed Settings into grouped sections).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 29 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Profile & password + Retrieval tuning (P7-11b), Model Fit, Evaluation tasks, Push notifications, Backups, …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
@@ -1385,7 +1387,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 134 frontend JS files (1 `app.js` + 3 `core/` + 96 `features/` + 27 `shared/` + 7
+all 137 frontend JS files (1 `app.js` + 3 `core/` + 99 `features/` + 27 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -2562,6 +2564,31 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | GET | `/api/workflows/templates` | Yes | Starter templates gallery (definitions, not yet saved). (Phase 7 P7-15) |
 | POST | `/api/workflows/templates/{template_id}/instantiate` | Yes | Create a real workflow from a gallery template. (Phase 7 P7-15) |
 | POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-plan` | Yes | Rerun plan (Phase 7 P7-15) |
+| POST | `/api/auth/change-password` | Yes | Change password; revokes other sessions (Phase 7 P7-11b) |
+| POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title/tags, heuristic fallback; custom titles kept without force (Phase 7 P7-11b) |
+| POST | `/api/composer/complete` | Yes | Ghost completion, opt-in gated server-side (Phase 7 P7-11b) |
+| GET | `/api/user/profile` | Yes | Display name/bio/avatar profile (Phase 7 P7-11b) |
+| PUT | `/api/user/profile` | Yes | Update profile (Phase 7 P7-11b) |
+| GET | `/api/knowledge/retrieval-tuning` | Yes | Retrieval tuning settings (Phase 7 P7-11b) |
+| POST | `/api/knowledge/retrieval-preview` | Yes | Score sample docs with tuning values (Phase 7 P7-11b) |
+| GET | `/api/ledgers/proof/message/{message_id}` | Yes | Proof ledger for one answer (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/message/{message_id}/export` | Yes | Audit bundle export JSON/Markdown with integrity hash (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/run/{run_id}` | Yes | Proof ledger for one run (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/catalogue` | Yes | All network uses: trigger/what leaves/to whom/control (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/events` | Yes | Recent egress events, metadata only (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/summary` | Yes | Egress summary by destination/locality (Phase 7 P7-18) |
+| POST | `/api/ledgers/egress/preflight` | Yes | What would leave, to whom, before a run (Phase 7 P7-18) |
+| GET | `/api/ledgers/abstention/decisions` | Yes | Recorded abstention decisions (Phase 7 P7-18) |
+| GET | `/api/ledgers/abstention/calibration` | Yes | Calibration from user verdicts; honest-empty (Phase 7 P7-18) |
+| POST | `/api/ledgers/abstention/{decision_id}/verdict` | Yes | Judge one decision (Phase 7 P7-18) |
+| POST | `/api/ledgers/abstention/check` | Yes | Gate-check preview (Phase 7 P7-18) |
+| GET | `/api/ledgers/improvement/proposals` | Yes | Self-improvement proposals (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/mine` | Yes | Mine judged decisions for threshold proposals (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals` | Yes | Manual threshold proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/approve` | Yes | Approve proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/reject` | Yes | Reject proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/apply` | Yes | Apply approved proposal if pinned eval passes (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/rollback` | Yes | Roll back applied proposal (Phase 7 P7-18) |
 
 ### 13.3 Database Schema
 
@@ -2669,6 +2696,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 
 | Table | Defined in |
 | --- | --- |
+| `abstention_decisions` | `mainfiles/backend/ledgers.py` |
 | `account_budgets` | `mainfiles/backend/budgets.py` |
 | `agent_approvals` | `mainfiles/backend/hooks.py` |
 | `agent_runs` | `mainfiles/backend/models.py` |
@@ -2713,6 +2741,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `diagram_brands` | `mainfiles/backend/diagrams.py` |
 | `durable_conversations` | `mainfiles/backend/durable_conversations.py` |
 | `durable_tasks` | `mainfiles/backend/durable_tasks.py` |
+| `egress_events` | `mainfiles/backend/ledgers.py` |
 | `email_accounts` | `mainfiles/backend/email_inbox.py` |
 | `email_attachments` | `mainfiles/backend/email_inbox.py` |
 | `email_drafts` | `mainfiles/backend/email_inbox.py` |
@@ -2737,7 +2766,9 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `hunt_chains` | `mainfiles/backend/hunt_campaign.py` |
 | `hunt_dry_run_plans` | `mainfiles/backend/hunt_campaign.py` |
 | `hunt_learn_records` | `mainfiles/backend/hunt_campaign.py` |
+| `improvement_proposals` | `mainfiles/backend/ledgers.py` |
 | `integration_post_attempts` | `mainfiles/backend/automation_integrations.py` |
+| `ledger_state` | `mainfiles/backend/ledgers.py` |
 | `media_jobs` | `mainfiles/backend/models.py` |
 | `memory_entities` | `mainfiles/backend/memory/graph.py` |
 | `memory_entity_aliases` | `mainfiles/backend/memory/graph.py` |
@@ -2828,7 +2859,8 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 158 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 162 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+
 
 ### 13.4 Startup Sequence
 
@@ -3029,7 +3061,7 @@ White-box/black-box verification and click-to-run remain gated.
   above, with split-run artifacts proven standalone and no single green
   full run claimed.
 
-### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-17 + P7-UI-1/2 landed, milestone P7-19 pending)
+### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-18 + P7-11b + P7-UI-1/2 landed, P7-19 surfaces verified)
 
 Goal (Abhishek): **install only Sangam, use everything** — no other software
 needed for any feature. Target set (ideas only unless licence allows adapt,
@@ -3040,18 +3072,21 @@ graph-authoring UX only), plus big chat products (ChatGPT/Codex/Claude/
 Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
-Counts stay **729/4/0**; local only, no push. Measured at consolidation
-(base `6ede22c9`, `scripts/count_docs_numbers.py` + live-route walk):
-**1057 `/api` routes** (§13.2 rows, pin 904 → 1057, 153 added, 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **99 route
-modules**, **158 tables**, **50 Alembic revisions** (single head
-`p717a1b2c3d4`), **362 test files**, **134 frontend JS modules**,
+Counts stay **729/4/0**; local only, no push. Measured at P7-19b
+(base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
+**1082 `/api` routes** (§13.2 rows, 904 → 1057 → 1082, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **101 route
+modules**, **162 tables**, **51 Alembic revisions** (single head
+`p718a1b2c3d4`), **364 test files**, **137 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
-Library 5, Settings 12 categories × 27 custom sections. No Phase 7
-milestone suite total is claimed — P7-19 (reconciled suite + smoke/tabs/
-slop/gates/fresh-DB) and P7-18 (new ideas: Proof/Egress ledgers,
-calibrated abstention extension, self-improvement loop) are still to come.
-White-box/black-box, click-to-run and push remain gated.
+Library 5, Settings 12 categories × 29 custom sections. P7-19 part B
+surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
+frontend 137/137, fresh-DB 30/30, isolated gates/Alembic/drift/
+preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
+here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
+deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill
+proposals) are the next queue. White-box/black-box, click-to-run and
+push remain gated.
 
 New subsystems, by batch (landed hashes on `integration/full-program`;
 per-batch evidence `~/workspace/sangam-phase7/evidence/P7-*.md`):
@@ -3119,6 +3154,14 @@ per-batch evidence `~/workspace/sangam-phase7/evidence/P7-*.md`):
 - **P7-17 `bceac74e` polish cluster:** topic-push/notify ingress,
   OpenSearch description + focus search presets, conversational group
   chat (speaking order, per-speaker redo), multi-speaker podcast studio.
+- **P7-11b `034e1d0c` Open WebUI depth:** 64 new preference keys (110
+  total, `preferences.py` + `preferences_routes.py`), composer triggers,
+  ghost completion, system-model title/tags, profile/password, retrieval
+  tuning. Checklist 209 rows; ~116 WEAKER/LACKS remain (next queue).
+- **P7-18 `4120a6a0` ledgers + abstention:** Proof Ledger, Egress Ledger
+  (chat turns recorded; other paths catalogued in Privacy), calibrated
+  abstention gates (RAG + memory-write), self-improvement threshold
+  proposals (`ledger_routes.py`, Alembic `p718a1b2c3d4`).
 - **P7-UI-1 `4ff9e8cc` + P7-UI-2 `73c9ec51` inside-tabs UI:** panel
   hierarchy composition system, prose cut, density wired, Knowledge
   landing/grouping (12 → 6 + More), Create de-nested, Settings

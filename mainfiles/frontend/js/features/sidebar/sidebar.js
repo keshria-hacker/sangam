@@ -184,6 +184,7 @@ export async function loadChatList() {
   try {
     const res = await apiFetch('/chats', { signal });
     const chats = await res.json();
+    if (!Array.isArray(chats)) throw new Error('Invalid chat list response');
     if (signal.aborted) return;
     historyListStatus = 'ready';
     historyListCursor = res.headers.get('X-Sangam-History-Cursor');

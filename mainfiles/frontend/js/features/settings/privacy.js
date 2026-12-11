@@ -260,7 +260,7 @@ export function renderPrivacySection(container) {
         <p class="settings-hint" data-privacy-storage role="status"></p>
         <p class="settings-hint">Artifact pruning runs when you request it from Runs.</p>
         <button type="button" class="btn-secondary" data-privacy-open="activity">Review artifact retention</button>
-        <details class="privacy-archive-review">
+        <details class="privacy-archive-review" data-archive-review>
           <summary>Review archived conversations</summary>
           <p class="settings-hint">Open a conversation to review its history. Delete it from Chat history when you choose.</p>
           <button type="button" class="btn-secondary" data-refresh-archive-review>Refresh archive review</button>
@@ -291,7 +291,7 @@ export function renderPrivacySection(container) {
   }
   syncTelemetry();
   wrap.addEventListener('focusin', syncTelemetry);
-  wireArchiveReview(wrap.querySelector('.privacy-archive-review'));
+  wireArchiveReview(wrap.querySelector('[data-archive-review]'));
   wireChatShareReview(wrap.querySelector('[data-chat-shares]'));
 
   const drafts = [

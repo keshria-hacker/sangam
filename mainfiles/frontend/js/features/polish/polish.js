@@ -29,8 +29,7 @@ async function openSearchOverlay(query, focus) {
   overlay.className = 'auth-overlay';
   overlay.dataset.searchOverlay = '';
   overlay.innerHTML = `
-    <div class="auth-card" role="dialog" aria-modal="true" aria-label="Search results"
-         style="max-width:760px;width:94vw;max-height:88vh;overflow:auto;text-align:left">
+    <div class="auth-card search-overlay-card" role="dialog" aria-modal="true" aria-label="Search results">
       <div style="display:flex;gap:.5rem;align-items:center">
         <input class="provider-key-input" data-search-q value="${escapeHtml(query)}"
                aria-label="Search query" style="flex:1">
@@ -86,7 +85,7 @@ async function openSearchOverlay(query, focus) {
         mediaBox.appendChild(note);
       } else {
         const grid = document.createElement('div');
-        grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:.5rem';
+        grid.className = 'search-media-grid';
         for (const item of media) {
           const href = webLink(item.url);
           const card = document.createElement(href ? 'a' : 'div');
@@ -95,7 +94,6 @@ async function openSearchOverlay(query, focus) {
           if (imgSrc && item.kind === 'image') {
             const img = document.createElement('img');
             img.src = imgSrc; img.alt = item.title || ''; img.loading = 'lazy';
-            img.style.cssText = 'width:100%;height:90px;object-fit:cover;border-radius:6px';
             card.appendChild(img);
           }
           const label = document.createElement('span');

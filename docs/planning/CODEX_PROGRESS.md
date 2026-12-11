@@ -5041,7 +5041,7 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   fresh-DB 30/30, P6-B probe 37/37. Ready for white-box/black-box on
   approval.
 
-## 59. Phase 7 — Full extraction of the big ones (2026-12-12, base `cd5181ab`, HEAD `6ede22c9` before docs consolidation)
+## 59. Phase 7 — Full extraction of the big ones (2026-12-12, base `cd5181ab`, HEAD `4120a6a0` before P7-19 surfaces milestone)
 
 - Goal: install only Sangam, use everything (Abhishek 2026-12-12);
   target set open-webui/odysseus/OmniRoute/locally-uncensored/LibreChat/
@@ -5064,14 +5064,31 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   fork tree/tool search; P7-15 `e496c958` graph canvas;
   P7-14 `e7371835` publish/embed/packages/annotation-eval;
   P7-17 `bceac74e` notify/OpenSearch/group chat/podcast;
-  P7-16 `6ede22c9` 10 local engines/HF quant/llama.cpp lifecycle.
-- Docs consolidation (this entry): ARCHITECTURE §3.4 completed to 99
-  route modules, §4.2 IA counts (27 tabs, Work 10, Create 9, Settings
-  12×27), §13.2 +153 rows (904 → 1057, incl. gateway info/aliases +
-  devices pairing request, 0 stale), §13.3 regenerated at 158 tables,
-  50 Alembic revisions (head `p717a1b2c3d4`), 362 test files, 134 JS
-  modules; drift pins moved with the rows. Measured by
+  P7-16 `6ede22c9` 10 local engines/HF quant/llama.cpp lifecycle;
+  P7-11b `034e1d0c` Open WebUI depth (64 new preference keys/110 total,
+  composer triggers, ghost completion, title/tags, profile/password,
+  retrieval tuning; checklist 209 = 28 HAS/98 WEAKER/72 LACKS/11 SKIP,
+  ~54 closed, ~116 WEAKER/LACKS remain = next queue);
+  P7-18 `4120a6a0` Proof/Egress ledgers (egress chat turns only),
+  calibrated abstention, self-improvement threshold proposals;
+  Alembic `p718a1b2c3d4`.
+- Docs consolidation: ARCHITECTURE §3.4, §4.2 IA counts, §13.2 rows,
+  §13.3 regenerated; drift pins moved with the rows. Measured by
   `scripts/count_docs_numbers.py` + live-route walk, not hand-counted.
-- Not claimed: Phase 7 milestone suite (P7-19 pending), P7-18 new ideas
-  pending. Gated unchanged: white-box/black-box approval, click-to-run
-  Stage 1 vs 2, push. 4 Partials stay.
+- P7-19 part B surfaces milestone (this commit, evidence
+  `~/workspace/sangam-phase7/evidence/P7-19-surfaces.md`): smoke
+  154/0/1, tabs 368/0 (zero uncaught errors), slop 0 FAIL/1 WARN,
+  frontend 137/137, fresh-DB 30/30, isolated gates/Alembic/drift/
+  preferences/ledgers 47 passed. Genuine fixes: privacy wiring
+  collision, auto-title custom/placeholder overwrite, unknown
+  `/api/*` 405→404, relative unauthenticated fetches, library
+  "undefined" counts, malformed chat-list poisoning, mobile composer
+  crowding, slop invariants 21 FAIL→0. Counts: 1082 routes, 101 route
+  modules, 162 tables, 51 Alembic (head `p718a1b2c3d4`), 364 test
+  files, 137 JS, Settings 12×29.
+- Not claimed: Phase 7 full-suite total (part A separate). Next queue:
+  remaining ~116 WEAKER/LACKS + deferred CalDAV, OTEL/MCP Apps,
+  OpenSearch suggestions, quick-notes/activity/GitHub KB sync, podcast
+  beds, egress beyond chat, prompt/skill proposals. Gated unchanged:
+  white-box/black-box approval, click-to-run Stage 1 vs 2, push.
+  4 Partials stay.

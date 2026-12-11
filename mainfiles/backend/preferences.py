@@ -81,6 +81,10 @@ def parse_title_tags(text: str) -> tuple[str | None, list[str]]:
                 tags = re.split(r"[,;]", m.group(1))
     if title:
         title = " ".join(title.split()).strip("\"'")[:MAX_TITLE].strip() or None
+        # A model (or mock) echoing the prompt template must not rename
+        # the chat to the placeholder (P7-19 surfaces milestone).
+        if title and title.lower().startswith("short specific title"):
+            title = None
     clean: list[str] = []
     for tag in tags:
         tag = re.sub(r"[^a-z0-9\- ]", "", str(tag).strip().lower()).strip()

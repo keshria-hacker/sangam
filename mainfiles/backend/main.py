@@ -818,6 +818,14 @@ def create_app() -> FastAPI:
     async def pair_page():
         return _frontend_file_response("index.html")
 
+    # Unknown /api paths are 404 JSON for every method, not 405 from
+    # the GET SPA fallback below (P7-19 surfaces milestone).
+    @app.api_route("/api/{full_path:path}",
+                   methods=["POST", "PUT", "PATCH", "DELETE"],
+                   include_in_schema=False)
+    async def api_not_found(full_path: str):
+        raise HTTPException(status_code=404, detail="Not found")
+
     @app.get("/{full_path:path}")
     async def frontend_fallback(full_path: str, request: Request):
         if full_path.startswith(("api/", "api")) and (

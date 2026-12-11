@@ -1457,7 +1457,7 @@ function renderToolCatalog(wrap) {
       const data = await (await apiFetch('/library/tool-catalog')).json();
       if (!wrap.isConnected) return;
       tools = data.tools || [];
-      meta.textContent = `${data.tool_count} tools from the live registry · ${(data.contracts || []).length} agent contracts.`;
+      meta.textContent = `${data.tool_count ?? tools.length} tools from the live registry · ${(data.contracts || []).length} agent contracts.`;
       draw();
     } catch {
       if (wrap.isConnected) meta.textContent = 'Could not load the tool catalog.';
@@ -1466,7 +1466,7 @@ function renderToolCatalog(wrap) {
       const fx = await (await apiFetch('/library/practice-fixtures')).json();
       if (!wrap.isConnected) return;
       section.querySelector('[data-fixtures-meta]').textContent =
-        `Practice fixtures from recorded verified sessions: ${fx.fixture_count}`
+        `Practice fixtures from recorded verified sessions: ${fx.fixture_count ?? (fx.fixtures || []).length}`
         + ((fx.skipped || []).length ? ` (${fx.skipped.length} recording(s) skipped)` : '');
     } catch { /* fixtures line is best-effort */ }
   })();

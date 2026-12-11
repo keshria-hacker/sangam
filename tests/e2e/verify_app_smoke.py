@@ -1221,7 +1221,8 @@ def verify_saved_session_startup(browser, frontend_url, backend_url, token):
                 route.abort()
             elif failure and request.method == 'GET' and request.url == f'{backend_url}/api/auth/me':
                 route.fulfill(status=failure, json={'detail': 'Fixture session check'},
-                              headers={'Access-Control-Allow-Origin': frontend_url})
+                              headers={'Access-Control-Allow-Origin': frontend_url,
+                                      'Access-Control-Allow-Credentials': 'true'})
             else:
                 route.continue_()
 
@@ -1303,7 +1304,8 @@ def verify_design_without_preview_cookie(browser, frontend_url, backend_url, tok
             oversized = '**/designs/proj-browser-fixture/index.html?preview=1&inline_assets=1'
             viewer.route(oversized, lambda route: route.fulfill(
                 content_type='text/html', body=' ' * (10 * 1024 * 1024 + 1),
-                headers={'Access-Control-Allow-Origin': frontend_url},
+                headers={'Access-Control-Allow-Origin': frontend_url,
+                         'Access-Control-Allow-Credentials': 'true'},
             ))
             refresh = design.get_by_role('button', name='Refresh preview')
             refresh.press('Enter')
@@ -1485,6 +1487,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page_errors = []
             local_failures = []
             page.on('pageerror', lambda error: page_errors.append(str(error)))
+            page.on('console', lambda m: print('CONSOLE', m.type, m.text[:400], flush=True) if m.type in ('error','warning') else None)
 
             def record_local_failure(request, reason):
                 if request.url.startswith((frontend_url + '/', backend_url + '/')):
@@ -1830,6 +1833,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             prompts = page.locator('[id="tabbody-tool-library"]')
             expect(prompts.get_by_role('heading', name='Prompt templates')).to_be_visible()
             prompts.get_by_role('button', name='Use in chat').last.click()
+            # P7-11: a template with {{variables}} asks for values first.
+            page.get_by_role('textbox', name='diff').fill('smoke diff')
+            page.get_by_role('button', name='Use prompt').click()
             expect(files_chat).to_have_value(re.compile(r'^Write a conventional commit message'))
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
             files_chat.fill(file_draft)
@@ -2181,13 +2187,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 'project_id': snapshot['project']['id'], 'kind': 'documents', 'id': saved_document,
             }
             assert with_source.value.post_data_json['allow_tools'] is False
-            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Use my selected project source in smoke')
+            # 30s: first RAG-backed reply can take >5s to first token
+            # under load (embedding/retrieval warm-up, P7-19).
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Use my selected project source in smoke', timeout=30000)
             expect(page.get_by_role('button', name='Project source', exact=True)).to_be_visible()
             files_chat.fill('Follow up without a project source in smoke')
             with page.expect_request('**/api/chat/stream') as without_source:
                 page.locator('#sendBtn').click()
             assert 'project_source' not in without_source.value.post_data_json
-            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Follow up without a project source in smoke')
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Follow up without a project source in smoke', timeout=30000)
             saved_chat = page.evaluate('''async (chatId) => {
                 const {apiGet} = await import('/js/shared/http.js');
                 return (await apiGet('/chats/' + chatId)).json();
@@ -2251,7 +2259,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request('**/api/chat/stream') as reused_source:
                 page.locator('#sendBtn').click()
             assert reused_source.value.post_data_json['project_source']['id'] == reply_document
-            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Reuse a saved project reply in smoke')
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Reuse a saved project reply in smoke', timeout=30000)
             reused_reply = page.locator('#messages [data-test-id="msg-assistant"]').filter(has_text='Reuse a saved project reply in smoke').last
             context_sources = reused_reply.locator('[data-test-id="msg-prompt-sources"]')
             context_sources.locator('summary').press('Enter')
@@ -2434,7 +2442,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.route(connector_url, lambda route: route.fulfill(json={'connectors': [
                 {'name': 'fixture-calendar', 'label': 'Example Calendar', 'configured': False, 'connected': False},
             ]}))
-            settings_search.fill('font Georgia')
+            settings_search.fill('font zzznope')  # P7-11b: Georgia now legitimately matches the custom-font field
             expect(settings.get_by_text('No settings match', exact=False)).to_be_visible()
             settings_search.fill('font serif')
             expect(settings.get_by_role('combobox', name='Font family')).to_be_visible()

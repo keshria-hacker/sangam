@@ -110,7 +110,16 @@ async def auto_title_tags(chat_id: str, payload: AutoTitleTagsIn,
         except Exception:  # noqa: BLE001 — heuristic fallback below
             title, tags = None, []
     if want_title:
-        chat.title = title or heuristic_title(first_user)
+        # Never overwrite a custom title without force: only the
+        # auto-created titles (default, first-message prefix, or the
+        # heuristic itself) are replaceable (P7-19 surfaces milestone).
+        current = (chat.title or "").strip()
+        replaceable = (
+            payload.force or not current or current == "New chat"
+            or current == first_user[:60].strip()
+            or current == heuristic_title(first_user))
+        if replaceable:
+            chat.title = title or heuristic_title(first_user)
     if want_tags:
         tags = tags or heuristic_tags(convo or first_user)
         chat.key_topics = ",".join(tags)[:500] or None

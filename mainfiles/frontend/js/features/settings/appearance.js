@@ -9,6 +9,7 @@ import { getSetting, setSetting, startSettingsSync } from '../../shared/settings
 import { applyThemeTokens } from '../../shared/theme_tokens.js';
 import { CODE_THEME_URLS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
+import { apiFetch } from '../../shared/http.js';
 import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
 
 console.log('[Module] settings/appearance.js loaded');
@@ -117,7 +118,7 @@ let versionChecked = false;
 async function checkVersionNotices() {
   if (versionChecked) return; versionChecked = true;
   try {
-    const res = await fetch('/api/version');
+    const res = await apiFetch('/version', {}, false);
     if (!res.ok) return;
     const data = await res.json();
     const version = String(data.version || '');

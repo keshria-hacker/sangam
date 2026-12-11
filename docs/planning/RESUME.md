@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-12, Asia/Calcutta (Phase 7 "Full extraction of the big ones" batches P7-1…P7-17 + P7-UI-1/2 landed on Phase 6 base `cd5181ab`, HEAD `6ede22c9` before this docs consolidation; Phase 7 milestone P7-19 + new-ideas P7-18 still to come — see the Phase 7 section at the end of this file. Counts 729/4/0, local only, no push.)
+Updated 2026-12-12, Asia/Calcutta (Phase 7 "Full extraction of the big ones" batches P7-1…P7-18 + P7-11b + P7-UI-1/2 landed on Phase 6 base `cd5181ab`, HEAD `4120a6a0` before P7-19 surfaces milestone; P7-19 part B (surfaces+docs) verified — smoke 154/0/1, tabs 368, slop 0 FAIL, fresh-DB 30/30; full-suite part A separate, no suite total claimed here — see the Phase 7 section at the end of this file. Counts 729/4/0, local only, no push.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -5536,7 +5536,7 @@ Counts stay **729/4/0**; local only. Milestone verification complete
 Abhishek's approval.** Still gated: that approval, click-to-run
 Stage 1 vs 2 pick, push (fresh explicit instruction). 4 Partials stay.
 
-## Phase 7 — Full extraction of the big ones (2026-12-12; base `cd5181ab`, HEAD `6ede22c9` before docs consolidation)
+## Phase 7 — Full extraction of the big ones (2026-12-12; base `cd5181ab`, HEAD `4120a6a0` before P7-19 surfaces milestone)
 
 **Goal (Abhishek, 2026-12-12 ~00:34–00:47 IST): install only Sangam, use
 everything — no other software needed for any feature.** Full ideas from
@@ -5599,33 +5599,63 @@ FEATURE_TRACEABILITY.json at consolidation):**
 | P7-14 | `e7371835` | Personal distribution: publish/embed/packages/annotation→eval |
 | P7-17 | `bceac74e` | Polish cluster: topic-push/notify ingress, OpenSearch focus search, group chat, podcast studio |
 | P7-16 | `6ede22c9` | Local engines: 10-engine detection, model linking, fit marks, HF quant download, llama.cpp lifecycle |
+| P7-11b | `034e1d0c` | Open WebUI depth: 64 new preference keys (110 total), composer triggers, ghost completion, system-model title/tags, profile/password, retrieval tuning; checklist 209 rows (28 HAS / 98 WEAKER / 72 LACKS / 11 SKIP), ~54 closed/upgraded |
+| P7-18 | `4120a6a0` | New ideas: Proof Ledger, Egress Ledger (chat turns recorded; other paths catalogued), calibrated abstention (RAG + memory-write gates), self-improvement loop (threshold proposals only); Alembic `p718a1b2c3d4` |
+| P7-19b | this commit | Milestone surfaces+docs: smoke/tabs/slop/gates/fresh-DB/frontend/Alembic verified, genuine failures fixed (below), central docs final |
 
 Each batch landed with its own new/neighbour tests and a probe (real
 Chromium where the worker had a browser, HTTP-level otherwise — stated
 honestly per evidence file; no page errors claimed where not run).
-**No Phase 7 milestone suite total is claimed yet.**
 
-**Measured counts at consolidation (base `6ede22c9`,
+**P7-19 part B surfaces milestone (2026-12-12, worktree p719b on
+`4120a6a0`; evidence `~/workspace/sangam-phase7/evidence/P7-19-surfaces.md`):**
+app smoke **154 PASS / 0 FAIL / 1 SKIP** (pinned parser/sanitizer skip,
+same as Phase 5/6), workspace tabs **368 PASS / 0 FAIL** (zero uncaught
+browser errors), design slop **0 FAIL / 1 WARN** (SLOP-07 deliberate),
+frontend **137/137 parse+link**, fresh-DB walkthrough **30/30** (fresh
+scratch DB, mock provider), gates+Alembic+slop+dead-code+drift+
+preferences+ledgers isolated **47 passed**. Genuine product failures
+found and fixed: P7-18 privacy section wiring collision (egress block
+reused archive-review class, Data overview died); auto-title overwrote
+custom titles and echoed template placeholder; unknown `/api/*` non-GET
+returned 405 instead of 404; relative unauthenticated `fetch('/api/…')`
+in appearance/voice; library counts rendered "undefined"; malformed
+chat-list response poisoned sidebar state; mobile composer textarea
+crowded to ~136px at 390px; P7-11b CSS broke slop token/reduced-motion
+invariants (21 FAIL → 0). Remaining tabs/smoke failures were stale
+harness expectations from P7-UI-2/P7-2b/P7-10/P7-16 (inner Create/Track
+tabs gone, relative API base, More-group hiding, card catalogues),
+updated honestly. **No Phase 7 full-suite total is claimed here** —
+part A (suite sections) runs separately.
+
+**Measured counts at P7-19b (base `4120a6a0` + this commit,
 `scripts/count_docs_numbers.py` + live-route walk in
-`tests/test_docs_routes_drift.py`):** 1057 `/api` routes (§13.2 rows;
-pin 904 → 1057, 153 Phase 7 rows added incl. `GET /api/gateway/info`,
-`PUT /api/gateway/aliases`, `POST /api/devices/pairing/request`; 0 stale;
-`/v1/*` + `/mcp/*` outside `/api` by design), 99 route modules (§3.4
-completed, `--check-arch` clean), 158 tables (§13.3 regenerated),
-50 Alembic revisions (single head `p717a1b2c3d4`), 362 test files,
-134 frontend JS modules (1 + 3 core + 96 features + 27 shared + 7
+`tests/test_docs_routes_drift.py`):** 1082 `/api` routes (§13.2 rows;
+904 → 1057 at consolidation → 1082 with P7-11b 7 + P7-18 18 rows;
+0 stale; `/v1/*` + `/mcp/*` outside `/api` by design), 101 route
+modules (§3.4, `--check-arch` clean), 162 tables (§13.3 regenerated),
+51 Alembic revisions (single head `p718a1b2c3d4`), 364 test files,
+137 frontend JS modules (1 + 3 core + 99 features + 27 shared + 7
 vendor), 27 feature tabs, Work 10 / Create 9 / Knowledge 12 / Library 5,
-Settings 12 categories × 27 custom sections. Drift pins in
+Settings 12 categories × 29 custom sections. Drift pins in
 `tests/test_docs_routes_drift.py` moved honestly with the doc rows.
 
-**Still to come / gated:** P7-18 new ideas (Proof Ledger, Egress Ledger,
-calibrated abstention extended, closed self-improvement loop — build in
-that order, each must earn its place); P7-19 milestone verification +
-credits consolidation (reconciled suite, smoke, tabs, slop, gates,
-fresh-DB — no single green run claimed in advance). Deferred honestly
-in batch evidence: CalDAV (after calendar core), OTEL/Langfuse export +
-MCP Apps shape (P7-13), OpenSearch suggestions + quick-notes/activity
-feed/GitHub KB sync follow-ups (P7-17), podcast music beds/MP3.
+**Phase 7 status honest / next queue:** P7-1…P7-18 + P7-11b + P7-UI-1/2
+landed; P7-19 surfaces verified (above); full-suite part A separate.
+Remaining WEAKER/LACKS are the next queue, not done: ~116 Open WebUI
+checklist rows still WEAKER/LACKS after P7-11b (rich-text input, user
+variables, per-task prompt templates, instance defaults, custom CSS
+decision, RTL pack, multi-model tabs, regenerate versions, edit
+assistant message, side chat, folder defaults, share comments, export
+formats, URL params, citation panel, run-code-block, shortcuts
+expansion, browser STT/TTS, web-search provider UI, DB download/import;
+voice/video gated SG-0676); sampling defaults not stream-wired; avatar
+emoji/initials only. Deferred honestly in batch evidence: CalDAV,
+OTEL/Langfuse export + MCP Apps shape (P7-13), OpenSearch suggestions +
+quick-notes/activity feed/GitHub KB sync (P7-17), podcast music
+beds/MP3, egress recording beyond chat turns, prompt/skill
+self-improvement proposals (threshold proposals only in P7-18),
+real-browser visual probe of Inspector/Privacy ledgers still owed.
 **Gated on Abhishek (unchanged):** final white-box/black-box verification
 approval, click-to-run Stage 1 (packaging-only) vs Stage 2 (full IDE)
 pick, push (fresh explicit instruction only; last push `f07edee4`).

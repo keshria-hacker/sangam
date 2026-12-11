@@ -77,7 +77,7 @@ def _seed_chat(username, messages):
     async def seed():
         async with AsyncSessionLocal() as db:
             user = await db.scalar(select(User).where(User.username == username))
-            chat = Chat(title="placeholder title from first message",
+            chat = Chat(title=messages[0][1][:60],
                         model=MOCK, owner_id=user.id)
             db.add(chat)
             await db.flush()
@@ -115,6 +115,10 @@ def test_title_tags_parsing_and_heuristics():
     assert tags == ["rag", "bm25-tuning"]
     title, tags = parse_title_tags("Title: Pasta night\nTags: cooking, pasta")
     assert (title, tags) == ("Pasta night", ["cooking", "pasta"])
+    # Echoed prompt-template placeholder is not a title (P7-19).
+    title, _ = parse_title_tags(
+        '{"title": "short specific title, max 8 words", "tags": []}')
+    assert title is None
     assert heuristic_title("please explain how retrieval ranking works in detail")
     assert "retrieval" in heuristic_tags(
         "retrieval ranking retrieval chunks ranking retrieval")
@@ -174,6 +178,20 @@ def test_auto_title_tags_and_ghost_and_profile(tmp_path, monkeypatch):
     data = resp.json()
     assert data["title"] and data["tags"]
     assert data["source"] in ("model", "heuristic")
+
+    # A custom title is never overwritten without force (P7-19).
+    custom_id = _seed_chat("prefuser", [
+        ("user", "Another topic entirely please"),
+        ("assistant", "Sure."),
+    ])
+    client.patch(f"/api/chats/{custom_id}",
+                 json={"title": "My custom title"}, headers=headers)
+    resp = client.post(f"/api/chats/{custom_id}/auto-title-tags",
+                       json={"model": MOCK}, headers=headers)
+    assert resp.json()["title"] == "My custom title"
+    resp = client.post(f"/api/chats/{custom_id}/auto-title-tags",
+                       json={"model": MOCK, "force": True}, headers=headers)
+    assert resp.json()["title"] != "My custom title"
 
     # Ghost is off until enabled (cost guard), then answers.
     resp = client.post("/api/composer/complete",

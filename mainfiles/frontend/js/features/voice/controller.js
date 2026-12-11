@@ -203,7 +203,7 @@ async function sendForTranscription() {
   try {
     const form = new FormData();
     form.append('file', blob, 'dictation.webm');
-    const res = await fetch('/api/voice/stt', { method: 'POST', body: form, credentials: 'include' });
+    const res = await apiFetch('/voice/stt', { method: 'POST', body: form }, false);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || `Transcription failed (${res.status})`);

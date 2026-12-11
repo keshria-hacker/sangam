@@ -45,7 +45,9 @@ _SECURITY_PY = _BACKEND / "security.py"
 DELETED = {
     "ratelimit.py": ["get_rate_limit_middleware"],
     "concurrency.py": ["try_acquire_upload"],
-    "mdns.py": ["stop_mdns"],
+    # P7-2b re-added mdns.stop_mdns (LAN pairing toggle stops the
+    # advertiser; wired in devices/settings routes + lan_pairing);
+    # deliberately live again, so it is NOT in this pin.
     "contracts.py": ["utcnow_iso"],
     "middleware/request_id.py": ["get_request_id"],
     "cassette.py": ["cassette_dir"],
@@ -72,7 +74,7 @@ DELETED = {
 LIVE = {
     "ratelimit.py": ["RateLimitMiddleware"],
     "concurrency.py": ["try_acquire_generation", "acquire_or_raise"],
-    "mdns.py": ["start_mdns", "mdns_status"],
+    "mdns.py": ["start_mdns", "stop_mdns", "mdns_status"],
     "cassette.py": ["cassette_mode"],
     "diagrams.py": ["lint_mermaid"],
     "export_provenance.py": ["provenance_is_legacy", "chat_provenance"],

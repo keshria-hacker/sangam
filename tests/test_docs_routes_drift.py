@@ -56,6 +56,8 @@ def _walk(routes, prefix=""):
         full_path = prefix + path
         if full_path in ("/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect"):
             continue
+        if endpoint.__name__ == "api_not_found":
+            continue  # P7-19 404 guard for unknown /api paths, not an API route
         key = (full_path, endpoint.__name__)
         if key in seen:
             continue
@@ -356,7 +358,11 @@ def test_docs_table_matches_live_routes():
     # P7-15 workflows canvas/external (10), P7-16 local engines (9),
     # P7-17 polish (21) — pin moves 904 -> 1057; the 153 §13.2 rows
     # land in this same docs consolidation (0 stale rows measured).
-    assert len(live) == 1057, f"expected 1057 live routes, found {len(live)}"
+    # P7-11b + P7-18 (2026-12-12): +25 routes — preferences/profile/
+    # retrieval/change-password (7), ledgers proof/egress/abstention/
+    # improvement (18) — pin moves 1057 -> 1082; rows land in the
+    # P7-19 surfaces/docs milestone.
+    assert len(live) == 1082, f"expected 1082 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -411,7 +417,8 @@ def test_docs_table_matches_live_routes():
     # Phase 7 docs consolidation (2026-12-12): the 153 Phase 7 §13.2
     # rows landed in ARCHITECTURE.md, so the table pin moves
     # 904 -> 1057 too.
-    assert len(table) == 1057, f"expected 1057 §13.2 rows, found {len(table)}"
+    # P7-19: the 25 P7-11b/P7-18 rows landed, table pin 1057 -> 1082.
+    assert len(table) == 1082, f"expected 1082 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -514,8 +521,11 @@ def test_ia_counts_match_architecture():
         # sections 24 -> 27 (Budgets P7-3, Security P7-2/P7-4,
         # Distribution P7-14), frontend_js_files 124 -> 134;
         # ARCHITECTURE.md §4.2/§4.3 updated in the same consolidation.
-        "settings_custom_sections": 27,
-        "frontend_js_files": 134,
+        # NOTE (P7-11b/P7-19): settings custom sections 27 -> 29
+        # (Profile & password + Retrieval tuning), frontend_js_files
+        # 134 -> 137 (composer triggers/ghost + preferences section).
+        "settings_custom_sections": 29,
+        "frontend_js_files": 137,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

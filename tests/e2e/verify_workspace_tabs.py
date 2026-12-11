@@ -328,7 +328,7 @@ def verify_team_specialist_retries(page, url):
         const {renderTeamsTab} = await import('/js/features/teams/teams.js');
         window.teamRetries = [];
         window.fetch = (url, options) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/teams')) return Promise.resolve(new Response('[{"id":"alpha","name":"Alpha"}]'));
             if (path.endsWith('/retry-agent')) return new Promise(resolve => {
                 teamRetries.push({payload: JSON.parse(options.body), resolve});
@@ -420,7 +420,7 @@ def verify_sidebar_archive_menu(page, url):
             id:'archived-chat', title:'Archived fixture', archived:true, updated_at:new Date().toISOString(),
         }];
         window.fetch = (url, options) => {
-            const path = new URL(url);
+            const path = new URL(url, window.location.href);
             if (path.pathname.endsWith('/archive')) return new Promise(resolve => {
                 archiveWrite = {payload:JSON.parse(options.body), finish:() => resolve(reply({}))};
             });
@@ -494,7 +494,7 @@ def verify_history_project_filters(page, url):
         window.$ = selector => document.querySelector(selector);
         window.projectRequests = [];
         window.fetch = (url, options) => new Promise(resolve => {
-            projectRequests.push({url:new URL(url), signal:options.signal, resolve});
+            projectRequests.push({url:new URL(url, window.location.href), signal:options.signal, resolve});
         });
         window.resolveProjectRequest = (index, result, status=200) =>
             projectRequests[index].resolve(new Response(JSON.stringify(result), {status}));
@@ -547,7 +547,7 @@ def verify_history_read_recovery(page, url):
         initSettingsAccount('history-first-account');
         window.historyRequests = [];
         window.fetch = (url, {signal}) => new Promise(resolve => {
-            historyRequests.push({url:new URL(url), signal, resolve});
+            historyRequests.push({url:new URL(url, window.location.href), signal, resolve});
         });
         window.finishHistory = (index, title, status = 200) => {
             const data = status === 200
@@ -623,7 +623,7 @@ def verify_history_pagination(page, url):
         const sidebar = await import('/js/features/sidebar/sidebar.js');
         window.pageRequests = [];
         window.fetch = (url, {signal}) => new Promise(resolve => {
-            pageRequests.push({url:new URL(url), signal, resolve});
+            pageRequests.push({url:new URL(url, window.location.href), signal, resolve});
         });
         window.finishPage = (index, items, cursor = '', status = 200) => {
             const data = status === 200
@@ -710,7 +710,7 @@ def verify_chat_history_ordering(page, url):
         chatState.setSelectedModel({id:'fixture::test-model',name:'Test model',provider:'fixture',capabilities:{tools:true}});
         window.historyLoads = {};
         window.fetch = url => new Promise(resolve => {
-            const id = new URL(url).pathname.split('/').pop();
+            const id = new URL(url, window.location.href).pathname.split('/').pop();
             if (id === 'files') {
                 window.finishUpload = () => resolve(new Response('{"file_id":"alpha-file","size_bytes":5}'));
                 return;
@@ -829,7 +829,7 @@ def verify_chat_history_ordering(page, url):
         setMode('council');
         window.crossChatWrites = [];
         window.fetch = (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/council/deliberate')) return new Promise(resolve => {
                 window.councilModel = JSON.parse(options.body).model;
                 window.finishCouncil = () => resolve(new Response('{"verdict":"Old council verdict"}'));
@@ -862,7 +862,7 @@ def verify_chat_history_ordering(page, url):
         chatState.setAgentModeEnabled(true);
         const previousFetch = window.fetch;
         window.fetch = (url, options) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/agent/run')) return new Promise(resolve => {
                 window.finishAgent = () => resolve(new Response(
                     'data: {"kind":"answer","content":"Late agent answer"}\\n\\n'));
@@ -980,7 +980,7 @@ def verify_palette_search_ownership(page, url):
         window.palette = await import('/js/features/palette/palette.js');
         window.pendingSearch = new Map();
         window.fetch = (url) => {
-            const target = new URL(url);
+            const target = new URL(url, window.location.href);
             if (target.pathname === '/api/knowledge/memory/latest') {
                 return Promise.resolve(new Response(JSON.stringify({content:'A saved <b>literal detail</b>'})));
             }
@@ -1046,7 +1046,7 @@ def verify_palette_retry(page, url):
             window.palette = await import('/js/features/palette/palette.js');
             window.searchCalls = [];
             window.fetch = (url, {signal}) => new Promise(resolve => searchCalls.push({
-                path:new URL(url).pathname, signal, resolve,
+                path:new URL(url, window.location.href).pathname, signal, resolve,
             }));
             window.finishSearch = (index, response, status=200) => searchCalls[index]
                 .resolve(new Response(JSON.stringify(response), {status}));
@@ -1093,7 +1093,7 @@ def verify_ref8_one_search(page, url):
         window.palette = await import('/js/features/palette/palette.js');
         window.pendingSearch = new Map();
         window.fetch = (url) => {
-            const target = new URL(url);
+            const target = new URL(url, window.location.href);
             const key = target.pathname + ':' + (target.searchParams.get('q') || '');
             return new Promise(resolve => pendingSearch.set(key, resolve));
         };
@@ -1153,7 +1153,7 @@ def verify_fin5_search_ranking(page, url):
         window.palette = await import('/js/features/palette/palette.js');
         window.pendingSearch = new Map();
         window.fetch = (url) => {
-            const target = new URL(url);
+            const target = new URL(url, window.location.href);
             const key = target.pathname + ':' + (target.searchParams.get('q') || '');
             return new Promise(resolve => pendingSearch.set(key, resolve));
         };
@@ -1244,7 +1244,7 @@ def verify_fin5_filters_zero_chats(page, url):
         window.$ = selector => document.querySelector(selector);
         window.sidebarRequests = [];
         window.fetch = (url, options) => new Promise(resolve => {
-            sidebarRequests.push({url:new URL(url), signal:options.signal, resolve});
+            sidebarRequests.push({url:new URL(url, window.location.href), signal:options.signal, resolve});
         });
         window.resolveSidebarRequest = (index, result, status=200) =>
             sidebarRequests[index].resolve(new Response(JSON.stringify(result), {status}));
@@ -1674,7 +1674,7 @@ def verify_conversation_scroll_restore(page, url):
         initChatEvents();
         window.openScrollFixture = openConversation;
         window.fetch = async (path) => {
-            const id = new URL(path).pathname.split('/').pop();
+            const id = new URL(path, window.location.href).pathname.split('/').pop();
             const messages = Array.from({length: 40}, (_, i) => ({
                 role: i % 2 ? 'assistant' : 'user', id: id + '-' + i, content: id + ' turn ' + i,
             }));
@@ -2336,7 +2336,7 @@ def verify_artifact_write_protection(page, url):
         window.artifactReads = 0;
         window.artifactWrites = [];
         window.fetch = (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (options.method === 'POST' || options.method === 'DELETE') {
                 return new Promise(resolve => artifactWrites.push({
                     path, body: options.body && JSON.parse(options.body),
@@ -2546,7 +2546,8 @@ def verify_ref9_canonical_lists(page, url):
     expect(body).to_contain_text('REF-9 probe document')
     page.evaluate("tabs.openToolTab('work.activity')")
     body.get_by_role('button', name='See media jobs', exact=True).click()
-    expect(body.get_by_role('tab', name='Track')).to_have_attribute('aria-selected', 'true')
+    # P7-UI-2: media jobs' canonical home is Create > Media gallery.
+    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('Fixture image failure')
     page.evaluate("tabs.openToolTab('work.activity')")
     body.get_by_role('button', name='See workflow runs', exact=True).click()
@@ -2707,7 +2708,7 @@ def verify_files_recovery(page, url):
         const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
         window.fileCalls = [];
         window.fetch = (url, options) => new Promise(resolve => fileCalls.push({
-            url:new URL(url), method:options?.method, signal:options?.signal, resolve,
+            url:new URL(url, window.location.href), method:options?.method, signal:options?.signal, resolve,
         }));
         window.finishRead = (index, data, status=200) => fileCalls[index]
             .resolve(new Response(JSON.stringify(data), {status}));
@@ -3002,7 +3003,7 @@ def verify_project_member_drafts(page, url):
     upload = root.get_by_role('button', name='Upload to project')
     upload.press('Enter')
     page.wait_for_function('projectWrites.length === 1')
-    assert page.evaluate("new URL(projectWrites[0].url).searchParams.get('project_id')") == 'first'
+    assert page.evaluate("new URL(projectWrites[0].url, window.location.href).searchParams.get('project_id')") == 'first'
     page.evaluate("projectWrites[0].resolve(Response.json({detail:'Fixture upload error'}, {status:503}))")
     expect(root.locator('[data-project-upload] [role="status"]')).to_have_text('Fixture upload error')
     expect(upload).to_be_focused()
@@ -3595,7 +3596,7 @@ def verify_workflow_drafts(page, url):
         second = page.locator('[data-id="wf-two"]').get_by_role('button', name='Canvas')
         first.click()
         canvas = page.locator('#wfCanvas')
-        config = canvas.get_by_role('textbox', name='Config (JSON)')
+        config = canvas.get_by_role('textbox', name='Config (JSON, advanced)')
         config.fill('{"template":')
         expect(canvas).to_have_attribute('data-workspace-draft', 'true')
         expect(config).to_have_attribute('aria-invalid', 'true')
@@ -3611,7 +3612,7 @@ def verify_workflow_drafts(page, url):
         expect(config).to_have_value('{"template":')
         save = canvas.get_by_role('button', name='Save canvas')
         save.click()
-        expect(canvas.get_by_role('status')).to_contain_text('Fix the invalid node configuration')
+        expect(canvas.locator('#wfCanvasStatus')).to_contain_text('Fix the invalid node configuration')
         assert not pending
         config.fill('{"template":"First save"}')
         with page.expect_request(lambda request: request.method == 'PUT' and request.url.endswith('/wf-one')):
@@ -3620,7 +3621,7 @@ def verify_workflow_drafts(page, url):
         config.fill('{"template":"Newer edit"}')
         assert pending[0].request.post_data_json['definition']['nodes'][0]['config'] == {'template': 'First save'}
         pending[0].fulfill(json={'version': 2})
-        expect(canvas.get_by_role('status')).to_have_text('Saved (v2).')
+        expect(canvas.locator('#wfCanvasStatus')).to_have_text('Saved (v2).')
         expect(canvas).to_have_attribute('data-workspace-draft', 'true')
         expect(config).to_have_value('{"template":"Newer edit"}')
         with page.expect_request(lambda request: request.method == 'PUT' and request.url.endswith('/wf-one')):
@@ -4238,6 +4239,7 @@ def verify_engineering_drafts(page, url):
         expect(second.get_by_role('textbox', name='Stage artifact')).to_have_value('Keep the second design draft')
         expect(body.locator('#engList')).to_have_attribute('data-workspace-draft', 'true')
 
+        body.locator('[data-eng-create] summary').click()
         title = body.get_by_role('textbox', name='Pipeline title')
         title.fill('A third pipeline')
         with page.expect_request(lambda req: req.url.endswith('/engineering') and req.method == 'POST'):
@@ -4418,13 +4420,8 @@ def verify_media_job_draft(page, url):
         expect(body).to_have_attribute('data-workspace-pending-action', '')
         input_field.fill('Keep my second media script')
         requests[0].fulfill(json={'id': 'media-one', 'status': 'pending'})
-        # REF-15: REF-9 (D-REF-17) switches to the Track tab when a job
-        # is created ("a created job opens on the Track tab so the user
-        # watches it where it lives") — the Create form's button is on
-        # the Create sub-tab now, and this assertion failed identically
-        # at base cc3bfb17. Go back to Create; the draft and the
-        # re-enabled button are what this check asserts.
-        body.get_by_role('tab', name='Create').click()
+        # P7-UI-2: no inner Create/Track tabs — prompt-first composer
+        # with gallery below; draft + re-enabled button asserted here.
         expect(create).to_be_enabled()
         expect(input_field).to_have_value('Keep my second media script')
         expect(body).to_have_attribute('data-workspace-draft', 'true')
@@ -5633,7 +5630,7 @@ def verify_service_settings_actions(page, url):
         const {renderConnectorsSection, renderGatewaySection} = await import('/js/features/settings/sections.js');
         window.serviceCalls = [];
         window.fetch = (url, options = {}) => new Promise(resolve => serviceCalls.push({
-            path:new URL(url).pathname, method:options.method || 'GET',
+            path:new URL(url, window.location.href).pathname, method:options.method || 'GET',
             body:options.body && JSON.parse(options.body), resolve,
         }));
         window.finishService = (path, method, data, status=200) => serviceCalls
@@ -5719,7 +5716,7 @@ def verify_devices_drafts(page, url):
         const response = (data, status = 200) => new Response(JSON.stringify(data), {status});
         window.deviceWrites = [];
         window.fetch = (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (options.method === 'POST' || options.method === 'DELETE') {
                 return new Promise(resolve => deviceWrites.push({
                     path, body: options.body && JSON.parse(options.body),
@@ -5978,7 +5975,7 @@ def verify_model_fit_recovery(page, url):
         const {renderModelFitSection} = await import('/js/features/create/fit.js');
         window.modelCalls = [];
         window.fetch = (url, options = {}) => new Promise(resolve => modelCalls.push({
-            path:new URL(url).pathname, method:options.method || 'GET',
+            path:new URL(url, window.location.href).pathname, method:options.method || 'GET',
             body:options.body && JSON.parse(options.body), resolve,
         }));
         window.finishModel = (index, data, status=200) => modelCalls[index]
@@ -5988,30 +5985,30 @@ def verify_model_fit_recovery(page, url):
     fit = page.locator('.fit-section')
     page.evaluate("finishModel(0, {detail:'Fixture unavailable'}, 503)")
     fit.get_by_role('button', name='Retry hardware check').press('Enter')
-    # P3-35: render also auto-loads the cookbook (GET /models/recommend,
-    # index 1), so the hardware retry is index 2 and every later call
-    # shifts by one. The cookbook resolves empty here — this check is
-    # about the hardware/recommend/benchmark/pull flow, not the cookbook.
+    # P3-35 + P7-16: render auto-loads cookbook (1), local files (2)
+    # and llama.cpp status (3), so the hardware retry is index 4.
     page.evaluate("finishModel(1, {recommendations:[]})")
-    page.evaluate("finishModel(2, {cpu_count:4,cpu_model:'Fixture CPU',ram_gb:8})")
+    page.evaluate("finishModel(2, {files:[]})")
+    page.evaluate("finishModel(3, {available:false,binary_reason:'fixture'})")
+    page.evaluate("finishModel(4, {cpu_count:4,cpu_model:'Fixture CPU',ram_gb:8})")
     expect(fit.locator('[data-fit-hardware]')).to_contain_text('RAM 8 GB · VRAM unknown')
     expect(fit.get_by_role('combobox', name='Use case')).to_be_focused()
     recommend = fit.get_by_role('button', name='Recommend models')
     recommend.press('Enter')
     fit.get_by_role('combobox', name='Use case').select_option('code')
     recommend.press('Enter')
-    assert page.evaluate('modelCalls[4].body.use_case') == 'code'
-    page.evaluate("finishModel(4, {recommendations:[]})")
-    page.evaluate("finishModel(3, {recommendations:[{name:'Earlier recommendation'}]})")
+    assert page.evaluate('modelCalls[6].body.use_case') == 'code'
+    page.evaluate("finishModel(6, {recommendations:[]})")
+    page.evaluate("finishModel(5, {recommendations:[{name:'Earlier recommendation'}]})")
     expect(fit.locator('[data-fit-recommend-status]')).to_have_text('No models match those filters.')
     expect(fit).not_to_contain_text('Earlier recommendation')
     benchmark_model = fit.get_by_role('textbox', name='Benchmark model')
     benchmark_model.fill('ollama:fixture')
     benchmark_model.press('Enter')
     expect(fit).to_have_attribute('data-workspace-pending-action', '')
-    assert page.evaluate('modelCalls[5].body') == {'model_id': 'ollama:fixture', 'allow_remote': False}
+    assert page.evaluate('modelCalls[7].body') == {'model_id': 'ollama:fixture', 'allow_remote': False}
     benchmark_model.fill('ollama:next')
-    page.evaluate("""finishModel(5, {model_id:'ollama:fixture',ttft_s:0.1,tok_per_s:12,
+    page.evaluate("""finishModel(7, {model_id:'ollama:fixture',ttft_s:0.1,tok_per_s:12,
         tokens:4,token_source:'provider-usage'})""")
     expect(fit.locator('[data-fit-bench-out]')).to_contain_text('ollama:fixture · First text 0.1s')
     expect(benchmark_model).to_have_value('ollama:next')
@@ -6022,16 +6019,16 @@ def verify_model_fit_recovery(page, url):
     pull = fit.get_by_role('button', name='Pull model')
     pull.press('Enter')
     expect(pull).to_be_disabled()
-    assert page.evaluate('modelCalls[6].body.model') == 'fixture:latest'
-    page.evaluate("finishModel(6, {id:'fixture-id',status:'pulling'}, 202)")
-    page.wait_for_function('modelCalls.length === 8')
-    page.evaluate("finishModel(7, {detail:'Fixture status unavailable'}, 503)")
+    assert page.evaluate('modelCalls[8].body.model') == 'fixture:latest'
+    page.evaluate("finishModel(8, {id:'fixture-id',status:'pulling'}, 202)")
+    page.wait_for_function('modelCalls.length === 10')
+    page.evaluate("finishModel(9, {detail:'Fixture status unavailable'}, 503)")
     expect(fit).to_have_attribute('data-workspace-pending-action', '')
     expect(fit.get_by_role('button', name='Delete model')).to_be_disabled()
     retry = fit.get_by_role('button', name='Retry download status')
     retry.press('Enter')
-    assert page.evaluate('modelCalls[8].path.endsWith("/pulls/fixture-id")')
-    page.evaluate("finishModel(8, {status:'success'})")
+    assert page.evaluate('modelCalls[10].path.endsWith("/pulls/fixture-id")')
+    page.evaluate("finishModel(10, {status:'success'})")
     expect(pull).to_be_focused()
     expect(fit.locator('[data-fit-ollama-out]')).to_have_text('fixture:latest downloaded.')
     expect(fit).not_to_have_attribute('data-workspace-pending-action', '')
@@ -6043,12 +6040,12 @@ def verify_model_fit_recovery(page, url):
     delete.press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
-    assert page.evaluate('modelCalls.length') == 9
+    assert page.evaluate('modelCalls.length') == 11
     delete.press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Delete').click()
-    assert page.evaluate('modelCalls[9].method') == 'DELETE'
-    page.evaluate("finishModel(9, {deleted:true})")
+    assert page.evaluate('modelCalls[11].method') == 'DELETE'
+    page.evaluate("finishModel(11, {deleted:true})")
     expect(fit.locator('[data-fit-ollama-out]')).to_have_text('Deleted fixture:latest.')
     print('PASS: Model Fit tracks submitted benchmarks, retries the existing download and confirms removal')
 
@@ -6065,7 +6062,7 @@ def verify_writing_preview_ordering(page, url):
         const {renderQualityPreview} = await import('/js/features/settings/sections.js');
         window.checkCalls = [];
         window.fetch = (url, options) => new Promise(resolve => {
-            checkCalls.push({ path:new URL(url).pathname, body:JSON.parse(options.body), signal:options.signal, resolve });
+            checkCalls.push({ path:new URL(url, window.location.href).pathname, body:JSON.parse(options.body), signal:options.signal, resolve });
         });
         window.finishCheck = (index, data, status=200) => checkCalls[index]
             .resolve(new Response(JSON.stringify(data), {status}));
@@ -6139,6 +6136,12 @@ def verify_privacy_overview(page, url):
         '/api/settings/providers': [
             {'label': 'Fixture Provider', 'linked': True, 'masked_key': 'fixture-masked-key-marker'},
         ],
+        '/api/ledgers/egress/catalogue': {'network_uses': [
+            {'label': 'Fixture chat', 'when': 'On send', 'what_leaves': 'prompt',
+             'destination': 'Fixture provider', 'locality': 'remote', 'control': 'provider choice'}]},
+        '/api/ledgers/egress/summary': {'events': 0, 'leaving_machine_events': 0, 'bytes_approx_total': 0},
+        '/api/ledgers/egress/events?limit=10': {'events': []},
+        '/api/ledgers/abstention/calibration': {'measured': False, 'note': 'No verdicts yet.', 'overall': {}},
         '/api/privacy/archive-review': {'conversations': [
             {'id': '000000004242', 'title': 'Archived <review>', 'project_name': 'Fixture Project',
              'archived_at': '2026-10-01T00:00:00+00:00', 'review_at': '2026-11-01T00:00:00+00:00'},
@@ -6227,7 +6230,7 @@ def verify_settings_memory_browser(page, url):
         window.memorySearches = [];
         window.memoryActions = {};
         window.fetch = (url, options = {}) => {
-            const {pathname, searchParams} = new URL(url);
+            const {pathname, searchParams} = new URL(url, window.location.href);
             if (options.method === 'DELETE' || options.method === 'POST') {
                 return new Promise(resolve => { memoryActions[options.method] = resolve; });
             }
@@ -6539,7 +6542,7 @@ def verify_chat_clarification_retention(page, url):
         ];
         const frames = events.map(event => 'event: response_event\ndata: ' +
             JSON.stringify({...event, message_id:'000000000002'}) + '\n\n').join('');
-        window.fetch = async (url) => new Response(new URL(url).pathname.endsWith('/chat/stream')
+        window.fetch = async (url) => new Response(new URL(url, window.location.href).pathname.endsWith('/chat/stream')
             ? 'event: chat_id\ndata: 000000000001\n\n' + frames + 'data: [DONE]\n\n'
             : '[]');
         await workspace.runGeneration({content:'explain it', fileIds:[], regenerate:false});
@@ -6588,7 +6591,7 @@ def verify_streaming_code_view(page, url):
             controller.enqueue(encoder.encode('data: [DONE]\n\n'));
             controller.close();
         };
-        window.fetch = async url => new URL(url).pathname.endsWith('/chat/stream')
+        window.fetch = async url => new URL(url, window.location.href).pathname.endsWith('/chat/stream')
             ? new Response(new ReadableStream({start(stream) {
                 controller = stream;
                 codeFrame('message_start');
@@ -6678,7 +6681,7 @@ def verify_streaming_evidence_view(page, url):
         };
         window.updateCitation = () => evidenceFrame('citation', {content:'Updated source excerpt',
             metadata:{citation:{index:1,title:'Sample source',url:'https://example.com/reference'}}});
-        window.fetch = async url => new URL(url).pathname.endsWith('/chat/stream')
+        window.fetch = async url => new URL(url, window.location.href).pathname.endsWith('/chat/stream')
             ? new Response(new ReadableStream({start(stream) {
                 controller = stream;
                 evidenceFrame('message_start');
@@ -6862,7 +6865,7 @@ def verify_compare_and_arena(page, url):
             // leaderboard fetch. Without the query, finishCompare('/arena/
             // leaderboard', ..., 503) resolves the blind-prefs call instead
             // of the leaderboard call and the Retry button never appears.
-            compareCalls.push({path:new URL(url).pathname + new URL(url).search, body:options.body && JSON.parse(options.body), resolve});
+            compareCalls.push({path:new URL(url, window.location.href).pathname + new URL(url, window.location.href).search, body:options.body && JSON.parse(options.body), resolve});
             options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
         });
         window.finishCompare = (path, data, status=200, headers={}) => compareCalls
@@ -6979,7 +6982,7 @@ def verify_compare_analysis(page, url):
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
         window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
-            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            compareCalls.push({path:new URL(url, window.location.href).pathname, body:options.body && JSON.parse(options.body), resolve});
             options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
         });
         window.finishCompare = (path, data, status=200, headers={}) => compareCalls
@@ -7057,7 +7060,7 @@ def verify_compare_reply_cap_disclosed(page, url):
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
         window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
-            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            compareCalls.push({path:new URL(url, window.location.href).pathname, body:options.body && JSON.parse(options.body), resolve});
             options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
         });
         window.finishCompare = (path, data, status=200, headers={}) => compareCalls
@@ -7093,7 +7096,7 @@ def verify_analytics_leaderboard(page, url):
     page.evaluate('''async () => {
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
         window.fetch = async url => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
             if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [
                 {model: 'Alpha', wins: 3, losses: 1, win_rate: 0.75},
@@ -7122,7 +7125,7 @@ def verify_analytics_activity_text_view(page, url):
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
         window.__activityDays = days;
         window.fetch = async url => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
             if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [], total_votes: 0}));
             return new Response(JSON.stringify({enabled: true, days: 14, total_events: 0, per_day: window.__activityDays,
@@ -7281,7 +7284,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         page.evaluate('''async (days) => {
             const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
             window.fetch = async url => {
-                const path = new URL(url).pathname;
+                const path = new URL(url, window.location.href).pathname;
                 if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
                 if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [
                     {model: 'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces', wins: 3, losses: 1, win_rate: 0.75},
@@ -7420,12 +7423,9 @@ def verify_zoom_beyond_chat_projects(page, url):
             const {renderMediaTab} = await import('/js/features/media/media.js');
             await renderMediaTab(document.getElementById('mediaTest'));
         }''')
-        expect(page.get_by_role('tab', name='Track')).to_be_visible()
-        # REF-9 (D-REF-17): the empty list lives in the Track tab, and
-        # its empty state names the Create tab that fills it.
-        page.get_by_role('tab', name='Track').click()
-        expect(page.get_by_text('No media jobs yet — create one in the Create tab.')).to_be_visible()
-        page.get_by_role('tab', name='Create').click()
+        # P7-UI-2: prompt-first composer + Gallery below, no inner tabs.
+        expect(page.get_by_role('heading', name='Gallery')).to_be_visible()
+        expect(page.get_by_text('No media jobs yet. Your results will collect here.')).to_be_visible()
         media_create = page.get_by_role('button', name='Create job')
         expect(media_create).to_be_visible()
         assert_fits_right(media_create, 'Media Create job button')
@@ -7528,7 +7528,7 @@ def verify_rich_workspace_previews(page, url):
         page.evaluate('''async (content) => {
             const {renderDocumentsView} = await import('/js/features/create/hub.js');
             window.fetch = async (url) => {
-                const path = new URL(url).pathname;
+                const path = new URL(url, window.location.href).pathname;
                 const artifact = {id:'rich-doc',type:'doc',title:'Rich document',version:1,content};
                 return new Response(JSON.stringify(path.endsWith('/artifacts') ? {artifacts:[artifact]} : artifact));
             };
@@ -7556,7 +7556,7 @@ def verify_rich_workspace_previews(page, url):
             compare.hidden = false;
             const models = [{id:'fixture::first',name:'First'}, {id:'fixture::second',name:'Second'}];
             window.fetch = async url => {
-                const path = new URL(url).pathname;
+                const path = new URL(url, window.location.href).pathname;
                 if (path.endsWith('/models')) return new Response(JSON.stringify(models));
                 if (path.endsWith('/leaderboard')) return new Response(JSON.stringify({leaderboard:[],total_votes:0}));
                 const frames = models.flatMap(({id}) => [
@@ -7605,7 +7605,7 @@ def verify_study_and_team_rich_results(page, url):
             const {renderLearnTab} = await import('/js/features/learn/learn.js');
             const {renderTeamsTab} = await import('/js/features/teams/teams.js');
             window.fetch = async url => {
-                const path = new URL(url).pathname;
+                const path = new URL(url, window.location.href).pathname;
                 const json = data => new Response(JSON.stringify(data));
                 if (path.endsWith('/learn/lesson')) return json({topic:'Tables',
                     lesson:content + '\n\n## Check yourself\nWhy?\nANSWER:\n```js\nconst value = 1;\n```'});
@@ -7695,7 +7695,7 @@ def verify_chat_comparison_metadata(page, url):
         };
         let laterFileAttempts = 0;
         window.fetch = async url => {
-            const path = new URL(url);
+            const path = new URL(url, window.location.href);
             if (path.pathname.includes('/attachments/')) {
                 const first = path.pathname === '/api/chats/100000000011/messages/100000000010/attachments/100000000001';
                 if (!first && path.pathname !== '/api/chats/100000000012/messages/100000000020/attachments/100000000002')
@@ -7800,7 +7800,7 @@ def verify_chat_comparison_citation_excerpts(page, url):
                 ]}]},
         };
         window.fetch = async (requestUrl) => {
-            const path = new URL(requestUrl).pathname;
+            const path = new URL(requestUrl, window.location.href).pathname;
             const id = path.split('/').at(-1);
             return new Response(JSON.stringify(id === 'chats'
                 ? Object.entries(chats).map(([id, {title}]) => ({id, title})) : chats[id]));
@@ -8281,7 +8281,7 @@ def verify_chat_tool_selection(page, url):
             message.role === 'user' ? {role:message.role, content:message.content} : message));
         window.toolRequests = [];
         window.fetch = async (url, options) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (!path.endsWith('/chat/stream')) return new Response('{}');
             const request = JSON.parse(options.body);
             toolRequests.push(request);
@@ -8769,7 +8769,7 @@ def verify_media_job_close(page, url):
           tabs.openToolTab('create.media');
         }''')
         body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-create-panel="media"]')
+        section = page.locator('[data-media-host="single"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
@@ -8794,7 +8794,7 @@ def verify_media_job_close(page, url):
         expect(section).to_have_attribute('data-workspace-pending-action', '')
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('[data-create-panel=\"media\"]')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # No dialog is expected now: nothing is dirty or pending, so
         # do NOT pre-register a dialog handler here — a leftover
@@ -8839,7 +8839,7 @@ def verify_media_job_completion_announced(page, url):
           tabs.openToolTab('create.media');
         }''')
         body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-create-panel="media"]')
+        section = page.locator('[data-media-host="single"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
@@ -8850,14 +8850,9 @@ def verify_media_job_completion_announced(page, url):
         assert poll_count[0] >= 1
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('[data-create-panel=\"media\"]')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
-        # REF-15: REF-9 switches to the Track tab on create, so the
-        # Create panel's live region is hidden and get_by_role('status')
-        # finds nothing — this failed identically at base cc3bfb17.
-        # Go back to Create to read the announcement (same staleness as
-        # verify_media_job_draft).
-        body.get_by_role('tab', name='Create').click()
+        # P7-UI-2: composer + gallery on one surface; status visible.
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('succeeded')
@@ -8904,7 +8899,7 @@ def verify_media_job_failure_announced(page, url):
           tabs.openToolTab('create.media');
         }''')
         body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-create-panel="media"]')
+        section = page.locator('[data-media-host="single"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
@@ -8916,14 +8911,9 @@ def verify_media_job_failure_announced(page, url):
         poll_status[0] = 'failed'
         poll_error[0] = 'Fixture transcription failed'
         page.wait_for_function(
-            "() => !document.querySelector('[data-create-panel=\"media\"]')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
-        # REF-15: REF-9 switches to the Track tab on create, so the
-        # Create panel's live region is hidden — go back to Create to
-        # read the announcement (same staleness as
-        # verify_media_job_completion_announced; fails identically at
-        # base cc3bfb17).
-        body.get_by_role('tab', name='Create').click()
+        # P7-UI-2: composer + gallery on one surface; status visible.
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('failed')
@@ -8970,7 +8960,7 @@ def verify_media_job_awaiting_approval_announced(page, url):
           tabs.openToolTab('create.media');
         }''')
         body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-create-panel="media"]')
+        section = page.locator('[data-media-host="single"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
@@ -8981,13 +8971,9 @@ def verify_media_job_awaiting_approval_announced(page, url):
         assert poll_count[0] >= 1
         poll_status[0] = 'awaiting_approval'
         page.wait_for_function(
-            "() => document.querySelector('[data-create-panel=\"media\"] #mjCreateStatus')?.textContent.includes('awaiting approval')",
+            "() => document.querySelector('[data-media-host=\"single\"] #mjCreateStatus')?.textContent.includes('awaiting approval')",
             timeout=15000)
-        # REF-15: REF-9 switches to the Track tab on create, so the
-        # Create panel's live region is hidden — go back to Create to
-        # read the announcement (same staleness as the completion and
-        # failure announcement checks; fails identically at base).
-        body.get_by_role('tab', name='Create').click()
+        # P7-UI-2: composer + gallery on one surface; status visible.
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('awaiting approval')
@@ -9023,10 +9009,7 @@ def verify_media_job_refresh_keeps_focus(page, url):
           await renderMediaTab(document.getElementById('mediaTest'));
         }''')
         body = page.locator('#mediaTest')
-        # REF-15: REF-9 split the Media tab into Create/Track sub-tabs
-        # — the job list (and its Refresh buttons) lives on Track, and
-        # the tab opens on Create. This failed identically at base.
-        body.get_by_role('tab', name='Track').click()
+        # P7-UI-2: job list is the Gallery below the composer.
         old_refresh = body.get_by_role('button', name='Refresh image job mj-old')
         expect(old_refresh).to_be_visible()
         old_refresh.focus()
@@ -9392,7 +9375,7 @@ def verify_notebook_ownership(page, url):
         window.notebookWrites = [];
         const reply = data => new Response(JSON.stringify(data));
         window.fetch = (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (options.method === 'POST') return new Promise(resolve => {
                 notebookWrites.push({path, payload: JSON.parse(options.body), finish: () => resolve(reply({})),
                     fail: () => resolve(new Response('{"detail":"Fixture write failed"}', {status:503}))});
@@ -9730,7 +9713,7 @@ def verify_knowledge_state(page, url):
                 return Promise.resolve(Response.json({notebooks:[{id:'study-notebook'}]}));
             }
             if (path.includes('/files?offset=') || path.includes('/files?cursor_created_at=')) {
-                const params = new URL(path).searchParams;
+                const params = new URL(path, window.location.href).searchParams;
                 const later = params.get('cursor_id') === 'document-0'
                     && params.get('cursor_created_at') === '2026-01-01T00:00:00';
                 if (later && window.failLaterExportPage) {
@@ -9770,7 +9753,7 @@ def verify_knowledge_state(page, url):
                 // empty job list so the mount renders instead of erroring.
                 (path.endsWith('/research/jobs') && options?.method === 'POST') || path.endsWith('/research/jobs/rj-fixture/run')) {
                 const payload = options?.body ? JSON.parse(options.body) : null;
-                return new Promise(resolve => knowledgeWrites.push({path:new URL(path).pathname, payload, resolve}));
+                return new Promise(resolve => knowledgeWrites.push({path:new URL(path, window.location.href).pathname, payload, resolve}));
             }
             if (path.endsWith('/research/jobs')) return Promise.resolve(Response.json({jobs: []}));
             if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
@@ -10236,7 +10219,7 @@ def verify_study_narration(page, url):
             {headers:{'Content-Type':'audio/wav'}},
         );
         window.fetch = async (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             narrationCalls.push({path, body: options.body && JSON.parse(options.body)});
             if (path.endsWith('/learn/lesson')) return Response.json({
                 topic:'Context windows',
@@ -10380,7 +10363,7 @@ def verify_study_drafts(page, url):
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
         window.studyCalls = [];
         window.fetch = (url, options) => new Promise(resolve => {
-            studyCalls.push({path:new URL(url).pathname, payload:JSON.parse(options.body), resolve});
+            studyCalls.push({path:new URL(url, window.location.href).pathname, payload:JSON.parse(options.body), resolve});
         });
         window.finishStudy = (index, data, status=200) => {
             studyCalls[index].resolve(new Response(JSON.stringify(data), {status}));
@@ -10534,7 +10517,7 @@ def verify_library_version_edits(page, url):
         window.versionWrites = [];
         window.libraryReads = [];
         window.fetch = (url, options) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/pin')) return new Promise(resolve => {
                 versionWrites.push({path, method:options.method, body:options.body && JSON.parse(options.body), resolve});
             });
@@ -10634,7 +10617,7 @@ def verify_routing_rule_edits(page, url):
         window.evaluationRequests = [];
         window.pendingRouteSaves = [];
         window.fetch = (url) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/routing/evaluate')) return new Promise(resolve => evaluationRequests.push(resolve));
             if (path.endsWith('/user/settings')) return new Promise(resolve => pendingRouteSaves.push(resolve));
             const data = path.endsWith('/models') ? [{id:'local::new', name:'New model'}] : {features:{}};
@@ -10849,13 +10832,13 @@ def verify_library_isolation(page, url):
     a.get_by_role('combobox', name='Filter by kind').select_option('tool')
     page.evaluate("async () => { await library.renderLibrarySection(document.querySelector('#library-b'), 'extensions'); }")
     expect(b.get_by_role('combobox', name='Filter by kind')).to_have_value('all')
-    expect(b.locator('.lib-row')).to_have_count(3)
+    expect(b.locator('.sg-card')).to_have_count(3)
     b.get_by_role('combobox', name='Filter by kind').select_option('skill')
     a.locator('[data-libtab="templates"]').click()
     a.locator('[data-libtab="extensions"]').click()
     expect(a.get_by_role('combobox', name='Filter by kind')).to_have_value('tool')
-    expect(a.locator('.lib-row')).to_have_count(1)
-    expect(a.locator('.lib-row')).to_contain_text('Tool alpha')
+    expect(a.locator('.sg-card')).to_have_count(1)
+    expect(a.locator('.sg-card')).to_contain_text('Tool alpha')
     b.get_by_role('combobox', name='Filter by kind').select_option('mcp_server')
     page.evaluate('''() => {
         window.holdLibraryLoad = true;
@@ -11616,7 +11599,7 @@ def verify_studio_pipeline_job_close(page, url):
         expect(section).to_have_attribute('data-workspace-pending-action', '')
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('[data-create-panel=\"studio\"]')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-media-host=\"pipeline\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # No dialog is expected now: nothing is dirty or pending, so do
         # NOT pre-register a dialog handler here — a leftover handler
@@ -11949,7 +11932,8 @@ def verify_all_registered_tabs_open(page, url):
     # tab now (create.data), so the SG-0017 audit covers it too.
     # D-TAB-4: 24 -> 25 — Reference catalogue moved Knowledge -> Library
     # as library.reference, so the SG-0017 audit covers it too.
-    assert len(feature_ids) == 25, feature_ids
+    # P7-8/P7-9: 25 -> 27 — work.calendar + work.email registered.
+    assert len(feature_ids) == 27, feature_ids
     # Section ids match the feature suffix in every hub; the attribute
     # carrying the section tab differs per destination (Settings hosts
     # its sections instead of a tablist).
@@ -11958,6 +11942,10 @@ def verify_all_registered_tabs_open(page, url):
     dead = []
     for feature_id, dest in zip(feature_ids, feature_dests, strict=True):
         section = feature_id.split('.', 1)[1]
+        # P7-UI-2: create.studio deep-links into the Media lane
+        # (Pipeline mode); the active section tab is media.
+        if feature_id == 'create.studio':
+            section = 'media'
         tab_id = f'tool-{dest}'
         page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
         # Renderers are async: wait until the body has text (real content
@@ -12055,7 +12043,9 @@ def verify_ref10_one_navigation(page, url):
     assert page.locator('[data-tab-id="feat-knowledge.files"]').count() == 0
     # Opening the destination after its feature focuses the same tab.
     page.evaluate("tabs.openToolTab('knowledge')")
-    page.wait_for_selector('[data-knsection="research"]', timeout=20000)
+    # P7-UI-2: Research sits behind Knowledge's More group (hidden
+    # until selected) — attached is the right wait here.
+    page.wait_for_selector('[data-knsection="research"]', state='attached', timeout=20000)
     assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
     page.evaluate("tabs.openToolTab('knowledge.research')")
     expect(page.locator('[data-knsection="research"]')).to_have_attribute('aria-selected', 'true')
@@ -12187,8 +12177,10 @@ def verify_no_duplicate_nav_destinations(page, url):
     # D-POL-5 (R-20): the pipeline form is visible without opening a disclosure.
     expect(studio_body.get_by_role('button', name='Create pipeline job')).to_be_visible()
     assert studio_body.get_by_role('button', name='Create pipeline job').count() == 1
-    assert studio_body.get_by_role('button', name='Validate diagram').count() == 1
-    assert studio_body.get_by_role('button', name='Build subtitles').count() == 1
+    # P7-UI-2: diagram/subtitle tools sit in collapsed <details>, so
+    # role queries (accessibility tree) exclude them; count by id.
+    assert studio_body.locator('#studioValidate').count() == 1
+    assert studio_body.locator('#studioDubBtn').count() == 1
     print('PASS: reopening a feature yields one tab, and each form has exactly one primary action')
 
 
@@ -14500,6 +14492,9 @@ def verify_theme_tokens(page, url):
 
         # FIN-3 (D-FIN-3-4): a legacy theme (no accent field) applies
         # without touching the preset — Teal survives a mode switch.
+        # P7-UI-2: import/export + token editor are collapsed details.
+        root.locator('.studio-import-export summary').click()
+        root.locator('[data-token-editor] summary').click()
         root.locator('[data-import-paste]').fill(json.dumps({
             'kind': 'sangam-theme', 'version': 1, 'name': 'Legacy plain',
             'theme': 'dark', 'tokens': {}}))
@@ -14542,6 +14537,7 @@ def verify_theme_tokens(page, url):
 
         # Contrast warning (gate item 8, D-FIN-2-3): an explicit
         # low-contrast on-accent pair warns live instead of rejecting.
+        page.evaluate("document.querySelector('[data-token-editor]').open = true")
         on_accent = root.locator('[data-token-input="--on-accent"]')
         on_accent.fill('#2F6FB3')
         on_accent.dispatch_event('change')
@@ -14652,8 +14648,10 @@ def verify_scheduled_briefings(page, url):
         form = root.locator('#autoForm')
         form.locator('[name="name"]').fill('Evening brief')
         form.locator('[name="action"]').select_option('briefing')
-        expect(form.get_by_label('Open tasks')).to_be_visible()
-        expect(form.get_by_label('Workflow runs needing attention')).to_be_visible()
+        # P7-10 check-first select also carries these option labels;
+        # assert the briefing include checkboxes by role.
+        expect(form.get_by_role('checkbox', name='Open tasks')).to_be_visible()
+        expect(form.get_by_role('checkbox', name='Workflow runs needing attention')).to_be_visible()
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations')):
             form.get_by_role('button', name='Create').click()
         expect(root.locator('.hub-card', has_text='Evening brief')).to_have_count(1)
@@ -16133,8 +16131,8 @@ def main():
             # D-P4-A2-2 (F-P1-17): one tab per destination — the five Library
             # sections switch inside the single Library tab, never five tabs.
             for section, text in [('templates', 'Prompt templates'), ('mcp', 'No MCP servers configured yet'),
-                                  ('extensions', 'No extensions.'), ('skills', 'No skills registered.'),
-                                  ('reference', 'Documented MCP servers')]:
+                                  ('extensions', 'No extensions match.'), ('skills', 'No skills registered.'),
+                                  ('reference', 'MCP servers and AI patterns')]:
                 page.evaluate('(section) => tabs.openToolTab(`library.${section}`)', section)
                 expect(page.locator('#tabbody-tool-library')).to_contain_text(text)
                 expect(page.locator(f'[data-libtab="{section}"]')).to_have_attribute('aria-selected', 'true')
@@ -16424,9 +16422,9 @@ def main():
             create.locator('#ceContent').fill('Keep when switching sections')
             documents_section = create.get_by_role('tab', name='Documents', exact=True)
             image_section = create.get_by_role('tab', name='Image', exact=True)
+            # P7-UI-2 de-nest: Diagrams lives under More; Documents ->
+            # Image is the first arrow step now.
             documents_section.press('ArrowRight')
-            expect(create.get_by_role('tab', name='Diagrams', exact=True)).to_be_focused()
-            page.keyboard.press('ArrowRight')
             expect(image_section).to_be_focused()
             expect(documents_section).to_have_attribute('aria-selected', 'true')
             # REF-9 (D-REF-20): leaving a dirty document for another
@@ -16498,7 +16496,7 @@ def main():
                 script = studio.get_by_role('textbox', name='Pipeline script or prompt')
                 script.fill('A benign audiobook story')
                 studio.locator('#studioKind').select_option('audiobook')
-                studio.get_by_role('checkbox', name='Pause for my approval between steps').check()
+                studio.get_by_role('checkbox', name='Pause for approval between steps').check()
                 studio.locator('summary', has_text='Subtitles for video').click()
                 subtitles = studio.get_by_role('textbox', name='Timed subtitle segments and script')
                 subtitles.fill('Unfinished subtitle source')
