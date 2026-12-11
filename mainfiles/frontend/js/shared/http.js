@@ -15,7 +15,16 @@ let _apiBase = null;
  */
 export function getApiBaseUrl() {
   if (_apiBase) return _apiBase;
-  _apiBase = localStorage.getItem(STORAGE_KEYS.API_BASE) || 'http://127.0.0.1:8001/api';
+  const override = localStorage.getItem(STORAGE_KEYS.API_BASE);
+  if (override) { _apiBase = override; return _apiBase; }
+  // P7-2b D1: when the backend serves the frontend same-origin
+  // (phone on LAN, or desktop via :8001), the API is same-origin —
+  // no CORS, and 127.0.0.1 would point at the phone itself.
+  const { hostname, port } = window.location;
+  const loopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  // :5500 is the standalone frontend server; any other port means
+  // the backend itself served this page (8001, TLS, custom ports).
+  _apiBase = (port !== '5500' || !loopback) ? '/api' : 'http://127.0.0.1:8001/api';
   return _apiBase;
 }
 
@@ -87,6 +96,9 @@ async function handleResponse(response, authorization, signal) {
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     }
     const message = typeof detail?.message === 'string' ? detail.message : detail;
+    if (response.status === 401 && ['device_revoked', 'device_expired', 'lan_disabled'].includes(detail)) {
+      window.dispatchEvent(new CustomEvent('sangam:device-auth', { detail }));
+    }
     throw new ApiError(message, response.status, detail);
   }
   return response;
@@ -107,7 +119,7 @@ export async function apiFetch(path, options = {}, throwOnError = true) {
   };
 
   try {
-    const response = await fetch(url, { ...options, headers });
+    const response = await fetch(url, { credentials: 'include', ...options, headers });
     if (throwOnError) {
       return handleResponse(response, headers.Authorization, options.signal);
     }

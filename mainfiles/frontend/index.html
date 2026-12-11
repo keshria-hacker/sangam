@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Sangam — Universal AI Chat Platform</title>
 <meta name="description" content="One interface for every LLM provider. Chat, compare and build with OpenAI, Anthropic, NVIDIA NIM, Ollama and more." />
 
@@ -30,6 +30,7 @@
 <!-- PWA -->
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="favicon.ico">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
 <meta name="theme-color" content="#121315">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -634,6 +635,7 @@ if (location.protocol === 'file:') {
     <button class="auth-submit" id="authSubmit" type="submit">Sign in</button>
     <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn">Forgot password?</button></p>
     <p class="auth-note" id="authNote">Your session stays on this device.</p>
+    <p class="auth-forgot-link hidden" id="authPairLink"><a class="auth-link-btn" href="/pair">Pair this device instead — no password</a></p>
   </form>
 
   <!-- Forgot password form -->

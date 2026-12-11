@@ -203,6 +203,12 @@ async def _add_missing_columns(conn: Any) -> None:
             "check_state_json": "ALTER TABLE automations ADD COLUMN check_state_json TEXT NOT NULL DEFAULT '{}'",
             "total_runs": "ALTER TABLE automations ADD COLUMN total_runs INTEGER NOT NULL DEFAULT 0",
             "model_runs": "ALTER TABLE automations ADD COLUMN model_runs INTEGER NOT NULL DEFAULT 0",
+        # P7-2b: QR secret hash + requesting-device binding.
+        "pending_pairings": {
+            "secret_hash": "ALTER TABLE pending_pairings ADD COLUMN secret_hash VARCHAR(64)",
+            "requested_ip": "ALTER TABLE pending_pairings ADD COLUMN requested_ip VARCHAR(64)",
+            "requested_ua": "ALTER TABLE pending_pairings ADD COLUMN requested_ua VARCHAR(512)",
+            "failed_attempts": "ALTER TABLE pending_pairings ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0",
         },
         "memory_relations": {
             "confidence":

@@ -48,6 +48,7 @@ export function initElements() {
     authSubmit: $('#authSubmit'),
     authNote: $('#authNote'),
     authForgotLink: $('#authForgotLink'),
+    authPairLink: $('#authPairLink'),
     authForgotBtn: $('#authForgotBtn'),
     authForgotForm: $('#authForgotForm'),
     authForgotUsername: $('#authForgotUsername'),
@@ -349,8 +350,12 @@ async function fetchAuthProbe(path, timeout, token = null) {
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const response = await fetch(`${getApiBaseUrl()}${path}`, { headers, signal: controller.signal });
-    return { status: response.status, ok: response.ok, data: response.ok ? await response.json() : null };
+    const response = await fetch(`${getApiBaseUrl()}${path}`,
+      { headers, credentials: 'include', signal: controller.signal });
+    let data = null;
+    try { data = await response.json(); } catch { data = null; }
+    return { status: response.status, ok: response.ok,
+             data: response.ok ? data : null, detail: data?.detail || null };
   } finally {
     clearTimeout(timer);
   }
@@ -465,6 +470,28 @@ export async function initializeAuth() {
       return;
     }
     localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+  } else {
+    // P7-2b: no stored token — a paired phone carries an HttpOnly
+    // device cookie instead. Probe /auth/me with credentials; a 401
+    // just falls through to the sign-in form (with the pair link).
+    try {
+      const response = await fetchAuthProbe('/auth/me', 6000);
+      if (response.ok && typeof response.data?.username === 'string' && response.data.username) {
+        const { username } = response.data;
+        setProfile(username);
+        elements.authOverlay.classList.add('hidden');
+        initSettingsAccount(username);
+        initDraftRecovery(username);
+        initDocumentDraftRecovery(username);
+        initTunePresetAccount(username);
+        restoreWorkspaceSession(username);
+        startApplication();
+        return;
+      }
+      if (['device_revoked', 'device_expired', 'lan_disabled'].includes(response.detail)) {
+        window.__sangamDeviceAuthDetail = response.detail;
+      }
+    } catch { /* sign-in form below */ }
   }
 
   // Transition to auth form
@@ -489,6 +516,19 @@ export async function initializeAuth() {
   elements.authSubmit.textContent = registering ? 'Create account' : 'Sign in';
   elements.authForm.dataset.mode = registering ? 'register' : 'login';
   elements.authForgotLink.classList.toggle('hidden', registering);
+  // P7-2b: on a LAN address, pairing is the no-password path in.
+  const onLan = !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+  elements.authPairLink?.classList.toggle('hidden', !onLan || registering);
+  const deviceDetail = window.__sangamDeviceAuthDetail;
+  if (deviceDetail) {
+    const messages = {
+      device_revoked: 'This device was revoked on the laptop — pair again from Settings → Devices there.',
+      device_expired: "This device's access expired — pair again from Settings → Devices on the laptop.",
+      lan_disabled: 'LAN access is off on your laptop — turn it on in Settings → Devices.',
+    };
+    elements.authError.textContent = messages[deviceDetail] || '';
+    elements.authError.classList.remove('hidden');
+  }
   elements.authForm.classList.remove('hidden');
   elements.authUsername.focus();
 }

@@ -175,8 +175,34 @@ def ensure_env_file() -> None:
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("Generated a new MASTER_KEY in .env (used to encrypt provider API keys at rest).")
 
-def build_commands(python_exe: str):
-    backend_cmd = [python_exe, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(BACKEND_PORT)]
+CERT_FILE = ROOT / "mainfiles" / "config" / "lan-cert" / "cert.pem"
+KEY_FILE = ROOT / "mainfiles" / "config" / "lan-cert" / "key.pem"
+
+
+def lan_requested(argv=None) -> bool:
+    """P7-2b: LAN binding is explicit — --lan or SANGAM_LAN=1. Default
+    stays loopback-only; LAN exposure needs this flag AND the
+    Settings LAN toggle (LanGateMiddleware enforces the toggle)."""
+    argv = sys.argv[1:] if argv is None else argv
+    return "--lan" in argv or os.environ.get("SANGAM_LAN") == "1"
+
+
+def tls_requested(argv=None, lan: bool = False) -> bool:
+    """--tls forces TLS; --no-tls forces HTTP; otherwise TLS is
+    auto-detected: LAN on + a generated certificate exists."""
+    argv = sys.argv[1:] if argv is None else argv
+    if "--no-tls" in argv:
+        return False
+    if "--tls" in argv:
+        return True
+    return bool(lan and CERT_FILE.exists() and KEY_FILE.exists())
+
+
+def build_commands(python_exe: str, lan: bool = False, tls: bool = False):
+    host = "0.0.0.0" if lan else "127.0.0.1"
+    backend_cmd = [python_exe, "-m", "uvicorn", "backend.main:app", "--host", host, "--port", str(BACKEND_PORT)]
+    if tls:
+        backend_cmd += ["--ssl-certfile", str(CERT_FILE), "--ssl-keyfile", str(KEY_FILE)]
     # OPT-8: the frontend is served by scripts/serve_frontend.py (stdlib-only,
     # gzip/brotli + no-store index.html) instead of plain `python -m
     # http.server`, which served the 6.37 MB first load uncompressed.
@@ -184,13 +210,17 @@ def build_commands(python_exe: str):
     return backend_cmd, frontend_cmd
 
 
-def backend_env() -> dict:
+def backend_env(lan: bool = False, tls: bool = False) -> dict:
     """Environment for the backend process — `<root>/mainfiles` holds the
-    `backend` package, so it must be importable from any working directory."""
+    `backend` package, so it must be importable from any working directory.
+    P7-2b: also reports the ACTUAL bind/TLS state so /devices/lan never
+    guesses (SANGAM_BOUND_HOST / SANGAM_TLS)."""
     env = os.environ.copy()
     extra = str(ROOT / "mainfiles")
     current = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = extra + (os.pathsep + current if current else "")
+    env["SANGAM_BOUND_HOST"] = "0.0.0.0" if lan else "127.0.0.1"
+    env["SANGAM_TLS"] = "1" if tls else "0"
     return env
 
 
@@ -203,11 +233,22 @@ def main() -> None:
     free_port(BACKEND_PORT)
     free_port(FRONTEND_PORT)
 
-    backend_cmd, frontend_cmd = build_commands(python_exe)
+    lan = lan_requested()
+    tls = tls_requested(lan=lan)
+    backend_cmd, frontend_cmd = build_commands(python_exe, lan=lan, tls=tls)
 
     print("=== sangam — starting ===")
     print(f"-> Backend: http://127.0.0.1:{BACKEND_PORT}/docs")
     print(f"-> Frontend: http://127.0.0.1:{FRONTEND_PORT}")
+    if lan:
+        scheme = "https" if tls else "http"
+        print(f"-> LAN mode: backend bound to 0.0.0.0:{BACKEND_PORT} ({scheme}). "
+              "Turn on Settings -> Devices -> LAN mode, then scan the QR with your phone "
+              "(same Wi-Fi). Windows may ask to allow Python through the firewall — allow "
+              "it on Private networks only.")
+        if not tls:
+            print("-> LAN traffic is NOT encrypted (HTTP). Generate a certificate in "
+                  "Settings -> Devices and restart to serve TLS automatically.")
     print("-> Provider keys can be added from Settings -> Provider API Keys")
 
     # Start frontend FIRST to avoid inheriting backend's stdout pipe handle on Windows.
@@ -219,7 +260,7 @@ def main() -> None:
     time.sleep(0.5)
     backend_proc = subprocess.Popen(
         backend_cmd, cwd=ROOT,
-        env=backend_env(),
+        env=backend_env(lan=lan, tls=tls),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, bufsize=1,
     )
@@ -246,10 +287,18 @@ def main() -> None:
 
         def _backend_ready(timeout: float = 2.0) -> bool:
             try:
-                r = urllib.request.urlopen(
-                    f"http://127.0.0.1:{BACKEND_PORT}/api/auth/status",
-                    timeout=timeout,
-                )
+                if tls:
+                    import ssl as _ssl
+                    ctx = _ssl._create_unverified_context()
+                    r = urllib.request.urlopen(
+                        f"https://127.0.0.1:{BACKEND_PORT}/api/auth/status",
+                        timeout=timeout, context=ctx,
+                    )
+                else:
+                    r = urllib.request.urlopen(
+                        f"http://127.0.0.1:{BACKEND_PORT}/api/auth/status",
+                        timeout=timeout,
+                    )
                 return r.status == 200
             except Exception:
                 return False

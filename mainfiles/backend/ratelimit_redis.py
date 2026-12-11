@@ -54,6 +54,17 @@ class MemoryStore:
         """Clear all recorded hits for *key* (e.g. on successful login)."""
         self._buckets.pop(key, None)
 
+    async def is_limited(self, key: str, limit: int, window_seconds: int) -> bool:
+        """P7-2b: peek without recording — failure-only limiters check
+        first and record only on failure, so waiting/success polls
+        never burn the budget (the old claim poll-lockout)."""
+        self._clean_old(key, window_seconds)
+        return len(self._buckets[key]) >= limit
+
+    async def record_hit(self, key: str, window_seconds: int) -> None:
+        self._clean_old(key, window_seconds)
+        self._buckets[key].append(time.time())
+
     async def close(self) -> None:
         """No-op for in-memory store."""
 
@@ -141,6 +152,27 @@ class RedisStore:
         if self._client is not None:
             with suppress(Exception):  # Redis is already degraded; fallback cleared.
                 await self._client.delete(key)
+
+    async def is_limited(self, key: str, limit: int, window_seconds: int) -> bool:
+        """Peek without recording (see MemoryStore.is_limited)."""
+        try:
+            client = await self._get_client()
+            await client.zremrangebyscore(key, "-inf", time.time() - window_seconds)
+            return await client.zcard(key) >= limit
+        except Exception:
+            return await self._fallback.is_limited(key, limit, window_seconds)
+
+    async def record_hit(self, key: str, window_seconds: int) -> None:
+        now = time.time()
+        try:
+            client = await self._get_client()
+            pipe = client.pipeline(transaction=True)
+            pipe.zremrangebyscore(key, "-inf", now - window_seconds)
+            pipe.zadd(key, {str(now): now})
+            pipe.expire(key, window_seconds * 2)
+            await pipe.execute()
+        except Exception:
+            await self._fallback.record_hit(key, window_seconds)
 
     async def close(self) -> None:
         if self._closed:

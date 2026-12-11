@@ -198,8 +198,8 @@ export const SETTINGS_SCHEMA = [
   { key: 'LAN_ENABLED', label: 'Allow devices on my Wi-Fi (LAN mode)',
     description: 'Opt-in, off by default. Lets a phone on the same Wi-Fi pair with this laptop and use the same Sangam. Pairing still needs your approval on this laptop.',
     type: 'boolean', default: false, category: 'devices' },
-  { key: 'LAN_ALLOW_HTTP', label: 'Allow unencrypted LAN (HTTP fallback)',
-    description: 'Off by default. Only turn on if a phone browser rejects the self-signed certificate. While on, anyone on this Wi-Fi can read your traffic.',
+  { key: 'LAN_REQUIRE_TLS', label: 'Require encrypted LAN (TLS)',
+    description: 'Off by default: phones pair over plain HTTP on your Wi-Fi (anyone on it can read traffic). Turn on to reject unencrypted LAN connections — generate a certificate in Devices below and restart with python start.py --lan first.',
     type: 'boolean', default: false, category: 'devices' },
 ];
 

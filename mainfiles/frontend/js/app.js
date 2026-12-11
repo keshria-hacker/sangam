@@ -386,6 +386,29 @@ function setupGlobalNamespace() {
   };
 }
 
+/** P7-2b: revoked/expired/LAN-off device token -> plain panel, once. */
+function initDeviceAuthPanel() {
+  window.addEventListener('sangam:device-auth', (event) => {
+    if (document.getElementById('sangam-device-auth-panel')) return;
+    const messages = {
+      device_revoked: 'This device was revoked on the laptop.',
+      device_expired: "This device's access expired (90 days).",
+      lan_disabled: 'LAN access is off on your laptop — turn it on in Settings → Devices.',
+    };
+    const panel = document.createElement('div');
+    panel.id = 'sangam-device-auth-panel';
+    panel.className = 'auth-overlay';
+    panel.innerHTML = `<div class="auth-card" role="alertdialog" aria-labelledby="deviceAuthTitle">
+      <h1 id="deviceAuthTitle">Pair again</h1>
+      <p>${messages[event.detail] || 'This device is no longer signed in.'}</p>
+      <p class="auth-note">Start a new pairing in Settings → Devices on the laptop,
+        then scan the fresh QR code with this phone.</p>
+      <a class="auth-submit pair-again-link" href="/pair">Pair this device</a>
+    </div>`;
+    document.body.appendChild(panel);
+  });
+}
+
 /**
  * Main bootstrap function - called after auth succeeds.
  */
@@ -410,10 +433,17 @@ export async function startApplication() {
   // i18n: apply the language setting
   try { setLang(getSetting('language') || 'en'); } catch {}
 
-  // PWA: register the service worker (safe no-op if unsupported)
+  // PWA: register the service worker. Failure is recorded (Devices
+  // diagnostics reads it) instead of swallowed — over LAN HTTP there
+  // is no secure context, so registration legitimately fails there.
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').catch((err) => {
+      window.__sangamSwError = String(err && err.message || err);
+    });
+  } else {
+    window.__sangamSwError = 'service workers unsupported in this browser';
   }
+  initDeviceAuthPanel();
 
   // Initialize toast system
   initToasts();
@@ -489,6 +519,12 @@ start.bat           <span class="comment"># Windows, from the project root</span
  * Initialize the application.
  */
 async function init() {
+  // P7-2b: pre-auth phone pair page — no login gate, no app boot.
+  if (window.location.pathname === '/pair' || window.location.pathname === '/pair/') {
+    const { renderPairPage } = await import('./features/auth/pair.js');
+    renderPairPage();
+    return;
+  }
   // Initialize DOM references
   initDOM();
 

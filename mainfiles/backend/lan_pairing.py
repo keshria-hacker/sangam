@@ -37,12 +37,16 @@ first connect is the honest mechanism (see the Devices UI text).
 from __future__ import annotations
 
 import hashlib
+import hmac
+import json
+import os
 import secrets
 import socket
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .config import BASE_DIR
@@ -55,6 +59,11 @@ PAIRING_START_LIMIT = 10          # starts per host per window
 PAIRING_START_WINDOW_S = 900      # 15 minutes
 CLAIM_FAIL_LIMIT = 5              # wrong codes per client IP per window
 CLAIM_FAIL_WINDOW_S = 900         # 15 minutes
+# P7-2b failure-only limits (waiting/success polls are free):
+CLAIM_GLOBAL_FAIL_LIMIT = 20      # failures across all IPs per window
+PAIRING_BURN_LIMIT = 10           # failed presentations burn one pairing
+POLL_LIMIT = 60                   # claim polls per pairing per minute
+POLL_WINDOW_S = 60
 
 CERT_DIR = BASE_DIR / "config" / "lan-cert"
 CERT_FILE = CERT_DIR / "cert.pem"
@@ -128,6 +137,12 @@ class PendingPairing(Base):
     status: Mapped[str] = mapped_column(String(32), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
+    # P7-2b: 128-bit QR secret (hash only, like the code) + the actual
+    # requesting device approval binds to.
+    secret_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True, default=None)
+    requested_ip: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    requested_ua: Mapped[str | None] = mapped_column(String(512), nullable=True, default=None)
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Pairing:
@@ -140,7 +155,7 @@ class Pairing:
     that still holds the code — the claim path rehydrates it with the
     presented code, which is then hash-checked against the row."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 — pairing fields, keyword-used
         self,
         user_id: str,
         device_name: str,
@@ -149,6 +164,12 @@ class Pairing:
         status: str = "pending",
         created_at: datetime | None = None,
         expires_at: datetime | None = None,
+        secret: str | None = _SENTINEL,  # type: ignore[assignment]
+        secret_hash: str | None = None,
+        requested_ip: str | None = None,
+        requested_ua: str | None = None,
+        failed_attempts: int = 0,
+        code_hash: str | None = None,
     ):
         self.pairing_id = pairing_id or _new_id("pair")
         # _SENTINEL (the default) means "generate a fresh code"; an
@@ -161,6 +182,16 @@ class Pairing:
         self.status = status
         self.created_at = created_at or _now()
         self.expires_at = expires_at or (self.created_at + PAIRING_CODE_TTL)
+        # P7-2b QR secret: 128-bit, carried in the URL fragment (never
+        # sent to/logs on the server), stored only as a hash. Same
+        # sentinel rule as the code: default generates, explicit None
+        # means unknown (DB-hydrated; verify against secret_hash).
+        self.secret = secrets.token_urlsafe(16) if secret is _SENTINEL else secret
+        self._secret_hash = secret_hash or (_hash_token(self.secret) if self.secret else None)
+        self.requested_ip = requested_ip
+        self.requested_ua = requested_ua
+        self.failed_attempts = failed_attempts or 0
+        self._code_hash = code_hash or (_hash_token(self.code) if self.code else None)
 
     @classmethod
     def from_row(cls, row: "PendingPairing", code: str | None = None) -> "Pairing":
@@ -174,13 +205,34 @@ class Pairing:
             status=row.status,
             created_at=as_aware(row.created_at) or _now(),
             expires_at=as_aware(row.expires_at) or _now(),
+            secret=None,
+            secret_hash=getattr(row, "secret_hash", None),
+            requested_ip=getattr(row, "requested_ip", None),
+            requested_ua=getattr(row, "requested_ua", None),
+            failed_attempts=getattr(row, "failed_attempts", 0) or 0,
+            code_hash=row.code_hash,
         )
 
     def code_hash(self) -> str | None:
-        return _hash_token(self.code) if self.code else None
+        return self._code_hash
+
+    def secret_hash(self) -> str | None:
+        return self._secret_hash
+
+    def verify_secret(self, presented: str | None) -> bool:
+        if not presented or not self._secret_hash:
+            return False
+        return hmac.compare_digest(_hash_token(presented), self._secret_hash)
+
+    def verify_code(self, presented: str | None) -> bool:
+        if not presented:
+            return False
+        if not self._code_hash:
+            return False
+        return hmac.compare_digest(_hash_token(presented), self._code_hash)
 
     def sweep(self) -> None:
-        if self.status in ("pending", "approved") and _now() >= self.expires_at:
+        if self.status in ("pending", "requested", "approved") and _now() >= self.expires_at:
             self.status = "expired"
 
     def public(self) -> dict:
@@ -191,6 +243,8 @@ class Pairing:
             "status": self.status,
             "created_at": self.created_at.isoformat(),
             "expires_at": self.expires_at.isoformat(),
+            "requested_ip": self.requested_ip,
+            "requested_ua": self.requested_ua,
         }
 
 
@@ -204,17 +258,29 @@ def create_pairing(user_id: str, device_name: str) -> Pairing:
     for p in list(PAIRINGS.values()):
         p.sweep()
     pairing = Pairing(user_id, device_name)
-    live_codes = {p.code for p in PAIRINGS.values() if p.status in ("pending", "approved")}
+    live_codes = {p.code for p in PAIRINGS.values() if p.status in ("pending", "requested", "approved")}
     while pairing.code in live_codes:
         pairing.code = f"{secrets.randbelow(900000) + 100000:06d}"
+        pairing._code_hash = _hash_token(pairing.code)
     PAIRINGS[pairing.pairing_id] = pairing
     return pairing
+
+
+_LIVE_OR_TERMINAL = ("pending", "requested", "approved", "denied", "expired", "claimed")
 
 
 def find_pairing_by_code(code: str) -> Pairing | None:
     for p in PAIRINGS.values():
         p.sweep()
-        if p.code == code and p.status in ("pending", "approved", "denied", "expired", "claimed"):
+        if p.code == code and p.status in _LIVE_OR_TERMINAL:
+            return p
+    return None
+
+
+def find_pairing_by_secret(secret: str) -> Pairing | None:
+    for p in PAIRINGS.values():
+        p.sweep()
+        if p.verify_secret(secret) and p.status in _LIVE_OR_TERMINAL:
             return p
     return None
 
@@ -224,7 +290,7 @@ def expire_all_pairings() -> int:
     n = 0
     for p in PAIRINGS.values():
         p.sweep()
-        if p.status in ("pending", "approved"):
+        if p.status in ("pending", "requested", "approved"):
             p.status = "expired"
             n += 1
     return n
@@ -321,7 +387,7 @@ def generate_cert(common_name: str = "sangam-lan") -> dict:
             .add_extension(
                 x509.SubjectAlternativeName(
                     [x509.IPAddress(ipaddress.ip_address(ip)) for ip in san_ips]
-                    + [x509.DNSName("localhost")]
+                    + [x509.DNSName("localhost"), x509.DNSName("sangam.local")]
                 ),
                 critical=False,
             )
@@ -348,7 +414,7 @@ def _generate_cert_openssl(san_ips: list[str], common_name: str) -> None:
     """openssl CLI fallback (30s timeout). Raises RuntimeError on failure."""
     import subprocess
 
-    san = ",".join(f"IP:{ip}" for ip in san_ips) + ",DNS:localhost"
+    san = ",".join(f"IP:{ip}" for ip in san_ips) + ",DNS:localhost,DNS:sangam.local"
     cmd = [
         "openssl", "req", "-x509", "-newkey", "rsa:2048",
         "-keyout", str(KEY_FILE), "-out", str(CERT_FILE),
@@ -364,3 +430,188 @@ def _generate_cert_openssl(san_ips: list[str], common_name: str) -> None:
         raise RuntimeError("openssl certificate generation timed out.") from None
     if proc.returncode != 0 or not CERT_FILE.exists():
         raise RuntimeError(f"openssl certificate generation failed: {(proc.stderr or '').strip()[:300]}")
+
+
+# ---------------------------------------------------------------------------
+# P7-2b LanGate: fail-closed LAN surface + launcher env reporting
+# ---------------------------------------------------------------------------
+
+def bound_host() -> str | None:
+    """Actual bind host the launcher passed (SANGAM_BOUND_HOST), or None
+    when unknown (direct uvicorn / tests) — never guessed."""
+    return os.environ.get("SANGAM_BOUND_HOST") or None
+
+
+def tls_serving() -> bool:
+    return os.environ.get("SANGAM_TLS") == "1"
+
+
+def is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return True
+    host = host.strip().lower().strip("[]")
+    # "testclient" is Starlette TestClient's synthetic peer; real
+    # non-loopback peers arrive as IP literals from uvicorn.
+    return host in ("localhost", "::1", "testclient") or host.startswith("127.")
+
+
+def lan_flags_from_blob(settings_json: str | None) -> tuple[bool, bool]:
+    """(LAN_ENABLED, LAN_REQUIRE_TLS) from a settings blob; corrupt or
+    wrong-type blobs read as off (fail-closed, P6-C precedent)."""
+    if not settings_json:
+        return False, False
+    try:
+        values = json.loads(settings_json)
+    except (ValueError, TypeError):
+        return False, False
+    if not isinstance(values, dict):
+        return False, False
+    return bool(values.get("LAN_ENABLED")), bool(values.get("LAN_REQUIRE_TLS"))
+
+
+_gate_cache: dict = {"at": 0.0, "lan_on": False, "require_tls": False}
+_GATE_CACHE_TTL_S = 5.0
+
+
+def reset_lan_gate_cache() -> None:
+    _gate_cache["at"] = 0.0
+
+
+async def _lan_gate_flags(port: int | None = None) -> tuple[bool, bool]:
+    now = time.monotonic()
+    if now - _gate_cache["at"] < _GATE_CACHE_TTL_S and _gate_cache["at"]:
+        return _gate_cache["lan_on"], _gate_cache["require_tls"]
+    lan_on = require_tls = False
+    try:
+        from sqlalchemy import select
+
+        from .database import AsyncSessionLocal
+        from .models import UserPreference
+
+        async with AsyncSessionLocal() as session:
+            prefs = (await session.execute(select(UserPreference))).scalars().all()
+        # Single-person by directive: the (one) account's flags govern.
+        for pref in prefs:
+            lan_on, require_tls = lan_flags_from_blob(pref.settings_json)
+            if lan_on:
+                break
+    except Exception:
+        lan_on = require_tls = False  # fail closed
+    _gate_cache.update(at=now, lan_on=lan_on, require_tls=require_tls)
+    # mDNS follows the toggle, but only when actually bound to the LAN.
+    try:
+        from .mdns import start_mdns, stop_mdns
+
+        if lan_on and bound_host() == "0.0.0.0":
+            start_mdns(port or 8001, enabled=True, ips=lan_ipv4_addresses())
+        elif not lan_on:
+            stop_mdns()
+    except Exception:
+        pass
+    return lan_on, require_tls
+
+
+class LanGateMiddleware:
+    """Pure-ASGI gate: any non-loopback request is rejected 403 unless
+    the single user's LAN_ENABLED is on — toggling LAN off darkens the
+    whole LAN surface (pair page and login included), not just device
+    tokens. With LAN_REQUIRE_TLS on, plain-HTTP non-loopback requests
+    get a minimal TLS-required page. Loopback is always exempt, so the
+    laptop itself is never locked out. Settings lookup cached ≤5 s."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        client = scope.get("client") or (None, None)
+        if not is_loopback_host(client[0]):
+            server = scope.get("server") or (None, None)
+            lan_on, require_tls = await _lan_gate_flags(server[1])
+            scheme = scope.get("scheme", "http")
+            if not (lan_on and not (require_tls and scheme in ("http", "ws"))):
+                await self._reject(scope, send, lan_on and require_tls)
+                return
+        if scope["type"] == "http" and scope.get("method") in ("GET", "HEAD"):
+            path = scope.get("path", "/")
+            if not path.startswith(_STATIC_PASSTHROUGH):
+                accept = dict(scope.get("headers") or []).get(b"accept", b"").decode(
+                    "latin-1", "ignore")
+                if path != "/" or "text/html" in accept:
+                    response = _static_response(path.lstrip("/") or "index.html")
+                    if response is not None:
+                        await response(scope, receive, send)
+                        return
+        await self.app(scope, receive, send)
+        return
+
+    async def _reject(self, scope, send, tls_block):
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 4403})
+            return
+        path = scope.get("path", "")
+        if path.startswith("/api"):
+            detail = "tls_required" if tls_block else "lan_disabled"
+            body = json.dumps({"detail": detail}).encode()
+            ctype = b"application/json"
+        elif tls_block:
+            body = (b"<!doctype html><title>Sangam - TLS required</title>"
+                    b"<p style='font-family:sans-serif;padding:2rem'>"
+                    b"This Sangam requires an encrypted LAN connection (TLS). "
+                    b"Open the https:// address from Settings &rarr; Devices on "
+                    b"the laptop, and compare the certificate fingerprint shown "
+                    b"there with the one your browser warns about.</p>")
+            ctype = b"text/html; charset=utf-8"
+        else:
+            body = (b"<!doctype html><title>Sangam - LAN access is off</title>"
+                    b"<p style='font-family:sans-serif;padding:2rem'>"
+                    b"LAN access is off on the laptop. Turn it on in "
+                    b"Settings &rarr; Devices, then scan a fresh QR code.</p>")
+            ctype = b"text/html; charset=utf-8"
+        await send({"type": "http.response.start", "status": 403, "headers": [
+            [b"content-type", ctype],
+            [b"content-length", str(len(body)).encode()],
+            [b"cache-control", b"no-store"],
+        ]})
+        await send({"type": "http.response.body", "body": body})
+
+
+_FRONTEND_DIR = BASE_DIR / "frontend"
+_STATIC_PASSTHROUGH = ("/api", "/docs", "/redoc", "/openapi.json", "/health", "/mcp")
+
+
+def _static_response(rel_path: str):
+    """FileResponse for a frontend path, or None (SPA fallback rules
+    mirror main._frontend_file_response)."""
+    from fastapi.responses import FileResponse
+
+    candidate = (_FRONTEND_DIR / rel_path).resolve()
+    try:
+        candidate.relative_to(_FRONTEND_DIR.resolve())
+    except ValueError:
+        return None
+    if not candidate.is_file():
+        if "." in candidate.name:
+            return None
+        candidate = _FRONTEND_DIR / "index.html"
+        if not candidate.is_file():
+            return None
+    if candidate.name == "index.html":
+        headers = {"Cache-Control": "no-store"}
+    elif candidate.name == "sw.js":
+        headers = {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}
+    else:
+        headers = {"Cache-Control": "public, max-age=3600"}
+    if candidate.name == "index.html":
+        headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "font-src 'self' data:; connect-src 'self' ws: wss:; "
+            "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; "
+            "form-action 'self'")
+        headers["X-Frame-Options"] = "DENY"
+    headers["X-Content-Type-Options"] = "nosniff"
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return FileResponse(candidate, headers=headers)

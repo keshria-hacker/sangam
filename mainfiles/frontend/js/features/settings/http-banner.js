@@ -38,12 +38,23 @@ export function shouldShowHttpBanner() {
 /** Render the global banner once. Returns true if it is now visible. */
 export function showGlobalHttpBanner() {
   if (!shouldShowHttpBanner()) return false;
+  if (sessionStorage.getItem('sangam-lan-http-dismissed')) return false;
   if (document.getElementById(BANNER_ID)) return true;
   const banner = document.createElement('div');
   banner.id = BANNER_ID;
-  banner.className = 'lan-banner';
+  banner.className = 'lan-banner lan-banner-global';
   banner.setAttribute('role', 'alert');
-  banner.textContent = HTTP_BANNER_TEXT;
+  const text = document.createElement('span');
+  text.textContent = HTTP_BANNER_TEXT;
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'lan-banner-dismiss';
+  dismiss.textContent = 'Dismiss';
+  dismiss.addEventListener('click', () => {
+    sessionStorage.setItem('sangam-lan-http-dismissed', '1');
+    banner.remove();
+  });
+  banner.append(text, dismiss);
   document.body.prepend(banner);
   return true;
 }

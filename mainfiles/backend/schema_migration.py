@@ -110,6 +110,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "analyticsOptIn": {"type": "boolean", "default": False},
     "LAN_ENABLED": {"type": "boolean", "default": False},
     "LAN_ALLOW_HTTP": {"type": "boolean", "default": False},
+    # P7-2b: enforced by LanGateMiddleware (plain-HTTP LAN rejected).
+    "LAN_REQUIRE_TLS": {"type": "boolean", "default": False},
 }
 
 

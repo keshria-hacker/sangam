@@ -73,6 +73,13 @@ CSRF_SKIP_PATHS = frozenset({
     "/api/auth/register",
     "/api/auth/forgot-password",
     "/api/auth/reset-password",
+    # P7-2b: pairing request/claim grant access (secret/code is the
+    # credential, like login); a stale CSRF cookie on the phone must
+    # not block pairing. They set the fresh CSRF cookie on claim.
+    "/api/devices/pairing/request",
+    "/api/devices/pairing/claim",
+    "/api/v1/devices/pairing/request",
+    "/api/v1/devices/pairing/claim",
 })
 
 

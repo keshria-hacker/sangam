@@ -201,6 +201,40 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         return response
 
 
+_FRONTEND_DIR = BASE_DIR / "frontend"
+
+
+def _frontend_file_response(rel_path: str):
+    """Serve one frontend file (or the SPA index) — P7-2b same-origin.
+
+    Path traversal is refused by resolving inside the frontend tree.
+    index.html is no-store (updates visible on reload, pair page
+    never stale); other assets get a short cache the service worker's
+    network-first strategy overrides when online."""
+    from fastapi.responses import FileResponse
+
+    candidate = (_FRONTEND_DIR / rel_path).resolve()
+    try:
+        candidate.relative_to(_FRONTEND_DIR.resolve())
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Not found") from None
+    if not candidate.is_file():
+        # SPA fallback for extensionless browser paths; a missing
+        # asset (with an extension) is an honest 404.
+        if "." in candidate.name:
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = _FRONTEND_DIR / "index.html"
+    headers = {}
+    if candidate.name == "index.html":
+        headers["Cache-Control"] = "no-store"
+    elif candidate.name == "sw.js":
+        headers["Cache-Control"] = "no-cache"
+        headers["Service-Worker-Allowed"] = "/"
+    else:
+        headers["Cache-Control"] = "public, max-age=3600"
+    return FileResponse(candidate, headers=headers)
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -559,6 +593,15 @@ def create_app() -> FastAPI:
 
     app.add_middleware(JsonGzipMiddleware)
 
+    # P7-2b LanGate (fail-closed): non-loopback requests are 403
+    # unless the single user's LAN_ENABLED is on (and TLS when
+    # LAN_REQUIRE_TLS is on). Loopback — the laptop itself — is
+    # always exempt. Added late so it wraps the stack: a dark LAN
+    # surface should not even reach logging/CSRF/routing.
+    from .lan_pairing import LanGateMiddleware
+
+    app.add_middleware(LanGateMiddleware)
+
     # SG-0590 (D-CQ-2): every HTTP error carries the pinned envelope.
     # FastAPI's default handler returns only {"detail": ...}; this central
     # handler covers all 766 HTTPException raise sites at once (plus
@@ -723,7 +766,12 @@ def create_app() -> FastAPI:
 
 
     @app.get("/")
-    async def root():
+    async def root(request: Request):
+        # P7-2b: the backend serves the frontend same-origin (the
+        # phone opens http://<lan-ip>:8001/). Browsers get the SPA;
+        # API clients (Accept without text/html) keep the JSON info.
+        if "text/html" in (request.headers.get("accept") or ""):
+            return _frontend_file_response("index.html")
         return {"app": settings.APP_NAME, "status": "running", "docs": "/docs"}
 
     # Public endpoints first (no auth required)
@@ -750,6 +798,20 @@ def create_app() -> FastAPI:
     app.include_router(api_router, prefix=api_v1, dependencies=[Depends(bind_tool_owner)])
     app.include_router(skills_router, prefix=api_v1, dependencies=[Depends(get_current_user)])
 
+    # P7-2b D1: same-origin frontend. Registered AFTER every API
+    # router so it can never shadow /api, /docs, /health or /mcp;
+    # unknown /api paths still 404 as JSON. SPA fallback serves
+    # index.html (no-store) for browser paths like /pair.
+    @app.get("/pair")
+    async def pair_page():
+        return _frontend_file_response("index.html")
+
+    @app.get("/{full_path:path}")
+    async def frontend_fallback(full_path: str, request: Request):
+        if full_path.startswith(("api/", "api")) and (
+                full_path == "api" or full_path.startswith("api/")):
+            raise HTTPException(status_code=404, detail="Not found")
+        return _frontend_file_response(full_path)
 
     return app
 
