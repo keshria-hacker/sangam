@@ -146,5 +146,3 @@ export function renderMemorySection(host) {
 }
 
 // Back-compat shims (no-ops now that the modal is gone).
-export function initMemorySettings() {}
-export async function refreshMemorySection() {}

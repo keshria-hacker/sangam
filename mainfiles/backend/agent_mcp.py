@@ -277,17 +277,3 @@ async def handle_mcp_message(db: Any, agent: Any, user_id: str,  # noqa: PLR0912
     return _error_response(msg_id, METHOD_NOT_FOUND,
                            f"MCP method not supported: {method}")
 
-
-def client_config_snippet(agent_id: str, agent_name: str,
-                          base_url: str) -> dict:
-    """A Claude Desktop-style client config for one agent's endpoint.
-
-    The caller fills in their own Sangam token — the snippet never
-    contains a real credential.
-    """
-    slug = "".join(c.lower() if c.isalnum() else "-"
-                   for c in (agent_name or "sangam-agent")).strip("-") or "sangam-agent"
-    return {"mcpServers": {f"sangam-{slug}": {
-        "url": f"{base_url.rstrip('/')}/mcp/agents/{agent_id}",
-        "headers": {"Authorization": "Bearer <your Sangam API token>"},
-    }}}

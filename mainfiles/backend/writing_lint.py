@@ -99,7 +99,6 @@ def lint_text(text: str) -> list[dict]:
         return []
     issues: list[dict] = []
     offsets = _line_offsets(text)
-    lines = text.splitlines()
 
     def _issue(rule: str, pos: int, quote: str, suggestion: str | None = None) -> dict:
         d: dict = {

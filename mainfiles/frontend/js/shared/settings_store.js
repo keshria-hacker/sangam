@@ -366,4 +366,3 @@ async function migrateLegacyBlob(signal, loadRevision) {
   }
 }
 
-export function isSettingsLoaded() { return loaded; }

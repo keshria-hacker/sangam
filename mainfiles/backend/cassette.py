@@ -68,7 +68,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import parse_qsl, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlparse
 
 import httpx
 import yaml
@@ -163,7 +163,6 @@ class RequestFingerprint:
     def from_httpx(cls, request: httpx.Request, noise_headers, noise_fields) -> "RequestFingerprint":
         parsed = urlparse(str(request.url))
         query = tuple(sorted(parse_qsl(parsed.query, keep_blank_values=True)))
-        clean_path = urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", "", ""))
         body = _strip_noise_fields(request.content or b"", noise_fields)
         headers = tuple(sorted(_canonical_headers(request.headers, noise_headers).items()))
         return cls(request.method.upper(), parsed.netloc.lower(), parsed.path,

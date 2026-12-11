@@ -627,10 +627,6 @@ def validate_figure_content(content: str) -> str:
     return json.dumps(model, ensure_ascii=False, sort_keys=True, indent=2)
 
 
-def canonical_figure(model: dict) -> str:
-    return json.dumps(model, ensure_ascii=False, sort_keys=True, indent=2)
-
-
 # ------------------------------------------------- built-in example
 
 def _pin_tumbler_lock() -> dict:

@@ -612,7 +612,6 @@ def score_memory_candidates(
         for rid in vector_ranked_ids if rid in by_id
     ]
     keyword_candidates = [{"id": r.id, "text": r.content} for r in records]
-    blend_boosts: dict[str, float] | None = None
     boosts: dict[str, float] = {}
     fused = hybrid_rank(
         query, vector_candidates, keyword_candidates,

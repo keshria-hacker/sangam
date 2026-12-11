@@ -80,10 +80,6 @@ export function normalizeBinding(value) {
 }
 
 /** True when the binding string is valid and not browser-reserved. */
-export function isValidBinding(value) {
-  const normalized = normalizeBinding(value);
-  return normalized !== null && !RESERVED_BINDINGS.has(normalized);
-}
 
 /**
  * Validate a custom-shortcuts map: { actionId: binding }.

@@ -30,7 +30,7 @@ from backend.diagram_ir import validate_diagram
 from fastapi import Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -86,7 +86,12 @@ class BrandIn(BaseModel):
 
 @router.get("/diagrams/brands")
 async def list_brands(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    res = await db.execute(select(DiagramBrand).order_by(DiagramBrand.created_at.desc()))
+    # P4-B2 (D-P4-B2-2): the caller's own brands plus legacy rows
+    # (user_id NULL, created before scoping). Another account's
+    # brands are never listed.
+    res = await db.execute(select(DiagramBrand).where(
+        or_(DiagramBrand.user_id == user.id, DiagramBrand.user_id.is_(None))
+    ).order_by(DiagramBrand.created_at.desc()))
     rows = res.scalars().all()
     return {
         "brands": [
@@ -108,6 +113,7 @@ async def create_brand(
 ):
     row = DiagramBrand(
         id=uuid.uuid4().hex[:12],
+        user_id=user.id,
         name=payload.name,
         accent=payload.accent,
         font=payload.font or "Inter, system-ui, sans-serif",
@@ -141,6 +147,10 @@ async def apply_brand_endpoint(
     if payload.brand_id:
         row = await db.get(DiagramBrand, payload.brand_id)
         if not row:
+            raise HTTPException(status_code=404, detail="Brand not found")
+        # P4-B2 (D-P4-B2-2): legacy rows (user_id NULL) are shared;
+        # another account's brand is not applicable, same as not found.
+        if row.user_id is not None and row.user_id != user.id:
             raise HTTPException(status_code=404, detail="Brand not found")
         accent, font = row.accent, row.font
     if not accent:

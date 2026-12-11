@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..contracts import redact_error_message
 from ..database import get_db
 from ..document import truncate_preview
 from ..document_capability import (
@@ -121,7 +122,7 @@ def _capability_error(exc: DocumentCapabilityError) -> NoReturn:
     # call site had to remember to raise it — one missed ``raise``
     # would have served a 200 with the exception serialised. The
     # helper raises now, so the failure shape cannot be lost.
-    raise HTTPException(status_code=422, detail=str(exc))
+    raise HTTPException(status_code=422, detail=redact_error_message(str(exc)))
 
 
 @router.post("/documents/summarize")
@@ -206,7 +207,7 @@ async def document_segments(file_id: str, db: AsyncSession = Depends(get_db),
     try:
         segments = segment_document(path, record.extension)
     except Exception as exc:  # noqa: BLE001 — segmentation must never 500
-        raise HTTPException(status_code=422, detail=f"Could not segment this file: {exc}") from exc
+        raise HTTPException(status_code=422, detail=f"Could not segment this file: {redact_error_message(str(exc))}") from exc
     citations = [format_citation(record.filename, seg["page"], seg["section"]) for seg in segments]
     return {"file_id": file_id, "filename": record.filename, "segments": segments,
             "citations": citations}

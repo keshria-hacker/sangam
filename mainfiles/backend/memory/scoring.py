@@ -7,7 +7,6 @@ similarity with recency, importance, and access frequency.
 """
 from __future__ import annotations
 
-import math
 import re
 from datetime import UTC, datetime
 

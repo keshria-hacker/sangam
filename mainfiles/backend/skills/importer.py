@@ -34,7 +34,6 @@ from typing import Callable
 from .scan import scan_skill_dir
 from .verify import (
     _write_lock,
-    file_hash,
     install_skill,
     read_lock,
     run_skill_checks,

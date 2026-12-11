@@ -30,6 +30,7 @@ from ..memory import (
     recall,
     save_memory,
 )
+from ..memory.entities import prune_entity_links_for_memory
 from ..memory.store import memory_export_pages, update_memory
 from .common import router
 from .memory_access import require_visible_memory, visible_memory_filters
@@ -320,6 +321,11 @@ async def forget_memories(payload: MemoryForgetIn, db: AsyncSession = Depends(ge
                 continue
         if await delete_memory(r.id):
             deleted.append(r.id)
+            # P4-B2 (P2-9): drop the dead memory's entity links too;
+            # commit once after the loop, not per row.
+            await prune_entity_links_for_memory(db, r.id)
+    if deleted:
+        await db.commit()
     return {"deleted": len(deleted), "ids": deleted}
 
 
@@ -335,13 +341,16 @@ async def remove_memory(memory_id: str, db: AsyncSession = Depends(get_db), user
     await require_visible_memory(db, user.id, memory_id)
     if not await delete_memory(memory_id):
         raise HTTPException(status_code=500, detail="Could not delete memory")
+    # P4-B2 (P2-9): the memory is gone — drop its entity links too.
+    await prune_entity_links_for_memory(db, memory_id)
+    await db.commit()
     return {"deleted": memory_id}
 
 
 @router.post("/memory/consolidate")
 async def run_consolidation(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Decay stale memories and prune dead ones. Safe to run on a schedule."""
-    return await consolidate(**await visible_memory_filters(db, user.id))
+    return await consolidate(db=db, **await visible_memory_filters(db, user.id))
 
 
 class MemoryMoveIn(BaseModel):

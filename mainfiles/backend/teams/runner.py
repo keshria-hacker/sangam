@@ -150,7 +150,6 @@ async def run_team(
     user_id: str | None = None,
 ) -> TeamResult:
     """Run a team: fan-out to specialists, fan-in through the coordinator."""
-    from ..config import settings
 
     if not is_enabled("multi_agent"):
         raise TeamError("Multi-agent teams are not enabled (FEATURE_MULTI_AGENT=false).")

@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from typing import Any
 
 _STOPWORDS = {"the", "and", "for", "with", "this", "that", "from", "into",
               "your", "you", "are", "was", "were", "have", "has", "will",

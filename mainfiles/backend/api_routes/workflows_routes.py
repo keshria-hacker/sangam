@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..automations import parse_schedule
-from ..contracts import PaginationParams
+from ..contracts import PaginationParams, redact_error_message
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..models import Workflow, WorkflowRun, WorkflowRunEvent
@@ -166,7 +166,7 @@ async def preview_workflow(payload: WorkflowPreviewIn, user=Depends(get_current_
     try:
         order = validate_definition(payload.definition)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     nodes = {node["id"]: node["type"] for node in payload.definition["nodes"]}
     return {"nodes": [{"id": node_id, "type": nodes[node_id]} for node_id in order]}
 
@@ -177,7 +177,7 @@ async def create_workflow(payload: WorkflowIn, db: AsyncSession = Depends(get_db
     try:
         validate_definition(payload.definition)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     if payload.trigger != "manual":
         from ..automations import validate_automation
 
@@ -229,7 +229,7 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     try:
         validate_definition(payload.definition)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     # D-STAB6-3: a corrupt stored definition compares as {} — it
     # differs from any valid payload, so the update bumps the version
     # and overwrites it with the valid definition.
@@ -477,7 +477,7 @@ async def resume_run(workflow_id: str, run_id: str, payload: ResumeIn,
             human_input=payload.human_input or None,
             input_patch=payload.input_patch)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     background_tasks.add_task(execute_workflow_run_background, new_run.id, user.id)
     return _run_out(new_run, _definition_of(wf))
 
@@ -505,7 +505,7 @@ async def redirect_run(workflow_id: str, run_id: str, payload: RedirectIn,
         new_run = await create_resumed_run_row(
             wf, db, run, input_patch=payload.input_patch)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     await _record_workflow_event(
         db, new_run, "run.redirected",
         f"Redirected from {run.id}; input patch keys: "

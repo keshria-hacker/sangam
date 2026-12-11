@@ -93,10 +93,3 @@ export const STORAGE_KEYS = {
 };
 
 // Auth settings
-export const AUTH = {
-  MIN_PASSWORD_LENGTH: 10,
-  MAX_AUTH_RETRIES: 3,
-  INITIAL_TIMEOUT: 4000,
-  FINAL_TIMEOUT: 6000,
-  RETRY_DELAY_BASE: 1000,
-};

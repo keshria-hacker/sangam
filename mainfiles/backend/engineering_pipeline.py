@@ -120,7 +120,6 @@ async def advance_pipeline(db: AsyncSession, pipe: EngineeringPipeline,
         raise ValueError(
             f"Out of order: next stage is '{expected}', not '{stage}'")
     stages = await list_stages(db, pipe.id)
-    by_stage = {s.stage: s for s in stages}
 
     if stage in ("review-spec", "review-quality"):
         allowed = PREREQUISITE_STAGE[stage]

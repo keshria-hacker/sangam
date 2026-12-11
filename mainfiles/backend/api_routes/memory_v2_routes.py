@@ -27,7 +27,6 @@ Honest limits (see also memory/extract_llm.py):
 """
 from __future__ import annotations
 
-import json
 from typing import Literal
 
 from fastapi import Depends, HTTPException

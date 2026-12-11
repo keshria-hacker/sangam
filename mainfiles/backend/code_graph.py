@@ -298,10 +298,6 @@ def _extract_file_with_reason(path: Path, rel: str) -> tuple[dict | None, str | 
         return None, None
 
 
-def _extract_file(path: Path, rel: str) -> dict | None:
-    return _extract_file_with_reason(path, rel)[0]
-
-
 # ------------------------------------------------------------------ resolution
 def _resolve_call(caller_file: str, callee: str, by_short: dict, by_qual: dict,
                   file_symbols: dict) -> tuple[str | None, str | None]:

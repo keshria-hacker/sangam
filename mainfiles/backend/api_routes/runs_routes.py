@@ -9,7 +9,7 @@ import uuid
 from contextlib import suppress
 from datetime import UTC, datetime
 
-from backend.api_routes.routing_routes import RoutingSelectIn, routing_select
+from backend.model_routing import RoutingSelectIn, select_routing_model
 from backend.run_board import derive_run_board, pending_approvals_for_run
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
@@ -358,7 +358,10 @@ async def estimate_run(payload: RoutingSelectIn,
     Unknown price → unknown cost (null), unknown latency → null;
     never a silent default, never an invented score.
     """
-    decision = await routing_select(payload, db, user)
+    try:
+        decision = await select_routing_model(payload, db, user)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "model_id": decision.get("model_id"),
         "estimated_cost_usd": decision.get("estimated_cost_usd"),

@@ -17,9 +17,6 @@ console.log('[Module] image.js loaded');
 
 let imageGenEnabled = false;
 
-export function isImageGenEnabled() {
-  return imageGenEnabled;
-}
 
 export async function initImage() {
   // Navigation via studio rail (core/nav.js) — no per-button wiring needed.

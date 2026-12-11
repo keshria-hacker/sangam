@@ -28,14 +28,12 @@ import json
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, UploadFile
+from fastapi import Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..config import settings
-from ..database import get_db
 from ..diagram_ir import (
     diagram_density,
     erd_junctions,

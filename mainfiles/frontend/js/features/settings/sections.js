@@ -677,21 +677,6 @@ export function renderDoctorSection(container) {
 }
 
 /** Learn mode as a Settings sub-page. */
-export function renderLearnSection(container) {
-  const wrap = document.createElement('div');
-  wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<div class="sp-section-body" data-learn-body><p class="settings-hint">Loading…</p></div>`;
-  container.appendChild(wrap);
-  import('../learn/learn.js').then((m) => {
-    const body = wrap.querySelector('[data-learn-body]');
-    body.innerHTML = '';
-    if (m.renderLearnTab) m.renderLearnTab(body);
-    else body.innerHTML = '<p class="settings-hint">Learn unavailable.</p>';
-  }).catch(() => {
-    wrap.querySelector('[data-learn-body]').innerHTML =
-      '<p class="settings-hint">Learn unavailable.</p>';
-  });
-}
 
 /** Analytics as a Settings sub-page. */
 /**

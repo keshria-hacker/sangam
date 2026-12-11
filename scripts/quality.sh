@@ -59,13 +59,15 @@ echo "▶ Backend tests"
 # bracketed IPv6 literals ([::1]) and httpx raises
 # `InvalidURL: Invalid port: ':1]'` — 84 collection errors with them set,
 # clean collection without (D-STAB14-3; same precedent as run_smoke.sh).
-# The isolated runner (scripts/run_isolated_tests.py) is still the
-# release-verification path (snapshot + audit hook + scratch DB); this
-# plain run is the fast pre-commit gate.
+# P4-B2 (P2-8): plain `pytest tests/ -q` fails at collection in this
+# environment — the isolated runner is the working path (and was already
+# the release-verification path: snapshot + audit hook + scratch DB).
+# It runs the full suite in the snapshot; use --cached-embeddings so
+# the run does not re-download the embedding model.
 for v in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy; do
   unset "$v" 2>/dev/null || true
 done
-python -m pytest tests/ -q
+python scripts/run_isolated_tests.py --cached-embeddings -- tests/ -q
 
 echo ""
 echo "✅ All quality checks passed!"

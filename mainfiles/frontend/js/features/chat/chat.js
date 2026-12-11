@@ -2729,6 +2729,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             message: `${omitted}Estimated input ${estimated_input_tokens.toLocaleString()} of ${input_budget.toLocaleString()} tokens.` });
           continue;
         }
+        // P4-B2 (P2-11, D-P4-B2-4): the server's per-turn degradation
+        // signal — a best-effort context source failed, so the reply
+        // may be missing context the account usually has.
+        if (event === 'degraded') {
+          try {
+            const { parts, message } = JSON.parse(data);
+            showToast({ type: 'warning', title: 'Reply degraded',
+              message: message || `Some context failed to load (${(parts || []).join(', ')}). The reply may be missing context.` });
+          } catch { /* Ignore malformed optional evidence. */ }
+          continue;
+        }
         if (event === 'user_message_id') {
           if (userMessage?.role === 'user') {
             setSavedMessageId(userMessage, userNode, data);

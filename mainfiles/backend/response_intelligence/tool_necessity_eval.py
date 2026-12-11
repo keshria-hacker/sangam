@@ -33,7 +33,7 @@ these fixture prompts.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 # Recorded thresholds (D-AB-1, RESUME.md).

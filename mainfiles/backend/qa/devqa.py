@@ -22,7 +22,6 @@ import json
 import re
 import sqlite3
 import uuid
-from collections import deque
 from pathlib import Path
 from urllib.parse import urlparse
 

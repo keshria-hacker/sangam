@@ -24,9 +24,6 @@ export function searchNoResults(query) {
 }
 
 /** True when a query is long enough to send to a search backend. */
-export function isSearchableQuery(query) {
-  return (query || '').trim().length >= SEARCH_MIN_LENGTH;
-}
 
 const DOCUMENT_EXTENSIONS = [
   'pdf', 'docx', 'doc', 'txt', 'md', 'csv', 'xlsx', 'pptx', 'json', 'html',

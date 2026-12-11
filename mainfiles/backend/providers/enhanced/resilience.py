@@ -135,7 +135,6 @@ class ProviderMetrics:
     
     def on_state_change(self, new_state: CircuitBreakerState):
         """Handle circuit breaker state change"""
-        old_state = self.circuit_breaker_state
         self.circuit_breaker_state = new_state
         self.circuit_breaker_last_state_change = time.time()
         

@@ -60,14 +60,36 @@ def _fixture_report(fixture_path: Path, mode: str) -> int:
 def _live_report(fixture_path: Path) -> int:
     """Seed a throwaway Chroma collection, run real recall() per
     query, and score it with the same metric code as fixture mode
-    (but labelled LIVE — the vector ranks are real here)."""
-    import shutil
+    (but labelled LIVE — the vector ranks are real here).
 
-    from backend.memory.benchmark import evaluate, format_report, load_fixture
+    P4-B2 (P2-10): the throwaway directory MUST be chosen and
+    ``CHROMA_DB_PATH`` set BEFORE the first ``backend.*`` import.
+    ``backend.rag`` reads the env var once, at import time
+    (``CHROMA_DB_DIR`` is module-level), and importing
+    ``backend.memory.benchmark`` already imports the ``backend.memory``
+    package, which imports ``rag`` — so setting the var after that
+    import silently measured recall over the app's SHARED default
+    collection (whatever other memories live there) while seeding
+    the 14 fixture memories into it. The audit's live 0/12 (MRR
+    0.361) and the 0/12 re-runs on this tree were that artifact, not
+    the ranker: the same tree scores 10/12 (MRR 0.917) against a
+    genuinely isolated collection. As a backstop the report now
+    refuses (exit 2) instead of measuring when the resolved
+    ``CHROMA_DB_DIR`` is not the throwaway directory.
+    """
+    import shutil
 
     tmp = Path(tempfile.mkdtemp(prefix="sangam-recall-bench-"))
     os.environ["CHROMA_DB_PATH"] = str(tmp / "chroma")
     try:
+        from backend import rag as _rag
+        from backend.memory.benchmark import evaluate, format_report, load_fixture
+
+        if Path(_rag.CHROMA_DB_DIR) != tmp / "chroma":
+            print(f"live run refused: CHROMA_DB_DIR is {_rag.CHROMA_DB_DIR}, "
+                  f"not the throwaway {tmp / 'chroma'}", file=sys.stderr)
+            return 2
+
         from backend.memory import recall, reset_memory_for_testing, save_memory
 
         fixture = load_fixture(fixture_path)

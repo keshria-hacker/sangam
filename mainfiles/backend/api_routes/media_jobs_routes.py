@@ -18,6 +18,7 @@ Voice cloning is deliberately NOT a kind here: the plan proposed it
 as gated on consent + audit, and the user has not confirmed it.
 """
 import json
+import logging
 import uuid
 from datetime import datetime, UTC
 
@@ -32,6 +33,8 @@ from ..database import AsyncSessionLocal, get_db
 from ..jsonutil import loads_or
 from ..models import MediaJob
 from .common import router
+
+logger = logging.getLogger(__name__)
 
 JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
              "video_frames", "video_summary", "motion"}
@@ -339,7 +342,11 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
             record = run_store.create(kind=f"media-{job.kind}", owner_id=user_id,
                                       title=f"Media job: {job.kind}", run_id=job.id)
             record.transition(RunState.RUNNING)
-        except Exception:
+        except Exception as exc:
+            # P4-B2 (P2-11): the media job itself carries status, so
+            # the swallow stays — but a failed run-store record must
+            # be observable (same class as P1-3, quieter).
+            logger.warning("Media job run-store record failed: %s", exc)
             record = None
         inp = loads_or(job.input_json, {})
         # SG-0139 (D-SN-14): resolve the recipient BEFORE the work, so

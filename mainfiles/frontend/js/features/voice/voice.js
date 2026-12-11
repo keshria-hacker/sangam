@@ -22,7 +22,6 @@ let voiceEnabled = false;
 let voiceStatus = null;
 
 export function isVoiceEnabled() { return voiceEnabled; }
-export function getVoiceStatus() { return voiceStatus; }
 
 /** Called once at app startup. Returns true when voice UI should show. */
 export async function initVoice() {

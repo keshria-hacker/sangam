@@ -687,9 +687,6 @@ export function setKnownWorkspaceFiles(paths) {
   }
 }
 
-export function getKnownWorkspaceFiles() {
-  return new Set(knownWorkspaceFiles);
-}
 
 export function ensureKnownWorkspaceFiles() {
   if (knownWorkspaceFilesPromise) return knownWorkspaceFilesPromise;
@@ -2491,18 +2488,6 @@ export function clearStreamCache() {
   // No cache to clear for now, but keeping the function for compatibility
 }
 
-/**
- * Apply the code theme by swapping the highlight.js stylesheet.
- * @param {string} theme - 'dark' | 'light'
- */
-export function setCodeTheme(theme) {
-  const link = document.getElementById('hljs-theme');
-  if (!link) return;
-  // Vendored highlight.js themes (stabilisation batch 8) — same versions
-  // the app used from CDN: github-dark/github at 11.11.0.
-  const base = 'js/vendor/highlight/';
-  link.href = theme === 'light' ? `${base}github.min.css` : `${base}github-dark.min.css`;
-}
 
 /**
  * True when marked + DOMPurify are available on the page.

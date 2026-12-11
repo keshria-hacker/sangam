@@ -42,6 +42,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .visibility import visible_memory_filters
+
 #: The drawer value that marks a memory row as a pinned fact.
 PINNED_DRAWER = "pinned"
 
@@ -123,8 +125,6 @@ async def pinned_facts_for_query(
     pinned facts, never a failed chat turn.
     """
     try:
-        from backend.api_routes.memory_access import visible_memory_filters  # noqa: PLC0415, TID252 — lazy: memory_access imports the memory package (circular at module import)
-
         from .store import list_memories  # noqa: PLC0415 — lazy: same circular-import reason
     except Exception:  # noqa: BLE001 — pinned facts are best-effort
         return []

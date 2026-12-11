@@ -80,10 +80,6 @@ class PixelRenderError(RuntimeError):
     bad HTTP status, access barrier, out of scope, undecodable PNG)."""
 
 
-class VisionUnavailable(RuntimeError):
-    """No chat model is configured to read tiles with."""
-
-
 class VisionFailed(RuntimeError):
     """The configured model rejected the images or returned no text."""
 

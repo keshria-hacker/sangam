@@ -296,7 +296,6 @@ class FallbackChain:
 
     def get_states(self) -> dict[str, dict[str, Any]]:
         """Get circuit breaker + quota state for all providers."""
-        states = self.breakers.states()
         result = {}
         for pid in self._order:
             breaker = self.breakers.get(pid)
@@ -338,7 +337,7 @@ class FallbackChain:
             if quota:
                 quota.record()
             return result
-        except Exception as exc:
+        except Exception:
             await breaker.record_failure()
             raise
 

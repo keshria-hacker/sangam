@@ -659,7 +659,6 @@ export function resetMessageTools({ preserveModelTools = false } = {}) {
   syncPinnedToolSelection?.();
 }
 
-export function getEnabledTools() { return isToolEnabled('web_search') ? ['web_search'] : []; }
 export function getModelToolsSkipped() { return skipModelTools; }
 // P3-40: the chat search-depth dial value (speed / balanced / deep).
 export function getSearchDepth() { return searchDepth; }

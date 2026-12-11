@@ -202,7 +202,7 @@ async def update_skill_endpoint(name: str, payload: InstallIn):
     try:
         preview = dry_run_install(source)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     if preview["name"] != name:
         raise HTTPException(
             409, f"Update source is skill {preview['name']!r}, not {name!r}")
@@ -213,7 +213,7 @@ async def update_skill_endpoint(name: str, payload: InstallIn):
     try:
         result = install_skill(source, version=payload.version)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     changed = result["hash"] != previous_hash
     invalidated = _invalidate_pending_skill_runs(name)
     # P3-52: same staleness as /install — reload so the updated skill
@@ -250,7 +250,7 @@ async def remove_skill_endpoint(name: str):
     try:
         result = remove_skill(name)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     invalidated = _invalidate_pending_skill_runs(name)
     return {**result, "invalidated_approvals": invalidated}
 
@@ -263,7 +263,7 @@ async def install_skill_endpoint(payload: InstallIn):
     try:
         result = install_skill(source, version=payload.version)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     # P3-52: the registry is a process singleton — without a reload the
     # just-installed skill stays invisible (GET /api/skills/{name} 404s)
     # until the server restarts. Reload so it appears immediately.
@@ -278,7 +278,7 @@ async def install_dry_run(payload: InstallIn):
     try:
         return dry_run_install(Path(payload.source))
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/verify")
@@ -391,7 +391,7 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
                                 capture_output=True, text=True,
                                 timeout=_RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        raise HTTPException(500, "Script timed out")
+        raise HTTPException(500, "Script timed out") from None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     # SG-0110: script output is an execution log — redact secrets + PII
@@ -573,7 +573,7 @@ async def generate_document_endpoint(payload: DocGenIn):
         data = generate_document(fmt, payload.title,
                                  sections=payload.sections, rows=payload.rows)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     safe_title = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.title)[:80] or "document"
     return Response(
         content=data, media_type=MEDIA_TYPES[fmt],
@@ -633,7 +633,7 @@ async def propose_from_transcript(payload: TranscriptIn):
         return propose_skill_from_transcript(payload.transcript,
                                              name_hint=payload.name_hint)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 class RunsIn(BaseModel):
@@ -672,7 +672,7 @@ async def save_skill_draft(payload: DraftSaveIn):
                          invocation=payload.invocation, tags=payload.tags,
                          triggers=payload.triggers)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {"saved": str(md), "draft": safe,
             "checks": run_skill_checks(drafts_root / safe),
             "note": "Draft only: it is NOT installed or auto-loaded. "
@@ -716,7 +716,7 @@ async def trigger_eval_endpoint(name: str, positive: list[str] = [],
     try:
         return trigger_eval(skill_dir, positive, negative)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 class BlindCase(BaseModel):

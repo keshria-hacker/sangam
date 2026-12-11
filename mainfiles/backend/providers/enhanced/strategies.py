@@ -815,7 +815,6 @@ class EnhancedRouter:
             # Create provider candidates from registered providers
             candidates = []
             for provider_id, config in self.providers.items():
-                is_local = self.provider_locals.get(provider_id, False)
 
                 # Skip local providers if no API key (though they might not need one)
                 # For now, we'll include all registered providers

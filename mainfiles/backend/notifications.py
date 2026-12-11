@@ -263,7 +263,6 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
 
         wf = await db.get(Workflow, run.workflow_id)
         name = wf.name if wf is not None else run.workflow_id
-        kind = workflow_kind_for_status(run.status)
         note = await record_workflow_run_notification(db, run, name, deliver=False)
         if note is not None:
             # Mark the backfill honestly: the body gains the note, the

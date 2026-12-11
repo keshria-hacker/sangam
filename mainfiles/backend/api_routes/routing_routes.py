@@ -15,48 +15,25 @@ point on chat sends (D-EVAL-6).
 from __future__ import annotations
 
 import json
-from typing import Any
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..analytics.stats import get_model_performance
 from ..auth import get_current_user
 from ..database import get_db
-from ..model_routing import TASK_PRESETS, select_model, select_preset
+from ..model_routing import (
+    TASK_PRESETS,
+    RoutingCandidateIn,
+    RoutingSelectIn,
+    select_routing_model,
+)
 from .common import router
 
 
 class RoutingEvaluateIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
-
-
-class RoutingCandidateIn(BaseModel):
-    id: str = Field(min_length=1)
-    name: str | None = None
-    provider: str | None = None
-    litellm_id: str | None = None
-    context_window: int | None = Field(default=None, ge=0)
-    input_price_per_token_usd: float | None = Field(default=None, ge=0)
-    output_price_per_token_usd: float | None = Field(default=None, ge=0)
-    capabilities: dict[str, Any] | None = None
-
-
-class RoutingSelectIn(BaseModel):
-    task: str | None = Field(default=None, min_length=1)
-    candidates: list[RoutingCandidateIn] | None = None
-    max_cost_usd: float | None = Field(default=None, ge=0)
-    est_input_tokens: int = Field(default=1000, ge=0, le=1_000_000)
-    est_output_tokens: int = Field(default=500, ge=0, le=1_000_000)
-    days: int = Field(default=14, ge=1, le=90)
-    # Vision batch (D-VIS-8): capability-aware routing. Required flags
-    # are validated against the ModelCapabilities flag names (422 on an
-    # unknown flag) and unioned with the preset's needs when a task is
-    # also given. The soft-score rule (D-EVAL-7) still applies: a model
-    # missing a need is ranked down, never hard-filtered.
-    required_capabilities: list[str] | None = None
 
 
 class MultimodalPartIn(BaseModel):
@@ -153,6 +130,8 @@ async def routing_select(
 ):
     """Select one model by capability, recorded latency, and cost cap.
 
+    Thin handler: the decision lives in ``backend.model_routing``
+    (``select_routing_model``), shared with ``POST /runs/estimate``.
     ``candidates`` may be supplied (tests / callers with a catalog in
     hand); when omitted, the live model catalog is used. ``task`` applies
     a named preset (coding/research/writing/learning/vision/multimodal).
@@ -163,109 +142,10 @@ async def routing_select(
     per-run cap (0/None = no limit); models whose estimated cost exceeds
     it are excluded, and the selection refuses when none remain.
     """
-    from .. import llm
-    from ..vision.multimodal import KNOWN_CAPABILITY_FLAGS
-
-    if payload.task is not None and payload.task not in TASK_PRESETS:
-        from fastapi import HTTPException
-
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unknown preset task: {payload.task!r} (expected one of {sorted(TASK_PRESETS)})",
-        )
-    required = list(payload.required_capabilities or [])
-    unknown = [flag for flag in required if flag not in KNOWN_CAPABILITY_FLAGS]
-    if unknown:
-        from fastapi import HTTPException
-
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unknown capability flag(s): {unknown} "
-                   f"(expected one of {sorted(KNOWN_CAPABILITY_FLAGS)})",
-        )
-    if payload.candidates is not None:
-        candidates = [c.model_dump() for c in payload.candidates]
-    else:
-        models = await llm.list_models(db, user_id=user.id)
-        candidates = []
-        for model in models:
-            caps = getattr(model, "capabilities", None)
-            candidates.append({
-                "id": model.id,
-                "name": getattr(model, "name", None),
-                "provider": getattr(model, "provider", None),
-                "litellm_id": getattr(model, "litellm_id", None) or model.id,
-                "context_window": getattr(model, "context_window", None),
-                "input_price_per_token_usd": getattr(model, "input_price_per_token_usd", None),
-                "output_price_per_token_usd": getattr(model, "output_price_per_token_usd", None),
-                "capabilities": caps.model_dump() if caps is not None and hasattr(caps, "model_dump") else None,
-            })
-    performance = await get_model_performance(db, user.id, days=payload.days)
-    stats = {
-        row["model"]: {
-            "avg_duration_ms": row["avg_duration_ms"],
-            "avg_cost_usd": row["avg_cost_usd"],
-            "runs": row["runs"],
-        }
-        for row in performance["models"]
-    }
-    kwargs: dict[str, Any] = {
-        "max_cost_usd": payload.max_cost_usd,
-        "est_input_tokens": payload.est_input_tokens,
-        "est_output_tokens": payload.est_output_tokens,
-    }
-    if payload.task is not None:
-        if required:
-            # Union with the preset's needs (select_preset cannot take
-            # a second required_capabilities, so select_model is called
-            # directly with the union + the preset's preference).
-            preset = TASK_PRESETS[payload.task]
-            needs = list(dict.fromkeys([*preset["needs"], *required]))
-            decision = select_model(
-                candidates, stats, required_capabilities=needs,
-                prefer=preset["prefer"], **kwargs)
-            decision.update({
-                "task": payload.task,
-                "preset_label": preset["label"],
-                "preset_blurb": preset["blurb"],
-            })
-        else:
-            decision = select_preset(payload.task, candidates, stats, **kwargs)
-    else:
-        decision = select_model(candidates, stats,
-                                required_capabilities=required, **kwargs)
-    decision["performance_days"] = payload.days
-    decision["blind_preferences"] = await _blind_preferences_summary(db, user.id)
-    return decision
-
-
-async def _blind_preferences_summary(db: AsyncSession, user_id: str) -> dict:
-    """The caller's blind-pick signal, for the router (P3-35, D-P335-8).
-
-    Informational only — selection never reads it, so a blind vote
-    cannot silently change which model a run picks. Defensive: a
-    database from before the blind_preferences migration has no
-    table, and that must not break routing; the lookup then reports
-    zero votes instead of failing the selection.
-    """
     try:
-        from ..models import BlindPreference
-
-        rows = (await db.execute(
-            select(BlindPreference).where(BlindPreference.user_id == user_id)
-        )).scalars().all()
-    except Exception:  # noqa: BLE001 — pre-migration DB: no table yet
-        return {"top_model": None, "wins": 0, "losses": 0, "total_blind_votes": 0}
-    wins: dict[str, int] = {}
-    losses: dict[str, int] = {}
-    for row in rows:
-        wins[row.winner_model] = wins.get(row.winner_model, 0) + 1
-        losses[row.loser_model] = losses.get(row.loser_model, 0) + 1
-    if not wins:
-        return {"top_model": None, "wins": 0, "losses": 0, "total_blind_votes": 0}
-    top = max(sorted(wins), key=lambda m: (wins[m], -losses.get(m, 0)))
-    return {"top_model": top, "wins": wins[top], "losses": losses.get(top, 0),
-            "total_blind_votes": len(rows)}
+        return await select_routing_model(payload, db, user)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 class FallbackChainIn(BaseModel):

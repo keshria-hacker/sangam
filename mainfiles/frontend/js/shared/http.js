@@ -19,13 +19,6 @@ export function getApiBaseUrl() {
   return _apiBase;
 }
 
-/**
- * Update the API base URL.
- */
-export function setApiBaseUrl(url) {
-  _apiBase = url.replace(/\/+$/, '');
-  localStorage.setItem(STORAGE_KEYS.API_BASE, _apiBase);
-}
 
 /**
  * Get the current auth token from localStorage.

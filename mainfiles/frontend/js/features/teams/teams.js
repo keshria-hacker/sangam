@@ -17,9 +17,6 @@ console.log('[Module] teams.js loaded');
 
 let teamsEnabled = false;
 
-export function isTeamsEnabled() {
-  return teamsEnabled;
-}
 
 export async function initTeams() {
   // Navigation via studio rail (core/nav.js) — no per-button wiring needed.

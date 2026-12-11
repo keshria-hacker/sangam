@@ -3,7 +3,6 @@ api_routes/chat_stream_routes.py — the chat streaming pipeline (SSE).
 """
 import asyncio
 import json
-import logging
 import time
 import uuid
 from dataclasses import replace
@@ -259,6 +258,29 @@ async def _chat_image_provider(model_id: str) -> str | None:
     return None
 
 
+# P4-B2 (P2-11, D-P4-B2-4): the per-turn degradation signal's part
+# vocabulary and its human-readable message. Parts are stable ids
+# (the frontend keys its notice off them); the message names what
+# failed so the user can judge the reply.
+DEGRADED_PART_LABELS = {
+    "memory": "long-term memory recall",
+    "pinned_facts": "pinned-fact recall",
+    "observations": "observation recall",
+    "prompt_injection_detector": "prompt-injection detector",
+}
+
+
+def degraded_message(parts: list[str]) -> str:
+    """One line naming the failed context sources for a degraded turn."""
+    labels = [DEGRADED_PART_LABELS.get(p, p) for p in parts]
+    if len(labels) == 1:
+        joined = labels[0]
+    else:
+        joined = ", ".join(labels[:-1]) + " and " + labels[-1]
+    return (f"This reply was written without {joined} — "
+            "it may be missing context the account usually has.")
+
+
 async def chat_stream(  # noqa: PLR0912
     payload: ChatStreamRequest,
     request: Request,
@@ -277,6 +299,15 @@ async def chat_stream(  # noqa: PLR0912
             raise HTTPException(422, "Send one WAV with a new Chat turn and an audio reply. Remove other attachments and turn off web search.")
         if not payload.model.startswith("openai::"):
             raise HTTPException(422, "Choose the OpenAI GPT-Audio-1.5 Chat model to send a WAV recording.")
+    # P4-B2 (P2-11, D-P4-B2-4): per-turn degradation signal. The
+    # memory / pinned-fact / observation / prompt-injection paths
+    # below are best-effort by design (a failed recall must never
+    # break the chat), but a reply built without them looks identical
+    # to a fully grounded one. Each failure appends its part here;
+    # the main stream emits one ``degraded`` SSE event (early, so it
+    # survives a later stream failure) and ``generation_details``
+    # records the same list so the signal survives reload.
+    degraded_parts: list[str] = []
     provenance = AnswerProvenance()
     # SG-0210 (D-PERF-1): the TTFT clock starts at route entry, not when
     # the generator first runs — first_text_ms / duration_ms must include
@@ -638,6 +669,10 @@ async def chat_stream(  # noqa: PLR0912
                         score, "; ".join(reasons[:3]),
                     )
     except Exception:
+        # P4-B2 (P2-11): the detector is warn-only, but a broken
+        # detector is invisible — record it as a degraded part so
+        # the turn carries the signal instead of silently losing it.
+        degraded_parts.append("prompt_injection_detector")
         pass  # Detector must never break the chat flow
 
     # Optional web-search augmentation: when the client requests it, fetch live
@@ -1096,6 +1131,7 @@ async def chat_stream(  # noqa: PLR0912
                     )
         except Exception as exc:  # noqa: BLE001 — memory must never break chat
             logger.warning("Memory retrieval failed: %s", exc)
+            degraded_parts.append("memory")
 
     # --- P3-34: pinned facts (user-managed memories, drawer="pinned").
     # A pinned fact the query topically matches is injected as a
@@ -1123,6 +1159,7 @@ async def chat_stream(  # noqa: PLR0912
                         reason="Pinned fact", message=pinned_message)
         except Exception as exc:  # noqa: BLE001 — memory must never break chat
             logger.warning("Pinned-fact retrieval failed: %s", exc)
+            degraded_parts.append("pinned_facts")
 
     # --- Batch 9: observation recall (evidence-backed beliefs) ---
     # Strongest open observations go in ahead of raw memories in the
@@ -1143,6 +1180,7 @@ async def chat_stream(  # noqa: PLR0912
                                          message=observation_message)
         except Exception as exc:  # noqa: BLE001 — memory must never break chat
             logger.warning("Observation retrieval failed: %s", exc)
+            degraded_parts.append("observations")
         stage_timings.stop("memory_recall_ms")
 
     # --- Deep-memory: ADHD prompt style (opt-in) ---
@@ -1412,6 +1450,11 @@ async def chat_stream(  # noqa: PLR0912
                     **({"answer_widgets": answer_widgets} if answer_widgets else {}),
                     "allow_tools": allow_tools,
                     **({"refusal": refusal_kind} if refusal_kind else {}),
+                    # P4-B2 (P2-11, D-P4-B2-4): the degradation signal
+                    # for this turn — present only when a best-effort
+                    # context source failed, so the stored record and
+                    # the streamed details both carry it.
+                    **({"degraded": degraded_parts} if degraded_parts else {}),
                     # SG-0303 (D-RV-5): citation grounding for ordinary
                     # replies — present only when the turn used web
                     # search, so the check ran. A failed check is a
@@ -1514,6 +1557,16 @@ async def chat_stream(  # noqa: PLR0912
                     yield sse_event(
                         json.dumps({"auto": True, "reason": auto_search_reason}),
                         event="web_search_auto",
+                    )
+                # P4-B2 (P2-11, D-P4-B2-4): the degradation signal,
+                # emitted early so it survives a later stream failure.
+                # The frontend shows it as a notice; generation_details
+                # below records the same list for reload.
+                if degraded_parts:
+                    yield sse_event(
+                        json.dumps({"parts": degraded_parts,
+                                    "message": degraded_message(degraded_parts)}),
+                        event="degraded",
                     )
                 # P3-40: the calculation widget rides the stream as
                 # its own event (web_search_auto pattern) so Chat can

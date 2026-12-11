@@ -108,12 +108,6 @@ function resetToastTimer(toast, duration) {
   }, duration);
 }
 
-/**
- * Show success toast (convenience).
- */
-export function showSuccess(message, title = '', duration) {
-  showToast({ type: TOAST_TYPES.SUCCESS, title, message, duration });
-}
 
 /**
  * Show error toast (convenience).
@@ -129,15 +123,6 @@ export function showInfo(message, title = '', duration) {
   showToast({ type: TOAST_TYPES.INFO, title, message, duration });
 }
 
-/**
- * Clear all toasts.
- */
-export function clearToasts() {
-  const container = $(`#${TOAST_CONTAINER_ID}`);
-  if (!container) return;
-  VISIBLE_TOASTS.forEach((toast) => toast.remove());
-  VISIBLE_TOASTS.clear();
-}
 
 /**
  * Initialize toast system (called on app bootstrap).

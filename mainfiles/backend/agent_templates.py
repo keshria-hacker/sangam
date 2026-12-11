@@ -26,6 +26,11 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .models import CustomAgent
+
 ROSTER_FORMAT = "sangam-team-roster"
 ROSTER_VERSION = 1
 
@@ -107,6 +112,68 @@ def template_to_dict(template: AgentTemplate) -> dict:
         "suggested_max_steps": template.suggested_max_steps,
         "suggested_approval_policy": template.suggested_approval_policy,
     }
+
+
+# ---------------------------------------------------------------------------
+# Agent rows: serialiser + template instantiation (P4-B2, P2-12).
+# These lived in route modules (``_out`` in ``agents_routes``,
+# ``_agent_by_name`` / ``_instantiate_template`` in
+# ``agent_templates_routes``) and were imported across routes — a
+# layering smell with a live cycle risk. They belong here, next to
+# the template catalogue they serve: no route module imports another
+# route module for them any more.
+# ---------------------------------------------------------------------------
+
+def agent_to_dict(agent: CustomAgent) -> dict:
+    """The Agent Hub's agent row shape (was ``agents_routes._out``)."""
+    try:
+        tools = json.loads(agent.tool_names) if agent.tool_names else []
+    except (ValueError, TypeError):
+        tools = []
+    return {
+        "id": agent.id,
+        "name": agent.name,
+        "description": agent.description,
+        "system_prompt": agent.system_prompt,
+        "model_id": agent.model_id,
+        "tool_names": tools,
+        "max_steps": agent.max_steps,
+        "approval_policy": agent.approval_policy or "default",
+        "cost_budget": float(agent.cost_budget or 0.0),
+        "mcp_enabled": bool(getattr(agent, "mcp_enabled", False)),
+        "created_at": agent.created_at.isoformat() if agent.created_at else None,
+        "updated_at": agent.updated_at.isoformat() if agent.updated_at else None,
+    }
+
+
+async def agent_by_name(db: AsyncSession, user_id: str, name: str):
+    """The caller's agent with this name, or None."""
+    return await db.scalar(
+        select(CustomAgent).where(CustomAgent.user_id == user_id, CustomAgent.name == name)
+    )
+
+
+async def instantiate_template(db: AsyncSession, user_id: str, template):
+    """Create the agent for a template, or return the existing one with
+    the same name (idempotent: same name = same agent)."""
+    existing = await agent_by_name(db, user_id, template.name)
+    if existing is not None:
+        return agent_to_dict(existing), False
+    agent = CustomAgent(
+        user_id=user_id,
+        name=template.name,
+        description=template.tagline,
+        system_prompt=build_system_prompt(template),
+        model_id=None,
+        tool_names=json.dumps(list(template.suggested_tools)),
+        max_steps=template.suggested_max_steps,
+        approval_policy=template.suggested_approval_policy,
+        cost_budget=0.0,
+    )
+    db.add(agent)
+    await db.commit()
+    await db.refresh(agent)
+    return agent_to_dict(agent), True
 
 
 def _t(  # noqa: PLR0913, PLR0917 — catalogue shorthand: one call per template keeps the 20 entries readable; a dict-per-template would be longer, not clearer

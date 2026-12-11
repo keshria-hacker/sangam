@@ -36,7 +36,6 @@ export function onVoiceState(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
-export function getSpeechState() { return speechState; }
 export function isSpeaking() { return speechState === 'speaking' || speechState === 'fetching'; }
 export function getSpeakingNode() { return speakingNode; }
 
@@ -129,7 +128,6 @@ let recordTimer = null;
 let recordStart = 0;
 let lastBlob = null; // kept on STT failure for retry
 
-export function getDictState() { return dictState; }
 
 function setDictState(s) {
   dictState = s;
@@ -230,33 +228,6 @@ async function sendForTranscription() {
 }
 
 /** Retry the last failed transcription. */
-export async function retryTranscription() {
-  if (!lastBlob || dictState !== 'idle') return;
-  recordChunks = [];
-  // Reuse sendForTranscription via a synthetic path
-  const blob = lastBlob;
-  setDictState('transcribing');
-  const input = document.getElementById('messageInput');
-  if (input) input.placeholder = 'Retrying transcription…';
-  try {
-    const form = new FormData();
-    form.append('file', blob, 'dictation.webm');
-    const res = await fetch('/api/voice/stt', { method: 'POST', body: form, credentials: 'include' });
-    if (!res.ok) throw new Error(`Transcription failed (${res.status})`);
-    const { text } = await res.json();
-    lastBlob = null;
-    if (input && text) {
-      input.value = (input.value ? input.value + ' ' : '') + text;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.focus();
-    }
-  } catch (err) {
-    showToast({ type: 'error', title: 'Retry failed', message: err?.message || String(err) });
-  } finally {
-    if (input) input.placeholder = '';
-    setDictState('idle');
-  }
-}
 
 /** Stop everything voice-related. Call on: Escape, new send, chat switch. */
 export function stopAllVoice() {

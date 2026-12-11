@@ -556,7 +556,7 @@ async def about_document(name: str):
     try:
         text = resolved.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        raise HTTPException(status_code=404, detail="Document unavailable")
+        raise HTTPException(status_code=404, detail="Document unavailable") from None
     return PlainTextResponse(text)
 
 

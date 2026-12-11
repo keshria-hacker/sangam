@@ -10,6 +10,9 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .entities import prune_entity_links_for_memory
 from .models import MemoryRecord
 from .scoring import decayed_importance, should_prune
 from .store import _get_collection, delete_memory, memory_scope_filters, update_importance
@@ -19,8 +22,14 @@ logger = logging.getLogger(__name__)
 
 async def consolidate(
     user_id: str = "", limit: int = 500, *, include_installation: bool = False, exclude_chat_ids: set[str] | None = None,
+    db: AsyncSession | None = None,
 ) -> dict[str, int]:
-    """Run one consolidation pass. Returns counts {decayed, pruned, kept}."""
+    """Run one consolidation pass. Returns counts {decayed, pruned, kept}.
+
+    When ``db`` is given, entity links for each pruned memory are
+    removed too (P4-B2, P2-9) and committed once at the end; without
+    it the pass is Chroma-only, as before.
+    """
     result = {"decayed": 0, "pruned": 0, "kept": 0}
     try:
         col = _get_collection()
@@ -40,6 +49,8 @@ async def consolidate(
             if should_prune(record, now):
                 if await delete_memory(record.id):
                     result["pruned"] += 1
+                    if db is not None:
+                        await prune_entity_links_for_memory(db, record.id)
                 continue
             new_importance = decayed_importance(record, now)
             if new_importance < record.importance - 1e-9:
@@ -47,6 +58,8 @@ async def consolidate(
                     result["decayed"] += 1
                     continue
             result["kept"] += 1
+        if db is not None:
+            await db.commit()
     except Exception as exc:  # noqa: BLE001
         logger.warning("consolidate failed: %s", exc)
     return result

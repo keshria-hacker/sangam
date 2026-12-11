@@ -59,7 +59,6 @@ from ..code_graph_queries import (
     find_code,
     find_orphans,
     impact_analysis,
-    layering_check,
     repo_map,
     trace_calls,
 )
@@ -76,7 +75,7 @@ def _resolve_root(root: str | None) -> Path:
     try:
         cand.relative_to(base)
     except ValueError:
-        raise ValueError(f"root escapes workspace: {root!r}")
+        raise ValueError(f"root escapes workspace: {root!r}") from None
     return cand
 
 

@@ -21,7 +21,6 @@ what was said. A WAV that is not PCM (or not a WAV at all) raises
 from __future__ import annotations
 
 import io
-import struct
 import wave
 
 import numpy as np

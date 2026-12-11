@@ -25,11 +25,12 @@ name is already known to the graph.
 """
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String, select
+from sqlalchemy import DateTime, String, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -164,10 +165,35 @@ async def entities_for_memory(
     return out
 
 
+logger = logging.getLogger(__name__)
+
+
+async def prune_entity_links_for_memory(db: AsyncSession, memory_id: str) -> int:
+    """Delete every (memory, entity) link for one memory (P4-B2, P2-9).
+
+    Called when the memory itself is deleted, so links cannot
+    accumulate for memories that no longer exist. Deletes only —
+    never commits (the caller commits once, after its own writes)
+    and never raises: a prune failure must not fail a delete the
+    user already confirmed. Returns the number of rows removed.
+    Links whose *entity* is deleted are left alone by design: the
+    reference is soft, and the entity row may be re-created.
+    """
+    try:
+        result = await db.execute(
+            delete(MemoryEntityLink).where(MemoryEntityLink.memory_id == memory_id)
+        )
+        return result.rowcount or 0
+    except Exception as exc:  # noqa: BLE001 — prune is best-effort
+        logger.warning("Entity-link prune failed for %s: %s", memory_id, exc)
+        return 0
+
+
 __all__ = [
     "MAX_ENTITIES",
     "MemoryEntityLink",
     "entities_for_memory",
     "extract_entities",
     "link_memory_entities",
+    "prune_entity_links_for_memory",
 ]

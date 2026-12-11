@@ -233,7 +233,7 @@ Return ONLY the JSON array, no other text."""
         return {"topic": payload.topic, "outline": outline,
                 "recipient": recipient_for_model(model_id)}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Outline generation failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Outline generation failed: {exc}") from exc
 
 
 @router.post("/learn/quiz")
@@ -283,7 +283,7 @@ Return ONLY the JSON array, no other text."""
         return {"topic": payload.topic, "questions": questions,
                 "recipient": recipient_for_model(model_id)}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Quiz generation failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Quiz generation failed: {exc}") from exc
 
 
 @router.post("/learn/grade")

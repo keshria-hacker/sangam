@@ -27,6 +27,7 @@ and returns no numbers — numbers are never faked.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import uuid
@@ -51,6 +52,8 @@ from ..model_fit import (
     score_provider_models,
 )
 from .common import router
+
+logger = logging.getLogger(__name__)
 
 OLLAMA_UNREACHABLE = (
     "Ollama is not reachable on this machine. Start it with `ollama serve` "
@@ -133,7 +136,11 @@ async def _latest_benchmarks(db: AsyncSession) -> dict[str, float]:
             if row.model_id not in out and row.tok_per_s:
                 out[row.model_id] = row.tok_per_s
         return out
-    except Exception:
+    except Exception as exc:
+        # P4-B2 (P2-11): the caller falls back to estimates when this
+        # is empty — log the failure so a benchmark-query outage is
+        # observable instead of reading as "no benchmarks yet".
+        logger.warning("Latest-benchmarks query failed: %s", exc)
         return {}
 
 

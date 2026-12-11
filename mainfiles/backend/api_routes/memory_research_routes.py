@@ -272,7 +272,7 @@ async def apply_memory_ops(payload: OpsApplyIn,
     existing = await list_memories(limit=50, **await visible_memory_filters(db, user.id))
     known = {r.id for r in existing}
     try:
-        result = await apply_ops(payload.decisions, known, confirm=payload.confirm, user_id=user.id)
+        result = await apply_ops(payload.decisions, known, confirm=payload.confirm, user_id=user.id, db=db)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return result

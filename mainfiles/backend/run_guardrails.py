@@ -33,7 +33,6 @@ import json
 import logging
 import re
 import secrets
-import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -514,7 +513,6 @@ async def journal_claim(db: Any, *, key: str, run_id: str, user_id: str,
     no result). The claim commits immediately so a crash after the
     claim still leaves the journal entry behind.
     """
-    from sqlalchemy import select
 
     existing = await db.get(ToolCallJournal, key)
     if existing is not None:
@@ -587,7 +585,6 @@ async def record_resume_link(new_run_id: str, old_run_id: str,
     """Record a resume edge (own session, best-effort). The old run
     must belong to the same user; an edge that already exists, or an
     old run that is missing/foreign, is a no-op returning False."""
-    from sqlalchemy import select
 
     from .database import AsyncSessionLocal
     from .models import AgentRun
@@ -955,7 +952,6 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
             raise RuntimeError(f"Trigger blocked: {verdict.reason}")
     prefix = f"[trigger:{trigger_id}] "
     if trigger.target_kind == "automation":
-        from sqlalchemy import select
 
         from .automations import execute_automation
         from .automation_integrations import notify_trigger_run_finished

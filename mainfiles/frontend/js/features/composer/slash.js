@@ -84,7 +84,6 @@ async function openSettings() {
   open();
 }
 
-export function getSlashCommands() { return COMMANDS.map((c) => `/${c.cmd}`); }
 
 export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   if (!textarea?.isConnected || signal?.aborted || textarea.dataset.slashInit === '1') return;

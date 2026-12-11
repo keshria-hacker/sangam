@@ -54,6 +54,7 @@ from ..connectors import (
     validate_manifest,
     verify_state,
 )
+from ..contracts import redact_error_message
 from ..database import get_db
 from ..models import ProviderKey
 from .common import router
@@ -120,7 +121,7 @@ async def install_connector(payload: dict, user=Depends(get_current_user)):
     try:
         manifest = validate_manifest(payload)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     if manifest.name in get_registry():
         raise HTTPException(status_code=409,
                             detail=f"Connector {manifest.name} is already registered")
@@ -296,7 +297,7 @@ async def set_connector_permissions(name: str, payload: PermissionsIn,
     except ConnectorError as exc:
         raise _translate(exc) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     return {"connector": name, "granted_permissions": granted}
 
 

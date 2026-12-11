@@ -77,7 +77,7 @@ async def runtime_plan(payload: PlanIn):
     try:
         groups = plan_tool_calls(payload.tool_calls)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {"groups": [[{"id": c.id, "name": c.name, "reads": c.reads}
                         for c in group] for group in groups],
             "parallel_by_default": len(groups) <= 1}
@@ -96,7 +96,7 @@ async def runtime_contract(payload: ContractIn):
                                 offered=payload.offered,
                                 executable=payload.executable)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return contract.to_dict()
 
 
@@ -111,7 +111,7 @@ async def runtime_contract_check(payload: ContractCheckIn):
                                 offered=payload.offered,
                                 executable=payload.executable)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     status, detail = contract.check(payload.tool)
     return {"tool": payload.tool, "status": status, "detail": detail,
             "contract": contract.to_dict()}
@@ -149,7 +149,7 @@ async def runtime_resume(branch_id: str, payload: ResumeIn):
                                  read_files=payload.read_files,
                                  modified_files=payload.modified_files)
     except ValueError as exc:
-        raise HTTPException(404, str(exc))
+        raise HTTPException(404, str(exc)) from exc
     return child.to_dict()
 
 
@@ -162,7 +162,7 @@ async def runtime_steer(run_id: str, payload: SteerIn):
     try:
         queued = _steering_for(run_id).steer(payload.message)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {"run_id": run_id, **queued}
 
 
@@ -270,7 +270,7 @@ async def runtime_flow(payload: FlowIn):
     try:
         graph = TaskGraph(payload.tasks)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {**graph.to_dict(), "execution_order": graph.execution_order(),
             "branch_review": graph.branch_review()}
 

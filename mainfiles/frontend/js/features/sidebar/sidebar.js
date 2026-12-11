@@ -913,10 +913,3 @@ export function initSidebar() {
   });
 }
 
-export function updateBodyScrollLock() {
-  // Phase 8 B2: settingsOverlay and skillsOverlay are deleted.
-  // REF-9: the #confirmOverlay singleton is deleted too — the shared
-  // confirm overlay (shared/confirm.js) holds its own scroll lock.
-  var anyOpen = document.getElementById('profilePopup')?.classList.contains('show');
-  document.body.style.overflow = anyOpen ? 'hidden' : '';
-}

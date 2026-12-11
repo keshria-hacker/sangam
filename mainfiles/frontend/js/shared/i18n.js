@@ -68,7 +68,6 @@ export function setLang(l) {
   }
 }
 
-export function getLang() { return lang; }
 
 export function t(key) {
   return (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.en[key] || key;

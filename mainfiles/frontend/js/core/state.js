@@ -4,8 +4,7 @@
  * subscriber callbacks for reactivity.
  */
 
-import { CHAT_BUCKETS, PROVIDER_COLORS } from '../shared/constants.js';
-import { bucketFor } from '../shared/utils.js';
+import { PROVIDER_COLORS } from '../shared/constants.js';
 import { getAllSettings } from '../shared/settings_store.js';
 
 /**
@@ -34,70 +33,6 @@ export function createSignal(initialValue) {
   return [get, set, subscribe];
 }
 
-/**
- * Create a computed signal derived from other signals.
- * @param {Function} compute - Computation function
- * @returns {[get: () => any, subscribe: (fn) => () => void]}
- */
-export function createComputed(compute) {
-  let value = compute();
-  const subscribers = new Set();
-
-  const get = () => value;
-
-  const recompute = () => {
-    const nextValue = compute();
-    if (!Object.is(nextValue, value)) {
-      value = nextValue;
-      subscribers.forEach((fn) => fn(value));
-    }
-  };
-
-  // Note: In a real implementation, we'd track dependencies automatically.
-  // For simplicity, consumers must call recompute() when dependencies change.
-
-  const subscribe = (fn) => {
-    subscribers.add(fn);
-    return () => subscribers.delete(fn);
-  };
-
-  return [get, recompute, subscribe];
-}
-
-/**
- * Create a synchronized signal that mirrors a source signal.
- * @param {Function} sourceGet - Source signal getter
- * @returns {[get: () => any, set: (value) => void, subscribe: (fn) => () => void]}
- */
-export function createSyncedSignal(sourceGet) {
-  let value = sourceGet();
-  const subscribers = new Set();
-
-  const sync = () => {
-    const nextValue = sourceGet();
-    if (!Object.is(nextValue, value)) {
-      value = nextValue;
-      subscribers.forEach((fn) => fn(value));
-    }
-  };
-
-  return [
-    () => {
-      sync();
-      return value;
-    },
-    (newValue) => {
-      // For synced signals, set is a no-op (read-only from source)
-      // But we allow it for local mutations that will be synced back
-      value = typeof newValue === 'function' ? newValue(value) : newValue;
-      subscribers.forEach((fn) => fn(value));
-    },
-    (fn) => {
-      subscribers.add(fn);
-      return () => subscribers.delete(fn);
-    },
-  ];
-}
 
 // ============================================================================
 // Application State
@@ -224,82 +159,6 @@ export function getProviderInfo(providerId) {
   };
 }
 
-/**
- * Update provider info cache from /api/providers response.
- */
-export function updateProviderInfo(providers) {
-  const meta = {};
-  providers.forEach((p) => {
-    meta[p.id] = {
-      label: p.label || p.id,
-      state: p.state || 'offline',
-      color: PROVIDER_COLORS[p.id] || '#9AA1AC',
-    };
-  });
-  setProviderMeta(meta);
-}
-
-/**
- * Chat history bucketing helpers.
- */
-export function getChatBuckets(chats = getChats()) {
-  const buckets = {};
-  CHAT_BUCKETS.forEach((bucket) => (buckets[bucket] = []));
-
-  chats.forEach((chat) => {
-    const bucket = bucketFor(chat.updated_at);
-    if (buckets[bucket]) buckets[bucket].push(chat);
-  });
-
-  return buckets;
-}
-
-/**
- * Filter chats by search query and return bucketed.
- */
-export function filterChats(query, chats = getChats()) {
-  const q = query.trim().toLowerCase();
-  const buckets = getChatBuckets(chats);
-
-  if (!q) return buckets;
-
-  const filtered = {};
-  Object.entries(buckets).forEach(([bucket, items]) => {
-    filtered[bucket] = items.filter((c) => c.title.toLowerCase().includes(q));
-  });
-
-  return filtered;
-}
-
-/**
- * Get models filtered by provider and search query.
- */
-export function filterModels(searchQuery = '', providerFilter = getActiveProviderFilter()) {
-  const q = searchQuery.trim().toLowerCase();
-  const models = getModels();
-
-  return models.filter((m) => {
-    const info = getProviderInfo(m.provider);
-    const matchesProvider = providerFilter === 'all' || m.provider === providerFilter;
-    const matchesQuery =
-      m.name.toLowerCase().includes(q) || info.label.toLowerCase().includes(q);
-    return matchesProvider && matchesQuery;
-  });
-}
-
-/**
- * Group models by provider.
- */
-export function groupModelsByProvider(models) {
-  const grouped = {};
-  models.forEach((m) => {
-    const info = getProviderInfo(m.provider);
-    const key = m.provider;
-    if (!grouped[key]) grouped[key] = { info, models: [] };
-    grouped[key].models.push(m);
-  });
-  return grouped;
-}
 
 /**
  * Select a model - update selectedModel signal.
@@ -310,23 +169,6 @@ export function selectModel(model, { silent = false } = {}) {
   setMaxTokens(model.max_tokens ? String(model.max_tokens) : 'auto');
 }
 
-/**
- * Reset all app state (for logout).
- */
-export function resetAllState() {
-  setProviders([]);
-  setModels([]);
-  setChats([]);
-  resetChatState();
-  setSelectedModel(null);
-  setActiveProviderFilter('all');
-  setBackendReachable(null);
-  setWebSearchEnabled(false);
-  setTemperature(0.7);
-  setMaxTokens('auto');
-  setReasoningEffort('none');
-  // Don't reset settings - those are user preferences
-}
 
 /**
  * Initialize app state on boot.

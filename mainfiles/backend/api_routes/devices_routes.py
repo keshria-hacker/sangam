@@ -37,6 +37,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import _hash_token, _issue_token, get_current_user
+from ..contracts import redact_error_message
 from ..database import get_db
 from ..lan_pairing import (
     CLAIM_FAIL_LIMIT,
@@ -435,7 +436,7 @@ async def mdns_discovery(request: Request, db: AsyncSession = Depends(get_db),
     from ..mdns import mdns_status, start_mdns
 
     port = request.url.port or 8001
-    advertiser = start_mdns(port, enabled=True, ips=_lan_ips())
+    start_mdns(port, enabled=True, ips=_lan_ips())
     status = mdns_status()
     return {
         **status,
@@ -471,7 +472,7 @@ async def regenerate_cert(db: AsyncSession = Depends(get_db), user=Depends(get_c
     try:
         info = generate_cert()
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=redact_error_message(str(exc))) from exc
     # A new certificate invalidates every pairing: a phone that pinned the
     # old fingerprint must not silently trust the new one.
     result = await db.execute(

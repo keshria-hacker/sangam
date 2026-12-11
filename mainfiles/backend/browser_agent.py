@@ -32,7 +32,6 @@ import json
 import re
 import shutil
 import subprocess
-import sys
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime

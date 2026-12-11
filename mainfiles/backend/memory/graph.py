@@ -53,7 +53,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, String, Text, desc, func, select
+from sqlalchemy import DateTime, Float, ForeignKey, String, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -165,7 +165,6 @@ def decayed_confidence(confidence: float, age_days: float,
     vanish silently). Pure function — callers decide whether the
     decayed or the stored value is displayed; nothing here rewrites
     stored rows."""
-    import math
 
     base = max(0.0, min(1.0, float(confidence)))
     if age_days <= 0 or half_life_days <= 0:

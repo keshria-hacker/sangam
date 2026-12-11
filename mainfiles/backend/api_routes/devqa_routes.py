@@ -20,7 +20,6 @@ import json
 import shutil
 import sqlite3
 from datetime import datetime, UTC
-from typing import Any
 
 import httpx
 from fastapi import Depends, HTTPException

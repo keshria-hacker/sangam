@@ -22,10 +22,6 @@ import { FILE_ICON_MAP, SUPPORTED_FILE_EXTENSIONS, NON_CHAT_MARKERS } from './co
  */
 export const $ = (selector) => document.querySelector(selector);
 
-/**
- * Shorthand for document.querySelectorAll as array
- */
-export const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
 /**
  * Escape HTML special characters to prevent XSS.
@@ -57,13 +53,6 @@ export function extOf(filename) {
   return parts.length > 1 ? parts.pop().toLowerCase() : '';
 }
 
-/**
- * Get file icon/color info for a file.
- */
-export function getFileInfo(filename) {
-  const ext = extOf(filename);
-  return FILE_ICON_MAP[ext] || { icon: 'fa-file', color: '#9AA1AC' };
-}
 
 /**
  * Format ISO timestamp to local time string (HH:MM).
@@ -129,19 +118,6 @@ export function setWorkspaceDraftStatus(root, dirty, { warnOnUnload = true } = {
   }
 }
 
-/**
- * Throttle function execution.
- */
-export function throttle(fn, limit) {
-  let inThrottle;
-  return (...args) => {
-    if (!inThrottle) {
-      fn(...args);
-      inThrottle = true;
-      setTimeout(() => (inThrottle = false), limit);
-    }
-  };
-}
 
 /**
  * Generate a random ID string.
@@ -150,27 +126,6 @@ export function generateId(prefix = '') {
   return `${prefix}${Math.random().toString(36).slice(2, 9)}`;
 }
 
-/**
- * Check if a model ID matches any non-chat markers.
- */
-export function isNonChatModel(modelId) {
-  const lowered = modelId.toLowerCase();
-  return NON_CHAT_MARKERS.some((marker) => lowered.includes(marker));
-}
-
-/**
- * Generate a human-readable name from model ID.
- */
-export function deriveModelName(modelId) {
-  return modelId.split('/').pop() || modelId;
-}
-
-/**
- * Deep clone an object.
- */
-export function deepClone(obj) {
-  return JSON.parse(JSON.stringify(obj));
-}
 
 /**
  * Check if value is a plain object.
@@ -179,16 +134,6 @@ export function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/**
- * Safe JSON parse with fallback.
- */
-export function safeJsonParse(str, fallback = null) {
-  try {
-    return JSON.parse(str);
-  } catch {
-    return fallback;
-  }
-}
 
 /**
  * Sleep for specified milliseconds.
@@ -223,57 +168,6 @@ export async function retry(fn, options = {}) {
   throw lastError;
 }
 
-/**
- * Create an AbortSignal that aborts after timeout.
- */
-export function abortAfter(ms) {
-  const controller = new AbortController();
-  setTimeout(() => controller.abort(), ms);
-  return controller.signal;
-}
-
-/**
- * Combine multiple AbortSignals into one.
- */
-export function combineAbortSignals(...signals) {
-  const controller = new AbortController();
-
-  const abort = () => controller.abort();
-  signals.forEach((signal) => {
-    if (signal.aborted) abort();
-    else signal.addEventListener('abort', abort, { once: true });
-  });
-
-  return controller.signal;
-}
-
-/**
- * Check if we're on a mobile viewport.
- */
-export function isMobile() {
-  return window.innerWidth <= 900;
-}
-
-/**
- * Lock/unlock body scroll.
- */
-export function setBodyScrollLock(locked) {
-  document.body.style.overflow = locked ? 'hidden' : '';
-}
-
-/**
- * Focus an element safely (with timeout for overlay transitions).
- */
-export function safeFocus(element, delay = 0) {
-  if (!element) return;
-  setTimeout(() => {
-    try {
-      element.focus({ preventScroll: true });
-    } catch {
-      // Ignore focus errors
-    }
-  }, delay);
-}
 
 /**
  * Trap focus within an element (for modals).
@@ -397,19 +291,6 @@ export function empty(el) {
   }
 }
 
-/**
- * Set multiple attributes at once.
- */
-export function setAttrs(el, attrs) {
-  if (!el) return;
-  Object.entries(attrs).forEach(([key, value]) => {
-    if (value === null || value === undefined) {
-      el.removeAttribute(key);
-    } else {
-      el.setAttribute(key, value);
-    }
-  });
-}
 
 /**
  * Get data attribute value.

@@ -308,12 +308,6 @@ def list_packages(packs_root: Path | None = None) -> list[SangamPackage]:
     return packages
 
 
-def export_package_manifest(pkg: SangamPackage) -> dict:
-    """The shareable manifest for a package (pi's package layout:
-    name + version + skills + templates + themes)."""
-    return pkg.to_dict()
-
-
 def install_package(src: Path | str, packs_root: Path | None = None,
                     *, overwrite: bool = False,
                     config_root: Path | None = None) -> SangamPackage:
@@ -553,7 +547,3 @@ def _record_package_lock(pkg: SangamPackage, bundle_hash: str,
     }
     _write_packages_lock(data, config_root)
 
-
-def package_manifest_json(pkg: SangamPackage) -> str:
-    """The manifest as canonical JSON (for sharing / the index)."""
-    return json.dumps(pkg.to_dict(), indent=2, sort_keys=True) + "\n"

@@ -1315,8 +1315,14 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                             pass2.screenshot_paths = [
                                 str(main_shots / Path(p).name)
                                 for p in pass2.screenshot_paths]
-                    except OSError:
-                        pass
+                    except OSError as exc:
+                        # P4-B2 (P2-11): replay results may reference
+                        # screenshots that were never copied — log it
+                        # so a missing-screenshot replay is diagnosable.
+                        import logging as _logging
+
+                        _logging.getLogger(__name__).warning(
+                            "Heal screenshot copy failed: %s", exc)
                     finally:
                         _shutil.rmtree(heal_profile, ignore_errors=True)
                     replay_pass2_results = [

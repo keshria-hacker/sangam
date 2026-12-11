@@ -99,7 +99,7 @@ async def get_pipeline(pid: str, db: AsyncSession = Depends(get_db)):
 
 @router.get("/engineering/{pid}/stages")
 async def get_pipeline_stages(pid: str, db: AsyncSession = Depends(get_db)):
-    pipe = await _get_pipe(db, pid)
+    await _get_pipe(db, pid)  # 404 when missing; the row itself is unused here
     stages = await list_stages(db, pid)
     return [{"id": s.id, "stage": s.stage, "artifact": s.artifact,
              "verdict": s.verdict, "source": s.source} for s in stages]
@@ -151,7 +151,7 @@ async def advance_stage(pid: str, payload: AdvanceIn,
             prerequisite_artifact_id=payload.prerequisite_artifact_id,
             source=source)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {"id": row.id, "stage": row.stage, "artifact": row.artifact,
             "verdict": row.verdict, "source": row.source,
             "current_stage": pipe.current_stage}
@@ -242,7 +242,7 @@ async def chain_advance(pid: str, payload: ChainAdvanceIn,
             db, pid, payload.stage, artifact=payload.artifact,
             clarifications=payload.clarifications)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {"id": row.id, "stage": row.stage, "artifact": row.artifact}
 
 
@@ -265,7 +265,7 @@ async def chain_run_task(pid: str, task_id: str, payload: TaskRunIn,
         briefs = (task_briefs(by_stage["spec"].artifact, by_stage["tasks"].artifact)
                   if "spec" in by_stage else [])
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     task = next((t for t in tasks if t["id"] == task_id), None)
     if task is None:
         raise HTTPException(404, f"Unknown task {task_id}")

@@ -371,7 +371,6 @@ async def fetch_page_http(
             validate_url(url)
         except IngestUrlError:
             return None
-    host = parsed.hostname
     netloc = parsed.netloc
     robots_cache = robots_cache if robots_cache is not None else {}
     if netloc not in robots_cache:

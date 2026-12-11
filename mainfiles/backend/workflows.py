@@ -145,7 +145,7 @@ def _coerce_skill_output(node_id: str, value: Any, output_type: str) -> Any:
                     f"skill node {node_id}: output {text!r} is not an integer") from exc
             if not as_float.is_integer():
                 raise WorkflowError(
-                    f"skill node {node_id}: output {text!r} is not an integer")
+                    f"skill node {node_id}: output {text!r} is not an integer") from None
             return int(as_float)
     if output_type == "number":
         try:
@@ -419,6 +419,16 @@ def run_summary(definition: dict, node_results: dict) -> dict:
 import ast as _ast
 
 
+# P4-B2 (P2-13): a workflow ``code`` node is the workflow author's own
+# input, but an unbounded ``*`` is still a self-DoS: ``"x" * 10**9``
+# allocates ~1 GB before anything notices. Repetition and
+# concatenation results over this many characters/elements are
+# refused instead of allocated. The bound is on the *result* size,
+# checked from the operand lengths before allocating, so the check
+# itself never allocates.
+MAX_REPEAT_RESULT = 1_000_000
+
+
 def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
     if isinstance(tree, _ast.Expression):
         return _eval_expr(tree.body, variables)
@@ -431,10 +441,25 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
     if isinstance(tree, _ast.BinOp):
         left, right = _eval_expr(tree.left, variables), _eval_expr(tree.right, variables)
         if isinstance(tree.op, _ast.Add):
+            if isinstance(left, (str, bytes, list, tuple)) and isinstance(right, type(left)):
+                if len(left) + len(right) > MAX_REPEAT_RESULT:
+                    raise WorkflowError(
+                        "code node: concatenation result over "
+                        f"{MAX_REPEAT_RESULT:,} characters/elements")
             return left + right
         if isinstance(tree.op, _ast.Sub):
             return left - right
         if isinstance(tree.op, _ast.Mult):
+            seq, times = None, None
+            if isinstance(left, (str, bytes, list, tuple)) and isinstance(right, int):
+                seq, times = left, right
+            elif isinstance(right, (str, bytes, list, tuple)) and isinstance(left, int):
+                seq, times = right, left
+            if seq is not None and times is not None and times > 0:
+                if len(seq) * times > MAX_REPEAT_RESULT:
+                    raise WorkflowError(
+                        "code node: repetition result over "
+                        f"{MAX_REPEAT_RESULT:,} characters/elements")
             return left * right
         if isinstance(tree.op, _ast.Div):
             return left / right
@@ -524,9 +549,7 @@ async def _run_node(
             return text.title()
         raise WorkflowError(f"unknown transform op: {op}")
     if ntype == "retrieve":
-        from sqlalchemy import select
 
-        from .models import UploadedFile
         from .rag import retrieve_hybrid_chunks
         from .rag_visibility import rag_visible_file_ids
 
@@ -1077,7 +1100,6 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
     (D-WF-4). Never raises: a failure to load the run is a no-op,
     and an executor crash is recorded on the run row as a failure.
     """
-    from sqlalchemy import select
 
     from .database import AsyncSessionLocal
     from .models import Workflow, WorkflowRun

@@ -24,7 +24,6 @@ lossless (modulo the documented per-file truncation).
 """
 from __future__ import annotations
 
-import fnmatch
 from pathlib import Path
 
 from ..memory.defense import scan_text, secret_filename

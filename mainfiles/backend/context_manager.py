@@ -423,8 +423,6 @@ class ContextManager:
         # --- Step 2: Calculate token counts ---
         essential_tokens = sum(count_message_tokens(m, self._encoding) for m in essential_system)
         phase6_tokens = sum(count_message_tokens(m, self._encoding) for m in phase6_guidance)
-        rag_tokens = sum(count_message_tokens(m, self._encoding) for m in rag_context)
-        web_tokens = sum(count_message_tokens(m, self._encoding) for m in web_context)
         tool_tokens = sum(count_message_tokens(m, self._encoding) for m in tool_preserved)
         last_user_tokens = count_message_tokens(last_user, self._encoding) if last_user else 0
 

@@ -124,6 +124,12 @@ async def _add_missing_columns(conn: Any) -> None:
         "provider_keys": {
             "user_id": "ALTER TABLE provider_keys ADD COLUMN user_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE",
         },
+        # P4-B2 (D-P4-B2-2): diagram brands gained an owner column.
+        # Nullable on purpose: pre-scoping rows have no owner and
+        # stay legacy-readable (see DiagramBrand).
+        "diagram_brands": {
+            "user_id": "ALTER TABLE diagram_brands ADD COLUMN user_id VARCHAR(64)",
+        },
         # Deep-read Wave-2: message-evidence persistence + graph hardening.
         # (New tables — goals, pending_pairings, note_link_index — are
         # covered by create_all; only new columns on existing tables

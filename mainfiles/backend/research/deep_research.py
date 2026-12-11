@@ -81,7 +81,7 @@ import uuid
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
-from sqlalchemy import DateTime, Integer, String, Text, desc, select
+from sqlalchemy import DateTime, Integer, String, Text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -702,7 +702,6 @@ def compress_learnings(learnings: list[dict], word_budget: int) -> list[dict]:
     citation ids intact. A learning is never half-cited: trimming
     cuts words, never the ``source_id`` field."""
     budget = max(100, word_budget)
-    ordered = sorted(learnings, key=lambda item: item.get("curator_score", 0.0))
     total = sum(len((item.get("text") or "").split()) for item in learnings)
     kept = list(learnings)
     while total > budget and kept:

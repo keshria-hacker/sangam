@@ -277,14 +277,6 @@ def validate_transition(current: str, target: str) -> None:
             f"the next stage is {expected!r}")
 
 
-def stage_index(stage: str) -> int:
-    """Position of a stage in the fixed order (-1 when unknown)."""
-    try:
-        return CAMPAIGN_STAGES.index(stage)
-    except ValueError:
-        return -1
-
-
 # ---------------------------------------------------------------------------
 # Scope (D-P67-1)
 # ---------------------------------------------------------------------------

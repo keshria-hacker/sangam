@@ -173,7 +173,7 @@ class SkillExecutor:
                 field = " -> ".join(str(loc) for loc in error["loc"])
                 msg = error["msg"]
                 errors.append(f"{field}: {msg}")
-            raise ValueError(f"Parameter validation failed: {'; '.join(errors)}")
+            raise ValueError(f"Parameter validation failed: {'; '.join(errors)}") from exc
 
     async def execute(
         self,

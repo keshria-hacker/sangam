@@ -34,7 +34,7 @@ import re
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -123,11 +123,19 @@ def lint_mermaid(mermaid: str) -> list[dict]:
 # ----------------------------------------------------------------- brands
 
 class DiagramBrand(Base):
-    """A saved brand profile: one accent, one font, optional logo text."""
+    """A saved brand profile: one accent, one font, optional logo text.
+
+    P4-B2 (D-P4-B2-2): scoped per account. ``user_id`` is NULL for
+    brands created before scoping (legacy rows stay readable by every
+    account, the single-owner-legacy precedent — no guessed owners,
+    no bulk backfill); every brand created now is stamped with its
+    owner and visible only to that account.
+    """
 
     __tablename__ = "diagram_brands"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
     name: Mapped[str] = mapped_column(String(128))
     accent: Mapped[str] = mapped_column(String(32), default=DEFAULT_ACCENT)
     font: Mapped[str] = mapped_column(String(256), default=DEFAULT_FONT)

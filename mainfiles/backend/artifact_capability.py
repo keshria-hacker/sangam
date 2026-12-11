@@ -17,8 +17,6 @@ from .tools.charts import MAX_CHART_ROWS  # single home: tools/charts.py (SG-059
 from .document_capability import (
     DocumentCapabilityError,
     build_report,
-    summarize,
-    validate_schema,
     extract_structured,
 )
 

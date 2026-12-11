@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import llm
 from ..auth import get_current_user
 from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent
+from ..agent_templates import agent_to_dict
 from ..database import get_db
 from ..models import CustomAgent, CustomAgentKnowledgeSource, Project, ProjectFile, UploadedFile
 from .common import router
@@ -55,27 +56,6 @@ class AgentRunIn(BaseModel):
     # /runs/{id}/resume). Recorded as a RunResumeLink once the new
     # run starts; the old run keeps its checkpointed steps.
     resumed_from: str | None = None
-
-
-def _out(agent: CustomAgent) -> dict:
-    try:
-        tools = json.loads(agent.tool_names) if agent.tool_names else []
-    except (ValueError, TypeError):
-        tools = []
-    return {
-        "id": agent.id,
-        "name": agent.name,
-        "description": agent.description,
-        "system_prompt": agent.system_prompt,
-        "model_id": agent.model_id,
-        "tool_names": tools,
-        "max_steps": agent.max_steps,
-        "approval_policy": agent.approval_policy or "default",
-        "cost_budget": float(agent.cost_budget or 0.0),
-        "mcp_enabled": bool(getattr(agent, "mcp_enabled", False)),
-        "created_at": agent.created_at.isoformat() if agent.created_at else None,
-        "updated_at": agent.updated_at.isoformat() if agent.updated_at else None,
-    }
 
 
 def _policy_to_require_approval(policy: str, tool_names: list[str]) -> list[str] | None:
@@ -298,7 +278,7 @@ async def list_agents(db: AsyncSession = Depends(get_db),
         select(CustomAgent).where(CustomAgent.user_id == current_user.id)
         .order_by(CustomAgent.updated_at.desc())
     )
-    return [_out(a) for a in res.scalars().all()]
+    return [agent_to_dict(a) for a in res.scalars().all()]
 
 
 @router.post("/agents")
@@ -325,13 +305,13 @@ async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
     db.add(agent)
     await db.commit()
     await db.refresh(agent)
-    return _out(agent)
+    return agent_to_dict(agent)
 
 
 @router.get("/agents/{agent_id}")
 async def get_agent(agent_id: str, db: AsyncSession = Depends(get_db),
                     current_user=Depends(get_current_user)):
-    return _out(await _get_owned(agent_id, current_user.id, db))
+    return agent_to_dict(await _get_owned(agent_id, current_user.id, db))
 
 
 @router.put("/agents/{agent_id}")
@@ -354,7 +334,7 @@ async def update_agent(agent_id: str, payload: AgentIn, db: AsyncSession = Depen
     agent.mcp_enabled = bool(payload.mcp_enabled)
     await db.commit()
     await db.refresh(agent)
-    return _out(agent)
+    return agent_to_dict(agent)
 
 
 @router.delete("/agents/{agent_id}")

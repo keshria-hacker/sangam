@@ -41,7 +41,6 @@ import secrets
 import socket
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from sqlalchemy import DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -360,8 +359,8 @@ def _generate_cert_openssl(san_ips: list[str], common_name: str) -> None:
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     except FileNotFoundError:
-        raise RuntimeError("Neither the 'cryptography' package nor the 'openssl' CLI is available — cannot generate a certificate.")
+        raise RuntimeError("Neither the 'cryptography' package nor the 'openssl' CLI is available — cannot generate a certificate.") from None
     except subprocess.TimeoutExpired:
-        raise RuntimeError("openssl certificate generation timed out.")
+        raise RuntimeError("openssl certificate generation timed out.") from None
     if proc.returncode != 0 or not CERT_FILE.exists():
         raise RuntimeError(f"openssl certificate generation failed: {(proc.stderr or '').strip()[:300]}")

@@ -1564,7 +1564,7 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,  # noqa: PLR091
     one) never blocks.
     """
     from .agent_runtime.lifecycle import (
-        RunLifecycle, STAGE_IDS, stage_prompt,
+        RunLifecycle, stage_prompt,
     )
     from .agent_runtime.orchestration import TaskGraph
 

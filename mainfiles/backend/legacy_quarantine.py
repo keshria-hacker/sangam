@@ -1612,7 +1612,6 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     # than left half-removed.
     disk_targets: list[Path] = []
     disk_dir_targets: list[Path] = []
-    disk_required = False
     # Set by the design_projects branch below: True when a row was
     # re-read for the id (row leg — DELETE it), False for an orphan
     # dir (no DB delete; the audit row is the record).
@@ -1629,7 +1628,6 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             conn.close()
         stored_path = row[0] if row else None
         if stored_path:
-            disk_required = True
             if uploads is None:
                 raise QuarantineError(
                     "refusing to remove a file with stored bytes without "

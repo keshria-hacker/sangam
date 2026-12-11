@@ -106,7 +106,6 @@ class KokoroTTSEngine:
         sample_rate = 24000
         # kokoro streams per-sentence; concatenate into one wav.
         for _gs, _ps, audio in pipeline(text, voice=voice):  # type: ignore[operator]
-            import numpy as np  # type: ignore[import-not-found]
 
             pcm = (audio.numpy() * 32767).astype("<i2").tobytes()
             chunks.append(pcm)

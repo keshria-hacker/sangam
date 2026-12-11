@@ -31,10 +31,7 @@ import json
 
 from backend import feature_flags as ff
 from backend.agent_templates import build_system_prompt, get_template
-from backend.api_routes.agent_templates_routes import (
-    _agent_by_name,
-    _instantiate_template,
-)
+from backend.agent_templates import agent_by_name, instantiate_template
 from backend.api_routes.common import router
 from backend.auth import get_current_user
 from backend.database import get_db
@@ -166,7 +163,7 @@ async def _diff(db: AsyncSession, user_id: str, preset: dict) -> list[dict]:
         elif kind == "agent_template":
             template = get_template(key)
             name = template.name if template else key
-            agent = await _agent_by_name(db, user_id, name) if template else None
+            agent = await agent_by_name(db, user_id, name) if template else None
             entries.append(
                 {
                     **item,
@@ -273,13 +270,13 @@ async def _apply(db: AsyncSession, user_id: str, preset: dict) -> dict:
             await db.commit()
         elif kind == "agent_template":
             template = get_template(key)
-            agent = await _agent_by_name(db, user_id, template.name)
+            agent = await agent_by_name(db, user_id, template.name)
             snapshot["agent"] = {
                 "existed": agent is not None,
                 "name": template.name,
                 "slug": key,
             }
-            await _instantiate_template(db, user_id, template)
+            await instantiate_template(db, user_id, template)
 
     await _write_settings(db, user_id, settings_updates, set())
     record_applied(user_id, name, snapshot)
@@ -379,7 +376,7 @@ async def _undo_agent(
 ) -> tuple[list[dict], list[dict], list[str]]:
     """Restore the preset's agent row. Returns (restored, retained, skipped)."""
     template = get_template(agent_snap.get("slug") or "")
-    agent = await _agent_by_name(db, user_id, agent_snap.get("name") or "")
+    agent = await agent_by_name(db, user_id, agent_snap.get("name") or "")
     if agent is None:
         return [], [], [f"agent {agent_snap.get('name')!r} (deleted after apply)"]
     if agent_snap.get("existed"):

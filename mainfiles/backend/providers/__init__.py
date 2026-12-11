@@ -886,6 +886,7 @@ __all__ = [
     "CircuitBreakerRegistry",
     "CircuitOpenError",
     "CircuitState",
+    "CATALOG_FETCH_TIMEOUT_SECONDS",
     # Legacy (for compatibility)
     "CURATED_MODELS",
     "MODELS",

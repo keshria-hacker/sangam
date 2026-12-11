@@ -233,7 +233,7 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
                 instant = _dt.fromisoformat(as_of.replace("Z", "+00:00"))
             except ValueError:
                 raise HTTPException(
-                    status_code=422, detail="as_of must be an ISO datetime")
+                    status_code=422, detail="as_of must be an ISO datetime") from None
         else:
             instant = _dt.now(UTC)
         rows = await query_as_of(db, user.id, instant)
@@ -539,7 +539,6 @@ async def ingest_url(
         MAX_BODY_BYTES,
         IngestUrlError,
         html_to_text,
-        normalize_url,
         slug_from_url,
         validate_url,
     )
