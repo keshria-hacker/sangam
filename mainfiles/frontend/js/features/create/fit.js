@@ -61,6 +61,53 @@ function renderCookbookRows(recs) {
     </div>`).join('')}</div>`;
 }
 
+// P7-16: local engine rows with per-model fit marks, cross-engine
+// linked duplicates, HF quant rows, and downloaded GGUF files.
+function fitMarkLabel(fit) {
+  if (!fit) return '';
+  const marks = {
+    fits_gpu: 'Fits in VRAM', fits_unified: 'Fits in unified memory',
+    cpu_offload: 'Runs partly on CPU', fits_ram_cpu: 'Fits in RAM (CPU)',
+    too_big: 'Too big for this machine', unknown: 'Fit unknown',
+  };
+  return marks[fit.mark] || fit.mark;
+}
+
+function renderEngineRows(engines) {
+  return `<div class="fit-ranked">${Object.values(engines).map((e) => `
+    <div class="fit-row">
+      <strong>${escapeHtml(e.label)}</strong>
+      <span class="fit-label ${e.reachable ? 'fit-ok' : 'fit-no'}">${escapeHtml(e.reachable ? `Reachable · ${e.model_count} model(s)` : e.status.replaceAll('_', ' '))}</span>
+      ${e.base_url ? `<span>${escapeHtml(e.base_url)}</span>` : ''}
+      ${e.reachable ? (e.models || []).map((m) => `
+        <span>${escapeHtml(m.id)} — ${escapeHtml(fitMarkLabel(m.fit))}${m.fit?.est_memory_gb != null ? ` · ~${escapeHtml(String(m.fit.est_memory_gb))} GB` : ''}${m.fit?.notice ? ` · ${escapeHtml(m.fit.notice)}` : ''}</span>`).join('')
+        : `<span>${escapeHtml(e.error || e.hint || '')}</span>`}
+    </div>`).join('')}</div>`;
+}
+
+function renderLinkedRows(linked) {
+  if (!linked.length) return '';
+  return `<div class="fit-ranked">${linked.map((g) => `
+    <div class="fit-row">
+      <strong>Linked: ${escapeHtml(g.display_name)}</strong>
+      <span>${escapeHtml(g.note)}</span>
+      ${g.duplicate_bytes ? `<span>Duplicate copies hold ~${escapeHtml((g.duplicate_bytes / 1e9).toFixed(2))} GB beyond the smallest copy.</span>` : ''}
+    </div>`).join('')}</div>`;
+}
+
+function renderHfRows(data) {
+  return `<div class="fit-ranked">${(data.files || []).map((f) => `
+    <div class="fit-row" data-hf-row="${escapeHtml(f.filename)}">
+      <strong>${escapeHtml(f.filename)}</strong>
+      ${f.size_bytes ? `<span>${escapeHtml((f.size_bytes / 1e9).toFixed(2))} GB</span>` : '<span>size unknown</span>'}
+      <span class="fit-label ${f.fit.mark.startsWith('fits') ? 'fit-ok' : 'fit-no'}">${escapeHtml(fitMarkLabel(f.fit))}</span>
+      ${data.recommended_filename === f.filename ? '<span>Recommended for this machine</span>' : ''}
+      ${f.fit.notice ? `<span>${escapeHtml(f.fit.notice)}</span>` : ''}
+      <button class="btn-secondary btn-sm" type="button" data-hf-download="${escapeHtml(f.filename)}" data-hf-mark="${escapeHtml(f.fit.mark)}" data-hf-size="${escapeHtml(String(f.size_bytes || ''))}" data-hf-notice="${escapeHtml(f.fit.notice || '')}">Download</button>
+      <span role="status" data-hf-row-status></span>
+    </div>`).join('')}</div>`;
+}
+
 export function renderModelFitSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section fit-section';
@@ -93,6 +140,38 @@ export function renderModelFitSection(container) {
       <p role="status" data-fit-cookbook-status></p>
       <div data-fit-cookbook-out></div>
       <button class="btn-secondary btn-sm" type="button" data-fit-cookbook-retry hidden>Retry cookbook</button>
+      <hr>
+      <h3 class="sp-section-title"><i class="fa-solid fa-server" aria-hidden="true"></i> Local engines</h3>
+      <p class="settings-hint">Detect local inference servers you already run (Ollama, LM Studio, llama.cpp, vLLM, Jan, GPT4All, KoboldCpp, text-generation-webui, LocalAI, MLX on Apple Silicon). Sangam bundles and installs no engine; a server that is not running says so honestly. Models carry fit marks for this machine, including a “runs partly on CPU” notice, and the same model served by several engines is linked.</p>
+      <div class="fit-form">
+        <button class="btn-secondary btn-sm" type="button" data-fit-engines>Detect local engines</button>
+      </div>
+      <p role="status" data-fit-engines-status></p>
+      <div data-fit-engines-out></div>
+      <div data-fit-linked-out></div>
+      <form class="fit-form" data-fit-hf-form>
+        <label>Hugging Face GGUF repo (owner/name)
+          <input class="provider-key-input" type="text" data-fit-hf-repo placeholder="bartowski/Llama-3.1-8B-Instruct-GGUF" maxlength="300">
+        </label>
+        <button class="btn-secondary btn-sm" type="submit" data-fit-hf-inspect>Inspect quants</button>
+      </form>
+      <p class="settings-hint">Inspecting downloads nothing. Each quant shows its size and fit mark; downloading asks for confirmation first, resumes if interrupted, and verifies the file.</p>
+      <p role="status" data-fit-hf-status></p>
+      <div data-fit-hf-out></div>
+      <div data-fit-local-files></div>
+      <div class="fit-form">
+        <label>llama.cpp model file (downloaded name or full .gguf path)
+          <input class="provider-key-input" type="text" data-fit-llama-model maxlength="1000">
+        </label>
+        <label>Port
+          <input class="provider-key-input" type="number" data-fit-llama-port value="8080" min="1024" max="65535">
+        </label>
+        <button class="btn-secondary btn-sm" type="button" data-fit-llama-start>Start llama.cpp server</button>
+        <button class="btn-secondary btn-sm" type="button" data-fit-llama-stop>Stop</button>
+        <button class="btn-secondary btn-sm" type="button" data-fit-llama-logs-btn>Logs</button>
+      </div>
+      <p role="status" data-fit-llama-status></p>
+      <pre data-fit-llama-logs hidden></pre>
       <hr>
       <div class="fit-form">
         <button class="btn-secondary btn-sm" type="button" data-fit-providers>Score my providers' models</button>
@@ -456,6 +535,177 @@ export function renderModelFitSection(container) {
       syncActions();
     }
   }
+
+  // P7-16: local engines detect + HF quant download + llama.cpp
+  // lifecycle. Downloads are confirm-first and fit-checked by the
+  // backend too; the confirm text carries the fit notice so CPU
+  // offload / too-big overrides are explicit user decisions.
+  const enginesBtn = wrap.querySelector('[data-fit-engines]');
+  const enginesStatus = wrap.querySelector('[data-fit-engines-status]');
+  const enginesOut = wrap.querySelector('[data-fit-engines-out]');
+  const linkedOut = wrap.querySelector('[data-fit-linked-out]');
+  const hfForm = wrap.querySelector('[data-fit-hf-form]');
+  const hfRepo = wrap.querySelector('[data-fit-hf-repo]');
+  const hfStatus = wrap.querySelector('[data-fit-hf-status]');
+  const hfOut = wrap.querySelector('[data-fit-hf-out]');
+  const localFilesOut = wrap.querySelector('[data-fit-local-files]');
+  const llamaModel = wrap.querySelector('[data-fit-llama-model]');
+  const llamaPort = wrap.querySelector('[data-fit-llama-port]');
+  const llamaStatus = wrap.querySelector('[data-fit-llama-status]');
+  const llamaLogs = wrap.querySelector('[data-fit-llama-logs]');
+  let hfRepoInspected = '';
+
+  async function loadLocalFiles() {
+    try {
+      const data = await (await apiGet('/models/local-files')).json();
+      const files = data.files || [];
+      localFilesOut.innerHTML = files.length
+        ? `<div class="fit-ranked">${files.map((f) => `
+            <div class="fit-row"><strong>${escapeHtml(f.filename)}</strong>
+            <span>${escapeHtml((f.size_bytes / 1e9).toFixed(2))} GB · ${escapeHtml(fitMarkLabel(f.fit))}</span>
+            <button class="btn-secondary btn-sm" type="button" data-llama-use="${escapeHtml(f.filename)}">Use with llama.cpp</button></div>`).join('')}</div>`
+        : '';
+    } catch { localFilesOut.innerHTML = ''; }
+  }
+  localFilesOut.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-llama-use]');
+    if (btn) { llamaModel.value = btn.dataset.llamaUse; llamaModel.focus(); }
+  });
+
+  async function loadLlamaStatus() {
+    try {
+      const s = await (await apiGet('/models/llama-cpp/status')).json();
+      llamaStatus.textContent = !s.available
+        ? `llama.cpp server: ${s.binary_reason}`
+        : s.running
+          ? `llama.cpp server running (${s.health || 'checking'}) at ${s.base_url} with ${s.model_path}.`
+          : `llama.cpp binary ready (${s.binary}); no server started by Sangam is running.`;
+    } catch (error) {
+      llamaStatus.textContent = `Could not check llama.cpp status. ${error.message}`;
+    }
+  }
+
+  enginesBtn.addEventListener('click', async () => {
+    enginesStatus.textContent = 'Probing local engines…';
+    try {
+      const data = await (await apiGet('/models/local-engines')).json();
+      enginesStatus.textContent = `${data.reachable_count} of ${data.probed_count} local engines reachable. ${data.note}`;
+      enginesOut.innerHTML = renderEngineRows(data.engines || {});
+      linkedOut.innerHTML = renderLinkedRows(data.linked_models || []);
+    } catch (error) {
+      enginesStatus.textContent = `Could not detect local engines. ${error.message}`;
+    }
+    loadLocalFiles();
+    loadLlamaStatus();
+  });
+
+  hfForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const repo = hfRepo.value.trim();
+    if (!repo) { hfStatus.textContent = 'Enter a repo as owner/name.'; hfRepo.focus(); return; }
+    hfStatus.textContent = `Inspecting ${repo} (nothing downloads)…`;
+    try {
+      const data = await (await apiPost('/models/hf/inspect', { repo })).json();
+      hfRepoInspected = data.repo;
+      hfStatus.textContent = data.files.length
+        ? `${data.files.length} GGUF quant(s) in ${data.repo}. ${data.note}`
+        : data.note;
+      hfOut.innerHTML = renderHfRows(data);
+    } catch (error) {
+      hfStatus.textContent = `Could not inspect ${repo}. ${error.message}`;
+      hfOut.innerHTML = '';
+    }
+  });
+
+  async function pollHfDownload(row, jobId, filename) {
+    const status = row.querySelector('[data-hf-row-status]');
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (!wrap.isConnected || !row.isConnected) return;
+      try {
+        const job = await (await apiGet(`/models/hf/downloads/${encodeURIComponent(jobId)}`)).json();
+        if (job.status === 'success') {
+          status.textContent = `${filename} downloaded and verified.`;
+          loadLocalFiles();
+          return;
+        }
+        if (job.status === 'error' || job.status === 'cancelled') {
+          status.textContent = `Download ${job.status}. ${job.detail || ''}`;
+          return;
+        }
+        const pct = job.bytes_total ? ` ${Math.round(100 * job.bytes_done / job.bytes_total)}%` : '';
+        status.textContent = `Downloading ${filename}…${pct}`;
+      } catch (error) {
+        status.textContent = `Could not check the download. ${error.message}`;
+        return;
+      }
+    }
+  }
+
+  hfOut.addEventListener('click', async (event) => {
+    const btn = event.target.closest('[data-hf-download]');
+    if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
+    const { hfDownload: filename, hfMark: mark, hfSize: size, hfNotice: notice } = btn.dataset;
+    const sizeText = size ? `${(Number(size) / 1e9).toFixed(2)} GB` : 'unknown size';
+    const approved = await showConfirmDialog({
+      title: `Download ${filename} (${sizeText})?`,
+      message: `${notice || ''} The file downloads to Sangam's local models folder, resumes if interrupted, and is verified before use.`,
+      confirmLabel: mark === 'too_big' ? 'Download anyway' : 'Download',
+    });
+    if (!approved) return;
+    btn.setAttribute('aria-disabled', 'true');
+    const row = btn.closest('[data-hf-row]');
+    const status = row.querySelector('[data-hf-row-status]');
+    status.textContent = `Starting download for ${filename}…`;
+    try {
+      const job = await (await apiPost('/models/hf/download', {
+        repo: hfRepoInspected || hfRepo.value.trim(),
+        filename,
+        confirm_download: true,
+        acknowledge_offload: mark === 'cpu_offload' || mark === 'fits_ram_cpu',
+        force: mark === 'too_big',
+      })).json();
+      await pollHfDownload(row, job.id, filename);
+    } catch (error) {
+      status.textContent = `Could not download ${filename}. ${error.message}`;
+    } finally {
+      btn.removeAttribute('aria-disabled');
+    }
+  });
+
+  wrap.querySelector('[data-fit-llama-start]').addEventListener('click', async () => {
+    const model = llamaModel.value.trim();
+    if (!model) { llamaStatus.textContent = 'Enter a downloaded filename or a .gguf path.'; llamaModel.focus(); return; }
+    llamaStatus.textContent = 'Starting llama.cpp server…';
+    try {
+      const body = model.includes('/') || model.includes('\\')
+        ? { model_path: model, port: llamaPort.valueAsNumber || 8080 }
+        : { filename: model, port: llamaPort.valueAsNumber || 8080 };
+      const s = await (await apiPost('/models/llama-cpp/start', body)).json();
+      llamaStatus.textContent = `llama.cpp server ${s.health} at ${s.base_url} with ${s.model_path}.`;
+    } catch (error) {
+      llamaStatus.textContent = `Could not start llama.cpp server. ${error.message}`;
+    }
+  });
+  wrap.querySelector('[data-fit-llama-stop]').addEventListener('click', async () => {
+    try {
+      const s = await (await apiPost('/models/llama-cpp/stop', {})).json();
+      llamaStatus.textContent = s.stopped ? 'llama.cpp server stopped.' : (s.note || 'Nothing to stop.');
+    } catch (error) {
+      llamaStatus.textContent = `Could not stop llama.cpp server. ${error.message}`;
+    }
+  });
+  wrap.querySelector('[data-fit-llama-logs-btn]').addEventListener('click', async () => {
+    try {
+      const data = await (await apiGet('/models/llama-cpp/logs?lines=100')).json();
+      llamaLogs.hidden = false;
+      llamaLogs.textContent = (data.logs || []).join('\n') || 'No logs yet.';
+    } catch (error) {
+      llamaStatus.textContent = `Could not load llama.cpp logs. ${error.message}`;
+    }
+  });
+  loadLocalFiles();
+  loadLlamaStatus();
 
   pull.addEventListener('click', () => changeLocalModel(false));
   remove.addEventListener('click', () => changeLocalModel(true));

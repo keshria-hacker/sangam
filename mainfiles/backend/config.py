@@ -94,6 +94,24 @@ class Settings(BaseSettings):
     # P3-76 (D-P3-76-2): Cookbook serve actions probe this vLLM
     # OpenAI-compatible server; honest unavailable when silent.
     VLLM_BASE_URL: str = "http://localhost:8001/v1"
+    # P7-16: expanded local-engine detection. Defaults are each
+    # engine's documented local port; llama.cpp/LocalAI/MLX share
+    # 8080 and are told apart by fingerprint endpoints, not by port.
+    # MLX is None unless explicitly configured (Apple Silicon only;
+    # the detector probes its default there). No engine is bundled
+    # or installed by Sangam — these only point at user-run servers.
+    LLAMA_CPP_BASE_URL: str = "http://localhost:8080/v1"
+    JAN_BASE_URL: str = "http://localhost:1337/v1"
+    GPT4ALL_BASE_URL: str = "http://localhost:4891/v1"
+    KOBOLDCPP_BASE_URL: str = "http://localhost:5001/v1"
+    TEXT_GEN_WEBUI_BASE_URL: str = "http://localhost:5000/v1"
+    LOCALAI_BASE_URL: str = "http://localhost:8080/v1"
+    MLX_BASE_URL: str | None = None
+    # P7-16: llama.cpp serve lifecycle + fit-checked HF GGUF downloads.
+    LLAMA_CPP_BINARY: str | None = None  # else llama-server on PATH
+    LOCAL_MODELS_DIR: Path = BASE_DIR / "models"
+    HF_BASE_URL: str = "https://huggingface.co"
+    HF_TOKEN: str | None = None  # optional, for gated repos; never returned
 
     # --- OpenAI-compatible custom providers ---
     GATEWAY_API_KEY: str | None = None

@@ -28,9 +28,11 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import threading
 import time
 import uuid
+from pathlib import Path
 
 import httpx
 from fastapi import Depends, HTTPException
@@ -40,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from .. import llm
+from .. import local_engines as _le
 from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
@@ -430,18 +433,22 @@ async def ollama_delete(model: str, user=Depends(get_current_user)):
     return {"model": model, "deleted": True}
 
 
-# ------------------------------------------------- P3-76 local serve adapters
-# LM Studio / vLLM serve actions alongside Ollama (D-P3-76-2): both are
-# OpenAI-compatible local servers, so one seam probes /models and runs
-# a tiny /chat/completions test. Honest unavailable (503) when the
-# server does not answer — never a fake "served" state, and Sangam
-# never starts these servers itself.
+# ------------------------------------------- P7-16 local engines (expanded)
+# Detection grew from 3 locals (Ollama/LM Studio/vLLM, P3-76) to 10:
+# + llama.cpp server, Jan, GPT4All, KoboldCpp, text-generation-webui,
+# LocalAI, MLX (Apple Silicon / explicitly configured). Shared-port
+# engines are fingerprint-verified; models carry hardware-fit marks
+# (incl. the "runs partly on CPU" offload notice) and the same model
+# across engines is linked. Serve & test works for every
+# OpenAI-compatible local. Honest unavailable (503) when a server
+# does not answer — never a fake "served" state. Sangam bundles and
+# installs no engine; the only process it starts is a user-present
+# llama.cpp binary, via the lifecycle routes below.
+
 
 LOCAL_SERVE_ENGINES = {
-    "lm-studio": ("LM Studio", "LM_STUDIO_BASE_URL",
-                  "Start LM Studio, load a model, and enable its local server."),
-    "vllm": ("vLLM", "VLLM_BASE_URL",
-             "Start a vLLM OpenAI-compatible server for the model first."),
+    spec["id"]: (spec["label"], spec["setting"], spec["hint"])
+    for spec in _le.ENGINE_SPECS if spec["kind"] == "openai"
 }
 
 
@@ -451,36 +458,31 @@ class LocalServeIn(BaseModel):
 
 @router.get("/models/local-engines")
 async def local_engines(user=Depends(get_current_user)):
-    """Reachability of the local serve engines (Ollama/LM Studio/vLLM)."""
-    out = {"ollama": await _probe_ollama()}
-    for engine, (label, setting, _hint) in LOCAL_SERVE_ENGINES.items():
-        base = getattr(settings, setting).rstrip("/")
-        try:
-            async with httpx.AsyncClient(timeout=3) as client:
-                resp = await client.get(f"{base}/models")
-                resp.raise_for_status()
-                models = [m.get("id") for m in resp.json().get("data") or []
-                          if isinstance(m, dict) and m.get("id")]
-            out[engine] = {"label": label, "reachable": True, "models": models}
-        except Exception as exc:  # noqa: BLE001 — unreachable is the honest state
-            out[engine] = {"label": label, "reachable": False, "models": [],
-                           "error": str(exc)[:200]}
-    return {"engines": out}
+    """Detect local inference engines: reachability, their models
+    with hardware-fit marks, and cross-engine model linking."""
+    hardware = await _cached_hardware()
+    result = await _le.detect_local_engines(hardware)
+    return {"hardware": hardware, **result}
 
 
 @router.post("/models/{engine}/serve")
 async def local_serve(engine: str, payload: LocalServeIn,
                       user=Depends(get_current_user)):
-    """Serve & test via LM Studio or vLLM: prove the named (or first
-    loaded) model answers a tiny completion. 503 when unavailable."""
+    """Serve & test via any OpenAI-compatible local engine: prove the
+    named (or first loaded) model answers a tiny completion.
+    503 when unavailable."""
     spec = LOCAL_SERVE_ENGINES.get(engine)
     if spec is None:
         raise HTTPException(status_code=404, detail=f"Unknown local engine: {engine}")
     label, setting, hint = spec
-    base = getattr(settings, setting).rstrip("/")
+    base = _le.engine_base(_le.SPECS_BY_ID[engine])
+    if base is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"{label} is not applicable on this machine. {hint}")
     started = time.monotonic()
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
             resp = await client.get(f"{base}/models")
             resp.raise_for_status()
             models = [m.get("id") for m in resp.json().get("data") or []
@@ -500,7 +502,7 @@ async def local_serve(engine: str, payload: LocalServeIn,
             detail=f"{label} is not serving {model!r} "
                    f"(loaded: {', '.join(models[:5])}).")
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
             chat = await client.post(f"{base}/chat/completions", json={
                 "model": model,
                 "messages": [{"role": "user", "content": "Say hello in one short sentence."}],
@@ -526,3 +528,239 @@ async def local_serve(engine: str, payload: LocalServeIn,
     return {"engine": engine, "label": label, "model": model, "served": True,
             "reply": reply.strip()[:300],
             "elapsed_s": round(time.monotonic() - started, 2)}
+
+
+# --------------------------------- P7-16 HF fit-checked quant download
+# Inspect first (files + sizes + fit marks + recommended quant),
+# download only on an explicitly confirmed request. A too-big quant
+# is refused unless force=true; a CPU-offload quant requires
+# acknowledge_offload=true; free disk is checked before starting.
+# Downloads resume from .part (Range) and are verified (size,
+# SHA-256 when published, GGUF magic) before promotion. No silent
+# downloads anywhere in this flow.
+
+class HfInspectIn(BaseModel):
+    repo: str = Field(max_length=300)
+
+
+class HfDownloadIn(BaseModel):
+    repo: str = Field(max_length=300)
+    filename: str = Field(default="", max_length=300)
+    confirm_download: bool = False
+    acknowledge_offload: bool = False
+    force: bool = False
+
+
+_HF_DOWNLOADS: dict[str, dict] = {}
+_HF_LOCK = threading.Lock()
+
+
+@router.post("/models/hf/inspect")
+async def hf_inspect(payload: HfInspectIn, user=Depends(get_current_user)):
+    hardware = await _cached_hardware()
+    try:
+        return await _le.inspect_hf_repo(payload.repo, hardware)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"Hugging Face lookup failed: {str(exc)[:200]}") from exc
+
+
+def _hf_worker(job_id: str, repo: str, filename: str,
+               expected_size, expected_sha256) -> None:
+    def progress(done, total):
+        with _HF_LOCK:
+            _HF_DOWNLOADS[job_id].update(bytes_done=done, bytes_total=total)
+
+    def cancelled():
+        with _HF_LOCK:
+            return bool(_HF_DOWNLOADS[job_id].get("cancel_requested"))
+
+    try:
+        result = _le.download_hf_file(
+            repo, filename, _le.local_models_dir(),
+            expected_size=expected_size, expected_sha256=expected_sha256,
+            progress=progress, cancelled=cancelled)
+        with _HF_LOCK:
+            _HF_DOWNLOADS[job_id].update(status="success", detail="", **result)
+    except _le.DownloadCancelled as exc:
+        with _HF_LOCK:
+            _HF_DOWNLOADS[job_id].update(status="cancelled", detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        with _HF_LOCK:
+            _HF_DOWNLOADS[job_id].update(status="error", detail=str(exc)[:500])
+
+
+@router.post("/models/hf/download", status_code=202)
+async def hf_download(payload: HfDownloadIn, user=Depends(get_current_user)):
+    if not payload.confirm_download:
+        raise HTTPException(
+            status_code=422,
+            detail="Downloads are never silent: inspect the repo, check the "
+                   "quant's size and fit mark, then resend with confirm_download=true.")
+    hardware = await _cached_hardware()
+    try:
+        inspected = await _le.inspect_hf_repo(payload.repo, hardware)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"Hugging Face lookup failed: {str(exc)[:200]}") from exc
+    filename = payload.filename.strip() or inspected["recommended_filename"] or ""
+    if not filename:
+        raise HTTPException(
+            status_code=422,
+            detail="No quant in this repo fits this machine, so none was "
+                   "recommended. Pick a file explicitly with force=true to override.")
+    chosen = next((f for f in inspected["files"] if f["filename"] == filename), None)
+    if chosen is None:
+        raise HTTPException(status_code=422,
+                            detail=f"{filename!r} is not a .gguf file in {inspected['repo']}.")
+    mark = chosen["fit"]["mark"]
+    if mark == "too_big" and not payload.force:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Fit check refused this quant: {chosen['fit']['notice']} "
+                   "Resend with force=true only if you really want it.")
+    if mark in ("cpu_offload", "fits_ram_cpu") and not payload.acknowledge_offload:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Fit check: {chosen['fit']['notice']} "
+                   "Resend with acknowledge_offload=true to accept that.")
+    size = chosen["size_bytes"]
+    dest = _le.local_models_dir()
+    if size:
+        free = shutil.disk_usage(dest).free
+        already = dest / Path(filename).name
+        have = already.stat().st_size if already.exists() else 0
+        part = already.with_suffix(already.suffix + ".part")
+        have = max(have, part.stat().st_size if part.exists() else 0)
+        if free < max(0, size - have):
+            raise HTTPException(
+                status_code=507,
+                detail=f"Not enough free disk: need {size - have} more bytes, "
+                       f"{free} available in {dest}.")
+    with _HF_LOCK:
+        active = next((j for j in _HF_DOWNLOADS.values()
+                       if j.get("user_id") == user.id and j["status"] == "downloading"
+                       and j["repo"] == inspected["repo"]
+                       and j["filename"] == filename), None)
+        if active:
+            return {k: v for k, v in active.items()
+                    if k not in ("user_id", "cancel_requested")}
+        job_id = uuid.uuid4().hex[:12]
+        _HF_DOWNLOADS[job_id] = {
+            "id": job_id, "repo": inspected["repo"], "filename": filename,
+            "status": "downloading", "detail": "", "bytes_done": 0,
+            "bytes_total": size, "fit": chosen["fit"],
+            "user_id": user.id, "cancel_requested": False}
+    thread = threading.Thread(
+        target=_hf_worker,
+        args=(job_id, inspected["repo"], filename, size, chosen["sha256"]),
+        daemon=True)
+    try:
+        thread.start()
+    except RuntimeError as exc:
+        with _HF_LOCK:
+            _HF_DOWNLOADS[job_id].update(status="error",
+                                         detail="Could not start the download worker.")
+        raise HTTPException(status_code=503,
+                            detail="Could not start the download worker.") from exc
+    with _HF_LOCK:
+        return {k: v for k, v in _HF_DOWNLOADS[job_id].items()
+                if k not in ("user_id", "cancel_requested")}
+
+
+@router.get("/models/hf/downloads/{job_id}")
+async def hf_download_status(job_id: str, user=Depends(get_current_user)):
+    with _HF_LOCK:
+        rec = _HF_DOWNLOADS.get(job_id)
+        if not rec or rec.get("user_id") != user.id:
+            raise HTTPException(status_code=404, detail="Unknown download id")
+        return {k: v for k, v in rec.items()
+                if k not in ("user_id", "cancel_requested")}
+
+
+@router.post("/models/hf/downloads/{job_id}/cancel")
+async def hf_download_cancel(job_id: str, user=Depends(get_current_user)):
+    with _HF_LOCK:
+        rec = _HF_DOWNLOADS.get(job_id)
+        if not rec or rec.get("user_id") != user.id:
+            raise HTTPException(status_code=404, detail="Unknown download id")
+        rec["cancel_requested"] = True
+        return {"id": job_id, "status": rec["status"], "cancel_requested": True,
+                "note": "The partial file is kept so the download can resume."}
+
+
+@router.get("/models/local-files")
+async def local_files(user=Depends(get_current_user)):
+    """GGUF files Sangam downloaded (LOCAL_MODELS_DIR), with fit marks."""
+    hardware = await _cached_hardware()
+    return {"directory": str(_le.local_models_dir()),
+            "files": _le.list_local_files(hardware)}
+
+
+# ------------------------------------ P7-16 llama.cpp serve lifecycle
+# Only a binary already on the machine is driven (LLAMA_CPP_BINARY or
+# llama-server on PATH); absent = honest 503, never a download. The
+# server binds 127.0.0.1; stop only terminates Sangam's own child.
+
+class LlamaStartIn(BaseModel):
+    model_path: str = Field(default="", max_length=1000)
+    filename: str = Field(default="", max_length=300)
+    port: int = 8080
+    context: int | None = None
+    gpu_layers: int | None = None
+    wait_seconds: float = 10.0
+
+
+@router.get("/models/llama-cpp/status")
+async def llama_cpp_status(user=Depends(get_current_user)):
+    status = _le.LLAMA_SERVER.status()
+    if status["running"]:
+        healthy = await _le.LLAMA_SERVER.wait_healthy(timeout_s=0)
+        status["health"] = healthy.get("health")
+    return status
+
+
+@router.post("/models/llama-cpp/start")
+async def llama_cpp_start(payload: LlamaStartIn, user=Depends(get_current_user)):
+    model_path = payload.model_path.strip()
+    if not model_path and payload.filename.strip():
+        name = Path(payload.filename.strip()).name
+        model_path = str(_le.local_models_dir() / name)
+    if not model_path:
+        raise HTTPException(status_code=422,
+                            detail="Give model_path or a downloaded filename.")
+    try:
+        _le.LLAMA_SERVER.start(model_path, port=payload.port,
+                               context=payload.context,
+                               gpu_layers=payload.gpu_layers)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    status = await _le.LLAMA_SERVER.wait_healthy(timeout_s=payload.wait_seconds)
+    if status.get("health") == "exited":
+        raise HTTPException(
+            status_code=503,
+            detail="llama.cpp server exited during startup. "
+                   f"Last logs: {' | '.join(_le.LLAMA_SERVER.logs(5))}")
+    return status
+
+
+@router.post("/models/llama-cpp/stop")
+async def llama_cpp_stop(user=Depends(get_current_user)):
+    return _le.LLAMA_SERVER.stop()
+
+
+@router.get("/models/llama-cpp/logs")
+async def llama_cpp_logs(lines: int = 100, user=Depends(get_current_user)):
+    return {"logs": _le.LLAMA_SERVER.logs(lines)}
