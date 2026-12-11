@@ -4878,3 +4878,17 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
 - **Phase F complete.** Next: G-08…G-18 ranked gaps; awaiting
   Abhishek (white-box approval, click-to-run pick, G-01, .chromadb).
   Local only, no push.
+
+## 49. Phase 4 P4-G1 — gaps G-08 + G-17 (2026-12-11, HEAD `d73d39cb`)
+
+- Worktree `797264ee` cherry-picked onto `9c0d60ca`, 11 files,
+  +926/−15; 1 new route; counts **729/4/0**.
+- G-08: per-question watched-folder allow-list genuinely constrains
+  retrieval + text fallback (owner-scoped, unscoped = prior behaviour);
+  chunk citations persisted + live, "Open passage" dialog with exact
+  chunk highlighted (`GET /api/files/{file_id}/passage`, honest 404s).
+- G-17: composer offline line from real provider reachability probe,
+  names unreachable providers, claims local only when available.
+- Verification: 11 new tests; mutants killed cmp-clean; probe **6/6
+  PASS, 0 page errors**; frontend 124/124; slop 0 FAIL. Merged-tree
+  green; drift pins 903 → 904. Next: G-10 re-sweep. Local only.

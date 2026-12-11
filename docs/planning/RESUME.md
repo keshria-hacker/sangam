@@ -5167,3 +5167,45 @@ revisions head `e76a1b2c3d4f`, DUPLICATION_AUDIT regenerated.
 final white-box verification approval; click-to-run Stage 1 vs Stage 2
 pick; G-01 composer-draft decision; `.chromadb` fixture-memory cleanup.
 Local only, no push.
+
+## Phase 4 P4-G1 — competitive gaps G-08 + G-17 (2026-12-11; HEAD `d73d39cb`)
+
+First post-Phase-F gap batch from `competitive.md`. Worktree commit
+`797264ee` cherry-picked onto `9c0d60ca` as `d73d39cb`, 11 files,
++926/−15. One new route; no schema change. Counts unchanged **729/4/0**.
+Decisions D-P4G1-* in `~/workspace/sangam-perfect/batches/P4-G1.md`.
+
+- **G-08 per-question source scoping:** Sources picker gains a Watched
+  folders section; ticked folders send a `watched_folder_ids` allow-list
+  — ticked files join the retrieval pool (cap 50), unticked folders'
+  mirrored files are dropped before retrieval and the extracted-text
+  fallback even if attached/reused/notebook-filled. Direct uploads
+  unaffected; absent = unscoped = prior behaviour; explicit `[]`
+  honoured by API. Owner-scoped; unknown/other-owner ids leak nothing.
+  Per-question session state, not persisted per chat (D-P4G1-2).
+- **G-08 jump-to-passage citations:** retrieved chunks become real
+  citations `{title, file_id, chunk_index, element_id?, text,
+  source_type: document_chunk}`, persisted in `citations_json` and live
+  in the provenance SSE event. "Open passage" dialog shows the exact
+  chunk `<mark>`-highlighted between neighbours, scrolled into view.
+  New route `GET /api/files/{file_id}/passage` (same visibility gate as
+  preview; other-owner 404; out-of-range anchor honest 404; missing
+  anchor 422).
+- **G-17 offline boundary line:** one plain composer line, hidden by
+  default, driven by the real `GET /providers` reachability probe +
+  `GET /settings/providers` (linked, non-legacy). Names unreachable
+  configured providers; claims local options only when actually
+  available; nothing renders before the first probe resolves.
+
+Verification: 11 new tests; neighbours green (98 + 20); pre-existing
+failures proven not this batch (4× p3-28 picker weak-grade fixture,
+1× deep-evidence stale patch point — reproduced with backend checked
+out, cmp-identical restore); mutants killed (scope filter, citation
+anchor +1); probe (real Chromium) **6/6 PASS, 0 page errors** —
+offline line on/off with a real invalid key, scoped citations switch
+folders, passage highlighted. Frontend 124/124; slop 0 FAIL / 1 WARN.
+Merged-tree (coordinator): new tests + drift + records green; §13.2 row
+added, drift pins 903 → 904.
+
+**Next:** G-10 post-fix full re-sweep (evidence for the design PARITY
+verdict), then G-14/G-15 measurements. Local only, no push.

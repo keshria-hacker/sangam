@@ -1529,6 +1529,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/files` | Yes | Upload a document and optionally link it to a project |
 | GET | `/api/files` | Yes | Search upload metadata with an optional owned project filter. `q` matches the filename OR the extracted file text (Phase 2B batch OPT-7). Paginate by offset or pass both `cursor_created_at` and `cursor_id` from the last row. |
 | GET | `/api/files/{id}/preview` | Yes | Read a bounded extracted-text preview |
+| GET | `/api/files/{file_id}/passage` | Yes | Exact chunk passage for a citation anchor (`chunk_index` or `element_id`) with neighbouring chunks; same visibility gate as preview, other-owner 404, out-of-range anchor honest 404 (Phase 4 P4-G1) |
 | GET | `/api/files/{id}/view` | Yes | Serve a rendered preview inline — PDF and images only (Phase 2B batch OPT-7); other types answer 400, never served inline |
 | GET | `/api/files/{id}/download` | Yes | Download the original bytes of an owned upload |
 | PATCH | `/api/files/{id}` | Yes | Rename an owned upload (Phase 2B batch OPT-7): the extension must stay the same, the disk file is renamed too, a no-op returns the current row; wrong owner or missing row answers 404 |
