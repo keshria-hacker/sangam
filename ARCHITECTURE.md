@@ -1434,7 +1434,7 @@ The rollback plan for significant architecture changes is `docs/planning/ROLLBAC
 
 ```dotenv
 # --- Application ---
-APP_NAME=UniversalAI                          # App title in API responses (configurable; the code/.env.example default still reads UniversalAI — the product name is Sangam)
+APP_NAME=Sangam                              # App title in API responses (configurable)
 ENV=development                                # development | production (enables HSTS)
 APP_DEBUG=false                                # FastAPI debug (maps to settings.DEBUG)
 API_PREFIX=/api                                # URL prefix for all routes
@@ -2830,7 +2830,7 @@ claimed here. White-box/black-box verification and click-to-run remain gated.
   re-measured with no change needed; long cache headers for unversioned
   vendor/font filenames were rejected (stale-code risk on upgrade).
 - **P6-E documentation accuracy:** this audit — naming drift fixed to Sangam
-  in current-facing docs (the `APP_NAME` code default remains `UniversalAI`,
-  configurable, recorded as a leftover), stale counts corrected against
+  in current-facing docs and the `APP_NAME` code default (P6-F,
+  still configurable), stale counts corrected against
   `scripts/count_docs_numbers.py`, §3.4 completed to all 88 route modules,
   §13.3 regenerated at 133 tables, historical logs left historical.

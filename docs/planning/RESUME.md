@@ -5513,8 +5513,8 @@ after merge; do not quote a Phase 6 suite total until then.
   inventoried (the brief said 149 — the tracked count at base is 123;
   the difference is not in the tree). Current-facing drift fixed:
   README UniversalAI → Sangam (product name is Sangam per UI title,
-  repo and docs; `APP_NAME` code default remains `UniversalAI`,
-  configurable — leftover for a code batch, LICENSE copyright line
+  repo and docs; `APP_NAME` code default aligned in P6-F,
+  still configurable, LICENSE copyright line
   untouched), ARCHITECTURE counts (88 route modules, §3.4 completed,
   133 tables regenerated, 347 test files, 124 JS modules, thirteen-item
   finish gate), OPERATOR_RUNBOOK 25 tabs, notifications inbox frontend

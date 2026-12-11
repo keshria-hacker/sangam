@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     )
 
     # --- App ---
-    APP_NAME: str = "UniversalAI"
+    APP_NAME: str = "Sangam"
     DEPLOYMENT_UPDATE_VERSION: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+){2}$", max_length=24)
     ENV: str = "development"          # development | production
     DEBUG: bool = Field(default=False, validation_alias="APP_DEBUG")

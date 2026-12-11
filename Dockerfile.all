@@ -1,5 +1,5 @@
 # =============================================================================
-# Dockerfile.all — UniversalAI Backend + Frontend in ONE container
+# Dockerfile.all — Sangam Backend + Frontend in ONE container
 #
 # Runs both uvicorn (backend :8001) and python http.server (frontend :5500)
 # via supervisord. Build with: docker build -f Dockerfile.all -t sangam-all .

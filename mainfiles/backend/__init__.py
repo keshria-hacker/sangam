@@ -1,4 +1,4 @@
-"""UniversalAI backend package."""
+"""Sangam backend package."""
 
 import os as _os
 

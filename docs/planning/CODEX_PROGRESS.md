@@ -5032,4 +5032,4 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
 - P6-D `d0c87a4a`: launcher pandas Windows-only, tiktoken lazy. 46 tests.
 - P6-E (this entry): docs accuracy audit, 123 tracked Markdown files;
   README naming → Sangam, stale counts fixed, §3.4/§13.3 completed,
-  historical logs untouched. `APP_NAME` default `UniversalAI` leftover.
+  historical logs untouched. `APP_NAME` default aligned to Sangam in P6-F.

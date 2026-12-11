@@ -1,5 +1,5 @@
 # =============================================================================
-# UniversalAI Backend — requirements.txt
+# Sangam Backend — requirements.txt
 # Scope: MVP v1.0 (chat, multi-provider routing, streaming, document upload,
 # history). RAG/vector DB (v2), agents/vision/OCR (v3) are left out — add
 # them when you actually build those phases.

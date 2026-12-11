@@ -92,3 +92,9 @@ def test_dead_httpx_imports_removed():
 
     for module in (gotify, notify_channels, typed_decisions, builtin):
         assert not hasattr(module, "httpx"), module.__name__
+
+
+def test_app_name_default_is_sangam():
+    from backend.config import Settings
+
+    assert Settings.model_fields["APP_NAME"].default == "Sangam"
