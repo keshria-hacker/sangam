@@ -5209,3 +5209,34 @@ added, drift pins 903 → 904.
 
 **Next:** G-10 post-fix full re-sweep (evidence for the design PARITY
 verdict), then G-14/G-15 measurements. Local only, no push.
+
+## Phase 4 P4-G2 — evidence batch G-10/G-14/G-15/G-16/G-18 (2026-12-11; HEAD `54acef9c`, no code change)
+
+Measurement batch; evidence `~/workspace/sangam-perfect/evidence/P4-G2.md`,
+artifacts `~/workspace/sangam-perfect/probes/p4g2/` (140 internal
+screenshots). Counts unchanged **729/4/0**.
+
+- **G-10 re-sweep:** fresh + data-filled at 1280/390, filled at 768,
+  reduced-motion, high-contrast — 0 page errors, 0 failed local
+  requests, 0 horizontal overflow / duplicate titles / gradients.
+  **All 58 Phase 4A findings closed on positive evidence (18/18 P1,
+  40/40 P2), 0 re-filed.** G-09 verified ("0 code in view"); G-11 single
+  tab model measured live; G-12 nav-grids-exempt judgement stands,
+  geometry re-measured, not implemented.
+- **G-14:** DCL 743 ms; nav → usable chat input 981 ms; 1.813 MB /
+  62 resources; cold start 7.86 s; idle RSS 175 MB.
+- **G-15:** RSS 259.7 → 283.2 MB over 20 mock turns (+23.5 MB first-turn
+  warm-up, then flat ~0.01 MB/turn); turn median ~111 ms. Local-model
+  leg unavailable (no Ollama/llama.cpp installed — not faked).
+- **G-16 (10×: 5,000 memories + 3,000 chunks):** recall warm median
+  **454 ms** vs 5.7–105 ms at 500 — recall does not scale flat; RAG
+  warm median 14.7 ms (flat); bench RSS 583 MB; embedding cache ceiling
+  1024 entries.
+- **G-18 egress:** socket-level connect/DNS logging + full browser
+  request log: **zero outbound connects, zero DNS lookups, zero
+  non-localhost requests.** Proven claim is "no unconfigured egress"
+  (no provider configured in the run — recorded honestly).
+
+New findings filed: (1) provider quota chip strip wraps to 4 rows at
+390px (~25% of viewport, all-zero for unconfigured providers);
+(2) recall latency at 10×. Both dispatched as P4-G3. Local only, no push.

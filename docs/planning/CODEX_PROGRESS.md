@@ -4892,3 +4892,17 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
 - Verification: 11 new tests; mutants killed cmp-clean; probe **6/6
   PASS, 0 page errors**; frontend 124/124; slop 0 FAIL. Merged-tree
   green; drift pins 903 → 904. Next: G-10 re-sweep. Local only.
+
+## 50. Phase 4 P4-G2 — evidence batch (2026-12-11, HEAD `54acef9c`, no code)
+
+- G-10 re-sweep: 140 screenshots, 0 page errors/overflow/gradients;
+  **58/58 findings closed (18 P1 + 40 P2), 0 re-filed**; G-09/G-11
+  verified live; G-12 nav-grids-exempt stands.
+- G-14: DCL 743 ms, usable input 981 ms, 1.813 MB/62 resources, cold
+  7.86 s, idle RSS 175 MB. G-15: +23.5 MB warm-up then flat
+  ~0.01 MB/turn, median turn ~111 ms; local-model leg unavailable.
+- G-16 10×: recall warm median 454 ms (does not scale flat), RAG
+  14.7 ms flat, RSS 583 MB. G-18: zero outbound/DNS/non-localhost —
+  "no unconfigured egress" proven.
+- Filed: quota chip strip mobile wrap; recall scaling. → P4-G3.
+  Evidence `~/workspace/sangam-perfect/evidence/P4-G2.md`. Local only.
