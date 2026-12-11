@@ -4689,3 +4689,59 @@ Merged-tree verification (coordinator): new tests + P4-E1 restore + drift
 **Next:** Phase D continues — #19 archify, then #91 hachi; then Phase F
 complete extraction (D-P4-6) under D-P4-7/D-P4-8, build-first (D-P4-9).
 Local only, no push.
+
+## Phase D P3-70 — #19 archify mechanisms (2026-12-11; HEAD `7a07cd1a`)
+
+Second Phase D batch. #19 tt-a1i/archify (corrected URL; Apache-2.0 —
+adapt with credit, no names/branding; credit **A102**). Worktree commit
+cherry-picked onto `ffa38fd0` as `7a07cd1a`, 8 files, +1188. No new
+table/Alembic. Counts unchanged **729/4/0**. Decisions D-P3-70-1…6 in
+`~/workspace/sangam-perfect/batches/P3-70.md` before implementing.
+
+Per mechanism:
+- **10 diagram types — ALREADY-HAVE, nothing built.** 13-type catalogue
+  (`diagrams.py:53`), 5-type typed IR (`diagram_ir.py:30,392`),
+  Mermaid/PlantUML/draw.io/Excalidraw import + SVG/2× PNG export.
+- **Architecture Diagnosis — BUILT (headline).** Deterministic,
+  model-free over the code graph (`backend/architecture_diagnosis.py`):
+  SCC dependency cycles with `file:line` edges, fan-in/out + instability,
+  most-coupled pairs with evidence, symbol/file hotspots, layer breaks
+  with source lines (segment/prefix layers, default frontend >
+  api_routes > backend, `?layers=` override, unlayered listed never
+  guessed), limitations counted from graph stats. Knowledge teach-bar
+  panel. Route: `GET /api/code-graph/diagnosis`.
+- **Story + 1080p — tour/renderer ALREADY-HAVE, diagram story BUILT.**
+  Dependency-first steps over architecture IR (cycle breaks recorded),
+  narration, markdown, Manim scene code + storyboard passing the motion
+  pipeline's own `validate_scene_code`/`validate_steps`; honest
+  1920×1080 engine-required video block, no fake video. Route:
+  `POST /api/diagrams/story`. No dedicated UI button (API surface;
+  panels went to diagnosis/walkthrough).
+- **PR walkthrough — explain-change ALREADY-HAVE, diagram marking
+  BUILT.** Impact-ordered steps naming their diagram component, marks
+  beside the unchanged validated diagram, new files stepped with honest
+  note. Knowledge diff panel. Route: `POST /api/code-graph/walkthrough`.
+- **One-page explainer — cited research ALREADY-HAVE, format BUILT.**
+  Conclusion-first, uncited claim raises, word budget with stated
+  truncation; the diagnosis response embeds one cited to `file:line`.
+
+Verification: 13 new tests (known 4-file cycle/exact edge lines, layer
+breaks import:1/call:5, hotspot degree 3, coupling weight/instability,
+determinism, self-import, explainer gates, story order + scene gate,
+walkthrough marks/order, all 3 routes); neighbours **152 passed / 4
+skipped** (p3_62, p3_10, batch13, stab12, p3_41, deep_codegraph).
+Browser probe (real Chromium): **5/5 PASS, 0 page errors** — diagnosis
+API + panel (cycle, 2 breaks, conclusion, hotspot), walkthrough API +
+panel, story API. Mutants (cp backup, cmp-verified restore): cycle-off +
+break-direction-reversed + uncited-allowed + story-order-inverted ⇒
+8/13 tests fail; UI buttons rewired ⇒ probe fails at diagnosis panel.
+Ruff clean on new files (edited route files carry the same 29
+pre-existing findings as base); frontend 122/122 parse + link; slop
+0 FAIL / 1 WARN; `--check-arch` exit 0. Merged-tree verification
+(coordinator): new tests + drift + records **23 passed, 1 skipped**;
+frontend 122/122; slop 0 FAIL. §13.2 rows for the 3 new routes added,
+drift pins 847 → 850.
+
+**Next:** Phase D continues — #91 hachi; then Phase F complete
+extraction (D-P4-6) under D-P4-7/D-P4-8, build-first (D-P4-9). Local
+only, no push.

@@ -4636,3 +4636,34 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   (coordinator): **21 passed**, frontend 122/122, slop 0 FAIL.
 - **Next:** #19 archify, then #91 hachi; then Phase F (D-P4-6) under
   D-P4-7/D-P4-8, build-first (D-P4-9). Local only, no push.
+
+## 42. Phase D P3-70 — #19 archify mechanisms (2026-12-11, HEAD `7a07cd1a`)
+
+- Second Phase D batch. #19 tt-a1i/archify (corrected URL; Apache-2.0 —
+  adapt with credit, no names/branding; credit **A102**). Worktree
+  commit cherry-picked onto `ffa38fd0` as `7a07cd1a`, 8 files, +1188.
+  No new table/Alembic. Counts unchanged **729/4/0**. Decisions
+  D-P3-70-1…6 in the batch file before implementing.
+- **10 diagram types ALREADY-HAVE** (13-type catalogue, 5-type typed IR,
+  import/export). **Architecture Diagnosis BUILT** (headline):
+  deterministic over the code graph — SCC cycles with `file:line`
+  edges, fan-in/out + instability, most-coupled pairs, hotspots, layer
+  breaks with source lines (`?layers=` override, unlayered never
+  guessed), limitations from graph stats; Knowledge panel;
+  `GET /api/code-graph/diagnosis`. **Diagram story BUILT**:
+  dependency-first steps, narration, markdown, Manim scene code passing
+  the motion validators, honest 1920×1080 engine-required block;
+  `POST /api/diagrams/story` (no UI button). **PR walkthrough marking
+  BUILT**: impact-ordered steps naming their diagram component;
+  `POST /api/code-graph/walkthrough`. **One-page explainer format
+  BUILT**: conclusion-first, uncited claim raises, word budget with
+  stated truncation; embedded in the diagnosis response.
+- Verification: 13 new tests; neighbours **152 passed / 4 skipped**;
+  probe **5/5 PASS, 0 page errors**; mutants caught (8/13 fail; probe
+  fails at diagnosis panel), cmp-clean restore; ruff clean on new files
+  (29 pre-existing findings in edited route files, none new); frontend
+  122/122; slop 0 FAIL / 1 WARN; `--check-arch` exit 0. Merged-tree
+  (coordinator): **23 passed, 1 skipped**; frontend 122/122; slop
+  0 FAIL. §13.2 rows added, drift pins 847 → 850.
+- **Next:** #91 hachi; then Phase F (D-P4-6) under D-P4-7/D-P4-8,
+  build-first (D-P4-9). Local only, no push.

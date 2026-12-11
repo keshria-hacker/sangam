@@ -1692,6 +1692,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/diagrams/import-ir` | Yes | Import Mermaid (flowchart/sequence), PlantUML (class/sequence), draw.io XML or Excalidraw JSON into the typed diagram IR — line-numbered fatal errors, `verify_layout` on every import, nothing imported silently (Phase 3 P3-10) |
 | POST | `/api/diagrams/export-svg` | Yes | Standalone SVG diagram export — no external refs, no `url()`, tokens resolved to concrete values (Phase 3 P3-10) |
 | POST | `/api/diagrams/export-png` | Yes | Standalone 2x PNG diagram export via Pillow (Phase 3 P3-10) |
+| POST | `/api/diagrams/story` | Yes | Diagram story (Phase D P3-70): dependency-first steps over architecture IR (cycle breaks recorded), narration, markdown, Manim scene code + storyboard passing the motion pipeline validators; honest 1920x1080 engine-required video block, no fake video |
 | GET | `/api/figures/examples` | Yes | List built-in example figures (Phase 3 P3-23) |
 | GET | `/api/figures/examples/{slug}` | Yes | One built-in example figure (Phase 3 P3-23) |
 | POST | `/api/figures/validate` | Yes | Audit a figure model — intersections, readout/model agreement, label fit; returns the report (Phase 3 P3-23) |
@@ -2048,6 +2049,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/code-graph/blast-radius` | Yes | Blast radius for an edited file from the code graph, shown right after an agent edit (Phase 3 P3-15) |
 | GET | `/api/code-graph/orphans` | Yes | Dead-code candidates (no caller, not exported, not main); candidates only, nothing deleted (Batch 13) |
 | POST | `/api/code-graph/explain-change` | Yes | Explain a unified diff via the graph: files, symbols, per-symbol impact (Batch 13) |
+| GET | `/api/code-graph/diagnosis` | Yes | Architecture diagnosis over the code graph (Phase D P3-70): deterministic, model-free — SCC dependency cycles with `file:line` edges, fan-in/out + instability, most-coupled pairs with evidence, symbol/file hotspots, layer breaks with source lines (segment/prefix layers, default frontend > api_routes > backend, `?layers=` override, unlayered listed never guessed), limitations counted from graph stats; embeds a one-page explainer (conclusion first, every claim cited to `file:line`, uncited claim refused) |
+| POST | `/api/code-graph/walkthrough` | Yes | PR walkthrough marked on the diagram (Phase D P3-70): impact-ordered steps over a unified diff, each naming its diagram component with marks beside the unchanged validated diagram; new files stepped with an honest note |
 | GET | `/api/code-graph/export` | Yes | Graph export, JSON or standalone HTML (Deep-read Wave-2) |
 | GET | `/api/code-graph/diagram` | Yes | Architecture diagram IR generated from the code graph (Deep-read Wave-2) |
 | GET | `/api/code-graph/files` | Yes | Lightweight file list for file-linking (OPT-1): ~16 KB, never blocks — `building` + empty list while the background build runs (Phase 2B) |

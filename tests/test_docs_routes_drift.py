@@ -316,7 +316,11 @@ def test_docs_table_matches_live_routes():
     # P4-E1 (2026-12-11): +1 route — POST /api/runs/{run_id}/restore
     # (file-restore rewind, G-04) — pin moves 846 -> 847; the §13.2
     # table row lands with the coordinator's doc consolidation.
-    assert len(live) == 847, f"expected 847 live routes, found {len(live)}"
+    # P3-70 (2026-12-11): +3 routes — GET /api/code-graph/diagnosis,
+    # POST /api/code-graph/walkthrough, POST /api/diagrams/story
+    # (archify mechanisms, #19) — pin moves 847 -> 850; the §13.2
+    # table rows land with the coordinator's doc consolidation.
+    assert len(live) == 850, f"expected 850 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -356,7 +360,9 @@ def test_docs_table_matches_live_routes():
     # too.
     # Coordinator (2026-12-11): the 1 P4-E1 §13.2 row landed in
     # ARCHITECTURE.md, so the table pin moves 846 -> 847 too.
-    assert len(table) == 847, f"expected 847 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-11): the 3 P3-70 §13.2 rows landed in
+    # ARCHITECTURE.md, so the table pin moves 847 -> 850 too.
+    assert len(table) == 850, f"expected 850 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
