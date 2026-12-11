@@ -5368,3 +5368,41 @@ no-save pin **2 passed**; frontend **124/124 parse + link**; slop
 **0 FAIL / 1 pre-existing WARN**. Smoke expectations updated to
 default-on/`localStorage`. Counts **729/4/0**. Next: cold start.
 Local only, no push.
+
+## Phase 4 P4-G7 — cold start (2026-12-11; base `63383390`)
+
+Profile first (`python -X importtime`, scratch DB): `import backend.main`
+**5.37 s**, 1,321 modules; `backend.api` cumulative 4.85 s — the cost is
+breadth (89 route modules, self-time 2.09 s; all backend self-time
+4.11 s), not one heavy library: chromadb/torch/openai are already lazy.
+Spawn-to-first-`/health` (fresh scratch DB, 3 runs): **5.15 / 5.11 /
+5.72 s** on this machine today (Phase 4 close recorded 7.86 s cold;
+machine/load variance is real, so before/after uses this same method).
+Target <5 s.
+
+Safe deferrals identified, each used only inside one function:
+`tenacity` (skills executor retry, ~0.12 s), `PIL` (OpenRouter image
+decode, ~0.10 s), `numpy` (voice VAD, ~0.07 s). Move those three to
+function-local imports — no behaviour change, first use pays the import.
+Anything further means deferring route-module registration itself
+(904 routes), which risks route-order/OpenAPI/test-patch breakage for
+the remaining breadth cost; only if the three deferrals miss <5 s.
+
+### P4-G7 VERIFIED (2026-12-11)
+
+`tenacity`, `PIL`, and `numpy` are now function-local imports at their
+single use sites (skill retry loop, OpenRouter image decode, voice
+VAD); a fresh `import backend.main` loads none of them (pinned by
+`tests/test_p4_g7_cold_start.py`, subprocess-checked). Measured same
+method: spawn-to-first-`/health` 5.15/5.11/5.72 s before →
+4.87/5.50/4.95 then 4.65/4.58/4.80 s after (median ~5.15 → ~4.80 s;
+load variance ±0.5 s, one run still 5.50 s); `import backend.main`
+5.37 s first profile → 3.26–3.59 s after (partly bytecode-cache
+warming — the three deferrals themselves measured ~0.29 s of module
+self-time). Honest state: **typically under the 5 s target on this
+machine, not guaranteed under load**; the remaining cost is route
+breadth (89 route modules / 904 routes registering at import), and
+deferring registration itself was judged too risky for the gain.
+Verification: focused isolated **55 passed** (new pins + voice VAD +
+executor coverage). Counts **729/4/0**. Next: `.chromadb` cleanup.
+Local only, no push.

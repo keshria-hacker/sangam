@@ -4963,3 +4963,17 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   0 FAIL / 1 WARN; smoke updated to default-on/`localStorage`.
   Counts **729/4/0**. Next: cold start, then `.chromadb` cleanup.
   Local only, no push.
+
+## 55. Phase 4 P4-G7 — cold start (2026-12-11)
+
+- Profile: `import backend.main` 5.37 s / 1,321 modules, breadth-bound
+  (89 route modules); chromadb/torch/openai already lazy. Spawn-to-
+  `/health` before: 5.15/5.11/5.72 s (fresh scratch DB).
+- Deferred the three single-use heavy imports to function-local:
+  tenacity (skill retry, ~0.12 s), PIL (image decode, ~0.10 s), numpy
+  (voice VAD, ~0.07 s). No behaviour change; first use pays.
+- After: spawn-to-`/health` median ~4.80 s (runs 4.58–5.50 s, load
+  variance honest); import 3.26–3.59 s. Typically under 5 s, not
+  guaranteed under load; remaining cost is route registration breadth,
+  deferring which was judged too risky. Focused isolated 55 passed.
+  Counts **729/4/0**. Next: `.chromadb` cleanup. Local only, no push.

@@ -11,12 +11,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ValidationError, create_model
-from tenacity import (
-    AsyncRetrying,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 
 from .. import llm
 from ..database import AsyncSessionLocal
@@ -378,6 +372,15 @@ class SkillExecutor:
                 )
 
             messages = [{"role": "system", "content": prompt}]
+
+            # P4-G7: tenacity only serves this retry loop; importing it at
+            # module level taxed every cold start (~0.12 s).
+            from tenacity import (
+                AsyncRetrying,
+                retry_if_exception_type,
+                stop_after_attempt,
+                wait_exponential,
+            )
 
             # Use tenacity for automatic retries on transient errors
             async for attempt in AsyncRetrying(

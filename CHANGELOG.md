@@ -5,6 +5,10 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 4 follow-on P4-G7 — cold start (2026-12-11)
+
+- **Startup import deferrals:** tenacity, PIL, and numpy moved to function-local imports at their single use sites (skill retry, OpenRouter image decode, voice VAD); a fresh backend import loads none of them. Spawn-to-first-`/health` median ~5.15 s → ~4.80 s on this machine (load variance ±0.5 s; typically under the 5 s target, not guaranteed under load — remaining cost is 904-route registration breadth). Focused isolated tests 55 passed. Counts unchanged **729/4/0**. Local only, no push.
+
 ### Phase 4 follow-on P4-G6 — G-01 composer-draft preservation (2026-12-11)
 
 - **Never lose the typed prompt (D-G01-1…4, delegated by Abhishek 2026-12-11):** Chat draft recovery is now default-on in account/API-scoped `localStorage` (legacy `sessionStorage` migrates; explicit Privacy opt-out deletes the snapshot; sign-out removes recoverable text). The exact typed text is held as a pending submitted draft before the composer clears and is cleared only on a successful/completed turn; provider/network failure and reload mid-turn restore it to the composer, partial replies keep Continue recovery, and newer typed text is never overwritten. Client-side only — the server no-save contract for failed turns is unchanged. Verification: real-Chromium probe 10/10 PASS, 0 page errors; focused isolated tests 26 passed + failed-turn no-save pin 2 passed; frontend 124/124; slop 0 FAIL / 1 WARN. Counts unchanged **729/4/0**. Local only, no push.

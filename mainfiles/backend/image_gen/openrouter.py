@@ -10,7 +10,6 @@ import math
 import re
 
 from httpx import AsyncClient, HTTPError, TimeoutException
-from PIL import Image
 from starlette.concurrency import run_in_threadpool
 
 from .engines import GeneratedImage
@@ -104,6 +103,10 @@ async def list_image_models(key: str) -> list[dict[str, str]]:
 
 
 def _decode_image(result: object) -> tuple[GeneratedImage, str]:
+    # P4-G7: PIL is only needed to decode a generated image; importing it
+    # at module level taxed every cold start (~0.10 s).
+    from PIL import Image
+
     encoded = result.get("b64_json") if isinstance(result, dict) else None
     if not isinstance(encoded, str) or not encoded or len(encoded) > _MAX_ENCODED_IMAGE_BYTES:
         raise OpenRouterImageError("OpenRouter did not return an inline image within the size limit.")
