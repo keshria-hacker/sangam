@@ -373,7 +373,12 @@ class AnthropicProvider(BaseProvider):
             }
             system = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
             if system:
-                payload["system"] = system
+                # P7-7: explicit prompt-cache breakpoint on the stable
+                # system prefix when affinity is enabled.
+                payload["system"] = (
+                    [{"type": "text", "text": system,
+                      "cache_control": {"type": "ephemeral"}}]
+                    if kwargs.get("prompt_cache_system") else system)
             if wire_effort := efforts.get(reasoning_effort):
                 payload["output_config"] = {"effort": wire_effort}
             if chart_name:
@@ -408,9 +413,20 @@ class AnthropicProvider(BaseProvider):
                         yield chunk.text
             return
 
+        wire_messages = messages
+        if kwargs.get("prompt_cache_system"):
+            # P7-7: same breakpoint via LiteLLM's Anthropic mapping —
+            # system content becomes a cache_control text block.
+            wire_messages = [
+                {**m, "content": [{"type": "text", "text": m["content"],
+                                   "cache_control": {"type": "ephemeral"}}]}
+                if m.get("role") == "system"
+                and isinstance(m.get("content"), str) and m["content"]
+                else m
+                for m in messages]
         completion_kwargs = {
             "model": litellm_id,
-            "messages": messages,
+            "messages": wire_messages,
             "stream": True,
             "timeout": provider_stream_timeout("anthropic"),
         }

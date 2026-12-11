@@ -236,6 +236,11 @@ class OpenAICompatibleProvider(BaseProvider):
         if profile:
             completion_kwargs["model"] = litellm_id.removeprefix("openai/")
             completion_kwargs["stream_options"] = {"include_usage": True}
+            # P7-7: stable prompt-cache routing key (OpenAI only —
+            # other OpenAI-compatible endpoints may reject unknown
+            # parameters, so they never receive it).
+            if kwargs.get("prompt_cache_key"):
+                completion_kwargs["prompt_cache_key"] = kwargs["prompt_cache_key"]
             if profile.sampling_available(reasoning_effort):
                 if temperature is not None:
                     completion_kwargs["temperature"] = temperature

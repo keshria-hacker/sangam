@@ -81,6 +81,14 @@ SETTINGS_TABLE: dict[str, dict] = {
     # Settings → Security → Your Sangam key, not as raw JSON).
     "gatewayAliases": {"type": "string", "default": "{}"},
     "routingCostCapUsd": {"type": "number", "default": 0, "min": 0, "max": 100},
+    # P7-7 context efficiency: compression + exact response cache are
+    # opt-in (off); prompt-cache affinity + context relay default on
+    # (neither changes reply semantics).
+    "contextCompression": {"type": "boolean", "default": False},
+    "responseCache": {"type": "boolean", "default": False},
+    "responseCacheTtlMinutes": {"type": "number", "default": 60, "min": 1, "max": 10080},
+    "promptCacheAffinity": {"type": "boolean", "default": True},
+    "contextRelay": {"type": "boolean", "default": True},
     "showThinking": {"type": "select", "default": "collapse",
                      "options": ["expand", "collapse", "hide"]},
     "agentMaxSteps": {"type": "number", "default": 8, "min": 1, "max": 15},

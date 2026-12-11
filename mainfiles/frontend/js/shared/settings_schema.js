@@ -110,6 +110,16 @@ export const SETTINGS_SCHEMA = [
     default: '{}', category: 'models' },
   { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection. The cap excludes models whose estimated run cost exceeds it from preset selection; 0 = no limit.', type: 'number',
     default: 0, min: 0, max: 100, category: 'models' },
+  { key: 'contextCompression', label: 'Lossless context compression', description: 'Shrink large tool output and repeated blocks before sending (dedup, tabular JSON, command-aware truncation with a raw-retrieve marker). Exactly reversible; off by default. Savings show in Routes.', type: 'boolean',
+    default: false, category: 'models' },
+  { key: 'responseCache', label: 'Exact-match response cache', description: 'Reuse the stored reply for an identical deterministic request (temperature 0, no tools) instead of calling the provider again. Off by default.', type: 'boolean',
+    default: false, category: 'models' },
+  { key: 'responseCacheTtlMinutes', label: 'Response cache lifetime (minutes)', description: 'How long an exact-match cached reply stays usable.', type: 'number',
+    default: 60, min: 1, max: 10080, category: 'models' },
+  { key: 'promptCacheAffinity', label: 'Prompt-cache affinity', description: 'Send a stable prompt-cache key / cache breakpoint where the provider supports it, and prefer the model that already warmed this conversation prefix on fallback.', type: 'boolean',
+    default: true, category: 'models' },
+  { key: 'contextRelay', label: 'Context relay on fallback', description: 'When a reply switches model mid-conversation, hand the new model a compact summary of the conversation so far.', type: 'boolean',
+    default: true, category: 'models' },
   // REF-4 (D-REF-12): the Thinking block control is a 3-way select that
   // shares the Tune popover's store (localStorage 'sangam:thinking-display'
   // via setThinkingDisplayPref in core/state.js) — the settings store

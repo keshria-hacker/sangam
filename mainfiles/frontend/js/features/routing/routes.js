@@ -148,6 +148,14 @@ export async function renderRoutesTab(bodyEl) {
       </section>
 
       <section class="routes-section">
+        <h4>Context efficiency</h4>
+        <p class="settings-hint">Lossless compression of large tool output and repeated blocks (exactly reversible, raw originals retrievable), an exact-match cache for identical deterministic requests, prompt-cache affinity where the provider supports it, and a handoff summary when a reply switches model. Compression and the cache are off until you turn them on.</p>
+        <div id="efficiencyToggles"></div>
+        <div id="efficiencyStats"><p class="settings-hint">Loading…</p></div>
+        <button class="btn-secondary btn-sm" id="efficiencyCacheClear" type="button">Clear response cache</button>
+      </section>
+
+      <section class="routes-section">
         <h4>Model presets</h4>
         <p class="settings-hint">One recommended model per task, picked by capability, recorded latency, and estimated cost.</p>
         <div id="routePresets"><p class="settings-hint">Loading…</p></div>
@@ -180,6 +188,7 @@ export async function renderRoutesTab(bodyEl) {
   renderComboList(bodyEl);
   renderAliasList(bodyEl);
   loadQuotaTelemetry(bodyEl);
+  renderEfficiency(bodyEl);
   loadQuota(bodyEl);
   loadPresets(bodyEl);
   loadPerformance(bodyEl);
@@ -791,5 +800,59 @@ async function loadQuota(bodyEl) {
       <p class="settings-hint">Set the per-run cost cap above, under Model performance.</p>`;
   } catch {
     view.textContent = 'Could not load usage.';
+  }
+}
+
+
+// P7-7 context efficiency: toggles write the same settings keys the
+// backend reads; stats are the measured in-process counters.
+const EFFICIENCY_TOGGLES = [
+  ['contextCompression', 'Lossless context compression', false],
+  ['responseCache', 'Exact-match response cache (temperature 0, no tools)', false],
+  ['promptCacheAffinity', 'Prompt-cache affinity', true],
+  ['contextRelay', 'Context relay handoff on fallback', true],
+];
+
+function renderEfficiency(bodyEl) {
+  const toggles = bodyEl.querySelector('#efficiencyToggles');
+  if (!toggles) return;
+  toggles.innerHTML = EFFICIENCY_TOGGLES.map(([key, label, fallback]) => {
+    const value = getSetting(key);
+    const checked = value === undefined ? fallback : Boolean(value);
+    return `<label class="switch-row"><span>${escapeHtml(label)}</span>
+      <span class="switch"><input type="checkbox" data-efficiency="${key}" aria-label="${escapeHtml(label)}"${checked ? ' checked' : ''}>
+      <span class="switch-track"><span class="switch-thumb"></span></span></span></label>`;
+  }).join('');
+  toggles.querySelectorAll('[data-efficiency]').forEach((input) => {
+    input.addEventListener('change', () => setSetting(input.dataset.efficiency, input.checked));
+  });
+  bodyEl.querySelector('#efficiencyCacheClear')?.addEventListener('click', async (event) => {
+    event.target.disabled = true;
+    try {
+      const result = await apiFetch('/context-efficiency/cache/invalidate', {
+        method: 'POST', body: JSON.stringify({}),
+      });
+      showToast({ type: 'info', message: `Cleared ${result?.removed ?? 0} cached replies.` });
+      await loadEfficiencyStats(bodyEl);
+    } catch { showToast({ type: 'info', message: 'Could not clear the cache.' }); }
+    event.target.disabled = false;
+  });
+  loadEfficiencyStats(bodyEl);
+}
+
+async function loadEfficiencyStats(bodyEl) {
+  const el = bodyEl.querySelector('#efficiencyStats');
+  if (!el) return;
+  try {
+    const stats = await apiFetch('/context-efficiency/stats');
+    const c = stats.compression || {};
+    const cache = stats.cache || {};
+    el.innerHTML = `<p class="settings-hint">Compression: ${c.requests || 0} requests, `
+      + `${(c.saved_chars || 0).toLocaleString()} chars saved (~${(c.saved_est_tokens || 0).toLocaleString()} est. tokens). `
+      + `Cache: ${cache.hits || 0} hits / ${cache.misses || 0} misses, ${cache.entries || 0} stored, `
+      + `~${(cache.saved_est_tokens || 0).toLocaleString()} est. tokens not re-sent. `
+      + `Raw originals retained: ${stats.raw_entries || 0}.</p>`;
+  } catch {
+    el.innerHTML = '<p class="settings-hint">Efficiency stats unavailable.</p>';
   }
 }

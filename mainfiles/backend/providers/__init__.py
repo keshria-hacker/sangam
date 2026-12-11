@@ -443,6 +443,8 @@ async def stream_completion(
     tools: list[dict] | None = None,
     tool_choice: Any = None,
     sampling: dict[str, Any] | None = None,
+    prompt_cache_key: str | None = None,
+    prompt_cache_system: bool = False,
 ) -> AsyncGenerator[str]:
     """Stream completion from the appropriate provider.
 
@@ -496,6 +498,12 @@ async def stream_completion(
         _kwargs["tool_choice"] = tool_choice
     if sampling:
         _kwargs["sampling"] = sampling
+    # P7-7 prompt-cache affinity: only providers with explicit support
+    # receive these (llm.py decides); the rest never see the kwargs.
+    if prompt_cache_key:
+        _kwargs["prompt_cache_key"] = prompt_cache_key
+    if prompt_cache_system:
+        _kwargs["prompt_cache_system"] = True
     async for chunk in _stream_with_resilience(
         provider_id,
         lambda _kw=_kwargs: provider.stream_completion(**_kw),
@@ -564,6 +572,8 @@ async def stream_response_events(
     tool_prompt: str | None = None,
     reply_media: str | None = None,
     api_key_override: str | None = None,
+    prompt_cache_key: str | None = None,
+    prompt_cache_system: bool = False,
 ) -> AsyncGenerator[ResponseEvent]:
     """Stream canonical Sangam response events with tool execution support."""
     _ensure_initialized()
@@ -698,6 +708,8 @@ async def stream_response_events(
                 **({"sampling": sampling} if sampling else {}),
                 **({"ollama_details": ollama_details} if provider_id == "ollama" and ollama_details is not None else {}),
                 **({"reply_media": reply_media} if reply_media else {}),
+                **({"prompt_cache_key": prompt_cache_key} if prompt_cache_key else {}),
+                **({"prompt_cache_system": True} if prompt_cache_system else {}),
             ),
             attempts=1 if reply_media else 3,
             policy="response_events_stream",
@@ -868,6 +880,22 @@ async def stream_response_events(
             assistant_message = {"role": "assistant", "content": collected_text, "tool_calls": assistant_calls}
             if claude_native:
                 assistant_message["native_assistant_blocks"] = native_assistant_blocks
+            # P7-7: lossless tool-output compression for the model's
+            # copy only (opt-in) — the TOOL_RESULT events above already
+            # carried the raw output to the user, and the raw original
+            # stays retrievable behind the marker.
+            if user_id:
+                try:
+                    from backend.context_efficiency import (
+                        compress_messages,
+                        load_config,
+                    )
+
+                    if (await load_config(db, user_id)).compression:
+                        tool_results_for_model, _report = compress_messages(
+                            tool_results_for_model, user_id)
+                except Exception:  # noqa: BLE001 — compression never breaks a turn
+                    pass
             current_messages = [*current_messages, assistant_message, *tool_results_for_model]
             collected_text = ""
             tool_round += 1

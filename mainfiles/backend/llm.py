@@ -476,6 +476,80 @@ async def _resolve_virtual_or_raise(
         routing_mode=routing_mode)
 
 
+# ---------------------------------------------------------------------------
+# Context efficiency (P7-7): lossless compression, exact cache, affinity, relay
+# ---------------------------------------------------------------------------
+
+async def _efficiency_prepare(
+    db: Any, user_id: str | None, model_id: str, messages: list[dict],
+    params: dict[str, Any], *, cache_eligible_request: bool,
+) -> dict[str, Any]:
+    """Load toggles, compress (opt-in), and look up the exact cache.
+
+    Returns {config, messages, report, cache_key, cached}. A cache hit
+    means zero provider spend â€” callers replay and return before the
+    budget gate. Compression runs before the cache key so identical
+    requests key identically, and before budget estimation so the
+    estimate prices what will actually be sent."""
+    from .context_efficiency import (
+        cache_key,
+        compress_messages,
+        load_config,
+        response_cache,
+    )
+
+    config = await load_config(db, user_id)
+    prepared: dict[str, Any] = {
+        "config": config, "messages": messages, "report": None,
+        "cache_key": None, "cached": None,
+    }
+    if not user_id:
+        return prepared
+    if config.compression:
+        compressed, report = compress_messages(messages, user_id)
+        prepared["messages"] = compressed
+        prepared["report"] = report
+    if config.response_cache and cache_eligible_request:
+        key = cache_key(user_id, model_id, prepared["messages"], params)
+        prepared["cache_key"] = key
+        if key:
+            prepared["cached"] = response_cache.get(user_id, key)
+    return prepared
+
+
+def _efficiency_store(
+    prepared: dict[str, Any], user_id: str | None, model_id: str,
+    payload: dict[str, Any],
+) -> None:
+    if not user_id or not prepared.get("cache_key"):
+        return
+    from .context_efficiency import estimate_tokens, response_cache
+
+    prompt_text = "".join(
+        str(m.get("content") or "") for m in prepared["messages"]
+        if isinstance(m, dict))
+    payload = {**payload, "est_tokens": estimate_tokens(
+        prompt_text + str(payload.get("text") or ""))}
+    response_cache.put(
+        user_id, prepared["cache_key"], model_id, payload,
+        prepared["config"].cache_ttl_seconds)
+
+
+def _relay_attempt_messages(
+    prepared: dict[str, Any], messages: list[dict],
+    from_model: str, to_model: str,
+) -> tuple[list[dict], bool]:
+    """Fallback messages with the context-relay handoff injected once."""
+    if not prepared["config"].context_relay:
+        return messages, False
+    from .context_efficiency import inject_relay, relay_summary
+
+    summary = relay_summary(messages, from_model, to_model)
+    if summary is None:
+        return messages, False
+    return inject_relay(messages, summary), True
+
+
 async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one linear attempt loop + fallback bookkeeping; splitting would scatter the give-up path
     model_id: str,
     messages: list[dict],
@@ -492,6 +566,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
     tools: list[dict] | None = None,
     tool_choice: Any = None,
     sampling: dict[str, Any] | None = None,
+    cache_bypass: bool = False,
 ) -> AsyncGenerator[str | ProviderStreamChunk]:
     """Stream completion from the appropriate provider.
 
@@ -568,16 +643,40 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
         if _virtual is not None:
             model_to_try = _virtual["model"]
             _combo_name = _virtual.get("combo_name")
+    # P7-7: lossless compression (opt-in) + exact-match cache lookup
+    # before budget pre-flight â€” a hit spends nothing. Caller tools
+    # or sampled requests are never cached (side effects / variance).
+    from .context_efficiency import cache_eligible as _cache_eligible
+
+    _eff = await _efficiency_prepare(
+        db, user_id, model_to_try, messages,
+        {"temperature": temperature, "max_tokens": max_tokens,
+         "reasoning_effort": reasoning_effort, "sampling": sampling},
+        cache_eligible_request=(
+            not cache_bypass and _cache_eligible(
+                temperature=temperature, tools=tools,
+                tool_choice=tool_choice)))
+    attempt_messages = _eff["messages"]
+    if _eff["cached"] is not None:
+        yield _eff["cached"]["payload"].get("text") or ""
+        return
     # P7-3: worst-case budget pre-flight before any provider spend
     # (raises BudgetExceededError on refusal / confirmation needed).
     budget_ctx = await _budget_gate(
-        db, user_id, model_to_try, messages, max_tokens,
+        db, user_id, model_to_try, attempt_messages, max_tokens,
         budget_confirmed, usage_modality)
     budget_usage: Any = None
+    _cache_text_parts: list[str] = []
+    _cache_has_tools = False
     tried: list[str] = []
     first_raised: BaseException | None = None
     holder: dict[str, Any] = {
         "chain": list(_virtual["fallback_models"]) if _virtual else None}
+    if holder["chain"] and user_id and _eff["config"].prompt_cache_affinity:
+        from .context_efficiency import order_by_affinity
+
+        holder["chain"] = order_by_affinity(
+            holder["chain"], user_id, attempt_messages)
     rotations = 0
 
     while True:
@@ -620,10 +719,16 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
 
             _quota_token = set_attempt_context(user_id, provider_id)
             try:
+                from .context_efficiency import prompt_cache_kwargs
+
                 async for chunk in providers.stream_completion(
-                    model_to_try, messages, db, temperature, max_tokens, reasoning_effort,
+                    model_to_try, attempt_messages, db, temperature, max_tokens, reasoning_effort,
                     user_id=user_id, tools=tools, tool_choice=tool_choice,
                     sampling=sampling,
+                    **prompt_cache_kwargs(
+                        provider_id, user_id or "", model_to_try,
+                        attempt_messages,
+                        _eff["config"].prompt_cache_affinity),
                     **({"api_key_override": selection.api_key}
                        if selection is not None
                        and selection.status == "selected" else {}),
@@ -631,6 +736,11 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                     yielded_anything = True
                     if getattr(chunk, "usage", None) is not None:
                         budget_usage = chunk.usage
+                    _chunk_text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+                    if _chunk_text:
+                        _cache_text_parts.append(_chunk_text)
+                    if getattr(chunk, "tool_calls", None):
+                        _cache_has_tools = True
                     yield chunk
             except Exception as exc:
                 reset_attempt_context(_quota_token)
@@ -685,6 +795,17 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                     from .auto_routing import record_combo_success
 
                     record_combo_success(user_id, _combo_name, model_to_try)
+                # P7-7: cache only a complete, tool-free reply; warm
+                # the prompt-cache affinity for this prefix.
+                if not _cache_has_tools and _cache_text_parts:
+                    _efficiency_store(
+                        _eff, user_id, model_to_try,
+                        {"text": "".join(_cache_text_parts)})
+                if user_id and _eff["config"].prompt_cache_affinity:
+                    from .context_efficiency import record_affinity
+
+                    record_affinity(
+                        user_id, attempt_messages, model_to_try, provider_id)
                 return
 
         if rotate:
@@ -708,6 +829,8 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                     first_raised, provider=provider_id,
                     model=model_to_try).category)
             raise first_raised  # type: ignore[misc]  # no fallback exists: original error
+        attempt_messages, _relayed = _relay_attempt_messages(
+            _eff, attempt_messages, model_to_try, next_model)
         model_to_try = next_model
 
 
@@ -733,6 +856,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
     routing_decision: dict[str, Any] | None = None,
     fallback_models: list[str] | None = None,
     combo_name: str | None = None,
+    cache_bypass: bool = False,
 ) -> AsyncGenerator[Any]:
     """Stream canonical Sangam response events from providers.
 
@@ -904,6 +1028,44 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
             model_to_try = _virtual["model"]
             _combo_name = _virtual.get("combo_name")
             holder["chain"] = list(_virtual["fallback_models"])
+    # P7-7: lossless compression (opt-in) + exact-match cache lookup
+    # before budget pre-flight â€” a hit spends nothing and replays the
+    # stored text-only event stream under fresh ids. Media replies
+    # and sampled requests are never cached; a stored reply that used
+    # tools is never written (see success path), so no side effect
+    # can be replayed.
+    from .context_efficiency import cache_eligible as _cache_eligible
+
+    _eff = await _efficiency_prepare(
+        db, user_id, model_to_try, messages,
+        {"temperature": temperature, "max_tokens": max_tokens,
+         "reasoning_effort": reasoning_effort, "sampling": sampling,
+         "allow_tools": allow_tools, "tool_names": tool_names,
+         "tool_prompt": tool_prompt},
+        cache_eligible_request=(
+            not cache_bypass and _virtual_error is None
+            and _cache_eligible(temperature=temperature,
+                                reply_media=reply_media)))
+    attempt_messages = _eff["messages"]
+    if _eff["cached"] is not None:
+        from .response_events import ResponseEvent as _ResponseEvent
+
+        for _seq, _stored in enumerate(
+                _eff["cached"]["payload"].get("events") or []):
+            _event = _ResponseEvent(**_stored)
+            _event.sequence = _seq
+            if message_id:
+                _event.message_id = message_id
+            if request_id:
+                _event.request_id = request_id
+            if str(_event.type) == "message_start":
+                _event.metadata = {
+                    **(_event.metadata or {}),
+                    "cache_hit": True,
+                    "cache_model": _eff["cached"]["model"],
+                }
+            yield _event
+        return
     # P7-3: worst-case budget pre-flight before any provider spend.
     # A refusal is a terminal ERROR event pair (the chat path's native
     # failure shape) carrying the refusal in metadata â€” the call
@@ -912,7 +1074,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
 
     try:
         budget_ctx = await _budget_gate(
-            db, user_id, model_to_try, messages, max_tokens,
+            db, user_id, model_to_try, attempt_messages, max_tokens,
             budget_confirmed, "chat")
     except _BudgetExceeded as _budget_exc:
         from .response_events import (
@@ -949,6 +1111,12 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
     first_failure_kind: str | None = None
     fallback_info: dict[str, Any] | None = None
     rotations = 0  # P7-5 same-model key rotations used
+    _cache_events: list[dict[str, Any]] = []
+    if holder["chain"] and user_id and _eff["config"].prompt_cache_affinity:
+        from .context_efficiency import order_by_affinity
+
+        holder["chain"] = order_by_affinity(
+            holder["chain"], user_id, attempt_messages)
 
     def _synthetic_error_events(
         error_provider: str | None, error_model: str, error: Any,
@@ -1028,10 +1196,16 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
 
             _quota_token = set_attempt_context(user_id, provider_id)
             try:
+                from .context_efficiency import prompt_cache_kwargs
+
                 async for event in providers.stream_response_events(
-                    model_to_try, messages, db, temperature, max_tokens, reasoning_effort,
+                    model_to_try, attempt_messages, db, temperature, max_tokens, reasoning_effort,
                     message_id, request_id,
                     user_id=user_id,
+                    **prompt_cache_kwargs(
+                        provider_id, user_id or "", model_to_try,
+                        attempt_messages,
+                        _eff["config"].prompt_cache_affinity),
                     **({"sampling": sampling} if sampling else {}),
                     **({"allow_tools": False} if not allow_tools else {}),
                     **({"tool_names": tool_names} if tool_names is not None else {}),
@@ -1079,7 +1253,18 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                                     "budget_warnings":
                                         budget_ctx["warnings"],
                                 }
+                        if _eff["report"] and _eff["report"].get("applied") and buffered:
+                            for buffered_event in buffered:
+                                buffered_event.metadata = {
+                                    **(buffered_event.metadata or {}),
+                                    "compression": {
+                                        k: _eff["report"][k] for k in (
+                                            "saved_chars", "saved_est_tokens",
+                                            "transforms", "raw_ids")},
+                                }
                         for buffered_event in buffered:
+                            _cache_events.append(
+                                buffered_event.model_dump(mode="json"))
                             yield buffered_event
                         buffered = []
                         released = True
@@ -1100,6 +1285,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                                 event.error, "category", None))
                         yield event
                         return
+                    _cache_events.append(event.model_dump(mode="json"))
                     yield event
                     if event.type == ResponseEventType.MESSAGE_END:
                         succeeded = True
@@ -1150,6 +1336,24 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                     from .auto_routing import record_combo_success
 
                     record_combo_success(user_id, _combo_name, model_to_try)
+                # P7-7: store only a pure text/reasoning/usage reply â€”
+                # tool/citation/artifact/media replies are never
+                # cached, so a replay cannot re-present a side effect.
+                from .context_efficiency import event_payload_cacheable
+
+                _types = [str(e.get("type")) for e in _cache_events]
+                _text = "".join(
+                    str(e.get("content") or "") for e in _cache_events
+                    if e.get("type") == "text_delta")
+                if _text and event_payload_cacheable(_types):
+                    _efficiency_store(
+                        _eff, user_id, model_to_try,
+                        {"events": _cache_events, "text": _text})
+                if user_id and _eff["config"].prompt_cache_affinity:
+                    from .context_efficiency import record_affinity
+
+                    record_affinity(
+                        user_id, attempt_messages, model_to_try, provider_id)
                 return
 
         if not attempt_failed:
@@ -1209,11 +1413,14 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                     yield buffered_event
                 return
             raise first_raised  # type: ignore[misc]  # no fallback exists: original error
+        attempt_messages, _relayed = _relay_attempt_messages(
+            _eff, attempt_messages, model_to_try, next_model)
         fallback_info = {
             "from_model": model_to_try,
             "from_provider": provider_id,
             "to_model": next_model,
             "to_provider": split_model_id(next_model)[0],
+            "context_relay": _relayed,
             **_fallback_reason(attempt_error),
         }
         model_to_try = next_model
