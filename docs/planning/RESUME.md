@@ -5240,3 +5240,33 @@ screenshots). Counts unchanged **729/4/0**.
 New findings filed: (1) provider quota chip strip wraps to 4 rows at
 390px (~25% of viewport, all-zero for unconfigured providers);
 (2) recall latency at 10×. Both dispatched as P4-G3. Local only, no push.
+
+## Phase 4 P4-G3 — recall scaling + mobile quota chips (2026-12-11; HEAD `573d0b05`)
+
+Fixes both P4-G2 filed findings. Worktree commit `d4083e5a`
+cherry-picked onto `8c9fca21` as `573d0b05`, 9 files, +721/−78. No new
+routes, no schema change. Counts unchanged **729/4/0**. Decisions +
+VERIFIED in `~/workspace/sangam-perfect/batches/P4-G3.md`.
+
+- **Recall 477.5 → 65–68 ms warm median at 5,000 memories (~7×, target
+  <~100 ms met), top-k ids/order identical on all 5 bench queries.**
+  Bottleneck was not vector search: pairwise Python Jaccard in
+  `temporal_factors` (306 ms, 64%). Fixes, all exact-equivalent:
+  numpy shared-word matrix grouping (equivalence proven on 300 random +
+  adversarial fixtures, pinned in tests), ids-only pool fetch +
+  mutation-versioned record/token cache (deleted ids cannot resurface),
+  one tokenization per candidate, BLAS thread cap (uncapped OpenBLAS
+  spin-starved Chroma: 198 ms vs 65–68 capped). Cache ~1 MB at 500
+  entries, cap ≈17 MB worst.
+- **Quota chips configured-only:** `/plan-usage` reports known only if
+  configured for the calling account or actually used (full state still
+  at `/providers/status`); pill row single scrolling row ≤760px.
+  Probe: unconfigured = 0 pills/strip hidden; 6 keys = 6 pills, mobile
+  strip 35px single row (was ~25% viewport), desktop intact.
+
+Verification: 6 new tests + neighbours green; 5 mutants killed
+cmp-clean; probe 0 page errors; ruff net fewer findings; frontend
+124/124; slop 0 FAIL / 1 WARN. Merged-tree (coordinator): new tests +
+drift + records green. Deliberately left: Chroma owner-where query
+(~20 ms) + pool ids scan (~16 ms) — further cuts need ranking changes,
+rejected in the decision record. Local only, no push.

@@ -4906,3 +4906,15 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   "no unconfigured egress" proven.
 - Filed: quota chip strip mobile wrap; recall scaling. → P4-G3.
   Evidence `~/workspace/sangam-perfect/evidence/P4-G2.md`. Local only.
+
+## 51. Phase 4 P4-G3 — recall scaling + quota chips (2026-12-11, HEAD `573d0b05`)
+
+- Worktree `d4083e5a` cherry-picked onto `8c9fca21`, 9 files; no new
+  routes; counts **729/4/0**.
+- Recall warm median at 5,000 memories **477.5 → 65–68 ms**, identical
+  top-k: numpy temporal grouping (equivalence pinned), ids-only pool +
+  mutation-versioned cache, single tokenization, BLAS thread cap.
+- Quota chips configured/used-only; mobile single-row strip (35px).
+- Verification: 6 new tests + neighbours; 5 mutants killed; probe 0
+  page errors; frontend 124/124; slop 0 FAIL. Merged-tree green.
+  Local only, no push.
