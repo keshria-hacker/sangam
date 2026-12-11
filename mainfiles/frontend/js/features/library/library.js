@@ -250,7 +250,7 @@ function kindBadge(kind) {
 
 function toggleSwitch(ext) {
   return `<label class="switch" title="${ext.enabled ? 'Disable' : 'Enable'}">
-    <input type="checkbox" data-toggle-ext="${escapeHtml(ext.name)}"${ext.enabled ? ' checked' : ''}>
+    <input type="checkbox" data-toggle-ext="${escapeHtml(ext.name)}" aria-label="${ext.enabled ? 'Disable' : 'Enable'} ${escapeHtml(ext.name)}"${ext.enabled ? ' checked' : ''}>
     <span class="switch-track"><span class="switch-thumb"></span></span>
   </label>`;
 }
@@ -850,7 +850,7 @@ function packCardHtml(p, ext, real, discoverById) {
       <p class="settings-hint">Available v${escapeHtml(p.available_version || p.version || '?')} · Pinned <span data-saved-version></span>${members.length ? ` · Members (${members.length}): ${escapeHtml(memberText)}` : ''}</p>
       <div class="lib-card-foot">
         <label class="switch" title="${p.enabled ? 'Disable' : 'Enable'}">
-          <input type="checkbox" data-pack-toggle="${escapeHtml(p.name)}"${p.enabled ? ' checked' : ''}>
+          <input type="checkbox" data-pack-toggle="${escapeHtml(p.name)}" aria-label="${p.enabled ? 'Disable' : 'Enable'} ${escapeHtml(p.name)} skill pack"${p.enabled ? ' checked' : ''}>
           <span class="switch-track"><span class="switch-thumb"></span></span>
         </label>
         <span class="settings-hint">${p.enabled ? 'Enabled — skills loaded' : 'Disabled'}</span>

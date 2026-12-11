@@ -133,7 +133,7 @@ export async function renderVoiceSettings(host) {
     <div class="voice-settings-row">
       <span class="switch-label">Read responses aloud automatically</span>
       <label class="switch">
-        <input type="checkbox" data-voice-autospeak${getSetting('voiceAutoSpeak') ? ' checked' : ''}>
+        <input type="checkbox" data-voice-autospeak aria-label="Read responses aloud automatically"${getSetting('voiceAutoSpeak') ? ' checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
     </div>

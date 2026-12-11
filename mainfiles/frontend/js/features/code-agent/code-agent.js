@@ -194,6 +194,7 @@ async function renderCodeAgentView(bodyEl) {
         button.type = 'button';
         button.className = 'btn-secondary btn-sm';
         button.textContent = group.label(row);
+        button.title = group.label(row);
         button.addEventListener('click', () => group.open(row));
         item.append(button);
         list.append(item);
