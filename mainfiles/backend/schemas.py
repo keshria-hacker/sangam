@@ -416,6 +416,10 @@ class RefreshModelsOut(BaseModel):
 class AuthCredentialsIn(BaseModel):
     username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
     password: str = Field(min_length=10, max_length=256)
+    # P7-2: authenticator (TOTP) or recovery code, required at login
+    # only when the account has two-factor authentication enabled.
+    # Ignored at registration.
+    totp_code: str | None = Field(default=None, max_length=32)
 
 
 class AuthStatusOut(BaseModel):

@@ -33,6 +33,7 @@ import { renderEvalTasksSection } from '../routing/routes.js';
 // Batch 7: Model Fit section (Settings > Providers & routing).
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
+import { renderSecuritySection } from './security.js';
 import { renderPrivacySection } from './privacy.js';
 import { renderShortcutsSection } from './shortcuts.js';
 import { renderThemeTokensSection } from './theme_tokens.js';
@@ -118,6 +119,10 @@ const CUSTOM_SECTIONS = [
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
     terms: 'privacy data overview storage browser draft recovery artifact retention' },
+  // P7-2: personal API tokens + TOTP two-factor authentication.
+  { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
+    description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
+    terms: 'security api tokens personal access token pat totp two factor 2fa authenticator recovery codes' },
 ];
 
 // REF-5 (D-REF-5-A1): the most-used custom sections as first-class

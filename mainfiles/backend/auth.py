@@ -83,6 +83,14 @@ async def verify_csrf(request: Request) -> None:
     if request.url.path in CSRF_SKIP_PATHS:
         return
 
+    # P7-2: a personal API token in the Authorization header is not an
+    # ambient credential — a cross-site form cannot set that header —
+    # so the double-submit check does not apply even if a stale CSRF
+    # cookie from a browser session rides along.
+    authorization = request.headers.get("authorization") or ""
+    if authorization.lower().startswith("bearer sg_pat_"):
+        return
+
     # Only enforce CSRF for cookie-based sessions (not Bearer token clients)
     cookie_token = request.cookies.get(CSRF_COOKIE_NAME)
     if not cookie_token:
@@ -165,13 +173,22 @@ async def get_current_user(
 ) -> User:
     # Check HTTP-only cookie first (more secure for browser clients)
     token: str | None = None
+    from_cookie = False
     cookie_token = request.cookies.get(AUTH_COOKIE_NAME)
     if cookie_token:
         token = cookie_token
+        from_cookie = True
 
-    # Fall back to Authorization header (for API clients / mobile)
-    if token is None and authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
+    # Fall back to Authorization header (for API clients / mobile).
+    # Exception (P7-2): a personal API token in the header always wins
+    # over a session cookie — otherwise a request carrying both would
+    # silently run with full session rights and the token's scope
+    # would never be enforced.
+    if authorization and authorization.lower().startswith("bearer "):
+        header_token = authorization.split(" ", 1)[1].strip()
+        if token is None or header_token.startswith("sg_pat_"):
+            token = header_token
+            from_cookie = False
 
     if token is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in is required")
@@ -185,6 +202,54 @@ async def get_current_user(
     record = result.first()
     if record is not None:
         return record[1]
+
+    # P7-2 personal API token: Authorization header only (never the
+    # cookie — a PAT in a cookie would dodge the CSRF double-submit
+    # check). Scope is enforced here, against method + path, so every
+    # route behind get_current_user inherits it. Machine-readable 401
+    # details mirror the device-token branch below.
+    from .account_security import PersonalApiToken, is_pat, pat_allows
+
+    if not from_cookie and is_pat(token):
+        import json as _json
+
+        pat = await db.scalar(
+            select(PersonalApiToken).where(PersonalApiToken.token_hash == token_hash)
+        )
+        if pat is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
+        if pat.revoked_at is not None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="token_revoked")
+        pat_expires = pat.expires_at
+        if pat_expires is not None and pat_expires.tzinfo is None:
+            pat_expires = pat_expires.replace(tzinfo=UTC)
+        if pat_expires is not None and pat_expires <= datetime.now(UTC):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="token_expired")
+        try:
+            scopes = _json.loads(pat.scopes_json or '["read"]')
+        except (ValueError, TypeError):
+            scopes = ["read"]
+        if not isinstance(scopes, list):
+            scopes = ["read"]
+        if not pat_allows(scopes, request.method, request.url.path):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This API token does not have permission for that action "
+                f"(scope: {', '.join(str(s) for s in scopes)}).",
+            )
+        try:
+            pat.last_used_at = datetime.now(UTC)
+            await db.commit()
+        except Exception:
+            # Best-effort touch: a failed write must never fail the request.
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+        pat_user = await db.get(User, pat.user_id)
+        if pat_user is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
+        return pat_user
 
     # Batch 6 LAN pairing: device-token fallback. This deliberately does
     # NOT go through _create_session (which deletes all previous
@@ -311,7 +376,23 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
     if user is None or not hmac.compare_digest(user.password_hash, _hash_password(credentials.password, user.password_salt)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
 
-    # A correct password clears the failure counter so valid users are never locked out.
+    # P7-2 two-factor gate: only revealed after a correct password, so
+    # the response never confirms 2FA (or the account) to a guesser.
+    # A missing/wrong code does NOT reset the login failure counter —
+    # code attempts ride the same lockout bucket (D-P72-5). The
+    # machine-readable "totp_required" detail mirrors device_revoked:
+    # the sign-in form maps it to the code field.
+    from .account_security import get_totp_credential, verify_totp_or_recovery
+
+    credential = await get_totp_credential(db, user.id)
+    if credential is not None and credential.enabled is True:
+        if not credentials.totp_code:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="totp_required")
+        if not await verify_totp_or_recovery(db, credential, credentials.totp_code):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication code")
+
+    # A correct password (and code, when enabled) clears the failure
+    # counter so valid users are never locked out.
     await store.reset_limit(fail_key)
     return await _create_session(user, db, response)
 
@@ -451,6 +532,14 @@ async def reset_password(payload: ResetPasswordIn, db: AsyncSession = Depends(ge
     )
     for device in result.scalars().all():
         device.revoked_at = datetime.now(UTC)
+    # P7-2 (D-P72-6): a password reset is account recovery — it also
+    # clears TOTP (a lost authenticator must not lock the owner out
+    # after recovery) and revokes every personal API token (a stolen
+    # token must not survive the credential it was minted under).
+    from .account_security import clear_totp, revoke_all_pats
+
+    await clear_totp(db, user.id)
+    await revoke_all_pats(db, user.id)
     await db.commit()
 
     return {"message": "Password reset successfully. Please sign in with your new password."}

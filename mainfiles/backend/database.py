@@ -362,6 +362,7 @@ async def init_db() -> None:
     # and the worker import it lazily inside functions, so it is
     # registered here or the checkpoint table never exists.
     from . import (  # noqa: F401 — D-STAB6-5
+        account_security,  # noqa: F401 — P7-2: PAT/TOTP tables registration
         crew,
         durable_conversations,  # noqa: F401
         embedding_guard,  # noqa: F401 — P3-64: same lazy-import trap
@@ -388,6 +389,7 @@ async def reset_db() -> None:
     """Drop and recreate all tables (for testing)."""
     # Import models to register them with Base.metadata
     from . import (  # noqa: F401 — D-STAB6-5 + P3-59 (durable_conversations: same lazy-import trap as init_db)
+        account_security,  # noqa: F401 — P7-2: same trap as init_db
         crew,
         durable_conversations,
         embedding_guard,

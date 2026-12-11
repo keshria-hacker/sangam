@@ -42,6 +42,8 @@ export function initElements() {
     authPasswordRules: $('#authPasswordRules'),
     authConfirmWrap: $('#authConfirmWrap'),
     authConfirmPassword: $('#authConfirmPassword'),
+    authTotpWrap: $('#authTotpWrap'),
+    authTotp: $('#authTotp'),
     authError: $('#authError'),
     authSubmit: $('#authSubmit'),
     authNote: $('#authNote'),
@@ -476,6 +478,10 @@ export async function initializeAuth() {
     : 'Use your local account to access your providers and conversations.';
   elements.authConfirmWrap.classList.toggle('hidden', !registering);
   elements.authConfirmPassword.required = registering;
+  // P7-2: the code field starts hidden; it appears only when the
+  // server answers totp_required after a correct password.
+  elements.authTotpWrap?.classList.add('hidden');
+  if (elements.authTotp) elements.authTotp.value = '';
   // REF-3 (M-P22): the password rules are visible on the form before
   // submit, not discovered from the first failed submit.
   elements.authPasswordRules?.classList.toggle('hidden', !registering);
@@ -538,13 +544,23 @@ async function submitAuthForm(event) {
   elements.authSubmit.textContent = registering ? 'Creating account…' : 'Signing in…';
 
   try {
+    const payload = { username, password };
+    const totpCode = elements.authTotp?.value.trim();
+    if (!registering && totpCode) payload.totp_code = totpCode;
     const response = await fetch(`${getApiBaseUrl()}/auth/${registering ? 'register' : 'login'}`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify(payload),
     });
     const data = await response.json();
+    if (!response.ok && data.detail === 'totp_required') {
+      // P7-2: password was right; this account also needs a code.
+      elements.authTotpWrap?.classList.remove('hidden');
+      showAuthError(elements.authError, [elements.authTotp],
+        'Enter the 6-digit code from your authenticator app (or a recovery code).');
+      return;
+    }
     if (!response.ok) throw new Error(data.detail || 'Could not authenticate');
 
     localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);

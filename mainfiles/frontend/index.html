@@ -625,6 +625,9 @@ if (location.protocol === 'file:') {
     <label class="auth-confirm hidden" id="authConfirmWrap" for="authConfirmPassword">Confirm password
       <input id="authConfirmPassword" type="password" autocomplete="new-password" minlength="10">
     </label>
+    <label class="auth-confirm hidden" id="authTotpWrap" for="authTotp">Authentication code
+      <input id="authTotp" name="totp_code" type="text" autocomplete="one-time-code" inputmode="numeric" placeholder="6-digit code or recovery code">
+    </label>
     <p class="auth-error hidden" id="authError" role="alert"></p>
     <button class="auth-submit" id="authSubmit" type="submit">Sign in</button>
     <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn">Forgot password?</button></p>
