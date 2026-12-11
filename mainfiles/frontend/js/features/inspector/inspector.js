@@ -367,8 +367,54 @@ function renderMessage() {
     <section class="insp-evidence" data-reply-failure hidden></section>
     <div class="insp-msg-preview">${escapeHtml((m.content || '').slice(0, 300))}</div>
     ${toolHtml}${citeHtml}${contextHtml}${artHtml}
-    ${(!toolHtml && !citeHtml && !contextHtml && !artHtml) ? '<p class="settings-hint">No tool calls, sources, or artifacts on this message.</p>' : ''}`;
+    ${(!toolHtml && !citeHtml && !contextHtml && !artHtml) ? '<p class="settings-hint">No tool calls, sources, or artifacts on this message.</p>' : ''}
+    <section class="insp-evidence" data-proof-ledger hidden></section>`;
   renderReplyFailure();
+  void loadProofLedger(m);
+}
+
+
+// P7-18: Proof Ledger — claim-level provenance for the inspected reply,
+// fetched from the ledger endpoint (sources/memories/tools/routing/
+// verdicts/egress unified server-side). Export links download the
+// audit bundle. Failures stay silent: the Inspector evidence above
+// already rendered from local data.
+async function loadProofLedger(message) {
+  const host = document.querySelector('[data-proof-ledger]');
+  if (!host || !message?.id) return;
+  try {
+    const ledger = await (await apiGet(
+      `/ledgers/proof/message/${encodeURIComponent(message.id)}`)).json();
+    if (!host.isConnected) return;
+    const summary = ledger.claim_summary || {};
+    const egress = (ledger.egress || []).map((e) =>
+      `<div class="insp-ev-item"><strong>${escapeHtml(e.destination_label)}</strong>
+        <span>${escapeHtml(e.locality)} · ~${Number(e.bytes_approx || 0).toLocaleString()} bytes · ${escapeHtml(Object.keys(e.categories || {}).join(', '))}</span></div>`).join('');
+    const claims = (ledger.claims || []).slice(0, 12).map((c) =>
+      `<div class="insp-ev-item"><span>${escapeHtml(c.status)}</span>
+        <span>${escapeHtml(c.claim)}</span></div>`).join('');
+    host.innerHTML = `<h5>Proof ledger</h5>
+      <p class="settings-hint">${summary.supported || 0} supported · ${summary.weak || 0} weak · ${summary.unsupported || 0} unsupported claims · ${ledger.memories_recalled || 0} memories recalled</p>
+      ${claims}${egress}
+      <p class="settings-hint">${escapeHtml(ledger.method_note || '')}</p>
+      <button type="button" class="btn-secondary" data-proof-export="json">Export audit bundle (JSON)</button>
+      <button type="button" class="btn-secondary" data-proof-export="md">Export audit bundle (Markdown)</button>`;
+    host.hidden = false;
+    for (const button of host.querySelectorAll('[data-proof-export]')) {
+      button.addEventListener('click', async () => {
+        const format = button.dataset.proofExport;
+        const response = await apiFetch(
+          `/ledgers/proof/message/${encodeURIComponent(message.id)}/export?format=${format}`);
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `proof-${message.id}.${format}`;
+        link.click();
+        URL.revokeObjectURL(url);
+      });
+    }
+  } catch { /* ledger unavailable — local evidence already shown */ }
 }
 
 export function initInspector() {

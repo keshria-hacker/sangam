@@ -888,6 +888,9 @@ async def chat_stream(  # noqa: PLR0912
     # needs. Filled in the retrieval block below; persisted with the
     # reply and carried live in the provenance event.
     rag_citations: list[dict] = []
+    # P7-18: corrective-retrieval outcome for the abstention ledger
+    # (recorded post-commit; None when no retrieval ran this turn).
+    rag_gate_info: dict | None = None
     if effective_file_ids:
         result = await db.execute(select(UploadedFile).where(
             UploadedFile.id.in_(effective_file_ids), rag_visible_to(current_user.id),
@@ -933,6 +936,12 @@ async def chat_stream(  # noqa: PLR0912
                 except Exception:  # noqa: BLE001 — grading must never break chat
                     _corrective = {"chunks": [], "grade": "weak",
                                    "answered": False}
+                rag_gate_info = {
+                    "grade": _corrective.get("grade", "weak"),
+                    "top_score": _corrective.get("top_score", 0.0),
+                    "answered": bool(_corrective["answered"]),
+                    "explicit": bool(_corrective.get("explicit")),
+                }
                 rag_chunks = _corrective["chunks"] if _corrective["answered"] else []
                 if _upload_mode == "full":  # P7-11b: full-text upload mode
                     rag_chunks = []
@@ -2374,6 +2383,66 @@ async def chat_stream(  # noqa: PLR0912
                     )
                 except Exception:  # noqa: BLE001
                     pass
+
+                # P7-18: egress + RAG-abstention ledger for this turn.
+                # Metadata only (categories/counts/byte estimates, never
+                # prompt text); best-effort, never breaks the reply.
+                try:
+                    from ..ledgers import (
+                        gate_threshold as _gate_threshold,
+                        rag_gate as _rag_gate,
+                        record_turn_ledgers as _record_turn_ledgers,
+                    )
+
+                    _categories = {
+                        "prompt": {"count": 1, "bytes_approx": sum(
+                            len(str(m.get("content") or ""))
+                            for m in messages[-1:])},
+                        "history": {"count": max(0, len(messages) - 1),
+                                    "bytes_approx": sum(
+                                        len(str(m.get("content") or ""))
+                                        for m in messages[:-1])},
+                    }
+                    _memories = [x for x in prompt_sources
+                                 if x.get("source_type") == "memory"]
+                    if _memories:
+                        _categories["memories"] = {
+                            "count": len(_memories), "bytes_approx": 0}
+                    if rag_citations:
+                        _categories["documents"] = {
+                            "count": len(rag_citations),
+                            "bytes_approx": sum(
+                                len(str(c.get("text") or ""))
+                                for c in rag_citations)}
+                    if web_results:
+                        _categories["web_results"] = {
+                            "count": len(web_results), "bytes_approx": 0}
+                    if stream_tool_calls:
+                        _categories["tool_results"] = {
+                            "count": len(stream_tool_calls),
+                            "bytes_approx": 0}
+                    _rag_decision = None
+                    if rag_gate_info is not None:
+                        _rag_decision = _rag_gate(
+                            **rag_gate_info,
+                            threshold=await _gate_threshold(
+                                stream_db, current_user.id, "rag"))
+                    await _record_turn_ledgers(
+                        user_id=current_user.id,
+                        message_id=response_message_id, chat_id=chat.id,
+                        provider_id=(answered_provider
+                                     or model_info.provider_id),
+                        model_id=answered_model_id or payload.model,
+                        categories=_categories,
+                        rag_decision=_rag_decision,
+                        redactions=(["weak document evidence withheld "
+                                     "from the prompt"]
+                                    if rag_gate_info is not None
+                                    and not rag_gate_info["answered"]
+                                    else []))
+                except Exception:  # noqa: BLE001 — ledger never breaks chat
+                    logger.debug("P7-18 ledger recording failed",
+                                 exc_info=True)
 
                 # Memory++: fire-and-forget extraction of durable facts from
                 # this turn (preferences, corrections, "remember this").

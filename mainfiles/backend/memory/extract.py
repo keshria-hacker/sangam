@@ -37,7 +37,41 @@ async def extract_from_turn(
             if len(saved) >= MAX_PER_TURN:
                 break
             importance, kind = score_importance(sentence)
-            if importance < MIN_IMPORTANCE_TO_STORE:
+            # P7-18: memory write/no-write abstention gate. The default
+            # threshold equals MIN_IMPORTANCE_TO_STORE, so behaviour is
+            # unchanged until an approved improvement moves it; every
+            # gated candidate is recorded (hash only, never the text)
+            # for the measured calibration report. Best-effort: a
+            # ledger failure falls back to the historical floor.
+            acted = importance >= MIN_IMPORTANCE_TO_STORE
+            try:
+                import hashlib as _hashlib
+
+                from ..database import AsyncSessionLocal
+                from ..ledgers import (
+                    gate_threshold,
+                    memory_write_gate,
+                    record_decision,
+                )
+
+                async with AsyncSessionLocal() as _db:
+                    _decision = memory_write_gate(
+                        importance=importance, kind=str(kind),
+                        threshold=await gate_threshold(
+                            _db, user_id, "memory_write"))
+                    acted = _decision["acted"]
+                    if importance >= 0.30 or acted:
+                        await record_decision(
+                            _db, user_id=user_id, decision=_decision,
+                            subject_ref=chat_id,
+                            detail={"kind": str(kind),
+                                    "sentence_sha256": _hashlib.sha256(
+                                        sentence.encode()).hexdigest()[:16],
+                                    "sentence_chars": len(sentence)})
+            except Exception:  # noqa: BLE001 — gate never breaks extraction
+                logger.debug("memory-write gate recording failed",
+                             exc_info=True)
+            if not acted:
                 continue
             # Dedupe: a near-duplicate just gets more important.
             existing = await find_near_duplicate(sentence, user_id=user_id, exclude_chat_ids=exclude_chat_ids)
