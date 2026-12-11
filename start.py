@@ -10,10 +10,16 @@ from pathlib import Path
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Early check for Windows AppLocker / Application Control blocking pandas DLLs
-# This gives a clear message instead of a cryptic traceback
+# This gives a clear message instead of a cryptic traceback.
+# P6-D: Windows-only. AppLocker does not exist elsewhere, and importing
+# pandas in the launcher cost ~1.0 s and ~57 MB RSS on every start — the
+# launcher process stays resident for the whole session, so that memory
+# was held idle on Linux/macOS for a check that can never fire there.
+# Windows behaviour is unchanged.
 # ──────────────────────────────────────────────────────────────────────────────
 try:
-    import pandas  # noqa: F401
+    if os.name == "nt":
+        import pandas  # noqa: F401
 except ImportError:
     # Not installed yet - will be handled by pip install
     pass
