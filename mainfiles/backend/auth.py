@@ -89,6 +89,14 @@ async def verify_csrf(request: Request) -> None:
         return
     if request.url.path in CSRF_SKIP_PATHS:
         return
+    # P7-14: public distribution surfaces (published page fetch, embed
+    # chat) authenticate with a capability token/key in the body plus
+    # an Origin allowlist — never the ambient cookie session — so the
+    # double-submit check does not apply (a stale cookie on the host
+    # site must not break the widget).
+    if "/public/" in request.url.path and request.url.path.startswith(
+            ("/api/public/", "/api/v1/public/")):
+        return
 
     # P7-2: a personal API token in the Authorization header is not an
     # ambient credential — a cross-site form cannot set that header —

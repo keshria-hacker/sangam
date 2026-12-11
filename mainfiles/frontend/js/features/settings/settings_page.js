@@ -34,6 +34,7 @@ import { renderEvalTasksSection } from '../routing/routes.js';
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
 import { renderSecuritySection } from './security.js';
+import { renderDistributionSection } from './distribution.js';
 import { renderBudgetsSection } from './budgets.js';
 import { renderPrivacySection } from './privacy.js';
 import { renderShortcutsSection } from './shortcuts.js';
@@ -129,6 +130,10 @@ const CUSTOM_SECTIONS = [
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
     terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp two factor 2fa authenticator recovery codes aliases' },
+  // P7-14: personal distribution — publish/embed/packages/annotation evals.
+  { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
+    description: 'Publish pages, embed chat on your site, share agent/prompt packages, run annotation evals.',
+    terms: 'share publish page public link embed widget website agent prompt package export import annotation eval dataset thumbs correction' },
 ];
 
 // P7-UI-2 settings decomposition: the two worst categories split into
