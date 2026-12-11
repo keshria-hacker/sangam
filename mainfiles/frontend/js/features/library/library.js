@@ -44,7 +44,7 @@ let changeRevision = 0;
 
 function createLibraryState(activeTab) {
   return {
-    activeTab, extensions: [], kindFilter: 'all', features: {},
+    activeTab, extensions: [], kindFilter: 'all', extQuery: '', features: {},
     versionDrafts: new Map(), confirmedVersions: new Map(), pendingWrites: new Set(),
   };
 }
@@ -1044,7 +1044,7 @@ function capabilityControl(ext, state) {
   if (FEATURE_MANAGED_CAPABILITIES.has(flag)) {
     const on = Boolean(state.features?.[flag]);
     return `<span class="lib-status ${on ? 'on' : 'off'}" data-capability-flag="${escapeHtml(flag)}">${on ? 'On' : 'Off'}</span>
-      <button type="button" class="btn-secondary btn-sm" data-lib-features-link>Managed in Settings → Features</button>`;
+      <button type="button" class="btn-secondary btn-sm" data-lib-features-link>Settings → Features</button>`;
   }
   return `<span class="lib-status on">Always on</span>
     <span class="settings-hint">Not toggleable</span>`;
@@ -1073,27 +1073,41 @@ function skillListLink() {
 function renderExtensions(wrap, state) {
   const { extensions, kindFilter } = state;
   const kinds = [...new Set(extensions.map((e) => e.kind).filter(Boolean))];
-  const shown = extensions.filter((e) => kindFilter === 'all' || e.kind === kindFilter);
+  const q = (state.extQuery || '').trim().toLowerCase();
+  const shown = extensions.filter((e) => (kindFilter === 'all' || e.kind === kindFilter)
+    && (!q || `${e.name} ${e.kind} ${e.description || ''}`.toLowerCase().includes(q)));
   wrap.innerHTML = `
-    <div class="lib-toolbar">
-      <label class="settings-hint">Kind:</label>
+    <div class="sg-toolbar">
+      <input type="search" class="provider-key-input flex-1" data-ext-search
+        placeholder="Search extensions…" aria-label="Search extensions"
+        value="${escapeHtml(state.extQuery || '')}">
       <select id="libKindFilter" class="provider-key-input" aria-label="Filter by kind">
         ${KIND_OPTIONS.filter((k) => k === 'all' || kinds.includes(k)).map((k) =>
-          `<option value="${k}"${k === kindFilter ? ' selected' : ''}>${k}</option>`).join('')}
+          `<option value="${k}"${k === kindFilter ? ' selected' : ''}>${k === 'all' ? 'All kinds' : k}</option>`).join('')}
       </select>
       <span class="settings-hint">${shown.length} of ${extensions.length}</span>
     </div>
-    <div class="lib-list">
+    <div class="sg-card-grid">
       ${shown.map((e) => `
-        <div class="lib-row">
-          <div class="lib-row-main">
-            <strong>${escapeHtml(e.name)}</strong> ${kindBadge(e.kind)}
-            <span class="settings-hint">${escapeHtml(e.description || '')}</span>
+        <article class="sg-card">
+          <div class="sg-card-head"><strong>${escapeHtml(e.name)}</strong>${kindBadge(e.kind)}</div>
+          <p class="sg-card-text" title="${escapeHtml(e.description || '')}">${escapeHtml(e.description || 'No description.')}</p>
+          <div class="sg-card-foot">
+            <span class="settings-hint">v${escapeHtml(e.version || '?')}</span>
+            ${e.kind === 'capability' ? capabilityControl(e, state) : e.kind === 'skill' ? skillListLink() : toggleSwitch(e)}
           </div>
-          <span class="settings-hint">v${escapeHtml(e.version || '?')}</span>
-          ${e.kind === 'capability' ? capabilityControl(e, state) : e.kind === 'skill' ? skillListLink() : toggleSwitch(e)}
-        </div>`).join('') || '<p class="settings-hint">No extensions.</p>'}
+        </article>`).join('')
+        || '<div class="sg-empty"><p>No extensions match. Clear the search or pick another kind.</p></div>'}
     </div>`;
+  const search = wrap.querySelector('[data-ext-search]');
+  search?.addEventListener('input', () => {
+    state.extQuery = search.value;
+    const pos = search.selectionStart;
+    renderExtensions(wrap, state);
+    const next = wrap.querySelector('[data-ext-search]');
+    next?.focus();
+    next?.setSelectionRange(pos, pos);
+  });
   wrap.querySelector('#libKindFilter')?.addEventListener('change', (ev) => {
     state.kindFilter = ev.target.value;
     renderExtensions(wrap, state);
@@ -1337,32 +1351,66 @@ async function loadMyPrompts(container) {
 // Entries are reference only — they never install themselves.
 function renderReference(wrap, state) {
   wrap.innerHTML = `
-    <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
-    <div class="kn-mem-controls">
-      <input type="text" class="provider-key-input flex-1" data-ref-q placeholder="Search the catalogue…" aria-label="Catalogue search">
-      <button type="button" class="btn-secondary" data-ref-search>Search</button>
+    <p class="settings-hint">MCP servers and AI patterns, with risk notes. Reference only — nothing installs.</p>
+    <div class="sg-toolbar">
+      <input type="search" class="provider-key-input flex-1" data-ref-q
+        placeholder="Search the catalogue…" aria-label="Catalogue search">
+      <span class="sg-segmented" role="group" aria-label="Catalogue kind">
+        <button type="button" class="sg-segment" data-ref-kind="all" aria-pressed="true">All</button>
+        <button type="button" class="sg-segment" data-ref-kind="mcp_server" aria-pressed="false">MCP servers</button>
+        <button type="button" class="sg-segment" data-ref-kind="llm_pattern" aria-pressed="false">Patterns</button>
+        <button type="button" class="sg-segment" data-ref-kind="reference_note" aria-pressed="false">Notes</button>
+      </span>
     </div>
-    <div class="kn-mem-list" data-ref-list></div>`;
+    <div class="sg-card-grid" data-ref-list></div>`;
   const list = wrap.querySelector('[data-ref-list]');
   const input = wrap.querySelector('[data-ref-q]');
+  let kind = 'all';
+  let items = [];
+  let emptyState = '';
+  const draw = () => {
+    const shown = items.filter((e) => kind === 'all' || e.kind === kind);
+    if (!shown.length) {
+      list.innerHTML = `<div class="sg-empty"><p>${escapeHtml(emptyState || 'No catalogue entries match.')}</p></div>`;
+      return;
+    }
+    list.innerHTML = shown.map((e) => `
+      <article class="sg-card">
+        <div class="sg-card-head"><strong>${escapeHtml(e.name)}</strong>
+          <span class="kn-chip">${escapeHtml(e.kind)}</span></div>
+        <p class="sg-card-text">${escapeHtml(e.description)}</p>
+        <dl class="sg-card-meta">
+          <dt>Risk</dt><dd>${escapeHtml(e.risk)}</dd>
+          ${e.sangam_equivalent ? `<dt>In Sangam</dt><dd>${escapeHtml(e.sangam_equivalent)}</dd>` : ''}
+        </dl>
+      </article>`).join('');
+  };
+  let timer = null;
   const load = async () => {
     const q = input.value.trim();
     list.innerHTML = '<p class="settings-hint">Loading…</p>';
     try {
       const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
       if (!wrap.isConnected) return;
-      const items = data.entries || [];
-      if (!items.length) {
-        list.innerHTML = `<p class="settings-hint">${escapeHtml(data.empty_state || 'No catalogue entries match.')}</p>`;
-        return;
-      }
-      list.innerHTML = items.map((e) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(e.kind)}</span><span class="kn-mem-content"><strong>${escapeHtml(e.name)}</strong> — ${escapeHtml(e.description)}<br>Risk: ${escapeHtml(e.risk)}${e.sangam_equivalent ? `<br>Sangam equivalent: ${escapeHtml(e.sangam_equivalent)}` : ''}</span></div>`).join('');
+      items = data.entries || [];
+      emptyState = data.empty_state || '';
+      draw();
     } catch {
       if (wrap.isConnected) list.innerHTML = '<p class="settings-hint">Could not load the catalogue.</p>';
     }
   };
-  wrap.querySelector('[data-ref-search]').addEventListener('click', load);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load(); } });
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 250);
+  });
+  wrap.querySelectorAll('[data-ref-kind]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      kind = btn.dataset.refKind;
+      wrap.querySelectorAll('[data-ref-kind]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === btn)));
+      draw();
+    });
+  });
   void load();
   renderToolCatalog(wrap);
 }
@@ -1373,13 +1421,13 @@ function renderReference(wrap, state) {
 function renderToolCatalog(wrap) {
   const section = document.createElement('div');
   section.innerHTML = `
-    <h4>Tool catalog (generated)</h4>
+    <h4>Tool catalog</h4>
     <p class="settings-hint" data-catalog-meta>Loading…</p>
     <div class="kn-mem-controls">
       <input type="text" class="provider-key-input flex-1" data-catalog-q
         placeholder="Search tools…" aria-label="Tool catalog search">
     </div>
-    <div class="kn-mem-list" data-catalog-list></div>
+    <div class="sg-card-grid" data-catalog-list></div>
     <p class="settings-hint" data-fixtures-meta></p>`;
   wrap.appendChild(section);
   const list = section.querySelector('[data-catalog-list]');
@@ -1391,14 +1439,16 @@ function renderToolCatalog(wrap) {
     const shown = tools.filter((tool) => !q
       || `${tool.name} ${tool.description} ${tool.category}`.toLowerCase().includes(q));
     list.innerHTML = shown.length ? shown.map((tool) => `
-      <div class="kn-mem-row"><span class="kn-chip">${escapeHtml(tool.category)}</span>
-      <span class="kn-mem-content"><strong>${escapeHtml(tool.name)}</strong>
-      — ${escapeHtml(tool.description)}<br>
-      Inputs: ${escapeHtml((tool.inputs || []).join(', ') || 'none')}
-      · ${tool.read_only ? 'read-only' : 'writes'}
-      · safety: ${escapeHtml(tool.safety_level)}
-      · cost: ${escapeHtml(tool.cost_tier)}<br>
-      ${escapeHtml(tool.limitations)}</span></div>`).join('')
+      <article class="sg-card">
+        <div class="sg-card-head"><strong>${escapeHtml(tool.name)}</strong>
+          <span class="kn-chip">${escapeHtml(tool.category)}</span></div>
+        <p class="sg-card-text">${escapeHtml(tool.description)}</p>
+        <dl class="sg-card-meta">
+          <dt>Inputs</dt><dd>${escapeHtml((tool.inputs || []).join(', ') || 'none')}</dd>
+          <dt>Access</dt><dd>${tool.read_only ? 'read-only' : 'writes'} · safety ${escapeHtml(tool.safety_level)} · cost ${escapeHtml(tool.cost_tier)}</dd>
+          ${tool.limitations ? `<dt>Limits</dt><dd>${escapeHtml(tool.limitations)}</dd>` : ''}
+        </dl>
+      </article>`).join('')
       : '<p class="settings-hint">No tools match.</p>';
   };
   input.addEventListener('input', draw);
@@ -1407,8 +1457,7 @@ function renderToolCatalog(wrap) {
       const data = await (await apiFetch('/library/tool-catalog')).json();
       if (!wrap.isConnected) return;
       tools = data.tools || [];
-      meta.textContent = `${data.tool_count} tools, generated on read from the live registry `
-        + `(fingerprint ${data.fingerprint}); ${(data.contracts || []).length} agent contracts/prompts.`;
+      meta.textContent = `${data.tool_count} tools from the live registry · ${(data.contracts || []).length} agent contracts.`;
       draw();
     } catch {
       if (wrap.isConnected) meta.textContent = 'Could not load the tool catalog.';

@@ -152,6 +152,7 @@ def _open_knowledge_learnings(page):
     page.evaluate(
         "async () => { const {openToolTab} = await import('/js/features/tabs/tabs.js');"
         " openToolTab('knowledge'); }")
+    page.locator('[data-kn-more]').click()  # P7-UI-2 grouped strip
     learnings_tab = page.locator('[data-knsection="learnings"]')
     expect(learnings_tab).to_be_visible(timeout=15000)
     learnings_tab.click()

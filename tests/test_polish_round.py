@@ -191,10 +191,10 @@ def test_r21_design_examples_and_preview_state():
 
 
 def test_r53_media_recent_jobs():
-    """D-POL-2 (R-53): the Create sub-tab shows recent jobs; the top hint
-    no longer sends the reader in a circle."""
+    """D-POL-2 (R-53), P7-UI-2: jobs collect in the Media lane gallery
+    on the same surface; no circular hint."""
     text = _read("mainfiles/frontend/js/features/media/media.js")
-    assert "mjRecentList" in text
+    assert "data-mj-gallery" in text
     assert "create it in the Create tab" not in text
 
 

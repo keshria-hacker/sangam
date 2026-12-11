@@ -137,4 +137,5 @@ def test_ia_counts_after_the_move():
     assert numbers["library_tabs"] == 5, numbers["library_tabs"]
     assert numbers["top_level_destinations"] == 5
     assert numbers["work_sections"] == 10
-    assert numbers["create_subviews"] == 10
+    # P7-UI-2: Media jobs + Pipeline merged into one Media lane.
+    assert numbers["create_subviews"] == 9

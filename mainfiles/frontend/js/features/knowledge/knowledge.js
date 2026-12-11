@@ -20,7 +20,7 @@ import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '..
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
-import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 
 console.log('[Module] knowledge.js loaded');
 
@@ -49,20 +49,20 @@ const TYPE_COLORS = {
 // left Knowledge for Library (library.reference); D-TAB-3: 'Tools' is
 // 'Memory tools', matching the panel heading it already had.
 const SECTIONS = [
-  { id: 'graph', label: 'Graph', desc: 'A map of your memories, documents, code and chats. Select a node to see its details.' },
-  { id: 'memories', label: 'Memories', desc: 'Saved memories, observations and memory notes.' },
-  { id: 'learnings', label: 'Learnings', desc: 'Recorded decisions from earlier sessions — the next run starts from these, and a change that contradicts one is held until an override is recorded.' },
-  { id: 'files', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
-  { id: 'research', label: 'Research', desc: 'Start a research report and browse research jobs, sources and cited notes.' },
-  { id: 'projects', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
-  { id: 'notebooks', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
-  { id: 'learn', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
-  { id: 'tools', label: 'Memory tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
-  { id: 'pack', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
-  { id: 'crawl', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
+  { id: 'graph', group: 'primary', label: 'Graph', desc: 'A map of your memories, documents, code and chats. Select a node to see its details.' },
+  { id: 'memories', group: 'primary', label: 'Memories', desc: 'Saved memories, observations and memory notes.' },
+  { id: 'learnings', group: 'more', label: 'Learnings', desc: 'Recorded decisions from earlier sessions — the next run starts from these, and a change that contradicts one is held until an override is recorded.' },
+  { id: 'files', group: 'primary', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
+  { id: 'research', group: 'more', label: 'Research', desc: 'Start a research report and browse research jobs, sources and cited notes.' },
+  { id: 'projects', group: 'primary', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
+  { id: 'notebooks', group: 'primary', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
+  { id: 'learn', group: 'primary', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
+  { id: 'tools', group: 'more', label: 'Memory tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
+  { id: 'pack', group: 'more', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
+  { id: 'crawl', group: 'more', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
   // P3-38: watched folders — incremental KB sync (manual Sync now +
   // sync-on-create; no background watcher).
-  { id: 'sync', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are re-ingested.' },
+  { id: 'sync', group: 'more', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are re-ingested.' },
 ];
 
 // Each mounted Knowledge workspace owns its graph and outstanding reads.
@@ -165,7 +165,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
         <h4 class="kn-mem-label">Pinned facts</h4>
-        <p class="settings-hint">Facts Sangam always applies when the question is about them. Pinned facts are yours alone — another account never sees them.</p>
+        <p class="settings-hint">Facts Sangam always applies. Yours alone — no other account sees them.</p>
         <form class="kn-mem-controls" id="knPinForm">
           <input type="text" id="knPinText" class="provider-key-input flex-1" placeholder="A fact to pin, e.g. My preferred programming language is Python" aria-label="Fact to pin" required>
           <button type="submit" class="btn-secondary" id="knPinAddBtn">Pin fact</button>
@@ -188,7 +188,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe"></i> Add from URL</h3>
-        <p class="settings-hint">Ingest a public web page as a document. Only public http/https pages are fetched; private addresses and redirects are refused.</p>
+        <p class="settings-hint">Ingest a public web page. Private addresses and redirects are refused.</p>
         <form class="kn-mem-controls" id="knIngestForm">
           <input type="url" id="knIngestUrl" class="provider-key-input flex-1" placeholder="https://example.com/article" aria-label="URL to ingest" required>
           <button type="submit" class="btn-secondary" id="knIngestBtn">Ingest page</button>
@@ -262,7 +262,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <h3><i class="fa-solid fa-flask"></i> Memory &amp; Research</h3>
         <p class="settings-hint">Consolidated beliefs backed by evidence, research jobs with cited reports, workspace packs, and memory notes. Nothing here installs or runs remote code on its own.</p>
         <h4>Observations</h4>
-        <p class="settings-hint">A belief Sangam holds with its evidence attached. Supporting evidence strengthens it; contradicting evidence weakens it without erasing history.</p>
+        <p class="settings-hint">A belief with its evidence attached. Contradictions weaken it, never erase it.</p>
         <form class="kn-mem-controls" id="mrObsForm">
           <input type="text" id="mrObsClaim" class="provider-key-input flex-1" placeholder="A belief, e.g. I prefer concise answers" aria-label="Observation claim" required>
           <select id="mrObsKind" class="provider-key-input" aria-label="Observation kind">
@@ -283,7 +283,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </div>
         <div id="mrPackStatus" class="kn-mem-list"></div>
         <h4>Memory notes</h4>
-        <p class="settings-hint">Dated, typed Markdown notes in one browsable folder — memory you can read and correct by hand.</p>
+        <p class="settings-hint">Dated Markdown notes you can read and correct by hand.</p>
         <div id="mrNotesList" class="kn-mem-list"></div>
       </section>
     </div>`;
@@ -293,17 +293,31 @@ export async function renderKnowledgeTab(bodyEl) {
   // Memory & Research section is split across Memories / Research /
   // Workspace pack. (D-TAB-4: the Reference catalogue split out of this
   // section in the same move lives in Library now.) Nothing is removed.
-  const tabListHTML = `<div class="library-tabs" role="tablist" aria-label="Knowledge sections">
-        ${SECTIONS.map((s, i) => `
-          <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
-            data-knsection="${s.id}" aria-selected="${i === 0}">
+  // P7-UI-2 de-nest: six primary sections on one row; the rest group
+  // behind More (same buttons/ids — deep links and palette unchanged,
+  // the strip never wraps). Order: primary, More, grouped.
+  const ordered = [...SECTIONS.filter((s) => s.group === 'primary'),
+    ...SECTIONS.filter((s) => s.group === 'more')];
+  const tabBtn = (s) => `
+          <button class="library-tab${s.id === 'graph' ? ' active' : ''}" role="tab"
+            data-knsection="${s.id}" data-tab-group="${s.group}"
+            aria-selected="${s.id === 'graph'}">
             ${escapeHtml(s.label)}
-          </button>`).join('')}
+          </button>`;
+  const tabListHTML = `<div class="library-tabs sg-tabs-grouped" role="tablist" aria-label="Knowledge sections">
+        ${ordered.filter((s) => s.group === 'primary').map(tabBtn).join('')}
+        <button class="library-tab sg-tab-more" type="button" data-kn-more
+          aria-expanded="false" aria-label="More Knowledge sections">
+          <span data-more-label>More</span> <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </button>
+        ${ordered.filter((s) => s.group === 'more').map(tabBtn).join('')}
       </div>
       <div id="knSubBody"></div>`;
   bodyEl.querySelector('#knMcp').insertAdjacentHTML('afterend', tabListHTML);
   const subBody = bodyEl.querySelector('#knSubBody');
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'knsection', show);
+  const moreGroup = wireMoreGroup(bodyEl.querySelector('[role="tablist"]'),
+    bodyEl.querySelector('[data-kn-more]'), (tab) => tab.dataset.knsection);
   const mountedSections = new Set();
 
   const LOADERS = {
@@ -344,6 +358,7 @@ export async function renderKnowledgeTab(bodyEl) {
   async function show(id) {
     const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
     tabs.select(section.id);
+    moreGroup.sync(section.id);
     if (mountedSections.has(section.id)) {
       // Phase 3 P3-15: a lazily-loaded section refreshes on revisit so
       // a list changed elsewhere (e.g. an override recorded via the

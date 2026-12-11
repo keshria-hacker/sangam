@@ -16,51 +16,47 @@ console.log('[Module] media/studio.js loaded');
 
 export async function renderStudioSection(container) {
   container.innerHTML = `
-    <div class="studio-panel">
-      <section class="studio-tool" aria-labelledby="studioJobsTitle">
-      <h4 class="hub-section-title" id="studioJobsTitle">Advanced: multi-step jobs</h4>
-      <p class="settings-hint">Build a staged job: stages run in order, and a stage set to
-        pause waits for your approval before the next stage runs. Nothing here clones
-        a voice, makes video, or uses face identity — those requests are refused.</p>
-      <div class="studio-form">
-        <label class="settings-hint">Job kind
-          <select id="studioKind" class="provider-key-input">
-            <option value="tts">Voice a script (text → audio)</option>
-            <option value="image">Image (prompt → image)</option>
-            <option value="audiobook">Audiobook (chapters → audio)</option>
-          </select>
-        </label>
-        <textarea id="studioText" class="create-ed-input" rows="4" aria-label="Pipeline script or prompt"
-          placeholder="Text to voice, image prompt, or audiobook text…"></textarea>
-        <label class="settings-hint"><input type="checkbox" id="studioCheckpoint">
-          Pause for my approval between steps</label>
-        <button class="btn-primary btn-sm" id="studioCreate">Create pipeline job</button>
+    <div class="studio-panel sg-lane">
+      <section class="sg-panel sg-prompt-panel" aria-labelledby="studioJobsTitle">
+      <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioJobsTitle">New pipeline job</h3></div>
+      <textarea id="studioText" class="sg-prompt-box" rows="4" aria-label="Pipeline script or prompt"
+        placeholder="Describe it — text to voice, an image prompt, or audiobook text…"></textarea>
+      <div class="sg-prompt-row">
+        <select id="studioKind" class="provider-key-input" aria-label="Pipeline job kind">
+          <option value="tts">Voice a script</option>
+          <option value="image">Image</option>
+          <option value="audiobook">Audiobook</option>
+        </select>
+        <label class="kn-toggle"><input type="checkbox" id="studioCheckpoint">
+          Pause for approval between steps</label>
+        <button class="btn-primary" id="studioCreate">Create pipeline job</button>
       </div>
-      <div id="studioJobs"><p class="settings-hint">No pipeline jobs yet — create one above.</p></div>
+      <p class="settings-hint">Stages run in order. No voice cloning, video, or face identity.</p>
       </section>
-      <section class="studio-tool" aria-labelledby="studioDiagramTitle">
-      <h4 class="hub-section-title" id="studioDiagramTitle">Diagram check</h4>
-      <p class="settings-hint">Paste a typed diagram (architecture, ERD, sequence, workflow,
-        timeline) as JSON to validate it, or check a layout's 4px grid and overlap.</p>
+      <section class="sg-panel" aria-label="Pipeline gallery">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3></div>
+        <div id="studioJobs" class="sg-gallery"><p class="settings-hint">No pipeline jobs yet — create one above.</p></div>
+      </section>
+      <details class="sg-panel sg-panel-collapse">
+      <summary id="studioDiagramTitle">Diagram check</summary>
+      <p class="settings-hint">Validate a typed diagram JSON, or check a layout grid.</p>
       <div class="studio-form">
         <textarea id="studioDiagram" class="create-ed-input" rows="3" aria-label="Diagram JSON"
           placeholder='{"schema_version": 1, "diagram_type": "erd", "meta": {"title": "…", "evidence": "illustrative"}, "tables": []}'></textarea>
         <button class="btn-secondary btn-sm" id="studioValidate">Validate diagram</button>
         <pre id="studioValidateOut" class="settings-hint" role="status"></pre>
       </div>
-      </section>
-      <section class="studio-tool" aria-labelledby="studioDubTitle">
-      <h4 class="hub-section-title" id="studioDubTitle">Subtitles for video</h4>
-      <p class="settings-hint">Subtitles for video fits a script onto timed subtitle segments and
-        exports SRT, VTT and word-level ASS. It needs timed segments — timings are never
-        invented. The Media jobs "dub" kind only voices a script; this section builds the timed subtitles.</p>
+      </details>
+      <details class="sg-panel sg-panel-collapse">
+      <summary id="studioDubTitle">Subtitles for video</summary>
+      <p class="settings-hint">Fit a script onto timed segments; exports SRT, VTT and ASS. Timings are never invented.</p>
       <div class="studio-form">
         <textarea id="studioDub" class="create-ed-input" rows="3" aria-label="Timed subtitle segments and script"
           placeholder='{"segments": [{"start": 0, "end": 2.5, "text": "Hello"}], "script": "Hello"}'></textarea>
         <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
         <pre id="studioDubOut" class="settings-hint" role="status"></pre>
       </div>
-      </section>
+      </details>
     </div>`;
 
   const select = (id) => container.querySelector(id);
@@ -147,7 +143,7 @@ export async function renderStudioSection(container) {
 
   function bindDraft({ buttonId, read, run, onError }) {
     const button = select(buttonId);
-    const form = button.closest('.studio-form');
+    const form = button.closest('.studio-form, .sg-prompt-panel');
     let saved = JSON.stringify(read());
     const update = () => setWorkspaceDraftStatus(form, JSON.stringify(read()) !== saved);
     form.addEventListener('input', update);
@@ -228,17 +224,20 @@ export async function renderStudioSection(container) {
         return;
       }
       jobs.innerHTML = staged.map((j) => `
-      <div class="hub-card">
-        <div class="hub-card-head"><strong>${escapeHtml(j.id)}</strong>
-          <span class="settings-hint">${escapeHtml(j.kind)} · ${escapeHtml(j.status)}</span></div>
-        <span class="settings-hint">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}))}</span>
+      <article class="sg-card">
+        <div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong>
+          <span class="kn-chip">${escapeHtml(j.status)}</span></div>
+        <div class="sg-card-body"><span class="settings-hint">Job ${escapeHtml(j.id)}</span>
+        <details><summary>Stage detail</summary><pre class="settings-hint">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}, null, 2))}</pre></details></div>
+        <div class="sg-card-foot">
         ${j.status === 'awaiting_approval'
           ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}">Approve &amp; continue</button>`
           : ''}
         ${['failed', 'cancelled'].includes(j.status)
           ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}">Retry job</button>`
           : ''}
-      </div>`).join('');
+        </div>
+      </article>`).join('');
       jobs.querySelectorAll('[data-retry-job]').forEach((b) => {
         const id = b.dataset.retryJob;
         b.disabled = activeRequests.has(id);

@@ -255,6 +255,7 @@ def _probe(frontend_url, backend_url, notes_dir) -> int:
             # ---- Check 1: watch the notes folder in the UI ----
             print("CHECK 1: watch the notes folder in the Knowledge UI")
             _open_tab(page, "knowledge", "button[data-knsection='graph']")
+            page.locator("[data-kn-more]").click()  # P7-UI-2 grouped strip
             page.locator("[data-knsection='sync']").click()
             expect(page.locator("[data-wf-form]")).to_be_visible(timeout=15000)
             page.locator("[data-wf-path]").fill("notes")

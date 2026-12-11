@@ -91,14 +91,49 @@ function slugify(name) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'theme';
 }
 
+// P7-UI-2 preset gallery: one-click looks before the token editor.
+// A preset is a theme mode + accent preset + token map applied through
+// the same validated settings the editor writes — OLED true black is
+// pure #000 surfaces, not a new theme mode, so saved themes, import/
+// export and the contrast guard all keep working unchanged.
+const THEME_PRESETS = [
+  { id: 'sangam-dark', label: 'Sangam Dark', theme: 'dark', accent: 'amber',
+    tokens: {}, swatches: ['#171512', '#221E19', '#D99A62', '#F2EAD9'] },
+  { id: 'paper-light', label: 'Paper Light', theme: 'light', accent: 'amber',
+    tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#96501A', '#2B2118'] },
+  { id: 'oled-black', label: 'OLED true black', theme: 'dark', accent: 'teal',
+    tokens: { '--bg-base': '#000000', '--bg-surface': '#000000',
+      '--bg-elevated': '#0A0A0A', '--bg-elevated-2': '#111111',
+      '--bg-elevated-3': '#161616', '--bg-hover': '#1A1A1A',
+      '--bg-active': '#222222', '--code-block-bg': '#000000',
+      '--border-soft': '#262626', '--border': '#333333' },
+    swatches: ['#000000', '#0A0A0A', '#72DEC8', '#FFFFFF'] },
+  { id: 'midnight', label: 'Midnight', theme: 'dark', accent: 'blue',
+    tokens: { '--bg-base': '#0B1220', '--bg-surface': '#101A2E',
+      '--bg-elevated': '#16233C', '--bg-elevated-2': '#1C2C4A' },
+    swatches: ['#0B1220', '#16233C', '#8EC0FF', '#E8EEF7'] },
+  { id: 'warm-sepia', label: 'Warm Sepia', theme: 'light', accent: 'amber',
+    tokens: { '--bg-base': '#F7EFE3', '--bg-surface': '#FDF8EF',
+      '--bg-elevated': '#FFFFFF', '--bg-elevated-2': '#F1E4D0' },
+    swatches: ['#F7EFE3', '#FFFFFF', '#96501A', '#3A2A1A'] },
+  { id: 'high-contrast', label: 'High contrast', theme: 'contrast', accent: 'blue',
+    tokens: {}, swatches: ['#000000', '#1A1A1A', '#8EC0FF', '#FFFFFF'] },
+];
+const QUICK_CORNERS = [
+  { id: 'sharp', label: 'Sharp', tokens: { '--radius-md': '4px', '--radius-lg': '6px', '--radius-xl': '8px' } },
+  { id: 'default', label: 'Default', tokens: {} },
+  { id: 'round', label: 'Round', tokens: { '--radius-md': '20px', '--radius-lg': '26px', '--radius-xl': '32px' } },
+];
+
 export function renderThemeTokensSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-palette"></i> Theme Studio</h3>
-    <p class="settings-hint">Design your theme: pick colours and corner radii, see them live on the preview below, and save named themes to come back to.</p>
+    <h3 class="sp-section-title"><i class="fa-solid fa-palette"></i> Theme</h3>
+    <div data-preset-gallery></div>
+    <div data-quick-mix></div>
     <details class="advanced-section"><summary>Accepted formats</summary>
-    <p class="settings-hint">Colours accept #rgb, #rrggbb, rgb(), rgba(), hsl() or hsla(); radii accept px or rem (up to 999px). Setting an accent derives its soft variant and text-on-accent automatically unless you set those too. Overrides apply immediately and survive theme switches; clearing one restores the theme default.</p>
+    <p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Radii: px or rem. Clearing an override restores the preset.</p>
     </details>
     <div class="studio-preview" data-studio-preview aria-label="Theme preview">
       <button type="button" class="btn-primary">Accent button</button>
@@ -109,7 +144,7 @@ export function renderThemeTokensSection(container) {
     </div>
     <div class="studio-accent" data-accent-section>
       <h4 class="sp-section-subtitle">Accent</h4>
-      <p class="settings-hint">Pick any accent colour — it applies everywhere, in both themes. Its softer variant and the text on it are derived automatically and always clear the WCAG AA contrast minimum. Or pick a preset: Amber, Blue or Teal, each with its own light and dark shade.</p>
+      <p class="settings-hint">Any colour, both themes. Soft variant and text-on-accent derive automatically (WCAG AA).</p>
       <div class="studio-row studio-accent-row">
         <input type="color" data-accent-picker aria-label="Pick accent colour" class="studio-picker">
         <input type="text" data-accent-input aria-label="Accent colour (hex or rgb)"
@@ -123,9 +158,9 @@ export function renderThemeTokensSection(container) {
     </div>
     <p class="settings-hint studio-warning" data-contrast-warnings role="status" hidden></p>
     <div data-saved-themes></div>
-    <div class="studio-import-export">
-      <h4 class="sp-section-subtitle">Import / export</h4>
-      <p class="settings-hint">Export the current theme or a saved theme as JSON; import a theme file or pasted JSON. An import with an unknown field or an invalid value is refused with a named error — nothing is silently dropped.</p>
+    <details class="sg-panel-collapse studio-import-export">
+      <summary class="sp-section-subtitle">Import / export</summary>
+      <p class="settings-hint">Theme JSON in or out. Invalid imports are refused with a named error.</p>
       <div class="studio-row">
         <button type="button" class="btn-secondary btn-sm" data-export-current-download>Download current theme</button>
         <button type="button" class="btn-secondary btn-sm" data-export-current-copy>Copy current theme</button>
@@ -139,8 +174,11 @@ export function renderThemeTokensSection(container) {
         <button type="button" class="btn-secondary btn-sm" data-import-paste-btn>Import pasted theme</button>
       </div>
       <p class="settings-hint" data-import-status role="status" hidden></p>
-    </div>
-    <div class="sp-section-body" data-tokens-body></div>
+    </details>
+    <details class="sg-panel-collapse" data-token-editor>
+      <summary class="sp-section-subtitle">Fine-tune tokens</summary>
+      <div class="sp-section-body" data-tokens-body></div>
+    </details>
     <p class="settings-hint" data-tokens-error role="status" hidden></p>
     <div class="studio-row">
       <button type="button" class="btn-secondary btn-sm" data-tokens-reset-all>Reset all tokens to preset defaults</button>
@@ -337,7 +375,7 @@ export function renderThemeTokensSection(container) {
     }).join('');
     savedEl.innerHTML = `
       <h4 class="sp-section-subtitle">Saved themes</h4>
-      <p class="settings-hint">Named themes are saved with your settings. Applying one restores its colours, radii, theme mode and accent preset (a theme saved before accent capture leaves your preset alone).</p>
+      <p class="settings-hint">Applying a saved theme restores colours, radii, mode and accent.</p>
       ${store.themes.length ? rows : '<p class="settings-hint" data-saved-empty>No saved themes yet — design one above and save it here.</p>'}
       <div class="studio-row">
         <input type="text" data-saved-name placeholder="Name for the current theme" aria-label="Name for the current theme"
@@ -637,7 +675,73 @@ export function renderThemeTokensSection(container) {
     });
   }
 
+
+  function presetIsCurrent(preset) {
+    const stored = readStoredMap();
+    const keys = Object.keys(preset.tokens);
+    return (getSetting('theme') || 'dark') === preset.theme
+      && Object.keys(stored).length === keys.length
+      && keys.every((k) => stored[k] === preset.tokens[k]);
+  }
+
+  function renderPresetGallery() {
+    const host = wrap.querySelector('[data-preset-gallery]');
+    host.innerHTML = `
+      <div class="sg-preset-grid" role="group" aria-label="Theme presets">
+        ${THEME_PRESETS.map((preset) => `
+          <button type="button" class="sg-preset-card" data-theme-preset="${preset.id}"
+            aria-pressed="${presetIsCurrent(preset)}">
+            <span class="sg-preset-swatches" aria-hidden="true">
+              ${preset.swatches.map((c) => `<span style="background:${c}"></span>`).join('')}
+            </span>
+            <span class="sg-preset-label">${escapeHtml(preset.label)}</span>
+            ${presetIsCurrent(preset) ? '<span class="kn-chip">Current</span>' : ''}
+          </button>`).join('')}
+      </div>
+      <p class="settings-hint">Applying a preset replaces custom token overrides — save your theme first to keep it.</p>`;
+    host.querySelectorAll('[data-theme-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = THEME_PRESETS.find((x) => x.id === btn.dataset.themePreset);
+        if (!preset) return;
+        setSetting('theme', preset.theme);
+        setSetting('accentColor', preset.accent);
+        writeTokens({ ...preset.tokens });
+        showToast({ type: 'success', title: `Theme: ${preset.label}` });
+        render();
+      });
+    });
+    const mix = wrap.querySelector('[data-quick-mix]');
+    const density = getSetting('density') || 'comfortable';
+    mix.innerHTML = `
+      <div class="sg-quick-mix">
+        <span class="sg-quick-mix-label">Quick mix</span>
+        <span class="sg-segmented" role="group" aria-label="Density">
+          ${['compact', 'comfortable', 'roomy'].map((d) => `
+            <button type="button" class="sg-segment" data-quick-density="${d}"
+              aria-pressed="${density === d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}
+        </span>
+        <span class="sg-segmented" role="group" aria-label="Corners">
+          ${QUICK_CORNERS.map((c) => `
+            <button type="button" class="sg-segment" data-quick-corners="${c.id}">${c.label}</button>`).join('')}
+        </span>
+      </div>`;
+    mix.querySelectorAll('[data-quick-density]').forEach((btn) => {
+      btn.addEventListener('click', () => { setSetting('density', btn.dataset.quickDensity); render(); });
+    });
+    mix.querySelectorAll('[data-quick-corners]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const corner = QUICK_CORNERS.find((c) => c.id === btn.dataset.quickCorners);
+        const next = readStoredMap();
+        for (const name of ['--radius-md', '--radius-lg', '--radius-xl']) delete next[name];
+        Object.assign(next, corner.tokens);
+        writeTokens(next);
+        render();
+      });
+    });
+  }
+
   function render() {
+    renderPresetGallery();
     renderSavedThemes();
     renderTokens();
     renderAccent();
@@ -717,7 +821,7 @@ export function renderThemeTokensSection(container) {
       return;
     }
     const key = e.detail?.key;
-    if (key === 'customThemeTokens' || key === 'savedThemes' || key === 'theme' || key === 'accentColor' || key === '*') render();
+    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', '*'].includes(key)) render();
   });
 
   render();

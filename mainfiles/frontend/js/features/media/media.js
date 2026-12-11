@@ -10,7 +10,6 @@
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] media.js loaded');
 
@@ -18,73 +17,42 @@ console.log('[Module] media.js loaded');
 // creation and tracking in one surface. The Runs tab keeps only a
 // labelled link to this tab.
 export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
+  // P7-UI-2 prompt-first lane: composer panel first, gallery below.
+  // The old Create/Track inner tab row is gone — tracking is the
+  // gallery on the same surface. initialTab='track' scrolls to it.
   bodyEl.innerHTML = `
-    <div class="library">
-      <p class="settings-hint">Long media work runs as a background job — start one below, watch it under Track, and collect the result when it finishes.</p>
-      <div class="library-tabs" role="tablist" aria-label="Media job sections">
-        <button class="library-tab${initialTab === 'create' ? ' active' : ''}" role="tab"
-          data-mediatab="create" aria-selected="${initialTab === 'create'}">Create</button>
-        <button class="library-tab${initialTab === 'track' ? ' active' : ''}" role="tab"
-          data-mediatab="track" aria-selected="${initialTab === 'track'}">Track</button>
-      </div>
-      <div id="mjTabHost"></div>
+    <div class="library sg-lane">
+      <div data-media-panel="create"></div>
+      <div data-media-panel="track"></div>
     </div>`;
-
-  const host = bodyEl.querySelector('#mjTabHost');
-  const panels = new Map();
-  const show = (id) => {
-    tabs.select(id);
-    if (id === 'track' && panels.has('track')) loadJobs(bodyEl);
-    return panels.get(id);
-  };
-  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), host, 'mediatab', show);
-  const createPanel = document.createElement('div');
-  createPanel.dataset.mediaPanel = 'create';
-  tabs.panel('create').append(createPanel);
-  panels.set('create', createPanel);
-  const trackPanel = document.createElement('div');
-  trackPanel.dataset.mediaPanel = 'track';
-  tabs.panel('track').append(trackPanel);
-  panels.set('track', trackPanel);
-  renderCreatePanel(bodyEl, createPanel, () => tabs.select('track'));
-  renderTrackPanel(bodyEl, trackPanel, () => tabs.select('create'));
-  if (initialTab === 'track') {
-    tabs.select('track');
-    loadJobs(bodyEl);
-  } else {
-    loadJobs(bodyEl);
-  }
+  const createPanel = bodyEl.querySelector('[data-media-panel="create"]');
+  const trackPanel = bodyEl.querySelector('[data-media-panel="track"]');
+  const goGallery = () => trackPanel.scrollIntoView({ block: 'start' });
+  const goCreate = () => bodyEl.querySelector('#mjText')?.focus();
+  renderCreatePanel(bodyEl, createPanel, goGallery);
+  renderTrackPanel(bodyEl, trackPanel, goCreate);
+  loadJobs(bodyEl);
+  if (initialTab === 'track') goGallery();
 }
 
 function renderCreatePanel(bodyEl, panel, goTrack) {
   panel.innerHTML = `
-      <section>
-        <h3>Create media job</h3>
-        <div class="kn-mem-controls">
+      <section class="sg-panel sg-prompt-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">New media job</h3></div>
+        <textarea id="mjText" class="sg-prompt-box" rows="3"
+          placeholder="Describe it — text to voice, an image prompt, or an audio media id to transcribe…"
+          aria-label="Media job input"></textarea>
+        <div class="sg-prompt-row">
           <select id="mjKind" class="provider-key-input" aria-label="Media job kind">
             <option value="tts">Text to speech</option>
-            <option value="dub">Voice a script (subtitles are in Pipeline)</option>
+            <option value="dub">Voice a script</option>
             <option value="transcribe">Transcribe audio</option>
             <option value="image">Generate image</option>
           </select>
-          <input type="text" id="mjText" class="provider-key-input flex-1" placeholder="Text, prompt, or audio media id…" aria-label="Media job input">
-          <button class="btn-secondary" id="mjCreateBtn">Create job</button>
+          <button class="btn-primary" id="mjCreateBtn">Create job</button>
         </div>
         <div id="mjCreateStatus" class="settings-hint" role="status"></div>
-      </section>
-      <section>
-        <h3>Recent jobs</h3>
-        <div id="mjRecentList" class="kn-mem-list"><p class="settings-hint">Loading…</p></div>
-        <button class="btn-secondary btn-sm" type="button" data-mj-track>See all jobs in Track</button>
       </section>`;
-
-  panel.querySelector('[data-mj-track]')?.addEventListener('click', () => goTrack());
-  // D-P4-A1-3: the recent-list error state carries a Retry button; it is
-  // re-created on every loadRecentJobs render, so the click is delegated.
-  panel.addEventListener('click', (event) => {
-    if (event.target.closest('[data-mj-recent-retry]')) loadJobs(bodyEl);
-  });
-
   const kindInput = panel.querySelector('#mjKind');
   const textInput = panel.querySelector('#mjText');
   const create = panel.querySelector('#mjCreateBtn');
@@ -150,17 +118,16 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
 
 function renderTrackPanel(bodyEl, panel, goCreate) {
   panel.innerHTML = `
-      <section>
-        <h3>Jobs</h3>
-        <div id="mjList" class="kn-mem-list"></div>
+      <section class="sg-panel" data-mj-gallery>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3>
+          <button class="btn-secondary btn-sm" type="button" data-mj-refresh-all>Refresh</button>
+        </div>
+        <div id="mjList" class="sg-gallery"></div>
       </section>`;
-  // The empty state (rendered by loadJobs) carries its own action —
-  // a button back to the Create tab. It is re-created on every list
-  // render, so the click is handled by delegation on the panel.
-  // D-P4-A1-3: same delegation serves the error state's Retry button.
   panel.addEventListener('click', (event) => {
     if (event.target.closest('[data-mj-create]')) goCreate();
     if (event.target.closest('[data-mj-retry]')) loadJobs(bodyEl);
+    if (event.target.closest('[data-mj-refresh-all]')) loadJobs(bodyEl);
   });
 }
 
@@ -241,26 +208,6 @@ function watchJob(bodyEl, statusEl, jobId) {
   }, 2000);
 }
 
-// D-POL-2 (R-53): the Create sub-tab shows the existing jobs too,
-// as a compact read-only list - the Track tab keeps the full list
-// with Retry/Refresh. Refreshed whenever loadJobs runs.
-async function loadRecentJobs(bodyEl) {
-  const box = bodyEl.querySelector('#mjRecentList');
-  if (!box || !box.isConnected) return;
-  try {
-    const data = await (await apiFetch('/media-jobs')).json();
-    const jobs = (data.jobs || []).slice(0, 5);
-    if (!jobs.length) {
-      box.innerHTML = '<p class="settings-hint">No media jobs yet.</p>';
-      return;
-    }
-    box.innerHTML = jobs.map((j) => `<div class="kn-mem"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}</span></div>`).join('');
-  } catch {
-    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not load recent jobs.</p>'
-      + '<button class="btn-secondary btn-sm" type="button" data-mj-recent-retry>Retry</button>';
-  }
-}
-
 async function loadJobs(bodyEl) {
   const box = bodyEl.querySelector('#mjList');
   const current = String(Number(box.dataset.loadVersion || '0') + 1);
@@ -286,13 +233,12 @@ async function loadJobs(bodyEl) {
       // REF-9 (principle 4): the empty state names the job, the one
       // action that fills it, and where that action lives — in the
       // empty state itself. One wording: the Runs mirror is gone.
-      box.innerHTML = '<p class="settings-hint">No media jobs yet — create one in the Create tab.</p>'
-        + '<button class="btn-primary btn-sm" type="button" data-mj-create>Create a media job</button>';
+      box.innerHTML = '<div class="sg-empty"><p>No media jobs yet. Your results will collect here.</p>'
+        + '<div class="sg-empty-actions"><button class="btn-secondary btn-sm" type="button" data-mj-create>Create a media job</button></div></div>';
       restoreListFocus(bodyEl, box);
       // D-P4-A1-3: the early return below used to skip loadRecentJobs,
       // so "Recent jobs" stayed on "Loading…" forever on an account
       // with no jobs. The recent list loads on every path out of here.
-      void loadRecentJobs(bodyEl);
       return;
     }
     box.innerHTML = jobs.map((j) => {
@@ -303,10 +249,10 @@ async function loadJobs(bodyEl) {
       if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<br><img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
       if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
       if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
-      return `<div class="kn-mem" data-job-id="${escapeHtml(j.id)}"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}${resultHtml}</span>
+      return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot">
         ${['failed', 'cancelled'].includes(j.status)
-          ? `<button class="btn-secondary mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Retry</button>` : ''}
-        <button class="btn-secondary mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Refresh</button></div>`;
+          ? `<button class="btn-secondary btn-sm mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Retry</button>` : ''}
+        <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Refresh</button></div></article>`;
     }).join('');
     box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
       btn.addEventListener('click', () => loadJobs(bodyEl));
@@ -344,7 +290,6 @@ async function loadJobs(bodyEl) {
       restoreListFocus(bodyEl, box);
     }
   }
-  void loadRecentJobs(bodyEl);
 }
 
 // SG-0033: after a list re-render, return focus to the same job's

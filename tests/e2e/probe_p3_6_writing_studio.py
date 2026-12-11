@@ -274,6 +274,7 @@ def _probe(frontend_url, backend_url) -> int:
                 "async () => { const {openToolTab} = await import('/js/features/tabs/tabs.js');"
                 " openToolTab('create'); }"
             )
+            page.locator('[data-create-more]').click()  # P7-UI-2 grouped lane
             expect(page.locator('[data-createsub="writing"]')).to_be_visible(timeout=15000)
             page.locator('[data-createsub="writing"]').click()
             expect(page.locator("[data-ws-purge-input]")).to_be_visible(timeout=15000)

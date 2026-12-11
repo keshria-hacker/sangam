@@ -2559,13 +2559,12 @@ def verify_ref9_canonical_lists(page, url):
     assert body.inner_text().count('REF-9 probe document') == 1
     assert body.inner_text().count('REF-9 probe diagram') == 1
     expect(body.get_by_role('button', name='Delete stale artifacts')).to_be_visible()
-    # Media jobs: creation and tracking in one surface, jobs on Track.
+    # P7-UI-2 Media lane: prompt-first composer, gallery below (no
+    # inner Create/Track tab row).
     page.evaluate("tabs.openToolTab('create.media')")
-    expect(body.get_by_role('tab', name='Media jobs')).to_have_attribute('aria-selected', 'true', timeout=10000)
-    expect(body.get_by_role('tab', name='Create')).to_be_visible()
-    expect(body.get_by_role('tab', name='Track')).to_be_visible()
+    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(body.get_by_role('heading', name='Gallery')).to_be_visible()
     assert 'Track all jobs in Work' not in body.inner_text()
-    body.get_by_role('tab', name='Track').click()
     page.wait_for_timeout(600)
     assert 'succeeded' in body.inner_text()
     assert 'Fixture image failure' in body.inner_text()
@@ -2604,12 +2603,10 @@ def verify_ref9_empty_states(page, url):
     page.wait_for_timeout(600)
     assert 'No artifacts yet. Create one from the Create hub or an agent run.' in body.inner_text()
     page.evaluate("tabs.openToolTab('create.media')")
-    expect(body.get_by_role('tab', name='Media jobs')).to_have_attribute('aria-selected', 'true', timeout=10000)
-    body.get_by_role('tab', name='Track').click()
+    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No media jobs yet — create one in the Create tab.' in body.inner_text()
+    assert 'No media jobs yet. Your results will collect here.' in body.inner_text()
     body.get_by_role('button', name='Create a media job').click()
-    expect(body.get_by_role('tab', name='Create')).to_have_attribute('aria-selected', 'true')
     expect(body.get_by_role('button', name='Create job')).to_be_visible()
     page.evaluate("tabs.openToolTab('work.workflows')")
     expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
@@ -10031,7 +10028,7 @@ def verify_knowledge_state(page, url):
     url_field.press('Enter')
     expect(ingest).to_have_attribute('data-workspace-pending-action', '')
     url_field.fill('https://example.com/latest')
-    a.locator('[data-knsection="tools"]').click()
+    a.locator('[data-kn-more]').click(); a.locator('[data-knsection="tools"]').click()  # P7-UI-2 grouped
     extract = a.locator('#memv2ExtractForm')
     text = extract.get_by_role('textbox', name='Text to extract facts from')
     text.fill('Fixture research text')
@@ -10050,7 +10047,7 @@ def verify_knowledge_state(page, url):
     page.evaluate("knowledgeWrites[1].resolve(new Response(JSON.stringify({model_used:false,saved:0})))")
     expect(a.locator('#memv2ExtractResults')).to_contain_text('No model is configured')
     # REF-6: to_have_value needs the field visible — back to the Tools tab.
-    a.locator('[data-knsection="tools"]').click()
+    a.locator('[data-kn-more]').click(); a.locator('[data-knsection="tools"]').click()  # P7-UI-2 grouped
     expect(text).to_have_value('Fixture research text')
     extract.get_by_role('button', name='Extract facts').press('Enter')
     page.evaluate('''knowledgeWrites[2].resolve(new Response(JSON.stringify({
@@ -10092,7 +10089,7 @@ def verify_knowledge_state(page, url):
     # is deleted). It drives the same POST /research/jobs + /run flow and
     # the same retry-saved-job behaviour; the question is a textarea, so
     # the test clicks Run research instead of pressing Enter.
-    a.locator('[data-knsection="research"]').click()
+    a.locator('[data-kn-more]').click(); a.locator('[data-knsection="research"]').click()  # P7-UI-2 grouped
     question = a.get_by_role('textbox', name='Research question')
     research = a.locator('[data-research-form]')
     # The status line is a sibling of the form, not inside it.
@@ -11591,7 +11588,9 @@ def verify_studio_pipeline_job_close(page, url):
           tabs.openToolTab('create.studio');
         }''')
         body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-create-panel="studio"]')
+        # P7-UI-2: Pipeline merged into the Media lane; the pending
+        # marker lives on the pipeline host inside the media panel.
+        section = page.locator('[data-media-host="pipeline"]')
         # D-POL-5 (R-20): the pipeline form sits above the jobs list now —
         # no longer hidden in a collapsed <details>.
         expect(body.get_by_role('button', name='Create pipeline job')).to_be_visible()
@@ -13234,7 +13233,7 @@ def verify_knowledge_crawl_close(page, url):
     }''')
     body = page.locator('#toolViewBody .knowledge-view')
     # REF-6: the crawl form lives in the Crawl tab, not on the landing view.
-    body.locator('[data-knsection="crawl"]').click()
+    body.locator('[data-kn-more]').click(); body.locator('[data-knsection="crawl"]').click()  # P7-UI-2 grouped
     form = body.locator('#knCrawlForm')
     expect(form.get_by_role('textbox', name='Seed URL to crawl')).to_be_visible()
     # Without the approval tick nothing is sent.
@@ -14300,6 +14299,9 @@ def verify_theme_tokens(page, url):
             renderThemeTokensSection(document.querySelector('#tokensTest'));
         }''')
         root = page.locator('#tokensTest')
+        # P7-UI-2: preset gallery first; token editor collapsed.
+        expect(root.locator('[data-theme-preset="oled-black"]')).to_be_visible()
+        root.locator('[data-token-editor] > summary').click()
         expect(root.locator('[data-token-input]')).to_have_count(40)
         print('PASS: Theme tokens section lists 40 overridable token inputs (the --accent row lives in the Accent section)')
 
@@ -16490,12 +16492,14 @@ def main():
             page.route(media_route, route_media_studio)
             try:
                 page.evaluate("tabs.openToolTab('create')")
-                create.locator('[data-createsub="studio"]').click()
-                studio = create.locator('[data-create-panel="studio"]')
+                create.locator('[data-createsub="media"]').click()
+                create.locator('[data-media-mode="pipeline"]').click()
+                studio = create.locator('[data-media-host="pipeline"]')
                 script = studio.get_by_role('textbox', name='Pipeline script or prompt')
                 script.fill('A benign audiobook story')
                 studio.locator('#studioKind').select_option('audiobook')
                 studio.get_by_role('checkbox', name='Pause for my approval between steps').check()
+                studio.locator('summary', has_text='Subtitles for video').click()
                 subtitles = studio.get_by_role('textbox', name='Timed subtitle segments and script')
                 subtitles.fill('Unfinished subtitle source')
                 with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/media-jobs')):
@@ -16507,7 +16511,7 @@ def main():
                 create.locator('[data-createsub="documents"]').click()
                 expect(studio).to_be_hidden()
                 pipeline_requests[0].fulfill(json={'id': 'pipeline-fixture', 'status': 'pending'})
-                create.locator('[data-createsub="studio"]').click()
+                create.locator('[data-createsub="media"]').click()
                 expect(script).to_have_value('Keep a newer script')
                 expect(subtitles).to_have_value('Unfinished subtitle source')
                 expect(studio.get_by_role('button', name='Create pipeline job')).to_be_enabled()

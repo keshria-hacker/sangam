@@ -131,6 +131,31 @@ const CUSTOM_SECTIONS = [
     terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp two factor 2fa authenticator recovery codes aliases' },
 ];
 
+// P7-UI-2 settings decomposition: the two worst categories split into
+// named sub-sections behind a sub-nav instead of one concatenated
+// scroll (Providers & routing was 125 buttons / 18 headings). Landing
+// shows one group; deep links, quick links and search land on the
+// group that owns their section (search still spans everything).
+const CATEGORY_GROUPS = {
+  models: [
+    { id: 'keys', label: 'Keys', sections: ['provider-keys', 'connectors'] },
+    { id: 'gateway', label: 'Gateway', sections: ['gateway'],
+      schemaKeys: ['gatewayAliases'] },
+    { id: 'routing', label: 'Routing', sections: ['routes', 'eval-tasks'],
+      schemaKeys: ['routingRules', 'modelCombos', 'modelAliases', 'routingCostCapUsd'] },
+    { id: 'catalog', label: 'Catalog', sections: ['model-catalog'] },
+    { id: 'local', label: 'Local models', sections: ['model-fit'] },
+    { id: 'diagnostics', label: 'Diagnostics', sections: ['doctor'] },
+  ],
+  general: [
+    { id: 'basics', label: 'Basics', sections: ['about', 'shortcuts'],
+      schemaKeys: ['language', 'customShortcuts'] },
+    { id: 'notifications', label: 'Notifications', sections: ['gotify', 'notify-channels'] },
+    { id: 'presets', label: 'Presets', sections: ['presets', 'setup-presets'] },
+    { id: 'backups', label: 'Backups', sections: ['backups'] },
+  ],
+};
+
 // REF-5 (D-REF-5-A1): the most-used custom sections as first-class
 // sidebar entries. Each jumps straight to its section (same path as a
 // search result); the sections themselves stay in their categories, so
@@ -420,6 +445,7 @@ document.addEventListener('sangam:settings-save-state', renderSaveStatus);
 export function renderSettingsPage(bodyEl) {
   let activeCategory = 'general';
   let activeSection = null;
+  const activeGroup = {}; // category -> group id (P7-UI-2 sub-nav)
   let query = '';
   let connectorSearch;
   const sectionReady = new WeakMap();
@@ -542,6 +568,10 @@ export function renderSettingsPage(bodyEl) {
   function showCategory(category, sectionId, selector) {
     activeCategory = category;
     activeSection = sectionId || null;
+    if (sectionId && CATEGORY_GROUPS[category]) {
+      const owner = CATEGORY_GROUPS[category].find((g) => g.sections.includes(sectionId));
+      if (owner) activeGroup[category] = owner.id;
+    }
     query = '';
     searchInput.value = '';
     renderCats();
@@ -596,10 +626,14 @@ export function renderSettingsPage(bodyEl) {
 
   function renderList(targetSectionId) {
     listRevision++;
+    listEl.dataset.category = query ? 'search' : activeCategory;
     rowsEl.replaceChildren();
     for (const host of [...customEl.children]) {
       if (host.querySelector('[data-workspace-draft="true"], [data-workspace-pending-action], [data-settings-retain]')) {
-        host.hidden = Boolean(query) || host.dataset.category !== activeCategory;
+        const grp = CATEGORY_GROUPS[activeCategory];
+        const inGroup = !grp || grp.find((g) => g.id === activeGroup[activeCategory])
+          ?.sections.includes(host.dataset.settingsSection);
+        host.hidden = Boolean(query) || host.dataset.category !== activeCategory || !inGroup;
       } else host.remove();
     }
     searchStatus.textContent = '';
@@ -649,6 +683,33 @@ export function renderSettingsPage(bodyEl) {
       // REF-4 (D-REF-15): friendly-editor-only keys have no schema row.
       defs = SETTINGS_SCHEMA.filter((s) => s.category === activeCategory && !FRIENDLY_EDITOR_ONLY_KEYS.has(s.key));
       titleEl.textContent = catLabel(activeCategory);
+      const groups = CATEGORY_GROUPS[activeCategory];
+      if (groups) {
+        if (!groups.some((g) => g.id === activeGroup[activeCategory])) {
+          activeGroup[activeCategory] = groups[0].id;
+        }
+        const group = groups.find((g) => g.id === activeGroup[activeCategory]);
+        defs = defs.filter((def) => (group.schemaKeys || []).includes(def.key));
+        const nav = document.createElement('nav');
+        nav.className = 'sp-subnav';
+        nav.setAttribute('aria-label', `${catLabel(activeCategory)} sections`);
+        for (const g of groups) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'sp-subnav-chip' + (g.id === group.id ? ' active' : '');
+          chip.dataset.settingsGroup = g.id;
+          chip.textContent = g.label;
+          if (g.id === group.id) chip.setAttribute('aria-current', 'page');
+          chip.addEventListener('click', () => {
+            activeGroup[activeCategory] = g.id;
+            activeSection = null;
+            renderList();
+            listEl.querySelector(`[data-settings-group="${g.id}"]`)?.focus({ preventScroll: true });
+          });
+          nav.append(chip);
+        }
+        rowsEl.append(nav);
+      }
     }
     for (const def of defs) {
       rowsEl.appendChild(settingRow(def));
@@ -676,7 +737,11 @@ export function renderSettingsPage(bodyEl) {
       }
     }
     // Phase 8 B2: custom sections migrated from the legacy modal.
-    renderCustomSections(customEl, activeCategory, targetSectionId);
+    const groups = CATEGORY_GROUPS[activeCategory];
+    const allowed = groups
+      ? new Set(groups.find((g) => g.id === activeGroup[activeCategory])?.sections || [])
+      : null;
+    renderCustomSections(customEl, activeCategory, targetSectionId, allowed);
     // D-STAB14-13: no version line here — the About section
     // (renderAboutSection, SG-0173) is the single home for version
     // info. Rendering it here too duplicated the exact text whenever
@@ -704,8 +769,9 @@ export function renderSettingsPage(bodyEl) {
     }
   }
 
-  function renderCustomSections(list, category, targetSectionId) {
-    for (const entry of CUSTOM_SECTIONS.filter((section) => section.category === category)) {
+  function renderCustomSections(list, category, targetSectionId, allowed = null) {
+    for (const entry of CUSTOM_SECTIONS.filter((section) => section.category === category
+      && (!allowed || allowed.has(section.id)))) {
       const retained = list.querySelector(`[data-settings-section="${CSS.escape(entry.id)}"]`);
       if (retained) {
         retained.hidden = false;

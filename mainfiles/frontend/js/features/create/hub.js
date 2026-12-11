@@ -9,7 +9,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
-import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 import { renderCodePreview, renderDiagram, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import {
   ARTIFACT_TWEAKS_MANIFEST,
@@ -951,31 +951,19 @@ function updatePreview(type, content, previewEl, language, artifactId = null) {
 // Image/Voice/Design were separate rail tabs; now they live here.
 // ---------------------------------------------------------------------------
 
+// P7-UI-2 lanes: six primary lanes on one row, the rest behind More.
+// Media jobs + Pipeline merged into the one Media lane (mode switch
+// inside); 'studio'/'pipeline' deep links land there (activator below).
 const CREATE_SUBVIEWS = [
-  { id: 'documents', label: 'Documents', icon: 'fa-file-lines' },
-  // Batch 7: editorial diagrams (catalogue, lint, brands, import, export).
-  { id: 'diagrams', label: 'Diagrams', icon: 'fa-diagram-project' },
-  { id: 'image',     label: 'Image',     icon: 'fa-image' },
-  { id: 'voice',     label: 'Voice',     icon: 'fa-microphone' },
-  { id: 'design',    label: 'Design',    icon: 'fa-palette' },
-  // Batch 1: media-job creation lives in Create; tracking lives in Work > Runs.
-  { id: 'media',     label: 'Media jobs', icon: 'fa-photo-film' },
-  // Batch 11: Pipeline is a SECTION inside Create (not a destination):
-  // one pipeline panel for image/audio/diagram/design stages.
-  // REF-13 (D-REF-8): the tab is labelled "Pipeline" — "Studio" named five
-  // different things, and the panel itself already calls its work pipeline jobs.
-  { id: 'studio',    label: 'Pipeline',   icon: 'fa-clapperboard' },
-  // Data-analysis workspace (SG-0701–SG-0710): a registry tab
-  // (create.data, promoted by REF-10/OQ-3) that shares the Create hub
-  // with the document/code editors; datasets, cleaning, statistics
-  // and charts live next to them.
-  { id: 'data',      label: 'Data',       icon: 'fa-table' },
-  // P3-6: Writing Studio — clean pasted text, tone rewrites, citations,
-  // code-comment rewrites (plain writing aids).
-  { id: 'writing',   label: 'Writing Studio', icon: 'fa-pen' },
-  // P3-41: Motion explainer studio — Manim-style scenes rendered to
-  // video, storyboard frames for review (manimgx inspect loop, ADAPT).
-  { id: 'motion',    label: 'Motion',    icon: 'fa-film' },
+  { id: 'documents', label: 'Documents', icon: 'fa-file-lines', group: 'primary' },
+  { id: 'image',     label: 'Image',     icon: 'fa-image', group: 'primary' },
+  { id: 'voice',     label: 'Voice',     icon: 'fa-microphone', group: 'primary' },
+  { id: 'design',    label: 'Design',    icon: 'fa-palette', group: 'primary' },
+  { id: 'media',     label: 'Media',     icon: 'fa-photo-film', group: 'primary' },
+  { id: 'data',      label: 'Data',      icon: 'fa-table', group: 'primary' },
+  { id: 'diagrams',  label: 'Diagrams',  icon: 'fa-diagram-project', group: 'more' },
+  { id: 'writing',   label: 'Writing',   icon: 'fa-pen', group: 'more' },
+  { id: 'motion',    label: 'Motion',    icon: 'fa-film', group: 'more' },
 ];
 
 // REF-13 (M-P30/C10): one line per making-surface, stating the job it does,
@@ -987,21 +975,29 @@ const CREATE_SUBVIEW_JOBS = {
   image: 'Generate images from a prompt, then edit and keep them in the gallery.',
   voice: 'Turn text into speech, and speech into text.',
   design: 'Describe a page and generate it, then refine it from the live preview.',
-  media: 'Create long media work as background jobs and collect the results here.',
-  studio: 'Run a staged pipeline — image, audio, diagram and design steps in one job.',
+  media: 'Prompt first: one media job, or a staged pipeline with approvals. Results collect in the gallery.',
   data: 'Explore CSV data — clean it, analyse it and chart it.',
-  writing: 'Clean pasted text, rewrite in a tone, build citations, rewrite code comments.',
-  motion: 'Make motion explainers — write a Manim scene, render it to video, review the storyboard frames.',
+  writing: 'Clean text, rewrite in a tone, build citations.',
+  motion: 'Motion explainers: write a scene, render video, review storyboard frames.',
 };
 
 /** Merged Create page — the rail 'Create' entry renders this. */
 export async function renderCreateHub(bodyEl) {
   bodyEl.innerHTML = `
     <div class="create-page">
-      <div class="library-tabs" role="tablist" aria-label="Create sections">
-        ${CREATE_SUBVIEWS.map((t, i) => `
-          <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
-            data-createsub="${t.id}" aria-selected="${i === 0}">
+      <div class="library-tabs sg-tabs-grouped" role="tablist" aria-label="Create sections">
+        ${CREATE_SUBVIEWS.filter((t) => t.group === 'primary').map((t) => `
+          <button class="library-tab${t.id === 'documents' ? ' active' : ''}" role="tab"
+            data-createsub="${t.id}" data-tab-group="primary" aria-selected="${t.id === 'documents'}">
+            <i class="fa-solid ${t.icon}"></i> ${t.label}
+          </button>`).join('')}
+        <button class="library-tab sg-tab-more" type="button" data-create-more
+          aria-expanded="false" aria-label="More Create sections">
+          <span data-more-label>More</span> <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </button>
+        ${CREATE_SUBVIEWS.filter((t) => t.group === 'more').map((t) => `
+          <button class="library-tab" role="tab"
+            data-createsub="${t.id}" data-tab-group="more" aria-selected="false">
             <i class="fa-solid ${t.icon}"></i> ${t.label}
           </button>`).join('')}
       </div>
@@ -1026,6 +1022,7 @@ export async function renderCreateHub(bodyEl) {
   const show = async (id) => {
     if (id === current) {
       tabs.select(id);
+      moreGroup.sync(id);
       return;
     }
     const previous = sections.get(current);
@@ -1050,23 +1047,40 @@ export async function renderCreateHub(bodyEl) {
     }
     current = id;
     tabs.select(id);
+    moreGroup.sync(id);
     const jobLine = bodyEl.querySelector('#createSubviewJob');
     if (jobLine) jobLine.textContent = CREATE_SUBVIEW_JOBS[id] || '';
     if (!sections.has(id)) mount(id);
   };
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'createsub', show);
+  const moreGroup = wireMoreGroup(bodyEl.querySelector('[role="tablist"]'),
+    bodyEl.querySelector('[data-create-more]'), (tab) => tab.dataset.createsub);
   // REF-9 (D-REF-17): the Runs tab links to media tracking, not just
   // to Media jobs — 'media-track' opens the media sub-view and then
   // selects its Track tab (the media panel mounts async, so poll for
   // the tab button the same way tabs.js polls for a section).
   registerSectionActivator('create', bodyEl, (section) => {
+    // P7-UI-2: Pipeline merged into Media — old deep links (palette
+    // create.studio, 'studio', 'pipeline') land on the Media lane in
+    // Pipeline mode instead of a separate sub-tab.
+    if (section === 'studio' || section === 'pipeline') {
+      show('media');
+      let attempts = 0;
+      const tryMode = () => {
+        const button = sections.get('media')?.querySelector('[data-media-mode="pipeline"]');
+        if (button) { button.click(); return; }
+        if (++attempts <= 25) setTimeout(tryMode, 120);
+      };
+      tryMode();
+      return;
+    }
     if (section === 'media-track') {
       show('media');
       let attempts = 0;
       const tryTrack = () => {
         const panel = sections.get('media');
-        const button = panel?.querySelector('[data-mediatab="track"]');
-        if (button) { button.click(); return; }
+        const gallery = panel?.querySelector('[data-mj-gallery]');
+        if (gallery) { gallery.scrollIntoView({ block: 'start' }); return; }
         if (++attempts <= 25) setTimeout(tryTrack, 120);
       };
       tryTrack();
@@ -1103,13 +1117,7 @@ async function renderCreateSubview(container, id) {
       if (!container.isConnected) return;
       return renderDesignTab(container);
     } else if (id === 'media') {
-      const { renderMediaTab } = await import('../media/media.js');
-      if (!container.isConnected) return;
-      await renderMediaTab(container);
-    } else if (id === 'studio') {
-      const { renderStudioSection } = await import('../media/studio.js');
-      if (!container.isConnected) return;
-      await renderStudioSection(container);
+      await renderMediaLane(container);
     } else if (id === 'data') {
       const { renderDataSection } = await import('./data_analysis.js');
       if (!container.isConnected) return;
@@ -1126,4 +1134,49 @@ async function renderCreateSubview(container, id) {
   } catch (err) {
     container.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;
   }
+}
+
+
+/** P7-UI-2 merged Media lane: Media jobs + Pipeline on one prompt-first
+ *  surface. A segmented mode switch (Single job | Pipeline) swaps the
+ *  two existing renderers, both kept mounted so drafts/jobs survive.
+ *  The gallery lives inside each mode (recent/all jobs as cards). */
+async function renderMediaLane(container) {
+  container.innerHTML = `
+    <div class="sg-lane">
+      <div class="sg-segmented" role="group" aria-label="Media mode">
+        <button type="button" class="sg-segment" data-media-mode="single" aria-pressed="true">Single job</button>
+        <button type="button" class="sg-segment" data-media-mode="pipeline" aria-pressed="false">Pipeline</button>
+      </div>
+      <div data-media-host="single"></div>
+      <div data-media-host="pipeline" hidden></div>
+    </div>`;
+  const hosts = {
+    single: container.querySelector('[data-media-host="single"]'),
+    pipeline: container.querySelector('[data-media-host="pipeline"]'),
+  };
+  const mounted = new Set();
+  async function mountMode(mode) {
+    if (mounted.has(mode)) return;
+    mounted.add(mode);
+    if (mode === 'single') {
+      const { renderMediaTab } = await import('../media/media.js');
+      if (container.isConnected) await renderMediaTab(hosts.single);
+    } else {
+      const { renderStudioSection } = await import('../media/studio.js');
+      if (container.isConnected) await renderStudioSection(hosts.pipeline);
+    }
+  }
+  function selectMode(mode) {
+    for (const btn of container.querySelectorAll('[data-media-mode]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.mediaMode === mode));
+    }
+    hosts.single.hidden = mode !== 'single';
+    hosts.pipeline.hidden = mode !== 'pipeline';
+    void mountMode(mode);
+  }
+  container.querySelectorAll('[data-media-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => selectMode(btn.dataset.mediaMode));
+  });
+  await mountMode('single');
 }
