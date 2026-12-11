@@ -12,12 +12,11 @@ export async function renderFilesWorkspace(body) {
   const destinationHintId = `files-destination-${++nextFilesWorkspace}`;
   body.innerHTML = `
     <section class="library files-workspace">
-      <h2>Files</h2>
       <div class="artifact-pages">
         <label>File scope
           <select class="provider-key-input" data-file-scope><option value="">All uploads</option></select>
         </label>
-        <button class="btn-secondary" type="button" data-project-refresh>Refresh project list</button>
+        <button class="btn-secondary" type="button" data-project-refresh>Refresh files</button>
       </div>
       <p class="settings-hint" aria-live="polite" data-project-status></p>
       <form class="artifact-pages" data-file-search>
@@ -54,7 +53,7 @@ export async function renderFilesWorkspace(body) {
   const input = form.querySelector('input');
   const scope = body.querySelector('[data-file-scope]');
   const projectStatus = body.querySelector('[data-project-status]');
-  const projectRefresh = body.querySelector('[data-project-refresh]');
+  const fileRefresh = body.querySelector('[data-project-refresh]');
   const upload = body.querySelector('[data-file-upload]');
   const fileInput = upload.querySelector('input');
   const uploadProject = upload.querySelector('select');
@@ -111,8 +110,8 @@ export async function renderFilesWorkspace(body) {
   }
 
   async function loadProjects() {
-    if (projectRefresh.getAttribute('aria-disabled') === 'true') return;
-    projectRefresh.setAttribute('aria-disabled', 'true');
+    if (fileRefresh.getAttribute('aria-disabled') === 'true') return;
+    fileRefresh.setAttribute('aria-disabled', 'true');
     projectStatus.textContent = 'Loading projects…';
     try {
       const { projects } = await (await apiFetch('/projects')).json();
@@ -127,16 +126,16 @@ export async function renderFilesWorkspace(body) {
       }
       for (const sync of linkControls.values()) sync(true);
       projectStatus.textContent = '';
-      projectRefresh.textContent = 'Refresh project list';
+      fileRefresh.textContent = 'Refresh files';
       syncWorkspace();
       if (selected !== scope.value) {
         browse();
       }
     } catch (error) {
       projectStatus.textContent = `Could not load projects. ${error.message}`;
-      projectRefresh.textContent = 'Retry loading projects';
+      fileRefresh.textContent = 'Refresh files';
     } finally {
-      projectRefresh.removeAttribute('aria-disabled');
+      fileRefresh.removeAttribute('aria-disabled');
     }
   }
 
@@ -582,7 +581,7 @@ export async function renderFilesWorkspace(body) {
     uploadStatus.textContent = '';
     syncWorkspace();
   });
-  projectRefresh.addEventListener('click', loadProjects);
+  fileRefresh.addEventListener('click', async () => { await loadProjects(); browse(); });
   fileRetry.addEventListener('click', () => {
     if (fileRetry.getAttribute('aria-disabled') !== 'true') showFiles({ retrying: true });
   });

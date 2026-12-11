@@ -24,7 +24,6 @@ const EMPTY = (text) => `<p class="settings-hint">${escapeHtml(text)}</p>`;
 export function renderDevQaPage(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
-      <h2>Dev &amp; QA</h2>
       <section>
         <h3>Workflow starters</h3>
         <p class="settings-hint">Copy a starter's JSON, then paste it into Create workflow in

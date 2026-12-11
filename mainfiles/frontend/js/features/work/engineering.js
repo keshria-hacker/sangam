@@ -26,8 +26,7 @@ export function setSpecPrefill(prefill) {
 
 export async function renderEngineeringPage(bodyEl) {
   bodyEl.innerHTML = `
-    <section class="library" aria-labelledby="engTitle">
-      <h2 id="engTitle">Engineering</h2>
+    <section class="library">
       <p class="settings-hint">Enforced workflow: challenge the idea, brainstorm, design, plan, subagent, two-stage review, finish. The subagent stage runs a linked team run when a model is configured, otherwise it records a marked handoff brief — never fabricated output.</p>
       <h3>New pipeline</h3>
       <form id="engCreateForm" class="field-stack">

@@ -121,6 +121,10 @@ const splitViews = new Set([
   DOCUMENTS_FEATURE, 'library.templates', 'library.skills', CHAT_WORKSPACE, CHAT_ATTACHMENT_WORKSPACE,
   'knowledge', 'work', 'knowledge.projects', 'knowledge.files', 'knowledge.research',
   'settings.models', 'work.artifacts',
+  // D-P4-A2-2: split works at destination granularity — a destination tab
+  // carries tool=<dest> and no featId, so every destination needs its
+  // own entry here ('work'/'knowledge' were already present).
+  'library', 'create', 'settings',
 ]);
 const wideWorkspace = matchMedia('(min-width: 1120px)');
 let besideTabId = null;
@@ -245,9 +249,21 @@ export function restoreWorkspaceSession(username) {
       for (const tab of openTabs) tab.pinned = saved.pinned.includes(tab.id);
     }
   } finally { restoring = false; }
-  switchTab(saved.active === 'main' || openTabs.some((tab) => tab.id === saved.active) ? saved.active : 'main');
+  // D-P4-A2-2: a saved feature tab restores as its destination tab — map a
+  // saved feat- tab id to the destination tab that now hosts that section.
+  // Tabs that were actually restored (per-document tabs, chat workspaces)
+  // keep their own id; only the missing ones are mapped.
+  const savedTabId = (id) => {
+    if (typeof id !== 'string') return id;
+    if (id === 'main' || openTabs.some((tab) => tab.id === id)) return id;
+    const match = /^feat-([a-z0-9.]+?)(?:--[0-9]+)?$/.exec(id);
+    const feat = match ? resolveFeature(match[1]) : null;
+    return feat ? `tool-${feat.dest}` : id;
+  };
+  const activeId = savedTabId(saved.active);
+  switchTab(activeId === 'main' || openTabs.some((tab) => tab.id === activeId) ? activeId : 'main');
   const primary = splitTab(activeTabId);
-  const beside = splitTab(saved.beside);
+  const beside = splitTab(savedTabId(saved.beside));
   if (wideWorkspace.matches && supportsSplit(primary) && supportsSplit(beside)
       && primary !== beside) showTabBeside(beside, false);
 }
@@ -828,37 +844,37 @@ export function getChatWorkspaceActions(target) {
 }
 
 /** Open (or focus) a tool tab. Feature ids (and legacy versions of them)
- *  open independent feature tabs; destination ids open whole-page tabs;
- *  remaining old ids resolve through ALIASES to their destination + section.
+ *  open their section inside the destination tab; destination ids open
+ *  whole-page tabs; remaining old ids resolve through ALIASES to their
+ *  destination + section.
  *
- *  REF-10 (D-REF-16-C) — one tab model: focus, never duplicate. A feature
- *  whose tab is already open is focused. A feature whose *destination* tab
- *  is already open is focused there, at its section, instead of opening a
- *  second tab or mounting a second copy of the renderer. Only when neither
- *  is open does a new feature tab appear. Session restore bypasses the
- *  rule so a saved feature tab is restored exactly as it was saved.
- *  Returns the tab id. */
+ *  D-P4-A2-2 (F-P1-17) — ONE tab model: grouped sections. A feature is a
+ *  section of its destination, never its own tab: opening it focuses the
+ *  destination tab (creating it if needed) and activates the section. The
+ *  old order-dependent rule (destination tab when one happened to be open,
+ *  a new feature tab otherwise) is gone — the same action now has the same
+ *  outcome regardless of history. Per-item tabs are unaffected: a document
+ *  opened by artifact still gets its own tab via openFeatureTab /
+ *  openArtifactWorkspace, as do chat workspaces and attachments.
+ *  Session restore uses the same path, so a saved feature tab restores as
+ *  its destination tab at that section. Returns the tab id. */
 export function openToolTab(tool) {
   const feat = resolveFeature(tool);
   if (feat) {
-    if (!restoring) {
-      const existing = openTabs.find((t) => t.id === `feat-${feat.id}`);
-      if (existing) {
-        switchTab(existing.id);
-        return existing.id;
-      }
-      const destTab = openTabs.find((t) => t.tool === feat.dest);
-      if (destTab) {
-        switchTab(destTab.id);
-        // The section id is the part after the destination prefix, and it
-        // already matches the destination's own section ids in every case
-        // (work.agents -> agents, create.data -> data, knowledge.files ->
-        // files, library.templates -> templates, settings.models -> models).
-        activateSection(destTab.id, feat.dest, feat.id.slice(feat.dest.length + 1));
-        return destTab.id;
-      }
+    // The section id is the part after the destination prefix, and it
+    // already matches the destination's own section ids in every case
+    // (work.agents -> agents, create.data -> data, knowledge.files ->
+    // files, library.templates -> templates, settings.models -> models).
+    const section = feat.id.slice(feat.dest.length + 1);
+    const destTab = openTabs.find((t) => t.tool === feat.dest);
+    if (destTab) {
+      switchTab(destTab.id);
+      activateSection(destTab.id, feat.dest, section);
+      return destTab.id;
     }
-    return openFeatureTab(feat);
+    const tabId = openToolTab(feat.dest);
+    if (tabId) activateSection(tabId, feat.dest, section);
+    return tabId;
   }
   const resolved = resolveTool(tool);
   if (!resolved) return null;

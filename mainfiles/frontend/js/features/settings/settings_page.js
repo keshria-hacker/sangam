@@ -43,6 +43,15 @@ import { getFeatures } from '../../shared/features.js';
 
 console.log('[Module] settings_page.js loaded');
 
+// D-P4-A2-2: the Models feature's own renderer is the model catalog, not
+// a Settings section — under the grouped tab model it needs a section
+// home here, or the palette "Models" destination would land on provider
+// keys and the catalog would have no home at all.
+async function renderModelCatalogSection(host) {
+  const { renderModelsWorkspace } = await import('../models/catalog.js');
+  await renderModelsWorkspace(host);
+}
+
 const CUSTOM_SECTIONS = [
   { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
     description: 'Version, changelog, documentation, credits and support links.',
@@ -57,6 +66,9 @@ const CUSTOM_SECTIONS = [
   { id: 'theme-tokens', category: 'appearance', label: 'Theme Studio', render: renderThemeTokensSection,
     description: 'Design your theme: colours, radii, preview, saved themes, import and export.',
     terms: 'theme tokens colors accent background radius custom studio preview saved import export' },
+  { id: 'model-catalog', category: 'models', label: 'Model catalog', render: renderModelCatalogSection,
+    description: 'Browse connected providers and model capabilities.',
+    terms: 'models catalog browse capabilities search available providers' },
   { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
     description: 'Connect a model provider, test its key or remove it.',
     terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials' },
@@ -761,12 +773,13 @@ export function renderSettingsPage(bodyEl) {
   });
 
   // Batch 1: section activator for palette/alias deep-links. 'models' opens
-  // the Providers & routing category (provider keys) — the first-run target.
-  // Every other section resolves through CUSTOM_SECTIONS, so a moved
-  // section (REF-5: Usage, Evaluation tasks, Writing cleanup) lands on its
-  // new home without a special case here.
+  // the Model catalog — the feature's own renderer (features.js) — with
+  // provider keys one section down in the same category. Every other
+  // section resolves through CUSTOM_SECTIONS, so a moved section (REF-5:
+  // Usage, Evaluation tasks, Writing cleanup) lands on its new home
+  // without a special case here.
   registerSectionActivator('settings', bodyEl, (section) => {
-    if (section === 'models') showCategory('models', 'provider-keys');
+    if (section === 'models') showCategory('models', 'model-catalog');
     else {
       const target = CUSTOM_SECTIONS.find(({ id }) => id === section);
       if (target) showCategory(target.category, target.id);

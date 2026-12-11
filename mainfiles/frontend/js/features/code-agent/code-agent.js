@@ -81,7 +81,7 @@ async function renderCodeAgentView(bodyEl) {
         <div id="caEstimateOut" class="settings-hint" role="status"></div>
       </div>
       <div class="ca-log" id="caLog">
-        <div class="no-results">The agent will inspect your workspace, edit files, and run commands here. Nothing runs until you press Run.</div>
+        <div class="no-results"><strong>Nothing here yet — press Run to start.</strong>The agent will inspect your workspace, edit files, and run commands here. When a run starts, this panel shows the files it plans to change, the commands it runs, and the result of each step. Nothing runs until you press Run.</div>
       </div>
       <p class="settings-hint" data-ca-phase role="status"></p>
       <section class="ca-debt" aria-label="Shortcut debt ledger">

@@ -12,7 +12,6 @@ console.log('[Module] voice/studio.js loaded');
 export function renderVoiceStudio(bodyEl) {
   bodyEl.innerHTML = `
     <div class="voice-studio">
-      <h3><i class="fa-solid fa-microphone"></i> Voice</h3>
 
       <section class="vs-section">
         <h4>Read text aloud</h4>

@@ -65,7 +65,6 @@ export async function renderDataSection(container) {
   container.innerHTML = `
     <section class="data-analysis" aria-label="Data analysis workspace">
       <header class="create-ed-bar">
-        <h2>Data analysis</h2>
         <span class="settings-hint">Sandboxed: cleaning ops + whitelisted expressions only — no arbitrary code runs.</span>
       </header>
       <p class="settings-hint">Paste CSV data, preview it, pick cleaning and transform steps, then run the

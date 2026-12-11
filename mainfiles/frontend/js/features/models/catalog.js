@@ -17,7 +17,6 @@ const SAMPLING_LABELS = {
 export async function renderModelsWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <h2>Models</h2>
       <details>
         <summary>Provider status</summary>
         <ul aria-label="Connected providers"><li>Checking provider connections…</li></ul>

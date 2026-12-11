@@ -1,13 +1,19 @@
 /**
- * Feature-tab registry — every tool section is its own independent tab.
+ * Feature registry — every tool section, grouped by destination.
  *
- * Before this, sub-sections (Work → Agents, Create → Image, …) could only be
- * reached as internal sub-tab buttons buried inside a destination page. Now
- * each one is a first-class tab: its own identity, icon, mount-once container,
- * and its own entry in the "+" picker (grouped by destination).
+ * D-P4-A2-2 (F-P1-17) — ONE tab model: grouped sections. Each feature is a
+ * section of its destination tab (Work, Create, Knowledge, Library,
+ * Settings): opening one focuses the destination tab and activates the
+ * section there. Sections are NOT their own tabs — the per-feature tabs
+ * this registry used to open are gone, because the same action opened a
+ * section inside the destination tab or a new tab depending on what
+ * happened to be open. Each feature still reuses the SAME leaf renderer
+ * the destination page uses, so there is exactly one implementation — this
+ * module only wires navigation.
  *
- * Each feature reuses the SAME leaf renderer the destination page uses, so
- * there is exactly one implementation — this module only wires navigation.
+ * Per-item tabs are the exception and stay: a document opened by artifact
+ * gets its own tab (openArtifactWorkspace), as do chat workspaces and
+ * attachments — those are instances of a thing, not sections.
  *
  * Renderer contract: load() resolves an async (container) => void that draws
  * a full tab body. Renderers are mounted once per feature and hidden/shown on

@@ -73,9 +73,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <span class="provider-state ${linked ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
         <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
-        <button class="icon-btn save-key-btn" title="${linked ? 'Replace key' : 'Save key'}" aria-label="${linked ? 'Replace key' : 'Save key'}" data-provider="${escapeHtml(pid)}">
-          <i class="fa-solid ${linked ? 'fa-pen' : 'fa-check'}"></i>
-        </button>
+        <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace key' : 'Save key'}" aria-label="${linked ? 'Replace key' : 'Save key'}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
         ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Auto-assign defaults — test the key, then set the language and embedding models" aria-label="Auto-assign defaults" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles"></i></button>` : ''}

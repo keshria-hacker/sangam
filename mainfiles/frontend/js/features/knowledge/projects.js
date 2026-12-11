@@ -13,7 +13,6 @@ const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked',
 export async function renderProjectsWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <h2>Projects</h2>
       <label>Project <select class="provider-key-input"></select></label>
       <label><input type="checkbox" data-show-archived> Show archived projects</label>
       <label><input type="checkbox" data-show-shared> Show projects shared with me</label>

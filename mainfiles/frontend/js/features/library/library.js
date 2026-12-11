@@ -328,12 +328,12 @@ function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true 
 // production; the workspace-tabs fixture's pack-less entries exercise them).
 function renderSkills(wrap, state) {
   wrap.innerHTML = `
-    <p class="settings-hint">Skills are reusable instructions agents can follow. Each skill is listed once — enable a pack to load its skills. Toggling a skill only marks it enabled in the list — the skill stays loaded and agents can still use it either way.</p>
+    <p class="settings-hint">Skills are reusable instructions agents can follow. Each skill is listed once — enable a pack to load its skills. Toggling a skill only marks it enabled in the list — the skill stays loaded and agents can still use it either way. Bundled skills are MIT under the Sangam project LICENSE.</p>
     <div class="lib-toolbar">
       <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
       <span class="settings-hint" role="status" data-search-status></span>
     </div>
-    <div class="lib-section" id="libNewSkill">
+    <div class="lib-section field-stack" id="libNewSkill">
       <h4><i class="fa-solid fa-plus"></i> New skill</h4>
       <p class="settings-hint">Scaffold a new skill from the Agent Skills template — a SKILL.md whose frontmatter carries exactly <code>name</code> + <code>description</code>. The scaffold is a draft: it is not installed or auto-loaded until you install it explicitly.</p>
       <label>Skill name (lowercase slug) <input class="provider-key-input" id="libScaffoldName" placeholder="my-skill" aria-label="New skill name"></label>
@@ -694,7 +694,13 @@ function loadSkillsUnified(wrap, state) {
     for (const card of wrap.querySelectorAll('#libSkillList [data-skill]')) {
       const value = lockMap?.get(card.dataset.skill) || lockMap?.get(card.dataset.lockName) || 'unlocked';
       const el = card.querySelector('[data-lock-status]');
-      if (el) el.textContent = lockMap ? `Lock status ${value}` : 'Lock status unavailable.';
+      if (el) {
+        el.textContent = lockMap ? `Lock status ${value}` : 'Lock status unavailable.';
+        // D-P4-A2-6 (F-P1-13): "unlocked" is the uniform case — showing it
+        // on every card is noise. The line appears only when the lock
+        // state actually differs (matched / locked / unavailable).
+        el.hidden = Boolean(lockMap) && value === 'unlocked';
+      }
     }
   };
   lockP.then((map) => { lockMap = map; lockDone = true; applyLock(); });
@@ -784,10 +790,13 @@ function renderUnifiedSkillList(wrap, state, { skills, packs, discovery }) {
   if (search?.value.trim()) search.dispatchEvent(new Event('input'));
 }
 
-/** One skill card: display name, one control set, and — M-P27 — one line
- * stating what the switch changes. A-REF-7-2, stated honestly: the switch
- * only marks the skill enabled in the extension list; no backend path
- * consults that flag, so the skill stays loaded and usable either way. */
+/** One skill card: display name, description, status, and one control set.
+ * A-REF-7-2, stated honestly: the switch only marks the skill enabled in
+ * the extension list; no backend path consults that flag, so the skill
+ * stays loaded and usable either way — that sentence lives ONCE in the
+ * intro above, not on every card. */
+// The license every bundled Sangam skill carries; cards omit it.
+const BUNDLED_SKILL_LICENSE = 'MIT (Sangam project LICENSE)';
 function skillCardHtml(c, discoverById) {
   const disc = discoverById.get(c.id);
   const searchHay = [c.name, c.id, c.desc, ...(c.tags || [])].filter(Boolean).join(' ').toLowerCase();
@@ -796,15 +805,17 @@ function skillCardHtml(c, discoverById) {
   const auditLine = disc?.audit?.verdict
     ? ` · Audit: ${escapeHtml(disc.audit.verdict)}`
     : '';
+  const licenseLine = disc?.license && disc.license !== BUNDLED_SKILL_LICENSE
+    ? ` · License: ${escapeHtml(disc.license)}`
+    : '';
   const statusLine = disc
-    ? `<p class="settings-hint">${escapeHtml(disc.status === 'loaded' ? 'Loaded' : disc.status === 'unparseable' ? `Unparseable: ${disc.reason || 'registry parser rejected the file'}` : `Available — not loaded`)}${disc.license ? ` · License: ${escapeHtml(disc.license)}` : ''}${auditLine}</p>`
+    ? `<p class="settings-hint">${escapeHtml(disc.status === 'loaded' ? 'Loaded' : disc.status === 'unparseable' ? `Unparseable: ${disc.reason || 'registry parser rejected the file'}` : `Available — not loaded`)}${licenseLine}${auditLine}</p>`
     : '';
   return `
     <div class="lib-card" data-skill="${escapeHtml(c.id)}" data-lock-name="${escapeHtml(c.name)}"
       data-skill-search="${escapeHtml(searchHay)}">
       <div class="lib-card-head"><strong>${escapeHtml(c.name)}</strong>${kindBadge(c.cat || 'skill')}</div>
       <p class="lib-desc">${escapeHtml(c.desc || 'No description.')}</p>
-      <p class="lib-effect">Toggle marks it enabled only — the skill stays loaded either way.</p>
       ${statusLine}
       <p class="settings-hint" data-lock-status>Loading lock status…</p>
       <div class="lib-card-foot">

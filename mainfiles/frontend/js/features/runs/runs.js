@@ -48,7 +48,6 @@ function signedDownloadUrl(path) {
 export async function renderArtifactsTab(bodyEl) {
   bodyEl.innerHTML = `
     <section class="library">
-      <h2>Artifacts</h2>
       <form class="artifact-filters" aria-label="Filter artifacts">
         <label>Search artifacts
           <input class="provider-key-input" type="search" name="query" maxlength="150">
@@ -126,8 +125,7 @@ export async function renderArtifactsTab(bodyEl) {
 export function renderRunsTab(bodyEl) {
   liveSnapshots.get(bodyEl)?.dispose?.();
   bodyEl.innerHTML = `
-    <section class="library" aria-labelledby="runsTitle">
-      <h2 id="runsTitle"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Runs</h2>
+    <section class="library">
       <button type="button" class="btn" id="runsRefresh" aria-label="Refresh runs">Refresh</button>
       <p class="sr-only" id="runsLiveStatus" role="status"></p>
       <h3 id="liveRunsTitle">Live runs</h3>

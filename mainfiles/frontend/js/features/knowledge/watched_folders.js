@@ -43,7 +43,6 @@ function sourceCard(source) {
 export async function renderWatchedFoldersWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <h2>Watched folders</h2>
       <p class="settings-hint">Mirror a folder inside the workspace into Knowledge.
       A sync ingests only added or changed files, removes files deleted from the
       folder, and leaves unchanged files alone. Sync runs when you ask for it —

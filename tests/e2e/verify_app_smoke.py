@@ -644,8 +644,8 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
         const {openToolTab} = await import('/js/features/tabs/tabs.js');
         openToolTab('create.media');
     }''')
-    media = page.locator('[id="tabbody-feat-create.media"]')
-    expect(media.get_by_role('heading', name='Media jobs')).to_be_visible()
+    media = page.locator('[id="tabbody-tool-create"]')
+    expect(media.locator('[data-createsub="media"]')).to_have_attribute('aria-selected', 'true')
     media.get_by_role('combobox', name='Media job kind').select_option('image')
     media.get_by_role('textbox', name='Media job input').fill('Smoke retry image')
     media.get_by_role('button', name='Create job').click()
@@ -1257,7 +1257,7 @@ def open_fixture_design(page):
         localStorage.setItem(`sangam:design-project:${getSettingsAccount().cacheKey}`, 'proj-browser-fixture');
         openToolTab('create.design');
     }''')
-    return page.locator('[id="tabbody-feat-create.design"]')
+    return page.locator('[id="tabbody-tool-create"]')
 
 
 def verify_design_without_preview_cookie(browser, frontend_url, backend_url, token, *, cross_host):
@@ -1406,7 +1406,7 @@ def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url,
     design = open_fixture_design(page)
     prototype_heading = design.frame_locator('iframe').get_by_role('heading', name='Private Design fixture')
     expect(prototype_heading).to_be_visible(timeout=15000)
-    page.locator('[data-tab-id="feat-create.design"]').press('Delete')
+    page.locator('[data-tab-id="tool-create"]').press('Delete')
     page.locator('#mainTab').click()
     print('PASS: the owning account still opens its claimed Design after the second account is denied', flush=True)
 
@@ -1427,7 +1427,7 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
         design.get_by_role('button', name='Download HTML').press('Enter')
     assert design_download.value.suggested_filename == 'index.html'
     assert design_download.value.path().read_text(encoding='utf-8') == DESIGN_FIXTURE
-    page.locator('[data-tab-id="feat-create.design"]').press('Delete')
+    page.locator('[data-tab-id="tool-create"]').press('Delete')
     page.locator('#mainTab').click()
     print('PASS: Design loads local styles, scripts and images in the signed-in sandbox and downloads the exact original HTML', flush=True)
     token = page.evaluate("localStorage.getItem('sangam-access-token')")
@@ -1636,10 +1636,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             file_draft = files_chat.input_value()
             files_chat.fill('/files')
             files_chat.press('Enter')
-            files_tab = page.locator('[data-tab-id="feat-knowledge.files"]')
+            files_tab = page.locator('[data-tab-id="tool-knowledge"]')
             expect(files_tab).to_have_attribute('aria-selected', 'true')
-            files_panel = page.locator('[id="tabbody-feat-knowledge.files"]')
-            expect(files_panel.get_by_role('heading', name='Files')).to_be_visible()
+            files_panel = page.locator('[id="tabbody-tool-knowledge"]')
+            expect(files_panel.locator('[data-knsection="files"]')).to_have_attribute('aria-selected', 'true')
             files_panel.get_by_role('searchbox', name='Search files').fill('not-present.txt')
             files_panel.get_by_role('button', name='Search files').click()
             expect(files_panel.locator('[data-file-status]')).to_have_text('No results for "not-present.txt".')
@@ -1648,7 +1648,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const result = await apiPost('/projects', { name: 'Files workspace fixture' });
                 return (await result.json()).id;
             }''')
-            files_panel.get_by_role('button', name='Refresh project list').click()
+            files_panel.get_by_role('button', name='Refresh files').click()
             project_scope = files_panel.get_by_role('combobox', name='File scope')
             expect(project_scope).to_contain_text('Files workspace fixture')
             filename = files_panel.get_by_role('searchbox', name='Search files')
@@ -1766,12 +1766,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Files opens from Chat and searches uploaded metadata through the real API', flush=True)
             files_chat.fill('/models')
             files_chat.press('Enter')
-            models_panel = page.locator('[id="tabbody-feat-settings.models"]')
-            expect(models_panel.get_by_role('heading', name='Models')).to_be_visible()
-            models_panel.get_by_role('searchbox', name='Search models').fill('smoke-test')
-            expect(models_panel.get_by_role('status')).to_have_text('1 available model')
-            models_panel.get_by_text('Mock (smoke test)', exact=True).click()
-            expect(models_panel.get_by_text('mock::smoke-test', exact=False)).to_be_visible()
+            models_panel = page.locator('[id="tabbody-tool-settings"]')
+            expect(page.locator('#toolViewTitle')).to_contain_text('Settings')
+            # D-P4-A2-2: the catalog is a section of the Settings tab now,
+            # so scope to its host — the page holds other searchboxes and
+            # status regions (provider keys, connectors, …).
+            catalog = models_panel.locator('[data-settings-section="model-catalog"]')
+            catalog.get_by_role('searchbox', name='Search models').fill('smoke-test')
+            expect(catalog.get_by_role('status')).to_have_text('1 available model')
+            catalog.get_by_text('Mock (smoke test)', exact=True).click()
+            expect(catalog.get_by_text('mock::smoke-test', exact=False)).to_be_visible()
             page.locator('#mainTab').click()
             files_chat.fill(file_draft)
             print('PASS: Models opens from Chat and shows catalog capabilities from the real API', flush=True)
@@ -1824,7 +1828,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: model refresh retains the prior catalog and model search preserves keyboard focus and the draft', flush=True)
             files_chat.fill('/templates')
             files_chat.press('Enter')
-            prompts = page.locator('[id="tabbody-feat-library.templates"]')
+            prompts = page.locator('[id="tabbody-tool-library"]')
             expect(prompts.get_by_role('heading', name='Prompt templates')).to_be_visible()
             prompts.get_by_role('button', name='Use in chat').last.click()
             expect(files_chat).to_have_value(re.compile(r'^Write a conventional commit message'))
@@ -1853,8 +1857,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             saved_webpage = saved_source['webpage']
             files_chat.fill('/projects')
             files_chat.press('Enter')
-            projects = page.locator('[id="tabbody-feat-knowledge.projects"]')
-            project_tab = page.locator('[data-tab-id="feat-knowledge.projects"]')
+            projects = page.locator('[id="tabbody-tool-knowledge"]')
+            project_tab = page.locator('[data-tab-id="tool-knowledge"]')
 
             def keep_pending_project_open():
                 confirmations = []
@@ -1865,7 +1869,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 confirmations.append(overlay.inner_text())
                 overlay.get_by_role('button', name='Cancel').click()
                 assert 'submitted server requests running' in confirmations[0]
-                expect(projects.get_by_role('heading', name='Projects')).to_be_visible()
+                expect(page.locator('#toolViewTitle')).to_contain_text('Knowledge')
 
             projects.get_by_role('textbox', name='Name', exact=True).fill('Browser project')
             projects.get_by_role('textbox', name='Chat instructions').fill('Use browser project terminology.')
@@ -2078,7 +2082,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             })
             projects.get_by_role('button', name='Upload to project').click()
             expect(projects.get_by_role('button', name='Remove original-project-file.txt')).to_be_visible(timeout=30000)
-            page.locator('[data-tab-id="feat-knowledge.projects"]').press('Shift+F10')
+            page.locator('[data-tab-id="tool-knowledge"]').press('Shift+F10')
             page.get_by_role('menuitem', name='Show Chat beside current tab').press('Enter')
             expect(projects).to_have_attribute('data-split-pane', 'primary')
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
@@ -2087,7 +2091,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#workspaceViews')).not_to_have_attribute('data-main-split', 'secondary')
             page.locator('#mainTab').click()
             expect(page.get_by_role('button', name='Project source', exact=True)).to_have_count(0)
-            page.locator('[data-tab-id="feat-knowledge.projects"]').click()
+            page.locator('[data-tab-id="tool-knowledge"]').click()
             projects.get_by_role('combobox', name='Project', exact=True).select_option(value=snapshot['project']['id'])
             expect(plan).to_contain_text('Last completed: Verify project replies')
             expect(plan.get_by_role('region', name='Milestones')).to_contain_text('1 of 1 tasks done')
@@ -2211,7 +2215,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const {openToolTab} = await import('/js/features/tabs/tabs.js');
                 openToolTab('work.artifacts');
             }''')
-            saved_artifacts = page.locator('[data-tool="work.artifacts"]')
+            # D-P4-A2-2: Artifacts is a section of the Work tab now, so
+            # there is no [data-tool="work.artifacts"] panel — the section
+            # renders inside the Work destination body (only the active
+            # section mounts, so the Share button is unambiguous here).
+            saved_artifacts = page.locator('[id="tabbody-tool-work"]')
             saved_artifacts.get_by_role('button', name=re.compile(r'Share artifact .*Follow up without a project source')).click()
             share_artifact = page.get_by_role('dialog', name='Share artifact')
             expect(share_artifact).to_contain_text('for 15 minutes')
@@ -2231,7 +2239,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             share_artifact.get_by_role('button', name='Close').click()
             page.locator('[role="tab"][aria-selected="true"]').filter(has_text='Artifacts').press('Delete')
             print('PASS: Artifact share links serve their pinned revision without an authenticated session', flush=True)
-            page.locator('[data-tab-id="feat-knowledge.projects"]').click()
+            page.locator('[data-tab-id="tool-knowledge"]').click()
             expect(projects.get_by_role('button', name=re.compile(r'Remove .*Follow up without a project source in smoke'))).to_be_visible()
             projects.get_by_role('button', name='Project source smoke', exact=True).click()
             page.get_by_role('button', name='Project source', exact=True).click()
@@ -2368,9 +2376,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Chat previews provider delivery and cross-provider consent describes included documents', flush=True)
             page.keyboard.press('Control+p')
             palette = page.locator('#paletteInput')
-            palette.fill('Switch to Files')
+            # D-P4-A2-2: 'Files' is a section of the Knowledge tab now, so
+            # the palette's switch entry for the open tab is 'Switch to
+            # Knowledge' (the 'Open Files' action still reaches the section).
+            palette.fill('Switch to Knowledge')
             palette.press('Enter')
-            expect(page.locator('[data-tab-id="feat-knowledge.files"]')).to_have_attribute('aria-selected', 'true')
+            expect(page.locator('[data-tab-id="tool-knowledge"]')).to_have_attribute('aria-selected', 'true')
             page.locator('#mainTab').click()
             await_theme = page.evaluate('''async () => {
                 const { getSetting, setSetting } = await import('/js/shared/settings_store.js');
@@ -2877,6 +2888,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#paletteInput').fill('Open Knowledge')
             page.locator('#paletteInput').press('Enter')
             knowledge = page.locator('#tabbody-tool-knowledge')
+            # D-P4-A2-2: 'Open Knowledge' focuses the tab at its last
+            # section — the graph toggle lives in the Graph section, so
+            # switch to it first (a no-op when it is already active).
+            knowledge.locator('[data-knsection="graph"]').click()
             graph = knowledge.locator('#knGraph')
             expect(graph).to_have_attribute('aria-busy', 'false', timeout=30000)
             expect(graph).not_to_contain_text('Could not load graph')
@@ -3380,7 +3395,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             pending_image.pop().fulfill(json={'images': [image_upload.value.json()]})
             expect(image_studio.get_by_role('img', name='Studio fixture prompt')).to_have_attribute('src', re.compile(r'^blob:'))
             expect(image_prompt).to_have_value('Keep this newer Studio prompt')
-            studio_tab = page.locator('[data-tab-id="feat-create.image"]')
+            studio_tab = page.locator('[data-tab-id="tool-create"]')
             expect(studio_tab).to_have_attribute('data-unsaved-workspace', '')
             # REF-9 (D-REF-20): workspace closes confirm through the
             # styled overlay — Cancel keeps the draft, Close discards it.
@@ -3452,8 +3467,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer_image.fill('Keep the Chat draft while opening Studio')
             page.unroute(voice_route)
             print('PASS: Chat transcribes dropped audio on demand and sends only the reviewed transcript', flush=True)
-            for mode, destination in [('write', 'feat-create.documents'), ('create', 'tool-create'),
-                                      ('code', 'feat-work.code')]:
+            # D-P4-A2-2: Write mode opens the Documents feature, whose home
+            # under the grouped model is the Create tab's Documents section
+            # (renderDocumentsView mounts there) — not the per-document
+            # editor tab, which stays open as its own instance tab.
+            for mode, destination in [('write', 'tool-create'), ('create', 'tool-create'),
+                                      ('code', 'tool-work')]:
                 page.locator('#modeBtn').click()
                 page.locator(f'#modePopover [data-mode="{mode}"]').press('Enter')
                 workspace_tab = page.locator(f'[data-tab-id="{destination}"]')
@@ -3464,7 +3483,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Write, Create and Code open their workspaces and keep the Chat draft', flush=True)
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="code"]').press('Enter')
-            code_workspace = page.locator('[id="tabbody-feat-work.code"]')
+            code_workspace = page.locator('[id="tabbody-tool-work"]')
             code_workspace.get_by_role('tab', name='Spec Wizard').click()
             code_workspace.get_by_role('textbox', name='Title').fill('Keyboard fixture')
             code_workspace.get_by_role('textbox', name='Goals').fill('Keep focus\nAnnounce changes')
@@ -3476,7 +3495,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(code_workspace.locator('[data-spec-output] pre')).to_contain_text('Check focus order')
             code_workspace.get_by_role('button', name='Open in Code Agent').press('Enter')
             expect(code_workspace.get_by_role('textbox', name='Coding task')).to_have_value(re.compile(r'Check focus order'))
-            page.locator('[data-tab-id="feat-work.code"]').press('Delete')
+            page.locator('[data-tab-id="tool-work"]').press('Delete')
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Close').click()
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
@@ -3608,7 +3627,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             artifact_query.press('Enter')
             artifacts_view.get_by_role('button', name='Preview artifact Smoke data').click()
             expect(artifacts_view.get_by_role('table', name='Smoke data')).to_be_visible()
-            page.locator('[data-tab-id="feat-work.artifacts"]').press('Delete')
+            page.locator('[data-tab-id="tool-work"]').press('Delete')
             page.locator('#mainTab').click()
             page.locator('#newChatBtn').click()
             print('PASS: a Chat chart keeps its link after reload and opens its original revision, Documents and Artifact search', flush=True)
@@ -4785,10 +4804,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.keyboard.press('Control+p')
             page.locator('#paletteInput').fill('Open Agent teams')
             page.locator('#paletteInput').press('Enter')
-            teams = page.locator('[id="tabbody-feat-work.agents"]')
+            teams = page.locator('[id="tabbody-tool-work"]')
             expect(teams.locator('[data-agentsub="teams"]')).to_have_attribute('aria-selected', 'true')
             expect(teams.get_by_role('combobox', name='Team')).to_be_enabled()
-            team_tab = page.locator('[data-tab-id="feat-work.agents"]')
+            team_tab = page.locator('[data-tab-id="tool-work"]')
             team_task = teams.get_by_role('textbox', name='Team task')
             team_task.fill('Keep this team task')
             expect(team_tab).to_have_attribute('data-unsaved-workspace', '')
@@ -5366,8 +5385,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             work_draft_tab = page.locator('[data-tab-id="tool-work"]')
             expect(work_draft_tab).to_have_attribute('data-unsaved-workspace', '')
             work_draft_tab.press('Shift+F10')
-            page.get_by_role('menuitem', name='Show Prompts beside current tab').press('Enter')
-            work_beside = page.locator('[id="tabbody-feat-library.templates"]')
+            # D-P4-A2-2: the split menu lists open tabs by destination
+            # title — the Library tab, not a 'Prompts' tab.
+            page.get_by_role('menuitem', name='Show Library beside current tab').press('Enter')
+            work_beside = page.locator('[id="tabbody-tool-library"]')
             expect(work_beside).to_have_attribute('data-split-pane', 'secondary')
             # REF-9 (D-REF-20): the workspace-close confirm is the
             # styled overlay — Cancel keeps the spec draft.
@@ -5381,6 +5402,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(work_beside).to_be_visible()
             expect(work_beside).not_to_have_attribute('data-split-pane', 'secondary')
             print('PASS: real Work and nested Agents/Code sections preserve plan and editor drafts', flush=True)
+            # D-P4-A2-2: the mode loop no longer closes the per-document
+            # tab (Write mode opens the Create tab now), so the
+            # saved-document tab from the earlier 'Save as document' flow
+            # is still open — close it so the editor opened below takes
+            # instance 0, as the numbering in this block (and the later
+            # pin/restore flow) assumes. It holds a just-saved document
+            # with no edits, so Delete closes it without a confirm.
+            leftover_doc = page.locator('[data-tab-id="feat-create.documents"]')
+            leftover_doc.click()
+            leftover_doc.press('Delete')
+            expect(leftover_doc).to_have_count(0)
             # D-SB-12: the rail is gone — Create opens from the palette.
             page.keyboard.press('Control+p')
             page.locator('#paletteInput').fill('Open Create')
@@ -5453,11 +5485,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: two Documents editors sit beside each other and collapse without dropping drafts', flush=True)
             page.locator('#tabAdd').click()
             page.locator('[data-tab-tool="library.templates"]').click()
-            prompts_tab = page.locator('[data-tab-id="feat-library.templates"]')
-            prompts = page.locator('[id="tabbody-feat-library.templates"]')
+            prompts_tab = page.locator('[data-tab-id="tool-library"]')
+            prompts = page.locator('[id="tabbody-tool-library"]')
             source_tab.click()
             source_tab.press('Shift+F10')
-            page.get_by_role('menuitem', name='Show Prompts beside current tab').press('Enter')
+            # D-P4-A2-2: the split menu lists the Library tab by its
+            # destination title (see the Work split above).
+            page.get_by_role('menuitem', name='Show Library beside current tab').press('Enter')
             expect(prompts.locator('[data-use-tpl]').first).to_be_visible()
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
             expect(prompts).to_have_attribute('data-split-pane', 'secondary')
@@ -5655,14 +5689,26 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#paletteInput').fill('Open Work')
             page.locator('#paletteInput').press('Enter')
             work_tab = page.locator('[data-tab-id="tool-work"]')
-            work_tab.focus()
             order_selector = '#toolTabList [role="tab"]'
             prior_order = page.locator(order_selector).evaluate_all('(tabs) => tabs.map(tab => tab.dataset.tabId)')
+            # D-P4-A2-2: re-focus the tab immediately before the move. The
+            # palette's 'Open Work' action is async (showTool focuses
+            # #toolViewTitle when it lands), so a focus() taken before the
+            # order read can be stale by keypress time; focusing here mirrors
+            # a user tabbing to the strip tab and then moving it.
+            work_tab.focus()
             page.keyboard.press('Control+Shift+ArrowLeft')
             expect(work_tab).to_be_focused()
             expect(page.locator('#tabOrderStatus')).to_contain_text('Work moved')
             new_order = page.locator(order_selector).evaluate_all('(tabs) => tabs.map(tab => tab.dataset.tabId)')
-            assert new_order == prior_order[:-2] + prior_order[-2:][::-1]
+            # D-P4-A2-2: the strip composition depends on which destination
+            # tabs the earlier flows opened (here Library sits left of Work),
+            # so the move swaps Work with its actual left neighbour rather
+            # than assuming Work is second-to-last.
+            work_index = prior_order.index('tool-work')
+            expected_order = (prior_order[:work_index - 1] + [prior_order[work_index], prior_order[work_index - 1]]
+                              + prior_order[work_index + 1:])
+            assert new_order == expected_order
             work_tab.click(button='right')
             page.get_by_role('menuitem', name='Pin tab').click()
             expect(page.locator('#toolViewClose')).to_be_disabled()
@@ -5872,18 +5918,19 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
             expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
             # "Open in Documents" opens a NEW Documents instance for the
-            # artifact (tabs.js openArtifactWorkspace) — the editor tab is
-            # feat-create.documents--1 ("Documents (2)"), not the hub tab
-            # the picker opened. Pin/duplicate/split that editor tab.
-            documents = page.locator('[data-tab-id="feat-create.documents--1"]')
+            # artifact (tabs.js openArtifactWorkspace). D-P4-A2-2: the picker
+            # opened the Create destination tab, not a per-document tab, so
+            # this editor is instance 0 ("Documents"), and its duplicate is
+            # instance 1 ("Documents (2)"). Pin/duplicate/split that editor.
+            documents = page.locator('[data-tab-id="feat-create.documents"]')
             documents.click(button='right')
             page.get_by_role('menuitem', name='Pin tab').click()
-            expect(documents).to_have_attribute('aria-label', 'Documents (2), pinned')
+            expect(documents).to_have_attribute('aria-label', 'Documents, pinned')
             documents.click(button='right')
             page.get_by_role('menuitem', name='Duplicate Documents tab').click()
             documents.click()
             documents.press('Shift+F10')
-            page.get_by_role('menuitem', name='Show Documents (3) beside current tab').press('Enter')
+            page.get_by_role('menuitem', name='Show Documents (2) beside current tab').press('Enter')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
 
         with open_profile() as context:
@@ -5891,9 +5938,9 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             page.goto(frontend_url)
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
             # The pinned tab restored is the editor instance, not the hub.
-            documents = page.locator('[data-tab-id="feat-create.documents--1"]')
+            documents = page.locator('[data-tab-id="feat-create.documents"]')
             expect(documents).to_have_attribute('aria-selected', 'true')
-            expect(documents).to_have_attribute('aria-label', 'Documents (2), pinned')
+            expect(documents).to_have_attribute('aria-label', 'Documents, pinned')
             expect(page.locator('[data-split-pane="primary"] #ceContent')).to_have_value('Saved from the first editor.')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
             print('PASS: a new Chromium process restores pinned Documents panes and their saved selections', flush=True)
@@ -5902,9 +5949,10 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             pinned_chat = page.locator('#mainTab')
             pinned_chat.press('Shift+F10')
-            # Show the pinned editor instance beside Chat (not the hub —
-            # "Show Documents beside current tab" is the hub tab).
-            page.get_by_role('menuitem', name='Show Documents (2) beside current tab', exact=True).press('Enter')
+            # Show the pinned editor instance beside Chat. D-P4-A2-2: the
+            # editor is instance 0 ("Documents"); the hub is the Create
+            # destination tab, so no second "Documents" entry exists.
+            page.get_by_role('menuitem', name='Show Documents beside current tab', exact=True).press('Enter')
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'primary')
             documents.click()
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
@@ -5912,7 +5960,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(documents).to_have_attribute('aria-selected', 'true', timeout=30000)
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:', timeout=30000)
-            restored_editor = page.locator('[id="tabbody-feat-create.documents--1"]')
+            restored_editor = page.locator('[id="tabbody-feat-create.documents"]')
             expect(restored_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             secondary_reply = page.locator('#messages [data-test-id="msg-assistant"]').last
             secondary_reply.get_by_role('button', name='More message actions').press('Enter')
@@ -5976,12 +6024,12 @@ def verify_workspace_browser_zoom(page):
     composer = page.locator('#messageInput')
     page.locator('#tabAdd').click()
     page.locator('[data-tab-tool="knowledge.projects"]').click()
-    # REF-10: scope to the tab strip — the Projects feature tab's own
-    # content includes the Knowledge section tablist, which has a second
-    # "Projects" tab; both existed at base (masked until now by the
-    # earlier --zoom-only aborts).
-    project_tab = page.locator('#toolTabList').get_by_role('tab', name='Projects')
-    project_tab.press('Shift+F10')
+    # D-P4-A2-2: the picker opens the Knowledge destination tab at its
+    # Projects section — there is no strip tab named "Projects" under the
+    # grouped tab model. The section tablist inside the tab body still
+    # carries the "Projects" section tab; the strip tab is "Knowledge".
+    knowledge_tab = page.locator('#toolTabList').get_by_role('tab', name='Knowledge')
+    knowledge_tab.press('Shift+F10')
     page.get_by_role('menuitem', name='Show Chat beside current tab').press('Enter')
     expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
     expect(page.get_by_role('tabpanel', name='Chat', exact=True)).to_be_focused()
@@ -5989,7 +6037,7 @@ def verify_workspace_browser_zoom(page):
     try:
         zoom(2)
         expect(page.locator('#chatView')).to_be_hidden()
-        expect(project_tab).to_be_focused()
+        expect(knowledge_tab).to_be_focused()
         expect(page.locator('#sidebar')).to_have_attribute('inert', '')
         page.get_by_role('button', name='Open menu').press('Enter')
         expect(page.get_by_role('button', name='Close menu')).to_be_focused()
@@ -6019,7 +6067,7 @@ def verify_workspace_browser_zoom(page):
         project_name.focus()
         expect(project_name).to_be_focused()
         expect(project_name).to_be_in_viewport()
-        project_tab.press('Shift+F10')
+        knowledge_tab.press('Shift+F10')
         expect(page.get_by_role('menuitem', name='Show Chat beside current tab')).to_have_count(0)
         page.keyboard.press('Escape')
         page.locator('#mainTab').press('Enter')
@@ -6107,18 +6155,22 @@ def verify_workspace_browser_zoom(page):
         assert_zoom_surface('Analytics at 200% zoom')
         print('PASS: 200% Chromium zoom keeps Analytics (Settings > Usage) usable with no page overflow', flush=True)
         open_picker_tab('[data-tab-page="knowledge"]')
+        # D-P4-A2-2: the picker focuses the existing Knowledge tab, which
+        # keeps its last section (Research from the step above) — the graph
+        # surface this check measures lives in the Graph section.
+        page.locator('[data-knsection="graph"]').click()
         expect(page.locator('#knowledge, [data-knowledge], #knGraph, #knGraphEmpty').first).to_be_visible()
         assert_zoom_surface('Knowledge at 200% zoom')
         print('PASS: 200% Chromium zoom keeps the Knowledge page usable with no page overflow', flush=True)
     finally:
         zoom(1)
-    project_tab.press('Enter')
-    project_tab.press('Shift+F10')
+    knowledge_tab.press('Enter')
+    knowledge_tab.press('Shift+F10')
     expect(page.get_by_role('menuitem', name='Show Chat beside current tab')).to_be_visible()
     try:
         zoom(2)
         expect(page.get_by_role('menu')).to_have_count(0)
-        expect(project_tab).to_be_focused()
+        expect(knowledge_tab).to_be_focused()
     finally:
         zoom(1)
     print('PASS: 200% Chromium zoom closes split safely and keeps keyboard navigation and the Chat draft', flush=True)

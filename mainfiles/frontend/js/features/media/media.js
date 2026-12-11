@@ -20,7 +20,6 @@ console.log('[Module] media.js loaded');
 export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
   bodyEl.innerHTML = `
     <div class="library">
-      <h2>Media jobs</h2>
       <p class="settings-hint">Long media work runs as a background job — start one below, watch it under Track, and collect the result when it finishes.</p>
       <div class="library-tabs" role="tablist" aria-label="Media job sections">
         <button class="library-tab${initialTab === 'create' ? ' active' : ''}" role="tab"

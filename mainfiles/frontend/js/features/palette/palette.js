@@ -130,7 +130,7 @@ function buildActions() {
     { id: 'settings-writing-cleanup', label: 'Open Writing cleanup',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'quality-preview'); }) },
   );
-  // REF-10 (D-REF-16-H): every feature tab is palette-reachable. Generated
+  // REF-10 (D-REF-16-H): every feature is palette-reachable. Generated
   // from the registry so a future feature cannot be palette-invisible.
   // 'work.activity' already has its dedicated "Open Runs" action above, so
   // it is skipped here rather than listed twice. Each action routes through

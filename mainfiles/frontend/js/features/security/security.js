@@ -25,8 +25,7 @@ function errText(err) {
 
 export async function renderSecurityPage(bodyEl) {
   bodyEl.innerHTML = `
-    <section class="library" aria-labelledby="securityTitle">
-      <h2 id="securityTitle">Security</h2>
+    <section class="library">
       <p class="settings-hint" aria-label="Security steps">1 Allow &rarr; 2 Create &rarr; 3 Approve &rarr; 4 Report</p>
       <p class="settings-hint">Test only systems you own: add the target to the allowlist, create a run (it stays pending), then approve it. High-risk catalog tools are disabled by default and are data only — Sangam does not install or run them for you.</p>
       <h3>Allowlist</h3>

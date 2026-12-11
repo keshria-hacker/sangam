@@ -2041,8 +2041,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const history = getChatHistoryLoad();
     const path = `/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}`;
     const saved = await (await apiPost(`${path}/replies/${encodeURIComponent(message.id)}/document`, {})).json();
-    for (const panel of document.querySelectorAll('[data-tool="knowledge.projects"]')) {
-      panel.dispatchEvent(new CustomEvent('sangam:project-document-saved', { detail: { projectId } }));
+    // D-P4-A2-2: under the grouped tab model there is no
+    // [data-tool="knowledge.projects"] panel — Projects mounts inside the
+    // Knowledge tab. Dispatch on the section's mount element, found via
+    // the section tab's aria-controls panel (every mounted copy hears it,
+    // e.g. a split view; an unmounted section needs no refresh — a fresh
+    // mount loads the project with the document already linked).
+    for (const tab of document.querySelectorAll('[data-knsection="projects"]')) {
+      const panel = document.getElementById(tab.getAttribute('aria-controls') || '');
+      panel?.querySelector('[data-kn-mount]')?.dispatchEvent(
+        new CustomEvent('sangam:project-document-saved', { detail: { projectId } }));
     }
     if (getChatHistoryLoad() !== history || getActiveTabId() !== tabId) return;
     const { openArtifactWorkspace } = await import('../tabs/tabs.js');

@@ -313,7 +313,13 @@ a{color:var(--accent);}
 .field-stack label>input,.field-stack label>select,.field-stack label>textarea{
   display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
 }
-.field-stack label>input[type="checkbox"]{display:inline-block; width:auto; margin-top:0;}
+.field-stack label>input[type="checkbox"],.field-stack label>input[type="radio"]{display:inline-block; width:auto; margin-top:0;}
+/* D-P4-A2-2 (F-P1-11): the research depth fieldset — the radio exemption
+   above keeps each radio adjacent to its label; the fieldset itself uses
+   the standard muted border token instead of the UA default bright border. */
+[data-depth-fieldset]{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5);}
+[data-depth-fieldset] legend{font-size:var(--text-meta); color:var(--text-secondary); padding:0 var(--space-3);}
+[data-depth-fieldset] label{display:flex; align-items:center; gap:var(--space-3); cursor:pointer;}
 .data-form label{display:block; margin-bottom:var(--space-6);}
 .data-form label>input,.data-form label>textarea{
   display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
@@ -588,11 +594,17 @@ a{color:var(--accent);}
 /* D-POL-2 (R-11): baseline alignment so the TDD tag sits on the
    text baseline instead of floating above the checkbox line. */
 .ca-tdd{display:flex; align-items:baseline; gap:var(--space-3); font-size:var(--text-meta); color:var(--text-secondary); cursor:pointer;}
+/* D-P4-A2-4 (F-P1-09): the inspector log sizes to its content instead of
+   stretching to fill the column (the old flex:1 made an empty ~190px box).
+   It grows with steps up to the cap, then scrolls; the first-run hint is
+   compact and left-aligned so it reads as a hint, not a centred void. */
 .ca-log{
-  flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-5);
+  overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-5);
   background:var(--surface-sunken); border:1px solid var(--border-soft);
-  border-radius:var(--radius-sm); padding:var(--space-7); min-height:96px;
+  border-radius:var(--radius-sm); padding:var(--space-7); min-height:0; max-height:480px;
 }
+.ca-log .no-results{padding:var(--space-5) var(--space-6); text-align:left;}
+.ca-log .no-results strong{display:block; color:var(--text-secondary); font-weight:600; margin-bottom:var(--space-2);}
 .ca-step{font-size:var(--text-sm); line-height:1.6;}
 .ca-thought{color:var(--text-primary); white-space:pre-wrap;}
 .ca-tool{color:var(--text-secondary);}
@@ -2906,7 +2918,10 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .provider-key-input{
   flex:1; min-width:0;
   background:var(--input-bg);
-  border:1px solid var(--border-soft);
+  /* D-P4-A2-3 (F-P1-05 family): --border-soft is nearly the same colour as
+     --input-bg (dark #2D2B27 vs #292825), so the field floated with no
+     visible edge. --border is the visible field edge, both themes. */
+  border:1px solid var(--border);
   border-radius:var(--radius-sm);
   padding:var(--space-3) var(--space-5);
   font-size:var(--text-meta);
@@ -4069,7 +4084,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .lib-toolbar{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-6);}
 .lib-toolbar .provider-key-input{width:auto;}
 #libKindFilter{flex:0 1 auto; max-width:12rem;}
-.lib-template-body{font-family:var(--font-mono); font-size:var(--text-xs); color:var(--text-secondary); background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-4); margin:0; white-space:pre-wrap; max-height:120px; overflow:hidden;
+/* D-P4-A2-5 (F-P1-18): the preview is exactly 6 lines tall — the old
+   120px cap was not a multiple of the 11px/1.55 line box (17.05px), so the
+   7th line showed half-cut. The fade below now dims a whole line, never a
+   half line. */
+.lib-template-body{font-family:var(--font-mono); font-size:var(--text-xs); line-height:1.55; color:var(--text-secondary); background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-4); margin:0; white-space:pre-wrap; max-height:calc(6 * 1.55em + 2 * var(--space-4)); overflow:hidden;
   mask-image:linear-gradient(180deg, black calc(100% - 24px), transparent);}
 .lib-grid>.settings-hint{grid-column:1 / -1;}
 .lib-draft{border-style:dashed;}

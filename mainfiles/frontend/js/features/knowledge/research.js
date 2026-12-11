@@ -59,7 +59,6 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
 export async function renderResearchWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <h2>Research</h2>
       <form class="field-stack" data-research-form>
         <label>Research question <textarea class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
         <fieldset data-depth-fieldset>

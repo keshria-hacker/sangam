@@ -41,7 +41,6 @@ function learningCard(row) {
 export async function renderLearningsWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <h2>Learnings</h2>
       <p class="settings-hint">Decisions, gotchas, and ruled-out approaches from earlier
       sessions, saved as files. The next run starts from these, and a change that
       contradicts one is held until an override is recorded.</p>

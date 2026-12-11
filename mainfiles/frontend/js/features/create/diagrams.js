@@ -119,7 +119,6 @@ function renderBrandOptions(root, brands) {
 export async function renderDiagramsSection(bodyEl) {
   bodyEl.innerHTML = `
     <div class="diagrams-section">
-      <h3>Diagrams</h3>
       <div class="settings-hint diagrams-onboarding">
         <strong>Style guide:</strong> one accent color for the one or two things that matter,
         1px hairlines, no shadows, coordinates on a 4px grid.

@@ -52,7 +52,6 @@ export async function renderHome(bodyEl) {
   bodyEl.innerHTML = `
     <div class="home-view">
       <div class="home-hero">
-        <h2>Overview</h2>
         <p class="home-sub">Pick up where you left off, or start something new.</p>
       </div>
       <div id="homeSetup" class="home-setup"></div>

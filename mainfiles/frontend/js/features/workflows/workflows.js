@@ -29,7 +29,6 @@ const EXAMPLE = JSON.stringify({
 export async function renderWorkflowsTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
-      <h2>Workflows</h2>
       <p class="settings-hint">Build step-by-step automations from typed nodes. The code node runs restricted expressions only — no arbitrary code execution. Runs execute in the background; pause, resume, cancel, or redirect them from the runs list below.</p>
       <section data-workflow-create>
         <h3>Create workflow</h3>
