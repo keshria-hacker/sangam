@@ -27,6 +27,7 @@ from backend.diagram_import import (
     render_png_2x,
 )
 from backend.diagram_ir import validate_diagram
+from backend.diagram_story import diagram_story
 from fastapi import Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -233,3 +234,24 @@ async def export_diagram_png_endpoint(payload: DiagramExportIrIn, user=Depends(g
         media_type="image/png",
         headers={"Content-Disposition": 'attachment; filename="diagram.png"'},
     )
+
+
+
+class StoryIn(BaseModel):
+    diagram: dict
+    max_steps: int = 50
+
+
+@router.post("/diagrams/story")
+async def diagram_story_endpoint(payload: StoryIn,
+                                 user=Depends(get_current_user)):
+    """Phase D P3-70 (#19): story walkthrough over an architecture
+    diagram — dependency-first steps highlighting one component at a
+    time, markdown, and Manim scene code + storyboard steps for the
+    motion pipeline (quality 'high' renders 1920x1080 when an engine
+    is available; no video is faked here). An invalid diagram is a
+    422 with the validation reason."""
+    try:
+        return diagram_story(payload.diagram, max_steps=payload.max_steps)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

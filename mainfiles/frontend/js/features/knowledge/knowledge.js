@@ -139,6 +139,8 @@ export async function renderKnowledgeTab(bodyEl) {
         <button class="btn-secondary" id="knMindMap" type="button" aria-pressed="false">Mind map</button>
         <button class="btn-secondary" id="knTourBtn" type="button">Guided tour</button>
         <button class="btn-secondary" id="knReviewBtn" type="button">Review graph</button>
+        <button class="btn-secondary" id="knDiagnosisBtn" type="button">Architecture diagnosis</button>
+        <button class="btn-secondary" id="knWalkthroughBtn" type="button">PR walkthrough</button>
       </div>
       <div id="knTeachPanel" class="kn-teach-panel hidden" role="region" aria-label="Graph teaching panel"></div>
       <section class="kn-section">
@@ -684,6 +686,8 @@ function wireTeachBar(bodyEl) {
   bodyEl.querySelector('#knMindMap')?.addEventListener('click', () => showMindMap(bodyEl));
   bodyEl.querySelector('#knTourBtn')?.addEventListener('click', () => generateTour(bodyEl));
   bodyEl.querySelector('#knReviewBtn')?.addEventListener('click', () => runGraphReview(bodyEl));
+  bodyEl.querySelector('#knDiagnosisBtn')?.addEventListener('click', () => runArchitectureDiagnosis(bodyEl));
+  bodyEl.querySelector('#knWalkthroughBtn')?.addEventListener('click', () => showPrWalkthrough(bodyEl));
 }
 
 function setTeachPanel(bodyEl, view, html) {
@@ -823,6 +827,84 @@ async function runGraphReview(bodyEl) {
   } catch (err) {
     teachError(bodyEl, 'review', err.message);
   }
+}
+
+
+// --- P3-70 architecture diagnosis + PR walkthrough -----------------------
+// Deterministic structure from the backend code graph; the UI renders
+// findings with their file:line evidence and invents nothing.
+
+async function runArchitectureDiagnosis(bodyEl) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = 'diagnosis';
+  panel.innerHTML = '<p class="settings-hint">Diagnosing architecture…</p>';
+  try {
+    const report = await (await apiFetch('/code-graph/diagnosis')).json();
+    const sum = report.summary || {};
+    const cycles = (report.cycles || []).map((c) => `<li>
+        <strong>Dependency cycle</strong> <small>(${escapeHtml(String(c.size))} files)</small>
+        <p>${(c.files || []).map((f) => `<code>${escapeHtml(f)}</code>`).join(' → ')}</p>
+        ${(c.edges || []).slice(0, 6).map((e) => `<p class="settings-hint"><code>${escapeHtml(e.file)}:${escapeHtml(String(e.line ?? ''))}</code> imports <code>${escapeHtml(e.to_file)}</code></p>`).join('')}
+      </li>`).join('');
+    const breaks = (report.layer_breaks?.breaks || []).slice(0, 10).map((b) => `<li>
+        <strong>Layer break</strong> <small>(${escapeHtml(b.from_layer)} → ${escapeHtml(b.to_layer)})</small>
+        <p><code>${escapeHtml(b.file)}:${escapeHtml(String(b.line ?? ''))}</code> ${escapeHtml(b.kind)}s upward into <code>${escapeHtml(b.to_file)}</code></p>
+      </li>`).join('');
+    const hotspots = (report.hotspots?.symbols || []).slice(0, 8).map((h) => `<li>
+        <strong>Hotspot</strong> <code>${escapeHtml(h.symbol)}</code>
+        <p class="settings-hint">${escapeHtml(String(h.callers))} caller(s) · ${escapeHtml(String(h.callees))} callee(s) · <code>${escapeHtml(h.file)}:${escapeHtml(String(h.line ?? ''))}</code></p>
+      </li>`).join('');
+    const pairs = (report.coupling?.pairs || []).slice(0, 8).map((pr) => `<li>
+        <strong>Coupled pair</strong> <code>${escapeHtml(pr.from_file)}</code> → <code>${escapeHtml(pr.to_file)}</code>
+        <p class="settings-hint">weight ${escapeHtml(String(pr.weight))} (${escapeHtml(String(pr.imports))} import(s), ${escapeHtml(String(pr.calls))} call(s))</p>
+      </li>`).join('');
+    panel.innerHTML = `<h4>Architecture diagnosis — ${escapeHtml(String(sum.cycles ?? 0))} cycle(s), ${escapeHtml(String(sum.layer_breaks ?? 0))} layer break(s)</h4>
+      <p><strong>Conclusion:</strong> ${escapeHtml(report.explainer?.conclusion || '')}</p>
+      <p class="settings-hint">${escapeHtml(String(sum.files ?? 0))} files · ${escapeHtml(String(sum.symbols ?? 0))} symbols · layers ${escapeHtml((report.layer_breaks?.layers || []).join(' > '))} · ${escapeHtml(report.limitations?.note || '')}</p>
+      <ul class="kn-review">${cycles}${breaks}${hotspots}${pairs || '<li>No coupling found in the resolved graph.</li>'}</ul>`;
+  } catch (err) {
+    teachError(bodyEl, 'diagnosis', err.message);
+  }
+}
+
+function showPrWalkthrough(bodyEl) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = 'walkthrough';
+  panel.innerHTML = `<h4>PR walkthrough</h4>
+    <p class="settings-hint">Paste a unified diff. Steps are ordered by impact and marked on the architecture diagram; the diff is never applied.</p>
+    <textarea id="knWalkDiff" class="provider-key-input" rows="8" aria-label="Unified diff" placeholder="--- a/path/to/file.py&#10;+++ b/path/to/file.py"></textarea>
+    <p><button class="btn-secondary" type="button" id="knWalkRun">Walk through change</button></p>
+    <div id="knWalkResult"></div>`;
+  panel.querySelector('#knWalkRun')?.addEventListener('click', async () => {
+    const result = panel.querySelector('#knWalkResult');
+    const diff = panel.querySelector('#knWalkDiff')?.value || '';
+    if (!diff.trim()) {
+      result.innerHTML = '<p class="settings-hint">Paste a unified diff first.</p>';
+      return;
+    }
+    result.innerHTML = '<p class="settings-hint">Walking through change…</p>';
+    try {
+      const walk = await (await apiFetch('/code-graph/walkthrough', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diff }),
+      })).json();
+      const marks = (walk.marks || []).map((m) => `<li><strong>Marked component</strong> <code>${escapeHtml(m.label || m.component_id)}</code> <small>${escapeHtml((m.files || []).join(', '))}</small></li>`).join('');
+      const steps = (walk.steps || []).map((st) => `<li>
+          <strong>${escapeHtml(String(st.step))}. <code>${escapeHtml(st.file)}</code></strong>
+          <small>component ${escapeHtml(st.component_label || '—')} · up to ${escapeHtml(String(st.max_caller_count))} transitive caller(s)</small>
+          ${(st.mentioned_symbols || []).map((sym) => `<p><code>${escapeHtml(sym)}</code></p>`).join('')}
+          ${(st.risk_notes || []).map((n) => `<p class="settings-hint">${escapeHtml(n)}</p>`).join('')}
+          ${st.note ? `<p class="settings-hint">${escapeHtml(st.note)}</p>` : ''}
+        </li>`).join('');
+      result.innerHTML = `<ul class="kn-review">${marks}${steps || '<li>No files found in that diff.</li>'}</ul>
+        <p class="settings-hint">${escapeHtml(walk.limitations || '')}</p>`;
+    } catch (err) {
+      result.innerHTML = `<p class="settings-hint">Could not walk through change: ${escapeHtml(err.message)}</p>`;
+    }
+  });
 }
 
 // SG-0249: open a workspace file from a Markdown file link.

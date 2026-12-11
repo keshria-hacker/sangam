@@ -23,8 +23,10 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from backend.architecture_diagnosis import diagnose_architecture
 from backend.code_graph import probe_fingerprint
 from backend.database import get_db
+from backend.diagram_story import pr_walkthrough
 from backend.graph_teaching import (
     build_tour,
     compute_domains,
@@ -513,5 +515,50 @@ async def graph_review(root: str | None = Query(default=None),
     except Exception:  # noqa: BLE001 — the review must still report what it can
         drift = None
     out = review_graph(graph, drift=drift)
+    out["warning"] = warning
+    return out
+
+
+# ------------------------------------------------- architecture diagnosis
+# Phase D P3-70 (#19): deterministic diagnosis (cycles / coupling /
+# hotspots / layer breaks linked to source) + PR walkthrough marked on
+# the architecture diagram. Computed from the existing code graph on
+# request; nothing persisted.
+
+@router.get("/code-graph/diagnosis")
+async def graph_diagnosis(root: str | None = Query(default=None),
+                          layers: str | None = Query(default=None),
+                          top_n: int = Query(default=20, ge=1, le=200),
+                          user=Depends(get_current_user)):
+    """Architecture diagnosis: dependency cycles, coupling, hotspots
+    and layer breaks, each linked to ``file:line``, computed
+    deterministically from the code graph (no model). ``layers`` is an
+    optional comma-separated high->low layer list (path prefix or
+    segment); the default is frontend > api_routes > backend. The
+    response embeds a conclusion-first one-page explainer whose claims
+    cite source lines."""
+    graph, warning = await _graph_or_error(root)
+    layer_list = [part.strip() for part in layers.split(",") if part.strip()] \
+        if layers else None
+    out = diagnose_architecture(graph, layers=layer_list, top_n=top_n)
+    out["warning"] = warning
+    return out
+
+
+class WalkthroughIn(BaseModel):
+    diff: str
+    root: str | None = None
+
+
+@router.post("/code-graph/walkthrough")
+async def graph_walkthrough(payload: WalkthroughIn,
+                            user=Depends(get_current_user)):
+    """PR walkthrough marked on the diagram: the diff's touched files
+    as impact-ordered steps, each naming its architecture-diagram
+    component, plus ``marks`` for the touched components. Read-only;
+    the diff is never applied."""
+    graph, warning = await _graph_or_error(payload.root)
+    base = _resolve_root(payload.root)
+    out = pr_walkthrough(graph, payload.diff, repo_root=base)
     out["warning"] = warning
     return out
