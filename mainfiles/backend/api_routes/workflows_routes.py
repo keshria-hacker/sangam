@@ -437,7 +437,12 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
     D-OPT6-4: same late-arrival check as pause — if the run finished
     between the status check and the recorded request, this returns
     409 ``run already finished (<status>)`` instead of a 202 that
-    looks like success.
+    looks like success. Phase 4 milestone: ``cancelled`` is excluded
+    from that check — with instant nodes the executor can honour this
+    very cancel and mark the run cancelled before the re-read, which
+    is the cancel succeeding, not arriving too late (the adversarial
+    probe caught the 409 live). Only a run that ended some other way
+    (succeeded/failed/interrupted) beat the cancel.
     """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
     if run.status not in ("running", "paused"):
@@ -448,7 +453,7 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
         "Cancel requested; takes effect at the next node boundary.")
     await db.commit()
     await db.refresh(run)
-    if run.status in ("succeeded", "failed", "cancelled", "interrupted"):
+    if run.status in ("succeeded", "failed", "interrupted"):
         clear_workflow_run_controls(run.id)
         raise HTTPException(
             status_code=409,

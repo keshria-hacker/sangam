@@ -388,6 +388,38 @@ async def test_cancel_keeps_completed_outputs(aclient, monkeypatch):
     assert [e["event"] for e in events] == ["run.started", "run.cancel_requested", "run.cancelled"]
 
 
+async def test_cancel_that_lands_before_refresh_is_202_not_409(aclient, tmp_path, monkeypatch):
+    """Phase 4 milestone regression: the D-OPT6-4 late-arrival check must
+    not 409 a cancel that already took effect. With instant nodes the
+    executor honours the cancel and marks the run cancelled between the
+    handler's commit and its re-read; that is the cancel succeeding, not
+    arriving too late (the adversarial probe caught the 409 live against
+    a run the same request had just cancelled). Simulated
+    deterministically by flipping the run row to cancelled inside the
+    patched cancel request — the executor winning the race."""
+    import sqlite3
+
+    import backend.api_routes.workflows_routes as wf_routes
+
+    h = await _aauth(aclient)
+    wid, run_id, _, task = await _start_slow_run(aclient, h, monkeypatch)
+    await asyncio.sleep(1.0)
+    real_request = wf_routes.request_workflow_run_cancel
+
+    def request_and_finish(rid):
+        real_request(rid)
+        con = sqlite3.connect(tmp_path / "wf-controls-async.db")
+        con.execute("UPDATE workflow_runs SET status='cancelled' WHERE id=?", (rid,))
+        con.commit()
+        con.close()
+
+    monkeypatch.setattr(wf_routes, "request_workflow_run_cancel", request_and_finish)
+    r = await aclient.post(f"/api/workflows/{wid}/runs/{run_id}/cancel", headers=h)
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "cancelled"
+    await asyncio.wait_for(task, timeout=20.0)
+
+
 async def test_redirect_changes_remaining_input(aclient, monkeypatch):
     """SG-0635 redirect: a paused run resumes with an input patch and
     the remaining nodes see the new input (completed nodes keep their
