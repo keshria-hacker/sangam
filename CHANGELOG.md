@@ -5,6 +5,15 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 5 — Refine & Optimize, everything perfect (2026-12-11)
+
+- **Directive:** Abhishek — "Before white box and black box, refine optimize make everything perfectly." White-box/black-box verification itself was NOT run; it stays gated on his approval. Base `1b49b51d`, counts unchanged **729/4/0**, local only, no push.
+- **P5-C backend refine/security (`ff9eb7d8`):** engineering/spec pipelines were unowned — now owner-scoped (nullable `user_id`, Alembic `f5c0a1b2c3d4`, legacy rows ownerless-readable per precedent, wrong-owner 404); agent-runtime in-memory stores (compaction branches, steering queues, approval tray) owner-stamped/filtered with caps; code-graph HTML export XSS and SVG overlay injection closed; `providers.__all__` TypeError fixed; genuine ruff slice + dead code removed.
+- **P5-A interface refine (`d7b0d512`):** data-filled sweep at 1280px/390px with keyboard/Esc/error states, 0 page errors, no P0; fixed Settings mobile overflow, code file-tree long-filename overflow, unnamed library/voice switches, mobile tab-strip height (74→50px, 44px hit area kept), form labels, card wrapping, composer focus ring. Probe 14/14.
+- **P5-B optimize (`a8f7cab4`), measured:** shared SSL context — `/api/models` 194→16 ms, `/api/providers` 195→23 ms (median, seeded); selective JSON gzip (chat list 22,185 B → ~1,046 B wire; SSE untouched); font dedup −340 KB duplicate payload, first-load wire −30%; static keep-alive + TCP_NODELAY 117→15 ms.
+- **P5-D milestone verification (`d352df27`):** reconciled suite 5,603 passed / 10 failed / 6 errors / 112 skipped → 3 artifacts proven + 13 genuine drift fixed → **5,619 passed-equivalent / 0 real failures / 112 skipped** (no single green run claimed); smoke 154/0/1, tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL, fresh-DB 30/30. One product fix: failed continuation/regeneration no longer restores the pending prompt ahead of an unsent draft.
+- **State:** ready for white-box/black-box verification on Abhishek's approval. The 4 Partials stay Partial.
+
 ### Phase 4 follow-on P4-G8 — `.chromadb` fixture cleanup (2026-12-11)
 
 - **Fixture memories removed from the real store:** inspection showed all 38 embeddings in `mainfiles/.chromadb` were bench/e2e fixture data (no real user data); backed up outside the repo and deleted — the store recreates empty on first real memory/RAG use. Guard added: `TEST_MODE=1` backends without `CHROMA_DB_PATH` now use a temp-dir store, so probes can no longer pollute the real one. Memory CRUD verified clean on a scratch store; focused isolated tests green. Counts unchanged **729/4/0**. Local only, no push.

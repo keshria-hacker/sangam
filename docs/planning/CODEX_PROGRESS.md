@@ -4991,3 +4991,24 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
 - Verification: memory CRUD on scratch store (empty → create → list
   exactly 1 → stats 1); focused isolated green. Counts **729/4/0**.
   Local only, no push.
+
+## 57. Phase 5 — Refine & Optimize (2026-12-11, base `1b49b51d`)
+
+- Directive: "Before white box and black box, refine optimize make
+  everything perfectly." White-box/black-box NOT run (gated). Counts
+  **729/4/0**, local only, no push. Plan `~/workspace/sangam-phase5/`.
+- P5-C `ff9eb7d8`: pipelines owner-scoped (nullable user_id, Alembic
+  `f5c0a1b2c3d4`, legacy readable, wrong-owner 404); agent-runtime
+  in-memory stores owner-stamped/filtered/capped; export XSS + SVG
+  injection closed; `__all__` fix; ruff slice; dead code. Tests
+  failing-first 6/1→7, neighbours 98+124+43.
+- P5-A `d7b0d512`: data-filled interface sweep 1280/390px, 0 page
+  errors, no P0; 4 P1 + P2 fixed (mobile overflow ×2, switch names,
+  tab strip 74→50px). Probe 14/14, tests 57, frontend 124/124.
+- P5-B `a8f7cab4`: shared SSL context (`/api/models` 194→16 ms),
+  JSON gzip (SSE untouched), font dedup −340 KB / first-load wire
+  −30%, static keep-alive+NODELAY 117→15 ms. 11+135 tests.
+- P5-D `d352df27` milestone: reconciled 5,603/10F/6E/112S → 3
+  artifacts + 13 drift fixed → **5,619 passed-equivalent / 0 real /
+  112 skipped**; smoke 154/0/1, tabs 368/0, gates 7, slop 0 FAIL,
+  fresh-DB 30/30. Ready for white-box/black-box on approval.

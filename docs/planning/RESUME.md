@@ -5434,3 +5434,51 @@ exactly the new memory → stats total 1. Guard pinned by
 production default unchanged, explicit path wins); focused isolated
 tests green with batch-4 memory + memory-plus neighbours. Counts
 **729/4/0**. All three follow-on batches done. Local only, no push.
+
+## Phase 5 — Refine & Optimize, everything perfect (2026-12-11; base `1b49b51d`)
+
+Directive (Abhishek, ~19:33 IST): "Before white box and black box, refine
+optimize make everything perfectly." White-box/black-box NOT run — gated on
+his approval. Plan: `~/workspace/sangam-phase5/plan.md`. Three parallel
+worktree batches merged by cherry-pick, then milestone verification.
+Counts stay **729/4/0**; local only, no push.
+
+- **P5-C `ff9eb7d8` backend/security:** engineering/spec pipelines had no
+  owner — nullable `user_id` (legacy ownerless-readable, no backfill),
+  stamped on create, owner-or-legacy list, wrong-owner 404, Alembic
+  `f5c0a1b2c3d4` (37 revisions); agent-runtime in-memory stores
+  (compaction branches, steering, approval tray incl. `/approvals/strip`
+  leak) owner-stamped/filtered/capped; code-graph export XSS + SVG
+  overlay injection closed; `providers.__all__` TypeError; genuine ruff
+  slice; one dead function removed. Failing-first 6/1 → 7 passed;
+  neighbours 98+124+43 passed. Left: api.py F811 re-export shadowing
+  (needs importer audit), ruff style backlog.
+- **P5-A `d7b0d512` interface:** seeded data-filled sweep, 6 destinations
+  + 30 sections + 19 Settings categories at 1280/390px, keyboard/Esc,
+  error/no-result states; 0 page errors, no P0. Fixed 4 P1 (Settings
+  header mobile overflow; file-tree filename 744→337px; unnamed
+  library/voice switches; mobile tab strip 74→50px, 44px hit area) +
+  P2 labels/wrapping/focus ring. Probe 14/14; tests 57; frontend
+  124/124; slop 0 FAIL. Left by judgement: graph node target size
+  (zoom + Read-graph alternative), inline hint link, desktop tab-close.
+- **P5-B `a8f7cab4` optimize (measured, same method):** shared SSL
+  context (`backend/http_client.py`, 24 sites) — `/api/models`
+  194.2→16.2 ms, `/api/providers` 194.8→23.4 ms, httpx client
+  construction 26.8→0.1 ms; selective JSON gzip (chat list
+  22,185→~1,046 B wire, SSE untouched); font dedup −340,200 B,
+  first-load wire 1,119,730→779,685 B (−30%); static keep-alive +
+  TCP_NODELAY 117–122→15 ms. Wall times under parallel load; byte
+  counts load-independent. 11 new tests + 135 neighbours.
+- **P5-D `d352df27` milestone:** reconciled twelfths+integration,
+  337 files once: 5,603 passed / 10 failed / 6 errors / 112 skipped;
+  3 mock-registry artifacts proven, 13 genuine drift fixed
+  (re-verification 41/41) → **5,619 passed-equivalent / 0 real
+  failures / 112 skipped**; smoke 154/0/1, tabs 368 PASS/0 FAIL,
+  gates 7, frontend 124/124, slop 0 FAIL/1 WARN, fresh-DB 30/30,
+  P5-A probe 14/14. Product fix: failed continuation/regeneration no
+  longer restores pending prompt ahead of an unsent draft. Evidence
+  `~/workspace/sangam-phase5/evidence-P5-D.md`.
+
+**Phase 5 complete. Ready for white-box/black-box verification on
+Abhishek's approval.** Still gated: that approval, click-to-run
+Stage 1 vs 2 pick, push (fresh explicit instruction). 4 Partials stay.
