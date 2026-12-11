@@ -4631,3 +4631,61 @@ asking). Local only, no push.
 D-P4-3), then Phase F complete extraction (D-P4-6) under D-P4-7/D-P4-8,
 build-first per D-P4-9. Remaining Phase E gaps G-08…G-18 stay ranked in
 `competitive.md` for later batches.
+
+## Phase D P3-69 — #90 locally-uncensored mechanisms (2026-12-11; HEAD `ef409bb0`)
+
+First Phase D batch. #90 PurpleDoubleD/locally-uncensored (AGPL-3.0 —
+ideas only, no code/names; credit **A101** in THIRD_PARTY_NOTICES.md §5 +
+ADAPTED_CODE_REGISTER.md). Worktree commit cherry-picked onto `95f7cd91`
+as `ef409bb0`, 10 files, +824/−7. No new routes, no new table, no Alembic
+revision. Counts unchanged **729/4/0**. Decisions D-P3-69-1…6 recorded in
+`~/workspace/sangam-perfect/batches/P3-69.md` before implementing.
+
+Per mechanism:
+- **Diff-first / hunk review / rewind — BUILT** (rewind was P4-E1). New
+  `backend/hunk_review.py`: hunks computed from the pre-run snapshot vs
+  current file, content-hashed hunk ids, reject splices only that hunk
+  back, stale hunk → 409 never blind-spliced, binary/too-large/missing
+  listed with honest reason. Rides existing endpoints (`hunk_review` on
+  `GET /runs/{id}`; `hunk_accept`/`hunk_reject` scopes on
+  `POST /runs/{id}/restore`, decisions recorded as `hunk_review` steps).
+  Runs detail UI: accept / two-click reject.
+- **Scheduled watchers — cron gap BUILT**, rest already-have.
+  `parse_schedule` previously returned now+1h for *any* 5-field cron
+  (`0 9 * * 1` fired hourly) and accepted `99 99 99 99 99`. Now real
+  5-field next-fire (lists/ranges/steps, dom/dow OR semantics, UTC, leap
+  day, Feb 30 → None) + strict validation; workflows inherit via the
+  shared function.
+- **Model fit-marking — BUILT** (advisor already-have). Models catalog
+  marks local models with fits label + est. GB from the existing advisor
+  endpoint; remote unmarked; advisor failure leaves the catalog unmarked.
+- **Character Studio — BUILT** (templates/custom agents already-have).
+  Agent Hub character builder: identity/personality/style/greeting/
+  example composed into the system prompt for review before save; no
+  schema change (fields are compose-time only; the stored artefact is
+  the prompt).
+- **Voice interruption — ALREADY-HAVE** (mic-start stops speech
+  `controller.js:149`, stop in every state, local VAD). Full-duplex stays
+  **SG-0676 Partial**, not faked.
+- **Computer control — NOT BUILT by recorded decision** D-P3-69-6: native
+  per-OS drivers, no display session in the server deployment,
+  high-privilege surface; browser control + approval-gated tools already
+  cover the gated slices. Revisit with click-to-run.
+
+Verification: new tests `tests/test_p3_69_locally_uncensored.py` **11
+passed**; with neighbours (P4-E1 restore, phase5, batch7 fit,
+docs-routes-drift, P3-29 automations) **55 passed** via the isolated
+runner. Browser probe (real Chromium): **8/8 PASS, 0 page errors** — real
+run → 2 hunks in detail; cron automation next_run = Mon 2026-12-14 09:00
+UTC, invalid cron 422; UI reject reverts only the first hunk (byte-exact),
+UI accept records the decision; catalog row reads "does not fit on this
+machine (est. 10.03 GB)"; character builder composes the prompt. Mutants
+(cp backup, cmp-verified restore): cron→now+1h + hunk splice→no-op ⇒ 9/11
+tests fail; catalog mark off + compose emptied ⇒ probe 6/8. Ruff clean on
+new files; frontend 122/122 parse + link; design-slop 0 FAIL / 1 WARN.
+Merged-tree verification (coordinator): new tests + P4-E1 restore + drift
+**21 passed**; frontend 122/122; slop 0 FAIL.
+
+**Next:** Phase D continues — #19 archify, then #91 hachi; then Phase F
+complete extraction (D-P4-6) under D-P4-7/D-P4-8, build-first (D-P4-9).
+Local only, no push.

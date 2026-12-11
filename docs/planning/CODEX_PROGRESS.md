@@ -4601,3 +4601,38 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   then Phase F (D-P4-6) under D-P4-7/D-P4-8, build-first (D-P4-9);
   remaining gaps G-08…G-18 stay ranked in `competitive.md`. Local only,
   no push.
+
+## 41. Phase D P3-69 — #90 locally-uncensored mechanisms (2026-12-11, HEAD `ef409bb0`)
+
+- First Phase D batch. #90 PurpleDoubleD/locally-uncensored (AGPL-3.0 —
+  ideas only, no code/names; credit **A101**). Worktree commit
+  cherry-picked onto `95f7cd91` as `ef409bb0`, 10 files, +824/−7. No new
+  routes/table/revision. Counts unchanged **729/4/0**. Decisions
+  D-P3-69-1…6 in the batch file before implementing.
+- **Hunk review BUILT** (rewind was P4-E1): `backend/hunk_review.py` —
+  hunks from pre-run snapshot vs current file, content-hashed ids,
+  reject splices only that hunk, stale hunk → 409, binary/too-large/
+  missing listed with honest reason; rides `GET /runs/{id}` +
+  `POST /runs/{id}/restore` scopes, decisions recorded as `hunk_review`
+  steps; Runs detail accept / two-click reject.
+- **Cron gap BUILT** (watchers otherwise already-have): `parse_schedule`
+  returned now+1h for any 5-field cron and accepted `99 99 99 99 99`;
+  now real next-fire (lists/ranges/steps, dom/dow OR, UTC, leap day,
+  Feb 30 → None) + strict validation; workflows inherit.
+- **Model fit-marking BUILT** (advisor already-have): catalog marks
+  local models fits + est. GB; remote unmarked; advisor failure leaves
+  catalog unmarked. **Character Studio BUILT** (templates already-have):
+  Agent Hub builder composes identity/personality/style/greeting/example
+  into the system prompt for review; no schema change. **Voice
+  interruption ALREADY-HAVE**; full-duplex stays SG-0676 Partial.
+  **Computer control NOT BUILT** (D-P3-69-6: native per-OS drivers, no
+  display session, high-privilege surface; revisit with click-to-run).
+- Verification: 11 new tests; neighbours **55 passed**; probe **8/8
+  PASS, 0 page errors** (2 hunks in detail; cron next_run Mon 2026-12-14
+  09:00 UTC, invalid cron 422; UI reject byte-exact first hunk only;
+  catalog "does not fit on this machine (est. 10.03 GB)"; character
+  compose); mutants caught (9/11 fail; probe 6/8), cmp-clean restore;
+  ruff clean; frontend 122/122; slop 0 FAIL / 1 WARN. Merged-tree
+  (coordinator): **21 passed**, frontend 122/122, slop 0 FAIL.
+- **Next:** #19 archify, then #91 hachi; then Phase F (D-P4-6) under
+  D-P4-7/D-P4-8, build-first (D-P4-9). Local only, no push.
