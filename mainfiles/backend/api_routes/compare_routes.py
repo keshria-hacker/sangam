@@ -4,6 +4,7 @@ api_routes/compare_routes.py — parallel model comparison + Arena (Phase 6.4c).
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 import time
 import uuid
@@ -87,6 +88,47 @@ def _leaderboard_from(results) -> dict:
     return {"leaderboard": leaderboard, "total_votes": len(results)}
 
 
+def _new_blind_run(payload, user) -> tuple[str, dict, list, dict]:
+    """Register a blind run (P3-76 shared by /compare and
+    /compare/stream): server shuffles models into letter slots; the
+    mapping stays in _BLIND_RUNS until the vote."""
+    order = list(payload.models)
+    random.SystemRandom().shuffle(order)
+    letters = _BLIND_LETTERS[:len(order)]
+    mapping = dict(zip(letters, order, strict=True))
+    run = {"user_id": user.id, "mapping": mapping,
+           "models": list(payload.models), "prompt": payload.prompt,
+           "created_monotonic": time.monotonic()}
+    run_id = uuid.uuid4().hex[:16]
+    _prune_blind_runs()
+    _BLIND_RUNS[run_id] = run
+    return run_id, run, order, {m: letter for letter, m in mapping.items()}
+
+
+def _blind_frame(event: dict, model_id: str, blind_run, letter_of: dict) -> dict:
+    """One stream frame: blind runs carry the letter, never the model,
+    and text/error are scrubbed of identities (P3-76)."""
+    if blind_run is None:
+        return event
+    event = {k: v for k, v in event.items() if k != "model"}
+    event["letter"] = letter_of[model_id]
+    if event.get("text"):
+        event["text"] = _scrub_blind_text(event["text"], blind_run)
+    if event.get("error"):
+        event["error"] = _scrub_blind_text(event["error"], blind_run)
+    return event
+
+
+def _compare_start_frame(payload, blind_run, blind_run_id, letter_of) -> str:
+    """The compare_start SSE frame: letters only when blind."""
+    if blind_run is not None:
+        event = {"type": "compare_start", "blind": True,
+                 "run_id": blind_run_id, "letters": sorted(letter_of.values())}
+    else:
+        event = {"type": "compare_start", "models": payload.models}
+    return f"data: {json.dumps(event)}\n\n"
+
+
 class CompareIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=8000)
     models: list[str] = Field(min_length=2, max_length=4)
@@ -145,7 +187,7 @@ async def compare_models(
                 async for chunk in stream_completion(
                     model_id, [{"role": "user", "content": payload.prompt}], db,
                     max_tokens=payload.max_tokens,
-                    user_id=user.id,
+                    user_id=user.id, routing_rules=False,
                 ):
                     text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
                     if text:
@@ -173,23 +215,14 @@ async def compare_models(
         # client picked the models, so a client-side shuffle would
         # still let it know the mapping). The response carries only
         # letters; the mapping stays in _BLIND_RUNS until the vote.
-        order = list(payload.models)
-        random.SystemRandom().shuffle(order)
-        letters = _BLIND_LETTERS[:len(order)]
-        mapping = dict(zip(letters, order, strict=True))
-        run = {"user_id": user.id, "mapping": mapping,
-               "models": list(payload.models), "prompt": payload.prompt,
-               "created_monotonic": time.monotonic()}
+        run_id, run, order, letter_of = _new_blind_run(payload, user)
         results = await asyncio.gather(*(_run_one(m) for m in order))
         blind_results = [{
-            "letter": letter,
+            "letter": letter_of[model],
             "output": _scrub_blind_text(res["output"], run),
             "elapsed_s": res["elapsed_s"],
             "error": _scrub_blind_text(res["error"], run) if res["error"] else None,
-        } for letter, res in zip(letters, results, strict=True)]
-        run_id = uuid.uuid4().hex[:16]
-        _prune_blind_runs()
-        _BLIND_RUNS[run_id] = run
+        } for model, res in zip(order, results, strict=True)]
         return {"blind": True, "run_id": run_id, "results": blind_results}
 
     results = await asyncio.gather(*(_run_one(m) for m in payload.models))
@@ -201,45 +234,61 @@ async def compare_models_stream(
     payload: CompareStreamIn,
     user=Depends(get_current_user),
 ):
-    """Stream parallel model comparison: per-model chunks as SSE."""
+    """Stream parallel model comparison: per-model chunks as SSE.
+
+    P3-76 (D-P3-76-2): ``blind=true`` streams letter slots end-to-end
+    — frames carry ``letter`` (A/B), never a model id, and chunk/error
+    text is scrubbed of identities. The mapping is registered in
+    ``_BLIND_RUNS`` before streaming so vote/synthesis work unchanged.
+    """
     from fastapi.responses import StreamingResponse
     from ..llm import sanitize_error, stream_completion
     import json as _json
 
+    blind_run = None
+    blind_run_id = None
+    order = list(payload.models)
+    letter_of: dict[str, str] = {}
+    if payload.blind:
+        blind_run_id, blind_run, order, letter_of = _new_blind_run(payload, user)
+
+    def _frame(event: dict, model_id: str) -> dict:
+        return _blind_frame(event, model_id, blind_run, letter_of)
+
     async def _gen():
-        yield f"data: {_json.dumps({'type': 'compare_start', 'models': payload.models})}\n\n"
+        yield _compare_start_frame(payload, blind_run, blind_run_id, letter_of)
 
         async def _stream_one(model_id: str, queue: asyncio.Queue):
             started = time.monotonic()
             has_reply = False
             try:
-                await queue.put({"type": "model_start", "model": model_id})
+                await queue.put(_frame({"type": "model_start", "model": model_id}, model_id))
                 async with AsyncSessionLocal() as db:
                     async for chunk in stream_completion(
                         model_id, [{"role": "user", "content": payload.prompt}], db,
                         max_tokens=payload.max_tokens,
-                        user_id=user.id,
+                        user_id=user.id, routing_rules=False,
                     ):
                         text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
                         if text:
                             has_reply = has_reply or bool(text.strip())
-                            await queue.put({"type": "model_chunk", "model": model_id, "text": text})
+                            await queue.put(_frame({"type": "model_chunk", "model": model_id, "text": text}, model_id))
                 if not has_reply:
                     raise ValueError("The model returned no reply.")
-                await queue.put({
+                await queue.put(_frame({
                     "type": "model_done", "model": model_id,
                     "elapsed_s": round(time.monotonic() - started, 2),
-                })
+                }, model_id))
             except Exception as exc:
-                await queue.put({
+                await queue.put(_frame({
                     "type": "model_error", "model": model_id,
                     "error": sanitize_error(normalize_error(exc).message)[:500],
-                })
+                }, model_id))
             finally:
                 await queue.put(None)
 
         queue: asyncio.Queue = asyncio.Queue()
-        tasks = [asyncio.create_task(_stream_one(m, queue)) for m in payload.models]
+        tasks = [asyncio.create_task(_stream_one(m, queue)) for m in order]
         active = len(tasks)
         try:
             while active:
@@ -253,7 +302,10 @@ async def compare_models_stream(
                 if not t.done():
                     t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-        yield f"data: {_json.dumps({'type': 'compare_done'})}\n\n"
+        done = {"type": "compare_done"}
+        if blind_run is not None:
+            done.update({"blind": True, "run_id": blind_run_id})
+        yield f"data: {_json.dumps(done)}\n\n"
 
     return StreamingResponse(_gen(), media_type="text/event-stream")
 
@@ -338,7 +390,7 @@ async def _collect_completion(model_id: str, messages: list[dict], user_id: str,
     parts: list[str] = []
     async with AsyncSessionLocal() as db:
         async for chunk in stream_completion(
-            model_id, messages, db, max_tokens=max_tokens, user_id=user_id,
+            model_id, messages, db, max_tokens=max_tokens, user_id=user_id, routing_rules=False,
         ):
             text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
             if text:

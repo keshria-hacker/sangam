@@ -201,6 +201,7 @@ def build_tour(
                 "note": note,
                 "note_available": note is not None,
                 "why_next": why_next,
+                "concepts": concept_callouts(node_id, sym),
             }
         )
     snapshot = graph_snapshot_id(graph)
@@ -323,6 +324,7 @@ def compute_domains(graph: dict, *, label_fn: Any | None = None) -> dict:
             }
         )
         label = None
+        label_source = "deterministic"
         declined = False
         if label_fn is not None:
             try:
@@ -338,12 +340,16 @@ def compute_domains(graph: dict, *, label_fn: Any | None = None) -> dict:
                 dropped_empty += 1
                 logger.info("graph_teaching: dropping unlabelled domain %s:%s", kind, key)
                 continue
+        derived = key if kind == "directory" else f"{key} layer"
+        if label and label != derived:
+            label_source = "model"
         if not label:
-            label = key if kind == "directory" else f"{key} layer"
+            label = derived
         domains.append(
             {
                 "id": f"{kind}:{key}",
                 "label": label,
+                "label_source": label_source,
                 "basis": kind,
                 "key": key,
                 "evidence": {"nodes": members, "edges": supporting_edges},
@@ -737,3 +743,54 @@ def mind_map_from_knowledge(kg: dict) -> dict:
         "note": "Read-only concept graph from the Knowledge graph store. "
         "Concepts with no relationships are listed as roots.",
     }
+
+
+# ------------------------------------------------- language-concept callouts
+# P3-76 (D-P3-76-5b): deterministic, evidence-based. A callout appears
+# only when the concept token actually occurs in the node's id, kind
+# or signature — never as generic decoration.
+_CONCEPTS: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ("decorator", ("decorator", "wrapper", "wraps"),
+     "A decorator wraps a function to add behaviour (logging, auth, "
+     "caching) without changing the function itself."),
+    ("closure", ("closure", "make_", "factory"),
+     "A closure is a function that remembers variables from the scope "
+     "where it was created, even after that scope has finished."),
+    ("generics", ("generic", "typevar", "protocol"),
+     "Generics let one implementation work over many types while "
+     "keeping type checking — the type is a parameter, not hardcoded."),
+    ("async", ("async", "await", "coroutine"),
+     "Async code pauses at await points so other work can run; it is "
+     "cooperative concurrency, not threads."),
+    ("generator", ("generator", "yield", "iter_"),
+     "A generator produces values lazily one at a time with yield, "
+     "instead of building the whole list in memory."),
+    ("context manager", ("contextmanager", "context_manager", "__enter__", "__exit__"),
+     "A context manager guarantees setup/teardown pairing (open/close, "
+     "lock/unlock) via the with statement, even on error."),
+    ("dataclass", ("dataclass",),
+     "A dataclass generates __init__/__repr__/__eq__ from field "
+     "declarations — a plain data holder without boilerplate."),
+    ("recursion", ("recursive", "recursion"),
+     "Recursion solves a problem by calling itself on a smaller "
+     "piece, until a base case stops the descent."),
+    ("dependency injection", ("inject", "provider", "factory"),
+     "Dependency injection passes collaborators in from outside "
+     "instead of constructing them inside, which makes swapping and "
+     "testing easier."),
+)
+
+
+def concept_callouts(node_id: str, symbol: dict | None = None) -> list[dict]:
+    """Concept callouts evidenced by this node's own text."""
+    symbol = symbol or {}
+    haystack = " ".join(str(symbol.get(k) or "") for k in
+                        ("kind", "signature", "name", "file")).lower()
+    haystack += " " + node_id.lower()
+    out = []
+    for concept, tokens, explanation in _CONCEPTS:
+        evidence = next((t for t in tokens if t in haystack), None)
+        if evidence:
+            out.append({"concept": concept, "explanation": explanation,
+                        "evidence": evidence})
+    return out

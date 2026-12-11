@@ -26,16 +26,23 @@ Decisions (recorded in ``batches/P3-38.md`` before implementing):
 * D-P338-7 — sync runs synchronously in the request (blocking work
   via ``asyncio.to_thread``); the POST returns the summary.
 * D-P338-8 — deleting a source removes its mirrored files.
+
+Phase F P3-76 (D-P3-76-1, second pass): background auto-polling
+(per-source opt-in interval), git-repo and markdown-wiki source kinds
+on the same incremental-diff mechanism, and stale-marking (hash check
+without ingesting). Bucket sources are refused honestly — no live
+bucket source is configured, so none is faked.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
@@ -57,6 +64,78 @@ MAX_TOTAL_BYTES = 200 * 1024 * 1024
 SYNCABLE_EXTENSIONS = frozenset(
     PLAIN_TEXT_EXTENSIONS | {"pdf", "docx", "csv", "xlsx", "pptx"}
 )
+
+#: P3-76 (D-P3-76-1): watched-source kinds. ``git`` is a local repo
+#: (``.git`` present; HEAD recorded, never fetched), ``wiki`` is a
+#: folder of markdown/text pages. ``bucket`` is deliberately absent:
+#: no live bucket source is configured, so it is refused, not faked.
+SOURCE_KINDS = ("folder", "git", "wiki")
+WIKI_EXTENSIONS = frozenset({"md", "markdown", "txt", "rst"})
+MIN_POLL_MINUTES = 5
+MAX_POLL_MINUTES = 1440
+
+
+def validate_source_kind(kind: str, root: Path) -> str:
+    """Validate a source kind against the resolved folder; returns the
+    kind or raises WatchedFolderError with a safe message."""
+    kind = (kind or "folder").strip().lower()
+    if kind == "bucket":
+        raise WatchedFolderError(
+            "Bucket sources are not available: no live bucket source is "
+            "configured in Sangam, so a bucket cannot be watched honestly. "
+            "Mirror the bucket to a local folder and watch that instead.")
+    if kind not in SOURCE_KINDS:
+        raise WatchedFolderError(
+            f"Unknown watched-source kind: {kind!r} (use folder, git or wiki)")
+    if kind == "git" and not (Path(root) / ".git").exists():
+        raise WatchedFolderError(
+            "A git watched source must be a local git repository "
+            "(no .git entry found in that folder)")
+    return kind
+
+
+def validate_poll_interval(value) -> int:
+    """0 = auto-poll off; otherwise 5..1440 minutes."""
+    try:
+        minutes = int(value or 0)
+    except (TypeError, ValueError):
+        raise WatchedFolderError("poll_interval_minutes must be a number") from None
+    if minutes != 0 and not (MIN_POLL_MINUTES <= minutes <= MAX_POLL_MINUTES):
+        raise WatchedFolderError(
+            f"poll_interval_minutes must be 0 (off) or "
+            f"{MIN_POLL_MINUTES}..{MAX_POLL_MINUTES}")
+    return minutes
+
+
+def git_head_ref(root: Path) -> str:
+    """``branch@shortsha`` (or detached sha) read from .git files —
+    no subprocess, no fetch. Empty string when unreadable."""
+    git = Path(root) / ".git"
+    try:
+        if git.is_file():  # worktree/submodule gitdir pointer
+            text = git.read_text(encoding="utf-8", errors="replace").strip()
+            if text.startswith("gitdir:"):
+                git = (Path(root) / text.split(":", 1)[1].strip()).resolve()
+        head = (git / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+        if head.startswith("ref:"):
+            ref = head.split(":", 1)[1].strip()
+            branch = ref.rsplit("/", 1)[-1]
+            sha = ""
+            ref_file = git / ref
+            if ref_file.is_file():
+                sha = ref_file.read_text(encoding="utf-8", errors="replace").strip()
+            if not sha:
+                packed = git / "packed-refs"
+                if packed.is_file():
+                    for line in packed.read_text(
+                            encoding="utf-8", errors="replace").splitlines():
+                        if line.endswith(" " + ref):
+                            sha = line.split(" ", 1)[0].strip()
+                            break
+            return f"{branch}@{sha[:12]}" if sha else branch
+        return head[:12]
+    except OSError:
+        return ""
 
 
 class WatchedFolderError(ValueError):
@@ -96,6 +175,12 @@ class WatchedFolder(Base):
     files_seen: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    # P3-76 (D-P3-76-1): source kind + auto-poll + stale-marking.
+    kind: Mapped[str] = mapped_column(String(16), default="folder")
+    poll_interval_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    stale_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    source_ref: Mapped[str] = mapped_column(String(200), default="")
 
 
 class WatchedFile(Base):
@@ -130,6 +215,14 @@ def watched_folder_out(source: WatchedFolder, files_count: int | None = None) ->
         "last_skipped": source.last_skipped,
         "files_seen": source.files_seen,
         "last_error": source.last_error or "",
+        "kind": getattr(source, "kind", None) or "folder",
+        "poll_interval_minutes": getattr(source, "poll_interval_minutes", 0) or 0,
+        "stale_count": getattr(source, "stale_count", 0) or 0,
+        "stale": bool(getattr(source, "stale_count", 0)),
+        "last_checked_at": (
+            source.last_checked_at.isoformat()
+            if getattr(source, "last_checked_at", None) else None),
+        "source_ref": getattr(source, "source_ref", "") or "",
         "created_at": source.created_at.isoformat() if source.created_at else None,
     }
 
@@ -180,7 +273,7 @@ def _hash_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def scan_folder(root: Path) -> ScanResult:
+def scan_folder(root: Path, extensions=None) -> ScanResult:
     """Hash-walk *root* (already resolved + allowed). Deterministic
     order (sorted dirs/files). Skips hidden entries, symlinks that
     resolve outside *root*, un-syncable extensions, oversized files,
@@ -208,7 +301,7 @@ def scan_folder(root: Path) -> ScanResult:
             except OSError:
                 result.skipped += 1
                 continue
-            if abs_path.suffix.lower().lstrip(".") not in SYNCABLE_EXTENSIONS:
+            if abs_path.suffix.lower().lstrip(".") not in (extensions or SYNCABLE_EXTENSIONS):
                 result.skipped += 1
                 continue
             try:
@@ -318,6 +411,23 @@ async def _remove_missing(
     return error
 
 
+def _finish_sync(source, summary: dict, kind: str, files_seen: int, now) -> None:
+    """Stamp the source row + summary after a completed sync (P3-76:
+    a completed sync is by definition not stale)."""
+    source.last_synced_at = now
+    source.last_added = summary["added"]
+    source.last_changed = summary["changed"]
+    source.last_removed = summary["removed"]
+    source.last_unchanged = summary["unchanged"]
+    source.last_skipped = summary["skipped"]
+    source.files_seen = files_seen
+    source.last_error = "; ".join(summary["errors"])[:500]
+    source.stale_count = 0
+    source.last_checked_at = now
+    summary["kind"] = kind
+    summary["source_ref"] = getattr(source, "source_ref", "") or ""
+
+
 async def sync_watched_folder(
     db: AsyncSession,
     source: WatchedFolder,
@@ -355,7 +465,11 @@ async def sync_watched_folder(
         source.last_synced_at = _now()
         await db.flush()
         return summary
-    scan = await asyncio.to_thread(scan_folder, root)
+    kind = getattr(source, "kind", None) or "folder"
+    extensions = WIKI_EXTENSIONS if kind == "wiki" else None
+    scan = await asyncio.to_thread(scan_folder, root, extensions)
+    if kind == "git":
+        source.source_ref = await asyncio.to_thread(git_head_ref, root)
     summary["skipped"] = scan.skipped
     if scan.truncated:
         summary["errors"].append(
@@ -372,12 +486,12 @@ async def sync_watched_folder(
         if row is not None and row.sha256 == scanned.sha256:
             summary["unchanged"] += 1
             continue
-        kind, error = await _ingest_scanned(
+        outcome, error = await _ingest_scanned(
             db, source, scanned, row, index_fn)
         if error is not None:
             summary["errors"].append(error)
-        elif kind is not None:
-            summary[kind] += 1
+        elif outcome is not None:
+            summary[outcome] += 1
     for rel, row in by_rel.items():
         if rel in scanned_rels:
             continue
@@ -385,14 +499,7 @@ async def sync_watched_folder(
         if error is not None:
             summary["errors"].append(error)
         summary["removed"] += 1
-    source.last_synced_at = now
-    source.last_added = summary["added"]
-    source.last_changed = summary["changed"]
-    source.last_removed = summary["removed"]
-    source.last_unchanged = summary["unchanged"]
-    source.last_skipped = summary["skipped"]
-    source.files_seen = len(scan.files)
-    source.last_error = "; ".join(summary["errors"])[:500]
+    _finish_sync(source, summary, kind, len(scan.files), now)
     await db.flush()
     return summary
 
@@ -419,3 +526,109 @@ async def delete_watched_folder_files(
         await db.delete(row)
     await db.flush()
     return len(rows)
+
+
+async def check_stale(db: AsyncSession, source: WatchedFolder) -> dict:
+    """Stale-marking (P3-76, D-P3-76-1): hash-scan without ingesting.
+
+    Compares the folder's current hashes with the stored sync state
+    and marks the source stale when files were added, changed or
+    vanished since the last sync — instead of silently serving old
+    chunks as if current. The re-sync action is the existing sync
+    endpoint. Returns the stale breakdown; caller commits.
+    """
+    result = {"source_id": source.id, "stale": False, "stale_count": 0,
+              "added": 0, "changed": 0, "vanished": 0, "error": ""}
+    try:
+        root = await asyncio.to_thread(resolve_allowed_path, source.path)
+    except WatchedFolderError as exc:
+        result["error"] = str(exc)
+        source.last_error = str(exc)[:500]
+        source.last_checked_at = _now()
+        await db.flush()
+        return result
+    kind = getattr(source, "kind", None) or "folder"
+    extensions = WIKI_EXTENSIONS if kind == "wiki" else None
+    scan = await asyncio.to_thread(scan_folder, root, extensions)
+    rows = (await db.execute(
+        _select(WatchedFile).where(WatchedFile.source_id == source.id)
+    )).scalars().all()
+    stored = {row.rel_path: row.sha256 for row in rows}
+    scanned = {f.rel_path: f.sha256 for f in scan.files}
+    result["added"] = sum(1 for rel in scanned if rel not in stored)
+    result["changed"] = sum(
+        1 for rel in scanned if rel in stored and stored[rel] != scanned[rel])
+    result["vanished"] = sum(1 for rel in stored if rel not in scanned)
+    result["stale_count"] = result["added"] + result["changed"] + result["vanished"]
+    result["stale"] = result["stale_count"] > 0
+    source.stale_count = result["stale_count"]
+    source.last_checked_at = _now()
+    if kind == "git":
+        source.source_ref = await asyncio.to_thread(git_head_ref, root)
+        result["source_ref"] = source.source_ref
+    await db.flush()
+    return result
+
+
+def poll_due(source: WatchedFolder, now: datetime | None = None) -> bool:
+    """Is this source due for an auto-poll sync? Opt-in per source:
+    interval 0 (the default) never polls; disabled never polls."""
+    interval = getattr(source, "poll_interval_minutes", 0) or 0
+    if not interval or not source.enabled:
+        return False
+    now = now or _now()
+    last = source.last_checked_at or source.last_synced_at or source.created_at
+    if last is None:
+        return True
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=UTC)
+    return now >= last + timedelta(minutes=interval)
+
+
+async def poll_due_sources(db: AsyncSession, now: datetime | None = None) -> list[dict]:
+    """Sync every due watched source once (the poller's tick body).
+
+    One source failing never stops the others; each summary is
+    returned for the caller/log. Caller commits.
+    """
+    now = now or _now()
+    sources = (await db.execute(
+        _select(WatchedFolder).where(
+            WatchedFolder.enabled.is_(True),
+            WatchedFolder.poll_interval_minutes > 0)
+    )).scalars().all()
+    summaries = []
+    for source in sources:
+        if not poll_due(source, now):
+            continue
+        try:
+            summaries.append(await sync_watched_folder(db, source))
+        except Exception as exc:  # noqa: BLE001 — one source must not stop the poll
+            summaries.append({"source_id": source.id, "errors": [str(exc)[:500]]})
+    return summaries
+
+
+async def start_watched_folder_poller(tick_seconds: float = 60.0) -> None:
+    """Background auto-poll loop (P3-76): every tick, sync due sources.
+
+    Started in lifespan; a stock install with no poll intervals set
+    does one cheap query per minute and nothing else — polling is
+    per-source opt-in, never silent scheduled work the user did not
+    ask for. Never raises out of the loop.
+    """
+    logger = logging.getLogger(__name__)
+    while True:
+        await asyncio.sleep(tick_seconds)
+        try:
+            from .database import AsyncSessionLocal  # noqa: PLC0415 — lazy: database imports models kb_sync defines
+
+            async with AsyncSessionLocal() as db:
+                summaries = await poll_due_sources(db)
+                if summaries:
+                    await db.commit()
+                    logger.info(
+                        "Watched-folder poll synced %d source(s)", len(summaries))
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — the loop never dies
+            logger.debug("Watched-folder poll tick failed", exc_info=True)

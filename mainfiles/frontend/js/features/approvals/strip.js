@@ -3,7 +3,8 @@
  *
  * Pending approvals stay visible wherever the user is: a strip under
  * the tab strip (not the sidebar — that stays minimal), fed by
- * GET /approvals/strip and polled on the live-runs interval (5s) so a
+ * GET /approvals/strip, pushed live over the run-event stream (P3-76)
+ * with the 5s poll as fallback, so a
  * fresh approval appears without a manual Refresh. Allow / Deny /
  * Always act inline; multi-choice questions (up to 4) are answered
  * inline. The plan-usage pill renders only when a provider actually
@@ -12,6 +13,7 @@
 import { apiFetch } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { onLiveEvent } from '../../shared/live_events.js';
 
 console.log('[Module] approvals/strip.js loaded');
 
@@ -165,6 +167,13 @@ export function initApprovalStrip() {
     } catch { /* strip stays as-is; next poll retries */ }
   }
 
+  // P3-76: push refresh on live events; the 5s poll below is fallback.
+  onLiveEvent((event) => {
+    if (event?.type === 'approvals_changed' || event?.type === 'run_transition'
+        || event?.type === 'run_created' || event?.type === 'snapshot') {
+      void refresh(true);
+    }
+  });
   void refresh(true);
   void loadPlanPill(pillEl).then(() => {
     if (!pillEl.hidden) strip.hidden = false;

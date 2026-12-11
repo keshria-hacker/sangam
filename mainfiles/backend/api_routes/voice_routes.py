@@ -34,6 +34,7 @@ import json
 import uuid
 
 from backend.analytics import optional_user_id
+from backend.artifact_recipe import build_audio_recipe
 from backend.auth import get_current_user
 from backend.models import UserPreference
 from backend.voice_engine import (
@@ -175,6 +176,10 @@ async def test_voice_engine(payload: EngineTestIn, user=Depends(get_current_user
 class TTSIn(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
     voice: str | None = None
+    # P3-76 (D-P3-76-3): save=true persists the audio as a media
+    # attachment carrying its kind="audio" recipe; default keeps the
+    # bare-bytes playback response unchanged.
+    save: bool = False
 
 
 @router.get("/voice/status")
@@ -209,7 +214,19 @@ async def text_to_speech(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record
 
-    await _record(db, await optional_user_id(request, db), _ae.VOICE_TTS, {})
+    user_id = await optional_user_id(request, db)
+    await _record(db, user_id, _ae.VOICE_TTS, {})
+    if payload.save:
+        from .media_routes import save_media_file  # noqa: PLC0415 — lazy: media routes import the voice stack
+
+        ext = "wav" if "wav" in mime else mime.rsplit("/", 1)[-1] or "wav"
+        attachment = save_media_file(
+            audio, f"speech.{ext}", mime, owner_id=user_id,
+            recipe=build_audio_recipe(payload.text, voice=payload.voice,
+                                      engine="tts"))
+        return {"audio": attachment.model_dump(mode="json"),
+                "recipe": attachment.recipe.model_dump(mode="json")
+                if attachment.recipe else None}
     return Response(content=audio, media_type=mime)
 
 

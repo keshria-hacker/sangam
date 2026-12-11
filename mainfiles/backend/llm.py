@@ -246,6 +246,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
     reasoning_effort: str | None = None,
     *,
     user_id: str | None = None,
+    routing_rules: bool = True,
 ) -> AsyncGenerator[str | ProviderStreamChunk]:
     """Stream completion from the appropriate provider.
 
@@ -269,6 +270,39 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
 
     chain = get_fallback_chain()
     model_to_try = model_id
+    # P3-76 (#80): routing rules evaluate on this path too (previously
+    # only stream_response_events did, so compare/automation/agent
+    # callers bypassed the user's rules). Callers whose model choice
+    # is the point — compare (blind integrity) and benchmark (local
+    # only, billing) — pass routing_rules=False. A rule naming an
+    # unavailable/cooled-down model falls through to the requested
+    # model; evaluation failure never breaks the call.
+    if routing_rules and user_id:
+        try:
+            from .quota_routing import apply_routing_rules, load_user_routing_rules
+
+            _rules = await load_user_routing_rules(db, user_id)
+            _last_user = ""
+            for _m in reversed(messages or []):
+                if isinstance(_m, dict) and _m.get("role") == "user":
+                    _content = _m.get("content")
+                    _last_user = _content if isinstance(_content, str) else ""
+                    break
+            _decision = apply_routing_rules(_last_user, _rules) if _rules else None
+            if _decision is not None and _decision.get("model_id") \
+                    and _decision["model_id"] != model_id:
+                try:
+                    _catalog = await list_models(db, user_id=user_id)
+                    _available = {m.id for m in _catalog}
+                except Exception:  # noqa: BLE001 — no catalog: fall through
+                    _available = None
+                _checked = apply_routing_rules(
+                    _last_user, _rules, available_model_ids=_available,
+                    cooled_down_providers=chain.cooled_down_providers())
+                if _checked is not None and _checked.get("model_id"):
+                    model_to_try = _checked["model_id"]
+        except Exception:  # noqa: BLE001 — routing rules never break a call
+            model_to_try = model_id
     tried: list[str] = []
     first_raised: BaseException | None = None
     holder: dict[str, Any] = {"chain": None}

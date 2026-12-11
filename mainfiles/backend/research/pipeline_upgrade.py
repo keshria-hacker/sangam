@@ -202,9 +202,28 @@ def record_cost(  # noqa: PLR0913 — provider-reported inputs are keyword-only 
         basis = "reported"
         note = "Cost as reported by the provider."
     else:
+        # P3-76 (#64): estimated path — only when a real price source
+        # answers for this model (LiteLLM bundled table via
+        # providers.pricing). Labelled estimated, never reported;
+        # unknown price stays unknown.
         cost = None
         basis = "unknown"
         note = "Tokens counted locally; no price claimed."
+        if model:
+            try:
+                from backend.providers.pricing import model_prices  # noqa: PLC0415 — lazy: pricing pulls the provider stack
+
+                litellm_id = model.split("::", 1)[-1]
+                prices = model_prices(litellm_id)
+            except Exception:  # noqa: BLE001 — pricing best-effort
+                prices = None
+            if prices is not None:
+                in_price, out_price = prices
+                cost = round(in_price * prompt_tokens + out_price * completion_tokens, 6)
+                basis = "estimated"
+                note = ("Estimated from the model's published per-token "
+                        "prices and locally counted tokens; the provider "
+                        "did not report a cost.")
     return {
         "model": model,
         "prompt_tokens": prompt_tokens,
@@ -559,11 +578,20 @@ def build_llm_planner(db, user_id: str):
                 user_id=user_id,
             )
             _planner.model_id = model_id
+            # P3-76 (#64): planner usage through the live call — counted
+            # locally from the actual prompt/reply (the seam reports no
+            # provider usage, so none is claimed as reported).
+            _planner.usage = {
+                "prompt_tokens": count_text_tokens(question),
+                "completion_tokens": count_text_tokens(reply or ""),
+                "tokens_basis": "counted",
+            }
         except Exception:  # noqa: BLE001 — planner failure = template fallback
             return []
         return parse_planner_reply(reply, question, breadth)
 
     _planner.model_id = None
+    _planner.usage = None
     return _planner
 
 

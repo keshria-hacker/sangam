@@ -1792,6 +1792,9 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
         )
         completion_text = "\n".join(section.get("summary", "") for section in sections)
         cost = record_cost(prompt_text, completion_text, model=cost_model)
+        planner_usage = getattr(planner_fn, "usage", None) if planner_fn else None
+        if planner_usage:
+            cost["planner_usage"] = planner_usage
         await upsert_ledger(
             db,
             job,

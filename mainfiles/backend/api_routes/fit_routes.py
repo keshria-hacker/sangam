@@ -286,7 +286,7 @@ async def benchmark_model(
     messages = [{"role": "user", "content": payload.prompt}]
     try:
         result = await run_benchmark(
-            llm.stream_completion(stream_model_id, messages, db, max_tokens=payload.max_tokens, user_id=user.id)
+            llm.stream_completion(stream_model_id, messages, db, max_tokens=payload.max_tokens, user_id=user.id, routing_rules=False)
         )
     except HTTPException:
         raise
@@ -428,3 +428,101 @@ async def ollama_delete(model: str, user=Depends(get_current_user)):
     if resp.status_code >= 400:
         raise HTTPException(status_code=502, detail=f"Ollama delete failed: {resp.text[:200]}")
     return {"model": model, "deleted": True}
+
+
+# ------------------------------------------------- P3-76 local serve adapters
+# LM Studio / vLLM serve actions alongside Ollama (D-P3-76-2): both are
+# OpenAI-compatible local servers, so one seam probes /models and runs
+# a tiny /chat/completions test. Honest unavailable (503) when the
+# server does not answer — never a fake "served" state, and Sangam
+# never starts these servers itself.
+
+LOCAL_SERVE_ENGINES = {
+    "lm-studio": ("LM Studio", "LM_STUDIO_BASE_URL",
+                  "Start LM Studio, load a model, and enable its local server."),
+    "vllm": ("vLLM", "VLLM_BASE_URL",
+             "Start a vLLM OpenAI-compatible server for the model first."),
+}
+
+
+class LocalServeIn(BaseModel):
+    model: str = Field(default="", max_length=200)
+
+
+@router.get("/models/local-engines")
+async def local_engines(user=Depends(get_current_user)):
+    """Reachability of the local serve engines (Ollama/LM Studio/vLLM)."""
+    out = {"ollama": await _probe_ollama()}
+    for engine, (label, setting, _hint) in LOCAL_SERVE_ENGINES.items():
+        base = getattr(settings, setting).rstrip("/")
+        try:
+            async with httpx.AsyncClient(timeout=3) as client:
+                resp = await client.get(f"{base}/models")
+                resp.raise_for_status()
+                models = [m.get("id") for m in resp.json().get("data") or []
+                          if isinstance(m, dict) and m.get("id")]
+            out[engine] = {"label": label, "reachable": True, "models": models}
+        except Exception as exc:  # noqa: BLE001 — unreachable is the honest state
+            out[engine] = {"label": label, "reachable": False, "models": [],
+                           "error": str(exc)[:200]}
+    return {"engines": out}
+
+
+@router.post("/models/{engine}/serve")
+async def local_serve(engine: str, payload: LocalServeIn,
+                      user=Depends(get_current_user)):
+    """Serve & test via LM Studio or vLLM: prove the named (or first
+    loaded) model answers a tiny completion. 503 when unavailable."""
+    spec = LOCAL_SERVE_ENGINES.get(engine)
+    if spec is None:
+        raise HTTPException(status_code=404, detail=f"Unknown local engine: {engine}")
+    label, setting, hint = spec
+    base = getattr(settings, setting).rstrip("/")
+    started = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.get(f"{base}/models")
+            resp.raise_for_status()
+            models = [m.get("id") for m in resp.json().get("data") or []
+                      if isinstance(m, dict) and m.get("id")]
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=f"{label} is not reachable at {base}. {hint}") from exc
+    model = payload.model.strip() or (models[0] if models else "")
+    if not model:
+        raise HTTPException(
+            status_code=503,
+            detail=f"{label} is reachable but no model is loaded. {hint}")
+    if models and model not in models:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{label} is not serving {model!r} "
+                   f"(loaded: {', '.join(models[:5])}).")
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            chat = await client.post(f"{base}/chat/completions", json={
+                "model": model,
+                "messages": [{"role": "user", "content": "Say hello in one short sentence."}],
+                "max_tokens": 32,
+            })
+            chat.raise_for_status()
+            data = chat.json()
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=f"{label} is not reachable at {base}. {hint}") from exc
+    reply = ""
+    try:
+        reply = data["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError):
+        reply = ""
+    if not reply.strip():
+        raise HTTPException(
+            status_code=503,
+            detail=f"{label} answered but returned no reply for {model}.")
+    return {"engine": engine, "label": label, "model": model, "served": True,
+            "reply": reply.strip()[:300],
+            "elapsed_s": round(time.monotonic() - started, 2)}

@@ -653,6 +653,55 @@ class ProjectileMotion(Scene):
         self.wait(0.5)
 '''
 
+SORTING_BARS_TEMPLATE = '''from manim import *
+
+
+class SortingBars(Scene):
+    def construct(self):
+        title = Text("Bubble sort: bars swap into order").scale(0.6)
+        title.to_edge(UP)
+        self.play(Write(title))
+        values = [5, 2, 8, 1, 7, 3]
+        bars = VGroup()
+        for i, value in enumerate(values):
+            bar = Rectangle(width=0.7, height=value * 0.45,
+                            fill_opacity=0.85, color=BLUE)
+            bar.move_to(RIGHT * (i - 2.5) * 1.1 + DOWN * 1.5, aligned_edge=DOWN)
+            bars.add(bar)
+        self.play(Create(bars), run_time=1)
+        order = list(range(len(values)))
+        for end in range(len(values) - 1, 0, -1):
+            for i in range(end):
+                if values[order[i]] > values[order[i + 1]]:
+                    order[i], order[i + 1] = order[i + 1], order[i]
+                    left = bars[order[i]]
+                    right = bars[order[i + 1]]
+                    self.play(
+                        left.animate.move_to(right.get_center(), aligned_edge=DOWN),
+                        right.animate.move_to(left.get_center(), aligned_edge=DOWN),
+                        run_time=0.6)
+        self.wait(0.5)
+'''
+
+TEX_EQUATION_TEMPLATE = '''from manim import *
+
+
+class TexEquation(Scene):
+    def construct(self):
+        title = Text("Completing the square").scale(0.6)
+        title.to_edge(UP)
+        self.play(Write(title))
+        step1 = MathTex(r"x^2 + 6x + 5 = 0")
+        step2 = MathTex(r"(x + 3)^2 - 4 = 0")
+        step3 = MathTex(r"x = -1 \\text{ or } x = -5")
+        self.play(Write(step1))
+        self.wait(0.5)
+        self.play(Transform(step1, step2))
+        self.wait(0.5)
+        self.play(Transform(step1, step3))
+        self.wait(0.5)
+'''
+
 MOTION_TEMPLATES = [
     {
         "id": "fourier",
@@ -679,6 +728,33 @@ MOTION_TEMPLATES = [
             {"title": "Launch: the ball leaves the ground", "t": 2.5},
             {"title": "Apex: highest point", "t": 4.0},
             {"title": "Landing: the parabola closes", "t": 5.5},
+        ],
+    },
+    {
+        "id": "sorting-bars",
+        "title": "Bubble sort with bars",
+        "concept": "Show adjacent bars swapping until the heights are in order.",
+        "scene_code": SORTING_BARS_TEMPLATE,
+        "scene_class": "SortingBars",
+        "steps": [
+            {"title": "Bars appear unsorted", "t": 0.5},
+            {"title": "Adjacent swaps bubble the largest right", "t": 2.0},
+            {"title": "Bars stand in order", "t": 5.0},
+        ],
+    },
+    {
+        "id": "tex-equation",
+        "title": "Completing the square (Tex)",
+        "concept": "Typeset equation steps transforming into the solution. "
+                   "Needs a LaTeX installation on the rendering machine; "
+                   "without one the render fails honestly.",
+        "scene_code": TEX_EQUATION_TEMPLATE,
+        "scene_class": "TexEquation",
+        "requires": "latex",
+        "steps": [
+            {"title": "The quadratic", "t": 0.5},
+            {"title": "Complete the square", "t": 2.0},
+            {"title": "The two roots", "t": 4.0},
         ],
     },
 ]

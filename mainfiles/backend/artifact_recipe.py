@@ -74,6 +74,12 @@ class ArtifactRecipe(BaseModel):
             ("Size", str(params.get("size")) if params.get("size") else "unknown"),
             ("Parameters", extra or "unknown"),
         ]
+        if params.get("operations"):
+            rows.append(("Operations", " → ".join(
+                str(step.get("op", "?")) for step in params["operations"]
+                if isinstance(step, dict))))
+        if params.get("voice"):
+            rows.append(("Voice", str(params["voice"])))
         if self.source_media_id:
             rows.append(("Derived from", self.source_media_id))
         if self.source_run_id:
@@ -133,3 +139,71 @@ def recipe_from_dict(data) -> ArtifactRecipe | None:
         return ArtifactRecipe.model_validate(data)
     except Exception:  # noqa: BLE001 — a bad stored recipe is unknown, not fatal
         return None
+
+
+def build_audio_recipe(  # noqa: PLR0913 — text + keyword-only voice/engine options
+    text: str | None,
+    *,
+    voice: str | None = None,
+    engine: str | None = None,
+    parameters: dict | None = None,
+    source_run_id: str | None = None,
+    source_media_id: str | None = None,
+) -> ArtifactRecipe:
+    """Recipe for synthesized audio (P3-76, D-P3-76-3): the spoken
+    text is the prompt, voice/engine are recorded as supplied —
+    unknowns stay None, never invented."""
+    params = {k: v for k, v in (parameters or {}).items() if v is not None}
+    if voice:
+        params.setdefault("voice", voice)
+    return ArtifactRecipe(
+        kind="audio",
+        prompt=(text or "").strip() or None,
+        model=voice,
+        engine=engine,
+        parameters=params,
+        source_run_id=source_run_id,
+        source_media_id=source_media_id,
+    )
+
+
+def build_image_op_recipe(  # noqa: PLR0913 — operation + keyword-only chain options
+    operation: str,
+    *,
+    method: str | None = None,
+    arguments: dict | None = None,
+    source_sha256: str | None = None,
+    prompt: str | None = None,
+    source_media_id: str | None = None,
+    previous: ArtifactRecipe | dict | None = None,
+) -> ArtifactRecipe:
+    """Recipe for a derived image (P3-76): record the operation chain.
+
+    ``previous`` (the source image's recipe, when known) contributes
+    its chain so derived-of-derived keeps full provenance; a derived
+    upload with no prior recipe records only this operation and the
+    source hash — no invented prompt/model/seed.
+    """
+    chain: list[dict] = []
+    prev = recipe_from_dict(previous) if isinstance(previous, dict) else previous
+    if prev is not None:
+        chain.extend((prev.parameters or {}).get("operations") or [])
+    step = {"op": operation}
+    if method:
+        step["method"] = method
+    args = {k: v for k, v in (arguments or {}).items() if v is not None}
+    if args:
+        step["arguments"] = args
+    chain.append(step)
+    params: dict = {"operations": chain}
+    if source_sha256:
+        params["source_sha256"] = source_sha256
+    return ArtifactRecipe(
+        kind="image",
+        prompt=(prompt or "").strip() or (prev.prompt if prev else None),
+        model=prev.model if prev else None,
+        engine=method or (prev.engine if prev else None),
+        seed=prev.seed if prev else None,
+        parameters=params,
+        source_media_id=source_media_id or (prev.source_media_id if prev else None),
+    )

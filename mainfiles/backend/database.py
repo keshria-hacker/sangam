@@ -168,6 +168,14 @@ async def _add_missing_columns(conn: Any) -> None:
             "auto_disabled": "ALTER TABLE gotify_channels ADD COLUMN auto_disabled BOOLEAN NOT NULL DEFAULT 0",
             "disabled_reason": "ALTER TABLE gotify_channels ADD COLUMN disabled_reason TEXT",
         },
+        # P3-76 (D-P3-76-1): watched-source kinds + auto-poll + stale.
+        "watched_folders": {
+            "kind": "ALTER TABLE watched_folders ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT 'folder'",
+            "poll_interval_minutes": "ALTER TABLE watched_folders ADD COLUMN poll_interval_minutes INTEGER NOT NULL DEFAULT 0",
+            "stale_count": "ALTER TABLE watched_folders ADD COLUMN stale_count INTEGER NOT NULL DEFAULT 0",
+            "last_checked_at": "ALTER TABLE watched_folders ADD COLUMN last_checked_at DATETIME",
+            "source_ref": "ALTER TABLE watched_folders ADD COLUMN source_ref VARCHAR(200) NOT NULL DEFAULT ''",
+        },
         "memory_relations": {
             "confidence":
                 "ALTER TABLE memory_relations ADD COLUMN confidence FLOAT DEFAULT 1.0",

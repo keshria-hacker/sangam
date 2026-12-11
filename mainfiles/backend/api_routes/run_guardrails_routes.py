@@ -16,10 +16,12 @@ Sangam-native; no external product names in the API.
 """
 import json
 import secrets
+from contextlib import suppress
 import uuid
 from datetime import datetime, UTC
 
 from backend.run_board import EDITED_PREFIX
+from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -408,6 +410,8 @@ async def decide_approval(approval_id: str, payload: DecideIn,
         db, approval_id,
         "approved" if payload.approved else "denied",
         row_reason)
+    with suppress(Exception):  # fan-out never breaks a decision
+        publish_run_event(user.id, "approvals_changed", approval_id=approval_id)
     return {"ok": True, "id": approval_id,
             "status": "approved" if payload.approved else "denied",
             "live_run_woken": live}

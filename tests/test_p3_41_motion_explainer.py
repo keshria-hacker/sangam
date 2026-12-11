@@ -324,7 +324,7 @@ def test_motion_status_and_template_routes(tmp_path, monkeypatch):
     r = client.get("/api/motion/templates", headers=h)
     assert r.status_code == 200, r.text
     templates = r.json()["templates"]
-    assert [t["id"] for t in templates] == ["fourier", "projectile"]
+    assert [t["id"] for t in templates] == ["fourier", "projectile", "sorting-bars", "tex-equation"]
     assert all(t["scene_code"] and t["steps"] for t in templates)
 
 

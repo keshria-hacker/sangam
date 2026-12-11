@@ -11,6 +11,7 @@ from typing import Annotated
 
 from backend.kb_sync import WatchedFolder
 from backend.learn.classmates import run_roundtable
+from backend.learn.interactive import generate_interactive, validate_interactive
 from backend.learn.pbl import (
     create_pbl_session,
     get_pbl_session,
@@ -25,6 +26,7 @@ from backend.learn.scenario import (
     validate_scenario,
 )
 from backend.learn.slides import generate_slides
+from backend.learn.teaching_profile import load_teaching_profile, save_teaching_profile
 from backend.models import UploadedFile
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
@@ -411,6 +413,69 @@ async def advance_guided_scenario(payload: ScenarioAdvanceIn):
             scenario, dict(payload.state), payload.step_id, payload.choice)
     except LearnError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class InteractiveIn(BaseModel):
+    type: str = Field(min_length=1, max_length=30)
+    topic: str = Field(default="", max_length=500)
+    material: str = Field(default="", max_length=20000)
+    spec: dict | None = None
+    model: str | None = None
+
+
+@router.post("/learn/interactive")
+async def create_interactive(
+    payload: InteractiveIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Five-type Deep Interactive set (P3-76): simulation, visualization,
+    game, mind_map, programming. A supplied spec is validated
+    deterministically (no model call); otherwise the teacher generates
+    one grounded in the supplied material, using the owner's teaching
+    profile."""
+    _require_learn()
+    if payload.spec is None and not payload.topic.strip():
+        raise HTTPException(status_code=400,
+                            detail="Give a topic or supply a spec.")
+    try:
+        if payload.spec is not None:
+            return validate_interactive(payload.type, payload.spec,
+                                        material=payload.material)
+        model_id = await _model_id(payload.model, db, user_id=user.id)
+        profile = await load_teaching_profile(db, user.id)
+        spec = await generate_interactive(
+            payload.type, payload.topic, model_id, db,
+            material=payload.material, profile=profile)
+        return {**spec, "recipient": recipient_for_model(model_id)}
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class TeachingProfileIn(BaseModel):
+    level: str | None = None
+    pace: str | None = None
+    example_style: str | None = None
+    concept_callouts: bool | None = None
+
+
+@router.get("/learn/teaching-profile")
+async def get_teaching_profile(db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """The caller's per-owner teaching profile (P3-76)."""
+    return {"profile": await load_teaching_profile(db, user.id)}
+
+
+@router.put("/learn/teaching-profile")
+async def put_teaching_profile(payload: TeachingProfileIn,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    try:
+        profile = await save_teaching_profile(
+            db, user.id, payload.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"profile": profile}
 
 
 @router.post("/learn/pbl")

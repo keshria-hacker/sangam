@@ -37,9 +37,12 @@ from backend.kb_sync import (  # noqa: F401 — top-level on purpose: importing
     WatchedFolder,
     WatchedFolderError,
     _new_id as _kb_new_id,
+    check_stale,
     delete_watched_folder_files,
     resolve_allowed_path,
     sync_watched_folder,
+    validate_poll_interval,
+    validate_source_kind,
     watched_folder_out,
 )
 from backend.memory.graph import query_as_of, relation_out
@@ -644,6 +647,10 @@ async def create_watched_folder(
         raise HTTPException(status_code=422, detail="path is required")
     try:
         resolved = resolve_allowed_path(raw_path)
+        # P3-76 (D-P3-76-1): folder | git | wiki kinds; bucket refused
+        # honestly (no live bucket source configured).
+        kind = validate_source_kind(str((payload or {}).get("kind") or "folder"), resolved)
+        poll_minutes = validate_poll_interval((payload or {}).get("poll_interval_minutes"))
     except WatchedFolderError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     existing = (await db.execute(
@@ -660,6 +667,8 @@ async def create_watched_folder(
         name=name or resolved.name,
         path=str(resolved),
         enabled=True,
+        kind=kind,
+        poll_interval_minutes=poll_minutes,
     )
     db.add(source)
     await db.commit()
@@ -738,6 +747,26 @@ async def sync_watched_folder_now(
         "sync": summary}
 
 
+@router.post("/knowledge/watched-folders/{source_id}/check")
+async def check_watched_folder_stale(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Stale check (P3-76): hash-scan without ingesting; marks the
+    source stale when files changed/vanished/appeared since the last
+    sync. Re-sync is the existing sync endpoint."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    result = await check_stale(db, source)
+    await db.commit()
+    await db.refresh(source)
+    return {"source": watched_folder_out(
+        source, await _watched_files_count(db, source.id)),
+        "stale_check": result}
+
+
 @router.patch("/knowledge/watched-folders/{source_id}")
 async def update_watched_folder(
     source_id: str,
@@ -755,6 +784,12 @@ async def update_watched_folder(
         source.name = str(payload["name"]).strip()[:200] or source.name
     if (payload or {}).get("enabled") is not None:
         source.enabled = bool(payload["enabled"])
+    if (payload or {}).get("poll_interval_minutes") is not None:
+        try:
+            source.poll_interval_minutes = validate_poll_interval(
+                payload["poll_interval_minutes"])
+        except WatchedFolderError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()
     await db.refresh(source)
     return {"source": watched_folder_out(

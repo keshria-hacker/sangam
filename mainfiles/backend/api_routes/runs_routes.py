@@ -3,18 +3,23 @@ api_routes/runs_routes.py — agent run history (Phase 3).
 
 Stores completed agent runs for search, review, and re-run.
 """
+import asyncio
 import json
 import logging
 import uuid
 from contextlib import suppress
 from datetime import UTC, datetime
 
+from backend.auth import AUTH_COOKIE_NAME, _hash_token
+from backend.database import AsyncSessionLocal
 from backend.durable_conversations import has_conversation_checkpoint
 from backend.model_routing import RoutingSelectIn, select_routing_model
+from backend.models import AuthSession, User
 from backend.run_board import derive_run_board, pending_approvals_for_run
+from backend.run_events import hub as run_event_hub
 from backend.run_file_snapshots import list_snapshots
 from backend.run_file_snapshots import restore_run as _restore_run
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import desc, select
@@ -34,7 +39,7 @@ from ..enforced_loop import latest_review_verdict
 from ..models import AgentRun
 from ..run_guardrails import RunResumeLink
 from ..run_verification import latest_verification_verdict
-from .common import router
+from .common import public_router, router
 
 logger = logging.getLogger(__name__)
 
@@ -756,3 +761,82 @@ async def verify_run_endpoint(run_id: str, payload: VerifyIn,
             "files": result["files"],
             "status_unchanged": run.status}
 
+
+
+async def _ws_user_for_token(token):
+    """Session lookup for the live-events socket (same check as
+    get_current_user, without an HTTP Request)."""
+    if not token:
+        return None
+    async with AsyncSessionLocal() as db:
+        record = (await db.execute(
+            select(AuthSession, User)
+            .join(User, User.id == AuthSession.user_id)
+            .where(AuthSession.token_hash == _hash_token(token),
+                   AuthSession.expires_at > datetime.now(UTC))
+        )).first()
+        return record[1] if record else None
+
+
+async def _ws_first_message_user(websocket: WebSocket):
+    """Browser WebSockets cannot set Authorization headers, and a
+    token in the URL would leak into logs — so the client sends
+    {"type": "auth", "token": ...} as its first message."""
+    try:
+        first = await asyncio.wait_for(websocket.receive_json(), timeout=5)
+    except Exception:  # noqa: BLE001 — no auth message, no user
+        return None
+    if isinstance(first, dict) and first.get("type") == "auth":
+        return await _ws_user_for_token(str(first.get("token") or ""))
+    return None
+
+
+# On public_router: the protected router's bind_tool_owner dependency
+# needs an HTTP Request; this socket does its own session auth below.
+@public_router.websocket("/runs/events/ws")
+async def run_events_ws(websocket: WebSocket):
+    """Live run-event stream (P3-76, D-P3-76-4): push fan-out for the
+    caller's own runs/approvals. Cookie or bearer session auth (same
+    lookup as get_current_user); unauthenticated sockets close 4401.
+    Sends a snapshot first, then live events; client "ping" gets
+    "pong". Polling endpoints remain as fallback."""
+    token = websocket.cookies.get(AUTH_COOKIE_NAME)
+    if not token:
+        auth = websocket.headers.get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            token = auth.split(" ", 1)[1].strip()
+    user = await _ws_user_for_token(token)
+    await websocket.accept()
+    if user is None:
+        user = await _ws_first_message_user(websocket)
+        if user is None:
+            await websocket.close(code=4401)
+            return
+    queue = run_event_hub.subscribe(user.id)
+    try:
+        records = sorted(
+            run_store.list_for_owner(user.id),
+            key=lambda r: r.updated_at, reverse=True)[:50]
+        await websocket.send_json({
+            "type": "snapshot",
+            "runs": [r.to_dict() for r in records],
+        })
+        while True:
+            get_task = asyncio.ensure_future(queue.get())
+            recv_task = asyncio.ensure_future(websocket.receive_text())
+            done, pending = await asyncio.wait(
+                {get_task, recv_task}, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            if recv_task in done:
+                message = recv_task.result()
+                if message.strip().lower() == "ping":
+                    await websocket.send_json({"type": "pong"})
+            if get_task in done:
+                await websocket.send_json(get_task.result())
+    except WebSocketDisconnect:
+        pass
+    except Exception:  # noqa: BLE001 — a dropped socket is not an error path
+        pass
+    finally:
+        run_event_hub.unsubscribe(queue)

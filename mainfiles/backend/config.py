@@ -87,6 +87,8 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_AUTO_START: bool = True
     LM_STUDIO_BASE_URL: str = "http://localhost:1234/v1"
+    # P3-76 (D-P3-76-2): Cookbook serve actions probe this vLLM
+    # OpenAI-compatible server; honest unavailable when silent.
     VLLM_BASE_URL: str = "http://localhost:8001/v1"
 
     # --- OpenAI-compatible custom providers ---
@@ -106,6 +108,9 @@ class Settings(BaseSettings):
     WEB_SEARCH_PROVIDER: str | None = None
     WEB_SEARCH_API_KEY: str | None = None
     WEB_SEARCH_MAX_RESULTS: int = 5
+    # P3-76 (#82): self-hosted SearxNG instance for web/image/video
+    # search when WEB_SEARCH_PROVIDER=searxng; unset = honest error.
+    SEARXNG_BASE_URL: str | None = None
 
     # --- Feature flags (foundation for upcoming integrations) ---
     # Each flag gates a capability end-to-end (backend + UI). Override via env,

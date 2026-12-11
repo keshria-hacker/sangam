@@ -729,7 +729,7 @@ async function showDomainView(bodyEl) {
       const d = col.domain || {};
       const nodes = (col.nodes || []).slice(0, 20);
       return `<div class="kn-domain-col">
-        <h4>${escapeHtml(d.label || d.id || '')}</h4>
+        <h4>${escapeHtml(d.label || d.id || '')}${d.label_source ? ` <small class="settings-hint">(${escapeHtml(d.label_source)} label)</small>` : ''}</h4>
         <p class="settings-hint">${escapeHtml(String(d.node_count ?? nodes.length))} nodes · ${escapeHtml(String(d.edge_count ?? 0))} internal edges · snapshot ${escapeHtml(String(d.snapshot || ''))}</p>
         <details><summary>Supporting nodes (${escapeHtml(String(nodes.length))})</summary>
           <ul>${nodes.map((n) => `<li><code>${escapeHtml(n)}</code></li>`).join('')}</ul>
@@ -790,6 +790,7 @@ async function generateTour(bodyEl) {
         <strong>${i + 1}. <code>${escapeHtml(s.node)}</code></strong>
         ${s.note ? `<p>${escapeHtml(s.note)}</p>` : '<p class="settings-hint">Note unavailable (structure-only tour).</p>'}
         ${s.why_next ? `<p class="settings-hint">${escapeHtml(s.why_next)}</p>` : ''}
+        ${(s.concepts || []).map((c) => `<p class="settings-hint" data-concept="${escapeHtml(c.concept)}"><strong>${escapeHtml(c.concept)}:</strong> ${escapeHtml(c.explanation)}</p>`).join('')}
       </li>`).join('');
     const notesState = tour.notes_available
       ? ''

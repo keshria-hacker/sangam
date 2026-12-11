@@ -429,6 +429,16 @@ def create_app() -> FastAPI:
         # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
         # serves the cached value and never blocks on the probe.
         _ollama_task = _asyncio.create_task(_ollama_status_refresher())
+        # P3-76 (D-P3-76-1): watched-folder auto-poll. Per-source
+        # opt-in interval (default off); the loop only syncs sources
+        # the user set an interval on.
+        try:
+            from .kb_sync import start_watched_folder_poller
+
+            _watched_task = _asyncio.create_task(start_watched_folder_poller())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Watched-folder poller skipped: {exc}")
+            _watched_task = None
         # OPT-1 (D-OPT1-4): warm the code graph in the background so
         # the first user request after a restart usually finds a ready
         # graph. Best-effort daemon thread — never delays or fails
@@ -448,6 +458,8 @@ def create_app() -> FastAPI:
         if _trigger_task is not None:  # P3-3 run-trigger scheduler
             _trigger_task.cancel()
         _ollama_task.cancel()
+        if _watched_task is not None:
+            _watched_task.cancel()
         # Cleanup auto-started Ollama process (if any)
         from .llm import _cleanup_ollama
         _cleanup_ollama()

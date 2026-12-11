@@ -41,6 +41,10 @@ class SearchResult:
     # source earns no recency bonus and no penalty (see
     # ``_recency_bonus`` in research/deep_research.py).
     published_at: str | None = None
+    # P3-76 (#82): result kind (web|image|video) + direct media URL
+    # when the provider supplies one (SearxNG image/video categories).
+    kind: str = "web"
+    media_url: str | None = None
 
     def to_context(self) -> str:
         return f"- {self.title} ({self.url}): {self.snippet}"
@@ -72,13 +76,15 @@ _DDG_HEADERS = {
 }
 
 
-WebSearchProvider = Literal["duckduckgo", "tavily", "brave"]
+WebSearchProvider = Literal["duckduckgo", "tavily", "brave", "searxng"]
 
 
 def configured_search_provider() -> WebSearchProvider:
     provider = (settings.WEB_SEARCH_PROVIDER or "").strip().lower()
     if provider == "tavily" and settings.WEB_SEARCH_API_KEY:
         return "tavily"
+    if provider == "searxng" and settings.SEARXNG_BASE_URL:
+        return "searxng"
     if provider in {"brave", "bravesearch"} and settings.WEB_SEARCH_API_KEY:
         return "brave"
     return "duckduckgo"
@@ -86,12 +92,20 @@ def configured_search_provider() -> WebSearchProvider:
 
 async def web_search(
     query: str, max_results: int | None = None, *, provider: WebSearchProvider | None = None,
+    category: str = "general",
 ) -> list[SearchResult]:
     """Run a web search and return parsed results. Raises ``RuntimeError`` on
     network/parse failure so the caller can surface a helpful message."""
     max_results = max_results or settings.WEB_SEARCH_MAX_RESULTS
     provider = provider or configured_search_provider()
 
+    if provider == "searxng":
+        return await _search_searxng(query, max_results, category=category)
+    if category != "general":
+        raise RuntimeError(
+            f"Image/video search needs a provider that supports it "
+            f"(configured: {provider}); set WEB_SEARCH_PROVIDER=searxng "
+            f"with SEARXNG_BASE_URL to enable it.")
     if provider != "duckduckgo" and not settings.WEB_SEARCH_API_KEY:
         raise RuntimeError("The configured search provider key is unavailable.")
     if provider == "tavily":
@@ -496,3 +510,40 @@ def format_context(query: str, results: list[SearchResult]) -> str:
         return ""
     lines = "\n".join(result.to_context() for result in results)
     return f"Web search results for the user's question ({query}):\n{lines}"
+
+
+async def _search_searxng(query: str, max_results: int, *,
+                          category: str = "general") -> list[SearchResult]:
+    """SearxNG JSON API adapter (P3-76, #82): general/images/videos
+    categories on the operator's own instance. Unset instance or a
+    non-JSON reply is an honest RuntimeError, never empty results."""
+    base = (settings.SEARXNG_BASE_URL or "").rstrip("/")
+    if not base:
+        raise RuntimeError(
+            "SearxNG is selected but SEARXNG_BASE_URL is not configured.")
+    if category not in ("general", "images", "videos"):
+        raise RuntimeError(f"Unknown SearxNG category: {category}")
+    kind = {"general": "web", "images": "image", "videos": "video"}[category]
+    try:
+        async with _search_client(timeout=httpx.Timeout(15)) as client:
+            resp = await client.get(
+                f"{base}/search",
+                params={"q": query, "format": "json", "categories": category},
+                headers={"Accept": "application/json"})
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"SearxNG search failed at {base}: {exc}") from exc
+    results = []
+    for item in (data.get("results") or [])[:max_results]:
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        results.append(SearchResult(
+            title=str(item.get("title") or item["url"])[:300],
+            url=str(item["url"]),
+            snippet=str(item.get("content") or "")[:500],
+            published_at=item.get("publishedDate") or None,
+            kind=kind,
+            media_url=item.get("img_src") or item.get("thumbnail") or None,
+        ))
+    return results

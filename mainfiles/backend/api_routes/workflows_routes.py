@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 
 # D-OPT6-4: absolute import (OPT-4 precedent) so the new name adds no
 # TID252 to the relative-import block below.
-from backend.workflows import clear_workflow_run_controls
+from backend.workflows import app_form_schema, clear_workflow_run_controls, plan_partial_rerun
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -391,6 +391,99 @@ async def export_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
     return JSONResponse(content=document, headers={
         "Content-Disposition": f'attachment; filename="{filename}"',
     })
+
+
+class AppRunIn(BaseModel):
+    inputs: dict = Field(default_factory=dict)
+
+
+@router.get("/workflows/{workflow_id}/app")
+async def workflow_app_form(workflow_id: str, db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """App Mode (P3-76, D-P3-76-3): publish a workflow as a simple
+    form — named inputs only, derived from definition.app.inputs or
+    {{input.x}} references. No graph, no other fields."""
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    return {"workflow_id": wf.id, **app_form_schema(_definition_of(wf), wf.name)}
+
+
+@router.post("/workflows/{workflow_id}/app/run", status_code=202)
+async def workflow_app_run(workflow_id: str, payload: AppRunIn,
+                           background_tasks: BackgroundTasks,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Run the App Mode form: unknown inputs and missing required
+    inputs are 422; the run itself is the normal background run."""
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    schema = app_form_schema(_definition_of(wf), wf.name)
+    known = {item["name"]: item for item in schema["inputs"]}
+    unknown = sorted(set(payload.inputs) - set(known))
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown app input(s): {', '.join(unknown)} "
+                   f"(this app takes: {', '.join(sorted(known)) or 'none'})")
+    run_input = {}
+    for name, item in known.items():
+        if name in payload.inputs:
+            run_input[name] = payload.inputs[name]
+        elif item.get("default") is not None:
+            run_input[name] = item["default"]
+        elif item.get("required"):
+            raise HTTPException(status_code=422, detail=f"Missing required input: {name}")
+    run = await _queue_background_run(db, wf, run_input, background_tasks, user)
+    return {**_run_out(run, _definition_of(wf)), "app_title": schema["title"]}
+
+
+class RerunChangedIn(BaseModel):
+    input_patch: dict | None = None
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/rerun-changed", status_code=202)
+async def rerun_changed(workflow_id: str, run_id: str, payload: RerunChangedIn,  # noqa: PLR0913,PLR0917 — FastAPI route signature (path/body/tasks/db/user)
+                        background_tasks: BackgroundTasks,
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Partial re-execution (P3-76): re-run only changed steps (and
+    their downstream dependents) of a previous run against the
+    current definition; unchanged succeeded steps are reused from
+    the checkpoint. The plan is returned with the new run."""
+    wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    definition = _definition_of(wf)
+    try:
+        plan = plan_partial_rerun(definition, loads_or(old.node_results_json, {}))
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    old_results = loads_or(old.node_results_json, {})
+    old_outputs = loads_or(old.output_json, {})
+    resume_results = {nid: old_results[nid] for nid in plan["reuse"]
+                      if nid in old_results}
+    resume_outputs = {nid: old_outputs[nid] for nid in plan["reuse"]
+                      if nid in old_outputs}
+    merged = loads_or(old.input_json, {})
+    if payload.input_patch:
+        merged.update(payload.input_patch)
+    run = WorkflowRun(
+        id=f"wfr-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id, user_id=wf.user_id, status="running",
+        input_json=json.dumps(merged),
+        output_json=json.dumps(resume_outputs),
+        node_results_json=json.dumps(resume_results),
+        replay_of=old.id, started_at=datetime.now(UTC),
+    )
+    db.add(run)
+    await db.flush()
+    await _record_workflow_event(
+        db, run, "run.partial_rerun",
+        f"Partial re-execution of {old.id}: re-running "
+        f"{', '.join(plan['rerun']) or 'nothing'}; reusing "
+        f"{', '.join(plan['reuse']) or 'nothing'}"
+        + (" (old run has no node fingerprints, so nothing was "
+           "provably unchanged)" if plan["fingerprints_missing"] else ""))
+    await db.commit()
+    await db.refresh(run)
+    background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
+    return {**_run_out(run, definition), "plan": plan}
 
 
 @router.post("/workflows/{workflow_id}/runs/{run_id}/pause", status_code=202)

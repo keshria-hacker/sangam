@@ -3,9 +3,11 @@
 // Knowledge Base incremental sync: mirror a local folder into
 // Knowledge. A sync re-ingests only files whose content hash changed,
 // deletes files removed from the folder, and leaves unchanged files
-// alone. Sync is manual ("Sync now") plus once at creation — there is
-// no background watcher in this batch. Folders must live inside the
-// workspace root; repos, buckets and wikis are out of scope.
+// alone. P3-76: git-repo and markdown-wiki kinds on the same diff,
+// per-source opt-in auto-poll interval, and stale-marking (Check
+// hashes without ingesting; stale sources offer Re-sync). Bucket
+// sources are refused by the backend honestly (no live bucket source
+// configured). Folders must live inside the workspace root.
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
 
@@ -33,8 +35,10 @@ function sourceCard(source) {
     <h4>${escapeHtml(source.name || source.path)}</h4>
     <p class="settings-hint">${escapeHtml(source.path)}</p>
     <p class="settings-hint" data-wf-card-status>${escapeHtml(statusLine(source))}</p>
-    <p class="settings-hint">Files mirrored: ${source.files_count ?? 0} · ${source.enabled ? 'Enabled' : 'Disabled'}</p>
-    <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" ${source.enabled ? '' : 'disabled'}>Sync now</button>
+    <p class="settings-hint">Files mirrored: ${source.files_count ?? 0} · ${source.enabled ? 'Enabled' : 'Disabled'} · kind: ${escapeHtml(source.kind || 'folder')}${source.source_ref ? ` · ${escapeHtml(source.source_ref)}` : ''} · auto-poll: ${source.poll_interval_minutes ? `every ${source.poll_interval_minutes} min` : 'off'}</p>
+    ${source.stale ? `<p class="settings-hint" data-wf-stale role="status">Stale: ${source.stale_count} file(s) added, changed or vanished since the last sync. Re-sync to update Knowledge.</p>` : ''}
+    <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" ${source.enabled ? '' : 'disabled'}>${source.stale ? 'Re-sync' : 'Sync now'}</button>
+    <button type="button" class="btn-secondary btn-sm" data-wf-check="${escapeHtml(source.id)}">Check for changes</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-toggle="${escapeHtml(source.id)}">${source.enabled ? 'Disable' : 'Enable'}</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-delete="${escapeHtml(source.id)}">Delete</button>
   </article>`;
@@ -43,11 +47,13 @@ function sourceCard(source) {
 export async function renderWatchedFoldersWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <p class="settings-hint">Mirror a folder inside the workspace into Knowledge.
-      A sync ingests only added or changed files, removes files deleted from the
-      folder, and leaves unchanged files alone. Sync runs when you ask for it —
-      there is no background watcher. Repositories, buckets and wikis are not
-      watched in this version.</p>
+      <p class="settings-hint">Mirror a folder, a local git repository, or a
+      markdown wiki inside the workspace into Knowledge. A sync ingests only
+      added or changed files, removes files deleted from the source, and leaves
+      unchanged files alone. Set an auto-poll interval to sync in the
+      background, or use Check for changes to mark a source stale without
+      syncing. Bucket sources are not available — no live bucket source is
+      configured.</p>
       <form data-wf-form class="field-stack">
         <label>Folder path (inside the workspace)
           <input class="provider-key-input" name="path" data-wf-path maxlength="1024" required
@@ -55,6 +61,15 @@ export async function renderWatchedFoldersWorkspace(body) {
         <label>Name (optional)
           <input class="provider-key-input" name="name" data-wf-name maxlength="200"
             placeholder="Research notes"></label>
+        <label>Source kind
+          <select class="provider-key-input" name="kind" data-wf-kind>
+            <option value="folder">Folder</option>
+            <option value="git">Local git repository</option>
+            <option value="wiki">Markdown wiki</option>
+          </select></label>
+        <label>Auto-poll every (minutes, 0 = off)
+          <input class="provider-key-input" name="poll_interval_minutes" data-wf-poll
+            type="number" min="0" max="1440" step="5" value="0"></label>
         <button type="submit" class="btn-secondary">Watch folder</button>
       </form>
       <p role="status" data-wf-status></p>
@@ -82,8 +97,23 @@ export async function renderWatchedFoldersWorkspace(body) {
 
   listEl.addEventListener('click', async (event) => {
     const syncBtn = event.target.closest('[data-wf-sync]');
+    const checkBtn = event.target.closest('[data-wf-check]');
     const toggleBtn = event.target.closest('[data-wf-toggle]');
     const deleteBtn = event.target.closest('[data-wf-delete]');
+    if (checkBtn) {
+      const id = checkBtn.dataset.wfCheck;
+      statusEl.textContent = 'Checking for changes…';
+      try {
+        const { stale_check } = await asJson(await apiPost(`/knowledge/watched-folders/${id}/check`, {}));
+        statusEl.textContent = stale_check.stale
+          ? `Stale: ${stale_check.added} added, ${stale_check.changed} changed, ${stale_check.vanished} vanished. Re-sync to update.`
+          : 'Up to date — no changes since the last sync.';
+      } catch (err) {
+        statusEl.textContent = `Check failed: ${err?.message || String(err)}`;
+      }
+      await refresh();
+      return;
+    }
     if (syncBtn) {
       const id = syncBtn.dataset.wfSync;
       statusEl.textContent = 'Syncing…';
@@ -127,10 +157,12 @@ export async function renderWatchedFoldersWorkspace(body) {
     const form = new FormData(event.currentTarget);
     const path = String(form.get('path') || '').trim();
     const name = String(form.get('name') || '').trim();
+    const kind = String(form.get('kind') || 'folder');
+    const poll = Number(form.get('poll_interval_minutes') || 0);
     if (!path) return;
     statusEl.textContent = 'Watching folder and running the first sync…';
     try {
-      const { source, sync } = await asJson(await apiPost('/knowledge/watched-folders', { path, name }));
+      const { source, sync } = await asJson(await apiPost('/knowledge/watched-folders', { path, name, kind, poll_interval_minutes: poll }));
       statusEl.textContent = `Watching ${source.name}: added ${sync.added}, changed ${sync.changed}, removed ${sync.removed}, unchanged ${sync.unchanged}, skipped ${sync.skipped}.`;
       formEl.reset();
     } catch (err) {

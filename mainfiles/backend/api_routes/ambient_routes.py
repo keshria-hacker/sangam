@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 from backend.agent_runtime.approval import CHANNEL
@@ -49,6 +50,7 @@ from backend.database import get_db
 from backend.hooks import AgentApproval, transition_approval_row
 from backend.models import AgentRun, Automation, Chat, Message, ToolPermission
 from backend.permission_policy import PERMISSION_MATRIX
+from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
@@ -84,13 +86,19 @@ async def _owned_pending(db: AsyncSession, user_id: str) -> list[AgentApproval]:
     )).scalars().all())
 
 
+def _publish_approvals_changed(user_id: str, approval_id: str) -> None:
+    """P3-76: push strip refresh to the owner's live subscribers."""
+    with suppress(Exception):  # fan-out never breaks a decision
+        publish_run_event(user_id, "approvals_changed", approval_id=approval_id)
+
+
 @router.get("/approvals/strip")
 async def approval_strip(db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """The always-on strip feed: durable inbox + tray, pending only.
 
-    The frontend polls this on the live-runs interval (5s) so a fresh
-    approval appears without a manual Refresh (the P3-3 probe note).
+    The frontend subscribes to the live event stream (P3-76) and
+    refreshes on push; the 5s poll remains as fallback.
     """
     rows = await _owned_pending(db, user.id)
     titles: dict[str, str] = {}
@@ -161,6 +169,7 @@ async def approve_always(approval_id: str,
         perm.choice = "allow_always"
         perm.updated_at = datetime.now(UTC)
     await db.commit()
+    _publish_approvals_changed(user.id, approval_id)
     return {"ok": True, "id": approval_id, "status": "approved",
             "tool": row.tool, "choice": "allow_always",
             "live_run_woken": live}
@@ -191,6 +200,7 @@ async def ask_questions(payload: QuestionsIn,
         id=approval_id, run_id=payload.run_id, tool=QUESTION_TOOL,
         args_json=json.dumps({"questions": questions}), status="pending"))
     await db.commit()
+    _publish_approvals_changed(user.id, approval_id)
     return {"id": approval_id, "run_id": payload.run_id,
             "questions": questions, "status": "pending"}
 
@@ -223,6 +233,7 @@ async def answer_questions(approval_id: str, payload: AnswerIn,
     await transition_approval_row(
         db, approval_id, "approved",
         json.dumps({"answers": answers})[:2000])
+    _publish_approvals_changed(user.id, approval_id)
     return {"ok": True, "id": approval_id, "status": "approved",
             "answers": answers, "live_run_woken": live}
 

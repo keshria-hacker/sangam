@@ -53,7 +53,9 @@ function renderCookbookRows(recs) {
       ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>'
         : r.ollama_model
           ? `<button class="btn-secondary btn-sm" type="button" data-cookbook-download="${escapeHtml(r.ollama_model)}">Download</button>
-             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve="${escapeHtml(r.ollama_model)}">Serve &amp; test</button>`
+             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve="${escapeHtml(r.ollama_model)}">Serve &amp; test</button>
+             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve-engine="lm-studio">LM Studio</button>
+             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve-engine="vllm">vLLM</button>`
           : '<span>No one-click download for this model.</span>'}
       <span role="status" data-cookbook-status></span>
     </div>`).join('')}</div>`;
@@ -87,7 +89,7 @@ export function renderModelFitSection(container) {
       <div data-fit-recommend-out></div>
       <hr>
       <h3 class="sp-section-title"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Cookbook — local models for this machine</h3>
-      <p class="settings-hint">Recommended local models for this machine, with fit status. Download installs the model into Ollama; Serve &amp; test proves the installed model answers. Ollama must be running — if it is not reachable, the download says so honestly instead of pretending to succeed.</p>
+      <p class="settings-hint">Recommended local models for this machine, with fit status. Download installs the model into Ollama; Serve &amp; test proves the installed model answers. LM Studio / vLLM buttons prove those local servers answer with their loaded model. A server that is not running says so honestly instead of pretending to succeed.</p>
       <p role="status" data-fit-cookbook-status></p>
       <div data-fit-cookbook-out></div>
       <button class="btn-secondary btn-sm" type="button" data-fit-cookbook-retry hidden>Retry cookbook</button>
@@ -277,7 +279,23 @@ export function renderModelFitSection(container) {
     }
   }
 
+  async function cookbookServeEngine(row, engine) {
+    const status = row.querySelector('[data-cookbook-status]');
+    status.textContent = `Testing ${engine}…`;
+    try {
+      const data = await (await apiPost(`/models/${engine}/serve`, {})).json();
+      status.textContent = `${data.label} is serving ${data.model}: ${data.reply}`;
+    } catch (error) {
+      status.textContent = `Could not serve via ${engine}. ${error.message}`;
+    }
+  }
+
   cookbookOut.addEventListener('click', (event) => {
+    const engineBtn = event.target.closest('[data-cookbook-serve-engine]');
+    if (engineBtn) {
+      cookbookServeEngine(engineBtn.closest('[data-cookbook-row]'), engineBtn.dataset.cookbookServeEngine);
+      return;
+    }
     const dl = event.target.closest('[data-cookbook-download]');
     if (dl) {
       cookbookDownload(dl.closest('[data-cookbook-row]'), dl.dataset.cookbookDownload);

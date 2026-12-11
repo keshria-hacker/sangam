@@ -84,6 +84,8 @@ Guarantees, all unit-tested:
 
 from __future__ import annotations
 
+import hashlib
+
 import asyncio
 import json
 import json as _json
@@ -789,6 +791,98 @@ async def _run_node(
     raise WorkflowError(f"unknown node type: {ntype}")
 
 
+
+def node_fingerprint(node: dict) -> str:
+    """Stable hash of a node's executable identity (P3-76, D-P3-76-3):
+    type + config + run_if. Partial re-execution compares these."""
+    material = json.dumps(
+        {"type": node.get("type"), "config": node.get("config") or {},
+         "run_if": node.get("run_if")},
+        sort_keys=True, default=str)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
+
+
+def plan_partial_rerun(definition: dict, old_results: dict) -> dict:
+    """Which nodes re-run vs reuse (P3-76 partial re-execution).
+
+    A node re-runs when it is new, its fingerprint changed since the
+    old run, it did not succeed before, or any upstream dependency
+    re-runs (edges + ``{{nodes.x}}`` template refs). Succeeded,
+    unchanged, unaffected nodes are reused from the checkpoint.
+    Pre-batch runs carry no fingerprints: nothing is provably
+    unchanged, so everything re-runs and ``fingerprints_missing``
+    says why.
+    """
+    order = validate_definition(definition)
+    by_id = {n["id"]: n for n in definition["nodes"]}
+    old_results = old_results or {}
+    fingerprints_missing = any(
+        isinstance(old_results.get(nid), dict)
+        and old_results[nid].get("status") == "succeeded"
+        and not old_results[nid].get("fingerprint")
+        for nid in order)
+    # upstream[nid] = nodes nid depends on
+    upstream: dict[str, set[str]] = {nid: set() for nid in order}
+    for edge in definition.get("edges") or []:
+        if isinstance(edge, dict) and edge.get("from") in upstream and edge.get("to") in upstream:
+            upstream[edge["to"]].add(edge["from"])
+    for nid, node in by_id.items():
+        text = str(node.get("config") or {}) + str(node.get("run_if") or "")
+        for ref in re.findall(r"nodes\.([A-Za-z0-9_-]+)", text):
+            if ref in upstream and ref != nid:
+                upstream[nid].add(ref)
+    rerun: list[str] = []
+    reuse: list[str] = []
+    rerun_set: set[str] = set()
+    for nid in order:
+        old = old_results.get(nid) or {}
+        changed = (
+            old.get("status") != "succeeded"
+            or not old.get("fingerprint")
+            or old.get("fingerprint") != node_fingerprint(by_id[nid])
+            or bool(upstream[nid] & rerun_set))
+        if changed:
+            rerun.append(nid)
+            rerun_set.add(nid)
+        else:
+            reuse.append(nid)
+    return {"rerun": rerun, "reuse": reuse,
+            "fingerprints_missing": fingerprints_missing}
+
+
+def app_form_schema(definition: dict, workflow_name: str = "") -> dict:
+    """App Mode form (P3-76): named inputs only.
+
+    Declared ``definition.app.inputs`` wins; otherwise inputs are
+    derived from ``{{input.x}}`` template references in node configs.
+    """
+    app = definition.get("app") if isinstance(definition.get("app"), dict) else {}
+    declared = app.get("inputs") if isinstance(app.get("inputs"), list) else None
+    inputs: list[dict] = []
+    if declared:
+        for item in declared:
+            if isinstance(item, dict) and item.get("name"):
+                inputs.append({
+                    "name": str(item["name"]),
+                    "label": str(item.get("label") or item["name"]),
+                    "type": str(item.get("type") or "text"),
+                    "required": bool(item.get("required", True)),
+                    "default": item.get("default"),
+                })
+    else:
+        names: list[str] = []
+        for node in definition.get("nodes") or []:
+            text = str(node.get("config") or {}) + str(node.get("run_if") or "")
+            for name in re.findall(r"input\.([A-Za-z0-9_-]+)", text):
+                if name not in names:
+                    names.append(name)
+        inputs = [{"name": n, "label": n.replace("_", " ").title(),
+                   "type": "text", "required": True, "default": None}
+                  for n in names]
+    return {"title": str(app.get("title") or workflow_name or "Workflow app"),
+            "description": str(app.get("description") or ""),
+            "inputs": inputs}
+
 async def execute_definition(
     definition: dict,
     run_input: dict,
@@ -917,7 +1011,9 @@ async def execute_definition(
             failure_error = str(last_error)[:500]
         else:
             node_outputs[nid] = output
-            node_results[nid] = {"status": "succeeded", "output": output, "error": None, "attempts": attempts}
+            node_results[nid] = {"status": "succeeded", "output": output, "error": None,
+                                 "attempts": attempts,
+                                 "fingerprint": node_fingerprint(node)}
         await _notify(nid, node_results[nid])
     return node_outputs, node_results, failure_error
 

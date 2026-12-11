@@ -8,6 +8,7 @@ MediaAttachments, so they render in chat like any image.
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
 
 from fastapi import Depends, Header, HTTPException, Request, Response
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from .. import llm
-from ..artifact_recipe import build_image_recipe
+from backend.artifact_recipe import build_image_op_recipe, build_image_recipe
 from ..auth import get_current_user
 from ..database import get_db
 from ..feature_flags import is_enabled
@@ -427,15 +428,26 @@ def _decode_b64(value: str | None, field: str) -> bytes:
         raise HTTPException(status_code=422, detail=f"{field} is not valid base64") from exc
 
 
-def _save_op_images(results, method: str, owner_id: str):
+def _save_op_images(results, method: str, owner_id: str, *,  # noqa: PLR0913 — results/owner + keyword-only recipe options
+                    operation: str = "image-op", source_bytes: bytes | None = None,
+                    arguments: dict | None = None, prompt: str | None = None):
+    # P3-76 (D-P3-76-3): derived images record their operation chain.
+
+    recipe = build_image_op_recipe(
+        operation, method=method, arguments=arguments, prompt=prompt,
+        source_sha256=(hashlib.sha256(source_bytes).hexdigest()
+                       if source_bytes else None))
     attachments = []
     for i, img in enumerate(results):
         ext = "png" if "png" in img.mime_type else "jpg"
-        attachments.append(save_media_file(img.data, f"op_{i + 1}.{ext}", img.mime_type, owner_id=owner_id))
+        attachments.append(save_media_file(
+            img.data, f"op_{i + 1}.{ext}", img.mime_type,
+            owner_id=owner_id, recipe=recipe))
     return {"images": [a.model_dump(mode="json") for a in attachments], "method": method}
 
 
-def _run_op(fn, *args, owner_id: str):
+def _run_op(fn, *args, owner_id: str, operation: str = "image-op",
+            arguments: dict | None = None, prompt: str | None = None):
     _require_image_gen()
     try:
         results, method = fn(*args)
@@ -443,7 +455,10 @@ def _run_op(fn, *args, owner_id: str):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=503, detail=f"Image operation failed: {exc}") from exc
-    return _save_op_images(results, method, owner_id)
+    source = args[0] if args and isinstance(args[0], (bytes, bytearray)) else None
+    return _save_op_images(results, method, owner_id, operation=operation,
+                           source_bytes=bytes(source) if source else None,
+                           arguments=arguments, prompt=prompt)
 
 
 class ImageOpIn(BaseModel):
@@ -457,13 +472,13 @@ class ImageOpIn(BaseModel):
 @router.post("/image/vary")
 async def vary_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(vary, img, payload.strength, owner_id=current_user.id)
+    return _run_op(vary, img, payload.strength, owner_id=current_user.id, operation="vary", arguments={"strength": payload.strength})
 
 
 @router.post("/image/upscale")
 async def upscale_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(upscale, img, payload.factor, owner_id=current_user.id)
+    return _run_op(upscale, img, payload.factor, owner_id=current_user.id, operation="upscale", arguments={"factor": payload.factor})
 
 
 @router.post("/image/inpaint")
@@ -472,7 +487,7 @@ async def inpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
     mask = base64.b64decode(payload.mask_b64) if payload.mask_b64 else None
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for inpaint")
-    return _run_op(inpaint, img, payload.prompt, mask, owner_id=current_user.id)
+    return _run_op(inpaint, img, payload.prompt, mask, owner_id=current_user.id, operation="inpaint", prompt=payload.prompt)
 
 
 @router.post("/image/outpaint")
@@ -481,7 +496,7 @@ async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_c
     mask = base64.b64decode(payload.mask_b64) if payload.mask_b64 else None
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for outpaint")
-    return _run_op(outpaint, img, payload.prompt, mask, owner_id=current_user.id)
+    return _run_op(outpaint, img, payload.prompt, mask, owner_id=current_user.id, operation="outpaint", prompt=payload.prompt)
 
 
 @router.post("/image/image-prompt")
@@ -489,7 +504,7 @@ async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_cur
     img = _decode_b64(payload.image_b64, "image_b64")
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for image-prompt")
-    return _run_op(image_prompt, img, payload.prompt, owner_id=current_user.id)
+    return _run_op(image_prompt, img, payload.prompt, owner_id=current_user.id, operation="image-prompt", prompt=payload.prompt)
 
 
 class ImageCaptionIn(BaseModel):
@@ -650,4 +665,4 @@ async def edit_image_endpoint(payload: ImageEditIn, current_user=Depends(get_cur
     generation provider and is never faked locally.
     """
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(edit_by_instruction, img, payload.instruction, owner_id=current_user.id)
+    return _run_op(edit_by_instruction, img, payload.instruction, owner_id=current_user.id, operation="edit", arguments={"instruction": payload.instruction})

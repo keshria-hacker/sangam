@@ -26,6 +26,55 @@ const EXAMPLE = JSON.stringify({
   edges: [{ from: 'greet', to: 'shout' }],
 }, null, 2);
 
+async function openAppForm(bodyEl, workflow) {
+  // P3-76 App Mode: named inputs only, rendered as a simple form in
+  // the canvas section; submitting queues the normal workflow run.
+  const state = workflowViews.get(bodyEl);
+  const canvas = state?.canvas;
+  if (!canvas) return;
+  canvas.innerHTML = '<p class="settings-hint">Loading app form…</p>';
+  try {
+    const schema = await (await apiFetch(`/workflows/${encodeURIComponent(workflow.id)}/app`)).json();
+    const fields = (schema.inputs || []).map((item) => `
+      <label>${escapeHtml(item.label)}${item.required ? ' *' : ''}
+        <input class="provider-key-input" name="${escapeHtml(item.name)}"
+          type="${item.type === 'number' ? 'number' : 'text'}"
+          value="${escapeHtml(item.default ?? '')}" ${item.required ? 'required' : ''}>
+      </label>`).join('');
+    canvas.innerHTML = `
+      <h4>${escapeHtml(schema.title || workflow.name)}</h4>
+      ${schema.description ? `<p class="settings-hint">${escapeHtml(schema.description)}</p>` : ''}
+      <form data-wf-app-form class="field-stack">${fields || '<p class="settings-hint">This workflow takes no inputs.</p>'}
+        <button class="btn-primary" type="submit">Run app</button>
+      </form>
+      <p role="status" data-wf-app-status></p>`;
+    canvas.querySelector('[data-wf-app-form]').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const status = canvas.querySelector('[data-wf-app-status]');
+      const inputs = {};
+      for (const item of schema.inputs || []) {
+        const field = event.currentTarget.elements[item.name];
+        if (field && field.value !== '') {
+          inputs[item.name] = item.type === 'number' ? Number(field.value) : field.value;
+        }
+      }
+      status.textContent = 'Running…';
+      try {
+        const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflow.id)}/app/run`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inputs }),
+        })).json();
+        status.textContent = `Run ${data.status}. See Workflow runs below.`;
+        void loadRuns(bodyEl, workflow);
+      } catch (err) {
+        status.textContent = `Could not run: ${err?.message || String(err)}`;
+      }
+    });
+  } catch (err) {
+    canvas.innerHTML = `<p class="settings-hint" role="alert">Could not load the app form: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
+}
+
 export async function renderWorkflowsTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
@@ -169,6 +218,7 @@ async function loadWorkflows(bodyEl) {
         <button class="btn-secondary wf-run-btn" type="button">Run</button>
         <button class="btn-secondary wf-runs-btn">Runs</button>
         <button class="btn-secondary wf-canvas-btn">Canvas</button>
+        <button class="btn-secondary wf-app-btn" type="button">App form</button>
         <button class="icon-btn wf-del-btn" title="Delete workflow" aria-label="Delete workflow"><i class="fa-solid fa-trash"></i></button>
         <span class="settings-hint wf-row-status" data-wf-row-status role="status"></span>
       </div>`).join('');
@@ -221,6 +271,7 @@ async function loadWorkflows(bodyEl) {
       });
       row.querySelector('.wf-runs-btn').addEventListener('click', () => loadRuns(bodyEl, workflow));
       row.querySelector('.wf-canvas-btn').addEventListener('click', () => openCanvas(bodyEl, id));
+      row.querySelector('.wf-app-btn').addEventListener('click', () => openAppForm(bodyEl, workflow));
       row.querySelector('.wf-del-btn').addEventListener('click', async () => {
         if (state.pending.has(id)) return;
         const approvedDelete = await showConfirmDialog({
@@ -387,6 +438,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       // awaiting-input runs resume with the value the node asked for;
       // paused / awaiting-input runs redirect with a new input patch.
       let controls = `<button class="btn-secondary wf-replay-btn" data-run="${escapeHtml(r.id)}">Replay</button>`
+        + ` <button class="btn-secondary wf-rerun-changed-btn" data-run="${escapeHtml(r.id)}" title="Re-run only steps whose definition changed since this run">Re-run changed</button>`
         + ` <button class="btn-secondary wf-export-btn" data-run="${escapeHtml(r.id)}">Export</button>`;
       if (r.status === 'running') {
         controls += ` <button class="btn-secondary wf-pause-btn" data-run="${escapeHtml(r.id)}">Pause</button>`
@@ -471,6 +523,26 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
           release();
         }
         if (box.isConnected && state.selection?.id === workflowId) void loadRuns(bodyEl, workflow, { restoreReplay: true });
+      });
+    });
+    box.querySelectorAll('.wf-rerun-changed-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const release = beginWorkflowRun(state, workflowId, 'Re-running changed steps…');
+        if (!release) return;
+        try {
+          const data = await (await apiFetch(
+            `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/rerun-changed`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+          )).json();
+          const plan = data.plan || {};
+          setRunStatus(state, workflowId,
+            `Partial re-run ${data.status}: re-running ${(plan.rerun || []).join(', ') || 'nothing'}; reusing ${(plan.reuse || []).join(', ') || 'nothing'}.`);
+          if (data.id && data.status === 'running') void pollRun(bodyEl, workflow, data.id);
+        } catch (err) {
+          setRunStatus(state, workflowId, `Re-run changed failed: ${err?.message || String(err)}`);
+          return;
+        } finally { release(); }
+        if (box.isConnected && state.selection?.id === workflowId) void loadRuns(bodyEl, workflow);
       });
     });
     box.querySelectorAll('.wf-export-btn').forEach((btn) => {

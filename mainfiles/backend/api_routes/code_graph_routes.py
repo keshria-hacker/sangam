@@ -377,27 +377,13 @@ class TourIn(BaseModel):
     max_stops: int = 200
 
 
-async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
-                      user_id: str | None) -> dict[str, str] | None:
-    """One batched LLM call for plain-English notes on the first 12
-    tour stops (D-P62-2: notes are the only LLM part). Any failure —
-    no model, provider error, unparseable reply — returns None and
-    the tour degrades to structure-only with an honest state, never
-    invented notes."""
-    from backend.llm import default_model_id, stream_completion  # noqa: PLC0415 — lazy: llm import (classroom.py precedent)
+TOUR_NOTES_BATCH = 12
+TOUR_NOTES_MAX_STOPS = 120
 
-    if not model_id:
-        model_id = await default_model_id(db, user_id=user_id)
-    if not model_id:
-        return None
-    listed = "\n".join(
-        f"{i + 1}. {s['node']}" for i, s in enumerate(stops[:12]))
-    prompt = (
-        "Write one plain-English sentence for each codebase item below, "
-        "explaining what it does in one line a newcomer would understand. "
-        "Reply with exactly one line per item, in order, numbered the same way. "
-        "Do not invent behaviour you cannot see from the name and location.\n\n"
-        f"{listed}")
+
+async def _complete_text(model_id: str, prompt: str, db, user_id) -> str | None:
+    from backend.llm import stream_completion  # noqa: PLC0415 — lazy: llm import
+
     try:
         parts: list[str] = []
         async for chunk in stream_completion(
@@ -406,21 +392,55 @@ async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
             text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
             if text:
                 parts.append(text)
-        text = "".join(parts).strip()
-    except Exception:  # noqa: BLE001 — notes are best-effort; the tour must still land
+        return "".join(parts).strip() or None
+    except Exception:  # noqa: BLE001 — best-effort; caller degrades honestly
         return None
+
+
+async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
+                      user_id: str | None) -> dict[str, str] | None:
+    """Plain-English notes in batches of 12 beyond the old 12-stop cap
+    (P3-76, D-P3-76-5c; bounded at 120 stops for cost). Notes are the
+    only LLM part (D-P62-2). Any failure returns what was gathered, or
+    None when nothing was produced — never invented notes. The
+    owner's teaching profile shapes the prompt."""
+    from backend.learn.teaching_profile import (  # noqa: PLC0415
+        load_teaching_profile,
+        profile_prompt_line,
+    )
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    if not model_id:
+        model_id = await default_model_id(db, user_id=user_id)
+    if not model_id:
+        return None
+    profile = await load_teaching_profile(db, user_id) if user_id else {}
+    covered = stops[:TOUR_NOTES_MAX_STOPS]
     notes: dict[str, str] = {}
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or not line[0].isdigit():
-            continue
-        num, _, rest = line.partition(".")
-        try:
-            idx = int(num.strip()) - 1
-        except ValueError:
-            continue
-        if 0 <= idx < len(stops[:12]) and rest.strip():
-            notes[stops[idx]["node"]] = rest.strip()[:300]
+    for start in range(0, len(covered), TOUR_NOTES_BATCH):
+        batch = covered[start:start + TOUR_NOTES_BATCH]
+        listed = "\n".join(f"{i + 1}. {s['node']}" for i, s in enumerate(batch))
+        prompt = (
+            "Write one plain-English sentence for each codebase item below, "
+            "explaining what it does in one line a newcomer would understand. "
+            f"{profile_prompt_line(profile)} "
+            "Reply with exactly one line per item, in order, numbered the same way. "
+            "Do not invent behaviour you cannot see from the name and location.\n\n"
+            f"{listed}")
+        text = await _complete_text(model_id, prompt, db, user_id)
+        if not text:
+            break
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line or not line[0].isdigit():
+                continue
+            num, _, rest = line.partition(".")
+            try:
+                idx = int(num.strip()) - 1
+            except ValueError:
+                continue
+            if 0 <= idx < len(batch) and rest.strip():
+                notes[batch[idx]["node"]] = rest.strip()[:300]
     return notes or None
 
 
@@ -448,6 +468,11 @@ async def graph_tour(payload: TourIn,
             notes_reason = ("Notes requested but no model produced them — "
                             "tour is structure-only.")
     tour["notes_unavailable_reason"] = tour.get("notes_unavailable_reason") or notes_reason
+    tour["notes_coverage"] = {
+        "stops": len(tour["stops"]),
+        "with_notes": sum(1 for stop in tour["stops"] if stop.get("note")),
+        "notes_cap": TOUR_NOTES_MAX_STOPS,
+    }
     document_id = None
     previous_document_id = None
     filename = f"Guided tour — {project}.md"
@@ -484,19 +509,64 @@ async def graph_tour(payload: TourIn,
 
 @router.get("/code-graph/domains")
 async def graph_domains(root: str | None = Query(default=None),
+                        with_labels: bool = Query(default=False),
+                        model_id: str | None = Query(default=None),
+                        db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
-    """Domain view (D-P62-5): the structural graph grouped into
-    business domains/flows as a horizontal graph. Every domain lists
-    its supporting nodes/edges as evidence; a domain with no
-    supporting nodes is never shown. Labels are deterministic from
-    structure in this batch (no model pass wired yet — the label hook
-    is ``label_fn`` in graph_teaching.compute_domains)."""
+    """Domain view (D-P62-5): structural graph grouped into domains.
+    Every domain lists supporting nodes/edges; empty domains are
+    never shown. P3-76: ``with_labels=true`` wires the LLM label_fn
+    model pass (one batched call); deterministic labels remain the
+    fallback and ``label_source`` says which was used."""
     graph, warning = await _graph_or_error(root)
-    computed = compute_domains(graph)
+    label_fn = None
+    labels_reason = None
+    if with_labels:
+        deterministic = compute_domains(graph)
+        candidates = deterministic["domains"]
+        from backend.llm import default_model_id  # noqa: PLC0415
+
+        resolved_model = model_id or await default_model_id(db, user_id=user.id)
+        if not resolved_model:
+            labels_reason = "No model available — deterministic labels used."
+        elif candidates:
+            listed = "\n".join(
+                f"{i + 1}. {d['id']} ({d['node_count']} nodes: "
+                f"{', '.join(d['evidence']['nodes'][:5])})"
+                for i, d in enumerate(candidates))
+            prompt = (
+                "Give each codebase area below a short plain-English domain "
+                "label (2-4 words). Reply with exactly one line per item, "
+                "numbered the same way, label only.\n\n" + listed)
+            text = await _complete_text(resolved_model, prompt, db, user.id)
+            labels: dict[str, str] = {}
+            if text:
+                for raw_line in text.splitlines():
+                    line = raw_line.strip()
+                    if not line or not line[0].isdigit():
+                        continue
+                    num, _, rest = line.partition(".")
+                    try:
+                        idx = int(num.strip()) - 1
+                    except ValueError:
+                        continue
+                    if 0 <= idx < len(candidates) and rest.strip():
+                        labels[candidates[idx]["id"]] = rest.strip()[:60]
+            if labels:
+                def label_fn(candidate, _labels=labels):
+                    # Missing model label -> deterministic fallback here,
+                    # never "" (empty means decline/drop in compute_domains).
+                    return _labels.get(f"{candidate['kind']}:{candidate['key']}") or (
+                        candidate["key"] if candidate["kind"] == "directory"
+                        else f"{candidate['key']} layer")
+            else:
+                labels_reason = "Model produced no labels — deterministic labels used."
+    computed = compute_domains(graph, label_fn=label_fn)
     return {"domains": computed["domains"],
             "view": domain_payload(graph, computed["domains"]),
             "snapshot": computed["snapshot"],
             "dropped_empty": computed["dropped_empty"],
+            "labels_reason": labels_reason,
             "warning": warning}
 
 

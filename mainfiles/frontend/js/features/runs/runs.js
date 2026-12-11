@@ -27,6 +27,7 @@ import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../sha
 import { renderDataChart } from '../chat/data_chart.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { getActiveJobs, getJobs, onJobsChange } from '../../core/jobs.js';
+import { onLiveEvent } from '../../shared/live_events.js';
 
 console.log('[Module] runs.js loaded');
 
@@ -296,11 +297,26 @@ export function renderRunsTab(bodyEl) {
       const list = Array.isArray(data?.approaches) ? data.approaches : [];
       const warning = data?.embedding_warning ? `<p class="settings-hint">Embedding warning: ${escapeHtml(String(data.embedding_warning).slice(0, 500))}</p>` : '';
       approachesResults.innerHTML = warning + (list.length
-        ? `<ol>${list.map((a) => `<li><strong>${escapeHtml(String(a.goal || '').slice(0, 200))}</strong> — ${escapeHtml(String(a.what_worked || '').slice(0, 300))}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${Number(a.reuse_count) || 0} time(s)${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${escapeHtml(String(a.reflector_note).slice(0, 300))}` : ''}</span></li>`).join('')}</ol>`
+        ? `<ol>${list.map((a) => `<li><strong>${escapeHtml(String(a.goal || '').slice(0, 200))}</strong> — ${escapeHtml(String(a.what_worked || '').slice(0, 300))}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${Number(a.reuse_count) || 0} time(s)${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${escapeHtml(String(a.reflector_note).slice(0, 300))}` : ''}</span><br><label class="settings-hint">Reuse on run <input type="text" class="provider-key-input" data-reuse-run="${escapeHtml(String(a.id || ''))}" placeholder="run id" maxlength="64"></label> <button type="button" class="btn-secondary btn-sm" data-reuse-approach="${escapeHtml(String(a.id || ''))}">Mark reused</button> <span role="status" data-reuse-status="${escapeHtml(String(a.id || ''))}"></span></li>`).join('')}</ol>`
         : '<p class="settings-hint">No similar approach found.</p>');
     } catch (err) {
       approachesResults.innerHTML = `<p class="settings-hint" role="status">Could not find approaches: ${escapeHtml(err?.message || String(err))}</p>`;
     }
+  });
+  approachesResults.addEventListener('click', async (event) => {
+    const btn = event.target.closest('[data-reuse-approach]');
+    if (!btn) return;
+    const approachId = btn.dataset.reuseApproach;
+    const runId = approachesResults.querySelector(`[data-reuse-run="${CSS.escape(approachId)}"]`)?.value.trim();
+    const status = approachesResults.querySelector(`[data-reuse-status="${CSS.escape(approachId)}"]`);
+    if (!runId) { if (status) status.textContent = 'Enter the run id to mark this approach reused on.'; return; }
+    btn.disabled = true;
+    try {
+      await apiPost(`/runs/${encodeURIComponent(runId)}/reuse-approach`, { approach_id: approachId });
+      if (status) status.textContent = `Marked reused on ${runId}; its outcome will update this approach.`;
+    } catch (err) {
+      if (status) status.textContent = `Could not mark reused: ${err?.message || String(err)}`;
+    } finally { btn.disabled = false; }
   });
   // REF-9 (D-REF-17): artifacts, media jobs, and workflow runs live
   // in exactly one place each — these are labelled links to those
@@ -334,6 +350,15 @@ export function renderRunsTab(bodyEl) {
       renderLive(bodyEl, snapshot);
     });
   });
+  // P3-76: live push refresh; the 5s poll below is the fallback.
+  const stopLive = onLiveEvent((event) => {
+    if (!bodyEl.isConnected) return;
+    if (event?.type === 'run_transition' || event?.type === 'run_created'
+        || event?.type === 'approvals_changed') {
+      void loadLive(bodyEl);
+      void loadNeedsYou(bodyEl);
+    }
+  });
   const timer = window.setInterval(() => {
     if (!bodyEl.isConnected) snapshot.dispose();
     else if (!document.hidden && bodyEl.getClientRects().length) {
@@ -342,6 +367,7 @@ export function renderRunsTab(bodyEl) {
     }
   }, 5000);
   snapshot.dispose = () => {
+    stopLive();
     window.clearInterval(timer);
     cancelAnimationFrame(animationFrame);
     stopListening();

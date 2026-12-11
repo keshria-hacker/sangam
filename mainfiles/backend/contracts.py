@@ -278,6 +278,18 @@ class RunRecord:
         if progress is not None:
             self.progress = max(0.0, min(1.0, progress))
         self.updated_at = datetime.now(UTC)
+        # P3-76 (D-P3-76-4): push the transition to the owner's live
+        # subscribers. Best-effort — fan-out never breaks a run.
+        try:
+            from .run_events import publish_run_event  # noqa: PLC0415 — lazy: contracts stays dependency-light
+
+            publish_run_event(
+                self.owner_id, "run_transition",
+                run_id=self.run_id, kind=self.kind, title=self.title,
+                state=self.state.value, progress=self.progress,
+                error=self.error)
+        except Exception:  # noqa: BLE001
+            pass
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -315,6 +327,15 @@ class RunStore:
                            kind=kind, owner_id=owner_id, title=title)
         with self._lock:
             self._runs[record.run_id] = record
+        try:
+            from .run_events import publish_run_event  # noqa: PLC0415 — lazy: contracts stays dependency-light
+
+            publish_run_event(
+                record.owner_id, "run_created", run_id=record.run_id,
+                kind=record.kind, title=record.title,
+                state=record.state.value)
+        except Exception:  # noqa: BLE001
+            pass
         return record
 
     def get(self, run_id: str) -> RunRecord | None:
