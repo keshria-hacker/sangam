@@ -4423,3 +4423,114 @@ Trigger: Abhishek (~10:39 IST): "Remove all the button excluding new chat and se
 - **Layering fix (`959cfa53`):** `ProviderRoleDefault` moved from `mainfiles/backend/api_routes/providers_routes.py` to `mainfiles/backend/models.py` — same Base, tablename (`provider_role_defaults`) and columns, no schema change; the model lived in the HTTP layer, which made `backend/providers/__init__.py` import from `api_routes` and broke the SG-0131 layering guard (provider layer must not depend on the HTTP layer). The P3-28 migration `249ad16e97c4` is updated to the new location; SG-0131 guard now green. `providers_routes.py` now imports the model from `backend.models`.
 - **Sweep follow-up landed (already committed, recorded here because CODEX had no entry for it):** P3-63-68-F1, commit `93e85f0f` — persistent team-run criteria form, typed decision shown in the run-detail gate panel, hunt-learn approach/outcome fields + real error surfacing; worker probe 17/17 PASS, 0 page errors (batch file `~/workspace/sangam-phase3/batches/P3-63-68-F1.md`).
 - **Verification (final tree, HEAD `93e85f0f` + close-out fixes):** full isolated suite reconciled **5,383 passed / 112 skipped / 3 failed — all 3 proven split-run artifacts** (mock-provider registry leak from P3-16's module-level `SANGAM_MOCK_PROVIDER` env set; each passes standalone) / **0 real failures**; total 5,498 = collect-only. App smoke **155 PASS**, workspace-tabs `main()` **406 PASS**, design slop **0 FAIL / 1 pre-existing WARN** (SLOP-07), gates **7 passed**. Logs: `~/workspace/sangam-phase3/probes/closeout-final/`. Deliberately left (full list with reasons: ledger §38): dead repos #2/#19/#22; #37 pointer never mined; #43 quickemu builder use only; ADAPT P2 #53/#54/#55 never implemented; remaining SKIPs #34/#60/#75/#18; SG-0676 stays Partial; reload-after-failure prompt loss; smoke run-7 observations (noted, not investigated); palette race residual; nested duplicate "Usage" regions wart. Still needs Abhishek: final white-box verification approval (now to cover data-filled states AND the P3-67/68 surfaces) and the click-to-run Stage 1 vs Stage 2 pick.
+
+## 39. Phase 4 "Perfect" — review, audit, batches, milestone verification (2026-12-11)
+
+Abhishek's directive (2026-12-10 ~23:52 IST): "Build perfectly the sangam
+from interface to backend everything." Design directive (2026-12-11
+~00:10 IST, D-P4-4): design authority #92 ui-ux-pro-max-skill + #93
+ux-ui-agent-skills alongside the P-01…P-24 playbook; must NOT look
+AI-generated; NO over-engineering (judge/refine the 41 tokens + Theme
+Studio, no design-system rebuild). Plan:
+`~/workspace/sangam-perfect/plan.md`. Counts unchanged: **729
+Implemented / 4 Partially implemented (SG-0095, SG-0184, SG-0189,
+SG-0676) / 0 Not implemented of 733** (verified from
+FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
+
+- **Phase A interface review** (real Chromium, fresh + data-filled
+  accounts, 113 internal screenshots, 0 page errors):
+  **0 P0 / 18 P1 / 40 P2 = 58 findings**
+  (`~/workspace/sangam-perfect/review/FINDINGS.md`).
+- **Phase B backend audit** (read-only first, D-P4-2):
+  **0 P0 / 5 P1 / 16 P2 = 21 findings**
+  (`~/workspace/sangam-perfect/audit/AUDIT.md`). Re-measurement vs
+  Phase 2B: cold start 37.0→8.1 s, warm 12.6→10.1 s, RSS
+  338/363→203/280 MB, recall/RAG 700–1220 ms → MEM 5.7–105 ms /
+  RAG 11.5–27.7 ms, code-map wedge fixed, no regression >20%. Clean:
+  Alembic chain, FK, owner scoping (except brands P2-6), redaction,
+  injection, layering. P-B16 first-load gap closed at the milestone.
+- **Batches** (base `a219cd37`): P4-A1 `31b6be26` (UI P1, 5 genuine
+  bugs incl. media-jobs Recent early-return; probe 7/7, mutants 6/6);
+  P4-B1 `c0e270f0` (backend P1 — mock-registry reset fixing the P3-16
+  artifact root cause in product code, honest 502s, 8 notebook models
+  to `models.py`; 10 new tests); P4-A2 `e2933892` (UI P1 — 17 duplicate
+  titles removed, grouped tab model, Model catalog section);
+  P4-B2 `6064aa66` (backend P2 — dead code, ruff 3180→3052 with
+  F401/F841/B904 zeroed, redaction, DiagramBrand owner scoping +
+  Alembic `eb984e7e7884`; 16 new tests, mutants 7/7);
+  P4-A4 `ffbf2212` (UI P2 remainder; probe 47/47);
+  P4-A4-F1 `bf68bf00` (D-P4-F1 R-45 wrap pin);
+  P4-A3 `6c9972a9` (UI P2 copy/empty-states/pagination/forms;
+  probe 43/43; tabs green not achieved under sibling load — closed at
+  the milestone); P4-B2-F1 `0f81eeff` (D-P4-F2 dead `$$` import
+  dropped).
+- **Decisions:** D-P4-1 (capture pattern + data-filled states);
+  D-P4-2 (audit read-only first); D-P4-3 (Phase D #90 → #19 → #91 after
+  the perfection pass); D-P4-4 (design authority + constraints, above);
+  D-P4-A1-1…4 (graph-label ellipsis + de-overlap; tab fade on the real
+  scroller; media-jobs cause fix + Retry; mobile composer wrap
+  superseding D-POL-2); D-P4-A2-1…4, D-P4-A2-6/7 (in-page titles go;
+  grouped sections; shared input-border fix; compact panel + hint;
+  licence once; "Refresh files" — D-P4-A2-5 does not exist);
+  D-P4-A3-1…11 (nav grids exempt from equal-cards tell; populate not
+  merge; concrete next step not add-server form; token counter is an
+  action; mitigations completed; artifact date + size_bytes; margin
+  reset defensive; scope boundary; decorative icons dropped; neighbour
+  tests follow product); D-P4-A4-1…3 (left as-is; relabel stat; rename
+  to explainer); D-P4-B1-1…4 (registry reset on init; honest 502s;
+  graph 502s; models.py move); D-P4-B2-1…5 (password floor left;
+  DiagramBrand schema route; prune at delete; SSE degraded; lock-file
+  git-ignore); D-P4-F1 (R-45 wrap supersedes D-POL-2); D-P4-F2 (`$$`
+  dropped, not restored); D-P4-5 (Phase E competitive bar after
+  milestone, before Phase D); **D-P4-6 COMPLETE EXTRACTION** (Abhishek
+  2026-12-11 ~10:05 IST — all features/ideas/algorithms from all 93
+  projects incl. #53/#54/#55, the #37 pointer list, #90/#91/#19;
+  optimized version; Phase F after Phase E + Phase D; defensive framing
+  #70/#86/#77; SKIP reasons #34/#60/#75/#18 stand); **D-P4-7 LANGUAGE —
+  NO full rewrite** (keep Python + JS, optimize first vs Phase 2B
+  baselines, Rust/TS only if profiling proves a hot path);
+  **D-P4-8 LICENSING** (MIT/Apache adapt with credit; AGPL/GPL ideas
+  only, reimplement, never paste). Full decision text: RESUME.md
+  "Phase 4 — Perfect" section.
+- **Credits:** #92/#93 TOOLKIT design authority credited with this
+  consolidation — THIRD_PARTY_NOTICES.md §5, ADAPTED_CODE_REGISTER.md
+  A99/A100, ledger §1 rows 92/93 verified/credited. No names/branding
+  in Sangam. ARCHITECTURE.md:236 re-verified current (33 revisions,
+  head `eb984e7e7884`, 128-table metadata); §4.2 custom sections
+  21→22 fixed at the milestone.
+- **Milestone verification (2026-12-11, final tree, quiet machine;
+  evidence `~/workspace/sangam-perfect/milestone/suite-notes.md`):**
+  full isolated suite RECONCILED in sections (sixth 1 + twelfths
+  2–6/8–12 + integration, 317 files exactly once, no single full run
+  claimed; two disk-full attempts discarded with evidence recorded)
+  **5,397 passed / 16 failed / 112 skipped** — 6 proven split-run
+  artifacts standalone (P3-16 contamination ×5, TTFT load flake ×1;
+  6/6 pass alone), 10 genuine pin/doc-drift failures fixed in
+  `6207549a` and re-proven (72 passed across the 8 affected files:
+  duplication audit 32→33 revisions; P4-B2 test ruff F401 + PLW1510;
+  stale theme-swap pin dropped; comment hex reworded out; IA count
+  21→22; gzip tripwire 51,000→53,000 B at 52,403 measured; FIN-4 pins
+  re-based, hex 123 / rgba 93) — effective **5,413 passed / 0 real
+  failures / 112 skipped**. App smoke **155 PASS / 0 FAIL / 0 SKIP**;
+  workspace tabs **406 PASS / 0 FAIL** (P4-A3 gap closed); design-slop
+  **0 FAIL / 1 WARN** (SLOP-07 deliberate); gates **7 passed**;
+  frontend modules **122/122 parse + link**; fresh-DB walkthrough
+  **30/30**; adversarial probe **41/41** after fixing a genuine cancel
+  race it caught (`84a7f8f7` — cancel landing before the handler's
+  re-read is 202, not 409; deterministic regression test;
+  `test_workflow_task_controls.py` 14 passed standalone). First-load
+  probe (P-B16; Phase 2B survey method): **2.07 MB / 82 resources /
+  DCL 692 ms** vs baseline **6.37 MB / 63 / 2.4 s** (bytes −67%,
+  DCL −71%; mermaid/KaTeX lazy until on-demand, both verified; 0 CDN
+  attempts; 0 console errors).
+- **Deliberately left:** P2-5 password floor (D-P4-B2-1);
+  compare_routes ruff bulk (28); `agent_mcp_routes` cross-route import;
+  I001 misorderings; Roomy density stored-but-unconsumed; M-P60 /api
+  retirement (v1.1.0 candidate); multi-tab flag staleness; 4 Partial
+  rows stay Partial. **Still needs Abhishek:** final white-box
+  verification approval; click-to-run Stage 1 vs Stage 2 pick;
+  reload-after-failure prompt-loss decision; main-repo `.chromadb`
+  possibly holding 14 fixture memories from the audit's live-bench bug
+  (not cleaned without asking). **Next:** Phase E (D-P4-5), then
+  Phase D (D-P4-3), then Phase F (D-P4-6) under D-P4-7/D-P4-8 — none
+  started by this milestone.

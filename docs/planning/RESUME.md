@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-07, Asia/Calcutta.
+Updated 2026-12-11, Asia/Calcutta (Phase 4 "Perfect" milestone verification + docs consolidation).
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -9,7 +9,7 @@ This is the starting document for the next AI agent. It states what is verified,
 | Item | Verified state |
 | --- | --- |
 | Working branch | `integration/full-program` |
-| Verified implementation checkpoint | December 7 stabilisation batch 14 (deep verification, FINAL) — full `verify_app_smoke.py` 155 PASS exit 0 and `verify_workspace_tabs.py` 377 PASS 0 FAIL in real Chromium against an isolated backend; walkthrough 30/30 on a fresh DB; adversarial probe 41/41; four genuine regressions found by the verification itself and fixed in-batch (phone/hook shared store, EncryptionError → 503, stream error-path NameError, duplicate project-source controls + version line), each with a regression test proven non-vacuous on a stashed baseline. Full isolated suite reconciled in sixths + integration 3,462 passed / 108 skipped / 0 unreconciled failures (3,573 collected). Coverage re-measurement against the 66% CI gate proved infeasible in one run on this machine (~11 tests/min under the isolated runner with `--cov`; full tree ~2.6–5.5 h) — last measured baseline stays the dated Oct-9 66.27%. **Counts unchanged: 729 Implemented, 4 Partially implemented, 0 Not implemented out of 733** (no traceability changes in this batch). Implementation commit `d0502bf`; docs checkpoint commit follows in this batch. Previous checkpoint: December 7 stabilisation batch 13 (docs rewrite, survey-docs §9 — all 104 tracked `.md` files re-verified, SBOM 28 `==` + 1 range = 29; local HEAD `994ffa5`). Batch 12 before that (toolkit: memory / diagram / council, R4/R5/R9/R10; local HEAD `330a866`). Phase 2 stabilisation is now COMPLETE — batch 14 is the final batch; Phase 3 (reference-project work) starts only on Abhishek's fresh instruction. |
+| Verified implementation checkpoint | December 11 Phase 4 "Perfect" milestone (perfection pass complete, verified) — Phase A interface review 0 P0 / 18 P1 / 40 P2 and Phase B backend audit 0 P0 / 5 P1 / 16 P2 closed by batches P4-A1 `31b6be26`, P4-B1 `c0e270f0`, P4-A2 `e2933892`, P4-B2 `6064aa66`, P4-A4 `ffbf2212`, P4-A3 `6c9972a9` plus follow-ups P4-A4-F1 `bf68bf00` and P4-B2-F1 `0f81eeff` on the Phase 3 close-out base `a219cd37`; milestone verification on the final tree: full isolated suite RECONCILED in sections (sixth 1 + twelfths 2–6/8–12 + integration, all 317 test files exactly once — no single full run claimed) 5,397 passed / 16 failed / 112 skipped, of which 6 proven split-run artifacts standalone (P3-16 mock-registry contamination ×5, TTFT load flake ×1; 6/6 pass alone) and 10 genuine pin/doc-drift failures fixed in `6207549a` and re-proven (72 passed across the 8 affected files) — effective 5,413 passed / 0 real failures / 112 skipped; app smoke 155 PASS / 0 FAIL / 0 SKIP; workspace tabs 406 PASS / 0 FAIL on a quiet machine (the P4-A3 under-load gap closed); design-slop 0 FAIL / 1 pre-existing WARN; gates 7 passed; fresh-DB walkthrough 30/30; adversarial probe 41/41 after the milestone caught and fixed a genuine cancel race (`84a7f8f7`: a cancel that lands before the handler's re-read is 202, not 409, with a deterministic regression test); frontend modules 122/122 parse + link; first-load browser probe (the outstanding P-B16 gap, Phase 2B survey method) 2.07 MB transfer / 82 resource entries / DOMContentLoaded 692 ms vs the Phase 2B baseline 6.37 MB / 63 requests / DCL 2.4 s. **Counts unchanged: 729 Implemented, 4 Partially implemented (SG-0095, SG-0184, SG-0189, SG-0676), 0 Not implemented out of 733** (verified from FEATURE_TRACEABILITY.json; no requirement closed by this pass). Local HEAD `84a7f8f7` before this docs commit, 548 commits ahead of origin; local only, no push. Full record: "Phase 4 — Perfect" section at the end of this file and CODEX_PROGRESS.md §39. Previous checkpoint: December 7 stabilisation batch 14 (deep verification, FINAL; implementation commit `d0502bf`) — Phase 2 stabilisation, Phase 3 reference-project work (close-out `a219cd37`, 73 of 89 projects verified/credited, credits A1–A98) and the Dec-9 refinement all landed between that checkpoint and this one; their records are the dated sections below. |
 | Remote branch tip last checked | `origin/integration/full-program` at `5594bb9`, 0 ahead / 0 behind at the start of the December 3 Design ownership batch; local was 22 ahead at `5487344` before the SG-0655 batch and 24 ahead after it (2 commits) — then the snapshot push SUCCEEDED on 2026-12-03 (see below): remote head is now `4454d567b55f6a0abe2fd3e4a59476646e059654`, a single snapshot commit of those 24 local commits, so local and remote histories have DIVERGED (same file contents for those 44 files, different history) — do NOT pull/merge/rebase against origin; the next snapshot push must use the sync record as its base |
 | Divergence before this handoff update | Local HEAD `d0502bf` (222 local commits ahead of old origin `5594bb9`; 223 after this batch's docs checkpoint commit) vs remote snapshot `4454d567` — diverged histories, same contents for the 44 snapshotted files. **Push state (canonical, D-STAB13-3):** Dec-3 snapshot push to `integration/full-program` SUCCEEDED (remote head `4454d567`, 44 files, 2.79 MB, 24 local commits squashed into one); Dec-5 two pushes to the new branch `integration/full-program-2026-12-05` — push 1 at 565/168/0 (chunks `8d3c2810`…`a582679a`), push 2 at 637/96/0 (head `1871a756`); Dec-6 ~18:00 IST third push to the same new branch at 729/4/0 + stabilisation batch 1 (head `45377c9f`, 8 chunks `eaa5c920`…`45377c9f`, 220 files; 9 e2e visual-baseline PNGs excluded — UTF-8-only push route — stay local-only). Old branch `integration/full-program` untouched since Dec 3. Histories diverged on both branches — do NOT pull/merge/rebase against origin; the next snapshot push must use `~/workspace/sangam.muse-github-snapshot-sync.json` (21 entries) as its base. CI note: the GitHub CI workflow only runs on pushes to `main` and on pull requests, so a push to `integration/full-program` triggers no CI run; the local full isolated suite remains the CI-equivalent evidence. **No push was attempted in any stabilisation batch (2–14 local-only).** |
 | Working tree at handoff | clean except untracked `.venv-linux/` (never stage it) |
@@ -4318,3 +4318,225 @@ Follow-up input: web research on Claude / ChatGPT / Muse sidebars (`~/workspace/
 - **P3-67 Multi-agent pentest orchestration — durable hunt campaigns, 7-Question Gate, chain building, three-mode RAG fallback, dry-run gate (#30 H-mmer/pentest-agents, ADAPT P2, patterns only, MIT per pyproject.toml — no LICENSE file in the repo, GitHub reports no licence) — commit `8d97ac9c` (cherry-picked from worktree `~/workspace/sangam-phase3/worktrees/p367`, commit `b7b318c9`).** NEW `mainfiles/backend/hunt_campaign.py` (7 tables `hunt_campaigns`, `hunt_campaign_stages`, `hunt_brain_endpoints`, `hunt_campaign_findings`, `hunt_chains`, `hunt_learn_records`, `hunt_dry_run_plans`, all `Mapped[str]` NOT NULL per the P3-59/60 lesson). (a) Durable campaign: stage machine new → sync → brain-init → analyze → surface → hunt → validate → chain → report → dupcheck → submit → learn; transitions only to the next stage (422 otherwise); pause + `resume: true` resumes from the last completed stage; each stage a stage row AND a run step via `append_step`, so campaigns show in Runs and in P3-63 trace evidence; `hunt-campaign` team template (verified-existing slugs only). (b) Persistent brain: endpoint inventory deduped by (kind, normalized identifier); out-of-scope endpoints 422. `surface`/`hunt` call the P3-7 scanner; `validate` calls P3-14 `run_poc_review` — neither re-implemented. (c) 7-Question Gate: the source's ACTUAL seven verified from `.claude/agents/validator.md` (Q1 demonstrable right now, Q2 impact type accepted, Q3 in-scope asset, Q4 no privileged access, Q5 not known/documented, Q6 impact proved, Q7 not on the never-submit list) — Q1 adapted (source: "real HTTP request"; Sangam findings come from static scan + sandboxed PoC), Q2 reads "program" as the scope record, Q3–Q7 verbatim; fixed constant, first NO kills, failing findings held `gated` with failed questions listed; batch triage in one call. (d) Chains: analytic only — every link must be `validated` + gate-`reportable`, weakest-link severity, `analytic_only: true`, no execution path exists anywhere (pinned by test). (e) Dupcheck + learn: dupcheck vs campaign history AND P3-7 `SecurityFinding` (duplicates marked with the original ref, never new findings); learn stage closes the run as `done` via `finish_run`, so P3-64 records the approach with ZERO changes to `run_memory.py` (verified via `GET /runs/{id}/summary`). (f) Three-mode RAG fallback: `memory/fts_index.py` (SQLite FTS5 over the scoped Chroma pool, rebuilt on fingerprint change, injection-safe terms) + `recall_with_mode()` in `memory/retrieval.py` (ladder semantic → fts → keyword → none, mode recorded on every result; existing `recall()` unchanged). (g) Dry-run gate: plan endpoint changes nothing; execute requires `execute: true`, runs exactly the stored ops once; deliberately NOT wired into `run_guardrails._execute_trigger_target` (shared-path change avoided). (h) Render + drift check: canonical report → JSON/Markdown/HTML, `render-check` lists diverging fields/lines. NEW `api_routes/hunt_campaign_routes.py` (15 routes) + Dev & QA hunt-campaign panel. Defensive framing: scope-gated (no scope record → no campaign; third-party targets without allowlist proof refused). NOT built: the 50 specialist agents, the 2,500-line payloads library, any exploit content, the cross-IDE installer (only the render/drift pattern), cost-tracking hooks (already covered: P3-26 quota routing + run `CostMeter`). New tests: **60 passed** (`tests/test_p3_67_hunt_campaign.py`, `test-results/isolated-pytest-20261210-121132.log`; P3-67 + P3-14 together 77 passed, `isolated-pytest-20261210-122459.log`). Neighbours: 552 tests across 30 files, all green except the 3 expected-at-handoff (drift set-equality on exactly the 15 new routes; alembic chain on exactly the 7 new tables; P3-14 template pin 5 → 6, fixed in-batch) + P3-11 4 combined-run failures that pass standalone (22 passed; known split-run artifact, no file overlap by grep). Mutants (cp backup, `cmp`-verified restore): gate question removed → caught (2 failed); chain validation removed → caught (1 failed); FTS/keyword fallthrough removed → caught (2 failed). Ruff: clean on all new/changed files; `api.py` (13) and `memory/retrieval.py` (18) byte-identical violation sets to base. Frontend: all 122 modules parse + link. Design-slop: 0 FAIL, 1 pre-existing WARN. Browser probe NOT run (generic subagents cannot drive a live browser — the parent/coordinator must probe the Dev & QA hunt-campaign UI). Genuine bug fixed: validate stage re-bands finding severity from the PoC CVSS classification (scanner "high" kept after PoC 9.8 "critical"). Deliberately left: no Alembic revision in-batch (coordinator adds it); no §13.2 rows (coordinator); dry-run gate not wired into the trigger-target path by design; `finish_run`/`permission_policy`/`run_memory.py` untouched. Counts unchanged: 729/4/0.
 - **P3-68 Typed decisions with calibrated abstention + confidence-threshold routing (#84 mohit67890/imajev, ADAPT P2, pattern only, Apache-2.0) — commit `13c33831` (cherry-picked from worktree `~/workspace/sangam-phase3/worktrees/p368`, commit `2ea64c18`).** NEW `mainfiles/backend/typed_decisions.py` (`DecisionRecord`, `decision_records` table, NOT NULL flags matching `create_all`, registered in `database.init_db`/`reset_db` per the P3-59 precedent; strict validation — probabilities in [0,1], sum to 1 ±0.01 incl. unknown, `unknown_probability` always present and equal, `abstained` can never be recorded as `acted`, abstained score carries no value). (a) Typed-decision primitive: question types choice / yes-no / score; record shape is D-P68-2 + `user_verdict` (None until the user confirms/corrects). (b) Pluggable engines: provider-model engine ships working (structured JSON via `stream_completion`; unparseable/invalid/empty answers and any engine failure abstain with unknown 1.0 and the reason recorded, never a guess); local Ollama adapter ships DISABLED — `not-evaluated`, refuses with 422, re-checked at build and finish (nothing on 127.0.0.1:11434), no weights downloaded, no bench run possible without a server; no imajev benchmark number quoted anywhere in Sangam (grep-verified). (c) Threshold routing: setting `decisionConfidenceThreshold` (default 0.90, 0.50–0.99, Agents & Safety) in `settings_schema.js` + `SETTINGS_TABLE`; rule `confidence >= threshold AND NOT abstained → acted`, else `routed-to-human`, boundary inclusive; every routing recorded on the decision row + a `decision` run step + a `decision_routed` notification via the existing path (P3-66 Gotify as transport); global default only, per-type overrides future. (d) ONE gate wired end-to-end: `code_agent.run_agent` gains an injectable `decision_engine` param; when the shell-guard ask tier fires AND the policy itself did not ask/deny, `consult_destructive_command_decision` asks "Is this shell command safe to auto-apply without asking the user?" and decides a real `GateNode` (`decide("pass"|"block", decided_by="rule")`); passes only on confident "yes" (`require_answer="yes"`); confident "no", below-threshold, abstention, or engine failure all block → approval gate, probabilities shown in the approval content and as their own line on the approval card (`runlog.js`); a policy ask is never overridden by confidence (pinned by test). `run_guardrails.py` tier tables and `permission_policy.py` untouched; `run_history.finish_run` untouched (only the `"decision"` step-kind allowlist entry). (e) Photo-vs-record: `POST /api/decisions/photo-vs-record` (base64 reference + target, 10 MB cap; match/mismatch/can't-tell as unknown). (f) Calibration: `GET /api/decisions/calibration` + `POST /api/decisions/{id}/confirm`; outcomes known only via user verdict; zero known outcomes → "No measured outcomes yet", `accuracy_known: null`. NEW `api_routes/typed_decisions_routes.py` (6 routes). New tests: **42 passed** (`tests/test_p3_68_typed_decisions.py`, `test-results/isolated-pytest-20261210-122355.log`). Neighbours: batch 1 **99 passed / 1 failed** (alembic chain on exactly `decision_records`, expected); batch 2 **162 passed / 10 failed** (all gotify MASTER_KEY split-ordering artifact, gotify alone 15 passed); drift + settings **25 passed / 1 failed** (set-equality on exactly the 6 new routes). Mutants (cp backup, `cmp`-verified restore): threshold inverted → caught (13 failed); abstention ignored → caught (6 failed); sum validation removed → caught (targeted test failed; the run also showed /dev/shm-full errors from repeated isolated runs — scratch cleared, re-run 42 passed). Ruff: clean on all 3 new files; touched files at/below base identity (worker's "code_agent.py 47 vs base 48" — the coordinator's recount on the merged tree is 49 = 49 by code, same violation set; the pre-existing `run_agent` PLR magnitudes grew 29→30 args / 98→102 branches / 369→381 statements from the added param + gate block). Frontend: all 122 modules parse + link. Design-slop: 0 FAIL, 1 pre-existing WARN. Browser probe NOT run (generic subagents cannot drive a live browser — the parent/coordinator must probe the real Runs UI: below-threshold decision → routed-to-human card with probabilities; Settings → Agents & Safety threshold change). Genuine bugs fixed: none in product code (two first-run failures were test bugs). Deliberately left: per-type threshold overrides (future); local-engine bench (no reachable server); further gates (auto-merge/auto-reply — no such ask-tier points exist); no Alembic revision in-batch (coordinator adds it). Counts unchanged: 729/4/0.
 - **P3-67/P3-68 merge (coordinator, 2026-12-10):** both worktree commits cherry-picked onto `99fde16b` (base had moved 1 commit past `b07a2c8c` with the P3-65-F1 probe follow-up) as `8d97ac9c` (P3-67) and `13c33831` (P3-68) — the only conflict was the drift pin, resolved to 846 with both workers' route lists kept; shared files `api.py`/`database.py` auto-merged, both routers imported and both lazy-import entries verified present (P3-68's `database.py` registration; P3-67's tables register via the routes import, P3-61 precedent); P3-68's `run_history.py` change verified as only the `"decision"` step-kind allowlist entry. **Coordinator fixes:** (1) Alembic revision `9f3a7c2e1b84` for all 8 tables (7 hunt + `decision_records`; commit `572e12af`) — NOT NULL flags match `create_all` on the first draft (SQLAlchemy infers NOT NULL from non-Optional `Mapped`; only `hunt_campaign_findings.cvss_score`, `hunt_chains.confidence`, `hunt_dry_run_plans.executed_at`, `decision_records.run_id`/`score_value`/`score_range_json`/`user_verdict`/`decided_at` nullable); down_revision is the real chain head `b7c2e4f9a1d3`, found by parsing the chain. (2) Alembic-chain test builder now imports `hunt_campaign` and `typed_decisions` explicitly (P3-59 precedent). (3) ARCHITECTURE.md §13.2 +21 rows (15 hunt + 6 decisions); drift pins 825 → 846 (live and table); §3.4 +2 module rows (`hunt_campaign_routes.py`, `typed_decisions_routes.py`, header 82 → 84) + file-tree rows. (4) DUPLICATION_AUDIT.md regenerated (revisions 31 → 32, shared names 20). Merged verification: neighbours **502 passed / 11 failed** (`test-results/isolated-pytest-20261210-122804.log`, 211.67s — P3-67 + P3-68 new tests, security scan/P3-14/guardrails, permission matrix, quality loop, run-memory, behaviour contract, teams ×3, team pipeline, gotify, run board, alembic chain, drift, rag ×3, council modes) — 10 gotify failures are the pre-existing MASTER_KEY split-ordering artifact, proven, not batch regressions (all `MASTER_KEY not set` 503s; gotify alone re-run **15 passed / 0 failed**, `test-results/isolated-pytest-20261210-123154.log`); the 1 drift failure is the set-equality on exactly the 21 new routes, fixed by this consolidation. Re-run of the fixed set **183 passed / 0 failed** (`test-results/isolated-pytest-20261210-123333.log` — P3-67 + P3-68 new tests, drift, alembic chain, P3-11, P3-14, P3-63, P3-64). Skill files **65 passed** (`test-results/isolated-pytest-20261210-123531.log` — discovery, provenance, registry, packs, skills, skills cluster, P3-7 routing benchmark). `--check-arch` exit 0 (84 route modules, 32 Alembic revisions head `9f3a7c2e1b84`, 129 tables, 846 endpoint rows); frontend modules ALL 122 PARSE + LINK; design-slop 0 FAIL / 1 pre-existing WARN; ruff new files clean, touched Python files match baseline counts exactly by code (api.py 15, database.py 12, code_agent.py 49, run_history.py 2, schema_migration.py 14, retrieval.py 20, models.py 3, agent_templates.py 1, drift test 1, P3-14 test 1 — verified per-file against `b07a2c8c`; JS files are not ruff-linted, their "counts" are invalid-syntax noise). Browser probes outstanding for both batches (generic subagents cannot drive a live browser) — the parent must probe the Dev & QA hunt-campaign UI and the Runs UI routed-to-human card; TestClient route tests are the substitute evidence on record. Docs: THIRD_PARTY_NOTICES.md §5 pentest-agents + imajev rows (new), ADAPTED_CODE_REGISTER.md A97 + A98, ARCHITECTURE.md §13.2 +21 rows + §3.4 +2 module rows, RESUME/CODEX/CHANGELOG entries, ledger §37. Counts stay **729/4/0**. Local only, no push. **Phase 3 complete (close-out)** — see "### Phase 3 — CLOSE-OUT (2026-12-10, complete)" at the top of this Phase 3 area and ledger §38 for the final totals, the close-out fixes, and what still needs Abhishek (final white-box verification approval, click-to-run Stage 1 vs Stage 2 pick).
+
+## Phase 4 — Perfect (2026-12-10 ~23:52 IST directive; milestone verified 2026-12-11)
+
+Abhishek's directive: "Build perfectly the sangam from interface to backend
+everything", then (2026-12-11 ~00:10 IST) the design directive — use the two
+new design skills (#92 ui-ux-pro-max-skill, #93 ux-ui-agent-skills) for
+Sangam's design, but it must NOT look AI-generated and NO over-engineering:
+judge/refine what exists (41 tokens + Theme Studio), do not rebuild a design
+system; every change must earn its place. Plan:
+`~/workspace/sangam-perfect/plan.md`. Counts stay **729 Implemented /
+4 Partially implemented (SG-0095, SG-0184, SG-0189, SG-0676) /
+0 Not implemented of 733** — this pass closed no requirement; it removed
+defects and drift. Local only; no push.
+
+**Phase A — interface review** (`~/workspace/sangam-perfect/review/FINDINGS.md`):
+real Chromium, fresh + data-filled accounts, 113 screenshots (internal only),
+0 page errors, design authority P-01…P-24 + #92/#93. **0 P0 / 18 P1 /
+40 P2 = 58 findings.**
+
+**Phase B — backend audit** (`~/workspace/sangam-perfect/audit/AUDIT.md`,
+read-only first per D-P4-2): **0 P0 / 5 P1 / 16 P2 = 21 findings.**
+Re-measurement vs Phase 2B baselines: cold start 37.0→8.1 s, warm
+12.6→10.1 s, RSS 338/363→203/280 MB, recall/RAG 700–1220 ms → MEM
+5.7–105 ms / RAG 11.5–27.7 ms, code-map wedge fixed, no regression >20%.
+Checked clean: Alembic chain, FK integrity, owner scoping (except diagram
+brands, P2-6), redaction, injection, layering. One gap left by the audit —
+P-B16 first-load MB/requests/DCL never re-measured in a browser — closed at
+the milestone (below).
+
+**Phase C batches** (all merged on base `a219cd37`, Phase 3 close-out):
+
+- **P4-A1 `31b6be26`** (UI P1: graph labels, tab-strip fade, media-jobs
+  Recent, mobile composer; 5 files +147/−12; probe 7/7, mutants 6/6).
+  5 genuine bugs, incl. the media-jobs Recent early-return root cause.
+- **P4-B1 `c0e270f0`** (backend P1: mock-registry reset — the P3-16
+  split-run artifact's root cause fixed in product code, honest 502s,
+  all 8 notebook models moved to `models.py`; 25 files +352/−212,
+  10 new tests).
+- **P4-A2 `e2933892`** (UI P1: borderless inputs, 17 duplicate in-page
+  titles removed, grouped tab model, labels, Model catalog settings
+  section; 27 files +632/−328).
+- **P4-B2 `6064aa66`** (backend P2: dead code incl. 48 dead frontend
+  exports, lint slice — backend ruff 3180→3052, F401 73→0, F841 17→0,
+  B904 48→0 — redaction hardening, DiagramBrand owner scoping with
+  Alembic revision `eb984e7e7884`; 123 files +616/−862, 16 new tests,
+  mutants 7/7). `ARCHITECTURE.md:236` edited in-batch and re-verified at
+  the milestone: 33 revisions, single head `eb984e7e7884`, 128-table
+  metadata — current, no further edit needed.
+- **P4-A4 `ffbf2212`** (UI P2 remainder; probe 47/47, tabs 368 PASS /
+  15 SKIP / 0 FAIL under load, smoke 154 PASS / 1 SKIP, slop 0 FAIL).
+- **P4-A4-F1 `bf68bf00`** (D-P4-F1: R-45 pin rewritten for the wrap rule).
+- **P4-A3 `6c9972a9`** (UI P2: copy, empty states, pagination, forms;
+  19 files +188/−68; probe 43/43, smoke 154 PASS, slop 0 FAIL; the full
+  tabs suite did not go green under sibling load — closed at the
+  milestone on a quiet machine).
+- **P4-B2-F1 `0f81eeff`** (D-P4-F2: dead `$$` import dropped).
+
+**Decisions** (decided on the merits per the 2026-12-04 delegation unless
+named; full reasoning in the plan and batch files):
+
+- D-P4-1: Phase A review uses the 2026-12-09 capture pattern + data-filled
+  states.
+- D-P4-2: Phase B audit is read-only first; fixes land as Phase C batches,
+  not during the audit.
+- D-P4-3: Phase D (#90 → #19 → #91) runs AFTER the perfection pass.
+- D-P4-4 (Abhishek, 2026-12-11 ~00:10 IST): design authority is #92 + #93
+  alongside P-01…P-24; must NOT look AI-generated; NO over-engineering.
+- D-P4-A1-1: graph labels — honest ellipsis (27 chars + …) + full-text
+  tooltip AND a label-aware de-overlap post-pass.
+- D-P4-A1-2: tab-strip fade onto the real scroller (#toolTabList),
+  state-aware; no chevron/menu.
+- D-P4-A1-3: media-jobs Recent — fix the early-return cause + Retry
+  buttons on both error states.
+- D-P4-A1-4: mobile composer — NO control collapses; wrap at ≤900px,
+  superseding D-POL-2's nowrap scroller.
+- D-P4-A2-1: the in-page title goes; the shared chrome title stays
+  (17 in-page titles removed).
+- D-P4-A2-2: grouped sections win — one tab per destination +
+  activateSection; per-item tabs unchanged.
+- D-P4-A2-3: shared-level input fix — `.provider-key-input` border
+  `--border-soft` → `var(--border)`; labelled Save/Replace button.
+- D-P4-A2-4: compact-growing panel AND an informative first-run hint.
+- D-P4-A2-6: licence stated once in the intro; per-card lines only when
+  they differ (D-P4-A2-5 does not exist — numbering skipped in the batch).
+- D-P4-A2-7: "Refresh project list" → "Refresh files"; handler refreshes
+  files + project options.
+- D-P4-A3-1: nav grids EXEMPT from the #93 equal-cards tell (functional
+  navigation, not stat cards); no Overview rebuild.
+- D-P4-A3-2: populate, not merge — `newChatUsesSavedMemory` moves
+  privacy → knowledge (stored key/value unchanged).
+- D-P4-A3-3: concrete next step, not an add-server form (no runtime
+  registration path; page names MCP_SERVERS_JSON + restart).
+- D-P4-A3-4: token counter IS an action (opens Context and cost estimate);
+  keeps its Tab stop + gains a visible info icon.
+- D-P4-A3-5: prior mitigations completed, not re-litigated (visible
+  "Reset" label; scroll-state-driven sidebar fade).
+- D-P4-A3-6: artifact rows carry date + size; `GET /artifacts` gains
+  `size_bytes` (no schema change).
+- D-P4-A3-7 / D-P4-A3-10: scoped margin reset kept as defensive scoping;
+  measured proof says the global negative margin does not misalign.
+- D-P4-A3-8: scope boundary — Design first-run panes here; clipped brief
+  placeholder stayed with P4-A4.
+- D-P4-A3-9: drop the two decorative prompt-card foot icons so Delete
+  fits on one row.
+- D-P4-A3-11: neighbour test updates follow the product change, not the
+  reverse (test_r45 left failing as pre-existing; fixed by D-P4-F1).
+- D-P4-A4-1: equal-cards left as-is, no code change (per D-P4-A3-1).
+- D-P4-A4-2: relabel the stat ("N code in view"), NOT code-graph by
+  default.
+- D-P4-A4-3: rename to explainer, no new canvas.
+- D-P4-B1-1: mock registry reset/unregister + re-evaluate on every init;
+  MASTER_KEY set at conftest import; mock flags NOT set in conftest.
+- D-P4-B1-2: honest 502 with minted id + `recorded: false` +
+  `history_recorded: true`.
+- D-P4-B1-3: 502 `graph_unavailable` / `code_graph_unavailable`; enricher
+  keeps D-P339-6 but now populates errors.
+- D-P4-B1-4: all eight notebook models to `models.py`; no re-export.
+- D-P4-B2-1: LEAVE the 16-char password floor (pinned by D-OPT9-10;
+  deliberately different from the redaction floor).
+- D-P4-B2-2: DiagramBrand nullable `user_id` + one Alembic revision;
+  list own + legacy; apply own-or-legacy else 404.
+- D-P4-B2-3: entity-link prune at delete time, not in the Chroma sweep.
+- D-P4-B2-4: SSE `degraded` event + stored `generation_details.degraded`;
+  deliberate swallows gain log lines where missing.
+- D-P4-B2-5: git-ignore the feature-flags lock sidecar; never staged.
+- D-P4-F1: R-45 pin — D-P4-A1-4 wrap supersedes D-POL-2 nowrap scroller
+  (`test_r45_mobile_composer_wraps`; commit `bf68bf00`).
+- D-P4-F2: `$$` import dropped, not restored (commit `0f81eeff`).
+- D-P4-5 (plan update 2026-12-11): Phase E — Competitive bar, after
+  milestone verification, before Phase D. Research-first, fixes in
+  priority order; no feature bloat, no competitor branding/names.
+- D-P4-6 (Abhishek, 2026-12-11 ~10:05 IST): COMPLETE EXTRACTION — take ALL
+  features from ALL given projects: extract every feature, idea and
+  algorithm worth having from the full 93-project list (ledger §1),
+  including the never-implemented surveyed #53 coucou, #54 rea,
+  #55 coolify (ADAPT P2), the #37 awesome-llm-apps pointer list, and the
+  new #90/#91/#19; analyze complexity; implement the OPTIMIZED version.
+  Verdict discipline stands (defensive framing #70/#86/#77; SKIP reasons
+  #34/#60/#75/#18 stand unless he overrides). Runs as Phase F, after
+  Phase E fixes and Phase D. Order: (1) #53/#54/#55 batches; (2) mine the
+  #37 pointer list; (3) deep second-pass extraction from the 73
+  already-credited projects. No feature bloat: an extraction lands only
+  if it earns its place by the Phase 4 bar.
+- D-P4-7 (2026-12-11 ~10:05 IST, decided on the merits): LANGUAGE — NO
+  full rewrite. Rewriting in Rust/TypeScript from zero would throw away
+  the verified base (729 requirements, 5,383+ passing tests, all the
+  batches) and take months to get back to where we already are. Keep the
+  Python + JS base, OPTIMIZE first (profile, fix real hot paths — Phase 2B
+  baselines are the measuring stick), adopt Rust ONLY for a specific hot
+  path IF profiling proves it is the bottleneck and a Rust extension
+  measurably wins. Same for TypeScript.
+- D-P4-8: LICENSING discipline — MIT/Apache may be adapted with credit;
+  AGPL/GPL projects (overmind, shannon, heretic, MiroFish, ComfyUI,
+  locally-uncensored, etc.) are IDEAS ONLY — reimplement the algorithm in
+  Sangam's own code, never paste, because pasted AGPL/GPL code would
+  legally force Sangam's licensing. Credit everything in
+  THIRD_PARTY_NOTICES.md + ADAPTED_CODE_REGISTER.md.
+
+TOOLKIT credits #92/#93 landed with this consolidation
+(THIRD_PARTY_NOTICES.md §5; ADAPTED_CODE_REGISTER.md A99/A100; ledger §1
+rows 92/93 → verified/credited). No names/branding in Sangam.
+
+**Milestone verification (2026-12-11, final tree, quiet machine).**
+Evidence trail: `~/workspace/sangam-perfect/milestone/suite-notes.md`.
+
+- Full isolated suite RECONCILED in sections (sixth 1 + twelfths
+  2–6/8–12 + integration; round-robin interleaved chunks; all 317 test
+  files exactly once; two invalid attempts — alphabetical-split disk-full
+  and a sibling-contention disk-full — discarded with the evidence
+  recorded; no single green full run claimed): **5,397 passed /
+  16 failed / 112 skipped**. Six failures proven split-run artifacts
+  standalone (P3-16 mock-registry contamination ×5 — live-matrix,
+  sg0139 ×3, p3_28 notebook picker; TTFT timing load flake ×1; 6/6 pass
+  alone). Ten genuine failures, all pin/doc drift from the P4 batches,
+  fixed in `6207549a` and re-proven (72 passed / 1 skipped across the
+  8 affected files): duplication audit regenerated (32→33 revisions);
+  P4-B2 test-file ruff F401 + PLW1510 (FIN-7 zero restored); stale
+  markdown.js theme-swap pin dropped (swap now in appearance.js +
+  CODE_THEME_URLS, pinned by the sibling test); P4-A2 comment hex
+  literals reworded out; ARCHITECTURE.md §4.2 + drift pin 21→22 custom
+  sections (P4-A2 Model catalog); style.css gzip tripwire
+  51,000→53,000 B (52,403 B measured after P4 CSS growth); FIN-4
+  TOKEN_RANGES/WAIVED_HEX/WAIVED_SCRIMS re-based (exact brace spans,
+  every literal verified identical at its new line; hex total still 123,
+  rgba total still 93). Effective: **5,413 passed / 0 real failures /
+  112 skipped**.
+- App smoke **155 PASS / 0 FAIL / 0 SKIP**; workspace tabs **406 PASS /
+  0 FAIL**, exit 0, zero uncaught browser errors (P4-A3 gap closed);
+  design-slop **0 FAIL / 1 WARN** (SLOP-07 pre-existing deliberate);
+  gates **7 passed**; frontend modules **122/122 parse + link**.
+- Fresh-DB walkthrough **30/30**; adversarial probe **41/41** — its first
+  run caught a genuine bug (40/41): the D-OPT6-4 late-arrival check
+  returned 409 for a cancel that had already taken effect. Fixed in
+  `84a7f8f7` with a deterministic regression test
+  (`test_workflow_task_controls.py` 14 passed standalone), then 41/41.
+- First-load browser probe (P-B16 gap; opt8 probe, full mode, plain
+  server — the Phase 2B survey method; one selector patched in a
+  milestone copy after sidebar-minimal): **2.07 MB transfer / 82 resource
+  entries / DOMContentLoaded 692 ms** (load event 707 ms, JS heap
+  9.5 MB) vs Phase 2B baseline **6.37 MB / 63 requests / DCL 2.4 s** —
+  bytes −67%, DCL −71%; request count up from module splitting (more,
+  smaller files); mermaid/KaTeX not fetched until on-demand render (both
+  verified rendering); 0 CDN attempts; 0 console errors; `/api/features`
+  requested once.
+
+**Deliberately left** (recorded, not guessed): P2-5 password floor
+(D-P4-B2-1); compare_routes 28 ruff errors bulk; `agent_mcp_routes`
+cross-route `_get_owned` import; I001 misorderings; Roomy density
+stored-but-unconsumed; M-P60 /api retirement (v1.1.0 candidate);
+multi-tab flag staleness; the 4 Partial rows stay Partial (SG-0095 by
+re-decision, SG-0184/SG-0189 live-provider, SG-0676 live voice engine).
+
+**Still needs Abhishek:** final white-box verification approval;
+click-to-run Stage 1 (packaging-only) vs Stage 2 (full IDE) pick;
+reload-after-failure prompt-loss decision; the main-repo `.chromadb` may
+hold 14 fixture memories from the Phase B audit's live-bench bug — NOT
+cleaned without asking.
+
+**Next:** Phase E competitive bar (D-P4-5), then Phase D (#90 → #19 →
+#91, D-P4-3), then Phase F complete extraction (D-P4-6) under D-P4-7
+(language) and D-P4-8 (licensing). Phase D/E/F implementation was NOT
+started by this milestone.
