@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+from backend.http_client import async_client
 
 from backend.response_events import FinishReason, ModelCapabilities, normalize_finish_reason, normalize_usage
 from backend.tools.charts import CHART_MIMES
@@ -280,7 +281,7 @@ class AnthropicProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 # Anthropic uses a different endpoint format
                 url = "https://api.anthropic.com/v1/models"
@@ -366,7 +367,7 @@ class AnthropicProvider(BaseProvider):
                 "anthropic-version": "2026-10-21", "Accept": "text/event-stream",
             }
             base_url = (self.config.api_base or "https://api.anthropic.com/v1").rstrip("/")
-            async with httpx.AsyncClient(
+            async with async_client(
                 timeout=httpx.Timeout(
                     provider_stream_timeout("anthropic"),
                     connect=provider_stream_connect_timeout("anthropic"),

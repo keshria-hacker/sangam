@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
+from ..http_client import async_client
 
 from ..response_events import FinishReason, normalize_finish_reason, normalize_usage
 from .base import NON_CHAT_MARKERS, BaseProvider, ModelInfo, ProviderStreamChunk, iter_json_sse, parse_litellm_stream_chunk
@@ -58,7 +59,7 @@ def __getattr__(name: str) -> Any:
 
 async def _complete_media_reply(base_url: str, api_key: str, request: dict, kind: str) -> ProviderStreamChunk:
     """Normalize a completed hosted image or audio reply."""
-    async with asyncio.timeout(MEDIA_COMPLETION_TIMEOUT_SECONDS), httpx.AsyncClient(
+    async with asyncio.timeout(MEDIA_COMPLETION_TIMEOUT_SECONDS), async_client(
         timeout=MEDIA_COMPLETION_TIMEOUT_SECONDS,
     ) as client:
         async with client.stream(
@@ -124,7 +125,7 @@ class OpenAICompatibleProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 url = self.build_model_list_url(effective_key)
                 response = await client.get(url, headers=headers)
@@ -423,7 +424,7 @@ class MistralProvider(OpenAICompatibleProvider):
             raise ValueError("Mistral requires Top-p to be 1 or Auto at temperature 0")
 
         headers = {**self.prepare_headers(effective_key), "Accept": "text/event-stream"}
-        async with httpx.AsyncClient(
+        async with async_client(
             timeout=httpx.Timeout(
                 provider_stream_timeout("mistral"),
                 connect=provider_stream_connect_timeout("mistral"),

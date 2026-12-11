@@ -4,6 +4,7 @@ api_routes/models_routes.py — model catalogue endpoints.
 import asyncio
 
 import httpx
+from ..http_client import async_client
 from fastapi import Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -117,7 +118,7 @@ async def get_models(
     if ollama_models:
         base_url = settings.OLLAMA_BASE_URL.rstrip("/")
         limits = httpx.Limits(max_connections=6)
-        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS, limits=limits) as client:
+        async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS, limits=limits) as client:
             async def enrich(model: ModelInfo) -> None:
                 name = model.litellm_id.removeprefix("ollama/")
                 details = await read_model_details(client, base_url, name)

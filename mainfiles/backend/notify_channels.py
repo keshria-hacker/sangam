@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+from .http_client import async_client
 from sqlalchemy import LargeBinary, Text, delete, desc, select
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -273,7 +274,7 @@ def attempt_out(attempt: NotifyDeliveryAttempt) -> dict:
 
 
 async def _http_post_default(url: str, json_body: dict) -> tuple[int, str]:
-    async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+    async with async_client(timeout=TIMEOUT_SECONDS) as client:
         response = await client.post(url, json=json_body)
         return response.status_code, response.text[:2000]
 

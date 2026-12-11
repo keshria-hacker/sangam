@@ -5,6 +5,7 @@ import json
 from typing import Any
 
 import httpx
+from ..http_client import async_client
 
 from ..config import settings
 from ..response_events import normalize_finish_reason, normalize_usage
@@ -52,7 +53,7 @@ class NVIDIAProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 # Use the same base URL as streaming so a local-NIM override in
                 # .env (NVIDIA_NIM_BASE_URL) is honored consistently instead of
@@ -138,7 +139,7 @@ class NVIDIAProvider(BaseProvider):
 
         try:
             async with (
-                httpx.AsyncClient(timeout=timeout) as client,
+                async_client(timeout=timeout) as client,
                 client.stream("POST", endpoint, json=payload, headers=headers) as response,
             ):
                 response.raise_for_status()

@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+from ..http_client import async_client
 
 from ..config import settings
 from ..response_events import FinishReason, ModelCapabilities, UsageInfo, normalize_finish_reason
@@ -98,7 +99,7 @@ async def read_ollama_chat_details(model_id: str) -> dict:
         return {}
     if not name:
         return {}
-    async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
+    async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
         return await read_model_details(client, settings.OLLAMA_BASE_URL.rstrip("/"), name)
 
 
@@ -179,7 +180,7 @@ class OllamaProvider(BaseProvider):
         # Connection timeout: 5s, Total timeout: 10s
         timeout = httpx.Timeout(10.0, connect=5.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with async_client(timeout=timeout) as client:
                 response = await client.get(
                     f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/tags",
                     headers={"Accept": "application/json"},
@@ -245,11 +246,11 @@ class OllamaProvider(BaseProvider):
         next_tool_index = 0
 
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with async_client(timeout=timeout) as client:
                 if reasoning_effort and reasoning_effort != "none":
                     details = kwargs.get("ollama_details")
                     if details is None:
-                        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as discovery:
+                        async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as discovery:
                             details = await read_model_details(discovery, base_url, model_name)
                     levels = thinking_options(details)
                     if reasoning_effort in levels:

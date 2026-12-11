@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from backend.http_client import async_client
 from backend.api_routes.common import _background_tasks
 from backend.api_routes.media_jobs_routes import _execute_media_job
 from backend.auth import tool_owner_id
@@ -77,7 +78,7 @@ async def web_search_handler(query: str, max_results: int = 5) -> dict[str, Any]
     params = {"q": query}
     headers = {"User-Agent": "Mozilla/5.0 (compatible; SangamBot/1.0)"}
     
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    async with async_client(timeout=10.0) as client:
         resp = await client.post(url, data=params, headers=headers)
         resp.raise_for_status()
     

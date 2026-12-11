@@ -4,6 +4,7 @@ Gemini provider implementation.
 from typing import Any
 
 import httpx
+from ..http_client import async_client
 
 from .base import BaseProvider, ModelInfo, parse_litellm_stream_chunk
 from .resilience import CATALOG_FETCH_TIMEOUT_SECONDS, provider_stream_timeout
@@ -146,7 +147,7 @@ class GeminiProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 url = self.build_model_list_url(effective_key)
                 response = await client.get(url, headers=headers)

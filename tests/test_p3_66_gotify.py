@@ -340,8 +340,11 @@ def test_client_applies_ten_second_timeout(tmp_path, monkeypatch):
         text = "{}"
 
     class _FakeClient:
-        def __init__(self, timeout=None):
+        def __init__(self, timeout=None, **kwargs):
             seen["timeout"] = timeout
+            # P5-B: construction goes through the shared-SSL-context
+            # factory, so a verified context is passed explicitly.
+            seen["verify"] = kwargs.get("verify")
 
         async def __aenter__(self):
             return self
@@ -359,6 +362,9 @@ def test_client_applies_ten_second_timeout(tmp_path, monkeypatch):
     )
     assert http_status == 200
     assert seen["timeout"] == 10.0
+    import ssl
+
+    assert isinstance(seen["verify"], ssl.SSLContext)
     assert mod.GOTIFY_TIMEOUT_SECONDS == 10.0
 
 

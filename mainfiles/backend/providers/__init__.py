@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator, Callable
 from time import monotonic
 from typing import Any
 
+from ..http_client import async_client
 from backend.config import settings
 
 from ..response_events import (
@@ -328,7 +329,7 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
         url = str(httpx.URL(url).copy_set_param(config.query_key, api_key))
 
     try:
-        async with httpx.AsyncClient(timeout=PROVIDER_PROBE_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=PROVIDER_PROBE_TIMEOUT_SECONDS) as client:
             response = await client.get(url, headers=headers)
             response.raise_for_status()
             return True

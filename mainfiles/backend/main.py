@@ -90,10 +90,10 @@ def _record_skipped_extension(name: str, exc: BaseException) -> None:
 
 async def _probe_ollama_status() -> str:
     """One Ollama reachability probe; returns the /health status string."""
-    import httpx
+    from .http_client import async_client
 
     try:
-        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
             resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
             return "connected" if resp.status_code == 200 else f"http_{resp.status_code}"
     except Exception:
@@ -540,6 +540,14 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition"],
     )
+
+    # P5-B: gzip JSON responses (chat list/history are 22-150 KB
+    # uncompressed). Selective by construction — only application/json
+    # is touched, SSE passes through byte-for-byte, streaming JSON is
+    # compressed incrementally; see backend/middleware/json_gzip.py.
+    from .middleware.json_gzip import JsonGzipMiddleware
+
+    app.add_middleware(JsonGzipMiddleware)
 
     # SG-0590 (D-CQ-2): every HTTP error carries the pinned envelope.
     # FastAPI's default handler returns only {"detail": ...}; this central

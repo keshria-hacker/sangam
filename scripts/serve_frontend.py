@@ -27,8 +27,10 @@ Usage: ``python scripts/serve_frontend.py [--port 5500] [--host 127.0.0.1]
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import mimetypes
+import socket
 import threading
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -66,6 +68,26 @@ def _is_compressible(path: Path) -> bool:
 
 class CompressedHandler(SimpleHTTPRequestHandler):
     """SimpleHTTPRequestHandler that gzip/brotli-compresses eligible files."""
+
+    # P5-B: HTTP/1.1 keep-alive. The stdlib default (HTTP/1.0) closes
+    # the connection after every resource, so a first load pays a fresh
+    # TCP handshake per file (~60 resources). Every response this
+    # handler sends carries Content-Length (stock send_head/send_error
+    # and the compressed path below) or is a bodyless 304, so
+    # persistent connections are safe; clients that ask to close are
+    # still honoured by BaseHTTPRequestHandler.
+    protocol_version = "HTTP/1.1"
+
+    def setup(self) -> None:
+        super().setup()
+        # P5-B: with keep-alive, Nagle + the client's delayed ACK
+        # otherwise stalls every small response by ~40 ms (headers and
+        # body are separate writes): measured 2.27 s vs 0.12 s for the
+        # 57-resource first-load fetch. This server only ever sends
+        # complete files, so disabling Nagle is strictly better.
+        with contextlib.suppress(OSError):
+            self.connection.setsockopt(
+                socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
     # path -> (mtime_ns, size, {encoding: bytes}); guarded by _cache_lock.
     _compressed_cache: dict = {}

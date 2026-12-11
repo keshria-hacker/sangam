@@ -44,6 +44,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from .http_client import async_client
 from sqlalchemy import Float, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -580,7 +581,7 @@ async def local_engine_status(base_url: str = DEFAULT_LOCAL_BASE_URL,
     """
     url = (base_url or "").rstrip("/") + "/api/tags"
     try:
-        async with httpx.AsyncClient(timeout=LOCAL_PROBE_TIMEOUT_S) as client:
+        async with async_client(timeout=LOCAL_PROBE_TIMEOUT_S) as client:
             response = await client.get(url)
             response.raise_for_status()
             tags = response.json()
