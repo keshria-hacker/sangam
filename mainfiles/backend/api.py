@@ -16,6 +16,14 @@ This facade keeps the historical import surface stable: ``backend.main`` mounts
 ``settings``, ``uuid``, ``extract_text``, ...) are re-exported so
 ``patch("backend.api.llm...")`` keeps working — the route modules import the
 very same module objects, so a patch on either path affects both.
+
+Handler names that collide across route modules (``get_run``/``list_runs``
+in runs/security/workflows, ``create_run`` in security/data-analysis) are
+re-exported under qualified aliases (``runs_get_run``, ``security_get_run``,
+``workflows_get_run``, ``security_create_run``, ``data_analysis_create_run``,
+...); the unqualified names keep their historical bindings (workflows
+``get_run``/``list_runs``, data-analysis ``create_run``). No name is imported
+twice — pinned by ``tests/test_p6_a_backend_quality.py``.
 """
 import uuid  # noqa: F401 — tests patch backend.api.uuid.uuid4
 
@@ -40,8 +48,8 @@ from .api_routes.knowledge_routes import (  # noqa: F401
 # GET /runs/{run_id} would otherwise swallow (fit_routes precedent).
 from .api_routes import run_memory_routes  # noqa: F401
 from .api_routes.runs_routes import (  # noqa: F401
-    get_run,
-    list_runs,
+    get_run as runs_get_run,
+    list_runs as runs_list_runs,
     record_run,
 )
 # Phase 3 P3-16: crew routes register on the shared router (side effect).
@@ -101,14 +109,14 @@ from .api_routes.security_routes import (  # noqa: F401
     advance_phase,
     approve_run,
     build_report,
-    create_run,
+    create_run as security_create_run,
     delete_allowlist,
     get_catalog,
-    get_run,
+    get_run as security_get_run,
     list_audit,
     list_allowlist,
     list_findings,
-    list_runs,
+    list_runs as security_list_runs,
     run_browser,
     set_catalog_enabled,
     validate_finding,
@@ -146,10 +154,12 @@ from .api_routes.workflows_routes import (  # noqa: F401
     create_workflow,
     delete_workflow,
     get_run,
+    get_run as workflows_get_run,
     get_workflow,
     list_recent_workflow_runs,
     list_run_events,
     list_runs,
+    list_runs as workflows_list_runs,
     list_workflows,
     pause_run,
     redirect_run,
@@ -302,6 +312,7 @@ from .api_routes.analytics_routes import (  # noqa: F401
 from .api_routes.data_analysis_routes import (  # noqa: F401
     create_dataset,
     create_run,
+    create_run as data_analysis_create_run,
 )
 from .api_routes.document_capability_routes import (  # noqa: F401
     compare_document_pair,

@@ -53,7 +53,6 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
-import httpx
 from .http_client import async_client
 from sqlalchemy import LargeBinary, Text, delete, desc, select
 from sqlalchemy.orm import Mapped, mapped_column

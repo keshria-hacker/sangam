@@ -43,7 +43,6 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-import httpx
 from .http_client import async_client
 from sqlalchemy import Float, Text
 from sqlalchemy.orm import Mapped, mapped_column

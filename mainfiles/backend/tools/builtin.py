@@ -69,10 +69,9 @@ def _unified_diff(before: str, after: str, path: str) -> str:
 async def web_search_handler(query: str, max_results: int = 5) -> dict[str, Any]:
     """Search the web using DuckDuckGo (no API key required)."""
     try:
-        import httpx
         from bs4 import BeautifulSoup
     except ImportError as e:
-        return {"error": f"httpx and beautifulsoup4 required for web search: {str(e)}"}
+        return {"error": f"beautifulsoup4 required for web search: {str(e)}"}
     
     url = "https://html.duckduckgo.com/html/"
     params = {"q": query}
