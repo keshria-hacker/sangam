@@ -209,9 +209,14 @@ def test_r44_new_chat_in_open_drawer():
     assert ".sidebar:not(.mobile-open) .new-chat-btn{display:none;}" in CSS.read_text()
 
 
-def test_r45_mobile_composer_one_row():
-    """D-POL-2 (R-45): mobile composer controls are one scrollable row."""
-    assert ".composer-controls{flex-wrap:nowrap; overflow-x:auto;" in CSS.read_text()
+def test_r45_mobile_composer_wraps():
+    """D-P4-A1-4 (supersedes D-POL-2, R-45/F-P1-15): the mobile composer
+    footer wraps instead of scrolling — the one-row horizontal scroller
+    hid Tune / Runs / the token counter behind an invisible scroll at
+    390px. The old nowrap rule must be gone."""
+    css = CSS.read_text()
+    assert ".composer-controls{flex-wrap:wrap; overflow-x:visible;}" in css
+    assert ".composer-controls{flex-wrap:nowrap; overflow-x:auto;" not in css
 
 
 def test_r56_changelog_available_flag():
