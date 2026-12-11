@@ -1345,7 +1345,7 @@ loggers, and stale e2e locators from OPT-7 labels plus the OPT-8 features cache
 + integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. At Phase 2C batch REF-15 (final deep verification, 2026-12-08) the reconciled
 suite is **3,631 passed / 108 skipped / 0 unreconciled failures (3,739 collected)** — sixths + integration, logs
-`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 batches P6-A…P6-E have landed since, with the Phase 6 milestone verification still pending (no Phase 6 suite total is claimed yet). The backend package is importable via the path setup in
+`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 P6-G (2026-12-11) reconciled **5,656 passed-equivalent / 0 real failures / 112 skipped**. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
 Representative modules:
@@ -2789,13 +2789,14 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 - Run: `node --experimental-vm-modules scripts/check_frontend_modules.mjs`
 - Catches bugs that `node --check` misses (e.g. wrong relative import paths)
 
-### Phase 6 — Refine deeper (2026-12-11; batches P6-A…P6-E landed, milestone verification pending)
+### Phase 6 — Refine deeper (2026-12-11; complete)
 
 Phase 6 is a refinement pass, not a feature phase: counts stay 729/4/0 and no
 route, table, or migration was added (904 routes, 133 tables, 37 Alembic
-revisions, 124 frontend modules). The Phase 6 milestone verification has NOT
-run yet — the coordinator runs it after merge; no Phase 6 suite total is
-claimed here. White-box/black-box verification and click-to-run remain gated.
+revisions, 124 frontend modules). Milestone verification (P6-G) reconciled
+5,656 passed-equivalent / 0 real failures / 112 skipped; smoke 154/0/1,
+tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL, fresh-DB 30/30.
+White-box/black-box verification and click-to-run remain gated.
 
 - **P6-A backend quality:** `api.py` facade name collisions resolved with
   qualified aliases (see §3.4); four dead `import httpx` leftovers removed;
@@ -2834,3 +2835,7 @@ claimed here. White-box/black-box verification and click-to-run remain gated.
   still configurable), stale counts corrected against
   `scripts/count_docs_numbers.py`, §3.4 completed to all 88 route modules,
   §13.3 regenerated at 133 tables, historical logs left historical.
+- **P6-F naming + P6-G milestone:** `APP_NAME` default aligned to Sangam;
+  profile dialog completed with `aria-modal`; reconciled verification as
+  above, with split-run artifacts proven standalone and no single green
+  full run claimed.

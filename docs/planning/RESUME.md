@@ -5483,13 +5483,12 @@ Counts stay **729/4/0**; local only, no push.
 Abhishek's approval.** Still gated: that approval, click-to-run
 Stage 1 vs 2 pick, push (fresh explicit instruction). 4 Partials stay.
 
-## Phase 6 — Refine deeper (2026-12-11; base `77d7bcb7`, batches landed, milestone pending)
+## Phase 6 — Refine deeper (2026-12-11; base `77d7bcb7`, COMPLETE)
 
 Directive: Abhishek chose "Keep refining more first" (~22:22 IST).
 White-box/black-box, click-to-run and push NOT started — all gated.
-Counts stay **729/4/0**; local only. **Milestone verification pending:**
-the coordinator runs the full reconciled suite + smoke/tabs/slop/gates
-after merge; do not quote a Phase 6 suite total until then.
+Counts stay **729/4/0**; local only. Milestone verification complete
+(P6-G below); no single green full run claimed.
 
 - **P6-A `7f12b47c` backend quality:** api.py F811 collisions fixed with
   qualified aliases (historical unqualified bindings preserved); 4 dead
@@ -5521,6 +5520,18 @@ after merge; do not quote a Phase 6 suite total until then.
   exists, RESUME/CODEX current-state refreshed. Historical log entries
   left historical; dated snapshots gained/kept superseded banners.
 
-**Next:** Phase 6 milestone verification (coordinator), then the gated
-items await Abhishek: final white-box/black-box approval, click-to-run
-Stage 1 vs 2 pick, push instruction. The 4 Partials stay Partial.
+- **P6-F `a24ffa06` naming:** `APP_NAME` default and current-facing
+  naming aligned to Sangam (still configurable; LICENSE untouched).
+  Tests 35 passed.
+- **P6-G `5e10fdb7` milestone:** reconciled suite, 341 test files in
+  12 sections + integration: raw 5,652 passed / 4 failed / 112 skipped;
+  3 split-run artifacts proven standalone, 1 genuine drift fixed
+  (probe ruff E702), profile dialog gained `aria-modal` after tabs
+  caught it → **5,656 passed-equivalent / 0 real failures / 112
+  skipped**. Smoke 154/0/1, tabs 368/0, gates 7, frontend 124/124,
+  slop 0 FAIL/1 WARN, fresh-DB 30/30, P6-B probe 37/37. Evidence
+  `~/workspace/sangam-phase6/evidence/P6-G.md`.
+
+**Phase 6 complete. Ready for white-box/black-box verification on
+Abhishek's approval.** Still gated: that approval, click-to-run
+Stage 1 vs 2 pick, push (fresh explicit instruction). 4 Partials stay.
