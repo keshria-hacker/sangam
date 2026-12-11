@@ -4324,6 +4324,37 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .wf-node-failed { border-color: var(--danger); }
 .wf-node-skipped { opacity: 0.6; }
 .wf-canvas-editor { margin-top: var(--space-6); }
+/* P7-15 graph canvas: ports, plan colouring, list fallback, gallery */
+.wf-canvas-inner { position: relative; transform-origin: 0 0; min-height: 420px; }
+.wf-arrow { fill: var(--text-tertiary); }
+.wf-node-selected { outline: 2px solid var(--accent, var(--border)); outline-offset: 1px; }
+.wf-node-multi { box-shadow: 0 0 0 2px var(--accent, var(--border)); }
+.wf-node-rerun { border-color: var(--warning, var(--danger)); border-style: dashed; }
+.wf-node-reuse { border-color: var(--success); opacity: 0.75; }
+.wf-node-next { outline: 2px dashed var(--accent, var(--border)); outline-offset: 2px; }
+.wf-node-connecting { outline: 2px solid var(--warning, var(--border)); outline-offset: 1px; }
+.wf-node-awaiting_input { border-color: var(--warning, var(--border)); }
+.wf-node-pending { opacity: 0.7; }
+.wf-port { position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px;
+  border-radius: var(--radius-pill); border: 2px solid var(--bg-secondary);
+  background: var(--text-tertiary); padding: 0; z-index: 2; }
+.wf-port-in { left: -8px; }
+.wf-port-out { right: -8px; cursor: crosshair; background: var(--accent, var(--text-tertiary)); }
+.wf-port-out:hover, .wf-port-out:focus-visible { transform: scale(1.25); }
+.wf-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-6); }
+.wf-template-card { border: 1px solid var(--border); border-radius: var(--radius-10);
+  padding: var(--space-6); background: var(--bg-secondary); }
+.wf-template-card p { margin: var(--space-3) 0; }
+.wf-list-view { border: 1px solid var(--border); border-radius: var(--radius-10);
+  padding: var(--space-6); background: var(--bg-elevated); }
+.wf-list-nodes { margin: 0; padding-left: var(--space-10); display: grid; gap: var(--space-3); }
+.wf-list-node { width: 100%; text-align: left; }
+.wf-list-node-selected { outline: 2px solid var(--accent, var(--border)); }
+.wf-playground { margin-top: var(--space-8); border-top: 1px solid var(--border); padding-top: var(--space-6); }
+@media (max-width: 640px) {
+  .wf-canvas { min-height: 300px; }
+  .wf-template-grid { grid-template-columns: 1fr; }
+}
 
 /* Batch 4 notebooks + memory tools */
 .nb-row { display: flex; gap: var(--space-5); align-items: center; flex-wrap: wrap; padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }

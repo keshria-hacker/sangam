@@ -38,7 +38,7 @@ from ..automations import parse_schedule
 from ..contracts import PaginationParams, redact_error_message
 from ..database import get_db
 from ..jsonutil import loads_or
-from ..models import Workflow, WorkflowRun, WorkflowRunEvent
+from ..models import UserPreference, Workflow, WorkflowRun, WorkflowRunEvent
 from ..workflows import (
     WorkflowError,
     _record_workflow_event,
@@ -47,6 +47,7 @@ from ..workflows import (
     request_workflow_run_cancel,
     request_workflow_run_pause,
     run_summary,
+    playground_step,
     run_workflow_row,
     validate_definition,
 )
@@ -169,6 +170,212 @@ async def preview_workflow(payload: WorkflowPreviewIn, user=Depends(get_current_
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     nodes = {node["id"]: node["type"] for node in payload.definition["nodes"]}
     return {"nodes": [{"id": node_id, "type": nodes[node_id]} for node_id in order]}
+
+
+
+# --- P7-15 graph canvas: catalogue, templates, playground, external lane ---
+# Defined before /workflows/{workflow_id} so the literal segments win.
+
+@router.get("/workflows/catalog")
+async def workflow_catalog(user=Depends(get_current_user)):
+    """Typed node catalogue the canvas palette/forms render from."""
+    from ..graph_canvas import node_catalog
+
+    return {"node_types": node_catalog()}
+
+
+@router.get("/workflows/templates")
+async def workflow_templates(user=Depends(get_current_user)):
+    """Starter templates gallery (definitions, not yet saved)."""
+    from ..graph_canvas import templates
+
+    return {"templates": templates()}
+
+
+class TemplateIn(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/workflows/templates/{template_id}/instantiate", status_code=201)
+async def instantiate_template(template_id: str, payload: TemplateIn,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Create a real workflow from a gallery template."""
+    from ..graph_canvas import template_by_id
+
+    template = template_by_id(template_id)
+    if template is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    definition = template["definition"]
+    try:
+        validate_definition(definition)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    wf = Workflow(
+        id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
+        name=(payload.name or template["name"]).strip() or template["name"],
+        definition_json=json.dumps(definition), trigger="manual",
+        webhook_token=secrets.token_urlsafe(24),
+        webhook_secret=secrets.token_urlsafe(32), enabled=True)
+    db.add(wf)
+    await db.commit()
+    await db.refresh(wf)
+    return _wf_out(wf)
+
+
+class PlaygroundIn(BaseModel):
+    definition: dict
+    input: dict = Field(default_factory=dict)
+    outputs: dict = Field(default_factory=dict)
+    node_results: dict = Field(default_factory=dict)
+    steps: int = Field(default=1, ge=1, le=50)
+
+
+@router.post("/workflows/playground/step")
+async def playground(payload: PlaygroundIn, db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Step a (possibly unsaved) graph by N nodes; persists nothing.
+
+    The client holds the checkpoint (outputs + node_results) between
+    steps — succeeded nodes are reused, never re-executed.
+    """
+    try:
+        return await playground_step(
+            payload.definition, payload.input, payload.outputs,
+            payload.node_results, steps=payload.steps, db=db, user_id=user.id)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+
+
+async def _external_base_url(db: AsyncSession, user_id: str) -> str | None:
+    """The caller's own graph-server URL, local hosts only."""
+    from ..voice_engine import is_local_url, normalize_base_url
+
+    pref = await db.get(UserPreference, user_id)
+    if not pref or not pref.settings_json:
+        return None
+    try:
+        stored = json.loads(pref.settings_json)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(stored, dict):
+        return None
+    base = normalize_base_url(stored.get("graphServerBaseUrl"))
+    return base if base and is_local_url(base) else None
+
+
+def _checked_external_url(raw: str) -> str:
+    from ..voice_engine import is_local_url, normalize_base_url
+
+    base = normalize_base_url(raw)
+    if base is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a full http(s) URL, e.g. http://127.0.0.1:8188")
+    if not is_local_url(base):
+        raise HTTPException(
+            status_code=422,
+            detail="Only a server on this machine or your local network "
+                   "can be connected — Sangam never calls a public host here")
+    return base
+
+
+@router.get("/workflows/external/status")
+async def external_status(db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Honest state of the user-run graph-server lane."""
+    from ..graph_canvas import probe_external
+
+    base = await _external_base_url(db, user.id)
+    if base is None:
+        return {"configured": False, "reachable": False, "base_url": None,
+                "detail": "Not configured — connect a graph server you run "
+                          "yourself (for example on http://127.0.0.1:8188). "
+                          "Sangam does not install or bundle one."}
+    return {"configured": True, "base_url": base,
+            **await probe_external(base)}
+
+
+class ExternalConfigIn(BaseModel):
+    base_url: str = Field(default="", max_length=2048)
+
+
+@router.put("/workflows/external/config")
+async def external_config(payload: ExternalConfigIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Save (or clear, with an empty URL) the caller's graph server."""
+    base = _checked_external_url(payload.base_url) if payload.base_url.strip() else ""
+    pref = await db.get(UserPreference, user.id)
+    if pref is None:
+        pref = UserPreference(user_id=user.id)
+        db.add(pref)
+    try:
+        stored = json.loads(pref.settings_json) if pref.settings_json else {}
+    except (ValueError, TypeError):
+        stored = {}
+    if not isinstance(stored, dict):
+        stored = {}
+    stored["graphServerBaseUrl"] = base
+    pref.settings_json = json.dumps(stored)
+    await db.commit()
+    return {"configured": bool(base), "base_url": base or None}
+
+
+@router.post("/workflows/external/test")
+async def external_test(payload: ExternalConfigIn, user=Depends(get_current_user)):
+    """Probe a candidate graph-server URL without saving it."""
+    from ..graph_canvas import probe_external
+
+    base = _checked_external_url(payload.base_url)
+    return {"base_url": base, **await probe_external(base)}
+
+
+class ExternalSubmitIn(BaseModel):
+    prompt: dict
+
+
+@router.post("/workflows/external/submit", status_code=202)
+async def external_submit(payload: ExternalSubmitIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Queue a prompt graph on the caller's own graph server."""
+    from ..graph_canvas import GraphCanvasError, submit_external
+
+    base = await _external_base_url(db, user.id)
+    if base is None:
+        raise HTTPException(
+            status_code=409,
+            detail="No graph server configured — connect your own server first")
+    try:
+        return await submit_external(base, payload.prompt)
+    except GraphCanvasError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — unreachable server, said plainly
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not reach your graph server ({type(exc).__name__})") from exc
+
+
+@router.get("/workflows/external/jobs/{prompt_id}")
+async def external_job(prompt_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Poll one queued prompt on the caller's graph server."""
+    from ..graph_canvas import GraphCanvasError, poll_external
+
+    base = await _external_base_url(db, user.id)
+    if base is None:
+        raise HTTPException(
+            status_code=409,
+            detail="No graph server configured — connect your own server first")
+    try:
+        return await poll_external(base, prompt_id)
+    except GraphCanvasError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not reach your graph server ({type(exc).__name__})") from exc
 
 
 @router.post("/workflows", status_code=201)
@@ -437,6 +644,27 @@ async def workflow_app_run(workflow_id: str, payload: AppRunIn,
 
 class RerunChangedIn(BaseModel):
     input_patch: dict | None = None
+
+
+
+class RerunPlanIn(BaseModel):
+    definition: dict | None = None
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/rerun-plan")
+async def rerun_plan(workflow_id: str, run_id: str, payload: RerunPlanIn,
+                     db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Preview partial re-execution (P7-15): which nodes would re-run
+    vs be reused, against the saved definition or an unsaved canvas
+    draft supplied by the client. Executes nothing."""
+    wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    definition = payload.definition or _definition_of(wf)
+    try:
+        plan = plan_partial_rerun(definition, loads_or(old.node_results_json, {}))
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    return {"run_id": old.id, "plan": plan}
 
 
 @router.post("/workflows/{workflow_id}/runs/{run_id}/rerun-changed", status_code=202)

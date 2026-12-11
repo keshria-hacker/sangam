@@ -192,6 +192,22 @@ class WorkflowError(ValueError):
     """Validation or execution failure; message is safe to return."""
 
 
+def _expanded(definition: dict) -> dict:
+    """Flatten subgraph instances (P7-15) for the flat engine.
+
+    A definition without subgraph nodes passes through untouched, so
+    every pre-canvas definition behaves exactly as before.
+    """
+    from .graph_canvas import GraphCanvasError, expand_definition, has_subgraphs
+
+    if not has_subgraphs(definition):
+        return definition
+    try:
+        return expand_definition(definition)
+    except GraphCanvasError as exc:
+        raise WorkflowError(str(exc)) from exc
+
+
 def validate_definition(definition: dict) -> list[str]:
     """Validate a workflow definition. Returns node ids in topo order.
 
@@ -201,6 +217,7 @@ def validate_definition(definition: dict) -> list[str]:
     """
     if not isinstance(definition, dict):
         raise WorkflowError("definition must be an object")
+    definition = _expanded(definition)
     nodes = definition.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise WorkflowError("definition.nodes must be a non-empty list")
@@ -390,6 +407,10 @@ def run_summary(definition: dict, node_results: dict) -> dict:
     (blocked, with its node id + prompt), pending (not yet recorded —
     unexecuted, or the run was paused/cancelled mid-flight).
     """
+    try:
+        definition = _expanded(definition or {})
+    except WorkflowError:
+        definition = definition or {}
     node_ids = [n["id"] for n in (definition or {}).get("nodes") or []
                 if isinstance(n, dict) and isinstance(n.get("id"), str)]
     counts = {"completed": 0, "failed": 0, "skipped": 0,
@@ -813,6 +834,7 @@ def plan_partial_rerun(definition: dict, old_results: dict) -> dict:
     unchanged, so everything re-runs and ``fingerprints_missing``
     says why.
     """
+    definition = _expanded(definition)
     order = validate_definition(definition)
     by_id = {n["id"]: n for n in definition["nodes"]}
     old_results = old_results or {}
@@ -856,6 +878,7 @@ def app_form_schema(definition: dict, workflow_name: str = "") -> dict:
     Declared ``definition.app.inputs`` wins; otherwise inputs are
     derived from ``{{input.x}}`` template references in node configs.
     """
+    definition = _expanded(definition)
     app = definition.get("app") if isinstance(definition.get("app"), dict) else {}
     declared = app.get("inputs") if isinstance(app.get("inputs"), list) else None
     inputs: list[dict] = []
@@ -868,6 +891,8 @@ def app_form_schema(definition: dict, workflow_name: str = "") -> dict:
                     "type": str(item.get("type") or "text"),
                     "required": bool(item.get("required", True)),
                     "default": item.get("default"),
+                    "options": item.get("options") if isinstance(item.get("options"), list) else None,
+                    "help": str(item.get("help") or ""),
                 })
     else:
         names: list[str] = []
@@ -923,6 +948,7 @@ async def execute_definition(
         if _inspect.isawaitable(outcome):
             await outcome
 
+    definition = _expanded(definition)
     order = validate_definition(definition)
     by_id = {n["id"]: n for n in definition["nodes"]}
     node_outputs: dict[str, Any] = dict(resume_outputs or {})
@@ -1016,6 +1042,46 @@ async def execute_definition(
                                  "fingerprint": node_fingerprint(node)}
         await _notify(nid, node_results[nid])
     return node_outputs, node_results, failure_error
+
+
+async def playground_step(definition: dict, run_input: dict,
+                          outputs: dict | None = None,
+                          results: dict | None = None,
+                          *, steps: int = 1, db: Any = None,
+                          user_id: str | None = None) -> dict:
+    """Playground step control (P7-15): advance a graph by ``steps``
+    nodes from a client-held checkpoint, persisting nothing.
+
+    Succeeded nodes in ``results`` are reused (never re-executed, the
+    same checkpoint rule as resume); the next ``steps`` nodes in
+    topological order run for real through the engine — same
+    validation, timeouts, retries and dead letters as a saved run.
+    Returns the new checkpoint plus ``done`` / ``next_node`` so the
+    canvas can colour nodes and offer Step / Run-to-end / Reset.
+    """
+    if not isinstance(steps, int) or not 1 <= steps <= 50:
+        raise WorkflowError("steps must be 1..50")
+    expanded = _expanded(definition)
+    order = validate_definition(expanded)
+    seen = {"count": 0}
+
+    def should_stop() -> str | None:
+        seen["count"] += 1
+        return "pause" if seen["count"] > steps else None
+
+    new_outputs, new_results, error = await execute_definition(
+        expanded, run_input or {}, db=db, user_id=user_id,
+        resume_outputs=outputs or {}, resume_results=results or {},
+        should_stop=should_stop)
+    # A pause at the step boundary is the control working, not an error.
+    if error and error.startswith("paused:"):
+        error = None
+    pending = [nid for nid in order
+               if new_results.get(nid, {}).get("status") in (None, "pending")]
+    return {"outputs": new_outputs, "node_results": new_results,
+            "error": error, "order": order,
+            "done": not pending and not error,
+            "next_node": pending[0] if pending else None}
 
 
 async def _record_workflow_event(db: Any, run: Any, event: str, detail: str = "") -> None:

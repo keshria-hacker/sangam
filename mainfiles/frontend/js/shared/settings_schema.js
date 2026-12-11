@@ -177,6 +177,11 @@ export const SETTINGS_SCHEMA = [
   { key: 'voiceEngineBaseUrl', label: 'Local speech engine URL', type: 'string',
     default: '', category: 'voice_output', placeholder: 'http://127.0.0.1:8000',
     description: 'Base URL of a local speech engine (TTS + STT) running on this machine or your private network. Only local addresses are used.' },
+  // P7-15: base URL of a graph server the user runs themselves.
+  // Empty = lane honestly unconfigured; Sangam bundles no engine.
+  { key: 'graphServerBaseUrl', label: 'Your graph server URL', type: 'string',
+    default: '', category: 'agents', placeholder: 'http://127.0.0.1:8188',
+    description: 'Base URL of a node-graph server you run yourself, for the Workflows canvas external lane. Only local addresses are used.' },
 
   // ---- Writing (REF-5, D-REF-5-A5) ----
   { key: 'outputStyle', label: 'Output style', description: 'Default response style.', type: 'select',

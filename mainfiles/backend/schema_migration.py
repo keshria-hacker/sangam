@@ -108,6 +108,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "voiceSpeed": {"type": "number", "default": 1.0, "min": 0.5, "max": 2.0},
     # P3-9: local speech engine base URL (VoiceStudio local-API shape).
     "voiceEngineBaseUrl": {"type": "string", "default": ""},
+    # P7-15: user-run graph server base URL (local hosts only).
+    "graphServerBaseUrl": {"type": "string", "default": ""},
     "outputStyle": {"type": "select", "default": "normal",
                     "options": ["normal", "concise", "verbose", "formal",
                                 "teacher", "adhd", "no-slop"]},
