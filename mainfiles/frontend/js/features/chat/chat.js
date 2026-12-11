@@ -8,8 +8,10 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
-import { getDraftRecoveryPreference, readInterruptedReply, readWorkspaceDrafts, saveInterruptedReply,
-  clearInterruptedReply, saveRecoverableDrafts, serialiseInterruptedRecovery } from './draft_recovery.js';
+import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
+  readInterruptedReply, readPendingSubmittedDraft, readWorkspaceDrafts, saveInterruptedReply,
+  savePendingSubmittedDraft, clearInterruptedReply, saveRecoverableDrafts,
+  serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
   createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
   subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
@@ -223,6 +225,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   const conversationScrollPositions = new Map();
   const composerDrafts = new Map();
   const interruptedReplies = new WeakMap();
+  // P4-G6: the submitted-but-not-yet-successful prompt for this view.
+  // localStorage is the reload copy; this is the in-memory copy if storage
+  // is unavailable or full.
+  let pendingSubmittedDraft = null;
+  let restoredPendingDraft = null;
 
   // Monotonic generation counter — prevents a stale minimum-duration
   // pause in one runGeneration() from resetting the button while a
@@ -382,6 +389,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // SG-0369: a snapshot for this chat restores its interrupted turn
       // (unsaved user prompt + partial reply) with a Continue button.
       recoverInterruptedReply(chatId);
+      // P4-G6: even when a partial reply restores for Continue, the exact
+      // typed prompt also returns to the composer after a reload.
+      restorePendingSubmittedDraft(chatId);
       displayedChatId = chatId;
       updateTokenCounter();
       if (elements.findBtn) elements.findBtn.disabled = false;
@@ -396,6 +406,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       load.status = 'failed';
       renderWorkspaceModels();
       skeletonWrap?.classList.add('hidden');
+      restorePendingSubmittedDraft(chatId);
       errorState?.classList.remove('hidden');
       const title = errorState?.querySelector('strong');
       const detail = errorState?.querySelector('p');
@@ -1515,7 +1526,81 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function discardComposerDraft(id) {
     composerDrafts.delete(id);
     conversationScrollPositions.delete(id);
+    if (id !== null) {
+      clearPendingSubmittedDraftsForChat(id);
+      if (pendingSubmittedDraft?.chatId === id) pendingSubmittedDraft = null;
+      if (restoredPendingDraft?.chatId === id) restoredPendingDraft = null;
+    }
     scheduleDraftSnapshot();
+  }
+
+  function pendingDraftId() {
+    return globalThis.crypto?.randomUUID?.()
+      || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  }
+
+  function rememberPendingSubmittedDraft(chatId, text, policy = draftReplyOptions(), id = pendingDraftId()) {
+    if (!text) return null;
+    pendingSubmittedDraft = { chatId, id, text, ...policy, originTab: tabId };
+    savePendingSubmittedDraft(chatId, id, text, policy, tabId);
+    return pendingSubmittedDraft;
+  }
+
+  function pendingForChat(chatId, id = null) {
+    if (pendingSubmittedDraft?.chatId === chatId && (id === null || pendingSubmittedDraft.id === id)) {
+      return pendingSubmittedDraft;
+    }
+    return readPendingSubmittedDraft(chatId, id);
+  }
+
+  function clearPendingDraft(id) {
+    if (!id) return;
+    clearPendingSubmittedDraft(id);
+    if (pendingSubmittedDraft?.id === id) pendingSubmittedDraft = null;
+  }
+
+  function completePendingDraft(id) {
+    if (!id) return;
+    clearPendingDraft(id);
+    if (restoredPendingDraft?.id === id) {
+      const storedDraft = composerDrafts.get(restoredPendingDraft.chatId);
+      if (storedDraft?.text === restoredPendingDraft.text) {
+        composerDrafts.delete(restoredPendingDraft.chatId);
+        scheduleDraftSnapshot();
+      }
+      if ((restoredPendingDraft.chatId === null
+          || restoredPendingDraft.chatId === getActiveChatId())
+        && elements.messageInput?.value === restoredPendingDraft.text) {
+        elements.messageInput.value = '';
+        autoResizeTextarea();
+      }
+      restoredPendingDraft = null;
+    }
+  }
+
+  function restorePendingSubmittedDraft(chatId, id = null) {
+    const pending = pendingForChat(chatId, id);
+    if (!pending || !elements.messageInput) return false;
+    const current = elements.messageInput.value || '';
+    const storedDraft = composerDrafts.get(chatId);
+    const base = current || storedDraft?.text || '';
+    if (!current && storedDraft) composerDrafts.delete(chatId);
+    if (base !== pending.text) {
+      elements.messageInput.value = base ? `${pending.text}\n\n${base}` : pending.text;
+    }
+    if (!base) restoreDraftReplyOptions(pending);
+    restoredPendingDraft = elements.messageInput.value === pending.text
+      ? { chatId, id: pending.id, text: pending.text } : null;
+    clearPendingDraft(pending.id);
+    autoResizeTextarea();
+    if (!isPinned) syncWorkspaceDraft();
+    return true;
+  }
+
+  function rearmRestoredPendingDraft(chatId) {
+    if (!restoredPendingDraft || restoredPendingDraft.chatId !== chatId) return null;
+    const { id, text } = restoredPendingDraft;
+    return rememberPendingSubmittedDraft(chatId, text, draftReplyOptions(), id);
   }
 
   function snapshotComposerDrafts() {
@@ -1535,11 +1620,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     if (composerDrafts.has(chatId)) restoreComposerDraft(chatId);
     else syncWorkspaceDraft();
+    restorePendingSubmittedDraft(chatId);
   }
 
   // SG-0369 (D-CR-2/D-CR-3/D-CR-4): persist an interrupted reply so it can
-  // continue after a reload. The snapshot lives in the same opt-in
-  // sessionStorage snapshot as the composer drafts (draft_recovery.js);
+  // continue after a reload. The snapshot lives in the same
+  // localStorage snapshot as the composer drafts (draft_recovery.js);
   // the backend deliberately never saves interrupted turns (orphan
   // avoidance), so this is the recovery path. Text replies only: image
   // input cannot be replayed after reload (local File objects are gone),
@@ -1625,7 +1711,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const saved = snapshotComposerDrafts();
     const hasFiles = getAttachedFiles().length || [...composerDrafts.values()].some(({ files }) => files.length);
     const hasText = elements.messageInput?.value.trim() || [...composerDrafts.values()].some(({ text }) => text.trim());
-    if (!hasFiles && (saved || !hasText)) return;
+    const pendingSaved = !pendingSubmittedDraft
+      || Boolean(readPendingSubmittedDraft(pendingSubmittedDraft.chatId, pendingSubmittedDraft.id));
+    if (!hasFiles && pendingSaved && (saved || !hasText)) return;
     event.preventDefault();
     event.returnValue = '';
   }
@@ -2011,6 +2099,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const userNode = buildMessageNode(userMsg);
     elements.messages?.appendChild(userNode);
     setLastUserText(userMsg.content);
+    // P4-G6: hold the exact typed text as pending before clearing the
+    // composer; it is cleared only when this turn succeeds.
+    const pendingDraft = rememberPendingSubmittedDraft(originChatId, draft,
+      { skipModelTools: skipTools, toolNames, webSearch });
 
     elements.messageInput.value = '';
     projectSource = undefined;
@@ -2056,8 +2148,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     };
     const handleTurnSaveFailure = (error) => {
       if (getChatHistoryLoad() === history && error instanceof ApiError && error.status === 409) {
-        showHistoryConflict(error.message, text, files);
-      } else console.warn('[Chat] persist failed', error);
+        showHistoryConflict(error.message, draft, files,
+          { skipModelTools: skipTools, toolNames, webSearch });
+        if (elements.messageInput?.value === draft) {
+          restoredPendingDraft = pendingDraft
+            ? { chatId: originChatId, id: pendingDraft.id, text: draft } : null;
+          clearPendingDraft(pendingDraft?.id);
+        } else restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+      } else {
+        console.warn('[Chat] persist failed', error);
+        if (getChatHistoryLoad() === history) {
+          restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+        }
+      }
     };
 
     if (agentMode) {
@@ -2067,7 +2170,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       setSendButtonState(true);
       try {
         const { runAgentGeneration } = await import('./agent_mode.js');
-        if (controller.signal.aborted || getChatHistoryLoad() !== history) return;
+        if (controller.signal.aborted || getChatHistoryLoad() !== history) {
+          if (controller.signal.aborted && getChatHistoryLoad() === history) {
+            restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+          }
+          return;
+        }
         const answer = await runAgentGeneration({
           content: userMsg.content,
           model: originModel,
@@ -2078,10 +2186,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (answer && !controller.signal.aborted && getChatHistoryLoad() === history) {
           const asstMsg = { role: 'assistant', content: answer, created_at: new Date().toISOString() };
           setMessages([...getMessages(), asstMsg]);
-          try { await persistTurn(asstMsg); }
-        catch (e) { handleTurnSaveFailure(e); }
+          try {
+            await persistTurn(asstMsg);
+            completePendingDraft(pendingDraft?.id);
+          } catch (e) { handleTurnSaveFailure(e); }
+        } else if (getChatHistoryLoad() === history) {
+          restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
         }
       } catch (err) {
+        if (getChatHistoryLoad() === history) {
+          restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+        }
         if (!controller.signal.aborted && getChatHistoryLoad() === history) {
           showToast({ type: 'error', title: 'Agent mode could not start', message: err?.message || String(err) });
         }
@@ -2116,7 +2231,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             signal: controller.signal,
           });
           const data = await res.json().catch(() => ({}));
-          if (controller.signal.aborted || getChatHistoryLoad() !== history) return;
+          if (controller.signal.aborted || getChatHistoryLoad() !== history) {
+            if (controller.signal.aborted && getChatHistoryLoad() === history) {
+              restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+            }
+            return;
+          }
           if (!res.ok) throw new Error(data.detail || `Council run failed (${res.status})`);
           const tally = data.tally || {};
           const totals = Object.entries(tally.totals || {}).map(([opt, w]) => `- ${opt}: ${Number(w).toFixed(2)} / ${tally.denominator ?? ''}`).join('\n');
@@ -2129,9 +2249,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           setMessages([...getMessages(), asstMsg]);
           const replyNode = buildMessageNode(asstMsg);
           elements.messages?.appendChild(replyNode);
-          try { await persistTurn(asstMsg, replyNode); }
-          catch (e) { handleTurnSaveFailure(e); }
+          try {
+            await persistTurn(asstMsg, replyNode);
+            completePendingDraft(pendingDraft?.id);
+          } catch (e) { handleTurnSaveFailure(e); }
         } catch (err) {
+          if (getChatHistoryLoad() === history) {
+            restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+          }
           if (!controller.signal.aborted && getChatHistoryLoad() === history) {
             showToast({ type: 'error', title: 'Council run failed', message: err?.message || String(err) });
           }
@@ -2150,6 +2275,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       runGeneration({
         content: userMsg.content, fileIds, mediaIds, requireImageInput, submittedFiles: files, regenerate: false,
       webSearch, allowTools, toolNames, source, replyMedia, audioInput, audioDraft: audioInput ? draft : undefined,
+        pendingDraftId: pendingDraft?.id,
       });
     }
   }
@@ -2220,7 +2346,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     setMessages([...messages.slice(0, -1), { ...message, content }]);
     setLastUserText(content);
     renderMessages();
-    runGeneration({ ...recovery, content, model });
+    const pending = pendingForChat(getActiveChatId())
+      || rearmRestoredPendingDraft(getActiveChatId());
+    const pendingDraft = pending
+      ? rememberPendingSubmittedDraft(getActiveChatId(), content,
+        { skipModelTools: !recovery.allowTools, toolNames: recovery.toolNames,
+          webSearch: recovery.webSearch }, pending.id)
+      : rememberPendingSubmittedDraft(getActiveChatId(), content,
+        { skipModelTools: !recovery.allowTools, toolNames: recovery.toolNames,
+          webSearch: recovery.webSearch });
+    runGeneration({ ...recovery, content, model, pendingDraftId: pendingDraft?.id });
     return true;
   }
 
@@ -2239,7 +2374,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       setMessages([...messages.slice(0, index), { ...message, content }]);
       setLastUserText(content);
       renderMessages();
-      runGeneration({ content, ...promptOptions(message), regenerate: false });
+      const pendingDraft = rememberPendingSubmittedDraft(null, content);
+      runGeneration({ content, ...promptOptions(message), regenerate: false,
+        pendingDraftId: pendingDraft?.id });
       return true;
     }
     if (!sourceId || !message.id) {
@@ -2262,7 +2399,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     await opening;
     if (content !== null && getChatHistoryLoad() === branchHistory && branchHistory.status === 'ready'
         && getActiveChatId() === branch.id && getActiveTabId() === tabId) {
-      runGeneration({ content, ...promptOptions(getMessages().at(-1)), regenerate: true, webSearch: message.webSearch, model });
+      const pending = pendingForChat(sourceId) || rearmRestoredPendingDraft(sourceId);
+      runGeneration({ content, ...promptOptions(getMessages().at(-1)), regenerate: true,
+        webSearch: message.webSearch, model, pendingDraftId: pending?.id });
     }
     return true;
   }
@@ -2357,15 +2496,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(Array.isArray(latest?.generation?.tool_names)
         ? { toolNames: readModelToolSelection(latest.generation.tool_names) } : {}),
     };
+    const pending = pendingForChat(getActiveChatId())
+      || rearmRestoredPendingDraft(getActiveChatId());
     if (replaceResponse) {
-      return runGeneration({ ...options, replaceResponse });
+      return runGeneration({ ...options, replaceResponse, pendingDraftId: pending?.id });
     }
     if (latest?.role === 'assistant') {
       setMessages(messages.slice(0, -1));
       renderMessages();
     }
 
-    runGeneration(interrupted || options);
+    runGeneration({ ...(interrupted || options), pendingDraftId: pending?.id });
   }
 
   function restoreAudioDraft(message, recovery, draft = recovery.audioDraft) {
@@ -2399,7 +2540,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const interrupted = interruptedReplies.get(response);
     if (!interrupted || interrupted.audioDraft !== undefined
         || getMessages().at(-1) !== response || response.content.length > 100_000) return;
-    return runGeneration({ ...interrupted, resumeResponse: response });
+    const pending = pendingForChat(getActiveChatId())
+      || rearmRestoredPendingDraft(getActiveChatId());
+    return runGeneration({ ...interrupted, resumeResponse: response,
+      pendingDraftId: pending?.id });
   }
 
   /**
@@ -2408,7 +2552,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function runGeneration({
     content, fileIds, mediaIds, requireImageInput = false, submittedFiles, regenerate, resumeResponse, replaceResponse, webSearch = false,
     taskMode = (isPinned ? getMode() : elements.taskMode?.value) === 'analyze' ? 'analyze' : 'chat',
-    allowTools = true, toolNames = null, source, retryAttemptId, replyMedia, audioInput, audioDraft,
+    allowTools = true, toolNames = null, source, retryAttemptId, replyMedia, audioInput, audioDraft, pendingDraftId,
     model = getWorkspaceModel(),
   }) {
     const history = getChatHistoryLoad();
@@ -2438,7 +2582,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const messagesEl = elements.messages;
     const previousReplyNode = previousReply ? messagesEl?.lastElementChild : null;
     const recoveryOptions = { content, fileIds, mediaIds, requireImageInput, submittedFiles, regenerate, webSearch,
-      taskMode, allowTools, toolNames, model, source, retryAttemptId, replyMedia, audioDraft };
+      taskMode, allowTools, toolNames, model, source, retryAttemptId, replyMedia, audioDraft, pendingDraftId };
     const isStale = () => genId !== _genCounter || elements.messages !== messagesEl
       || getChatHistoryLoad() !== history || getActiveChatId() !== genChatId;
     setIsGenerating(true);
@@ -2962,6 +3106,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // drop the orphaned node without mutating the current chat's state.
       if (isStale()) {
         typingNode.remove();
+        if (!streamError && !aborted && (replySaved || askedForClarification || collected.trim())) {
+          completePendingDraft(pendingDraftId);
+        }
       } else if (replaceResponse && aborted) {
         typingNode.remove();
         showToast({ type: 'info', title: 'Regeneration stopped' });
@@ -2971,16 +3118,30 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
           setActiveChatId(newChatId);
         }
+        completePendingDraft(pendingDraftId);
         showHistoryConflict('The conversation was saved and part of the stream was interrupted. Load the conversation to see what was saved.');
       } else if (historyConflict && streamError) {
         typingNode.remove();
-        showHistoryConflict(streamError.message || String(streamError), regenerate ? '' : (audioDraft ?? content),
+        const pending = pendingForChat(genChatId, pendingDraftId);
+        showHistoryConflict(streamError.message || String(streamError),
+          regenerate ? '' : (pending?.text ?? audioDraft ?? content),
           submittedFiles, { skipModelTools: !allowTools, toolNames, webSearch });
+        if (pending && elements.messageInput?.value === pending.text) {
+          restoredPendingDraft = { chatId: genChatId, id: pending.id, text: pending.text };
+          clearPendingDraft(pending.id);
+        } else if (pending) restorePendingSubmittedDraft(genChatId, pending.id);
       } else if (streamError && !canRecoverPrefix) {
         typingNode.remove();
         if (userMessage?.role === 'user' && !previousReply && getMessages().at(-1) === userMessage) {
           interruptedReplies.set(userMessage, recoveryOptions);
           snapshotInterruptedState();
+        }
+        // P4-G6: a plain error returns the exact typed text to the
+        // composer. Clear the interrupted-transcript snapshot then, so a
+        // reload restores the composer draft once, not the same prompt in
+        // both places. Partial/aborted replies keep Continue recovery.
+        if (restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
+          clearInterruptedReply(genChatId, tabId);
         }
         elements.errorState?.classList.remove('hidden');
         const providerLabel = info.label || model.provider || 'Provider';
@@ -3036,6 +3197,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // handled by models module
         }
       } else if (askedForClarification && !aborted) {
+        completePendingDraft(pendingDraftId);
         if (newChatId && !getActiveChatId()) {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
           setActiveChatId(newChatId);
@@ -3063,6 +3225,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (interrupted) {
           interruptedReplies.set(finalMsg, recoveryOptions);
         } else {
+          completePendingDraft(pendingDraftId);
           // A turn completed in this chat supersedes any interrupted
           // snapshot for it — the snapshot's turn is no longer the
           // latest unsaved turn.
@@ -3123,11 +3286,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           interruptedReplies.set(latest, recoveryOptions);
           snapshotInterruptedState();
         }
+        if (!aborted && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
+          clearInterruptedReply(genChatId, tabId);
+        }
         typingNode.remove();
-        showToast({ type: 'info', title: 'Generation stopped' });
+        showToast({ type: 'info', title: aborted ? 'Generation stopped' : 'No reply received' });
       }
     } catch (_err) {
       streamError = { message: _err?.message || String(_err) };
+      if (!isStale() && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
+        clearInterruptedReply(genChatId, tabId);
+      }
       showToast({ type: 'error', title: 'Unexpected error', message: _err?.message || String(_err) });
     }
     if (_thinkTimer) { clearInterval(_thinkTimer); _thinkTimer = null; }
@@ -3545,6 +3714,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!preserveDraft) {
       if (!leavingConversation || !restoreDraft) discardComposerDraft(null);
       restoreComposerDraft(null);
+      // P4-G6: abandoning an interrupted first turn must not abandon its
+      // typed prompt; surface it in the new-chat composer instead.
+      if (restoreDraft) restorePendingSubmittedDraft(null);
       if (getActiveTabId() !== tabId) switchTab(tabId);
     }
     if (!elements.messageInput?.value && !getAttachedFiles().length) {
@@ -3699,7 +3871,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
         // SG-0369: a first-turn interruption in the new-chat view
         // restores its prompt + partial reply with a Continue button.
-        if (getActiveChatId() === null) recoverInterruptedReply(null);
+        // P4-G6: otherwise a pending submitted prompt (reload mid-turn or
+        // after a plain error) returns to the composer.
+        if (getActiveChatId() === null) {
+          recoverInterruptedReply(null);
+          restorePendingSubmittedDraft(null);
+        }
       }, { signal });
     }
     if (elements.modelPicker) {

@@ -504,7 +504,7 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     """SG-0369/0378/0379/0388: continue and retry across reloads and surfaces.
 
     - SG-0369: an interrupted Chat reply (first turn and later turn)
-      survives a reload with the opt-in draft-recovery preference and
+      survives a reload with default-on draft recovery and
       continues from the partial reply.
     - SG-0378: a failed read-only tool call saved in a reply offers a
       Retry button that re-runs just the tool and shows the result.
@@ -524,8 +524,7 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     # FIN-6 (D-FIN-6-2): the "+" picker toggle moved to Settings ›
     # Privacy & Data in REF-4 (M-P34); drive the same exported setter
     # the Settings checkbox calls.
-    assert _chat_draft_recovery_enabled(page) is False
-    _set_chat_draft_recovery(page, True)
+    assert _chat_draft_recovery_enabled(page) is True
     composer.fill('Interrupt this smoke reply')
     page.locator('#sendBtn').click()
     expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
@@ -537,8 +536,8 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     assert aborted.value.url.endswith('/api/chat/stream'), aborted.value.url
     expect(page.get_by_role('button', name='Continue reply')).to_be_visible()
     page.wait_for_function(
-        "() => Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:') "
-        "&& sessionStorage.getItem(key).includes('Interrupt this smoke reply'))")
+        "() => Object.keys(localStorage).some(key => key.startsWith('sangam:chat-drafts:') "
+        "&& localStorage.getItem(key).includes('Interrupt this smoke reply'))")
     page.reload()
     expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
     expect(page.locator('#messages [data-test-id="msg-user"]')).to_contain_text('Interrupt this smoke reply')
@@ -2619,7 +2618,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # the three checkboxes actually drive the setters (the smoke
             # flow elsewhere drives the setters directly). Each toggle is
             # switched on and back off, so the rest of the run starts from
-            # the defaults (all off on a fresh login).
+            # Chat recovery on by default, the others off on a fresh login;\n            # this block leaves all three off for the rest of the run.
             storage_note = privacy.locator('[data-privacy-storage]')
             memory_setting = privacy.get_by_role('checkbox', name='Remember open workspaces')
             expect(memory_setting).to_be_enabled()
@@ -2632,11 +2631,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(memory_setting).not_to_be_checked()
             assert _workspace_memory_enabled(page) is False
             chat_recovery_setting = privacy.get_by_role('checkbox', name='Recover Chat drafts on reload')
+            expect(chat_recovery_setting).to_be_checked()
+            assert _chat_draft_recovery_enabled(page) is True
+            chat_recovery_setting.uncheck()
             expect(chat_recovery_setting).not_to_be_checked()
+            assert _chat_draft_recovery_enabled(page) is False
+            expect(storage_note).to_have_text('Draft recovery preference updated.')
             chat_recovery_setting.check()
             expect(chat_recovery_setting).to_be_checked()
             assert _chat_draft_recovery_enabled(page) is True
-            expect(storage_note).to_have_text('Draft recovery preference updated.')
             chat_recovery_setting.uncheck()
             expect(chat_recovery_setting).not_to_be_checked()
             assert _chat_draft_recovery_enabled(page) is False
@@ -5768,7 +5771,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert _chat_draft_recovery_enabled(page) is False
             _set_chat_draft_recovery(page, True)
             composer.fill('Recover this blank-conversation draft')
-            page.wait_for_function("() => Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:') "
+            page.wait_for_function("() => Object.keys(localStorage).some(key => key.startsWith('sangam:chat-drafts:') "
                                    "&& sessionStorage.getItem(key).includes('Recover this blank-conversation draft'))")
             saved_chat = page.locator(f'#chatHistory [data-chat-id="{source_chat_id}"]')
             saved_chat.click()
@@ -5802,13 +5805,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(composer).to_have_value('Recover this conversation draft')
             # FIN-6 (D-FIN-6-2): same REF-4 move as block A.
             _set_chat_draft_recovery(page, False)
-            assert page.evaluate("Object.keys(sessionStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
+            assert page.evaluate("Object.keys(localStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
             expect(composer).to_have_value('Recover this conversation draft')
             assert not page_errors, page_errors
-            print('PASS: opt-in Chat text recovers per conversation on reload and clears on disable', flush=True)
+            print('PASS: Chat text recovers per conversation on reload and clears on disable', flush=True)
             _set_chat_draft_recovery(page, True)
             page.evaluate("window.dispatchEvent(new Event('pagehide'))")
-            assert page.evaluate("Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:'))")
+            assert page.evaluate("Object.keys(localStorage).some(key => key.startsWith('sangam:chat-drafts:'))")
             verify_code_document_action(page)
             verify_chat_escalation_suggestions(page)
             composer.fill('')
@@ -5821,8 +5824,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Log out').click()
             expect(page.locator('#authUsername')).to_be_visible(timeout=30000)
-            assert page.evaluate("Object.keys(sessionStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
-            print('PASS: successful sign-out removes recoverable Chat text from the browser tab', flush=True)
+            assert page.evaluate("Object.keys(localStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
+            print('PASS: successful sign-out removes recoverable Chat text from the browser', flush=True)
         except Exception:
             if page_errors:
                 print(f'Browser errors: {page_errors}', flush=True)

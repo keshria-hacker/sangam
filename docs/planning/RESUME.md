@@ -5310,3 +5310,61 @@ Merged-tree (coordinator): new tests + drift + records green.
 **Phase 4 complete** except gated items (G-01 decision, white-box
 approval, click-to-run pick, .chromadb cleanup, push instruction).
 Local only, no push.
+
+## Phase 4 P4-G6 — G-01 composer-draft preservation DECISION (2026-12-11; base `04f7b4e9`)
+
+Abhishek delegated G-01 on 2026-12-11 (~18:10 IST: "I don't know keep
+working"). **Decision D-G01-1: Sangam must never silently lose the user's
+typed prompt.** The server-side no-save contract stands — a failed or
+interrupted turn still creates no orphan chat/message rows and the
+last-failed-turn record still contains no prompt — but the browser now
+preserves the exact typed text client-side until the turn succeeds.
+
+- **D-G01-2 (storage):** account- and API-scoped `localStorage` (migrating
+  any existing `sessionStorage` snapshot), default ON. The existing Privacy
+  & Data opt-out remains an explicit user choice; disabling deletes the
+  snapshot, and sign-out still removes recoverable text. No prompt text is
+  sent to or stored by the server for draft preservation.
+- **D-G01-3 (pending submitted draft):** at submit, before the composer is
+  cleared, the exact typed text is stored as a pending draft for that chat.
+  It is cleared only after a successful/completed turn (including a saved
+  clarification turn). On a plain provider/network error it transitions back
+  into the composer; on reload mid-turn it is restored into the composer for
+  that chat/new-chat view. If the user has typed newer text meanwhile, the
+  pending text is prepended rather than overwriting it. A partial interrupted
+  reply keeps the existing Continue-reply recovery and keeps the pending
+  draft until continuation succeeds; on reload the partial transcript and
+  the exact prompt in the composer both restore, and a successful Continue
+  clears the composer copy.
+- **D-G01-4 (boundaries):** text only — local `File` objects cannot be
+  restored after reload, so attachments keep their existing in-session and
+  warning behaviour. Counts stay **729/4/0**; no requirement row changes.
+
+### P4-G6 VERIFIED (2026-12-11)
+
+Chat draft recovery is now default-on, account/API-scoped `localStorage`
+(legacy `sessionStorage` snapshots migrate; explicit Privacy opt-out is
+stored separately and deletes the snapshot; sign-out removes recoverable
+text but keeps the preference). The exact typed prompt is held as a
+pending submitted draft before the composer clears, across normal,
+agent, and council modes and retry/continue/edit/regenerate/branch
+paths; it clears only on successful/completed turns (including saved
+clarification and saved-but-interrupted streams), returns to the
+composer on plain provider/network error, and restores into the
+composer on reload mid-turn (partial replies also restore for Continue;
+successful Continue clears the composer copy). Newer typed text is never
+overwritten — the pending text is prepended. Server no-save contract
+unchanged; no backend file touched. Boundaries: text only (attachments
+cannot restore after reload); extra Chat tabs still need workspace
+memory for *unsent* drafts, submitted pending drafts save regardless.
+
+Verification: real-Chromium probe
+`tests/e2e/probe_p4_g6_composer_draft.py` **10/10 PASS, 0 page errors**
+(default-on, unsent reload, forced provider failure restores exact text,
+failed prompt survives reload, reload mid-turn restores prompt, success
+clears, opt-out stores nothing and survives reload); focused isolated
+tests **26 passed** (new pins + OPT-5 + Privacy controls) and failed-turn
+no-save pin **2 passed**; frontend **124/124 parse + link**; slop
+**0 FAIL / 1 pre-existing WARN**. Smoke expectations updated to
+default-on/`localStorage`. Counts **729/4/0**. Next: cold start.
+Local only, no push.

@@ -10,7 +10,7 @@ import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount } from '../../shared/settings_store.js';
 import { openSettings } from '../settings/open.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
-import { initDraftRecovery, setDraftRecoveryEnabled } from '../chat/draft_recovery.js';
+import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
 import { initDocumentDraftRecovery, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
 
@@ -93,7 +93,7 @@ export async function logout() {
 
     if (res.ok) {
       initSettingsAccount(null);
-      setDraftRecoveryEnabled(false);
+      clearDraftRecoveryForLogout();
       setDocumentDraftRecoveryEnabled(false);
       initTunePresetAccount(null);
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);

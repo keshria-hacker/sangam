@@ -4940,3 +4940,26 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   probe 2/2 PASS 0 page errors; frontend 124/124; slop 0 FAIL.
   Merged-tree green. **Phase 4 complete** except gated items.
   Local only, no push.
+
+## 54. Phase 4 P4-G6 — G-01 composer-draft preservation (2026-12-11)
+
+- Abhishek delegated G-01 ("I don't know keep working", ~18:10 IST).
+  Decision D-G01-1…4 recorded in RESUME.md before implementing: never
+  silently lose the typed prompt; client-side only, server no-save
+  contract stands (failed turns still create no orphan rows and the
+  last-failed-turn record still holds no prompt — pinned test unchanged
+  and green, no justification needed for weakening it).
+- Default-on account/API-scoped `localStorage` draft recovery (legacy
+  `sessionStorage` migrates; explicit opt-out stored separately;
+  sign-out removes text, keeps preference). Pending submitted draft
+  held before composer clears; cleared only on success; plain error
+  and reload mid-turn restore exact text to composer; partial replies
+  keep Continue recovery and reload restores both; newer text never
+  overwritten. Agent/council/retry/edit/regenerate/branch paths carry
+  the same lifecycle. Text only; extra-tab unsent drafts still need
+  workspace memory.
+- Verification: probe **10/10 PASS, 0 page errors**; focused isolated
+  **26 passed** + no-save pin **2 passed**; frontend 124/124; slop
+  0 FAIL / 1 WARN; smoke updated to default-on/`localStorage`.
+  Counts **729/4/0**. Next: cold start, then `.chromadb` cleanup.
+  Local only, no push.
