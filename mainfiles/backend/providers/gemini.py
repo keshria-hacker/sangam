@@ -4,10 +4,25 @@ Gemini provider implementation.
 from typing import Any
 
 import httpx
-from openai import AsyncOpenAI
 
 from .base import BaseProvider, ModelInfo, parse_litellm_stream_chunk
 from .resilience import CATALOG_FETCH_TIMEOUT_SECONDS, provider_stream_timeout
+
+
+def _async_openai_cls():
+    """Return the ``openai.AsyncOpenAI`` class, importing the SDK on first use.
+
+    P4-E4 (D-P4-E4-2): the ``openai`` SDK costs ~1 s to import and
+    nothing at startup needs a client — only live completions do.
+    A patched ``module.AsyncOpenAI`` (tests patch this name) wins
+    over the real class, so provider tests keep working unchanged.
+    """
+    cls = globals().get("AsyncOpenAI")
+    if cls is None:
+        from openai import AsyncOpenAI as cls
+
+        globals()["AsyncOpenAI"] = cls
+    return cls
 
 
 def __getattr__(name: str) -> Any:
@@ -18,12 +33,17 @@ def __getattr__(name: str) -> Any:
     inside ``stream_completion``. This hook keeps the
     ``backend.providers.gemini.litellm`` attribute resolvable for
     callers/tests that patch ``litellm.acompletion`` through this module.
+    P4-E4 (D-P4-E4-2): same treatment for ``AsyncOpenAI`` — the
+    ``openai`` SDK is imported lazily, but the attribute stays
+    resolvable for callers/tests that patch it through this module.
     """
     if name == "litellm":
         import litellm
 
         globals()["litellm"] = litellm
         return litellm
+    if name == "AsyncOpenAI":
+        return _async_openai_cls()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -230,7 +250,7 @@ class GeminiProvider(BaseProvider):
             completion_kwargs["messages"] = wire_messages
             if wire_effort is not None:
                 completion_kwargs["extra_body"] = {"reasoning_effort": wire_effort}
-            async with AsyncOpenAI(api_key=effective_key, base_url=_GOOGLE_OPENAI_BASE_URL, max_retries=0) as client:
+            async with _async_openai_cls()(api_key=effective_key, base_url=_GOOGLE_OPENAI_BASE_URL, max_retries=0) as client:
                 async with await client.chat.completions.create(**completion_kwargs) as response:
                     async for chunk in _gemini_chunks(response, include_metadata):
                         yield chunk

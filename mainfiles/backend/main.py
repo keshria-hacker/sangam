@@ -114,16 +114,18 @@ async def _ollama_status_refresher() -> None:
 
 
 def _warm_included_routers(app: FastAPI) -> int:
-    """OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation.
+    """OPT-3 (D-OPT3-2) / P4-E4 (D-P4-E4-1): warm FastAPI's lazy router materialisation.
 
     FastAPI 0.141.1 keeps ``include_router`` results lazy: the first
     request to ANY route materialises all 8 included routers (~580
     routes — dependency analysis + pydantic TypeAdapters, ~1.8 s).
-    Calling ``effective_candidates()`` here, in lifespan, pays that
-    cost once at startup instead of stalling the first user request.
-    Spawn-to-first-/health total is unchanged by placement (verified by
-    measurement); the win is that the first request and the readiness
-    probe answer fast once serving starts. Best-effort and version
+    Calling ``effective_candidates()`` pays that cost once instead of
+    stalling the first user request. D-P4-E4-1: lifespan starts this
+    in a background thread instead of blocking on it, and ``/health``
+    is registered before the included routers, so the readiness probe
+    answers before the warm-up finishes; a first API request that
+    lands early still works (FastAPI serialises the on-demand build
+    behind its per-router lock). Best-effort and version
     tolerant: if a future FastAPI drops these internals, startup
     proceeds and the first request pays the cost as before.
     """
@@ -406,15 +408,24 @@ def create_app() -> FastAPI:
                 logger.info("Marked %d crew run(s) interrupted on startup", _interrupted_crews)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Crew interruption reconciliation skipped: {exc}")
-        # OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation so
-        # the first request after startup does not stall ~2 s building
-        # route dependants. Best-effort — startup never fails on it.
-        try:
-            _warmed = _warm_included_routers(app)
-            if _warmed:
-                logger.info("Included routers warmed: %d", _warmed)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug(f"Router warm-up skipped: {exc}")
+        # OPT-3 (D-OPT3-2) / P4-E4 (D-P4-E4-1): warm FastAPI's lazy
+        # router materialisation in a BACKGROUND thread so the
+        # readiness probe (and serving) is not blocked on the ~2 s
+        # build — the first API request still works if it lands early
+        # (FastAPI serialises the on-demand build behind its lock).
+        # Best-effort — startup never fails on it. Kept on app.state
+        # so the task is not garbage-collected mid-flight.
+        def _warm_in_background() -> None:
+            try:
+                _warmed = _warm_included_routers(app)
+                if _warmed:
+                    logger.info("Included routers warmed: %d", _warmed)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug(f"Router warm-up skipped: {exc}")
+
+        app.state.router_warm_task = _asyncio.create_task(
+            _asyncio.to_thread(_warm_in_background)
+        )
         # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
         # serves the cached value and never blocks on the probe.
         _ollama_task = _asyncio.create_task(_ollama_status_refresher())
@@ -600,30 +611,10 @@ def create_app() -> FastAPI:
         return await call_next(request)
 
 
-    # Public endpoints first (no auth required)
-    app.include_router(public_router, prefix=settings.API_PREFIX)
-    app.include_router(auth_router, prefix=settings.API_PREFIX)
-    # Protected endpoints (require valid Bearer token)
-    app.include_router(api_router, prefix=settings.API_PREFIX, dependencies=[Depends(bind_tool_owner)])
-    app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depends(get_current_user)])
-    # P3-33: per-agent MCP server. Mounted WITHOUT an /api prefix on
-    # purpose — it is a protocol endpoint for MCP clients, not part of
-    # the REST API surface, so the /api route table (§13.2) and its
-    # drift pin are unaffected. Same auth as the API (bind_tool_owner
-    # implies get_current_user); no anonymous access.
-    app.include_router(mcp_router, dependencies=[Depends(bind_tool_owner)])
-
-    # Foundation F6: versioned API aliases. /api/v1/* mirrors /api/* so future
-    # breaking changes can ship under /api/v2 while clients migrate.
-    # Mock-safe: when settings is a test double (MagicMock), degrade to the
-    # default version instead of leaking mock objects into route prefixes.
-    _api_version = getattr(settings, "API_VERSION", "v1")
-    api_v1 = f"/api/{_api_version if isinstance(_api_version, str) and _api_version.strip() and not _api_version.startswith('<') else 'v1'}"
-    app.include_router(public_router, prefix=api_v1)
-    app.include_router(auth_router, prefix=api_v1)
-    app.include_router(api_router, prefix=api_v1, dependencies=[Depends(bind_tool_owner)])
-    app.include_router(skills_router, prefix=api_v1, dependencies=[Depends(get_current_user)])
-
+    # D-P4-E4-1: /health and / are registered BEFORE the included
+    # routers, so the readiness probe matches without walking
+    # (and materialising) any included router — the probe stays
+    # fast while the router warm-up runs in the background.
     # --- Enhanced Health Endpoint ---
     @app.get("/health")
     async def health_check():
@@ -704,6 +695,31 @@ def create_app() -> FastAPI:
     @app.get("/")
     async def root():
         return {"app": settings.APP_NAME, "status": "running", "docs": "/docs"}
+
+    # Public endpoints first (no auth required)
+    app.include_router(public_router, prefix=settings.API_PREFIX)
+    app.include_router(auth_router, prefix=settings.API_PREFIX)
+    # Protected endpoints (require valid Bearer token)
+    app.include_router(api_router, prefix=settings.API_PREFIX, dependencies=[Depends(bind_tool_owner)])
+    app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depends(get_current_user)])
+    # P3-33: per-agent MCP server. Mounted WITHOUT an /api prefix on
+    # purpose — it is a protocol endpoint for MCP clients, not part of
+    # the REST API surface, so the /api route table (§13.2) and its
+    # drift pin are unaffected. Same auth as the API (bind_tool_owner
+    # implies get_current_user); no anonymous access.
+    app.include_router(mcp_router, dependencies=[Depends(bind_tool_owner)])
+
+    # Foundation F6: versioned API aliases. /api/v1/* mirrors /api/* so future
+    # breaking changes can ship under /api/v2 while clients migrate.
+    # Mock-safe: when settings is a test double (MagicMock), degrade to the
+    # default version instead of leaking mock objects into route prefixes.
+    _api_version = getattr(settings, "API_VERSION", "v1")
+    api_v1 = f"/api/{_api_version if isinstance(_api_version, str) and _api_version.strip() and not _api_version.startswith('<') else 'v1'}"
+    app.include_router(public_router, prefix=api_v1)
+    app.include_router(auth_router, prefix=api_v1)
+    app.include_router(api_router, prefix=api_v1, dependencies=[Depends(bind_tool_owner)])
+    app.include_router(skills_router, prefix=api_v1, dependencies=[Depends(get_current_user)])
+
 
     return app
 

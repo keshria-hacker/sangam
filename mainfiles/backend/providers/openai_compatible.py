@@ -9,7 +9,6 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
-from openai import AsyncOpenAI
 
 from ..response_events import FinishReason, normalize_finish_reason, normalize_usage
 from .base import NON_CHAT_MARKERS, BaseProvider, ModelInfo, ProviderStreamChunk, iter_json_sse, parse_litellm_stream_chunk
@@ -27,6 +26,34 @@ from .resilience import (
 
 MEDIA_COMPLETION_TIMEOUT_SECONDS = 120.0
 MEDIA_COMPLETION_MAX_BYTES = 12 * 1024 * 1024
+
+
+def _async_openai_cls():
+    """Return the ``openai.AsyncOpenAI`` class, importing the SDK on first use.
+
+    P4-E4 (D-P4-E4-2): the ``openai`` SDK costs ~1 s to import and
+    nothing at startup needs a client — only live completions do.
+    A patched ``module.AsyncOpenAI`` (tests patch this name) wins
+    over the real class, so provider tests keep working unchanged.
+    """
+    cls = globals().get("AsyncOpenAI")
+    if cls is None:
+        from openai import AsyncOpenAI as cls
+
+        globals()["AsyncOpenAI"] = cls
+    return cls
+
+
+def __getattr__(name: str) -> Any:
+    """P4-E4 (D-P4-E4-2): lazy ``AsyncOpenAI`` attribute (PEP 562).
+
+    The ``openai`` SDK is imported lazily (see ``_async_openai_cls``),
+    but the attribute stays resolvable for callers/tests that patch
+    ``backend.providers.openai_compatible.AsyncOpenAI``.
+    """
+    if name == "AsyncOpenAI":
+        return _async_openai_cls()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 async def _complete_media_reply(base_url: str, api_key: str, request: dict, kind: str) -> ProviderStreamChunk:
@@ -240,7 +267,7 @@ class OpenAICompatibleProvider(BaseProvider):
             else:
                 completion_kwargs["tool_choice"] = "none"
         if (profile or deepseek_model or groq_model) and not reply_media:
-            async with AsyncOpenAI(api_key=effective_key, base_url=base_url, max_retries=0) as client:
+            async with _async_openai_cls()(api_key=effective_key, base_url=base_url, max_retries=0) as client:
                 async with await client.chat.completions.create(**completion_kwargs) as response:
                     async for chunk in response:
                         normalized = _normalize_groq_chunk(chunk) if groq_model else parse_litellm_stream_chunk(chunk)
