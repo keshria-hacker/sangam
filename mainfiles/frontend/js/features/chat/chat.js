@@ -230,6 +230,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // is unavailable or full.
   let pendingSubmittedDraft = null;
   let restoredPendingDraft = null;
+  // P7-1: temporary (no-save) chat + follow-up queue. Both live only
+  // in this workspace's memory: temporary turns go to the no-save
+  // endpoint and never touch draft recovery; queued follow-ups send
+  // in order when the current reply finishes and can be cancelled.
+  let temporaryMode = false;
+  let queuedMessages = [];
+  let queueDrainTimer = null;
 
   // Monotonic generation counter — prevents a stale minimum-duration
   // pause in one runGeneration() from resetting the button while a
@@ -278,6 +285,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       toolSelection: find('chatWorkspaceToolSelection'),
       taskMode: find('chatWorkspaceMode'),
       taskModeStatus: find('chatWorkspaceModeStatus'),
+      temporaryBtn: find('chatTemporaryBtn'),
+      temporaryBanner: find('chatTemporaryBanner'),
+      chatQueue: find('chatQueue'),
       tune: find('chatWorkspaceTune'),
       suggestionCards: root.querySelectorAll('.suggestion-card'),
     };
@@ -331,6 +341,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     projectUsesMemory = false;
     chatUsesSavedMemory = true;
     replyMediaChoice = undefined;
+    temporaryMode = false; // P7-1: opening a saved chat leaves temporary mode
+    clearQueue();
+    syncTemporaryUi();
     updateProjectSourceButton();
     const { welcomeScreen, messages, errorState, skeletonWrap } = elements;
     knownHistoryRevision = undefined;
@@ -1498,6 +1511,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   function rememberComposerDraft() {
+    if (temporaryMode) return; // P7-1: temporary drafts are discarded
     const id = getActiveChatId();
     const text = elements.messageInput?.value || '';
     const files = getAttachedFiles();
@@ -1604,6 +1618,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   function snapshotComposerDrafts() {
+    if (temporaryMode) return true; // P7-1: never persist temporary text
     if ((!isPinned && !canRecover()) || !getDraftRecoveryPreference().enabled) return false;
     const drafts = new Map(composerDrafts);
     drafts.set(getActiveChatId(), { text: elements.messageInput?.value || '', ...draftReplyOptions() });
@@ -1929,6 +1944,162 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
+
+  // ---- P7-1: temporary chat + message queue -------------------------
+
+  function renderQueue() {
+    const box = elements.chatQueue;
+    if (!box) return;
+    box.hidden = queuedMessages.length === 0;
+    box.replaceChildren(...queuedMessages.map((item, index) => {
+      const row = document.createElement('div');
+      row.className = 'chat-queue-item';
+      const label = document.createElement('span');
+      label.textContent = `Queued ${index + 1}: ${item}`;
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      cancel.setAttribute('aria-label', `Cancel queued message ${index + 1}`);
+      cancel.addEventListener('click', () => {
+        queuedMessages.splice(index, 1);
+        renderQueue();
+      });
+      row.append(label, cancel);
+      return row;
+    }));
+  }
+
+  function clearQueue() {
+    queuedMessages = [];
+    if (queueDrainTimer) { clearInterval(queueDrainTimer); queueDrainTimer = null; }
+    renderQueue();
+  }
+
+  // Send queued follow-ups in order once generation finishes. A short
+  // poll is deliberate: generation can end through several paths
+  // (normal, agent, council, temporary, stop), and the queue must
+  // drain after any of them without coupling to each finally-block.
+  function armQueueDrain() {
+    if (queueDrainTimer) return;
+    queueDrainTimer = setInterval(() => {
+      if (!queuedMessages.length) { clearQueue(); return; }
+      if (getIsGenerating() || getChatHistoryLoad().status !== 'ready') return;
+      if (elements.messageInput?.value.trim()) return; // never clobber a new draft
+      const next = queuedMessages.shift();
+      renderQueue();
+      elements.messageInput.value = next;
+      autoResizeTextarea();
+      void handleSend();
+    }, 300);
+  }
+
+  function queueFollowUp(text) {
+    if (queuedMessages.length >= 10) {
+      showToast({ type: 'info', title: 'Queue is full', message: 'At most 10 follow-ups can wait.' });
+      return;
+    }
+    queuedMessages.push(text);
+    elements.messageInput.value = '';
+    autoResizeTextarea();
+    renderQueue();
+    armQueueDrain();
+  }
+
+  function syncTemporaryUi() {
+    if (elements.temporaryBtn) {
+      elements.temporaryBtn.setAttribute('aria-pressed', String(temporaryMode));
+      elements.temporaryBtn.classList.toggle('active', temporaryMode);
+    }
+    if (elements.temporaryBanner) elements.temporaryBanner.hidden = !temporaryMode;
+  }
+
+  async function setTemporaryMode(on) {
+    if (on === temporaryMode) return;
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish first' });
+      return;
+    }
+    clearQueue();
+    if (on) {
+      // Start a fresh, unsaved conversation; any saved chat stays in
+      // history untouched and can be reopened from the sidebar.
+      await startNewChat({ restoreDraft: false });
+      temporaryMode = true;
+      if (elements.messageInput) elements.messageInput.value = '';
+      autoResizeTextarea();
+    } else {
+      // Keep temporaryMode on during the reset so the temporary
+      // composer text is discarded, not remembered as a draft.
+      await startNewChat({ restoreDraft: false });
+      temporaryMode = false;
+    }
+    syncTemporaryUi();
+    elements.messageInput?.focus({ preventScroll: true });
+  }
+
+  // One temporary turn: history comes from memory, the reply streams
+  // from the no-save endpoint, and nothing is persisted anywhere —
+  // no chat row, no draft recovery, no memory extraction.
+  async function runTemporaryGeneration(model) {
+    const history = getChatHistoryLoad();
+    const controller = new AbortController();
+    setAbortController(controller);
+    setIsGenerating(true);
+    setSendButtonState(true);
+    const reply = { role: 'assistant', content: '', created_at: new Date().toISOString(), model: model.id };
+    setMessages([...getMessages(), reply]);
+    let node = buildMessageNode(reply);
+    elements.messages?.appendChild(node);
+    scrollToBottom(true);
+    try {
+      const response = await apiFetch('/chat/temporary/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: model.id,
+          messages: getMessages().slice(0, -1).slice(-200)
+            .filter(({ role }) => role === 'user' || role === 'assistant')
+            .map(({ role, content }) => ({ role, content })),
+        }),
+        signal: controller.signal,
+      }, false);
+      if (!response.ok || !response.body) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail || `Temporary chat failed (${response.status})`);
+      }
+      for await (const { event, data } of parseSSE(response.body)) {
+        if (controller.signal.aborted || getChatHistoryLoad() !== history) break;
+        if (event === 'token') {
+          try { reply.content += JSON.parse(data).text || ''; } catch { /* keep streaming */ }
+          const fresh = buildMessageNode(reply);
+          node.replaceWith(fresh);
+          node = fresh;
+          scrollToBottom();
+        } else if (event === 'error') {
+          throw new Error(data || 'The model could not reply.');
+        }
+      }
+      if (!reply.content.trim() && !controller.signal.aborted) {
+        reply.content = '(No reply received.)';
+        const fresh = buildMessageNode(reply);
+        node.replaceWith(fresh);
+        node = fresh;
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        reply.content = reply.content || `Temporary chat error: ${error.message || error}`;
+        node.replaceWith(buildMessageNode(reply));
+      }
+    } finally {
+      setMessages([...getMessages()]);
+      if (getAbortController() === controller) {
+        setAbortController(null);
+        setIsGenerating(false);
+        setSendButtonState(false);
+      }
+    }
+  }
+
   async function handleSend() {
     const history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory()) return;
@@ -1950,9 +2121,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const source = projectSource;
 
     if (!text && files.length === 0) return;
-    if (getIsGenerating()) return;
-    const agentMode = getAgentModeEnabled();
-    const councilMode = isPinned && getMode() === 'council';
+    if (getIsGenerating()) {
+      // P7-1: queue the follow-up; it sends in order when the reply
+      // finishes. Attachments cannot queue (their uploads belong to
+      // the current turn), so say so instead of dropping them.
+      if (text && files.length === 0 && !source) queueFollowUp(text);
+      else showToast({ type: 'info', title: 'Wait for this reply to finish to send attachments' });
+      return;
+    }
+    if (temporaryMode && (files.length || source)) {
+      showToast({ type: 'info', title: 'Temporary chat is text-only', message: 'Remove attachments to send, or turn Temporary off.' });
+      return;
+    }
+    const agentMode = !temporaryMode && getAgentModeEnabled();
+    const councilMode = !temporaryMode && isPinned && getMode() === 'council';
     if ((agentMode || councilMode) && (files.length || source)) {
       showToast({ type: 'info', title: source ? 'Switch to Chat to use the project source' : 'Switch to Chat to use attachments' });
       return;
@@ -2016,8 +2198,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         && (!audioFile || (getActiveTabId() === tabId && recording.audioFile === audioFile && !recording.uploading));
     };
 
-    // Routing: check if a rule matches this message (backend evaluation)
+    // Routing: check if a rule matches this message (backend evaluation).
+    // P7-1: temporary chat uses the chosen model as-is.
     try {
+      if (temporaryMode) throw new Error('temporary');
       const { evaluateRoutes } = await import('../routing/routes.js');
       if (!isCurrentSend()) return;
       const routedModel = requireImageInput || replyMedia ? null : await evaluateRoutes(text);
@@ -2101,7 +2285,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     setLastUserText(userMsg.content);
     // P4-G6: hold the exact typed text as pending before clearing the
     // composer; it is cleared only when this turn succeeds.
-    const pendingDraft = rememberPendingSubmittedDraft(originChatId, draft,
+    const pendingDraft = temporaryMode ? null : rememberPendingSubmittedDraft(originChatId, draft,
       { skipModelTools: skipTools, toolNames, webSearch });
 
     elements.messageInput.value = '';
@@ -2116,6 +2300,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     autoscroll?.resetFollow();
     scrollToBottom(true);
 
+    if (temporaryMode) {
+      void runTemporaryGeneration(originModel);
+      return;
+    }
     const persistTurn = async (reply, replyNode) => {
       let chatId = originChatId;
       if (!chatId) {
@@ -2316,6 +2504,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   async function editMessage(message, content) {
+    if (temporaryMode) {
+      showToast({ type: 'info', title: 'Temporary chat', message: 'This conversation is not saved, so it cannot be branched or regenerated into history.' });
+      return false;
+    }
     const recovery = interruptedReplies.get(message);
     const messages = getMessages();
     if (!recovery || recovery.regenerate || message.id || messages.at(-1) !== message) {
@@ -2360,6 +2552,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   async function branchMessage(message, content = null, model = getWorkspaceModel()) {
+    if (temporaryMode) {
+      showToast({ type: 'info', title: 'Temporary chat', message: 'This conversation is not saved, so it cannot be branched or regenerated into history.' });
+      return false;
+    }
     const history = getChatHistoryLoad();
     const messages = getMessages();
     const index = messages.indexOf(message);
@@ -2470,6 +2666,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    * Regenerate last assistant response.
    */
   function regenerate(response) {
+    if (temporaryMode) {
+      showToast({ type: 'info', title: 'Temporary chat', message: 'Send a new message instead — temporary replies are not saved.' });
+      return;
+    }
     if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || getIsGenerating() || !getLastUserText()) return;
     const messages = getMessages();
     const latest = messages.at(-1);
@@ -3697,6 +3897,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     attachmentPreviewDialog?.close();
     const leavingConversation = getActiveChatId() !== null;
     if (leavingConversation) rememberComposerDraft();
+    temporaryMode = false; // P7-1: a new chat is saved unless Temporary is on
+    clearQueue();
+    syncTemporaryUi();
     activeProjectId = undefined;
     projectAllowsModelTools = true;
     projectUsesMemory = false;
@@ -3912,6 +4115,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     autoscroll = elements.chatScroll ? createAutoscroll(elements) : null;
     // Send button — always sends a message.
     elements.sendBtn?.addEventListener('click', handleSend, { signal });
+    elements.temporaryBtn?.addEventListener('click', () => void setTemporaryMode(!temporaryMode), { signal });
+    syncTemporaryUi();
+    renderQueue();
     elements.replyMedia?.addEventListener('change', () => {
       const model = getWorkspaceModel();
       const kind = elements.replyMedia.value;

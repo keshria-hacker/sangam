@@ -68,7 +68,7 @@ function buildActions() {
       id: 'export', label: 'Export current chat', run: (source) => openExportFormatDialog(source),
     },
     {
-      id: 'import-chat', label: 'Import conversation JSON',
+      id: 'import-chat', label: 'Import conversations',
       run: (source) => import('../sidebar/chat_import.js').then(({ openChatImportDialog }) => openChatImportDialog(source)),
     },
     { id: 'theme', label: 'Toggle theme', hint: 'Ctrl+Shift+T', run: () => toggleTheme() },

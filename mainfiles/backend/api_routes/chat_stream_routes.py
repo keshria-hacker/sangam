@@ -66,7 +66,7 @@ from ..response_intelligence.refusal import (
     detect_provider_refusal_text,
 )
 from ..response_postprocessor import post_process_response
-from ..schemas import ChatStreamRequest
+from ..schemas import ChatMessageIn, ChatStreamRequest
 from ..stage_timing import StageTimer
 from .notebooks_routes import notebook_chat_file_filter
 from ..summarizer import should_summarize, summarize_chat_for_account
@@ -2447,3 +2447,68 @@ async def repair_structured_output(
         "schema_validation": schema_validation,
         "attempts": 1,
     }
+
+
+class TemporaryChatIn(BaseModel):
+    """P7-1 temporary (no-save) chat turn.
+
+    The client holds the whole conversation in memory and sends it
+    each turn; the server stores nothing — no Chat/Message rows, no
+    memory extraction, no failure records. Attachments, tools, web
+    search and project context are deliberately not part of this
+    shape: a temporary chat is plain model conversation.
+    """
+
+    model: str = Field(min_length=1, max_length=200)
+    messages: list[ChatMessageIn] = Field(min_length=1, max_length=200)
+    temperature: float | None = Field(default=0.7, ge=0.0, le=2.0)
+    max_tokens: int | None = Field(default=None, gt=0, le=128_000)
+
+
+@router.post("/chat/temporary/stream")
+async def temporary_chat_stream(
+    payload: TemporaryChatIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Stream one temporary-chat reply, persisting nothing (P7-1).
+
+    History and memory are excluded by construction: this route never
+    creates a chat, never writes a message, and never calls the memory
+    extraction/recall paths. The only database use is the provider
+    layer reading the caller's own provider keys, as on any model call.
+    """
+    messages = payload.messages
+    if messages[-1].role != "user":
+        raise HTTPException(status_code=422, detail="The final chat message must be from the user")
+    model_info = get_catalog_model(payload.model) or llm._resolve_model(payload.model)
+    if model_info is None or model_info.provider_id not in _ROUTABLE_PROVIDERS:
+        raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
+    generation_slot = concurrency.try_acquire_generation(current_user.id)
+    if generation_slot is None:
+        raise concurrency.limit_exceeded_error("generation")
+    wire = [{"role": m.role, "content": m.content} for m in messages]
+
+    async def event_generator():
+        try:
+            yield sse_event(json.dumps({"temporary": True}), event="temporary")
+            async for chunk in llm.stream_completion(
+                payload.model, wire, db,
+                temperature=payload.temperature if payload.temperature is not None else 0.7,
+                max_tokens=payload.max_tokens,
+                user_id=current_user.id,
+            ):
+                text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+                if text:
+                    yield sse_event(json.dumps({"text": text}), event="token")
+            yield sse_event(json.dumps({"temporary": True}), event="done")
+        except Exception as exc:  # noqa: BLE001 — stream the honest error
+            yield sse_event(llm.sanitize_error(str(exc))[:500], event="error")
+        finally:
+            concurrency.release(generation_slot)
+
+    return StreamingResponse(
+        event_generator(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store"},
+    )

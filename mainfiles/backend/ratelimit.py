@@ -45,6 +45,14 @@ ENDPOINT_LIMITS = {
                                  RateLimitConfig(requests=10, window_seconds=60, scope="user")],
     "/api/chat/stream":     [RateLimitConfig(requests=30, window_seconds=60, scope="ip"),
                               RateLimitConfig(requests=60, window_seconds=60, scope="user")],
+    # P7-1: temporary chat is a generation endpoint; imports parse
+    # whole export files, so both get bounded rates.
+    "/api/chat/temporary/stream": [RateLimitConfig(requests=30, window_seconds=60, scope="ip"),
+                              RateLimitConfig(requests=60, window_seconds=60, scope="user")],
+    "/api/chats/import":    [RateLimitConfig(requests=10, window_seconds=60, scope="ip"),
+                              RateLimitConfig(requests=10, window_seconds=60, scope="user")],
+    "/api/chats/import/preview": [RateLimitConfig(requests=20, window_seconds=60, scope="ip"),
+                              RateLimitConfig(requests=20, window_seconds=60, scope="user")],
     "/api/files":           [RateLimitConfig(requests=20, window_seconds=60, scope="ip"),
                               RateLimitConfig(requests=40, window_seconds=60, scope="user")],
     "/api/skills/execute":  [RateLimitConfig(requests=10, window_seconds=60, scope="ip"),

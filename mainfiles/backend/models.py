@@ -215,6 +215,12 @@ class Chat(Base):
     group_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    # P7-1: foreign chat import provenance. ``import_source`` is the
+    # internal format id ("chatgpt" | "claude" | "gemini"); the
+    # fingerprint is a content hash used to deduplicate re-imports for
+    # the same owner. Both NULL for chats created in Sangam.
+    import_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    import_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     # Phase 5: rolling conversation summary + topics for cross-session memory.
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     key_topics: Mapped[str | None] = mapped_column(String(500), nullable=True)  # comma-separated

@@ -1737,6 +1737,15 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
    line, secondary text, no banner chrome. */
 .composer-offline-line{margin:0; padding:var(--space-3) var(--space-6) 0; color:var(--text-secondary); font-size:var(--text-meta); overflow-wrap:anywhere;}
 .composer-offline-line[hidden]{display:none;}
+/* P7-1: temporary (no-save) chat banner + queued follow-ups. */
+.chat-temporary-banner{margin:0; padding:var(--space-3) var(--space-6) 0; color:var(--text-secondary); font-size:var(--text-meta);}
+.chat-temporary-banner[hidden]{display:none;}
+.chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
+.chat-queue[hidden]{display:none;}
+.chat-queue-item{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-md, 8px); padding:var(--space-2) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
+.chat-queue-item span{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.chat-queue-item button{background:none; border:none; color:var(--text-secondary); cursor:pointer; padding:var(--space-1) var(--space-2);}
+.chat-queue-item button:hover{color:var(--text-primary);}
 .response-outline{margin:var(--space-4) 0; color:var(--text-secondary);}
 .response-outline summary{cursor:pointer;}
 .response-outline ul{display:flex; gap:var(--space-3); flex-wrap:wrap; list-style:none; padding:0;}

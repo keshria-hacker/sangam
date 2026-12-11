@@ -364,6 +364,8 @@ if (location.protocol === 'file:') {
       <div class="composer" id="composer">
 
         <div class="file-chips" id="fileChips"><!-- Populated by JS --></div>
+        <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden>Temporary chat — nothing in this conversation is saved, and it is not used for memory.</p>
+        <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
 
         <div class="composer-row">
           <button class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files">
@@ -445,6 +447,9 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
+          <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
+            <i class="fa-solid fa-ghost" aria-hidden="true"></i><span>Temporary</span>
+          </button>
           <div class="composer-popover-wrap">
             <button class="pill-control" id="runsBtn" title="Runs — see your finished and running jobs" aria-label="Open Runs">
               <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Runs</span>
@@ -496,6 +501,8 @@ if (location.protocol === 'file:') {
         <div class="composer-wrap">
           <div class="composer" data-chat-field="composer">
             <div class="file-chips" data-chat-field="fileChips"></div>
+            <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden>Temporary chat — nothing in this conversation is saved, and it is not used for memory.</p>
+            <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
             <div class="composer-row">
               <button type="button" class="icon-btn composer-attach" data-chat-field="attachBtn" aria-label="Attach files">
                 <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
@@ -541,6 +548,9 @@ if (location.protocol === 'file:') {
                 </select>
               </label>
               <button type="button" class="pill-control chat-project-source" data-chat-field="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
+              <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
+                <i class="fa-solid fa-ghost" aria-hidden="true"></i><span>Temporary</span>
+              </button>
               <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
               <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog"></button>
             </div>

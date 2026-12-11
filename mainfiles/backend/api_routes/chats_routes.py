@@ -385,20 +385,160 @@ def _transcript_date(value: datetime) -> datetime:
         raise HTTPException(status_code=422, detail="Use valid dates in the conversation transcript.") from exc
 
 
+async def _read_import_body(request: Request) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
+            raise HTTPException(status_code=413, detail="Conversation file exceeds 32 MiB.")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def _parse_import_file(data: bytes):
+    """Return ("sangam", transcript) or ("foreign", ForeignImport).
+
+    P7-1: a Sangam transcript keeps its exact previous validation and
+    error; anything else is tried as a foreign export (ChatGPT /
+    Claude conversations.json, Gemini Takeout MyActivity) and fails
+    with that parser's honest message when unsupported.
+    """
+    try:
+        return "sangam", _ChatTranscript.model_validate_json(data)
+    except ValidationError:
+        pass
+    from ..foreign_chat_import import ForeignImportError, parse_foreign_export
+
+    try:
+        return "foreign", parse_foreign_export(data)
+    except ForeignImportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+async def _existing_import_fingerprints(db: AsyncSession, user_id: str, fingerprints) -> set:
+    wanted = [fp for fp in fingerprints if fp]
+    if not wanted:
+        return set()
+    rows = await db.scalars(select(Chat.import_fingerprint).where(
+        Chat.owner_id == user_id, Chat.import_fingerprint.in_(wanted)))
+    return set(rows)
+
+
+@router.post("/chats/import/preview")
+async def preview_chat_import(
+    request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Count what an import file holds, without writing anything (P7-1)."""
+    kind, parsed = _parse_import_file(await _read_import_body(request))
+    if kind == "sangam":
+        return {
+            "format": "sangam", "label": "Sangam conversation",
+            "conversation_count": 1, "message_count": len(parsed.messages),
+            "duplicate_count": 0, "skipped_empty": 0,
+            "titles": [parsed.conversation.title or "Imported conversation"],
+        }
+    fingerprints = [c.fingerprint for c in parsed.conversations]
+    existing = await _existing_import_fingerprints(db, current_user.id, fingerprints)
+    seen: set = set()
+    duplicates = 0
+    for fp in fingerprints:
+        if fp in existing or fp in seen:
+            duplicates += 1
+        seen.add(fp)
+    stamps = [c.created_at for c in parsed.conversations if c.created_at]
+    return {
+        "format": parsed.format, "label": parsed.label,
+        "conversation_count": len(parsed.conversations),
+        "message_count": parsed.message_count,
+        "duplicate_count": duplicates,
+        "skipped_empty": parsed.skipped_empty,
+        "skipped_parts": parsed.skipped_parts,
+        "truncated_messages": parsed.truncated_messages,
+        "titles": [c.title for c in parsed.conversations[:20]],
+        "earliest": min(stamps).isoformat() if stamps else None,
+        "latest": max(stamps).isoformat() if stamps else None,
+    }
+
+
+async def _import_foreign(db, request, current_user, parsed) -> dict:
+    """Import foreign conversations as caller-owned chats (P7-1).
+
+    Deduplication: a conversation whose content fingerprint the caller
+    already imported (or that repeats inside this file) is skipped and
+    counted, never duplicated. Timestamps are preserved; messages
+    without one inherit the previous message's stamp so ordering is
+    stable. Imported chats do not use saved memory by default beyond
+    the account's new-chat preference, exactly like a restored
+    Sangam transcript.
+    """
+    from ..security_guardrails import audit_row
+
+    fingerprints = [c.fingerprint for c in parsed.conversations]
+    existing = await _existing_import_fingerprints(db, current_user.id, fingerprints)
+    use_saved_memory = await new_chat_uses_saved_memory(db, current_user.id, request)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    seen: set = set()
+    imported: list[dict] = []
+    duplicates = 0
+    total_messages = 0
+    for conversation, fingerprint in zip(parsed.conversations, fingerprints, strict=True):
+        if fingerprint in existing or fingerprint in seen:
+            duplicates += 1
+            continue
+        seen.add(fingerprint)
+        created_at = conversation.created_at or now
+        updated_at = conversation.updated_at or created_at
+        chat = Chat(
+            title=conversation.title, owner_id=current_user.id,
+            model=conversation.model, created_at=created_at,
+            updated_at=max(updated_at, created_at),
+            use_saved_memory=use_saved_memory,
+            import_source=parsed.format, import_fingerprint=fingerprint,
+        )
+        db.add(chat)
+        await db.flush()
+        previous = created_at
+        rows = []
+        for message in conversation.messages:
+            stamp = message.created_at or previous
+            if stamp < previous:
+                stamp = previous
+            previous = stamp
+            rows.append({"chat_id": chat.id, "role": message.role,
+                         "content": message.content, "model": message.model,
+                         "created_at": stamp})
+        for offset in range(0, len(rows), 500):
+            await db.execute(Message.__table__.insert(), rows[offset:offset + 500])
+        total_messages += len(rows)
+        imported.append({"id": chat.id, "title": chat.title,
+                         "model": chat.model, "message_count": len(rows)})
+    if imported:
+        db.add(audit_row(
+            run_id=imported[0]["id"], user_id=current_user.id, action="chat.import.foreign",
+            summary=(f"{len(imported)} conversation(s) imported by {current_user.id} "
+                     f"from a {parsed.label}; {duplicates} duplicate(s) skipped."),
+        ))
+    await db.commit()
+    first = imported[0] if imported else {"id": None, "title": None, "model": ""}
+    return {
+        "id": first["id"], "title": first["title"], "model": first["model"],
+        "format": parsed.format, "label": parsed.label,
+        "imported_count": len(imported), "duplicate_count": duplicates,
+        "skipped_empty": parsed.skipped_empty,
+        "skipped_parts": parsed.skipped_parts,
+        "truncated_messages": parsed.truncated_messages,
+        "message_count": total_messages, "chats": imported,
+    }
+
+
 @router.post("/chats/import", status_code=201)
 async def import_chat_transcript(
     request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
 ):
-    """Restore the transcript as a new account-owned conversation."""
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
-            raise HTTPException(status_code=413, detail="Conversation JSON exceeds 32 MiB.")
-        data.extend(chunk)
-    try:
-        transcript = _ChatTranscript.model_validate_json(data)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail="Choose a version 1 Sangam conversation JSON file.") from exc
+    """Restore a Sangam transcript, or import a foreign chat export (P7-1)."""
+    kind, parsed = _parse_import_file(await _read_import_body(request))
+    if kind == "foreign":
+        return await _import_foreign(db, request, current_user, parsed)
+    transcript = parsed
 
     source = transcript.conversation
     now = datetime.now(UTC).replace(tzinfo=None)

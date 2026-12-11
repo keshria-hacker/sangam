@@ -4142,13 +4142,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             quote_prompt.fill('Keep the original draft while importing')
             quote_prompt.press('Control+p')
             import_palette = page.locator('#paletteInput')
-            import_palette.fill('Import conversation JSON')
+            import_palette.fill('Import conversations')
             import_palette.press('Enter')
             import_dialog = page.get_by_role('dialog', name='Import conversation')
-            import_file = import_dialog.get_by_label('Conversation JSON file')
+            import_file = import_dialog.get_by_label('Export file')
             import_button = import_dialog.get_by_role('button', name='Import conversation')
             import_file.set_input_files({'name': 'invalid.json', 'mimeType': 'application/json', 'buffer': b'{}'})
-            expect(import_dialog.get_by_role('status')).to_contain_text('Choose a version 1')
+            expect(import_dialog.get_by_role('status')).to_contain_text('Choose a Sangam conversation JSON')
             expect(import_button).to_be_disabled()
             import_file.set_input_files({
                 'name': json_download.value.suggested_filename, 'mimeType': 'application/json',

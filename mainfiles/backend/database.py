@@ -111,6 +111,9 @@ async def _add_missing_columns(conn: Any) -> None:
             "group_name": "ALTER TABLE chats ADD COLUMN group_name VARCHAR(80)",
             "project_id": "ALTER TABLE chats ADD COLUMN project_id VARCHAR(12) REFERENCES projects(id) ON DELETE SET NULL",
             "owner_id": "ALTER TABLE chats ADD COLUMN owner_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE",
+            # P7-1: foreign chat import provenance + dedup fingerprint.
+            "import_source": "ALTER TABLE chats ADD COLUMN import_source VARCHAR(32)",
+            "import_fingerprint": "ALTER TABLE chats ADD COLUMN import_fingerprint VARCHAR(64)",
         },
         "custom_agents": {
             "approval_policy":
