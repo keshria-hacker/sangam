@@ -768,6 +768,13 @@ async def chat_stream(  # noqa: PLR0912
                 prepared["_saved_image_message_id"] = original.saved_image_message_id
                 historical_media[original.saved_image_message_id] = saved[1]
     effective_file_ids = list(dict.fromkeys(payload.file_ids))
+    # P4-G5: files the user attached or picked for THIS question.
+    # Their chunks are exempt from the corrective grade's withholding
+    # (explicit selection is intent); sources the system adds on its
+    # own — follow-up reuse below — stay ambient and keep the
+    # grade + insufficient-evidence refusal. Notebook fill and
+    # ticked watched folders add to this set where they fill the pool.
+    explicit_file_ids = set(effective_file_ids)
     if audio_input is None and payload.chat_id and not effective_file_ids and len(messages) > 1:
         # SG-0325 (D-DOC-3): follow-up file reuse is provider-independent
         # within one conversation. The previous provider-prefix gate
@@ -804,10 +811,14 @@ async def chat_stream(  # noqa: PLR0912
             included_ids, excluded_ids = [], []
         if not effective_file_ids:
             effective_file_ids = list(dict.fromkeys(included_ids))[:10]
+            # P4-G5: the user picked this notebook for the question,
+            # so its non-excluded sources are explicit selections.
+            explicit_file_ids.update(effective_file_ids)
         if excluded_ids:
             excluded_set = set(excluded_ids)
             effective_file_ids = [fid for fid in effective_file_ids
                                   if fid not in excluded_set]
+            explicit_file_ids -= excluded_set
     if audio_input is None and payload.watched_folder_ids is not None:
         # P4-G1 (G-08, D-P4G1-1): per-question watched-folder scope.
         # Applied AFTER attachment / follow-up reuse / notebook fill
@@ -832,9 +843,13 @@ async def chat_stream(  # noqa: PLR0912
             scope_excluded_set = set(scope_excluded)
             effective_file_ids = [fid for fid in effective_file_ids
                                   if fid not in scope_excluded_set]
+            explicit_file_ids -= scope_excluded_set
         for fid in scope_included:
             if fid not in effective_file_ids:
                 effective_file_ids.append(fid)
+            # P4-G5: ticking a folder for this question is an
+            # explicit source selection, like picking a notebook.
+            explicit_file_ids.add(fid)
     # P4-G1 (G-08, D-P4G1-4): citations for the chunks this turn
     # actually retrieves, with the chunk anchor the passage viewer
     # needs. Filled in the retrieval block below; persisted with the
@@ -855,11 +870,18 @@ async def chat_stream(  # noqa: PLR0912
             try:
                 # P3-75 A1/A2: hybrid retrieval that grades itself and
                 # retries once with a rewritten query; still-weak
-                # evidence is a typed refusal, not grounding.
+                # evidence is a typed refusal, not grounding. P4-G5:
+                # chunks from files the user attached/picked for this
+                # question are exempt from that withholding; ambient
+                # sources (follow-up reuse) keep the refusal. The
+                # explicit set is intersected with the owner-visible
+                # pool above, so scoping is unchanged.
                 try:
                     _corrective = retrieve_corrective_chunks(
                         last_user_msg, [file.id for file in files],
-                        top_k=RAG_TOP_K)
+                        top_k=RAG_TOP_K,
+                        explicit_file_ids=explicit_file_ids
+                        & {file.id for file in files})
                 except Exception:  # noqa: BLE001 — grading must never break chat
                     _corrective = {"chunks": [], "grade": "weak",
                                    "answered": False}

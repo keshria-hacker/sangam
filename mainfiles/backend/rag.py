@@ -639,20 +639,53 @@ def grade_chunks(query: str, chunks: list[dict[str, Any]],
     return "strong", top
 
 
-def retrieve_corrective_chunks(query: str, file_ids: list[str],
-                               top_k: int = TOP_K) -> dict[str, Any]:
+def retrieve_corrective_chunks(
+        query: str, file_ids: list[str], top_k: int = TOP_K,
+        explicit_file_ids: Any = None) -> dict[str, Any]:
     """Hybrid retrieval that grades itself and retries once with a
     rewritten (content-terms) query when weak. Returns
-    {chunks, grade, top_score, retried, answered}. `answered` is the
-    typed-refusal gate: False when evidence is still weak after the
-    retry — the caller must refuse/insufficient-evidence rather than
-    ground an answer in weak chunks. Falls back to vector-only chunks
-    (graded by coverage) if hybrid retrieval returns nothing."""
+    {chunks, grade, top_score, retried, answered, explicit}. `answered`
+    is the typed-refusal gate: False when evidence is still weak after
+    the retry — the caller must refuse/insufficient-evidence rather
+    than ground an answer in weak chunks. Falls back to vector-only
+    chunks (graded by coverage) if hybrid retrieval returns nothing.
+
+    P4-G5: `explicit_file_ids` are files the user attached or picked
+    for this question — explicit selection is intent, so their chunks
+    are never withheld by the grade (a generic "what do the documents
+    say?" over a picked file grades weak on term coverage yet must
+    still ground the answer). The grade itself is reported honestly
+    and still drives the rewrite retry; when the grade is weak only
+    the explicit chunks are returned and ambient chunks (sources the
+    system chose) stay withheld behind the refusal. With no explicit
+    ids the behaviour is exactly the pre-P4-G5 ambient gate."""
     from .hybrid_retrieval import tokenize
+
+    explicit = {str(fid) for fid in (explicit_file_ids or []) if fid}
+
+    def is_explicit(chunk: dict[str, Any]) -> bool:
+        return str(chunk.get("file_id") or "") in explicit
 
     def rewrite_query(q: str) -> str:
         terms = tokenize(q)
         return " ".join(terms) if terms else q
+
+    def settle(chunks: list[dict[str, Any]], grade: str, top: float,
+               retried: bool) -> dict[str, Any]:
+        if grade == "strong":
+            return {"chunks": chunks, "grade": grade, "top_score": top,
+                    "retried": retried, "answered": True,
+                    "explicit": any(is_explicit(c) for c in chunks)}
+        picked = [c for c in chunks if is_explicit(c)]
+        if picked:
+            # Weak grade, but the user picked these files: ground on
+            # them; ambient chunks in the same pool stay withheld.
+            return {"chunks": picked, "grade": grade, "top_score": top,
+                    "retried": retried, "answered": True,
+                    "explicit": True}
+        return {"chunks": chunks, "grade": grade, "top_score": top,
+                "retried": retried, "answered": False,
+                "explicit": False}
 
     chunks = retrieve_hybrid_chunks(query, file_ids, top_k=top_k)
     retried = False
@@ -666,25 +699,32 @@ def retrieve_corrective_chunks(query: str, file_ids: list[str],
                 retried = True
                 if retry:
                     retry_grade, retry_top = grade_chunks(query, retry)
-                    if retry_grade == "strong" or retry_top > top:
+                    # A still-weak retry must not trade the user's
+                    # picked chunks for ambient ones with a higher
+                    # score: only adopt it when it grades strong, or
+                    # when it keeps the explicit chunks (or there
+                    # were none to keep).
+                    keeps_picked = (
+                        any(is_explicit(c) for c in retry)
+                        or not any(is_explicit(c) for c in chunks))
+                    if retry_grade == "strong" or (
+                            retry_top > top and keeps_picked):
                         chunks, grade, top = retry, retry_grade, retry_top
-        return {"chunks": chunks, "grade": grade, "top_score": top,
-                "retried": retried, "answered": grade == "strong"}
+        return settle(chunks, grade, top, retried)
     # Hybrid empty (index/keyword failure): vector-only fallback, still
     # graded — coverage floor decides answered, score is distance-based
     # so it is not compared against the hybrid threshold.
     vector = retrieve_relevant_chunks(query, file_ids, top_k=top_k)
     if not vector:
         return {"chunks": [], "grade": "weak", "top_score": 0.0,
-                "retried": False, "answered": False}
+                "retried": False, "answered": False, "explicit": False}
     from .hybrid_retrieval import GRADE_MIN_COVERAGE, query_term_coverage
 
     best = max(query_term_coverage(query, c.get("text") or "")
                for c in vector)
     strong = best > GRADE_MIN_COVERAGE
-    return {"chunks": vector, "grade": "strong" if strong else "weak",
-            "top_score": round(best, 3), "retried": False,
-            "answered": strong}
+    return settle(vector, "strong" if strong else "weak",
+                  round(best, 3), False)
 
 
 def validate_citations(citations: list[dict[str, Any]],
