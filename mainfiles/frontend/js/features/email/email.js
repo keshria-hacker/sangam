@@ -1,0 +1,507 @@
+/**
+ * Email — Work › Email (Phase 7 P7-9).
+ *
+ * Connect an IMAP account with an app password (encrypted, never shown
+ * again), sync a bounded inbox, search, AI/rules triage badges, read
+ * as plain text (never HTML), reply/compose drafts, and send ONLY via
+ * an explicit confirm dialog. Nothing here auto-sends.
+ */
+import { apiFetch } from '../../shared/http.js';
+import { showToast } from '../../shared/toast.js';
+import { escapeHtml } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
+
+console.log('[Module] email/email.js loaded');
+
+const CATEGORIES = ['urgent', 'action_needed', 'finance', 'travel',
+  'receipt', 'newsletter', 'social', 'spam_suspect', 'personal', 'other'];
+
+function fmtDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+    + ' ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+async function json(path, options) {
+  const res = await apiFetch(path, options);
+  return res.json();
+}
+
+function post(path, payload) {
+  return json(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export async function renderEmailPage(bodyEl) {
+  const state = {
+    accounts: [], guidance: '', folders: [], messages: [],
+    accountId: '', folder: 'INBOX', q: '', category: '',
+    selected: null, drafts: [], editingDraft: null,
+  };
+  bodyEl.innerHTML = `
+    <div class="email-page">
+      <div class="email-toolbar">
+        <h3 class="email-title">Email</h3>
+        <div class="email-nav">
+          <select data-email-account aria-label="Account"></select>
+          <button type="button" class="btn-secondary btn-sm" data-email="sync">Sync</button>
+          <button type="button" class="btn-secondary btn-sm" data-email="triage-all">Triage inbox</button>
+          <button type="button" class="btn-primary btn-sm" data-email="compose">Compose</button>
+          <button type="button" class="btn-secondary btn-sm" data-email="connect">Connect account</button>
+        </div>
+      </div>
+      <p class="settings-hint">Drafts are never auto-sent — sending always
+        asks you first. Message bodies are shown as plain text.</p>
+      <div data-email-connect></div>
+      <div class="email-layout">
+        <section class="email-list-panel" aria-label="Messages">
+          <div class="email-filters">
+            <select data-email-folder aria-label="Folder"></select>
+            <input type="search" data-email-q placeholder="Search mail…"
+              aria-label="Search mail">
+            <select data-email-category aria-label="Triage category">
+              <option value="">All categories</option>
+              ${CATEGORIES.map((c) => `<option value="${c}">${c.replace('_', ' ')}</option>`).join('')}
+            </select>
+          </div>
+          <div data-email-list><p class="settings-hint">Loading…</p></div>
+        </section>
+        <section class="email-reader" data-email-reader aria-label="Message">
+          <p class="settings-hint">Select a message to read it.</p>
+        </section>
+      </div>
+      <section class="email-panel">
+        <h4>Drafts</h4>
+        <div data-email-drafts><p class="settings-hint">Loading drafts…</p></div>
+        <div data-email-editor></div>
+      </section>
+    </div>`;
+
+  const $ = (sel) => bodyEl.querySelector(sel);
+
+  async function loadAccounts() {
+    const data = await json('/email/accounts');
+    state.accounts = data.accounts || [];
+    state.guidance = data.app_password_guidance || '';
+    if (!state.accountId && state.accounts.length) {
+      state.accountId = state.accounts[0].id;
+    }
+    $('[data-email-account]').innerHTML = state.accounts.length
+      ? state.accounts.map((a) => `<option value="${a.id}"
+          ${a.id === state.accountId ? 'selected' : ''}>${
+          escapeHtml(a.label || a.email_address)}</option>`).join('')
+      : '<option value="">No account connected</option>';
+  }
+
+  async function loadFolders() {
+    const qs = state.accountId
+      ? `?account_id=${encodeURIComponent(state.accountId)}` : '';
+    const data = await json(`/email/folders${qs}`);
+    state.folders = data.folders || [];
+    if (!state.folders.some((f) => f.folder === state.folder)
+        && state.folders.length) {
+      state.folder = state.folders[0].folder;
+    }
+    $('[data-email-folder]').innerHTML = state.folders.length
+      ? state.folders.map((f) => `<option value="${escapeHtml(f.folder)}"
+          ${f.folder === state.folder ? 'selected' : ''}>${
+          escapeHtml(f.folder)} (${f.count}${f.unread ? `, ${f.unread} unread` : ''})</option>`).join('')
+      : '<option value="INBOX">INBOX</option>';
+  }
+
+  async function loadMessages() {
+    const params = new URLSearchParams({ limit: '50' });
+    if (state.accountId) params.set('account_id', state.accountId);
+    if (state.folder) params.set('folder', state.folder);
+    if (state.q) params.set('q', state.q);
+    if (state.category) params.set('category', state.category);
+    const data = await json(`/email/messages?${params}`);
+    state.messages = data.messages || [];
+    const list = $('[data-email-list]');
+    if (!state.accounts.length) {
+      list.innerHTML = `<p class="settings-hint">Connect an account to
+        see your inbox here.</p>`;
+      return;
+    }
+    if (!state.messages.length) {
+      list.innerHTML = `<p class="settings-hint">No messages. Press
+        Sync to fetch the latest mail.</p>`;
+      return;
+    }
+    list.innerHTML = state.messages.map((m) => `
+      <button type="button" class="email-row${m.seen ? '' : ' email-unread'}"
+        data-email-open="${m.id}">
+        <span class="email-row-top">
+          <strong>${escapeHtml(m.sender_name || m.sender || '(unknown)')}</strong>
+          <span class="settings-hint">${escapeHtml(fmtDate(m.date_at))}</span>
+        </span>
+        <span class="email-row-subject">${escapeHtml(m.subject || '(no subject)')}</span>
+        <span class="email-row-snippet">${escapeHtml(m.triage?.summary || m.snippet || '')}</span>
+        ${m.triage?.category ? `<span class="email-badge email-badge-${escapeHtml(m.triage.priority || 'normal')}">${
+          escapeHtml(m.triage.category.replace('_', ' '))} · ${
+          escapeHtml(m.triage.priority || '')} · ${
+          escapeHtml(m.triage.source || '')}</span>` : ''}
+      </button>`).join('');
+    list.querySelectorAll('[data-email-open]').forEach((btn) => {
+      btn.addEventListener('click', () => openMessage(btn.dataset.emailOpen));
+    });
+  }
+
+  async function openMessage(id) {
+    const m = await json(`/email/messages/${encodeURIComponent(id)}`);
+    state.selected = m;
+    const reader = $('[data-email-reader]');
+    reader.innerHTML = `
+      <h4 class="email-reader-subject">${escapeHtml(m.subject || '(no subject)')}</h4>
+      <p class="settings-hint">From ${escapeHtml(m.sender_name || '')}
+        &lt;${escapeHtml(m.sender)}&gt; · ${escapeHtml(fmtDate(m.date_at))}
+        · ${escapeHtml(m.folder)}</p>
+      ${m.triage?.category ? `<p><span class="email-badge email-badge-${escapeHtml(m.triage.priority || 'normal')}">${
+        escapeHtml(m.triage.category.replace('_', ' '))} · ${
+        escapeHtml(m.triage.priority || '')} (${escapeHtml(m.triage.source || '')})</span>
+        ${escapeHtml(m.triage.summary || '')}</p>` : ''}
+      <pre class="email-body">${escapeHtml(m.body_text || '(no body text)')}</pre>
+      ${m.body_truncated ? '<p class="settings-hint">Body truncated for local storage.</p>' : ''}
+      ${(m.attachments || []).length ? `<div class="email-attachments">
+        <strong>Attachments</strong>
+        ${m.attachments.map((a) => a.stored
+          ? `<button type="button" class="btn-secondary btn-sm"
+              data-email-att="${a.id}">${escapeHtml(a.filename)}
+              (${Math.ceil(a.size / 1024)} KB)</button>`
+          : `<span class="settings-hint">${escapeHtml(a.filename)}
+              (${Math.ceil(a.size / 1024)} KB, too large to store)</span>`).join(' ')}
+      </div>` : ''}
+      <div class="email-nav">
+        <button type="button" class="btn-primary btn-sm" data-email="reply">Reply draft</button>
+        <button type="button" class="btn-secondary btn-sm" data-email="ai-reply">AI reply draft</button>
+        <button type="button" class="btn-secondary btn-sm" data-email="ai-triage">AI triage</button>
+        <button type="button" class="btn-secondary btn-sm" data-email="toggle-seen">${m.seen ? 'Mark unread' : 'Mark read'}</button>
+      </div>
+      <p class="settings-hint" data-email-reader-status></p>`;
+    reader.querySelectorAll('[data-email-att]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await apiFetch(
+          `/email/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(btn.dataset.emailAtt)}`);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = btn.textContent.trim().split(' (')[0];
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    });
+    reader.querySelector('[data-email="reply"]').addEventListener('click',
+      () => replyDraft(false));
+    reader.querySelector('[data-email="ai-reply"]').addEventListener('click',
+      () => replyDraft(true));
+    reader.querySelector('[data-email="ai-triage"]').addEventListener('click',
+      async () => {
+        const out = await post(
+          `/email/messages/${encodeURIComponent(m.id)}/triage`,
+          { use_model: true });
+        showToast({ type: 'success',
+          title: `Triaged: ${out.triage.category} (${out.triage.source})` });
+        if (out.triage.note) {
+          reader.querySelector('[data-email-reader-status]').textContent =
+            out.triage.note;
+        }
+        await loadMessages();
+        await openMessage(m.id);
+      });
+    reader.querySelector('[data-email="toggle-seen"]').addEventListener('click',
+      async () => {
+        await post(`/email/messages/${encodeURIComponent(m.id)}/flags`,
+          { seen: !m.seen });
+        await loadMessages();
+        await openMessage(m.id);
+      });
+    if (!m.seen) {
+      await post(`/email/messages/${encodeURIComponent(m.id)}/flags`,
+        { seen: true });
+      await loadMessages();
+    }
+  }
+
+  async function replyDraft(useModel) {
+    const m = state.selected;
+    if (!m) return;
+    const draft = await post(
+      `/email/messages/${encodeURIComponent(m.id)}/reply-draft`,
+      { use_model: useModel });
+    showToast({ type: 'success',
+      title: useModel ? 'Reply draft created' : 'Reply draft created' });
+    if (draft.note) {
+      $('[data-email-reader-status]').textContent = draft.note;
+    }
+    await loadDrafts();
+    openEditor(draft);
+  }
+
+  async function loadDrafts() {
+    const data = await json('/email/drafts');
+    state.drafts = data.drafts || [];
+    const wrap = $('[data-email-drafts]');
+    wrap.innerHTML = state.drafts.length ? state.drafts.map((d) => `
+      <div class="email-draft-row">
+        <span><strong>${escapeHtml(d.subject || '(no subject)')}</strong>
+          <span class="settings-hint">to ${escapeHtml((d.to || []).join(', ') || '—')}
+          · ${escapeHtml(d.status)} · ${escapeHtml(d.source)}</span></span>
+        <span class="email-nav">
+          ${d.status !== 'sent' ? `<button type="button" class="btn-secondary btn-sm"
+            data-draft-edit="${d.id}">Edit</button>
+          <button type="button" class="btn-primary btn-sm"
+            data-draft-send="${d.id}">Send…</button>` : ''}
+          <button type="button" class="btn-secondary btn-sm"
+            data-draft-delete="${d.id}">Delete</button>
+        </span>
+      </div>`).join('')
+      : '<p class="settings-hint">No drafts yet. Compose or reply to create one.</p>';
+    wrap.querySelectorAll('[data-draft-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => openEditor(
+        state.drafts.find((d) => d.id === btn.dataset.draftEdit)));
+    });
+    wrap.querySelectorAll('[data-draft-send]').forEach((btn) => {
+      btn.addEventListener('click', () => sendDraft(
+        state.drafts.find((d) => d.id === btn.dataset.draftSend)));
+    });
+    wrap.querySelectorAll('[data-draft-delete]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await apiFetch(`/email/drafts/${encodeURIComponent(btn.dataset.draftDelete)}`,
+          { method: 'DELETE' });
+        await loadDrafts();
+      });
+    });
+  }
+
+  async function sendDraft(draft) {
+    if (!draft) return;
+    const ok = await showConfirmDialog({
+      title: 'Send this email?',
+      message: `“${draft.subject || '(no subject)'}” will be sent to `
+        + `${(draft.to || []).join(', ')} now. This cannot be undone.`,
+      confirmLabel: 'Send now',
+    });
+    if (!ok) return;
+    try {
+      await post(`/email/drafts/${encodeURIComponent(draft.id)}/send`,
+        { confirm: true });
+      showToast({ type: 'success', title: 'Email sent' });
+    } catch (err) {
+      showToast({ type: 'error', title: err?.message || String(err) });
+    }
+    await loadDrafts();
+  }
+
+  function openEditor(draft) {
+    state.editingDraft = draft || null;
+    const editor = $('[data-email-editor]');
+    editor.innerHTML = `
+      <form data-email-draft-form class="email-editor">
+        <h4>${draft ? 'Edit draft' : 'Compose'}</h4>
+        <label>From account
+          <select name="account_id">
+            ${state.accounts.map((a) => `<option value="${a.id}"
+              ${(draft?.account_id || state.accountId) === a.id ? 'selected' : ''}>${
+              escapeHtml(a.email_address)}${a.smtp_configured ? '' : ' (no SMTP)'}</option>`).join('')}
+          </select></label>
+        <label>To <input name="to" required
+          value="${escapeHtml((draft?.to || []).join(', '))}"
+          placeholder="name@example.com, …"></label>
+        <label>Cc <input name="cc"
+          value="${escapeHtml((draft?.cc || []).join(', '))}"></label>
+        <label>Subject <input name="subject"
+          value="${escapeHtml(draft?.subject || '')}"></label>
+        <label>Body <textarea name="body" rows="10">${
+          escapeHtml(draft?.body || '')}</textarea></label>
+        <label>Attachments (max 3 MB total)
+          <input type="file" name="files" multiple></label>
+        <div class="email-nav">
+          <button type="submit" class="btn-primary btn-sm">Save draft</button>
+          <button type="button" class="btn-secondary btn-sm" data-email="cancel-editor">Cancel</button>
+        </div>
+        <p class="settings-hint" data-email-editor-status></p>
+      </form>`;
+    editor.querySelector('[data-email="cancel-editor"]')
+      .addEventListener('click', () => { editor.innerHTML = ''; });
+    editor.querySelector('[data-email-draft-form]')
+      .addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.target);
+        const files = [...event.target.querySelector('[name="files"]').files];
+        const attachments = [];
+        for (const file of files) {
+          const buf = new Uint8Array(await file.arrayBuffer());
+          let binary = '';
+          buf.forEach((b) => { binary += String.fromCharCode(b); });
+          attachments.push({
+            filename: file.name, content_type: file.type
+              || 'application/octet-stream',
+            content_b64: btoa(binary),
+          });
+        }
+        const payload = {
+          account_id: form.get('account_id') || null,
+          to: String(form.get('to') || '').split(',').map((s) => s.trim()).filter(Boolean),
+          cc: String(form.get('cc') || '').split(',').map((s) => s.trim()).filter(Boolean),
+          subject: form.get('subject'), body: form.get('body'),
+          ...(attachments.length ? { attachments } : {}),
+        };
+        try {
+          if (state.editingDraft) {
+            await json(`/email/drafts/${encodeURIComponent(state.editingDraft.id)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+          } else {
+            await post('/email/drafts', payload);
+          }
+          showToast({ type: 'success', title: 'Draft saved' });
+          editor.innerHTML = '';
+          await loadDrafts();
+        } catch (err) {
+          editor.querySelector('[data-email-editor-status]').textContent =
+            err?.message || String(err);
+        }
+      });
+    editor.scrollIntoView({ block: 'nearest' });
+  }
+
+  function openConnect() {
+    const wrap = $('[data-email-connect]');
+    wrap.innerHTML = `
+      <form data-email-connect-form class="email-panel email-editor">
+        <h4>Connect an email account</h4>
+        <p class="settings-hint">${escapeHtml(state.guidance)}</p>
+        <label>Email address <input name="email_address" type="email" required
+          placeholder="you@example.com"></label>
+        <label>App password <input name="password" type="password" required
+          autocomplete="off" placeholder="App password (stored encrypted)"></label>
+        <label>IMAP host <input name="imap_host" required
+          placeholder="imap.example.com"></label>
+        <div class="email-nav">
+          <label>IMAP port <select name="imap_port">
+            <option value="993" selected>993</option>
+            <option value="143">143</option></select></label>
+          <label>IMAP security <select name="imap_security">
+            <option value="ssl" selected>SSL/TLS</option>
+            <option value="starttls">STARTTLS</option></select></label>
+        </div>
+        <label>SMTP host (for sending; optional)
+          <input name="smtp_host" placeholder="smtp.example.com"></label>
+        <div class="email-nav">
+          <label>SMTP port <select name="smtp_port">
+            <option value="587" selected>587</option>
+            <option value="465">465</option>
+            <option value="2525">2525</option>
+            <option value="25">25</option></select></label>
+          <label>SMTP security <select name="smtp_security">
+            <option value="starttls" selected>STARTTLS</option>
+            <option value="ssl">SSL/TLS</option></select></label>
+        </div>
+        <label>Label (optional) <input name="label" placeholder="Personal"></label>
+        <div class="email-nav">
+          <button type="submit" class="btn-primary btn-sm">Connect</button>
+          <button type="button" class="btn-secondary btn-sm" data-email="cancel-connect">Cancel</button>
+        </div>
+        <p class="settings-hint" data-email-connect-status></p>
+      </form>`;
+    wrap.querySelector('[data-email="cancel-connect"]')
+      .addEventListener('click', () => { wrap.innerHTML = ''; });
+    wrap.querySelector('[data-email-connect-form]')
+      .addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.target);
+        const status = wrap.querySelector('[data-email-connect-status]');
+        status.textContent = 'Connecting…';
+        try {
+          const acct = await post('/email/accounts', {
+            email_address: form.get('email_address'),
+            password: form.get('password'),
+            imap_host: form.get('imap_host'),
+            imap_port: Number(form.get('imap_port')),
+            imap_security: form.get('imap_security'),
+            smtp_host: form.get('smtp_host') || '',
+            smtp_port: Number(form.get('smtp_port')),
+            smtp_security: form.get('smtp_security'),
+            label: form.get('label') || '',
+          });
+          state.accountId = acct.id;
+          const test = await post(
+            `/email/accounts/${encodeURIComponent(acct.id)}/test`, {});
+          status.textContent = `Connected. Folders: ${(test.folders || []).join(', ')}`;
+          showToast({ type: 'success', title: 'Email account connected' });
+          wrap.innerHTML = '';
+          await refresh();
+        } catch (err) {
+          status.textContent = err?.message || String(err);
+        }
+      });
+  }
+
+  async function refresh() {
+    await loadAccounts();
+    await loadFolders();
+    await loadMessages();
+    await loadDrafts();
+  }
+
+  $('[data-email-account]').addEventListener('change', async (e) => {
+    state.accountId = e.target.value;
+    state.folder = 'INBOX';
+    await loadFolders();
+    await loadMessages();
+  });
+  $('[data-email-folder]').addEventListener('change', async (e) => {
+    state.folder = e.target.value;
+    await loadMessages();
+  });
+  let searchTimer = null;
+  $('[data-email-q]').addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      state.q = e.target.value.trim();
+      await loadMessages();
+    }, 300);
+  });
+  $('[data-email-category]').addEventListener('change', async (e) => {
+    state.category = e.target.value;
+    await loadMessages();
+  });
+  bodyEl.querySelector('[data-email="connect"]')
+    .addEventListener('click', openConnect);
+  bodyEl.querySelector('[data-email="compose"]')
+    .addEventListener('click', () => openEditor(null));
+  bodyEl.querySelector('[data-email="sync"]')
+    .addEventListener('click', async () => {
+      if (!state.accountId) {
+        showToast({ type: 'error', title: 'Connect an account first' });
+        return;
+      }
+      try {
+        const out = await post(
+          `/email/accounts/${encodeURIComponent(state.accountId)}/sync`,
+          { limit: 100 });
+        showToast({ type: 'success',
+          title: `Synced ${out.fetched} messages (${out.created} new)` });
+        await loadFolders();
+        await loadMessages();
+      } catch (err) {
+        showToast({ type: 'error', title: err?.message || String(err) });
+      }
+    });
+  bodyEl.querySelector('[data-email="triage-all"]')
+    .addEventListener('click', async () => {
+      const out = await post('/email/triage',
+        { account_id: state.accountId || null, all: true });
+      showToast({ type: 'success', title: `Triaged ${out.triaged} messages` });
+      await loadMessages();
+    });
+
+  await refresh();
+}

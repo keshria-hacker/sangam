@@ -30,6 +30,7 @@ export const FEATURES = [
   { id: 'work.security',    dest: 'work',  title: 'Security',    icon: 'fa-shield-halved',      desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.', load: async () => (await import('../security/security.js')).renderSecurityPage },
   { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'Enforced grill → design → plan → subagent → review → finish pipeline.', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
   { id: 'work.calendar',    dest: 'work', title: 'Calendar', icon: 'fa-calendar-days', desc: 'Events, recurrence, reminders; iCal import, subscribe and export.', load: async () => (await import('../calendar/calendar.js')).renderCalendarPage },
+  { id: 'work.email',       dest: 'work', title: 'Email',    icon: 'fa-envelope',      desc: 'Inbox with triage and reply drafts; sending always asks first.', load: async () => (await import('../email/email.js')).renderEmailPage },
   { id: 'work.devqa',       dest: 'work',  title: 'Dev & QA',    icon: 'fa-bug-slash',          desc: 'Workflow starters, writing checks, security review, service health, webhook notifications, chat folders.', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
 
   // --- Create ---
@@ -87,6 +88,7 @@ const LEGACY_MAP = new Map([
   ['skills',  'library.skills'],
   ['diagrams', 'create.diagrams'],
   ['calendar', 'work.calendar'],
+  ['email', 'work.email'],
   ['documents', 'create.documents'],
 ]);
 

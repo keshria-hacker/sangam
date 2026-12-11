@@ -160,7 +160,9 @@ CODE_AGENT_TOOLS = ["list_files", "read_file", "write_file", "edit_file",
 CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "code_map", "render_motion_scene",
                     "calendar_list_events", "calendar_create_event",
-                    "calendar_update_event", "calendar_delete_event"]  # P7-8
+                    "calendar_update_event", "calendar_delete_event",  # P7-8
+                    "email_list_messages", "email_read_message",
+                    "email_create_draft"]  # P7-9 (no send tool, by design)
 
 
 @dataclass

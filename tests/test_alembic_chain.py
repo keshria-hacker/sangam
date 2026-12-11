@@ -62,7 +62,7 @@ from backend import hunt_campaign, typed_decisions  # noqa: F401
 # the runs routes import it lazily inside functions, so init_db
 # registers it explicitly and the builder must too.
 from backend import run_file_snapshots  # noqa: F401
-from backend import calendar_events  # noqa: F401 — P7-8 calendar tables
+from backend import calendar_events, email_inbox  # noqa: F401 — P7-8/P7-9 tables
 from backend.database import Base
 from backend.models import message_history_index
 from sqlalchemy.ext.asyncio import create_async_engine

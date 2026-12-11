@@ -31,7 +31,7 @@ def test_all_builtin_tools_have_result_schemas():
 
     register_builtin_tools()
     assert set(TOOL_RESULT_SCHEMAS) == set(registry.list_all())
-    assert len(TOOL_RESULT_SCHEMAS) == 17  # P3-41 render_motion_scene; P7-8 calendar x4
+    assert len(TOOL_RESULT_SCHEMAS) == 20  # P3-41 render_motion_scene; P7-8 calendar x4; P7-9 email x3
 
 
 def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
@@ -62,6 +62,9 @@ def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
         "calendar_create_event": {"ok": True, "event": {"id": "e1"}},
         "calendar_update_event": {"ok": True, "event": {"id": "e1"}},
         "calendar_delete_event": {"ok": True, "deleted": "e1"},
+        "email_list_messages": {"messages": [{"message_id": "m1", "subject": "Hi", "sender": "a@example.com"}], "count": 1},
+        "email_read_message": {"ok": True, "message": {"id": "m1"}},
+        "email_create_draft": {"ok": True, "draft": {"id": "d1"}, "note": "Draft created."},
     }
     for name, result in good.items():
         ok, errors = validate_tool_result_shape(name, result)

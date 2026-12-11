@@ -385,7 +385,7 @@ async def init_db() -> None:
         run_memory,  # noqa: F401 — P3-64: same lazy-import trap
         team_pipeline,  # noqa: F401 — P3-65: same lazy-import trap
         typed_decisions,  # noqa: F401 — P3-68: same lazy-import trap
-        calendar_events,  # noqa: F401 — P7-8: calendar tables registration
+        calendar_events, email_inbox,  # noqa: F401 — P7-8/P7-9 tables registration
         budgets,  # noqa: F401 — P7-3: budget/ledger tables registration
     )
     from .models import message_history_index
@@ -415,7 +415,7 @@ async def reset_db() -> None:
         run_memory,
         team_pipeline,  # P3-65: same trap as durable_conversations
         typed_decisions,  # P3-68: same trap as durable_conversations
-        calendar_events,  # noqa: F401 — P7-8: calendar tables registration
+        calendar_events, email_inbox,  # noqa: F401 — P7-8/P7-9 tables registration
         budgets,  # P7-3: same trap as init_db
     )
     async with engine.begin() as conn:

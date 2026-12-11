@@ -195,6 +195,22 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
     "calendar_delete_event": _schema({
         "ok": {"const": True}, "deleted": {"type": "string"},
     }, ["ok", "deleted"]),
+    # P7-9 email tools (list/read/draft; no send tool exists).
+    "email_list_messages": _schema({
+        "messages": {"type": "array", "items": _schema({
+            "message_id": {"type": "string"},
+            "subject": {"type": "string"},
+            "sender": {"type": "string"},
+        }, ["message_id", "subject", "sender"])},
+        "count": {"type": "integer"},
+    }, ["messages", "count"]),
+    "email_read_message": _schema({
+        "ok": {"const": True}, "message": _TOOL_RESULT,
+    }, ["ok", "message"]),
+    "email_create_draft": _schema({
+        "ok": {"const": True}, "draft": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "draft", "note"]),
 }
 
 

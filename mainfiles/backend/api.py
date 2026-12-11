@@ -208,6 +208,7 @@ from .api_routes import ops_routes  # noqa: F401 — P3-74 channels/backups/ops 
 from .api_routes import typed_decisions_routes  # noqa: F401 — P3-68 typed decisions
 from .api_routes import notifications_routes  # noqa: F401 — SG-0647 scheduled-task notification inbox
 from .api_routes import calendar_routes  # noqa: F401 — P7-8 calendar core
+from .api_routes import email_routes  # noqa: F401 — P7-9 email inbox
 from .api_routes import prompts_routes  # noqa: F401 — SG-0722 personal prompt library
 # P3-45: importing the module registers the setup-preset endpoints
 # (GET /presets, POST /presets/{name}/preview|apply|undo).

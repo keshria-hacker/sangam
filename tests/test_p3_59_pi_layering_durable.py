@@ -818,10 +818,10 @@ def test_uninstall_refuses_shipped_pack(tmp_path):
 def test_audit_tool_surface_verdicts():
     audit = audit_tool_surface()
     assert audit["pi_four"] == ["read", "bash", "edit", "write"]
-    assert audit["counts"] == {"registered": 17, "keep": 14, "flag": 3,  # P7-8 calendar x4 keep
+    assert audit["counts"] == {"registered": 20, "keep": 17, "flag": 3,  # P7-8 calendar x4 + P7-9 email x3 keep
                                "unreviewed": 0}
     by_name = {t["name"]: t for t in audit["tools"]}
-    assert len(by_name) == 17
+    assert len(by_name) == 20
     # pi's four are all keep.
     for name in ("read_file", "list_files", "write_file", "edit_file",
                  "run_bash"):

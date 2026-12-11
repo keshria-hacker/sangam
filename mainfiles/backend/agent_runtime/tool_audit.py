@@ -55,6 +55,12 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                               "P7-8 calendar write, ask-tier approval"),
     "calendar_delete_event": ("other", "keep",
                               "P7-8 calendar write, ask-tier approval"),
+    "email_list_messages": ("other", "keep",
+                            "P7-9 inbox list/search, ask-tier approval"),
+    "email_read_message": ("other", "keep",
+                           "P7-9 inbox read, ask-tier approval"),
+    "email_create_draft": ("other", "keep",
+                           "P7-9 draft-only (no send tool), ask-tier"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "

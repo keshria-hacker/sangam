@@ -4588,3 +4588,27 @@ body[data-reduce-motion] .sg-skeleton-line{animation:none;}
   .calendar-cell{min-height:4.5rem; padding:var(--space-1);}
   .calendar-chip{font-size:.72rem;}
 }
+
+/* Email (P7-9) — token-based only. */
+.email-page{display:flex; flex-direction:column; gap:var(--space-4);}
+.email-toolbar{display:flex; justify-content:space-between; align-items:center; gap:var(--space-4); flex-wrap:wrap;}
+.email-title{margin:0; font-size:var(--text-lg, 1.1rem);}
+.email-nav{display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;}
+.email-layout{display:grid; grid-template-columns:minmax(16rem, 24rem) 1fr; gap:var(--space-4); align-items:start;}
+.email-list-panel,.email-reader,.email-panel{padding:var(--space-5); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md);}
+.email-filters{display:flex; flex-direction:column; gap:var(--space-2); margin-bottom:var(--space-3);}
+.email-row{display:flex; flex-direction:column; gap:var(--space-1); width:100%; text-align:left; background:none; border:none; border-bottom:1px solid var(--border-soft); color:inherit; font:inherit; padding:var(--space-3) var(--space-2); cursor:pointer;}
+.email-row:hover{background:var(--bg-hover);}
+.email-unread .email-row-subject{font-weight:700;}
+.email-row-top{display:flex; justify-content:space-between; gap:var(--space-2);}
+.email-row-snippet{font-size:var(--text-sm); opacity:.75; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.email-badge{align-self:flex-start; font-size:var(--text-sm); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:0 var(--space-2);}
+.email-badge-high{border-color:var(--accent); font-weight:600;}
+.email-reader-subject{margin:0 0 var(--space-2);}
+.email-body{white-space:pre-wrap; word-break:break-word; font:inherit; background:var(--bg-secondary); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4); max-height:28rem; overflow:auto;}
+.email-attachments{display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; margin:var(--space-3) 0;}
+.email-panel h4{margin:0 0 var(--space-3);}
+.email-draft-row{display:flex; justify-content:space-between; align-items:center; gap:var(--space-3); flex-wrap:wrap; padding:var(--space-2) 0; border-bottom:1px solid var(--border-soft);}
+.email-editor{display:flex; flex-direction:column; gap:var(--space-3); margin-top:var(--space-4);}
+.email-editor label{display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm);}
+@media (max-width:900px){ .email-layout{grid-template-columns:1fr;} }

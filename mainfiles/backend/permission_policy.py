@@ -100,7 +100,9 @@ CONFIG_DENYLIST_PATTERNS: list[tuple[str, re.Pattern]] = [
 DEFAULT_APPROVAL_TOOLS = frozenset(
     {"write_file", "edit_file", "run_bash", "execute_code",
      "calendar_create_event", "calendar_update_event",
-     "calendar_delete_event"}  # P7-8: calendar writes ask
+     "calendar_delete_event",  # P7-8: calendar writes ask
+     "email_list_messages", "email_read_message",
+     "email_create_draft"}  # P7-9: inbox reads + draft ask; no send tool
 )
 
 
@@ -137,6 +139,9 @@ PERMISSION_MATRIX: dict[str, str] = {
     "calendar_create_event": "ask",  # P7-8: writes the user's calendar
     "calendar_update_event": "ask",
     "calendar_delete_event": "ask",
+    "email_list_messages": "ask",  # P7-9: inbox content is sensitive
+    "email_read_message": "ask",
+    "email_create_draft": "ask",  # draft only; sending is user-only
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a
