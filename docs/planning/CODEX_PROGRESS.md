@@ -4918,3 +4918,14 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
 - Verification: 6 new tests + neighbours; 5 mutants killed; probe 0
   page errors; frontend 124/124; slop 0 FAIL. Merged-tree green.
   Local only, no push.
+
+## 52. Phase 4 P4-G4 — final milestone verification (2026-12-11)
+
+- Suite reconciled (330 files once): 5,544 passed / 23 failed /
+  7 errors / 112 skipped. 12 artifacts proven standalone; 14 genuine
+  drift fixed (`895693fd`, fix verification 33/0); 4 genuine filed
+  (notebook-picker corrective-RAG refusal → P4-G5). Effective:
+  **5,570 / 4 real / 112**.
+- Smoke 154/0/1, tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL,
+  fresh-DB 30/30. Evidence `~/workspace/sangam-perfect/evidence/P4-G4.md`.
+  Counts **729/4/0**. Local only, no push.

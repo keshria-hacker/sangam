@@ -5270,3 +5270,24 @@ cmp-clean; probe 0 page errors; ruff net fewer findings; frontend
 drift + records green. Deliberately left: Chroma owner-where query
 (~20 ms) + pool ids scan (~16 ms) — further cuts need ranking changes,
 rejected in the decision record. Local only, no push.
+
+## Phase 4 P4-G4 — final milestone verification (2026-12-11; HEAD after merge)
+
+Full suite reconciled in twelfths + integration (330 files exactly
+once; no single green full run claimed): **5,544 passed / 23 failed /
+7 errors / 112 skipped**. Disposition of 30: 12 artifacts proven
+standalone (mock-registry ×5; Playwright ×7 "Socket path too long"
+under long scratch path — keep scratch paths short for Playwright
+sections); 14 genuine drift fixed in worktree commit `895693fd`
+(P4-E2 patch sites ×8, routing_rules doubles ×2, FIN-4 pin re-baseline
+values identical, SMTP channel in security matrix, ruff PLR0917,
+P3-22 mutant line; fix verification 33/0); **4 genuine filed**:
+notebook-picker RAG — P3-75 corrective retrieval grades generic
+attached-file questions weak and withholds chunks behind the
+insufficient-evidence refusal (→ P4-G5). Effective reconciled:
+**5,570 passed-equivalent / 4 real failures / 112 skipped**.
+Smoke 154 PASS / 0 FAIL / 1 SKIP; workspace tabs 368 PASS / 0 FAIL
+(milestone printed 406 PASS lines — noted, not investigated); gates 7;
+frontend 124/124; slop 0 FAIL / 1 WARN; fresh-DB 30/30. Evidence
+`~/workspace/sangam-perfect/evidence/P4-G4.md`. Counts **729/4/0**.
+Local only, no push.
