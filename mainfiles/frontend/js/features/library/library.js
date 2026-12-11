@@ -1349,6 +1349,63 @@ function renderReference(wrap, state) {
   wrap.querySelector('[data-ref-search]').addEventListener('click', load);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load(); } });
   void load();
+  renderToolCatalog(wrap);
+}
+
+/** P3-73: generated tool catalog — built on read from the live tool
+ * registry + result schemas + agent contracts/prompts, so it cannot
+ * rot. Fingerprint shown so change is visible. */
+function renderToolCatalog(wrap) {
+  const section = document.createElement('div');
+  section.innerHTML = `
+    <h4>Tool catalog (generated)</h4>
+    <p class="settings-hint" data-catalog-meta>Loading…</p>
+    <div class="kn-mem-controls">
+      <input type="text" class="provider-key-input flex-1" data-catalog-q
+        placeholder="Search tools…" aria-label="Tool catalog search">
+    </div>
+    <div class="kn-mem-list" data-catalog-list></div>
+    <p class="settings-hint" data-fixtures-meta></p>`;
+  wrap.appendChild(section);
+  const list = section.querySelector('[data-catalog-list]');
+  const meta = section.querySelector('[data-catalog-meta]');
+  const input = section.querySelector('[data-catalog-q]');
+  let tools = [];
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const shown = tools.filter((tool) => !q
+      || `${tool.name} ${tool.description} ${tool.category}`.toLowerCase().includes(q));
+    list.innerHTML = shown.length ? shown.map((tool) => `
+      <div class="kn-mem-row"><span class="kn-chip">${escapeHtml(tool.category)}</span>
+      <span class="kn-mem-content"><strong>${escapeHtml(tool.name)}</strong>
+      — ${escapeHtml(tool.description)}<br>
+      Inputs: ${escapeHtml((tool.inputs || []).join(', ') || 'none')}
+      · ${tool.read_only ? 'read-only' : 'writes'}
+      · safety: ${escapeHtml(tool.safety_level)}
+      · cost: ${escapeHtml(tool.cost_tier)}<br>
+      ${escapeHtml(tool.limitations)}</span></div>`).join('')
+      : '<p class="settings-hint">No tools match.</p>';
+  };
+  input.addEventListener('input', draw);
+  void (async () => {
+    try {
+      const data = await (await apiFetch('/library/tool-catalog')).json();
+      if (!wrap.isConnected) return;
+      tools = data.tools || [];
+      meta.textContent = `${data.tool_count} tools, generated on read from the live registry `
+        + `(fingerprint ${data.fingerprint}); ${(data.contracts || []).length} agent contracts/prompts.`;
+      draw();
+    } catch {
+      if (wrap.isConnected) meta.textContent = 'Could not load the tool catalog.';
+    }
+    try {
+      const fx = await (await apiFetch('/library/practice-fixtures')).json();
+      if (!wrap.isConnected) return;
+      section.querySelector('[data-fixtures-meta]').textContent =
+        `Practice fixtures from recorded verified sessions: ${fx.fixture_count}`
+        + ((fx.skipped || []).length ? ` (${fx.skipped.length} recording(s) skipped)` : '');
+    } catch { /* fixtures line is best-effort */ }
+  })();
 }
 
 function renderTemplates(wrap) {

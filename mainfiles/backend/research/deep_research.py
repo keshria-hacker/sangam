@@ -1048,6 +1048,28 @@ def write_report(  # noqa: PLR0912 — the P3-40 summary/full branch is one more
     for item in learnings:
         snippet = " ".join((item.get("text") or "").split()[:60])
         lines.append(f"- [{item.get('source_id')}] {snippet}")
+    # P3-73: uniform limitations/unknowns block on every report —
+    # computed from the learnings, never invented; each finding is
+    # also validated as a typed Evidence record (uncited refused
+    # above, limitations required here).
+    from ..evidence_contract import make_evidence, research_limitations  # noqa: PLC0415
+    lims, unknowns = research_limitations(learnings, assessment, conflicts)
+    for claim in claims:
+        make_evidence(
+            claim=str(claim.get("text") or "finding"),
+            basis=[str(c) for c in claim.get("citations") or []],
+            confidence="derived",
+            authority="retrieved sources cited per finding",
+            limitations=lims, unknowns=unknowns)
+    lines.append("")
+    lines.append("## Limitations and unknowns")
+    lines.append("")
+    for lim in lims:
+        lines.append(f"- Limitation: {lim}")
+    for unk in unknowns:
+        lines.append(f"- Unknown: {unk}")
+    if not unknowns:
+        lines.append("- Unknown: none identified from the retrieved sources.")
     return "\n".join(lines)
 
 

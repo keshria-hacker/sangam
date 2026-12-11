@@ -261,8 +261,14 @@ def dry_run_install(source: Path) -> dict:
          "sha256": file_hash(p), "size": p.stat().st_size}
         for p in skill_files(source)
     ]
+    # P3-73: the plan shows replacement + backup before applying.
+    will_replace = (USER_SKILLS_ROOT / name).is_dir()
     return {"name": name, "destination": f"config/skills/{name}",
-            "files": files, "file_count": len(files)}
+            "files": files, "file_count": len(files),
+            "will_replace": will_replace,
+            "backup_destination": (
+                f"config/skill-backups/{name}-<timestamp>"
+                if will_replace else None)}
 
 
 def _slug(value: str | None) -> str:
@@ -362,6 +368,17 @@ def install_skill(source: Path, version: str = "1.0.0") -> dict:
     if prior_history.is_dir():
         saved_history = Path(tempfile.mkdtemp(prefix="sangam-skill-history-"))
         shutil.copytree(prior_history, saved_history / HISTORY_DIR_NAME)
+    # P3-73 backup-before-install: the full existing skill dir is
+    # copied aside BEFORE it is replaced (sibling of the skills root
+    # so backups are never listed as installed skills).
+    backup_path = None
+    if dest.is_dir():
+        from datetime import UTC, datetime  # noqa: PLC0415
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
+        backup_root = USER_SKILLS_ROOT.parent / "skill-backups"
+        backup_root.mkdir(parents=True, exist_ok=True)
+        backup_path = backup_root / f"{name}-{stamp}"
+        shutil.copytree(dest, backup_path)
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(source, dest, ignore=shutil.ignore_patterns(
@@ -407,7 +424,8 @@ def install_skill(source: Path, version: str = "1.0.0") -> dict:
     return {"name": name, "version": version, "hash": bundle_hash,
             "bundle_hash": bundle_hash, "audit": audit_summary,
             "files": preview["files"], "file_count": preview["file_count"],
-            "changelog_entry": changelog_entry}
+            "changelog_entry": changelog_entry,
+            "backup": str(backup_path) if backup_path else None}
 
 
 # ------------------------------------------------------------------ checks

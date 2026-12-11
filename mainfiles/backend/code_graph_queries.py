@@ -141,7 +141,7 @@ def evidence_block(graph: dict, results: list[dict] | None = None) -> dict:
                         "file": r.get("file") if isinstance(r, dict) else None,
                         "line": r.get("line") if isinstance(r, dict) else None,
                         "body_hash": sym.get("body_hash")})
-    return {"sources": sources,
+    block = {"sources": sources,
             "limitations": {
                 "dropped_ambiguous_calls": stats.get("dropped_ambiguous", 0),
                 "dropped_unresolved_calls": stats.get("dropped_unresolved", 0),
@@ -157,6 +157,12 @@ def evidence_block(graph: dict, results: list[dict] | None = None) -> dict:
             "freshness": ("Graph fingerprint is stored on the graph; "
                           "drift is reported by /knowledge/graph/check, "
                           "not claimed here.")}
+    # P3-73: typed Evidence contract record (additive; existing keys
+    # unchanged) — claim/basis/confidence/authority/limitations/unknowns.
+    from .evidence_contract import evidence_from_code_block  # noqa: PLC0415
+    block["contract"] = evidence_from_code_block(
+        block, claim=f"{len(sources)} code source(s) located")
+    return block
 
 
 def _personalised_pagerank(graph: dict, seeds: dict[str, float]) -> dict[str, float]:

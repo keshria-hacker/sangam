@@ -374,6 +374,7 @@ from .api_routes import memory_research_routes  # noqa: F401
 # flow/hive/drivers/eval) on the shared router.
 from .api_routes import agent_runtime_routes  # noqa: F401
 from .api_routes import ambient_routes  # noqa: F401 — P3-72 ambient mechanisms
+from .api_routes import evidence_routes  # noqa: F401 — P3-73 evidence mechanisms
 # Batch 11 (unified media + design): importing this module registers
 # the pipeline routes (true dub, chunked TTS, audiobook, diagram
 # validate/verify/export, design systems, node graph, overlay,

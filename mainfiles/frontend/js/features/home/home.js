@@ -348,6 +348,20 @@ export async function renderDoctor(bodyEl) {
     fix: health?.database === 'connected' ? null
       : { label: 'Copy check command', cmd: 'cd ~/workspace/projects/sangam/mainfiles && alembic current 2>&1 | tail -2' } });
 
+  // 7. Server readiness (P3-73): providers, engines, tools with
+  // exact remediation from GET /system/doctor.
+  try {
+    const doc = await (await apiFetch('/system/doctor')).json();
+    for (const c of doc.checks || []) {
+      checks.push({ name: `Server: ${c.name}`,
+        status: c.status === 'ok' ? 'ok' : c.status === 'error' ? 'fail' : 'warn',
+        detail: c.detail + (c.fix_hint ? ` Fix: ${c.fix_hint}` : '') });
+    }
+  } catch {
+    checks.push({ name: 'Server readiness', status: 'warn',
+      detail: 'Could not load server readiness checks.' });
+  }
+
   if (!review.isConnected) return;
   checksEl.setAttribute('aria-busy', 'false');
   checksEl.innerHTML = checks.map((c) => `

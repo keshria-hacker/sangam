@@ -179,6 +179,65 @@ def _local_checks() -> list[dict[str, Any]]:
     return checks
 
 
+_ENGINE_REMEDIATION = {
+    "kokoro": "Install the kokoro package and its model files, or pick "
+              "another TTS engine in Voice settings.",
+    "faster-whisper": "Install the faster-whisper package (pip install "
+                      "faster-whisper), or pick another STT engine in "
+                      "Voice settings.",
+    "openai": "Set VOICE_OPENAI_BASE_URL (and VOICE_OPENAI_API_KEY if "
+              "your endpoint needs one), or leave it unset to use a "
+              "local engine.",
+    "local-speech": "Set VOICE_LOCAL_ENGINE_URL or voiceEngineBaseUrl "
+                    "in Voice settings and start that engine, or leave "
+                    "it unset to use a built-in engine.",
+}
+
+
+def _engine_checks() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Voice-engine readiness + capability matrix (P3-73 R7+R9):
+    generalises the unavailable-with-reason pattern — every missing
+    engine is listed with its exact remediation."""
+    checks: list[dict[str, Any]] = []
+    matrix: list[dict[str, Any]] = []
+    try:
+        from .voice.engines import describe_engines
+        for status in describe_engines():
+            remediation = _ENGINE_REMEDIATION.get(
+                status.name, "See Voice settings.")
+            matrix.append({
+                "engine": status.name, "kind": status.kind,
+                "available": bool(status.available),
+                "reason": status.detail or "",
+                "remediation": None if status.available else remediation,
+            })
+            checks.append(_check(
+                f"voice:{status.name}",
+                "ok" if status.available else "warn",
+                f"{status.kind} engine "
+                + ("available." if status.available
+                   else f"unavailable: {status.detail or 'not configured'}"),
+                None if status.available else remediation))
+    except Exception as exc:  # noqa: BLE001 — doctor never 500s
+        checks.append(_check(
+            "voice", "unknown", f"Could not inspect voice engines: {exc}",
+            "Check the server log; voice engine probing failed."))
+    # Tool registry readiness.
+    try:
+        from .tools.registry import registry
+        enabled = registry.get_enabled()
+        checks.append(_check(
+            "tools", "ok" if enabled else "warn",
+            f"{len(enabled)} tool(s) enabled in the registry.",
+            None if enabled else
+            "No tools are enabled; check Library > Extensions."))
+    except Exception as exc:  # noqa: BLE001
+        checks.append(_check(
+            "tools", "unknown", f"Could not inspect tools: {exc}",
+            "Check the server log; tool registry failed to load."))
+    return checks, matrix
+
+
 @router.get("/system/doctor")
 async def system_doctor(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     """Self-audit of the agent subsystem. Never 500s; unhealthy checks
@@ -186,4 +245,13 @@ async def system_doctor(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     session cannot be read."""
     checks = await _db_checks(db)
     checks.extend(_local_checks())
-    return {"status": _overall(checks), "checks": checks}
+    engine_checks, matrix = _engine_checks()
+    checks.extend(engine_checks)
+    missing = [{"name": c["name"], "detail": c["detail"],
+                "remediation": c.get("fix_hint")}
+               for c in checks if c["status"] in ("warn", "error")]
+    return {"status": _overall(checks), "checks": checks,
+            "readiness": {"ready": not any(
+                              c["status"] == "error" for c in checks),
+                          "missing": missing,
+                          "engine_matrix": matrix}}
