@@ -216,6 +216,13 @@ async def text_to_speech(
 
     user_id = await optional_user_id(request, db)
     await _record(db, user_id, _ae.VOICE_TTS, {})
+    # P7-3 ledger: engine price is not reported to Sangam — unknown.
+    from backend.budgets import record_usage as _record_usage
+
+    await _record_usage(
+        db, user_id, modality="voice_tts", provider="voice",
+        input_tokens=max(1, len(payload.text) // 4),
+        estimated_cost_usd=None)
     if payload.save:
         from .media_routes import save_media_file  # noqa: PLC0415 — lazy: media routes import the voice stack
 
@@ -252,7 +259,13 @@ async def speech_to_text(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record
 
-    await _record(db, await optional_user_id(request, db), _ae.VOICE_STT, {})
+    _uid = await optional_user_id(request, db)
+    await _record(db, _uid, _ae.VOICE_STT, {})
+    from backend.budgets import record_usage as _record_usage
+
+    await _record_usage(
+        db, _uid, modality="voice_stt", provider="voice",
+        estimated_cost_usd=None)
     return {"text": text}
 
 

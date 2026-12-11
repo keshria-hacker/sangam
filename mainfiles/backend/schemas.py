@@ -161,6 +161,10 @@ class ChatStreamRequest(BaseModel):
     reasoning_effort: str | None = Field(default=None, description="Reasoning effort: low, medium, high, etc.")
     media_ids: list[str] = Field(default_factory=list, max_length=10, description="Media attachment IDs (image/audio)")
     require_image_input: bool = False
+    # P7-3: the user confirmed sending past a budget hard cap whose
+    # policy is "ask" (confirmation_required refusal). Ignored when
+    # the policy is "refuse" — a hard refusal cannot be overridden.
+    budget_confirmed: bool = Field(default=False, strict=True)
     sampling: SamplingOptions | None = None
 
     @model_validator(mode="after")

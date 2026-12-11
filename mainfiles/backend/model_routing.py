@@ -18,9 +18,10 @@ calls a provider or invents a number:
   with ``capability_matches`` reported so the UI can show what was
   and wasn't met.
 
-The cost cap governs selection/recommendation only (D-EVAL-6): there
-is no server-side enforcement point on chat sends, and this module
-does not add one.
+The cost cap governs selection/recommendation only (D-EVAL-6).
+Enforcement on actual sends is the account budget in
+``backend/budgets.py`` (P7-3), which pre-flights both llm.py entry
+points; this module still only ranks.
 
 ``select_routing_model`` (P4-B2, P2-12) is the one non-pure entry
 point: it resolves the candidate catalog and recorded performance

@@ -104,6 +104,115 @@ def _resolve_model(model_id: str) -> ModelInfo | None:
     return None
 
 
+
+# ---------------------------------------------------------------------------
+# Budget pre-flight + usage ledger (P7-3, D-P73-*)
+# ---------------------------------------------------------------------------
+
+def _budget_prices(model_id: str) -> tuple[str | None, tuple[float, float] | None]:
+    """(provider, prices) for budget estimation. Catalog prices win,
+    then LiteLLM's table; local providers (and the mock test double)
+    are a known zero â€” they bill nobody. Anything else unknown."""
+    from .budgets import prices_for_model
+
+    info = None
+    with contextlib.suppress(Exception):
+        info = _resolve_model(model_id)
+    provider = info.provider_id if info else (
+        model_id.split("::", 1)[0] if "::" in (model_id or "") else None)
+    catalog = None
+    if info is not None and info.input_price_per_token_usd is not None \
+            and info.output_price_per_token_usd is not None:
+        catalog = (info.input_price_per_token_usd,
+                   info.output_price_per_token_usd)
+    prices = prices_for_model(model_id, catalog)
+    if prices is None and provider is not None and (
+            provider in ("ollama", "mock")
+            or PROVIDERS.get(provider, {}).get("local")):
+        prices = (0.0, 0.0)
+    return provider, prices
+
+
+async def _budget_gate(db: Any, user_id: str | None, model_id: str,
+                       messages: list[dict], max_tokens: int | None,
+                       confirmed: bool, modality: str) -> dict[str, Any]:
+    """Worst-case pre-flight for one send. Returns a context dict the
+    caller uses to record the outcome; raises BudgetExceededError
+    when the account budget refuses (or asks) before any spend."""
+    import time as _time
+
+    from .budgets import (
+        BudgetExceededError,
+        messages_prompt_chars,
+        preflight,
+        record_usage_own_session,
+        worst_case_estimate,
+    )
+
+    provider, prices = _budget_prices(model_id)
+    estimate = worst_case_estimate(
+        prompt_chars=messages_prompt_chars(messages),
+        max_tokens=max_tokens, prices=prices)
+    ctx: dict[str, Any] = {
+        "provider": provider, "prices": prices, "estimate": estimate,
+        "warnings": [], "started": _time.monotonic(),
+        "modality": modality, "model": model_id,
+    }
+    if not user_id:
+        return ctx
+    verdict = await preflight(
+        db, user_id, provider=provider, model=model_id,
+        estimate=estimate, confirmed=confirmed)
+    ctx["warnings"] = verdict.get("warnings") or []
+    if not verdict.get("allowed", True):
+        await record_usage_own_session(
+            user_id, modality=modality, provider=provider, model=model_id,
+            status="refused",
+            worst_case_cost_usd=estimate.get("estimated_cost_usd"),
+            input_price_per_token_usd=prices[0] if prices else None,
+            error_category="budget_cap")
+        raise BudgetExceededError(verdict)
+    return ctx
+
+
+async def _budget_record(ctx: dict[str, Any] | None, user_id: str | None, *,
+                         status: str, usage: Any = None,
+                         model: str | None = None,
+                         provider: str | None = None,
+                         error_category: str | None = None) -> None:
+    """Record one finished call in the usage ledger (best-effort)."""
+    if ctx is None or not user_id:
+        return
+    from .budgets import actual_cost, monotonic_ms, record_usage_own_session
+
+    def _field(name: str) -> int | None:
+        value = getattr(usage, name, None) if usage is not None else None
+        if value is None and isinstance(usage, dict):
+            value = usage.get(name)
+        return int(value) if isinstance(value, int) and value >= 0 else None
+
+    input_tokens = _field("input_tokens")
+    output_tokens = _field("output_tokens")
+    prices = ctx.get("prices")
+    # The answering model may differ after fallback; reprice honestly
+    # for that model when it changed.
+    if model and model != ctx.get("model"):
+        provider, prices = _budget_prices(model)
+    await record_usage_own_session(
+        user_id, modality=ctx.get("modality") or "chat",
+        provider=provider or ctx.get("provider"),
+        model=model or ctx.get("model"), status=status,
+        input_tokens=input_tokens, output_tokens=output_tokens,
+        cached_input_tokens=_field("cached_input_tokens"),
+        estimated_cost_usd=actual_cost(
+            input_tokens=input_tokens, output_tokens=output_tokens,
+            prices=prices),
+        worst_case_cost_usd=(ctx.get("estimate") or {}).get(
+            "estimated_cost_usd"),
+        input_price_per_token_usd=prices[0] if prices else None,
+        latency_ms=monotonic_ms(ctx["started"]) if ctx.get("started") else None,
+        error_category=error_category)
+
 # ---------------------------------------------------------------------------
 # Key / provider helpers
 # ---------------------------------------------------------------------------
@@ -320,6 +429,8 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
     *,
     user_id: str | None = None,
     routing_rules: bool = True,
+    budget_confirmed: bool = False,
+    usage_modality: str = "agent",
 ) -> AsyncGenerator[str | ProviderStreamChunk]:
     """Stream completion from the appropriate provider.
 
@@ -376,6 +487,12 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                     model_to_try = _checked["model_id"]
         except Exception:  # noqa: BLE001 â€” routing rules never break a call
             model_to_try = model_id
+    # P7-3: worst-case budget pre-flight before any provider spend
+    # (raises BudgetExceededError on refusal / confirmation needed).
+    budget_ctx = await _budget_gate(
+        db, user_id, model_to_try, messages, max_tokens,
+        budget_confirmed, usage_modality)
+    budget_usage: Any = None
     tried: list[str] = []
     first_raised: BaseException | None = None
     holder: dict[str, Any] = {"chain": None}
@@ -423,6 +540,8 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                        and selection.status == "selected" else {}),
                 ):
                     yielded_anything = True
+                    if getattr(chunk, "usage", None) is not None:
+                        budget_usage = chunk.usage
                     yield chunk
             except Exception as exc:
                 if yielded_anything:
@@ -431,6 +550,13 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                     if provider_id:
                         with contextlib.suppress(Exception):
                             await chain.breakers.get(provider_id).record_failure()
+                    await _budget_record(
+                        budget_ctx, user_id, status="error",
+                        usage=budget_usage, model=model_to_try,
+                        provider=provider_id,
+                        error_category=normalize_error(
+                            exc, provider=provider_id,
+                            model=model_to_try).category)
                     raise
                 if first_raised is None:
                     first_raised = exc
@@ -461,16 +587,31 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                     from .providers.key_resolver import record_connection_success
 
                     await record_connection_success(db, selection)
+                await _budget_record(
+                    budget_ctx, user_id, status="ok", usage=budget_usage,
+                    model=model_to_try, provider=provider_id)
                 return
 
         if rotate:
             rotations += 1
             continue  # same model, next key in the pool
         if not eligible or len(set(tried)) - 1 >= MAX_FALLBACK_ATTEMPTS:
+            await _budget_record(
+                budget_ctx, user_id, status="error", usage=budget_usage,
+                model=model_to_try, provider=provider_id,
+                error_category=normalize_error(
+                    first_raised, provider=provider_id,
+                    model=model_to_try).category)
             raise first_raised  # type: ignore[misc]  # the original error, preserved
         next_model = await _next_fallback_model(
             chain, db, user_id, model_id, tried, holder=holder)
         if next_model is None:
+            await _budget_record(
+                budget_ctx, user_id, status="error", usage=budget_usage,
+                model=model_to_try, provider=provider_id,
+                error_category=normalize_error(
+                    first_raised, provider=provider_id,
+                    model=model_to_try).category)
             raise first_raised  # type: ignore[misc]  # no fallback exists: original error
         model_to_try = next_model
 
@@ -492,6 +633,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
     tool_prompt: str | None = None,
     reply_media: str | None = None,
     user_id: str | None = None,
+    budget_confirmed: bool = False,
 ) -> AsyncGenerator[Any]:
     """Stream canonical Sangam response events from providers.
 
@@ -608,6 +750,39 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
         _logging.getLogger(__name__).warning(
             "routing-rule evaluation failed, using requested model: %s", exc)
         routing_info = None
+    # P7-3: worst-case budget pre-flight before any provider spend.
+    # A refusal is a terminal ERROR event pair (the chat path's native
+    # failure shape) carrying the refusal in metadata â€” the call
+    # never reaches a provider.
+    from .budgets import BudgetExceededError as _BudgetExceeded
+
+    try:
+        budget_ctx = await _budget_gate(
+            db, user_id, model_to_try, messages, max_tokens,
+            budget_confirmed, "chat")
+    except _BudgetExceeded as _budget_exc:
+        from .response_events import (
+            Errteamstegory,
+            NormalizedError,
+            ResponseEventBuilder,
+        )
+
+        _provider, _prices = _budget_prices(model_to_try)
+        _builder = ResponseEventBuilder(
+            _provider, model_to_try, message_id, request_id)
+        _start = _builder.message_start()
+        _start.metadata = {
+            **(_start.metadata or {}),
+            "budget_refusal": _budget_exc.verdict.get("refusal"),
+            "budget_estimate": _budget_exc.verdict.get("estimate"),
+        }
+        yield _start
+        yield _builder.error(NormalizedError(
+            category=Errteamstegory.QUOTA_EXCEEDED,
+            message=str(_budget_exc), retryable=False,
+            provider=_provider, model=model_to_try))
+        return
+    budget_usage: Any = None
     # The first failed attempt, preserved verbatim for the give-up path
     # (D-P326-5): its buffered pre-content events + its ERROR event, or
     # the exception it raised when no ERROR event exists.
@@ -728,10 +903,19 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                                     **(buffered_event.metadata or {}),
                                     "routing": routing_info,
                                 }
+                        if budget_ctx.get("warnings") and buffered:
+                            for buffered_event in buffered:
+                                buffered_event.metadata = {
+                                    **(buffered_event.metadata or {}),
+                                    "budget_warnings":
+                                        budget_ctx["warnings"],
+                                }
                         for buffered_event in buffered:
                             yield buffered_event
                         buffered = []
                         released = True
+                    if getattr(event, "usage", None) is not None:
+                        budget_usage = event.usage
                     if event.type == ResponseEventType.ERROR:
                         # Content already streamed: pass the error
                         # through unchanged â€” a half-streamed reply
@@ -739,6 +923,12 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                         if provider_id:
                             with contextlib.suppress(Exception):
                                 await chain.breakers.get(provider_id).record_failure()
+                        await _budget_record(
+                            budget_ctx, user_id, status="error",
+                            usage=budget_usage, model=model_to_try,
+                            provider=provider_id,
+                            error_category=getattr(
+                                event.error, "category", None))
                         yield event
                         return
                     yield event
@@ -782,6 +972,9 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                     from .providers.key_resolver import record_connection_success
 
                     await record_connection_success(db, selection)
+                await _budget_record(
+                    budget_ctx, user_id, status="ok", usage=budget_usage,
+                    model=model_to_try, provider=provider_id)
                 return
 
         if not attempt_failed:
@@ -820,6 +1013,10 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
             }
             continue  # same model, next key in the pool
         if not attempt_eligible or len(set(tried)) - 1 >= MAX_FALLBACK_ATTEMPTS:
+            await _budget_record(
+                budget_ctx, user_id, status="error", usage=budget_usage,
+                model=model_to_try, provider=provider_id,
+                error_category=getattr(attempt_error, "category", None))
             if first_failure_kind == "events" and first_error_events is not None:
                 for buffered_event in first_error_events:
                     yield buffered_event
@@ -828,6 +1025,10 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
         next_model = await _next_fallback_model(
             chain, db, user_id, model_id, tried, holder=holder)
         if next_model is None:
+            await _budget_record(
+                budget_ctx, user_id, status="error", usage=budget_usage,
+                model=model_to_try, provider=provider_id,
+                error_category=getattr(attempt_error, "category", None))
             if first_failure_kind == "events" and first_error_events is not None:
                 for buffered_event in first_error_events:
                     yield buffered_event

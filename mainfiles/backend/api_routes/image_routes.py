@@ -74,6 +74,8 @@ class ImageGenIn(BaseModel):
     performance: str | None = None
     expand_prompt: bool = False
     metadata: bool = False
+    # P7-3: confirm past an "ask" budget cap (see budgets.py D-P73-4).
+    budget_confirmed: bool = False
 
 
 @router.get("/image/status")
@@ -134,7 +136,37 @@ async def generate_image_endpoint(
 ):
     """Generate images; returns saved media attachments."""
     _require_image_gen()
-    if payload.openrouter_model is not None or openrouter_key is not None:
+    # P7-3: budget pre-flight. Hosted image price is unknown before
+    # the call (the provider reports it afterwards), so the estimate
+    # is honestly unknown; configured local engines are a known zero.
+    import time as _time
+
+    from ..budgets import preflight as _budget_preflight
+    from ..budgets import record_usage as _record_usage
+
+    _hosted = payload.openrouter_model is not None or openrouter_key is not None
+    _provider = "openrouter" if _hosted else "local-image"
+    _model = payload.openrouter_model if _hosted else None
+    _estimate = {
+        "estimated_input_tokens": max(1, len(payload.prompt) // 4),
+        "estimated_output_tokens": 0,
+        "estimated_tokens": max(1, len(payload.prompt) // 4),
+        "estimated_cost_usd": None if _hosted else 0.0,
+        "cost_known": not _hosted,
+    }
+    _verdict = await _budget_preflight(
+        db, current_user.id, provider=_provider, model=_model,
+        estimate=_estimate, confirmed=payload.budget_confirmed)
+    if not _verdict["allowed"]:
+        await _record_usage(
+            db, current_user.id, modality="image", provider=_provider,
+            model=_model, status="refused", error_category="budget_cap")
+        raise HTTPException(status_code=429, detail={
+            "message": _verdict["refusal"]["message"],
+            "budget_refusal": _verdict["refusal"],
+        })
+    _started = _time.monotonic()
+    if _hosted:
         attachments, sidecar = await _generate_hosted_image(payload, openrouter_key, current_user.id)
     else:
         attachments, sidecar = _generate_configured_images(payload, current_user.id)
@@ -142,6 +174,17 @@ async def generate_image_endpoint(
 
     await _record(db, await optional_user_id(request, db), _ae.IMAGE_GENERATED,
                   {"n": payload.n})
+    # P7-3 ledger: provider-reported cost when present, known zero
+    # for local engines, otherwise honestly unknown.
+    _cost = sidecar.get("cost_usd") if isinstance(sidecar, dict) else None
+    await _record_usage(
+        db, current_user.id, modality="image", provider=_provider,
+        model=_model or (sidecar.get("engine") if isinstance(sidecar, dict) else None),
+        status="ok",
+        estimated_cost_usd=(_cost if isinstance(_cost, (int, float))
+                            else (None if _hosted else 0.0)),
+        worst_case_cost_usd=_estimate["estimated_cost_usd"],
+        latency_ms=round((_time.monotonic() - _started) * 1000, 3))
     out: dict = {"images": [a.model_dump(mode="json") for a in attachments]}
     if sidecar is not None:
         out["sidecar"] = sidecar

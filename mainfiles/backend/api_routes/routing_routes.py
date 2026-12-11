@@ -9,8 +9,8 @@ uses the same logic.
 Selection (``POST /routing/select``) is a pure ranking over a candidate
 catalog (supplied by the caller, or the live model catalog when omitted)
 using recorded per-model latency/cost and an optional per-run cost cap.
-The cap governs selection only — there is no server-side enforcement
-point on chat sends (D-EVAL-6).
+The cap governs selection only (D-EVAL-6); enforcement on sends is
+the account budget (``backend/budgets.py``, P7-3).
 """
 from __future__ import annotations
 

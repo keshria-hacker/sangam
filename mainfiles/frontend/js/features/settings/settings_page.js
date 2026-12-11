@@ -34,6 +34,7 @@ import { renderEvalTasksSection } from '../routing/routes.js';
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
 import { renderSecuritySection } from './security.js';
+import { renderBudgetsSection } from './budgets.js';
 import { renderPrivacySection } from './privacy.js';
 import { renderShortcutsSection } from './shortcuts.js';
 import { renderThemeTokensSection } from './theme_tokens.js';
@@ -107,6 +108,11 @@ const CUSTOM_SECTIONS = [
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
   { id: 'usage', category: 'usage', label: 'Usage', render: renderInsightsSection,
     description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
+  // P7-3: budgets + all-modality ledger. No analytics flag — budgets
+  // are enforcement and must work with telemetry off.
+  { id: 'budgets', category: 'usage', label: 'Budgets', render: renderBudgetsSection,
+    description: 'Set daily and monthly spend caps and see the full usage ledger.',
+    terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv' },
   { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
     description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity' },
   { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
@@ -186,6 +192,11 @@ const CUSTOM_CONTROLS = {
   ]),
   usage: [
     ['Usage date range', 'Choose how many days of requests, tokens and cost to show.', '#analyticsDays', 'period history'],
+  ],
+  budgets: [
+    ['Daily hard cap', 'Refuse or ask before a call that would cross this daily USD cap.', '#budgetDailyHard', 'budget cap spend limit'],
+    ['Monthly hard cap', 'Refuse or ask before a call that would cross this monthly USD cap.', '#budgetMonthlyHard', 'budget cap spend limit'],
+    ['Save budgets', 'Save the budget caps and policies.', '#budgetSave', 'budget save'],
   ],
   presets: Object.entries(PRESETS).map(([id, { label, desc }]) => [
     `${label} preset`, desc, `[data-preset="${id}"]`, 'workspace defaults configuration',

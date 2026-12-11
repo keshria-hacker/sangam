@@ -2753,7 +2753,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     content, fileIds, mediaIds, requireImageInput = false, submittedFiles, regenerate, resumeResponse, replaceResponse, webSearch = false,
     taskMode = (isPinned ? getMode() : elements.taskMode?.value) === 'analyze' ? 'analyze' : 'chat',
     allowTools = true, toolNames = null, source, retryAttemptId, replyMedia, audioInput, audioDraft, pendingDraftId,
-    model = getWorkspaceModel(),
+    model = getWorkspaceModel(), budgetConfirmed = false,
   }) {
     const history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory() || getIsGenerating()) return;
@@ -2903,6 +2903,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(replyMedia || !allowTools || !projectAllowsModelTools || (model.capabilities?.chat_tools_requires_reasoning_off
         && !modelSupportsChatTools(model, tune.effort)) ? { allow_tools: false } : {}),
       web_search_max_results: getSetting('webSearchMaxResults'),
+      // P7-3: only after the user confirmed past an "ask" budget cap.
+      ...(budgetConfirmed ? { budget_confirmed: true } : {}),
     };
 
     let collected = '';
@@ -2952,6 +2954,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // no model call), rendered inline in the finalized reply.
     // Empty when the message held no arithmetic.
     let pendingAnswerWidgets = [];
+    // P7-3: budget refusal for this turn (soft warnings toast at once;
+    // a confirmation_required refusal offers confirm-and-resend).
+    let pendingBudgetRefusal = null;
     const renderStreamArtifact = (artifact, index) => {
       showArtifactInNode(typingNode, artifact, { index });
     };
@@ -3202,6 +3207,22 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           } catch { /* Ignore a malformed optional routing notice. */ }
           continue;
         }
+        if (event === 'budget_warning') {
+          try {
+            const parsed = JSON.parse(data);
+            for (const warning of parsed.warnings || []) {
+              showToast({ type: 'warning', title: 'Budget', message: warning });
+            }
+          } catch { /* Ignore a malformed optional budget notice. */ }
+          continue;
+        }
+        if (event === 'budget_refusal') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed?.refusal) pendingBudgetRefusal = parsed.refusal;
+          } catch { /* Ignore a malformed optional budget notice. */ }
+          continue;
+        }
         if (event === 'context_budget') {
           const { removed_messages, estimated_input_tokens, input_budget } = JSON.parse(data);
           const omitted = removed_messages > 0 ? `${removed_messages} conversation ${removed_messages === 1 ? 'message was' : 'messages were'} omitted. ` : '';
@@ -3354,6 +3375,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
         const streamErrorMessage = streamError.message || String(streamError);
         let guidance = streamErrorMessage;
+        if (pendingBudgetRefusal?.message) guidance = pendingBudgetRefusal.message;
         const errLow = streamErrorMessage.toLowerCase();
         const category = streamError.category || 'unknown';
         const rateLimited = category === 'rate_limit';
@@ -3366,7 +3388,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           guidance = delay
             ? `${providerLabel} is limiting requests. Wait at least ${delay} before retrying.`
             : `${providerLabel} is limiting requests. Wait a moment before retrying.`;
-        } else if (quotaExceeded) {
+        } else if (quotaExceeded && !pendingBudgetRefusal) {
           guidance = `${providerLabel} reached a usage or billing limit. Check your API account limits and balance.`;
         } else if (category === 'model_not_found' || errLow.includes('not available') || errLow.includes('model not found') || errLow.includes('does not exist') || errLow.includes('subscription')) {
           guidance = `The model "${modelName}" is not available on ${providerLabel}. It may require a different subscription or have been deprecated. Try selecting a different model.`;
@@ -3521,6 +3543,30 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     await new Promise((r) => setTimeout(r, 16));
     autoscroll?.scrollToBottomIfNearBottom();
+    // P7-3: "ask" budget policy — the person decides, then the same
+    // turn resends confirmed. A "refuse" policy never reaches here.
+    if (pendingBudgetRefusal?.confirmation_required && !isStale()
+        && !budgetConfirmed) {
+      const approved = await showConfirmDialog({
+        title: 'Send past your budget cap?',
+        message: pendingBudgetRefusal.message,
+        confirmLabel: 'Send anyway',
+        danger: false,
+      });
+      if (approved && !getIsGenerating()
+          && getChatHistoryLoad() === history
+          && getActiveChatId() === genChatId) {
+        if (elements.messageInput && elements.messageInput.value === content) {
+          elements.messageInput.value = '';
+        }
+        const pending = pendingForChat(genChatId)
+          || rearmRestoredPendingDraft(genChatId);
+        runGeneration({
+          ...recoveryOptions, budgetConfirmed: true,
+          pendingDraftId: pending?.id ?? pendingDraftId,
+        });
+      }
+    }
   }
 
   /**

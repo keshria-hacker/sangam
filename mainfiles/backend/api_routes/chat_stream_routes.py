@@ -1777,6 +1777,7 @@ async def chat_stream(  # noqa: PLR0912
                     **({"ollama_details": ollama_details} if ollama_details is not None else {}),
                     **({"tool_prompt": tool_prompt} if allow_tools else {}),
                     **({"reply_media": payload.reply_media} if payload.reply_media else {}),
+                    budget_confirmed=payload.budget_confirmed,
                 ):
                     # P3-26: the answering attempt announces itself on
                     # every event (provider/model of the builder that
@@ -1805,6 +1806,27 @@ async def chat_stream(  # noqa: PLR0912
                         routing_info = event.metadata["routing"]
                         yield sse_event(
                             json.dumps(routing_info), event="routing_decision")
+                    # P7-3: budget soft-cap warnings / refusal arrive
+                    # on message_start metadata; re-emit route-level
+                    # so Chat can warn, or offer confirm-and-resend
+                    # when the policy is "ask".
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and event.metadata.get("budget_warnings")):
+                        yield sse_event(
+                            json.dumps({"warnings":
+                                        event.metadata["budget_warnings"]}),
+                            event="budget_warning")
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and isinstance(
+                                event.metadata.get("budget_refusal"), dict)):
+                        yield sse_event(
+                            json.dumps({
+                                "refusal": event.metadata["budget_refusal"],
+                                "estimate":
+                                    event.metadata.get("budget_estimate"),
+                            }), event="budget_refusal")
                     if event.type == ResponseEventType.ERROR:
                         failed = await finish_failed_attempt(event.error.category if event.error else "unknown")
                         if failed:

@@ -628,7 +628,16 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         if extracted:
             # Index before exposing the row so a concurrent delete cannot race
             # a still-running index write. No database write lock is held here.
-            await run_in_threadpool(index_document, file_id, extracted, filename)
+            _chunks = await run_in_threadpool(index_document, file_id, extracted, filename)
+            # P7-3 ledger: local ONNX embedding is a known zero cost.
+            if isinstance(_chunks, int) and _chunks > 0:
+                from ..budgets import record_usage as _record_usage
+
+                await _record_usage(
+                    db, user.id, modality="embedding",
+                    provider="local", model="local-embedding",
+                    input_tokens=max(1, len(extracted) // 4),
+                    estimated_cost_usd=0.0, worst_case_cost_usd=0.0)
         if project_id:
             await lock_owned_project(db, project_id, user.id)
         record = UploadedFile(id=file_id, owner_id=user.id, filename=filename, stored_path=str(stored_path),
