@@ -162,7 +162,7 @@ if (location.protocol === 'file:') {
   <div class="sidebar-scrim" id="sidebarScrim"></div>
 
   <!-- ============ PROFILE POPUP (positioned near sidebar profile) ============ -->
-  <div class="profile-popup" id="profilePopup">
+  <div class="profile-popup" id="profilePopup" role="dialog" aria-label="Account">
     <div class="profile-popup-card">
       <div class="profile-popup-header">
         <div class="profile-avatar" id="profilePopupAvatar">N</div>
@@ -656,7 +656,7 @@ if (location.protocol === 'file:') {
     <label for="authResetConfirm">Confirm new password</label>
     <input id="authResetConfirm" type="password" minlength="10" required>
     <p class="auth-error hidden" id="authResetError" role="alert"></p>
-    <p class="auth-success hidden" id="authResetSuccess"></p>
+    <p class="auth-success hidden" id="authResetSuccess" role="status"></p>
     <button class="auth-submit" id="authResetSubmit" type="button">Reset password</button>
     <p class="auth-back-link"><button type="button" class="auth-link-btn" id="authResetBack">← Back to sign in</button></p>
   </div>

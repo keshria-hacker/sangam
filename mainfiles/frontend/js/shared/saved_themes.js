@@ -270,6 +270,14 @@ export function checkThemeContrastPairs(values) {
   }
   const textRgb = parseColorToRgb(values?.textPrimary);
   const bgRgb = parseColorToRgb(values?.bgBase);
+  if (accentRgb && bgRgb) {
+    // P6-B: the accent is also text (links, selected states) on the
+    // page ground. A derived on-accent always passes, but a pale
+    // accent on a light ground (yellow on paper: 1.05:1) left links
+    // unreadable with no warning — measure that pair too.
+    const ratio = contrastRatio(accentRgb.slice(0, 3), bgRgb.slice(0, 3));
+    out.push({ pair: 'accent-text', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: false });
+  }
   if (textRgb && bgRgb) {
     const ratio = contrastRatio(textRgb.slice(0, 3), bgRgb.slice(0, 3));
     out.push({ pair: 'text', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: false });

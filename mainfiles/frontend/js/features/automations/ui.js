@@ -85,21 +85,21 @@ export async function renderAutomations(bodyEl) {
         <button class="btn-primary btn-sm" id="autoNew"><i class="fa-solid fa-plus"></i> New automation</button>
       </div>
       <div id="autoFormWrap"></div>
-      <div class="hub-grid" id="autoList"><p class="settings-hint">Loading…</p></div>
+      <div class="hub-grid" id="autoList"><p class="settings-hint" role="status">Loading automations…</p></div>
       <div id="autoDeliveries"></div>
       <div class="lib-section" id="triggerSection">
         <h4>Scheduled triggers</h4>
         <p class="settings-hint">Triggers are off by default and only run when enabled here — nothing fires silently. The background scheduler itself is off unless SANGAM_RUN_TRIGGERS=1. A trigger fires an automation or an inline agent task on a cron schedule, a webhook call, or an API call.</p>
         <button class="btn-primary btn-sm" id="trgNew"><i class="fa-solid fa-plus"></i> New trigger</button>
         <div id="trgFormWrap"></div>
-        <div class="hub-grid" id="trgList"><p class="settings-hint">Loading…</p></div>
+        <div class="hub-grid" id="trgList"><p class="settings-hint" role="status">Loading triggers…</p></div>
       </div>
       <div class="lib-section" id="intgSection">
         <h4>Result integrations</h4>
         <p class="settings-hint">When a triggered run finishes, its result (run id, status, tokens, cost — never message text) is posted back to the integrations below. Slack posts to an incoming-webhook URL, GitHub opens one issue per finished run, and a webhook posts JSON with an optional HMAC signature. A failed post never fails the run; it is recorded here instead.</p>
         <button class="btn-primary btn-sm" id="intgNew"><i class="fa-solid fa-plus"></i> New integration</button>
         <div id="intgFormWrap"></div>
-        <div class="hub-grid" id="intgList"><p class="settings-hint">Loading…</p></div>
+        <div class="hub-grid" id="intgList"><p class="settings-hint" role="status">Loading integrations…</p></div>
       </div>
     </div>`;
 
@@ -136,7 +136,7 @@ async function loadTriggers(bodyEl) {
           <i class="fa-solid fa-bolt"></i>
           <strong>${escapeHtml(t.name)}</strong>
           <label class="switch auto-toggle" title="${t.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Enable trigger">
+            <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Enable trigger ${escapeHtml(t.name)}">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
@@ -152,7 +152,7 @@ async function loadTriggers(bodyEl) {
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="fire"><i class="fa-solid fa-play"></i> Fire now</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>`;
     }).join('');
@@ -215,7 +215,7 @@ async function loadTriggers(bodyEl) {
       });
     });
   } catch (e) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load triggers: ${escapeHtml(e?.message || e)}</p>`;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load triggers: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 
@@ -330,7 +330,7 @@ async function loadAutomations(bodyEl) {
           <i class="fa-solid ${icon}"></i>
           <strong>${escapeHtml(a.name)}</strong>
           <label class="switch auto-toggle" title="${a.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Enable automation">
+            <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Enable automation ${escapeHtml(a.name)}">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
@@ -346,7 +346,7 @@ async function loadAutomations(bodyEl) {
           <button class="btn-primary btn-sm" data-act="run"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play"></i> Run now</button>
           ${a.action === 'briefing' ? '<button class="btn-secondary btn-sm" data-act="briefings"><i class="fa-solid fa-newspaper"></i> Deliveries</button>' : ''}
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>`;
     }).join('');
@@ -425,7 +425,7 @@ async function loadAutomations(bodyEl) {
     });
   } catch (e) {
     if (!ownsList()) return;
-    wrap.innerHTML = `<p class="settings-hint">Could not load automations: ${escapeHtml(e?.message || e)}</p>`;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load automations: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 
@@ -716,7 +716,7 @@ async function loadIntegrations(bodyEl) {
           <i class="fa-solid fa-share-nodes"></i>
           <strong>${escapeHtml(it.name)}</strong>
           <label class="switch auto-toggle" title="${it.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Enable integration">
+            <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Enable integration ${escapeHtml(it.name)}">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
@@ -730,7 +730,7 @@ async function loadIntegrations(bodyEl) {
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="test"><i class="fa-solid fa-vial"></i> Test</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>`;
     }).join('');
@@ -788,7 +788,7 @@ async function loadIntegrations(bodyEl) {
       loadIntegrationAttempts(card, id);
     });
   } catch (e) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load integrations: ${escapeHtml(e?.message || e)}</p>`;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load integrations: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 

@@ -96,7 +96,7 @@ export async function renderAgentHub(bodyEl) {
       <div id="hubBuilderWrap"></div>
       <!-- P4-A4 (F-P2-25): your agents first, the catalogue second. -->
       <h4 class="hub-section-title">My agents</h4>
-      <div class="hub-grid" id="hubMine"><p class="settings-hint">Loading…</p></div>
+      <div class="hub-grid" id="hubMine"><p class="settings-hint" role="status">Loading agents…</p></div>
       <h4 class="hub-section-title">Built-in agents</h4>
       <div class="hub-grid" id="hubBuiltins"></div>
       <h4 class="hub-section-title">Agent templates</h4>
@@ -112,13 +112,13 @@ export async function renderAgentHub(bodyEl) {
           </select>
         </label>
       </div>
-      <div class="hub-grid" id="hubTemplates"><p class="settings-hint">Loading…</p></div>
+      <div class="hub-grid" id="hubTemplates"><p class="settings-hint" role="status">Loading templates…</p></div>
       <h4 class="hub-section-title">Repository workers</h4>
       <p class="settings-hint">Nine ready-made repo agents. Their output always waits for your click — a draft change, review or reply is never pushed, posted or merged by the agent (every tool call asks first).</p>
-      <div class="hub-grid" id="hubRepoTemplates"><p class="settings-hint">Loading…</p></div>
+      <div class="hub-grid" id="hubRepoTemplates"><p class="settings-hint" role="status">Loading repository workers…</p></div>
       <h4 class="hub-section-title">Monday routines</h4>
       <p class="settings-hint">Routine templates create a disabled Monday 09:00 UTC automation — nothing runs until you enable it in Automations.</p>
-      <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint">Loading…</p></div>
+      <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
       <div id="hubRunWrap"></div>
     </div>`;
 
@@ -261,7 +261,7 @@ async function loadTemplates(bodyEl) {
       });
     });
   } catch (e) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load templates: ${escapeHtml(e?.message || e)}</p>`;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load templates: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 
@@ -295,7 +295,7 @@ async function loadRepoTemplates(bodyEl) {
       });
     });
   } catch (e) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load repository workers: ${escapeHtml(e?.message || e)}</p>`;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load repository workers: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 
@@ -328,7 +328,7 @@ async function loadRoutineTemplates(bodyEl) {
       });
     });
   } catch (e) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load routines: ${escapeHtml(e?.message || e)}</p>`;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load routines: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 
@@ -478,7 +478,7 @@ async function loadMine(bodyEl) {
       });
     });
   } catch (e) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load agents: ${escapeHtml(e?.message || e)}</p>`;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load agents: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 

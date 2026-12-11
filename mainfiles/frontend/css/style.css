@@ -132,7 +132,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --text-disabled:#827A6D;
   --input-bg:#FBFAF6;
   --user-bubble:#EBE5D8;
-  --focus-ring:rgba(var(--accent-rgb),.45);
+  --focus-ring:rgba(var(--accent-rgb),.8);
   --glass-bg:rgba(251,250,247,.9);
   --composer-bg:rgba(251,250,246,.94);
   --shadow-1:0 1px 2px rgba(45,40,30,.06);
@@ -202,7 +202,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --text-disabled:#787267;
   --input-bg:#292825;
   --user-bubble:#33312B;
-  --focus-ring:rgba(var(--accent-rgb),.6);
+  --focus-ring:rgba(var(--accent-rgb),.75);
   --glass-bg:rgba(25,26,29,.92);
   --composer-bg:rgba(41,40,37,.94);
   --shadow-1:0 1px 2px rgba(0,0,0,.32);
@@ -277,9 +277,10 @@ input,select,textarea{
   border-radius:var(--radius-sm); color:var(--text-primary);
   padding:var(--space-3) var(--space-5);
 }
-input[type="checkbox"],input[type="radio"],input[type="range"],input[type="color"]{
-  background:none; border:none; padding:0; width:auto;
+input[type="checkbox"],input[type="radio"]{
+  background:none; border:none; padding:0; width:16px; height:16px; accent-color:var(--accent); flex:none;
 }
+input[type="range"],input[type="color"]{background:none; border:none; padding:0; width:auto;}
 input:focus,select:focus,textarea:focus{outline:none; border-color:var(--accent);}
 a{color:var(--accent);}
 ::selection{background:rgba(var(--accent-rgb),.3);}
@@ -313,7 +314,7 @@ a{color:var(--accent);}
 .field-stack label>input,.field-stack label>select,.field-stack label>textarea{
   display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
 }
-.field-stack label>input[type="checkbox"],.field-stack label>input[type="radio"]{display:inline-block; width:auto; margin-top:0;}
+.field-stack label>input[type="checkbox"],.field-stack label>input[type="radio"]{display:inline-block; width:16px; height:16px; margin-top:0;}
 /* D-P4-A2-2 (F-P1-11): the research depth fieldset — the radio exemption
    above keeps each radio adjacent to its label; the fieldset itself uses
    the standard muted border token instead of the UA default bright border. */
@@ -911,7 +912,7 @@ button:active, .model-option:active, .suggestion-card:active,
 .no-results{padding:var(--space-10) var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-sm);}
 /* D-POL-19 (R-57): the fresh-account sidebar hint — small, quiet, one link. */
 .sidebar-empty-hint{padding:0 var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-meta);}
-.sidebar-empty-hint-link{background:none; border:none; padding:0; color:var(--accent); font-size:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px;}
+.sidebar-empty-hint-link{background:none; border:none; padding:var(--space-3); margin:calc(var(--space-3) * -1); color:var(--accent); font-size:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px;}
 /* D-SB-16: the empty history state is plain text now — the inline
    "Start a new chat" button is gone (it duplicated New chat). */
 .history-read-status,.history-page-actions{display:grid; justify-items:center; gap:var(--space-4); padding:var(--space-6) var(--space-2);}
@@ -1041,9 +1042,10 @@ button[data-notifications-bell]{position:relative;}
 .tab[data-tab-drop="after"]{box-shadow:inset -2px 0 var(--accent);}
 .tab .tab-close{
   display:flex; align-items:center; justify-content:center;
-  width:20px; height:20px; border:none; border-radius:50%;
+  position:relative; width:20px; height:20px; border:none; border-radius:50%;
   background:transparent; color:var(--text-tertiary); cursor:pointer; font-size:var(--text-label);
 }
+.tab .tab-close::after{content:""; position:absolute; inset:-2px; border-radius:50%;}
 .tab .tab-close:hover{background:var(--bg-hover); color:var(--text-primary);}
 .tab-add{
   display:flex; align-items:center; justify-content:center;
@@ -1652,10 +1654,12 @@ server auto-selected for the Code path or the artifact workspace. */
 }
 :root[data-high-contrast]{
   color-scheme:dark;
-  --bg:#000; --bg-primary:#000; --bg-secondary:#0d0d0d; --bg-surface:#101010;
-  --surface-raised:#141414; --bg-elevated:#161616; --bg-elevated-2:#242424;
-  --text-primary:#fff; --text-secondary:#f0f0f0; --text-tertiary:#d5d5d5;
-  --border:#a0a0a0; --border-soft:#707070; --accent:#8bdcff; --accent-rgb:139,220,255;
+  --bg:#000; --bg-primary:#000; --bg-secondary:#0d0d0d; --bg-surface:#101010; --bg-base:#000;
+  --surface-raised:#141414; --bg-elevated:#161616; --bg-elevated-2:#242424; --bg-elevated-3:#333;
+  --bg-hover:#262626; --bg-active:#333; --input-bg:#000; --user-bubble:#262626;
+  --text-primary:#fff; --text-secondary:#f0f0f0; --text-tertiary:#d5d5d5; --text-disabled:#a8a8a8;
+  --border:#a0a0a0; --border-soft:#707070; --border-strong:#c8c8c8; --accent:#8bdcff; --accent-rgb:139,220,255;
+  --accent-soft:#b8ecff; --on-accent:#000; --focus-ring:rgba(139,220,255,.9);
 }
 body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-motion] *::after{
   animation-duration:.001ms!important;
@@ -2065,9 +2069,9 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .msg.user .msg-edit-cancel{background:transparent; border:1px solid var(--border); color:var(--text-secondary);}
 .msg.user .msg-edit-cancel:hover{background:var(--bg-hover); color:var(--text-primary);}
 
-/* Timestamps: hidden by default, visible on hover */
+/* Timestamps: hidden by default, visible on hover and keyboard focus */
 .msg .msg-time{opacity:0; transition:opacity 150ms ease;}
-.msg:hover .msg-time{opacity:.85;}
+.msg:hover .msg-time,.msg:focus-within .msg-time{opacity:1;}
 
 /* ---------- Typing / streaming / phase ---------- */
 .typing-indicator{display:flex; align-items:center; gap:var(--space-2); padding:var(--space-3) 0;}
@@ -2703,7 +2707,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .send-btn:hover{background:color-mix(in srgb, var(--accent) 86%, var(--bg-surface)); box-shadow:0 2px 6px rgba(var(--accent-rgb),.3);}
 .send-btn:active{transform:scale(.92);}
-.send-btn:focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px rgba(var(--accent-rgb),.35);}
+.send-btn:focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px rgba(var(--accent-rgb),.65);}
 .send-btn:disabled{background:var(--bg-elevated-2); color:var(--text-disabled); cursor:not-allowed; box-shadow:none;}
 
 /* Stop button — replaces the send button while generating (see chat.js setSendButtonState) */
@@ -2717,7 +2721,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 :is(#stopBtn, .chat-stop-btn):hover{background:var(--danger-strong); box-shadow:0 2px 6px rgba(var(--danger-rgb),.3);}
 :is(#stopBtn, .chat-stop-btn):active{transform:scale(.92);}
-:is(#stopBtn, .chat-stop-btn):focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px rgba(var(--danger-rgb),.3);}
+:is(#stopBtn, .chat-stop-btn):focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px rgba(var(--danger-rgb),.6);}
 
 .composer-controls{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-4) var(--space-3) var(--space-2); flex-wrap:wrap; position:relative;}
 .composer-controls .model-selector{order:-1;}
@@ -2729,7 +2733,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .pill-control:hover{background:var(--bg-hover); border-color:var(--text-tertiary);}
 .pill-control:active{background:var(--bg-active); border-color:var(--accent);}
-.pill-control:focus-visible{border-color:var(--accent); box-shadow:0 0 0 3px rgba(var(--accent-rgb),.35); outline:none;}
+.pill-control:focus-visible{border-color:var(--accent); box-shadow:0 0 0 3px rgba(var(--accent-rgb),.55); outline:none;}
 .pill-control i{font-size:var(--text-xs); transition:color var(--dur-fast) var(--ease);}
 .pill-control b{color:var(--text-primary); font-weight:600;}
 .toggle-pill{cursor:pointer; user-select:none;}
@@ -3598,7 +3602,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
    changed-dot is visible). It carries a visible "Reset" label, not just
    an icon + title tooltip. */
 .sp-reset-btn{opacity:0;}
-.sp-setting-row:hover .sp-reset-btn,.sp-setting-row:focus-within .sp-reset-btn,.sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:.55;}
+.sp-setting-row:hover .sp-reset-btn,.sp-setting-row:focus-within .sp-reset-btn,.sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;}
 .sp-reset-btn:hover{opacity:1;}
 .sp-reset-btn:hover{opacity:1;}
 .sp-multiselect{display:flex; flex-direction:column; gap:var(--space-3);}
@@ -3779,7 +3783,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .kn-prov-extracted{background:var(--success-bg); color:var(--success);}
 .kn-prov-inferred{background:var(--warning-bg); color:var(--warning);}
 .kn-prov-ambiguous{background:var(--danger-bg); color:var(--danger);}
-.kn-node{stroke:var(--surface-raised); stroke-width:2;}
+.kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--accent); stroke-width:3; outline:none;}
 .kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
 .kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
 .kn-loading{fill:var(--text-tertiary); font-size:var(--text-body);}
@@ -4168,7 +4172,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 
 /* ---------- Automations ---------- */
 .automations .auto-toggle{margin-left:auto;}
-.automations .auto-disabled{opacity:.65;}
+.automations .auto-disabled{border-style:dashed;} .automations .auto-disabled .hub-card-head strong{color:var(--text-secondary);}
 .auto-badge{display:inline-flex; align-items:center; gap:var(--space-3); font-size:var(--text-xs);
   background:var(--bg-elevated); color:var(--text-secondary); padding:var(--space-2) var(--space-5);
   border-radius:var(--radius-pill); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}

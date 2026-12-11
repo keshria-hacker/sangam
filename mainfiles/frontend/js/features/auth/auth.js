@@ -82,6 +82,43 @@ export function initElements() {
 
 
 /**
+ * P6-B: show an auth form error tied to its fields. The error element
+ * already announces via role="alert"; this adds the missing half —
+ * aria-invalid + aria-describedby on the offending fields and focus on
+ * the first one (focus previously fell to <body> on a failed submit,
+ * so a keyboard user lost their place). Typing in a field clears its
+ * invalid mark.
+ */
+function showAuthError(errorEl, fields, message) {
+  errorEl.textContent = message;
+  errorEl.classList.remove('hidden');
+  for (const field of fields) {
+    if (!field) continue;
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', errorEl.id);
+    field.addEventListener('input', () => {
+      field.removeAttribute('aria-invalid');
+      if (field.getAttribute('aria-describedby') === errorEl.id) {
+        field.removeAttribute('aria-describedby');
+      }
+    }, { once: true });
+  }
+  fields.find(Boolean)?.focus();
+}
+
+/** Hide an auth error and clear its fields' invalid marks. */
+function clearAuthError(errorEl, fields) {
+  errorEl.classList.add('hidden');
+  for (const field of fields) {
+    if (!field) continue;
+    field.removeAttribute('aria-invalid');
+    if (field.getAttribute('aria-describedby') === errorEl.id) {
+      field.removeAttribute('aria-describedby');
+    }
+  }
+}
+
+/**
  * Logout the current user.
  */
 export async function logout() {
@@ -148,6 +185,18 @@ export function initProfilePopup() {
     if (!elements.profilePopup.classList.contains('show')) return;
     if (e.key === 'Escape') {
       hideProfilePopup();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp'
+        || e.key === 'Home' || e.key === 'End') {
+      // P6-B: the popup is a short action list — arrows move through
+      // it like the other menus, Tab still traps inside the dialog.
+      const items = [...elements.profilePopup.querySelectorAll('button')];
+      if (!items.length) return;
+      e.preventDefault();
+      const index = items.indexOf(document.activeElement);
+      const next = e.key === 'Home' ? 0
+        : e.key === 'End' ? items.length - 1
+        : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
     } else if (e.key === 'Tab') {
       // Trap focus inside popup
       const focusable = elements.profilePopup.querySelectorAll(
@@ -475,11 +524,13 @@ async function submitAuthForm(event) {
   const username = elements.authUsername.value.trim();
   const password = elements.authPassword.value;
 
-  elements.authError.classList.add('hidden');
+  clearAuthError(elements.authError,
+    [elements.authUsername, elements.authPassword, elements.authConfirmPassword]);
 
   if (registering && password !== elements.authConfirmPassword.value) {
-    elements.authError.textContent = 'Passwords do not match.';
-    elements.authError.classList.remove('hidden');
+    showAuthError(elements.authError,
+      [elements.authConfirmPassword, elements.authPassword],
+      'Passwords do not match.');
     return;
   }
 
@@ -507,8 +558,8 @@ async function submitAuthForm(event) {
     showToast({ type: 'success', title: registering ? 'Account created' : 'Signed in', message: `Welcome, ${data.username}.` });
     startApplication();
   } catch (err) {
-    elements.authError.textContent = err.message;
-    elements.authError.classList.remove('hidden');
+    showAuthError(elements.authError,
+      [elements.authUsername, elements.authPassword], err.message);
   } finally {
     elements.authSubmit.disabled = false;
     elements.authSubmit.textContent = registering ? 'Create account' : 'Sign in';
@@ -557,8 +608,8 @@ export function initAuth() {
   elements.authForgotSubmit?.addEventListener('click', async () => {
     const username = elements.authForgotUsername.value.trim();
     if (!username) {
-      elements.authForgotError.textContent = 'Please enter your username.';
-      elements.authForgotError.classList.remove('hidden');
+      showAuthError(elements.authForgotError,
+        [elements.authForgotUsername], 'Please enter your username.');
       return;
     }
     elements.authForgotError.classList.add('hidden');
@@ -578,12 +629,13 @@ export function initAuth() {
         elements.authForgotSubmit.classList.add('hidden');
       } else {
         // Username didn't exist - vague message
-        elements.authForgotError.textContent = data.message || 'Could not process request.';
-        elements.authForgotError.classList.remove('hidden');
+        showAuthError(elements.authForgotError,
+          [elements.authForgotUsername],
+          data.message || 'Could not process request.');
       }
     } catch (err) {
-      elements.authForgotError.textContent = err.message;
-      elements.authForgotError.classList.remove('hidden');
+      showAuthError(elements.authForgotError,
+        [elements.authForgotUsername], err.message);
     } finally {
       elements.authForgotSubmit.disabled = false;
       elements.authForgotSubmit.textContent = 'Send reset token';
@@ -629,18 +681,20 @@ export function initAuth() {
     elements.authResetSuccess.classList.add('hidden');
 
     if (!token) {
-      elements.authResetError.textContent = 'Please enter the reset token.';
-      elements.authResetError.classList.remove('hidden');
+      showAuthError(elements.authResetError,
+        [elements.authResetToken], 'Please enter the reset token.');
       return;
     }
     if (password.length < 10) {
-      elements.authResetError.textContent = 'Password must be at least 10 characters.';
-      elements.authResetError.classList.remove('hidden');
+      showAuthError(elements.authResetError,
+        [elements.authResetPassword],
+        'Password must be at least 10 characters.');
       return;
     }
     if (password !== confirm) {
-      elements.authResetError.textContent = 'Passwords do not match.';
-      elements.authResetError.classList.remove('hidden');
+      showAuthError(elements.authResetError,
+        [elements.authResetConfirm, elements.authResetPassword],
+        'Passwords do not match.');
       return;
     }
 
@@ -660,9 +714,10 @@ export function initAuth() {
       elements.authResetToken.disabled = true;
       elements.authResetPassword.disabled = true;
       elements.authResetConfirm.disabled = true;
+      elements.authResetBack?.focus();
     } catch (err) {
-      elements.authResetError.textContent = err.message;
-      elements.authResetError.classList.remove('hidden');
+      showAuthError(elements.authResetError,
+        [elements.authResetToken], err.message);
     } finally {
       elements.authResetSubmit.disabled = false;
       elements.authResetSubmit.textContent = 'Reset password';

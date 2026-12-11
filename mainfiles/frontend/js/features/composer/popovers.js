@@ -797,6 +797,21 @@ export function initPopovers() {
     }
   });
 
+  // P6-B: arrows move between mode options, like the model dropdown
+  // and the chat-item menu. Focus only — Enter/Space still activates
+  // (the options are aria-pressed toggle buttons, Tab also works).
+  modePop?.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const options = [...modePop.querySelectorAll('.popover-option')];
+    if (!options.length) return;
+    e.preventDefault();
+    const index = options.indexOf(document.activeElement);
+    const next = e.key === 'Home' ? 0
+      : e.key === 'End' ? options.length - 1
+      : (index + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+    options[next].focus();
+  });
+
   // Tools popover
   const toolsBtn = document.getElementById('toolsBtn');
   const toolsPop = document.getElementById('toolsPopover');

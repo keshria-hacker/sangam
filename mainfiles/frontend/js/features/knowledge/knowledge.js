@@ -1186,6 +1186,12 @@ function layoutAndRender(bodyEl) {
   const wantedRoving = graphRovingId(state);
   const rovingId = visibleIds.has(wantedRoving) ? wantedRoving : nodes[0]?.id;
   state.graphFocusNodeId = rovingId;
+  // P6-B: invisible 26px hit circles under the 18px visible nodes —
+  // the pointer target clears the 24px minimum without enlarging the
+  // drawn node or changing the layout. Keyboard behaviour is unchanged
+  // (the visible circle stays the roving Tab stop).
+  const hitLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  g.appendChild(hitLayer);
   for (const nd of nodes) {
     const p = pos.get(nd.id);
     const color = TYPE_COLORS[nd.type] || '#888';
@@ -1207,11 +1213,24 @@ function layoutAndRender(bodyEl) {
     circle.setAttribute('tabindex', nd.id === rovingId ? '0' : '-1');
     if (selectedNode?.id === nd.id) circle.setAttribute('aria-current', 'true');
     circle.style.cursor = 'pointer';
-    circle.addEventListener('click', () => {
+    const selectNode = () => {
       state.selectedVia = 'canvas';
       state.graphFocusNodeId = nd.id;
       state.selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl);
+    };
+    circle.addEventListener('click', selectNode);
+    const hit = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    hit.setAttribute('cx', p.x); hit.setAttribute('cy', p.y);
+    hit.setAttribute('r', 13);
+    hit.setAttribute('class', 'kn-node-hit');
+    hit.setAttribute('data-node-id', nd.id);
+    hit.setAttribute('aria-hidden', 'true');
+    hit.addEventListener('click', selectNode);
+    hit.addEventListener('mouseenter', (ev) => {
+      showNodeTooltip(bodyEl, nd, { right: ev.clientX, top: ev.clientY, height: 0 });
     });
+    hit.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
+    hitLayer.appendChild(hit);
     circle.addEventListener('focus', () => {
       state.graphFocusNodeId = nd.id;
       bodyEl.querySelectorAll('#knGraph .kn-node').forEach((c) => {

@@ -193,7 +193,9 @@ export function renderThemeTokensSection(container) {
     warningsEl.textContent = failing.map((p) => (
       p.pair === 'accent'
         ? `Contrast warning: text on the accent colour is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
-        : `Contrast warning: main text on the page background is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
+        : p.pair === 'accent-text'
+          ? `Contrast warning: the accent colour as text (links, selected states) on the page background is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
+          : `Contrast warning: main text on the page background is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
     )).join(' ');
   }
 

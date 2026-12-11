@@ -90,7 +90,13 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # high-contrast block (1651,1657)->(1653,1659) and accent/font
 # overrides (1804,1821)->(1809,1826); contents verified identical,
 # hex total still 123, rgba total still 93 — no new hardcoded value.
-TOKEN_RANGES = [(15, 108), (111, 178), (181, 252), (352, 357), (1653, 1659), (1809, 1826)]
+# P6-B re-baseline (2026-12-11): checkbox rule split (+1 line at 283)
+# and tab-close hit-area rule (+1 at 1048) shifted later blocks;
+# the high-contrast block gained the missing tokens (+2 lines,
+# 10 hex + 1 rgba, all inside the token block) so hex 123->133,
+# rgba 93->94. Waived literals/scrims verified identical at their
+# new lines.
+TOKEN_RANGES = [(15, 108), (111, 178), (181, 252), (353, 358), (1655, 1663), (1813, 1830)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -158,17 +164,17 @@ def _contrast(a, b):
 # (4319->4326); every literal verified identical at its new line,
 # hex total still 123.
 WAIVED_HEX = [
-    (686, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1694, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1694, "#222"),   # D-FIN-4-1 diagram text
-    (1702, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1703, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1705, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1704, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1703, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4000, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4001, "#fff"),   # D-FIN-4-2 React preview frame
-    (4326, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (687, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1698, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1698, "#222"),   # D-FIN-4-1 diagram text
+    (1706, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1707, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1709, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1708, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1707, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (4004, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4005, "#fff"),   # D-FIN-4-2 React preview frame
+    (4330, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -193,11 +199,11 @@ def test_tokenised_sites_use_text_primary():
     assert "#fff" not in m.group(0)
 
 
-def test_hex_total_is_123_after_tokenisation():
+def test_hex_total_is_133_after_tokenisation():
     # 119 at base (plan §1.3, re-measured) minus the 2 tokenised literals
     # plus FIN-3's 6 swatch hex values inside the token block.
     total = sum(len(HEX_RE.findall(line)) for line in _lines())
-    assert total == 123, f"{total} hex literals (expected 123)"
+    assert total == 133, f"{total} hex literals (expected 133)"  # P6-B: +10 HC tokens
 
 
 def test_no_hex_outside_token_blocks_except_waived():
@@ -227,23 +233,23 @@ def test_no_hex_outside_token_blocks_except_waived():
 # 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
 WAIVED_SCRIMS = [
-    (682, "rgba(0,0,0,.6)"),    # gallery gradient
-    (686, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1002, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1122, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2664, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2844, "rgba(10,10,12,.6)"),  # modal overlay
-    (2982, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2992, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (683, "rgba(0,0,0,.6)"),    # gallery gradient
+    (687, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1003, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1124, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2668, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2848, "rgba(10,10,12,.6)"),  # modal overlay
+    (2986, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2996, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 
-def test_rgb_total_is_93():
+def test_rgb_total_is_94():
     # Was 95 at FIN-4; the polish round consolidated one focus rule
     # (background + inset box-shadow rgba -> a single box-shadow rgba),
     # removing 2 token-derived rgba() occurrences. No scrim changed.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 93, f"{total} rgb()/rgba() occurrences (expected 93)"
+    assert total == 94, f"{total} rgb()/rgba() occurrences (expected 94)"  # P6-B: HC focus ring
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():
