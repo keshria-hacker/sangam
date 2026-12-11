@@ -579,7 +579,7 @@ class LanGateMiddleware:
 
 
 _FRONTEND_DIR = BASE_DIR / "frontend"
-_STATIC_PASSTHROUGH = ("/api", "/docs", "/redoc", "/openapi.json", "/health", "/mcp")
+_STATIC_PASSTHROUGH = ("/api", "/v1", "/docs", "/redoc", "/openapi.json", "/health", "/mcp")
 
 
 def _static_response(rel_path: str):
