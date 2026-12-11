@@ -5406,3 +5406,31 @@ deferring registration itself was judged too risky for the gain.
 Verification: focused isolated **55 passed** (new pins + voice VAD +
 executor coverage). Counts **729/4/0**. Next: `.chromadb` cleanup.
 Local only, no push.
+
+## Phase 4 P4-G8 — `.chromadb` fixture-memory cleanup (2026-12-11; base `4672b8e9`)
+
+Inspected read-only first: `mainfiles/.chromadb` (916K, gitignored,
+untracked) held **38 embeddings** — 35 `conversation_memories`
+(user_id `bench` ×28, teal-colour duplicates ×5, `chat-own`/
+`other-account` ownership fixtures ×2) and 3 `document_chunks`
+(`sample.txt`/`probe.txt`/`note.txt` e2e files). **No real user data.**
+All fixture/bench/test content, matching test-suite strings. Backed up
+recoverably to `~/workspace/sangam-chromadb-fixture-backup-2026-12-11.tar.gz`
+(outside the repo), then deleted the store; it recreates empty on first
+real memory/RAG use (`rag._get_client` mkdirs).
+
+Recurrence path found: only 3 of 61 e2e probes set `CHROMA_DB_PATH`, so
+probe/bench backends booted from `mainfiles/` wrote fixture memories
+into the real store. Guard: `TEST_MODE=1` without `CHROMA_DB_PATH` now
+defaults to a temp-dir store in `rag.py`; production default unchanged.
+
+### P4-G8 VERIFIED (2026-12-11)
+
+Store deleted after backup; `mainfiles/.chromadb` absent (recreates
+empty on first real use). Memory CRUD verified against a scratch
+Chroma path: register → memory list `[]` → create 201 → list has
+exactly the new memory → stats total 1. Guard pinned by
+`tests/test_p4_g8_chromadb_guard.py` (TEST_MODE temp default,
+production default unchanged, explicit path wins); focused isolated
+tests green with batch-4 memory + memory-plus neighbours. Counts
+**729/4/0**. All three follow-on batches done. Local only, no push.

@@ -33,6 +33,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -87,7 +88,15 @@ KEYWORD_POOL_LIMIT = 500
 # parent (backend/ → backend/../.chromadb).
 # Override via the CHROMA_DB_PATH env var (useful in tests).
 _env_path = os.environ.get("CHROMA_DB_PATH")
-CHROMA_DB_DIR = Path(_env_path) if _env_path else (Path(__file__).resolve().parent.parent / ".chromadb")
+if _env_path:
+    CHROMA_DB_DIR = Path(_env_path)
+elif os.environ.get("TEST_MODE") == "1":
+    # P4-G8: test/probe backends booted from mainfiles/ must never write
+    # fixture memories into the real store (38 bench/e2e records had to
+    # be cleaned out of it). Explicit CHROMA_DB_PATH still wins above.
+    CHROMA_DB_DIR = Path(tempfile.gettempdir()) / "sangam-test-chromadb"
+else:
+    CHROMA_DB_DIR = Path(__file__).resolve().parent.parent / ".chromadb"
 
 # ---------------------------------------------------------------------------
 # Lazy-init singleton client / collection

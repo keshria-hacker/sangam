@@ -5,6 +5,10 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 4 follow-on P4-G8 — `.chromadb` fixture cleanup (2026-12-11)
+
+- **Fixture memories removed from the real store:** inspection showed all 38 embeddings in `mainfiles/.chromadb` were bench/e2e fixture data (no real user data); backed up outside the repo and deleted — the store recreates empty on first real memory/RAG use. Guard added: `TEST_MODE=1` backends without `CHROMA_DB_PATH` now use a temp-dir store, so probes can no longer pollute the real one. Memory CRUD verified clean on a scratch store; focused isolated tests green. Counts unchanged **729/4/0**. Local only, no push.
+
 ### Phase 4 follow-on P4-G7 — cold start (2026-12-11)
 
 - **Startup import deferrals:** tenacity, PIL, and numpy moved to function-local imports at their single use sites (skill retry, OpenRouter image decode, voice VAD); a fresh backend import loads none of them. Spawn-to-first-`/health` median ~5.15 s → ~4.80 s on this machine (load variance ±0.5 s; typically under the 5 s target, not guaranteed under load — remaining cost is 904-route registration breadth). Focused isolated tests 55 passed. Counts unchanged **729/4/0**. Local only, no push.

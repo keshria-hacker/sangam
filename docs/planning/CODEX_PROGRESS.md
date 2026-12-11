@@ -4977,3 +4977,17 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   guaranteed under load; remaining cost is route registration breadth,
   deferring which was judged too risky. Focused isolated 55 passed.
   Counts **729/4/0**. Next: `.chromadb` cleanup. Local only, no push.
+
+## 56. Phase 4 P4-G8 — `.chromadb` fixture cleanup (2026-12-11)
+
+- Read-only inspection: 38 embeddings, all fixture/bench/e2e
+  (`bench` ×28, teal duplicates ×5, ownership fixtures ×2, sample/
+  probe/note chunks ×3); no real user data. Backed up to
+  `~/workspace/sangam-chromadb-fixture-backup-2026-12-11.tar.gz`,
+  store deleted (gitignored/untracked, recreates empty on first use).
+- Recurrence guard: `TEST_MODE=1` without `CHROMA_DB_PATH` defaults
+  to a temp-dir store in `rag.py` (only 3/61 e2e probes set the path);
+  production default unchanged, explicit path wins. Pinned by tests.
+- Verification: memory CRUD on scratch store (empty → create → list
+  exactly 1 → stats 1); focused isolated green. Counts **729/4/0**.
+  Local only, no push.

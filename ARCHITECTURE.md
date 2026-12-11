@@ -1288,7 +1288,7 @@ When a message is sent with `file_ids`, the backend uses **Retrieval-Augmented G
 
 **Key properties:**
 - ChromaDB runs in embedded mode — no external service required
-- Vector index stored on disk at `mainfiles/.chromadb/` (overridable via `CHROMA_DB_PATH`)
+- Vector index stored on disk at `mainfiles/.chromadb/` (overridable via `CHROMA_DB_PATH`; `TEST_MODE=1` without an explicit path uses a temp-dir store instead, so test/probe backends never write fixture data into the real index — P4-G8)
 - All RAG operations catch exceptions and log warnings; chat never breaks
 - Configurable chunk size (`CHUNK_SIZE`), overlap (`CHUNK_OVERLAP`), and top-k (`TOP_K`)
 - **Retrieval grade floor (Phase 2B batch OPT-4, 2026-12-07, D-OPT4-5).** `GET /knowledge/retrieve` grades evidence with `grade_results(results, threshold, query)` (`api_routes/knowledge_routes.py`): `strong` requires the top hybrid score ≥ threshold AND the top-scored result to cover a strict majority (> 0.5) of the query's content terms (`hybrid_retrieval.query_term_coverage`, same tokenizer as BM25). The hybrid score's keyword component is BM25 max-normalised per call, so one generic shared term maxed it and unrelated queries graded `strong` ("zebra-striped quantum widgets" 0.6365 on a teal-widgets doc); with the floor it grades `weak` while on-topic queries (coverage 1.0) still grade `strong` with unchanged scores. The floor changes only the grade label — ranking, returned results, and the corrective-retry inputs are untouched; stopwords-only queries skip the floor (grade by score); the `llm_grade` override path is untouched. The grade does not filter results.
