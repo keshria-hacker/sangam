@@ -3,7 +3,7 @@
 <p align="center">
   <img
     src="docs/header.png"
-    alt="UniversalAI — All-in-one AI workspace"
+    alt="Sangam — All-in-one AI workspace"
     width="100%"
   />
 </p>
@@ -23,9 +23,9 @@ creation, voice, images, diagrams, workflows and QA — all in one polished inte
 
 ---
 
-## ✨ What UniversalAI is
+## ✨ What Sangam is
 
-An all-in-one, single-user, self-hosted workspace that unifies cloud and local LLMs with
+An all-in-one, local-first, self-hosted workspace that unifies cloud and local LLMs with
 the tooling around them. Everything lives behind one browser-style tab system:
 
 - **Chat** is the pinned home tab — streaming, every provider, RAG, web search, voice,
@@ -43,7 +43,7 @@ Providers: OpenAI-compatible cloud APIs, Anthropic, Gemini, NVIDIA NIM, Groq,
 Mistral, DeepSeek, Together, OpenRouter, plus local models via **Ollama** and any
 OpenAI-compatible gateway.
 
-> Honest scope: single-user and local-first. Multi-user RBAC, OAuth/SCIM, horizontal
+> Honest scope: local-first, with owner-scoped local accounts. Multi-tenant RBAC, OAuth/SCIM, horizontal
 > scaling and public-internet exposure are not design goals today.
 > See [`docs/ALL_IN_ONE_COVERAGE.md`](docs/ALL_IN_ONE_COVERAGE.md) for the verified
 > capability map, including deliberate exclusions (voice cloning, autonomous
@@ -93,7 +93,7 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 | Image analysis | `POST /image/analyze` (Pillow structural facts: format, dimensions, brightness, contrast, dominant colours, EXIF subset; unreadable bytes are a 422) | No — API only |
 | Local image editing | `POST /image/edit` (engine-free Pillow ops: rotate/flip/grayscale/crop/resize for a small mapped instruction vocabulary; anything else is a 422) | No — API only |
 | Connector platform | `POST /connectors`, `GET /connectors/search`, per-connector search/items/actions/permissions/health/audit (`docs/connectors/CUSTOM_CONNECTOR.md`); OAuth proven against a local mock server; live external-service acceptance stays blocked | Yes — Settings lists connectors (`GET /connectors`); no per-connector management UI |
-| Notifications inbox | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/reconcile` | No — API only |
+| Notifications inbox | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/reconcile` | Yes — header bell + popup panel |
 | Skills discovery & provenance | `GET /skills/discover` (every `SKILL.md` with load status + license), `GET /skills/provenance` (per-skill review) | Discover: yes — Library Skills tab. Provenance: no |
 | Compare analysis | `POST /api/compare/analyze` | Yes — Compare tab |
 | Structured-output repair | `POST /api/chat/repair-structured-output` (transport failures are a 502, never a stitched fallback) | No — API only |
@@ -146,9 +146,11 @@ Settings → General shows the running version. The version is `APP_VERSION` in
 `mainfiles/backend/config.py` (currently `1.0.0` — the same value `GET /api/about`
 reports). **Version story:** v1.0.0 is the shipped stable version now that the
 implementation programme is complete (729 of 733 requirements Implemented, 4
-honestly Partially implemented — see the changelog), Phase 2 stabilisation,
-optimisation and refinement are complete, and Phase 2D is the final
-customisation + stable-version pass. A self-hosted deployment can set
+honestly Partially implemented — see the changelog) and the Phase 2–5
+stabilisation, reference-project, perfection and refine/optimize passes are
+complete. Phase 6 "Refine deeper" batches P6-A…P6-E have landed; its milestone
+verification is still pending, as is the gated final white-box/black-box
+verification (awaiting the owner's approval). A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
 announce a newer approved release. Sangam reads the value locally.
 
@@ -168,7 +170,7 @@ captures the accent preset active when it was saved. Density stays at two steps
 line-height choice yet.
 
 **Tabs tip:** press `Ctrl+P` for the command palette. The pinned Chat tab is always
-open; use the "+" picker (or the sidebar) to open any feature as an independent tab.
+open; use the "+" picker or the command palette to open any feature as an independent tab (the sidebar itself stays minimal: New chat, Search, and your profile).
 
 ---
 
@@ -266,7 +268,7 @@ how to review a difference and update the references.
 ## ⭐ Contributing
 
 Focused PRs welcome. Keep the vanilla-JS/no-build frontend, the modular-monolith
-backend, and the single-user, guardrails-first philosophy. Run the test suite before
+backend, and the local-first, guardrails-first philosophy. Run the test suite before
 submitting.
 
 ## 📄 License
@@ -277,7 +279,7 @@ MIT — see [`LICENSE`](LICENSE).
 
 <div align="center">
 
-### UniversalAI
+### Sangam
 
 **One app. Every model. Every task. Your tabs.**
 

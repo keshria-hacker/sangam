@@ -1,13 +1,13 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); tab count refreshed 2026-12-11 (Phase 6 P6-E docs audit: 25 feature tabs). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
 and the provider-keys rollback rehearsal. The full design record is
 `docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md`; the architecture context is
 `ARCHITECTURE.md` §6.6/§3.2. The user-facing map of the app — rail destinations,
-the 24 feature tabs, destination sections, and Settings categories/sections —
+the 25 feature tabs, destination sections, and Settings categories/sections —
 is `ARCHITECTURE.md` §4.2 (Information-architecture map, Phase 2C REF-14).
 
 Sangam is a single-user, self-hosted app (SQLite + ChromaDB, no admin role).

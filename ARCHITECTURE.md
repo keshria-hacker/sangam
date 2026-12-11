@@ -34,7 +34,7 @@
 - In-app API key management (no server restarts)
 - Conversation history with bucketed date grouping + rolling cross-session summaries
 - Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: all 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 12 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 58 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
-- Paper / Ink theme system (light / dark / system) — monochrome design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #96501A (5.38:1 on paper; the earlier #B8651B was 3.79:1 and failed), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
+- Paper / Ink theme system (light / dark / system / high contrast) — monochrome design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #96501A (5.38:1 on paper; the earlier #B8651B was 3.79:1 and failed), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
 - Ollama auto-detection and auto-start (Sangam launches `ollama serve` in the background if installed but not running)
@@ -69,7 +69,7 @@
 │   │   ├── models.py           # SQLAlchemy ORM tables
 │   │   ├── schemas.py          # Pydantic request/response models
 │   │   ├── api.py              # API facade — mounts handlers from api_routes/
-│   │   ├── api_routes/         # 67 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
+│   │   ├── api_routes/         # 88 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
 │   │   │   ├── chat_stream_routes.py   # /chat/stream SSE pipeline
 │   │   │   ├── code_agent_routes.py    # /agent/*, /code-agent/*
 │   │   │   ├── crew_routes.py          # /crew/* (P3-16)
@@ -161,8 +161,8 @@
 │   │   ├── js/
 │   │   │   ├── app.js          # Main bootstrap
 │   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 18 modules (http, markdown, settings_store, i18n, terminal, …)
-│   │   │   └── features/       # 78 files in 31 feature areas (agents, knowledge, create, …)
+│   │   │   ├── shared/         # 25 modules (http, markdown, settings_store, i18n, terminal, …)
+│   │   │   └── features/       # 88 files in 34 feature areas (agents, knowledge, create, …)
 │   │   ├── assets/logo.png     # Sangam brand logo
 │   │   └── package.json        # {"type": "module"} for node --check
 │   ├── config/
@@ -171,7 +171,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (224 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (347 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -265,7 +265,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 84 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 88 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -354,7 +354,12 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `voice_routes.py` | Voice TTS/STT/VAD/ask (`/voice/*`, incl. `/voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) |
 | `workflows_routes.py` | Workflows (`/workflows/*`: preview, CRUD, runs, pause/resume, run export `GET …/runs/{run_id}/export` as `sangam-workflow-run/1` JSON attachment). Pause/cancel re-read the run after recording the flag: a run that finished in the meantime returns 409 `run already finished (<status>)` instead of a 202 that looks like success (OPT-6, 2026-12-08). The `loop` node yields to the event loop every 1000 items so a long loop cannot starve control endpoints (OPT-6). |
 
-`api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before.
+| `ambient_routes.py` | Ambient approval strip + templates (Phase F P3-72): approval feed/Always/inline answers (`/approvals/strip`, `/approvals/{id}/always`, `/approvals/questions`, `/approvals/{id}/answer`), repo-agent + routine templates (`/repo-agent-templates`, `/routine-templates`) |
+| `evidence_routes.py` | Evidence gates (Phase F P3-73): typed evidence validation (`/evidence/validate`, `/evidence/verification-template`), library tool catalog + practice fixtures (`/library/tool-catalog`, `/library/practice-fixtures`) |
+| `ops_routes.py` | Notification channels, backups, host resources (Phase F P3-74): multi-channel notifications (`/notifications/channels[/{channel}[/test|/deliveries]]`, secrets encrypted, masked only), backups (`/backups/run`, `/backups`) |
+| `review_routes.py` | Review mechanisms (Phase F P3-75): RAG diagnosis, citation validation, panel regroup, release brief, audit chain, skill proposals (proposal-only apply), scope-creep (`/review/*`) |
+
+`api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before. Where handler names collide across route modules (`get_run`/`list_runs`/`create_run`), the historically surviving unqualified binding is preserved and every shadowed handler is also exposed under a qualified alias (`runs_get_run`, `security_list_runs`, `data_analysis_create_run`, …) — Phase 6 P6-A; route registration is by decorator side effect and unaffected.
 
 ---
 
@@ -512,12 +517,12 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 113 modules total (verified by
+feature owns its own DOM, state, and logic. 124 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
-below names the feature areas, not every file). FIN-2 added the 112th:
-`shared/saved_themes.js` (named saved themes + theme import/export +
-contrast probe). Phase 3 P3-6 added the 113th:
-`features/create/writing_studio.js` (Writing Studio).
+below names the feature areas, not every file). (History: FIN-2 added the
+112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
+`features/create/writing_studio.js`; later batches brought the total to 124 —
+1 `app.js` + 3 `core/` + 88 `features/` + 25 `shared/` + 7 `vendor/`.)
 
 **Core** (`js/core/`):
 | Module | Responsibility |
@@ -1327,7 +1332,7 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (246 test files: unit,
+The test suite is a single unified tree at `tests/` (347 test files: unit,
 `integration/`, `e2e/`, `manual/`). Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
@@ -1340,7 +1345,7 @@ loggers, and stale e2e locators from OPT-7 labels plus the OPT-8 features cache
 + integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. At Phase 2C batch REF-15 (final deep verification, 2026-12-08) the reconciled
 suite is **3,631 passed / 108 skipped / 0 unreconciled failures (3,739 collected)** — sixths + integration, logs
-`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). The backend package is importable via the path setup in
+`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 batches P6-A…P6-E have landed since, with the Phase 6 milestone verification still pending (no Phase 6 suite total is claimed yet). The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
 Representative modules:
@@ -1374,7 +1379,7 @@ all 124 frontend JS files (1 `app.js` + 3 `core/` + 88 `features/` + 25 `shared/
 import/export errors that `node --check` misses.
 
 **UI gates (stabilisation batch 10):** a UI change counts as done only when it
-passes the eight-item finish gate in `docs/planning/UI_FINISH_GATE.md` (item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2). Two
+passes the thirteen-item finish gate in `docs/planning/UI_FINISH_GATE.md` (item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 11–13 added by Phase 3 P3-44). Two
 checkers enforce the checkable parts. `scripts/design-slop-check.py` is a
 deterministic static checker over the frontend (rules SLOP-01…SLOP-07:
 hardcoded colours/spacing/px, static inline styles, `.style.display`
@@ -1429,7 +1434,7 @@ The rollback plan for significant architecture changes is `docs/planning/ROLLBAC
 
 ```dotenv
 # --- Application ---
-APP_NAME=UniversalAI                          # App title in API responses
+APP_NAME=UniversalAI                          # App title in API responses (configurable; the code/.env.example default still reads UniversalAI — the product name is Sangam)
 ENV=development                                # development | production (enables HSTS)
 APP_DEBUG=false                                # FastAPI debug (maps to settings.DEBUG)
 API_PREFIX=/api                                # URL prefix for all routes
@@ -2496,18 +2501,22 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 ```
 
 
-> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 82 tables.
+> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 133 tables.
 
 | Table | Defined in |
 | --- | --- |
 | `agent_approvals` | `mainfiles/backend/hooks.py` |
 | `agent_runs` | `mainfiles/backend/models.py` |
 | `analytics_events` | `mainfiles/backend/models.py` |
+| `approach_reuses` | `mainfiles/backend/run_memory.py` |
 | `arena_results` | `mainfiles/backend/models.py` |
 | `artifact_versions` | `mainfiles/backend/models.py` |
 | `artifacts` | `mainfiles/backend/models.py` |
 | `auth_sessions` | `mainfiles/backend/models.py` |
+| `automation_integrations` | `mainfiles/backend/automation_integrations.py` |
 | `automations` | `mainfiles/backend/models.py` |
+| `backup_runs` | `mainfiles/backend/backup_jobs.py` |
+| `blind_preferences` | `mainfiles/backend/models.py` |
 | `briefing_deliveries` | `mainfiles/backend/models.py` |
 | `chat_generated_media` | `mainfiles/backend/models.py` |
 | `chat_generated_media_ownership` | `mainfiles/backend/models.py` |
@@ -2520,18 +2529,34 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `chats` | `mainfiles/backend/models.py` |
 | `crawl_jobs` | `mainfiles/backend/crawl_job.py` |
 | `crawl_pages` | `mainfiles/backend/crawl_job.py` |
+| `crawl_resume_states` | `mainfiles/backend/crawl_job.py` |
+| `crew_runs` | `mainfiles/backend/crew.py` |
 | `custom_agent_knowledge_sources` | `mainfiles/backend/models.py` |
 | `custom_agents` | `mainfiles/backend/models.py` |
 | `data_analysis_datasets` | `mainfiles/backend/models.py` |
 | `data_analysis_runs` | `mainfiles/backend/models.py` |
+| `decision_records` | `mainfiles/backend/typed_decisions.py` |
 | `design_projects` | `mainfiles/backend/models.py` |
 | `diagram_brands` | `mainfiles/backend/diagrams.py` |
+| `durable_conversations` | `mainfiles/backend/durable_conversations.py` |
+| `durable_tasks` | `mainfiles/backend/durable_tasks.py` |
+| `embedding_consistency` | `mainfiles/backend/embedding_guard.py` |
 | `engineering_pipelines` | `mainfiles/backend/engineering_pipeline.py` |
 | `engineering_stages` | `mainfiles/backend/engineering_pipeline.py` |
 | `eval_results` | `mainfiles/backend/models.py` |
 | `eval_tasks` | `mainfiles/backend/models.py` |
 | `goals` | `mainfiles/backend/goal_models.py` |
+| `gotify_channels` | `mainfiles/backend/gotify.py` |
+| `gotify_delivery_attempts` | `mainfiles/backend/gotify.py` |
 | `hook_approvals` | `mainfiles/backend/hook_monitor.py` |
+| `hunt_brain_endpoints` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_campaign_findings` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_campaign_stages` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_campaigns` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_chains` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_dry_run_plans` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_learn_records` | `mainfiles/backend/hunt_campaign.py` |
+| `integration_post_attempts` | `mainfiles/backend/automation_integrations.py` |
 | `media_jobs` | `mainfiles/backend/models.py` |
 | `memory_entities` | `mainfiles/backend/memory/graph.py` |
 | `memory_entity_aliases` | `mainfiles/backend/memory/graph.py` |
@@ -2542,16 +2567,19 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `messages` | `mainfiles/backend/models.py` |
 | `model_benchmarks` | `mainfiles/backend/model_fit.py` |
 | `note_link_index` | `mainfiles/backend/note_graph.py` |
-| `notebook_insights` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebook_notes` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebook_saved_transforms` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebook_sources` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebook_transforms` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebooks` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `notebook_insights` | `mainfiles/backend/models.py` |
+| `notebook_notes` | `mainfiles/backend/models.py` |
+| `notebook_saved_transforms` | `mainfiles/backend/models.py` |
+| `notebook_sources` | `mainfiles/backend/models.py` |
+| `notebook_transforms` | `mainfiles/backend/models.py` |
+| `notebooks` | `mainfiles/backend/models.py` |
 | `notifications` | `mainfiles/backend/models.py` |
+| `notify_channels` | `mainfiles/backend/notify_channels.py` |
+| `notify_delivery_attempts` | `mainfiles/backend/notify_channels.py` |
 | `observations` | `mainfiles/backend/memory/observations.py` |
 | `paired_devices` | `mainfiles/backend/lan_pairing.py` |
 | `password_reset_tokens` | `mainfiles/backend/models.py` |
+| `pbl_sessions` | `mainfiles/backend/learn/pbl.py` |
 | `pending_pairings` | `mainfiles/backend/lan_pairing.py` |
 | `phone_approval_tokens` | `mainfiles/backend/phone_approval.py` |
 | `pipeline_chain_reviews` | `mainfiles/backend/spec_chain.py` |
@@ -2560,15 +2588,25 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `project_documents` | `mainfiles/backend/models.py` |
 | `project_files` | `mainfiles/backend/models.py` |
 | `project_members` | `mainfiles/backend/models.py` |
-| `project_notes` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `project_notes` | `mainfiles/backend/models.py` |
 | `project_plan_items` | `mainfiles/backend/models.py` |
 | `project_saved_replies` | `mainfiles/backend/models.py` |
-| `project_webpages` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `project_webpages` | `mainfiles/backend/models.py` |
 | `projects` | `mainfiles/backend/models.py` |
+| `prompt_versions` | `mainfiles/backend/models.py` |
 | `provider_keys` | `mainfiles/backend/models.py` |
+| `provider_role_defaults` | `mainfiles/backend/models.py` |
+| `quality_criteria` | `mainfiles/backend/quality_loop.py` |
+| `quality_datasets` | `mainfiles/backend/quality_loop.py` |
+| `quality_measurements` | `mainfiles/backend/quality_loop.py` |
 | `research_jobs` | `mainfiles/backend/research/deep_research.py` |
+| `research_run_ledger` | `mainfiles/backend/research/deep_research.py` |
+| `run_annotations` | `mainfiles/backend/models.py` |
+| `run_approaches` | `mainfiles/backend/run_memory.py` |
 | `run_budgets` | `mainfiles/backend/run_guardrails.py` |
+| `run_file_snapshots` | `mainfiles/backend/run_file_snapshots.py` |
 | `run_resume_links` | `mainfiles/backend/run_guardrails.py` |
+| `run_summaries` | `mainfiles/backend/run_memory.py` |
 | `run_triggers` | `mainfiles/backend/run_guardrails.py` |
 | `saved_chat_artifacts` | `mainfiles/backend/models.py` |
 | `saved_chat_code` | `mainfiles/backend/models.py` |
@@ -2581,16 +2619,27 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `spec_chain_artifacts` | `mainfiles/backend/spec_chain.py` |
 | `standing_answers` | `mainfiles/backend/memory/standing.py` |
 | `tasks` | `mainfiles/backend/goal_models.py` |
+| `team_agent_models` | `mainfiles/backend/team_mailbox.py` |
+| `team_goal_artifacts` | `mainfiles/backend/team_pipeline.py` |
+| `team_lookout_scans` | `mainfiles/backend/team_pipeline.py` |
+| `team_messages` | `mainfiles/backend/team_mailbox.py` |
+| `team_pipeline_runs` | `mainfiles/backend/team_pipeline.py` |
+| `team_skill_proposals` | `mainfiles/backend/team_pipeline.py` |
+| `team_tasks` | `mainfiles/backend/team_mailbox.py` |
+| `team_verdicts` | `mainfiles/backend/team_pipeline.py` |
 | `tool_call_journal` | `mainfiles/backend/run_guardrails.py` |
 | `tool_permissions` | `mainfiles/backend/models.py` |
 | `uploaded_files` | `mainfiles/backend/models.py` |
 | `user_preferences` | `mainfiles/backend/models.py` |
 | `users` | `mainfiles/backend/models.py` |
+| `watched_files` | `mainfiles/backend/kb_sync.py` |
+| `watched_folders` | `mainfiles/backend/kb_sync.py` |
+| `workbench_runs` | `mainfiles/backend/models.py` |
 | `workflow_run_events` | `mainfiles/backend/models.py` |
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 89 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 133 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 ### 13.4 Startup Sequence
 
@@ -2603,7 +2652,7 @@ The `start.py` launcher:
 6. **Start backend** — `uvicorn backend.main:app --host 127.0.0.1 --port 8001` with `mainfiles/` on `PYTHONPATH`, stdout piped through the launcher
 7. **Monitor** — watches both processes; terminates both on Ctrl+C
 
-This bootstrap behavior is intentional: first-time setup is friction-free, and the generated `MASTER_KEY` is required to encrypt provider API keys safely at rest.
+The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exists solely to surface a Windows AppLocker/Application-Control DLL block; off Windows it cost ~0.94 s and ~50 MB idle RSS for a check that can never fire there). This bootstrap behavior is intentional: first-time setup is friction-free, and the generated `MASTER_KEY` is required to encrypt provider API keys safely at rest.
 
 ### 13.5 Ports
 
@@ -2739,3 +2788,49 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 - `scripts/check_frontend_modules.mjs`: Validates ES module imports/exports via V8
 - Run: `node --experimental-vm-modules scripts/check_frontend_modules.mjs`
 - Catches bugs that `node --check` misses (e.g. wrong relative import paths)
+
+### Phase 6 — Refine deeper (2026-12-11; batches P6-A…P6-E landed, milestone verification pending)
+
+Phase 6 is a refinement pass, not a feature phase: counts stay 729/4/0 and no
+route, table, or migration was added (904 routes, 133 tables, 37 Alembic
+revisions, 124 frontend modules). The Phase 6 milestone verification has NOT
+run yet — the coordinator runs it after merge; no Phase 6 suite total is
+claimed here. White-box/black-box verification and click-to-run remain gated.
+
+- **P6-A backend quality:** `api.py` facade name collisions resolved with
+  qualified aliases (see §3.4); four dead `import httpx` leftovers removed;
+  the ~3,169-finding ruff backlog classified (convention/lazy-import/complexity/
+  style — kept deliberately, no mass churn).
+- **P6-B accessibility + UX micro-polish:** focus-ring contrast raised above
+  the 3:1 non-text minimum in both themes; graph-node/hint-link/tab-close hit
+  areas enlarged (26/27/24 px); checkboxes/radios 16 px with `accent-color`;
+  dimmed-but-operable text no longer opacity-reduced; automation card controls
+  named with their item; auth errors tied to fields (`aria-invalid` +
+  `aria-describedby`, focus to first); profile popup is a labelled dialog with
+  arrow keys; mode popover arrows/Home/End; Agents/Automations lists announce
+  specific loading (`role=status`) and load errors (`role=alert`); the
+  high-contrast token set completed (black page ground); Theme Studio warns on
+  the accent-vs-ground pair too. Physical screen-reader validation remains
+  not possible in this environment (unchanged).
+- **P6-C stress/edge resilience (error contracts):** memory-recall ladder
+  term-prefilters its pool, so exact-term memories stay findable past 10k rows
+  when the semantic rung serves nothing (owner filter applies to both fetches);
+  malformed provider streams fail honestly — final SSE frame flushed at EOF,
+  4 MiB/frame cap, mistyped Anthropic/Ollama/NVIDIA frames raise a named
+  `RuntimeError` instead of leaking `KeyError`/`JSONDecodeError`; a corrupt
+  (non-dict) settings blob reads as LAN-off (fail-closed) instead of 500ing
+  device-token checks; upload storage failure (disk full / not writable) is an
+  honest **507** naming storage, with no partial file or row left behind.
+  Known limits recorded, not hidden: projects list is unbounded by contract
+  (2,000 rows ≈ 569 KB), a 20,000-message chat page read is ~700–800 ms warm.
+- **P6-D performance margins:** launcher `pandas` import is Windows-only
+  (see §13.4); `tiktoken` is deferred to first token count in
+  `context_manager.py` (first chat turn pays ~0.05 s once; a fresh
+  `import backend.main` loads no tiktoken). Idle RSS and first-load wire
+  re-measured with no change needed; long cache headers for unversioned
+  vendor/font filenames were rejected (stale-code risk on upgrade).
+- **P6-E documentation accuracy:** this audit — naming drift fixed to Sangam
+  in current-facing docs (the `APP_NAME` code default remains `UniversalAI`,
+  configurable, recorded as a leftover), stale counts corrected against
+  `scripts/count_docs_numbers.py`, §3.4 completed to all 88 route modules,
+  §13.3 regenerated at 133 tables, historical logs left historical.

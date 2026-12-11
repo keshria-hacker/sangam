@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-07 (rewritten from `mainfiles/frontend/css/style.css` — stabilisation batch 13, D-STAB13-10; the 2026-10-09 version predated the SG-0031 token migration and the batch-10 radius work)
 **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — the Theme Studio (FIN-2) and free accent picker (FIN-3) are live and documented as shipped below; finish gate 7 → 8 items; Roomy density + line-height choice recorded as carried open items, not implemented; density setting noted as stored-but-unconsumed. Pass 1 (same day) rewrote the token section from the FIN-1 41-token set + accent derivation and AA guard; responsive checker 29 → 30 surfaces; font scale 9–24px → 9–32px.)
+**Updated:** 2026-12-11 (Phase 6 P6-B/P6-E — focus-ring alpha raised for ≥3:1 non-text contrast in both themes, high-contrast token set completed with a black page ground, Theme Studio also warns on accent-vs-ground contrast; token values themselves still live in `style.css`).
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens

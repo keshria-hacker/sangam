@@ -12,7 +12,7 @@ the Theme Studio's contrast probe. Items 11–13 were added in Phase 3
 batch P3-44 (D-P344-5/D-P344-6): impeccable's `harden` / `clarify` /
 `onboard` as named, repeatable passes (`scripts/review_passes.py`).
 
-## The ten items
+## The thirteen items
 
 1. **Design-slop checker clean.** `scripts/design-slop-check.py` exits 0 on
    the changed files (0 FAIL; the one documented SLOP-07 WARN for the

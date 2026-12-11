@@ -1,6 +1,6 @@
 # Sangam persistent implementation checkpoint
 
-Updated 2026-12-07 (Asia/Calcutta). Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
+Updated 2026-12-11 (Asia/Calcutta; Phase 6 batches landed, milestone pending — §58). Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
 
 ## Working history
 
@@ -5012,3 +5012,24 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   artifacts + 13 drift fixed → **5,619 passed-equivalent / 0 real /
   112 skipped**; smoke 154/0/1, tabs 368/0, gates 7, slop 0 FAIL,
   fresh-DB 30/30. Ready for white-box/black-box on approval.
+
+## 58. Phase 6 — Refine deeper (2026-12-11, base `77d7bcb7`; milestone pending)
+
+- Directive: "Keep refining more first" (~22:22 IST). White-box/black-box,
+  click-to-run, push NOT started (gated). Counts **729/4/0**, local only.
+  **Milestone verification pending** — coordinator runs it after merge;
+  no Phase 6 suite total claimed.
+- P6-A `7f12b47c`: api.py F811 qualified aliases (historical bindings
+  preserved), 4 dead httpx imports out, ruff backlog classified/kept
+  (3,179 → 3,169). Neighbours 86 + 88 passed.
+- P6-B `d3583f4f`: accessibility + UX micro-polish (focus-ring contrast,
+  hit areas, named controls, auth error association, dialog/popover
+  arrows, live regions, high-contrast tokens, accent-ground warning).
+  Probe 37/37, neighbours 255, frontend 124/124.
+- P6-C `6e4e3e64`: stress/edge resilience (10k recall ladder prefilter,
+  malformed-stream honest errors, corrupt settings fail-closed, upload
+  507). Failing-first 12/1 → 13, neighbours 93.
+- P6-D `d0c87a4a`: launcher pandas Windows-only, tiktoken lazy. 46 tests.
+- P6-E (this entry): docs accuracy audit, 123 tracked Markdown files;
+  README naming → Sangam, stale counts fixed, §3.4/§13.3 completed,
+  historical logs untouched. `APP_NAME` default `UniversalAI` leftover.

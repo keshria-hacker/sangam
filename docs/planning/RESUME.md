@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-11, Asia/Calcutta (Phase 4 "Perfect" milestone verification + docs consolidation).
+Updated 2026-12-11, Asia/Calcutta (Phase 6 "Refine deeper" batches P6-A…P6-E landed; Phase 6 milestone verification pending — see the Phase 6 section at the end of this file).
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -9,11 +9,11 @@ This is the starting document for the next AI agent. It states what is verified,
 | Item | Verified state |
 | --- | --- |
 | Working branch | `integration/full-program` |
-| Verified implementation checkpoint | December 11 Phase 4 "Perfect" milestone (perfection pass complete, verified) — Phase A interface review 0 P0 / 18 P1 / 40 P2 and Phase B backend audit 0 P0 / 5 P1 / 16 P2 closed by batches P4-A1 `31b6be26`, P4-B1 `c0e270f0`, P4-A2 `e2933892`, P4-B2 `6064aa66`, P4-A4 `ffbf2212`, P4-A3 `6c9972a9` plus follow-ups P4-A4-F1 `bf68bf00` and P4-B2-F1 `0f81eeff` on the Phase 3 close-out base `a219cd37`; milestone verification on the final tree: full isolated suite RECONCILED in sections (sixth 1 + twelfths 2–6/8–12 + integration, all 317 test files exactly once — no single full run claimed) 5,397 passed / 16 failed / 112 skipped, of which 6 proven split-run artifacts standalone (P3-16 mock-registry contamination ×5, TTFT load flake ×1; 6/6 pass alone) and 10 genuine pin/doc-drift failures fixed in `6207549a` and re-proven (72 passed across the 8 affected files) — effective 5,413 passed / 0 real failures / 112 skipped; app smoke 155 PASS / 0 FAIL / 0 SKIP; workspace tabs 406 PASS / 0 FAIL on a quiet machine (the P4-A3 under-load gap closed); design-slop 0 FAIL / 1 pre-existing WARN; gates 7 passed; fresh-DB walkthrough 30/30; adversarial probe 41/41 after the milestone caught and fixed a genuine cancel race (`84a7f8f7`: a cancel that lands before the handler's re-read is 202, not 409, with a deterministic regression test); frontend modules 122/122 parse + link; first-load browser probe (the outstanding P-B16 gap, Phase 2B survey method) 2.07 MB transfer / 82 resource entries / DOMContentLoaded 692 ms vs the Phase 2B baseline 6.37 MB / 63 requests / DCL 2.4 s. **Counts unchanged: 729 Implemented, 4 Partially implemented (SG-0095, SG-0184, SG-0189, SG-0676), 0 Not implemented out of 733** (verified from FEATURE_TRACEABILITY.json; no requirement closed by this pass). Local HEAD `84a7f8f7` before this docs commit, 548 commits ahead of origin; local only, no push. Full record: "Phase 4 — Perfect" section at the end of this file and CODEX_PROGRESS.md §39. Previous checkpoint: December 7 stabilisation batch 14 (deep verification, FINAL; implementation commit `d0502bf`) — Phase 2 stabilisation, Phase 3 reference-project work (close-out `a219cd37`, 73 of 89 projects verified/credited, credits A1–A98) and the Dec-9 refinement all landed between that checkpoint and this one; their records are the dated sections below. |
+| Verified implementation checkpoint | December 11 Phase 6 "Refine deeper" batches P6-A `7f12b47c`, P6-D `d0c87a4a`, P6-C `6e4e3e64`, P6-B `d3583f4f` and P6-E (docs accuracy, this update) landed on the Phase 5 base `77d7bcb7` — **Phase 6 milestone verification is still pending** (coordinator runs it after merge; no Phase 6 suite total claimed). Phase 5 "Refine & Optimize" is complete and milestone-verified (5,619 passed-equivalent / 0 real failures / 112 skipped; see the Phase 5 section at the end of this file). Before that: December 11 Phase 4 "Perfect" milestone (perfection pass complete, verified) — Phase A interface review 0 P0 / 18 P1 / 40 P2 and Phase B backend audit 0 P0 / 5 P1 / 16 P2 closed by batches P4-A1 `31b6be26`, P4-B1 `c0e270f0`, P4-A2 `e2933892`, P4-B2 `6064aa66`, P4-A4 `ffbf2212`, P4-A3 `6c9972a9` plus follow-ups P4-A4-F1 `bf68bf00` and P4-B2-F1 `0f81eeff` on the Phase 3 close-out base `a219cd37`; milestone verification on the final tree: full isolated suite RECONCILED in sections (sixth 1 + twelfths 2–6/8–12 + integration, all 317 test files exactly once — no single full run claimed) 5,397 passed / 16 failed / 112 skipped, of which 6 proven split-run artifacts standalone (P3-16 mock-registry contamination ×5, TTFT load flake ×1; 6/6 pass alone) and 10 genuine pin/doc-drift failures fixed in `6207549a` and re-proven (72 passed across the 8 affected files) — effective 5,413 passed / 0 real failures / 112 skipped; app smoke 155 PASS / 0 FAIL / 0 SKIP; workspace tabs 406 PASS / 0 FAIL on a quiet machine (the P4-A3 under-load gap closed); design-slop 0 FAIL / 1 pre-existing WARN; gates 7 passed; fresh-DB walkthrough 30/30; adversarial probe 41/41 after the milestone caught and fixed a genuine cancel race (`84a7f8f7`: a cancel that lands before the handler's re-read is 202, not 409, with a deterministic regression test); frontend modules 122/122 parse + link; first-load browser probe (the outstanding P-B16 gap, Phase 2B survey method) 2.07 MB transfer / 82 resource entries / DOMContentLoaded 692 ms vs the Phase 2B baseline 6.37 MB / 63 requests / DCL 2.4 s. **Counts unchanged: 729 Implemented, 4 Partially implemented (SG-0095, SG-0184, SG-0189, SG-0676), 0 Not implemented out of 733** (verified from FEATURE_TRACEABILITY.json; no requirement closed by this pass). Local HEAD `84a7f8f7` before this docs commit, 548 commits ahead of origin; local only, no push. Full record: "Phase 4 — Perfect" section at the end of this file and CODEX_PROGRESS.md §39. Previous checkpoint: December 7 stabilisation batch 14 (deep verification, FINAL; implementation commit `d0502bf`) — Phase 2 stabilisation, Phase 3 reference-project work (close-out `a219cd37`, 73 of 89 projects verified/credited, credits A1–A98) and the Dec-9 refinement all landed between that checkpoint and this one; their records are the dated sections below. |
 | Remote branch tip last checked | `origin/integration/full-program` at `5594bb9`, 0 ahead / 0 behind at the start of the December 3 Design ownership batch; local was 22 ahead at `5487344` before the SG-0655 batch and 24 ahead after it (2 commits) — then the snapshot push SUCCEEDED on 2026-12-03 (see below): remote head is now `4454d567b55f6a0abe2fd3e4a59476646e059654`, a single snapshot commit of those 24 local commits, so local and remote histories have DIVERGED (same file contents for those 44 files, different history) — do NOT pull/merge/rebase against origin; the next snapshot push must use the sync record as its base |
 | Divergence before this handoff update | Local HEAD `d0502bf` (222 local commits ahead of old origin `5594bb9`; 223 after this batch's docs checkpoint commit) vs remote snapshot `4454d567` — diverged histories, same contents for the 44 snapshotted files. **Push state (canonical, D-STAB13-3):** Dec-3 snapshot push to `integration/full-program` SUCCEEDED (remote head `4454d567`, 44 files, 2.79 MB, 24 local commits squashed into one); Dec-5 two pushes to the new branch `integration/full-program-2026-12-05` — push 1 at 565/168/0 (chunks `8d3c2810`…`a582679a`), push 2 at 637/96/0 (head `1871a756`); Dec-6 ~18:00 IST third push to the same new branch at 729/4/0 + stabilisation batch 1 (head `45377c9f`, 8 chunks `eaa5c920`…`45377c9f`, 220 files; 9 e2e visual-baseline PNGs excluded — UTF-8-only push route — stay local-only). Old branch `integration/full-program` untouched since Dec 3. Histories diverged on both branches — do NOT pull/merge/rebase against origin; the next snapshot push must use `~/workspace/sangam.muse-github-snapshot-sync.json` (21 entries) as its base. CI note: the GitHub CI workflow only runs on pushes to `main` and on pull requests, so a push to `integration/full-program` triggers no CI run; the local full isolated suite remains the CI-equivalent evidence. **No push was attempted in any stabilisation batch (2–14 local-only).** |
 | Working tree at handoff | clean except untracked `.venv-linux/` (never stage it) |
-| Git policy | Preserve existing work. Do not reset, rebase, force-push, or switch branches. Do not push unless the batch instructions say so — the last push was the successful 2026-12-06 third push to `integration/full-program-2026-12-05` (729/4/0, head `45377c9f`); the next snapshot push must use `~/workspace/sangam.muse-github-snapshot-sync.json` as its base because local and remote histories have diverged. |
+| Git policy | Preserve existing work. Do not reset, rebase, force-push, or switch branches. Do not push unless the batch instructions say so — the last push was the 2026-12-09 push-all snapshot to `integration/full-program-2026-12-05` (remote head `f07edee4`); everything since (Phase 3 close-out onward through Phase 6) is local only; the next snapshot push must use `~/workspace/sangam.muse-github-snapshot-sync.json` as its base because local and remote histories have diverged. |
 
 Recheck the branch, status, and divergence before editing because the next session may start from a different state.
 
@@ -5482,3 +5482,45 @@ Counts stay **729/4/0**; local only, no push.
 **Phase 5 complete. Ready for white-box/black-box verification on
 Abhishek's approval.** Still gated: that approval, click-to-run
 Stage 1 vs 2 pick, push (fresh explicit instruction). 4 Partials stay.
+
+## Phase 6 — Refine deeper (2026-12-11; base `77d7bcb7`, batches landed, milestone pending)
+
+Directive: Abhishek chose "Keep refining more first" (~22:22 IST).
+White-box/black-box, click-to-run and push NOT started — all gated.
+Counts stay **729/4/0**; local only. **Milestone verification pending:**
+the coordinator runs the full reconciled suite + smoke/tabs/slop/gates
+after merge; do not quote a Phase 6 suite total until then.
+
+- **P6-A `7f12b47c` backend quality:** api.py F811 collisions fixed with
+  qualified aliases (historical unqualified bindings preserved); 4 dead
+  httpx imports removed; ruff backlog 3,179 → 3,169 classified/kept.
+  Tests: failing-first 3/2 → neighbours 86 + 88 passed.
+- **P6-B `d3583f4f` accessibility + UX:** focus-ring contrast, hit areas
+  (graph 26px, hint 27px, tab-close 24px), 16px checkboxes, named
+  automation controls, auth error field association + focus, profile
+  dialog arrows, mode-popover arrows, live regions, high-contrast token
+  set completed, Theme Studio accent-ground warning. Probe 37/37,
+  neighbours 255, frontend 124/124, slop 0 FAIL.
+- **P6-C `6e4e3e64` stress/edge:** recall ladder term-prefilter (10k
+  findable, owner-isolated); malformed provider streams honest
+  RuntimeError + EOF flush + 4 MiB cap; corrupt settings blob LAN-off
+  fail-closed; upload storage failure honest 507, no partials.
+  Failing-first 12/1 → 13 passed, neighbours 93.
+- **P6-D `d0c87a4a` performance:** launcher pandas Windows-only
+  (~0.94 s + ~50 MB idle RSS returned off Windows); tiktoken lazy.
+  Tests 46 passed.
+- **P6-E docs accuracy (this update):** 123 tracked Markdown files
+  inventoried (the brief said 149 — the tracked count at base is 123;
+  the difference is not in the tree). Current-facing drift fixed:
+  README UniversalAI → Sangam (product name is Sangam per UI title,
+  repo and docs; `APP_NAME` code default remains `UniversalAI`,
+  configurable — leftover for a code batch, LICENSE copyright line
+  untouched), ARCHITECTURE counts (88 route modules, §3.4 completed,
+  133 tables regenerated, 347 test files, 124 JS modules, thirteen-item
+  finish gate), OPERATOR_RUNBOOK 25 tabs, notifications inbox frontend
+  exists, RESUME/CODEX current-state refreshed. Historical log entries
+  left historical; dated snapshots gained/kept superseded banners.
+
+**Next:** Phase 6 milestone verification (coordinator), then the gated
+items await Abhishek: final white-box/black-box approval, click-to-run
+Stage 1 vs 2 pick, push instruction. The 4 Partials stay Partial.
