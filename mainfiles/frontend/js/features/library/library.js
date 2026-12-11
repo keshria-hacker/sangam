@@ -327,25 +327,28 @@ function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true 
 // neither a listed skill nor a member of a listed pack (today: none in
 // production; the workspace-tabs fixture's pack-less entries exercise them).
 function renderSkills(wrap, state) {
+  // P7-UI-1: catalogue first; creation collapses below the list.
   wrap.innerHTML = `
-    <p class="settings-hint">Skills are reusable instructions agents can follow. Each skill is listed once — enable a pack to load its skills. Toggling a skill only marks it enabled in the list — the skill stays loaded and agents can still use it either way. Bundled skills are MIT under the Sangam project LICENSE.</p>
+    <p class="settings-hint">Reusable instructions agents can follow. Enable a pack to load its skills.</p>
     <div class="lib-toolbar">
       <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
       <span class="settings-hint" role="status" data-search-status></span>
     </div>
-    <div class="lib-section field-stack" id="libNewSkill">
-      <h4><i class="fa-solid fa-plus"></i> New skill</h4>
-      <p class="settings-hint">Scaffold a new skill from the Agent Skills template — a SKILL.md whose frontmatter carries exactly <code>name</code> + <code>description</code>. The scaffold is a draft: it is not installed or auto-loaded until you install it explicitly.</p>
-      <label>Skill name (lowercase slug) <input class="provider-key-input" id="libScaffoldName" placeholder="my-skill" aria-label="New skill name"></label>
-      <label>Description <input class="provider-key-input" id="libScaffoldDesc" placeholder="What this skill does and when to use it" aria-label="New skill description"></label>
-      <button class="btn-secondary btn-sm" id="libScaffoldBtn" type="button">Scaffold skill</button>
-      <p class="settings-hint" role="status" id="libScaffoldStatus"></p>
-      <pre class="lib-skill-md hidden" id="libScaffoldPreview"></pre>
-    </div>
     <div class="lib-grid" id="libSkillList"><p class="settings-hint">Loading skills…</p></div>
+    <details class="sg-panel sg-panel-collapse" id="libNewSkill">
+      <summary>New skill</summary>
+      <div class="field-stack">
+        <p class="settings-hint">Drafts a SKILL.md (name + description). Nothing installs until you install it.</p>
+        <label>Skill name (lowercase slug) <input class="provider-key-input" id="libScaffoldName" placeholder="my-skill" aria-label="New skill name"></label>
+        <label>Description <input class="provider-key-input" id="libScaffoldDesc" placeholder="What this skill does and when to use it" aria-label="New skill description"></label>
+        <button class="btn-primary btn-sm" id="libScaffoldBtn" type="button">Scaffold skill</button>
+        <p class="settings-hint" role="status" id="libScaffoldStatus"></p>
+        <pre class="lib-skill-md hidden" id="libScaffoldPreview"></pre>
+      </div>
+    </details>
     <div class="lib-section" id="libSkillProposals">
       <h4><i class="fa-solid fa-lightbulb"></i> Extracted skill proposals</h4>
-      <p class="settings-hint">Reusable patterns proposed from finished team runs. Proposals only — nothing installs until you approve one, and approval only drafts the skill file.</p>
+      <p class="settings-hint">Patterns proposed from finished team runs. Approving only drafts the skill file.</p>
       <div id="libProposalList"><p class="settings-hint">Loading proposals…</p></div>
     </div>
     <div class="lib-section">
@@ -357,7 +360,7 @@ function renderSkills(wrap, state) {
       <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
       <div id="libStackSuggest" class="lib-section">
         <h5>Stack suggestions for this workspace</h5>
-        <p class="settings-hint">Detect the workspace stack and suggest the matching Sangam skills. Suggest-only — nothing installs until you click Install on a suggestion.</p>
+        <p class="settings-hint">Suggest-only — nothing installs until you click Install.</p>
         <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Detect stack</button>
         <div id="libStackResult" role="status"></div>
       </div>

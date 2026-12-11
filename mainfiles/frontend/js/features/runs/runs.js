@@ -146,98 +146,120 @@ async function loadOpsStrip(bodyEl) {
 
 export function renderRunsTab(bodyEl) {
   liveSnapshots.get(bodyEl)?.dispose?.();
+  // P7-UI-1: one panel per job, lists first, creation forms collapsed.
   bodyEl.innerHTML = `
     <section class="library">
-      <button type="button" class="btn" id="runsRefresh" aria-label="Refresh runs">Refresh</button>
       <p class="sr-only" id="runsLiveStatus" role="status"></p>
-      <h3 id="liveRunsTitle">Live runs</h3>
-      <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
-      <div id="opsStrip" role="region" aria-label="Host resources"><p class="settings-hint">Loading host resources…</p></div>
-      <h3 id="crewTitle">Crew runs</h3>
-      <div id="crewRuns" role="region" aria-labelledby="crewTitle">
-        <p class="settings-hint">Hand a big task to a coordinator: it splits the work across worker runs, each in its own git worktree of a repo in your workspace, then merges the results back here with per-worker attribution. Worktrees are removed after the merge unless you keep them.</p>
-        <form class="artifact-filters" aria-label="Start a crew run" data-crew-form>
-          <label>Task
-            <input type="text" name="task" id="crewTask" class="provider-key-input" maxlength="4000" required placeholder="e.g. Add a farewell helper">
-          </label>
-          <label>Repo in workspace
-            <input type="text" name="repo" id="crewRepo" class="provider-key-input" maxlength="500" required placeholder="demo-repo">
-          </label>
-          <label>Sub-tasks, one per line
-            <textarea name="subtasks" id="crewSubtasks" class="provider-key-input" rows="3" placeholder="Write the farewell helper&#10;Add a test for it"></textarea>
-          </label>
-          <label><input type="checkbox" name="keep"> Keep worktrees after the merge</label>
-          <button type="button" class="btn-secondary" id="crewSplit">Split with AI</button>
-          <button type="submit" class="btn" id="crewStart">Start crew run</button>
-        </form>
-        <p class="settings-hint" data-crew-status role="status"></p>
-        <div data-crew-list></div>
-        <div data-crew-detail></div>
+      <div class="sg-panel">
+        <div class="sg-panel-head">
+          <h3 class="sg-panel-title" id="liveRunsTitle">Live runs</h3>
+          <div class="sg-panel-actions">
+            <button type="button" class="btn-secondary btn-sm" id="runsRefresh" aria-label="Refresh runs">Refresh</button>
+          </div>
+        </div>
+        <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
+        <div id="opsStrip" role="region" aria-label="Host resources"><p class="settings-hint">Loading host resources…</p></div>
       </div>
-      <h3 id="teamTitle">Team runs</h3>
-      <div id="teamRuns" role="region" aria-labelledby="teamTitle">
-        <p class="settings-hint">Run a staged team pipeline: plan → spec → execute → verify → fix (bounded loop). A Lookout pre-flight scan runs first; a blocked briefing needs your explicit confirmation below.</p>
-        <form class="artifact-filters" aria-label="Start a team run" data-team-form>
-          <label>Briefing
-            <textarea name="briefing" id="teamBriefing" class="provider-key-input" rows="3" maxlength="8000" required placeholder="e.g. Add a farewell helper"></textarea>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title" id="needsYouTitle">Needs you</h3></div>
+        <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint">Loading…</p></div>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title" id="crewTitle">Crew runs</h3></div>
+        <div id="crewRuns" role="region" aria-labelledby="crewTitle">
+          <div data-crew-list></div>
+          <div data-crew-detail></div>
+          <details class="advanced-section" data-crew-create>
+            <summary>Start a crew run</summary>
+            <p class="settings-hint">A coordinator splits the task across worker runs in git worktrees, then merges back.</p>
+            <form class="artifact-filters" aria-label="Start a crew run" data-crew-form>
+              <label>Task
+                <input type="text" name="task" id="crewTask" class="provider-key-input" maxlength="4000" required placeholder="e.g. Add a farewell helper">
+              </label>
+              <label>Repo in workspace
+                <input type="text" name="repo" id="crewRepo" class="provider-key-input" maxlength="500" required placeholder="demo-repo">
+              </label>
+              <label>Sub-tasks, one per line
+                <textarea name="subtasks" id="crewSubtasks" class="provider-key-input" rows="3" placeholder="Write the farewell helper&#10;Add a test for it"></textarea>
+              </label>
+              <label><input type="checkbox" name="keep"> Keep worktrees after the merge</label>
+              <button type="button" class="btn-secondary" id="crewSplit">Split with AI</button>
+              <button type="submit" class="btn-primary" id="crewStart">Start crew run</button>
+            </form>
+            <p class="settings-hint" data-crew-status role="status"></p>
+          </details>
+        </div>
+      </div>
+      <details class="sg-panel sg-panel-collapse">
+        <summary id="teamTitle">Start a team run</summary>
+        <div id="teamRuns" role="region" aria-labelledby="teamTitle">
+          <p class="settings-hint">Plan → spec → execute → verify → fix. A Lookout scan runs first.</p>
+          <form class="artifact-filters" aria-label="Start a team run" data-team-form>
+            <label>Briefing
+              <textarea name="briefing" id="teamBriefing" class="provider-key-input" rows="3" maxlength="8000" required placeholder="e.g. Add a farewell helper"></textarea>
+            </label>
+            <label>Team
+              <select name="team" id="teamSelect" class="provider-key-input" aria-label="Team for the pipeline run">
+                <option value="code">Code</option>
+              </select>
+            </label>
+            <label>Fix loop bound
+              <input type="number" name="fix_bound" id="teamFixBound" class="provider-key-input" min="1" max="10" value="3">
+            </label>
+            <label><input type="checkbox" name="persistent"> Persistent mode (keep going until the goal is met or you stop it)</label>
+            <label>Evidence goals — persistent mode only, one per line
+              <textarea name="criteria" id="teamCriteria" class="provider-key-input" rows="2" maxlength="4000" placeholder="e.g. Add helper -&gt; verify: test passes"></textarea>
+            </label>
+            <p class="settings-hint">Persistent mode needs a goal written as “Step -&gt; verify: check”.</p>
+            <label><input type="checkbox" name="lookout_confirmed"> Proceed even if Lookout blocks this briefing</label>
+            <button type="submit" class="btn-primary" id="teamStart">Start team run</button>
+          </form>
+          <p class="settings-hint" data-team-status role="status"></p>
+          <div data-team-result></div>
+        </div>
+      </details>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title" id="historyTitle">Run history</h3></div>
+        <form class="artifact-filters" aria-label="Filter run history" data-history-filter>
+          <label>Search run title
+            <input type="search" name="query" class="provider-key-input" maxlength="150">
           </label>
-          <label>Team
-            <select name="team" id="teamSelect" class="provider-key-input" aria-label="Team for the pipeline run">
-              <option value="code">Code</option>
+          <label>Task type
+            <select name="kind" class="provider-key-input" aria-label="Filter run history by task type">
+              <option value="">All task types</option>
+              <option value="agent">Agent</option>
+              <option value="code-agent">Code agent</option>
+              <option value="team">Team</option>
+              <option value="crew">Crew</option>
             </select>
           </label>
-          <label>Fix loop bound
-            <input type="number" name="fix_bound" id="teamFixBound" class="provider-key-input" min="1" max="10" value="3">
-          </label>
-          <label><input type="checkbox" name="persistent"> Persistent mode (keep going until the goal is met or you stop it)</label>
-          <label>Evidence goals — persistent mode only, one per line
-            <textarea name="criteria" id="teamCriteria" class="provider-key-input" rows="2" maxlength="4000" placeholder="e.g. Add helper -&gt; verify: test passes"></textarea>
-          </label>
-          <p class="settings-hint">Persistent mode needs at least one evidence goal above, written as “Step -&gt; verify: check”. Without a goal the run cannot start in persistent mode.</p>
-          <label><input type="checkbox" name="lookout_confirmed"> Proceed even if Lookout blocks this briefing</label>
-          <button type="submit" class="btn" id="teamStart">Start team run</button>
+          <button type="submit" class="btn-secondary">Search runs</button>
+          <button type="reset" class="btn-secondary">Clear search</button>
         </form>
-        <p class="settings-hint" data-team-status role="status"></p>
-        <div data-team-result></div>
+        <div id="runHistory" role="region" aria-labelledby="historyTitle">
+          <p class="settings-hint" role="status" data-history-status>Loading run history…</p>
+          <button type="button" class="btn-secondary" data-history-retry hidden>Retry run history</button>
+          <div data-history-results></div>
+        </div>
       </div>
-      <h3 id="needsYouTitle">Needs you</h3>
-      <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint">Loading…</p></div>
-      <h3 id="historyTitle">Run history</h3>
-      <h3 id="approachesTitle">Successful approaches</h3>
-      <div id="runApproaches" role="region" aria-labelledby="approachesTitle">
-        <p class="settings-hint">Approaches learned from runs that finished successfully. Search by task goal — each result shows its source run, reuse count, and last outcome; an approach whose recent reuses keep failing is flagged for review, never hidden.</p>
-        <form class="artifact-filters" aria-label="Find successful approaches" data-approaches-form>
-          <label>Task goal
-            <input type="search" name="goal" class="provider-key-input" maxlength="500" required placeholder="Add a greeting helper">
-          </label>
-          <button type="submit" class="btn-secondary">Find approaches</button>
-        </form>
-        <p class="settings-hint" data-approaches-guard role="status"></p>
-        <div data-approaches-results></div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title" id="approachesTitle">Successful approaches</h3></div>
+        <div id="runApproaches" role="region" aria-labelledby="approachesTitle">
+          <p class="settings-hint">What worked on finished runs, searchable by task goal.</p>
+          <form class="artifact-filters" aria-label="Find successful approaches" data-approaches-form>
+            <label>Task goal
+              <input type="search" name="goal" class="provider-key-input" maxlength="500" required placeholder="Add a greeting helper">
+            </label>
+            <button type="submit" class="btn-secondary">Find approaches</button>
+          </form>
+          <p class="settings-hint" data-approaches-guard role="status"></p>
+          <div data-approaches-results></div>
+        </div>
       </div>
-      <form class="artifact-filters" aria-label="Filter run history" data-history-filter>
-        <label>Search run title
-          <input type="search" name="query" class="provider-key-input" maxlength="150">
-        </label>
-        <label>Task type
-          <select name="kind" class="provider-key-input" aria-label="Filter run history by task type">
-            <option value="">All task types</option>
-            <option value="agent">Agent</option>
-            <option value="code-agent">Code agent</option>
-            <option value="team">Team</option>
-            <option value="crew">Crew</option>
-          </select>
-        </label>
-        <button type="submit" class="btn-secondary">Search runs</button>
-        <button type="reset" class="btn-secondary">Clear search</button>
-      </form>
-      <div id="runHistory" role="region" aria-labelledby="historyTitle">
-        <p class="settings-hint" role="status" data-history-status>Loading run history…</p>
-        <button type="button" class="btn-secondary" data-history-retry hidden>Retry run history</button>
-        <div data-history-results></div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title" id="qualityTitle">Quality loop</h3></div>
+        <div id="qualityLoop" role="region" aria-labelledby="qualityTitle"><p class="settings-hint">Loading…</p></div>
       </div>
-      <h3 id="qualityTitle">Quality loop</h3>
-      <div id="qualityLoop" role="region" aria-labelledby="qualityTitle"><p class="settings-hint">Loading…</p></div>
       <!-- P4-A4 (F-P2-33): the runs themselves first; the cross-links are a
            footer, not the top of the page. (F-P2-34): no tautologies — the
            destination is named once. -->
@@ -634,7 +656,7 @@ async function loadCrews(bodyEl) {
     const data = await (await apiGet('/crew/runs?limit=20')).json();
     const crews = Array.isArray(data.crews) ? data.crews : [];
     if (!crews.length) {
-      list.innerHTML = '<p class="settings-hint">No crew runs yet — start a crew run above to see it here.</p>';
+      list.innerHTML = '<p class="settings-hint">No crew runs yet.</p>';
       return;
     }
     list.innerHTML = `<ul role="list">${crews.map((crew) => {
@@ -1070,7 +1092,7 @@ function renderLive(bodyEl, snapshot) {
   let html = '';
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
   if (runs.length) html += listHtml(runs, '', renderRun);
-  else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now. Security and browser runs also appear here while they are live; finished runs are listed in Run history below.</p>';
+  else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now. Finished runs are in Run history below.</p>';
   else if (!snapshot.error) html += '<p class="settings-hint">Loading…</p>';
   if (html === snapshot.html) return;
   snapshot.html = html;
@@ -1542,7 +1564,7 @@ async function loadRunDetails(details, id, signal) {
     // diffed say why instead of showing a fabricated diff.
     const hunkFiles = Array.isArray(run.hunk_review) ? run.hunk_review : [];
     const hunkBlock = hunkFiles.length ? `<h4>Review changes hunk by hunk</h4>`
-      + `<p class="settings-hint">Accept keeps a hunk as it is; reject reverts only that hunk to before this run. Rejecting the only hunk of a file this run created leaves an empty file — use Restore above to delete it.</p>`
+      + `<p class="settings-hint">Accept keeps the hunk; reject reverts only that hunk.</p>`
       + hunkFiles.map((file) => {
         const hunks = Array.isArray(file?.hunks) ? file.hunks : [];
         if (!hunks.length) {

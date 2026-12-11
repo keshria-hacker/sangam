@@ -276,6 +276,9 @@ def test_border_radius_outside_token_blocks_is_token_or_pinned():
                 value = raw_value.strip().rstrip(",")
                 if value.startswith("var(--radius"):
                     continue
+                # P7-UI-1: semantic panel alias of --radius-md.
+                if value.startswith("var(--panel-radius"):
+                    continue
                 if value in RADIUS_ALLOWLIST:
                     continue
                 violations.append(
@@ -457,9 +460,20 @@ def test_type_and_spacing_scale_values():
     lines = _read_lines()
     root = _shared_root_tokens(lines)
     assert root, "no shared :root block found"
-    text = "\n".join(lines)
     # Pin the :root definitions (name -> value) for the type scale.
-    definitions = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;}{]+);", text))
+    # P7-UI-1: scope to the bare :root block — body[data-density]
+    # blocks deliberately rescale --space-* below it.
+    root_lines = []
+    for i, line in enumerate(lines):
+        if re.match(r"\s*:root\s*\{", line):
+            depth = 0
+            for j in range(i, len(lines)):
+                depth += lines[j].count("{") - lines[j].count("}")
+                root_lines.append(lines[j])
+                if depth == 0 and j > i:
+                    break
+            break
+    definitions = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;}{]+);", "\n".join(root_lines)))
     for name, expected in TYPE_SCALE.items():
         assert name in definitions, f"missing type token {name} in :root"
         assert definitions[name].strip() == expected, (
@@ -474,6 +488,20 @@ def test_type_and_spacing_scale_values():
         expected = f"{n * 2}px"
         assert definitions.get(name, "").strip() == expected, (
             f"{name} is {definitions.get(name)!r}, expected {expected!r}"
+        )
+    # P7-UI-1: density actually rescales spacing — compact below the
+    # base grid, roomy above it (data-density was stored-but-unconsumed).
+    text = "\n".join(lines)
+    for density, bound in (("compact", 16), ("roomy", 16)):
+        m = re.search(
+            rf'body\[data-density="{density}"\]\{{(.*?)\}}', text, re.S)
+        assert m, f"no body[data-density={density!r}] block"
+        space8 = re.search(r"--space-8\s*:\s*(\d+)px", m.group(1))
+        assert space8, f"density {density} does not rescale --space-8"
+        value = int(space8.group(1))
+        assert (value < bound) if density == "compact" else (value > bound), (
+            f"density {density} --space-8 is {value}px, expected "
+            f"{'<' if density == 'compact' else '>'} {bound}px"
         )
 
 

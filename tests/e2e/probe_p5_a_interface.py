@@ -254,6 +254,9 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
 
         # Runs form labels stack above fields (P2-5).
         show("work", "activity")
+        # P7-UI-1: crew/team creation forms are collapsed panels now.
+        page.evaluate("""() => { document.querySelector('[data-crew-create]')?.setAttribute('open','');
+          document.querySelector('#teamTitle')?.closest('details')?.setAttribute('open',''); }""")
         geom = page.evaluate("""() => { const ta=document.querySelector('#teamBriefing');
           const label=ta.closest('label'); const lr=label.getBoundingClientRect(), tr=ta.getBoundingClientRect();
           const crew=document.querySelector('#crewSubtasks'); const cl=crew.closest('label').getBoundingClientRect();

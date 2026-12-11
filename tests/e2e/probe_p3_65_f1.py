@@ -262,6 +262,8 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
                 "async () => { const {openToolTab} = await import('/js/features/tabs/tabs.js');"
                 " openToolTab('runs'); }")
             expect(page.locator("#qualityLoop")).to_be_visible(timeout=30000)
+            # P7-UI-1: team creation collapses into a panel; open it.
+            page.locator("#teamTitle").click()
             team_form = page.locator("[data-team-form]")
             expect(team_form).to_be_visible(timeout=30000)
             check("1a Runs UI: team-run form renders (briefing/team/fix-bound/persistent/lookout)",

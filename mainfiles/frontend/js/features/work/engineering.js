@@ -27,31 +27,38 @@ export function setSpecPrefill(prefill) {
 export async function renderEngineeringPage(bodyEl) {
   bodyEl.innerHTML = `
     <section class="library">
-      <p class="settings-hint">Enforced workflow: challenge the idea, brainstorm, design, plan, subagent, two-stage review, finish. The subagent stage runs a linked team run when a model is configured, otherwise it records a marked handoff brief — never fabricated output.</p>
-      <h3>New pipeline</h3>
-      <form id="engCreateForm" class="field-stack">
-        <label>Title <input type="text" id="engTitleInput" placeholder="Feature name" aria-label="Pipeline title" required></label>
-        <label>Goal <input type="text" id="engGoalInput" placeholder="What are we building?" aria-label="Pipeline goal"></label>
-        <button type="submit" class="btn" aria-label="Create engineering pipeline">Create pipeline</button>
-      </form>
-      <h3>Pipelines</h3>
-      <p id="engListStatus" class="settings-hint" role="status"></p>
-      <button type="button" id="engReload" class="btn-secondary btn-sm hidden">Reload pipelines</button>
-      <div id="engList" role="region" aria-label="Engineering pipelines"><p class="settings-hint">Loading…</p></div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Pipelines</h3></div>
+        <p class="settings-hint">Challenge → brainstorm → design → plan → subagent → review → finish, in order.</p>
+        <p id="engListStatus" class="settings-hint" role="status"></p>
+        <button type="button" id="engReload" class="btn-secondary btn-sm hidden">Reload pipelines</button>
+        <div id="engList" role="region" aria-label="Engineering pipelines"><p class="settings-hint">Loading…</p></div>
+      </div>
+      <details class="sg-panel sg-panel-collapse" data-eng-create>
+        <summary>New pipeline</summary>
+        <form id="engCreateForm" class="field-stack">
+          <label>Title <input type="text" id="engTitleInput" placeholder="Feature name" aria-label="Pipeline title" required></label>
+          <label>Goal <input type="text" id="engGoalInput" placeholder="What are we building?" aria-label="Pipeline goal"></label>
+          <button type="submit" class="btn-primary" aria-label="Create engineering pipeline">Create pipeline</button>
+        </form>
+      </details>
     </section>
     <section class="library" aria-labelledby="specTitle">
-      <h2 id="specTitle">Spec workflow</h2>
-      <p class="settings-hint">Per-project specs: constitution → spec → plan → tasks, with checks re-run until they converge. Start one from chat with /spec.</p>
-      <details class="advanced-section"><summary>How specs are stored</summary>
-      <p class="settings-hint">Each stage is a versioned spec artifact in the project (adapted from reference #14), and the convergence report is saved as one too. Bugs live in the project-local Bugs folder and decided ideas as Ideas artifacts, on the same pipeline.</p>
-      </details>
-      <label>Project
-        <select id="specProjectSelect" aria-label="Project for specs">
-          <option value="">Choose a project…</option>
-        </select>
-      </label>
-      <p id="specProjectStatus" class="settings-hint" role="status"></p>
-      <h3>New spec</h3>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h2 class="sg-panel-title" id="specTitle">Spec workflow</h2></div>
+        <p class="settings-hint">Constitution → spec → plan → tasks per project. Start one from chat with /spec.</p>
+        <label>Project
+          <select id="specProjectSelect" aria-label="Project for specs">
+            <option value="">Choose a project…</option>
+          </select>
+        </label>
+        <p id="specProjectStatus" class="settings-hint" role="status"></p>
+        <h3>Specs in this project</h3>
+        <p id="specListStatus" class="settings-hint" role="status"></p>
+        <div id="specList" role="region" aria-label="Project specs"><p class="settings-hint">Choose a project first.</p></div>
+      </div>
+      <details class="sg-panel sg-panel-collapse" data-spec-create>
+        <summary>New spec</summary>
       <form id="specCreateForm" class="field-stack">
         <label>Title <input type="text" id="specTitleInput" placeholder="Feature name" aria-label="Spec title" required></label>
         <label>Problem <input type="text" id="specProblemInput" placeholder="What problem does this solve?" aria-label="Spec problem"></label>
@@ -63,13 +70,12 @@ export async function renderEngineeringPage(bodyEl) {
         <label>Plan — contracts <textarea id="specPlanContracts" placeholder="Routes / APIs this adds or changes" aria-label="Plan contracts"></textarea></label>
         <label>Plan — quickstart <textarea id="specPlanQuickstart" placeholder="How to try it once built" aria-label="Plan quickstart"></textarea></label>
         <label>Tasks (one per line: Title — files: a.py, b.py — covers: FR-001 — check: true) <textarea id="specTasksInput" placeholder="Implement login — files: src/auth.py — covers: FR-001 — check: true" aria-label="Spec tasks" required></textarea></label>
-        <button type="submit" class="btn" aria-label="Create spec">Create spec</button>
+        <button type="submit" class="btn-primary" aria-label="Create spec">Create spec</button>
       </form>
-      <h3>Specs in this project</h3>
-      <p id="specListStatus" class="settings-hint" role="status"></p>
-      <div id="specList" role="region" aria-label="Project specs"><p class="settings-hint">Choose a project first.</p></div>
-      <h3>Bug fix</h3>
-      <p class="settings-hint">Assess → fix → verify, one record per bug. A fix runs its test command for real; a verdict needs at least one fix attempt.</p>
+      </details>
+      <div class="sg-panel">
+      <div class="sg-panel-head"><h3 class="sg-panel-title">Bug fix</h3></div>
+      <p class="settings-hint">Assess → fix → verify. A fix runs its test command for real.</p>
       <form id="specBugForm" class="field-stack">
         <label>Pipeline
           <select id="specBugPipe" aria-label="Pipeline for the bug"></select>
@@ -101,9 +107,11 @@ export async function renderEngineeringPage(bodyEl) {
         <label>Evidence <textarea id="specBugEvidence" aria-label="Bug verification evidence"></textarea></label>
         <button type="submit" class="btn-secondary btn-sm" aria-label="Record verdict">Record verdict</button>
       </form>
-      <div id="specBugList" role="region" aria-label="Bugs"><p class="settings-hint">Choose a pipeline above to see its bugs.</p></div>
-      <h3>Idea assessment</h3>
-      <p class="settings-hint">Intake → research → define → shape → decide (go / needs-clarification / kill). A go decision does not auto-create a spec — create one above.</p>
+      <div id="specBugList" role="region" aria-label="Bugs"><p class="settings-hint">Choose a pipeline to see its bugs.</p></div>
+      </div>
+      <div class="sg-panel">
+      <div class="sg-panel-head"><h3 class="sg-panel-title">Idea assessment</h3></div>
+      <p class="settings-hint">Intake → research → define → shape → decide. A go does not auto-create a spec.</p>
       <form id="specIdeaForm" class="field-stack">
         <label>Pipeline
           <select id="specIdeaPipe" aria-label="Pipeline for the idea"></select>
@@ -136,9 +144,11 @@ export async function renderEngineeringPage(bodyEl) {
         <label>Rationale (decide only) <textarea id="specIdeaRationale" aria-label="Idea decision rationale"></textarea></label>
         <button type="submit" class="btn-secondary btn-sm" aria-label="Advance idea">Advance idea</button>
       </form>
-      <div id="specIdeaList" role="region" aria-label="Ideas"><p class="settings-hint">Choose a pipeline above to see its ideas.</p></div>
-      <h3>Grill, diagnosing-bugs &amp; handoff</h3>
-      <p class="settings-hint">Failure-mode fixes, adapted from mattpocock/skills: grill the design before planning (10-round cap — a session that hits the cap lists its open branches instead of guessing), diagnose a bug through the phase-gated loop (a red reproduction first — a fix that never reproduced the bug is not accepted), and compact the work into a handoff doc a fresh run can resume from. Grill outputs land as versioned project artifacts; the project's GLOSSARY.md is edited under Projects and loaded into every chat turn.</p>
+      <div id="specIdeaList" role="region" aria-label="Ideas"><p class="settings-hint">Choose a pipeline to see its ideas.</p></div>
+      </div>
+      <div class="sg-panel">
+      <div class="sg-panel-head"><h3 class="sg-panel-title">Grill, diagnosing-bugs &amp; handoff</h3></div>
+      <p class="settings-hint">Grill the design (10-round cap), diagnose with a red reproduction first, then hand off.</p>
       <form id="grillForm" class="field-stack">
         <label>Topic <input type="text" id="grillTopicInput" placeholder="Feature or decision to grill" aria-label="Grill topic" required></label>
         <button type="submit" class="btn-secondary btn-sm" aria-label="Start grill">Start grill</button>
@@ -180,6 +190,7 @@ export async function renderEngineeringPage(bodyEl) {
       </form>
       <p id="handoffStatus" class="settings-hint" role="status"></p>
       <pre id="handoffPreview" class="lib-skill-md" aria-label="Handoff preview"></pre>
+      </div>
     </section>`;
 
   const listEl = bodyEl.querySelector('#engList');
@@ -829,6 +840,7 @@ export async function renderEngineeringPage(bodyEl) {
         await loadSpecs();
       }
       if (prefill.title) {
+        bodyEl.querySelector('[data-spec-create]')?.setAttribute('open', '');
         bodyEl.querySelector('#specTitleInput').value = prefill.title;
       }
       bodyEl.querySelector('#specTitleInput')?.focus();

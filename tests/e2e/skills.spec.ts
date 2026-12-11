@@ -154,6 +154,8 @@ test('Engineering pipeline: create, advance grill -> brainstorm, see stages', as
   await openEngineering(page);
 
   await expect(page.getByRole('heading', { name: 'Engineering' })).toBeVisible({ timeout: 20000 });
+  // P7-UI-1: the create form collapses below the pipeline list.
+  await page.locator('[data-eng-create] > summary').click();
   await page.fill('#engTitleInput', 'E2E Pipeline');
   await page.fill('#engGoalInput', 'Prove the pipeline UI works');
   await page.locator('#engCreateForm button[type="submit"]').click();

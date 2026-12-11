@@ -118,6 +118,10 @@ export async function renderKnowledgeTab(bodyEl) {
             <button class="icon-btn" id="knZoomOut" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i><span>Zoom out</span></button>
             <button class="icon-btn" id="knZoomReset" title="Reset zoom" aria-label="Reset zoom"><i class="fa-solid fa-maximize" aria-hidden="true"></i><span>Reset zoom</span></button>
           </div>
+          <div class="sg-skeleton" data-kn-skeleton role="status" aria-label="Loading graph">
+            <div class="sg-skeleton-line"></div><div class="sg-skeleton-line"></div>
+            <div class="sg-skeleton-line"></div><div class="sg-skeleton-line"></div>
+          </div>
           <svg id="knGraph" class="kn-graph" role="group" aria-label="Knowledge graph. Tab to enter the graph. Left and Right arrows move between connected nodes, Up and Down arrows move through all nodes, Home and End jump to the first and last node, Enter selects a node."></svg>
           <div class="kn-tooltip hidden" id="knTooltip"></div>
         </div>
@@ -613,7 +617,9 @@ async function loadGraph(bodyEl) {
   const isCurrent = () => svg.isConnected && knowledgeStates.get(bodyEl) === state
     && state.graphRequest === request;
   svg.setAttribute('aria-busy', 'true');
-  svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" class="kn-loading">Loading graph…</text>';
+  // P7-UI-1: skeleton, not a blank panel with a loading caption.
+  bodyEl.querySelector('.kn-graph-wrap')?.classList.add('is-loading');
+  svg.innerHTML = '';
   try {
     const data = await (await apiFetch(`/knowledge/graph?include_code=${state.includeCode}&max_nodes=200`)).json();
     if (!isCurrent()) return;
@@ -640,7 +646,11 @@ async function loadGraph(bodyEl) {
     // Do not leave a text view describing a graph that failed to load.
     bodyEl.querySelector('#knGraphText')?.replaceChildren();
   } finally {
-    if (isCurrent()) svg.setAttribute('aria-busy', 'false');
+    if (isCurrent()) {
+      svg.setAttribute('aria-busy', 'false');
+      bodyEl.querySelector('.kn-graph-wrap')?.classList.remove('is-loading');
+      bodyEl.querySelector('[data-kn-skeleton]')?.remove();
+    }
   }
 }
 
@@ -1124,15 +1134,30 @@ function layoutAndRender(bodyEl) {
   const { nodes, edges } = visibleGraphData(state);
 
   const emptyBox = bodyEl.querySelector('#knGraphEmpty');
+  // P7-UI-1: empty graph collapses; the landing is the filling
+  // actions, and graph-only controls (zoom, teach bar) hide.
+  wrap.classList.toggle('is-empty', !nodes.length);
+  bodyEl.querySelector('.kn-teach-bar')?.classList.toggle('hidden', !nodes.length);
   if (!nodes.length) {
     renderGraphText(bodyEl);
+    svg.setAttribute('viewBox', `0 0 ${width} 96`);
     svg.innerHTML = `<text x="50%" y="50%" text-anchor="middle" class="kn-loading">No knowledge yet — chat, upload files, or save memories.</text>`;
     if (emptyBox) {
-      emptyBox.innerHTML = `<button type="button" class="btn-primary btn-sm" id="knEmptyAdd">Add your first document</button>`;
+      emptyBox.innerHTML = `<div class="sg-empty">
+        <p>Your graph grows from chats, files and saved memories.</p>
+        <div class="sg-empty-actions">
+          <button type="button" class="btn-primary btn-sm" id="knEmptyAdd">Add your first document</button>
+          <button type="button" class="btn-secondary btn-sm" id="knEmptyMemory">Save a memory</button>
+        </div>
+      </div>`;
       emptyBox.querySelector('#knEmptyAdd').addEventListener('click', () => {
         // REF-6: the ingest form lives in the Files tab now.
         knowledgeStates.get(bodyEl)?.showSection?.('files');
         bodyEl.querySelector('#knIngestUrl')?.focus();
+      });
+      emptyBox.querySelector('#knEmptyMemory').addEventListener('click', () => {
+        knowledgeStates.get(bodyEl)?.showSection?.('memories');
+        bodyEl.querySelector('#knPinText')?.focus();
       });
     }
     return;

@@ -295,6 +295,8 @@ def _probe(frontend_url, backend_url, backend, code_workspace) -> int:
             # ============ Check 1: start a crew run from the UI =========
             print("CHECK 1: start a crew run from the Runs tab")
             _open_tab(page, "work.activity", "#runHistory")
+            # P7-UI-1: creation form collapses below the crew list.
+            page.locator("[data-crew-create] > summary").click()
             expect(page.locator("#crewTask")).to_be_visible(timeout=15000)
             page.locator("#crewTask").fill(TASK)
             page.locator("#crewRepo").fill("demo-repo")

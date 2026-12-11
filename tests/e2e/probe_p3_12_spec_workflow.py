@@ -314,6 +314,8 @@ def _probe(frontend_url, backend_url) -> int:
             assert project_id, f"project create: {project}"
             open_palette_option(page, "Engineering", "Engineering")
             expect(page.locator("#specTitle")).to_be_visible(timeout=30000)
+            # P7-UI-1: New spec collapses below the spec list.
+            page.locator("[data-spec-create] > summary").click()
             expect(page.locator("#specTitleInput")).to_be_visible(timeout=5000)
             print("  Engineering page renders with the Spec workflow section")
 

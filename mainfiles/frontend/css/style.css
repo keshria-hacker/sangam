@@ -1742,7 +1742,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .chat-temporary-banner[hidden]{display:none;}
 .chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
 .chat-queue[hidden]{display:none;}
-.chat-queue-item{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-md, 8px); padding:var(--space-2) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
+.chat-queue-item{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-2) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
 .chat-queue-item span{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .chat-queue-item button{background:none; border:none; color:var(--text-secondary); cursor:pointer; padding:var(--space-1) var(--space-2);}
 .chat-queue-item button:hover{color:var(--text-primary);}
@@ -4459,3 +4459,105 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .builder-steps{display:flex; gap:var(--space-2); flex-wrap:wrap; margin:var(--space-3) 0;}
 .builder-step{font-size:var(--text-sm); padding:var(--space-1) var(--space-3); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
 .builder-step.active{border-color:var(--accent, var(--border-soft)); font-weight:600;}
+
+/* ---------- P7-UI-1 composition system ----------
+   Panel hierarchy for inside-tab surfaces: one panel = one job, a head
+   row (title + at most one primary action), real separation from the
+   page ground (surface + border + radius + shadow tokens only).
+   Creation forms that used to sit above their lists collapse into
+   <details class="sg-panel sg-panel-collapse">; the list comes first.
+   Density (data-density on body, set by settings/appearance.js) now
+   actually moves spacing: it rescales the --space-* tokens every
+   component already consumes, so compact/roomy apply app-wide. */
+body{
+  --panel-bg:var(--surface-panel);
+  --panel-border:var(--border-soft);
+  --panel-radius:var(--radius-md);
+  --panel-pad:var(--space-9);
+  --panel-gap:var(--space-8);
+  --panel-shadow:var(--shadow-1);
+}
+body[data-density="compact"]{
+  --space-1:2px; --space-2:3px; --space-3:4px; --space-4:6px;
+  --space-5:8px; --space-6:9px; --space-7:10px; --space-8:12px;
+  --space-9:14px; --space-10:15px; --space-11:16px; --space-12:18px;
+  --space-13:20px; --space-14:21px; --space-15:22px; --space-16:24px;
+  --space-18:27px; --space-20:30px; --space-24:36px;
+}
+body[data-density="roomy"]{
+  --space-1:3px; --space-2:6px; --space-3:8px; --space-4:11px;
+  --space-5:14px; --space-6:16px; --space-7:19px; --space-8:22px;
+  --space-9:24px; --space-10:27px; --space-11:30px; --space-12:32px;
+  --space-13:35px; --space-14:38px; --space-15:40px; --space-16:43px;
+  --space-18:48px; --space-20:54px; --space-24:64px;
+}
+.sg-panel{
+  background:var(--panel-bg); border:1px solid var(--panel-border);
+  border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
+  padding:var(--panel-pad); margin:0 0 var(--panel-gap);
+}
+.sg-panel-head{
+  display:flex; align-items:center; justify-content:space-between;
+  gap:var(--space-6); flex-wrap:wrap; margin:0 0 var(--space-6);
+}
+.sg-panel-head .sg-panel-title,
+.sg-panel > .hub-section-title:first-child{margin:0;}
+.sg-panel-title{font-size:var(--text-base); font-weight:600; color:var(--text-primary);}
+.sg-panel-actions{display:flex; gap:var(--space-4); align-items:center; flex-wrap:wrap;}
+/* Collapsed creation form: the summary is the panel head. */
+details.sg-panel-collapse > summary{
+  cursor:pointer; font-size:var(--text-base); font-weight:600;
+  color:var(--text-primary); list-style-position:inside;
+}
+details.sg-panel-collapse > summary:hover{color:var(--accent);}
+details.sg-panel-collapse > summary:focus-visible{
+  outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--radius-4);
+}
+details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
+/* Existing section classes join the panel system so surfaces that
+   already group by section get separation without markup churn.
+   Nested sections flatten — a panel inside a panel is just a group. */
+.lib-section,.kn-section{
+  background:var(--panel-bg); border:1px solid var(--panel-border);
+  border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
+  padding:var(--panel-pad); margin:0 0 var(--panel-gap);
+}
+.lib-section .lib-section,.kn-section .kn-section,
+.sg-panel .lib-section,.sg-panel .kn-section{
+  background:none; border:none; box-shadow:none; padding:0;
+  margin:var(--space-8) 0 0;
+}
+.lib-section .lib-section:first-child,.sg-panel .lib-section:first-child{margin-top:0;}
+/* Hints label, they do not narrate: cap the measure so a hint reads
+   as a caption beside its control, not a paragraph block. */
+.sg-panel .settings-hint,.lib-section .settings-hint,.kn-section .settings-hint{max-width:72ch;}
+/* Skeleton loading (knowledge graph first; reusable anywhere). */
+.sg-skeleton{display:flex; flex-direction:column; gap:var(--space-5); padding:var(--panel-pad);}
+.sg-skeleton-line{
+  height:var(--space-7); border-radius:var(--radius-4);
+  background:var(--surface-sunken); animation:sg-skeleton-pulse 1.4s var(--ease) infinite alternate;
+}
+.sg-skeleton-line:nth-child(2){width:72%;}
+.sg-skeleton-line:nth-child(3){width:54%;}
+.sg-skeleton-line:nth-child(4){width:64%;}
+@keyframes sg-skeleton-pulse{from{opacity:.45;} to{opacity:1;}}
+@media (prefers-reduced-motion:reduce){.sg-skeleton-line{animation:none;}}
+body[data-reduce-motion] .sg-skeleton-line{animation:none;}
+/* Empty state with the filling action in place. */
+.sg-empty{
+  display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-5);
+  padding:var(--space-6) 0;
+}
+.sg-empty p{margin:0; color:var(--text-secondary); font-size:var(--text-sm);}
+.sg-empty-actions{display:flex; gap:var(--space-4); flex-wrap:wrap;}
+/* Knowledge graph: content-first height, collapsed when empty so the
+   landing is the actions, not a blank 480px panel. */
+.kn-graph{height:min(480px,58vh);}
+.kn-graph-wrap .sg-skeleton{position:absolute; inset:0; justify-content:center;}
+.kn-graph-wrap.is-loading .kn-graph{visibility:hidden;}
+.kn-graph-wrap.is-empty .kn-graph{height:calc(var(--space-24) * 2);}
+.kn-graph-wrap.is-empty .kn-graph-controls{display:none;}
+@media (max-width:760px){
+  .sg-panel,.lib-section,.kn-section{padding:var(--space-7);}
+  .sg-panel-head{align-items:flex-start;}
+}

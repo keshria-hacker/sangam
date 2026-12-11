@@ -73,10 +73,7 @@ export async function renderAgentHub(bodyEl) {
         <details class="advanced-section">
           <summary>Advanced: run shape</summary>
         <h3 class="sp-section-title"><i class="fa-solid fa-diagram-project"></i> Run mode &amp; task plan</h3>
-        <p class="settings-hint">Pick how a run is shaped before you start it: a single agent,
-          one fresh agent per task (tasks run in order, each reviewed before the next),
-          a team inbox run that drains its inbox first, or a step-by-step run with blocking edges.
-          Previewing a plan below runs no agent and changes nothing — it only shows the order.</p>
+        <p class="settings-hint">Previewing a plan runs no agent — it only shows the order.</p>
         <label class="settings-hint">Run mode
           <select id="hubRunMode" class="provider-key-input">
             <option value="single">Single agent</option>
@@ -95,12 +92,17 @@ export async function renderAgentHub(bodyEl) {
       <div id="hubFormWrap"></div>
       <div id="hubBuilderWrap"></div>
       <!-- P4-A4 (F-P2-25): your agents first, the catalogue second. -->
-      <h4 class="hub-section-title">My agents</h4>
-      <div class="hub-grid" id="hubMine"><p class="settings-hint" role="status">Loading agents…</p></div>
-      <h4 class="hub-section-title">Built-in agents</h4>
-      <div class="hub-grid" id="hubBuiltins"></div>
-      <h4 class="hub-section-title">Agent templates</h4>
-      <p class="settings-hint">Curated starter personas across engineering, testing, security and research. Instantiate one to create a ready-made agent you can edit and run.</p>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">My agents</h4></div>
+        <div class="hub-grid" id="hubMine"><p class="settings-hint" role="status">Loading agents…</p></div>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Built-in agents</h4></div>
+        <div class="hub-grid" id="hubBuiltins"></div>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Agent templates</h4></div>
+        <p class="settings-hint">Starter personas. Instantiate one to create an agent you can edit and run.</p>
       <div class="lib-prompt-controls">
         <label>Division
           <select id="hubTemplateDivision" class="provider-key-input" aria-label="Template division">
@@ -112,13 +114,18 @@ export async function renderAgentHub(bodyEl) {
           </select>
         </label>
       </div>
-      <div class="hub-grid" id="hubTemplates"><p class="settings-hint" role="status">Loading templates…</p></div>
-      <h4 class="hub-section-title">Repository workers</h4>
-      <p class="settings-hint">Nine ready-made repo agents. Their output always waits for your click — a draft change, review or reply is never pushed, posted or merged by the agent (every tool call asks first).</p>
-      <div class="hub-grid" id="hubRepoTemplates"><p class="settings-hint" role="status">Loading repository workers…</p></div>
-      <h4 class="hub-section-title">Monday routines</h4>
-      <p class="settings-hint">Routine templates create a disabled Monday 09:00 UTC automation — nothing runs until you enable it in Automations.</p>
-      <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
+        <div class="hub-grid" id="hubTemplates"><p class="settings-hint" role="status">Loading templates…</p></div>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Repository workers</h4></div>
+        <p class="settings-hint">Output always waits for your click — nothing is pushed or merged by the agent.</p>
+        <div class="hub-grid" id="hubRepoTemplates"><p class="settings-hint" role="status">Loading repository workers…</p></div>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Monday routines</h4></div>
+        <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Automations.</p>
+        <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
+      </div>
       <div id="hubRunWrap"></div>
     </div>`;
 

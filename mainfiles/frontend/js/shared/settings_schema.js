@@ -55,7 +55,7 @@ export const SETTINGS_SCHEMA = [
               { v: 'contrast', l: 'High contrast' }],
     default: 'dark', category: 'appearance' },
   { key: 'density', label: 'Density', description: 'UI spacing density.', type: 'select',
-    options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }],
+    options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }, { v: 'roomy', l: 'Roomy' }],
     default: 'comfortable', category: 'appearance' },
   { key: 'accentColor', label: 'Accent color', description: 'Choose the accent used for controls and links.', type: 'select',
     options: [{ v: 'amber', l: 'Amber' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }],
