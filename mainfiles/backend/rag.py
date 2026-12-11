@@ -233,7 +233,8 @@ def chunk_text(
 # Indexing
 # ---------------------------------------------------------------------------
 
-def index_document(file_id: str, text: str, filename: str) -> int:
+def index_document(file_id: str, text: str, filename: str,
+                   chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> int:
     """
     Chunk, embed, and store *text* in the vector index.
 
@@ -254,7 +255,7 @@ def index_document(file_id: str, text: str, filename: str) -> int:
         back to full-text stuffing).
     """
     try:
-        chunks = chunk_text(text)
+        chunks = chunk_text(text, chunk_size=chunk_size, overlap=overlap)
         if not chunks:
             return 0
 

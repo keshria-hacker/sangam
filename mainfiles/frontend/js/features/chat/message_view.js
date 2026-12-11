@@ -13,6 +13,7 @@ import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 import { openShareDialog } from '../sidebar/chat_sharing.js';
 import { isDataChartMime, renderDataChart } from './data_chart.js';
+import { getSetting } from '../../shared/settings_store.js';
 
 const pendingChatActions = new WeakMap();
 const renderedCharts = new WeakMap();
@@ -1002,10 +1003,10 @@ function buildMessageNode(msg, {
     node.setAttribute('role', 'article');
     node.setAttribute('aria-label', `Your message, ${formatTime(msg.created_at)}`);
     node.innerHTML = `
-      <div class="msg-avatar" aria-hidden="true"><i class="fa-solid fa-user" aria-hidden="true"></i></div>
+      <div class="msg-avatar" aria-hidden="true">${getSetting('profileAvatar') ? escapeHtml(getSetting('profileAvatar')) : '<i class="fa-solid fa-user" aria-hidden="true"></i>'}</div>
       <div class="msg-body">
-        <div class="msg-meta"><span class="msg-author" data-test-id="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
-        <div class="msg-content">${escapeHtml(msg.content)}</div>
+        <div class="msg-meta"><span class="msg-author" data-test-id="msg-author">${escapeHtml(getSetting('displayUsername') === true && getSetting('displayName') ? getSetting('displayName') : 'You')}</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
+        <div class="msg-content">${getSetting('renderUserMarkdown') === true ? renderMarkdown(msg.content) : escapeHtml(msg.content)}</div>
         ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
           <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
@@ -1196,7 +1197,7 @@ function buildMessageNode(msg, {
         ${msg.response_time != null ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>
       ${stateStripHtml}
-      <article class="assistant-response" data-test-id="assistant-response">${msg.content ? renderMarkdown(msg.content) : ""}</article>
+      <article class="assistant-response" data-test-id="assistant-response">${msg.content ? (getSetting('renderAssistantMarkdown') === false ? escapeHtml(msg.content) : renderMarkdown(msg.content)) : ""}</article>
       ${toolCallsHtml}
       ${citationsHtml}
       ${promptSourcesMarkup(sources.filter(isPromptSource))}

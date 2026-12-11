@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
 from loguru import logger
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -416,6 +417,49 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
 async def current_user(request: Request, user: User = Depends(get_current_user)):
     """Return current user info. Also used as a session-liveness check."""
     return {"username": user.username, "authenticated": True, "session_from": "cookie" if request.cookies.get(AUTH_COOKIE_NAME) else "header"}
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+@router.post("/change-password")
+async def change_password(payload: ChangePasswordIn, request: Request,
+                          authorization: str | None = Header(default=None),
+                          db: AsyncSession = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    """P7-11b: change password in settings. Verifies the current
+    password, applies the same strength rules as registration, rotates
+    the salt, and signs out every OTHER session (this one stays)."""
+    if not hmac.compare_digest(
+            user.password_hash, _hash_password(payload.current_password, user.password_salt)):
+        raise HTTPException(401, "Current password is incorrect.")
+    pw = payload.new_password
+    if len(pw) < 10:
+        raise HTTPException(422, "Password must be at least 10 characters long.")
+    if not any(c.isupper() for c in pw):
+        raise HTTPException(422, "Password must contain at least one uppercase letter.")
+    if not any(c.islower() for c in pw):
+        raise HTTPException(422, "Password must contain at least one lowercase letter.")
+    if not any(c.isdigit() for c in pw):
+        raise HTTPException(422, "Password must contain at least one digit.")
+    if hmac.compare_digest(user.password_hash, _hash_password(pw, user.password_salt)):
+        raise HTTPException(422, "New password must differ from the current password.")
+    user.password_salt = secrets.token_hex(16)
+    user.password_hash = _hash_password(pw, user.password_salt)
+    current_token = request.cookies.get(AUTH_COOKIE_NAME)
+    if not current_token and authorization and authorization.lower().startswith("bearer "):
+        current_token = authorization[7:].strip()
+    current_hash = _hash_token(current_token) if current_token else None
+    revoked = 0
+    result = await db.execute(select(AuthSession).where(AuthSession.user_id == user.id))
+    for session in result.scalars().all():
+        if session.token_hash != current_hash:
+            await db.delete(session)
+            revoked += 1
+    await db.commit()
+    return {"message": "Password changed.", "other_sessions_revoked": revoked}
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordOut)

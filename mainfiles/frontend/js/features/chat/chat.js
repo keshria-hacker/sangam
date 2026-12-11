@@ -1047,7 +1047,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     } else {
       sendBtn.classList.remove('hidden');
       stopBtn.classList.add('hidden');
-      if (isPinned) document.title = 'Sangam — Universal AI Chat Platform';
+      if (isPinned) {
+        // P7-11b: chat title in tab (setting-gated).
+        const chat = getChats?.().find((c) => c.id === getActiveChatId());
+        document.title = getSetting('displayChatTitleInTab') !== false && chat?.title
+          ? `${chat.title} — Sangam` : 'Sangam — Universal AI Chat Platform';
+        onReplyFinished();
+      }
     }
   }
 
@@ -1857,8 +1863,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         || [...composerDrafts.values()].some((draft) => draft.files.includes(placeholder));
       if (!retained()) continue;
       try {
+        // P7-11b: optional client-side image compression on attach.
+        let uploadFile = file;
+        if (placeholder.isImage && getSetting('imageCompression') === true
+            && typeof createImageBitmap === 'function') {
+          try {
+            const bitmap = await createImageBitmap(file);
+            const maxW = Number(getSetting('imageMaxWidth')) || 1600;
+            if (bitmap.width > maxW) {
+              const canvas = document.createElement('canvas');
+              canvas.width = maxW;
+              canvas.height = Math.round(bitmap.height * maxW / bitmap.width);
+              canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+              const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+              if (blob) uploadFile = new File([blob], placeholder.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' });
+            }
+          } catch { /* compression is best-effort; original uploads */ }
+        }
         const form = new FormData();
-        form.append('file', file, placeholder.name);
+        form.append('file', uploadFile, placeholder.name);
         const endpoint = placeholder.isImage ? '/media/upload' : '/files';
         const res = await apiFetch(endpoint, { method: 'POST', body: form });
         const data = await res.json();
@@ -2317,9 +2340,133 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     input.focus();
   }
 
+
+  // ---- P7-11b preference behaviours --------------------------------
+  let lastFinishedReply = '';
+  function onReplyFinished() {
+    const last = getMessages().at(-1);
+    if (!last || last.role !== 'assistant' || !last.content
+        || last.content === lastFinishedReply) return;
+    lastFinishedReply = last.content;
+    if (getSetting('hapticFeedback') === true) navigator.vibrate?.(30);
+    if (getSetting('autoCopyResponse') === true) {
+      void copyReplyText(last.content).then(() =>
+        showToast({ type: 'success', title: 'Reply copied' })).catch(() => {});
+    }
+    if (getSetting('notificationSound') === true && document.hidden) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator(); const gain = ctx.createGain();
+        osc.frequency.value = 880; gain.gain.value = 0.05;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + 0.18);
+      } catch { /* sound is best-effort */ }
+    }
+    // Title/tags auto-generation once a saved chat has its first reply
+    // and still carries the first-message title.
+    const chatId = getActiveChatId();
+    if (chatId && !temporaryMode
+        && (getSetting('titleAutoGeneration') !== false
+            || getSetting('tagsAutoGeneration') !== false)
+        && getMessages().filter((m) => m.role === 'assistant').length === 1) {
+      void apiPost(`/chats/${encodeURIComponent(chatId)}/auto-title-tags`,
+        { model: getWorkspaceModel()?.id || null }).then(async (res) => {
+        const data = await res.json();
+        if (data.title && getSetting('displayChatTitleInTab') !== false && isPinned) {
+          document.title = `${data.title} — Sangam`;
+        }
+        if (isPinned) {
+          const sidebar = await import('../sidebar/sidebar.js');
+          sidebar.renderChatHistory(document.getElementById('searchChats')?.value || '');
+        }
+      }).catch(() => {});
+    }
+  }
+  async function copyReplyText(text) {
+    if (getSetting('copyFormattedText') === true && window.ClipboardItem) {
+      const html = renderMarkdown(text);
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+      })]);
+    } else {
+      await navigator.clipboard.writeText(text);
+    }
+  }
+  function initPreferenceBehaviours(signal) {
+    // Default model for new chats + temporary-by-default.
+    const defaultModel = String(getSetting('defaultModel') || '');
+    if (defaultModel && !getActiveChatId()) {
+      const model = getModels().find((m) => m.id === defaultModel);
+      if (model) { if (isPinned) selectModel(model, { silent: true }); else setWorkspaceModelId(defaultModel); }
+    }
+    if (getSetting('temporaryChatByDefault') === true && !getActiveChatId() && !temporaryMode) {
+      void setTemporaryMode(true);
+    }
+    // Floating quick actions over a text selection in replies.
+    document.addEventListener('selectionchange', () => {
+      document.querySelector('.floating-quick-actions')?.remove();
+      if (getSetting('floatingQuickActions') === false) return;
+      const selection = window.getSelection();
+      const text = selection?.toString().trim();
+      if (!text || text.length < 3 || !selection.rangeCount) return;
+      const node = selection.anchorNode?.parentElement;
+      if (!node?.closest?.('.msg')) return;
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      const bar = document.createElement('div');
+      bar.className = 'floating-quick-actions';
+      bar.style.left = `${Math.max(8, rect.left)}px`;
+      bar.style.top = `${Math.max(8, rect.top - 42)}px`;
+      let custom = [];
+      try { custom = JSON.parse(getSetting('customQuickActions') || '[]'); } catch { custom = []; }
+      const actions = [
+        { label: 'Ask', prompt: `About this:\n\n{{CONTENT}}\n\n` },
+        { label: 'Explain', prompt: 'Explain this simply:\n\n{{CONTENT}}' },
+        ...(Array.isArray(custom) ? custom.slice(0, 6) : []),
+      ];
+      for (const action of actions) {
+        if (!action?.label || !action?.prompt) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.textContent = String(action.label).slice(0, 40);
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          elements.messageInput.value = String(action.prompt).replaceAll('{{CONTENT}}', text);
+          autoResizeTextarea(); elements.messageInput.focus(); bar.remove();
+        });
+        bar.appendChild(btn);
+      }
+      document.body.appendChild(bar);
+    }, { signal });
+    // Chat hover previews in history lists.
+    document.addEventListener('mouseover', (event) => {
+      document.querySelector('.chat-hover-preview')?.remove();
+      if (getSetting('chatHoverPreviews') === false) return;
+      const item = event.target.closest?.('[data-chat-id]');
+      if (!item) return;
+      const chat = getChats?.().find((c) => c.id === item.dataset.chatId);
+      if (!chat) return;
+      const preview = document.createElement('div');
+      preview.className = 'chat-hover-preview';
+      const rect = item.getBoundingClientRect();
+      preview.style.left = `${rect.right + 10}px`;
+      preview.style.top = `${rect.top}px`;
+      preview.textContent = [chat.title,
+        chat.key_topics?.length ? `Tags: ${chat.key_topics.join(', ')}` : '',
+        chat.model ? `Model: ${chat.model}` : ''].filter(Boolean).join(' · ');
+      document.body.appendChild(preview);
+      item.addEventListener('mouseleave', () => preview.remove(), { once: true });
+    }, { signal });
+    // Collapse-code-blocks: click a collapsed block to expand it.
+    elements.messages?.addEventListener('click', (event) => {
+      const pre = event.target.closest?.('pre');
+      if (pre && getSetting('collapseCodeBlocks') === true) pre.classList.toggle('pref-expanded');
+    }, { signal });
+  }
+
   async function loadFollowupChips(chatId) {
     const box = elements.followups;
     if (!box || getActiveChatId() !== chatId || temporaryMode) return;
+    if (getSetting('followUpAutoGeneration') === false) { box.hidden = true; return; }
     const last = getMessages().at(-1);
     if (!last || last.role !== 'assistant' || getIsGenerating()) {
       box.hidden = true;
@@ -2337,7 +2484,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         chip.textContent = text;
         chip.title = data.source === 'model' ? 'Suggested follow-up' : 'Suggested follow-up (from the reply itself)';
         chip.addEventListener('click', () => {
-          box.hidden = true;
+          if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
+          if (getSetting('insertFollowUpToInput') === true) {
+            elements.messageInput.value = text;
+            autoResizeTextarea();
+            elements.messageInput.focus();
+            return;
+          }
           if (getIsGenerating()) { queueFollowUp(text); return; }
           elements.messageInput.value = text;
           autoResizeTextarea();
@@ -4596,6 +4749,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.messageInput?.addEventListener('paste', (event) => {
       const clipboard = event.clipboardData;
       if (!clipboard) return;
+      // P7-11b: paste large text as a file (Ctrl+Shift+V bypass is the
+      // browser's plain-paste; here a held Shift on paste also bypasses).
+      const pastedText = clipboard.getData('text/plain') || '';
+      const threshold = Number(getSetting('pasteLargeTextThreshold')) || 8000;
+      if (getSetting('pasteLargeTextAsFile') !== false && !event.shiftKey
+          && pastedText.length > threshold && !clipboard.files.length) {
+        event.preventDefault();
+        const file = new File([pastedText], 'pasted-text.txt', { type: 'text/plain' });
+        handleFileSelection([file]);
+        showToast({ type: 'info', title: 'Large paste attached as a file',
+          message: `${pastedText.length.toLocaleString()} characters. Shift+paste keeps it inline.` });
+        return;
+      }
       const files = clipboard.files.length ? [...clipboard.files]
         : [...clipboard.items].filter((item) => item.kind === 'file').map((item) => item.getAsFile()).filter(Boolean);
       if (!files.length) return;
@@ -4715,6 +4881,28 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     import('../composer/slash.js').then((m) => {
       m.initSlashMenu(elements.messageInput, signal, { workspaceCommands });
     }).catch(() => {});
+    // P7-11b: @/#/$/: triggers + ghost Tab completion.
+    import('../composer/triggers.js').then((m) => {
+      m.initComposerTriggers(elements.messageInput, signal, {
+        onModel: (modelId) => {
+          const model = getModels().find((item) => item.id === modelId);
+          if (!model) return;
+          if (isPinned) selectModel(model); else setWorkspaceModelId(modelId);
+          showToast({ type: 'info', title: `Model: ${model.name || modelId}` });
+        },
+        onUrl: async (url) => {
+          try {
+            await apiPost('/knowledge/ingest-url', { url });
+            showToast({ type: 'success', title: 'URL added to knowledge' });
+          } catch (err) { showError(err, 'Could not ingest that URL'); }
+        },
+      });
+    }).catch(() => {});
+    import('../composer/ghost.js').then((m) => {
+      m.initGhostCompletion(elements.messageInput, signal,
+        { getModel: () => getWorkspaceModel()?.id || null });
+    }).catch(() => {});
+    initPreferenceBehaviours(signal);
     autoResizeTextarea();
   }
 

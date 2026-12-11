@@ -909,16 +909,34 @@ async def chat_stream(  # noqa: PLR0912
                 # sources (follow-up reuse) keep the refusal. The
                 # explicit set is intersected with the owner-visible
                 # pool above, so scoping is unchanged.
+                # P7-11b: user retrieval tuning (TopK) bounds the fetch.
+                _tuning_top_k = RAG_TOP_K
+                _rag_template = ""
+                _upload_mode = "relevant"
+                try:
+                    from ..models import UserPreference as _UP
+                    from ..preferences import resolve_retrieval_tuning as _resolve_tuning
+                    _pref_row = await db.get(_UP, current_user.id)
+                    _blob = json.loads(_pref_row.settings_json) if _pref_row and _pref_row.settings_json else {}
+                    if isinstance(_blob, dict):
+                        _tuning_top_k = _resolve_tuning(_blob)["retrievalTopK"]
+                        _rag_template = str(_blob.get("ragTemplate") or "")
+                        _upload_mode = str(_blob.get("defaultUploadMode") or "relevant")
+                except Exception:  # noqa: BLE001 — tuning must never break chat
+                    pass
                 try:
                     _corrective = retrieve_corrective_chunks(
                         last_user_msg, [file.id for file in files],
-                        top_k=RAG_TOP_K,
+                        top_k=_tuning_top_k,
                         explicit_file_ids=explicit_file_ids
                         & {file.id for file in files})
                 except Exception:  # noqa: BLE001 — grading must never break chat
                     _corrective = {"chunks": [], "grade": "weak",
                                    "answered": False}
                 rag_chunks = _corrective["chunks"] if _corrective["answered"] else []
+                if _upload_mode == "full":  # P7-11b: full-text upload mode
+                    rag_chunks = []
+                    _rag_refused = False
                 _rag_refused = bool(_corrective["chunks"]) and not _corrective["answered"]
             finally:
                 stage_timings.stop("retrieval_ms")
@@ -975,6 +993,12 @@ async def chat_stream(  # noqa: PLR0912
                     if f.extracted_text:
                         provenance.mark_used(f"doc:{f.id}", "document", f.filename,
                                              reason="Excerpt from extracted text", message=latest_prompt)
+            if file_context and _rag_template and "{{CONTEXT}}" in _rag_template:
+                # P7-11b: user RAG template wraps the retrieved context;
+                # the untrusted-content scan/wrap below still applies.
+                file_context = _rag_template.replace(
+                    "{{CONTEXT}}", file_context).replace(
+                    "{{QUERY}}", last_user_msg if messages else "")
             if file_context:
                 # SG-0143/SG-0144 (D-S5): retrieved document text is
                 # untrusted — scan it, warn on injection patterns (reasons
@@ -1465,6 +1489,25 @@ async def chat_stream(  # noqa: PLR0912
                 messages.insert(0, _glossary_msg)
         except Exception as exc:  # noqa: BLE001 — glossary must never break chat
             logger.warning("Project glossary injection failed: %s", exc)
+    # P7-11b: account system prompt — precedence: application policy >
+    # project > account > chat instructions (inserted after this, so
+    # the chat's own instructions are the closest user guidance).
+    try:
+        from ..models import UserPreference as _UP2
+        _pref2 = await db.get(_UP2, current_user.id)
+        _blob2 = json.loads(_pref2.settings_json) if _pref2 and _pref2.settings_json else {}
+        _account_prompt = str(_blob2.get("accountSystemPrompt") or "").strip() \
+            if isinstance(_blob2, dict) else ""
+        _profile_bio = str(_blob2.get("profileBio") or "").strip() \
+            if isinstance(_blob2, dict) else ""
+        _account_parts = [t for t in (_account_prompt,
+                                      f"About the user: {_profile_bio}" if _profile_bio else "") if t]
+        if _account_parts:
+            messages.insert(0, {"role": "system", "content": (
+                "The user's account-level preferences apply subject to "
+                "application policy.\n\n" + "\n\n".join(_account_parts))})
+    except Exception:  # noqa: BLE001 — preferences must never break chat
+        pass
     if chat.instructions:
         messages.insert(next((i for i, message in enumerate(messages) if message["role"] != "system"), len(messages)), {
             "role": "system",

@@ -9,6 +9,7 @@ import { getSetting, setSetting, startSettingsSync } from '../../shared/settings
 import { applyThemeTokens } from '../../shared/theme_tokens.js';
 import { CODE_THEME_URLS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
+import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
 
 console.log('[Module] settings/appearance.js loaded');
 
@@ -21,7 +22,7 @@ export function applyAppearance() {
   const effective = theme === 'system'
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     : theme;
-  root.setAttribute('data-theme', effective === 'contrast' ? 'dark' : effective);
+  root.setAttribute('data-theme', effective === 'contrast' ? 'dark' : effective); // oled keeps its own token set
   root.toggleAttribute('data-high-contrast', effective === 'contrast');
   root.dataset.accent = getSetting('accentColor');
   root.dataset.fontFamily = getSetting('fontFamily');
@@ -54,13 +55,90 @@ export function applyAppearance() {
   applyThemeTokens(getSetting('customThemeTokens'));
 }
 
+
+// P7-11b: every preference key is applied as body[data-pref-<kebab>] so
+// CSS + chat behaviours share one source of truth; theme keys also set
+// CSS vars (UI scale, any-installed-font, chat background, banner).
+const PREF_KEYS = SETTINGS_SCHEMA.map((d) => d.key);
+function kebab(key) { return key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()); }
+function safeFont(name) {
+  const clean = String(name || '').replace(/[^a-zA-Z0-9 \-]/g, '').trim().slice(0, 80);
+  return clean ? `'${clean}', ` : '';
+}
+export function applyPreferences() {
+  for (const key of PREF_KEYS) {
+    const value = getSetting(key);
+    if (value === undefined || value === null) continue;
+    document.body.dataset['pref' + key[0].toUpperCase() + key.slice(1)] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
+    document.body.setAttribute(`data-pref-${kebab(key)}`,
+      typeof value === 'object' ? JSON.stringify(value) : String(value));
+  }
+  const scale = Number(getSetting('uiScale')) || 1;
+  document.body.style.setProperty('--ui-scale', String(scale));
+  document.documentElement.style.fontSize = `${Math.round(16 * scale)}px`;
+  const font = safeFont(getSetting('customFontFamily'));
+  if (font) document.body.style.setProperty('--font-body', `${font}ui-sans-serif, system-ui, sans-serif`);
+  else document.body.style.removeProperty('--font-body');
+  const mono = safeFont(getSetting('monoFontFamily'));
+  if (mono) document.body.style.setProperty('--font-mono', `${mono}ui-monospace, monospace`);
+  else document.body.style.removeProperty('--font-mono');
+  document.body.style.setProperty('--chat-bg-opacity', String(getSetting('chatBackgroundOpacity') ?? 0.35));
+  document.body.style.setProperty('--chat-bg-blur', `${Number(getSetting('chatBackgroundBlur')) || 0}px`);
+  const img = String(getSetting('chatBackgroundImage') || '').trim();
+  if (/^(https?:|data:image\/|\/)/.test(img)) {
+    document.body.style.setProperty('--chat-bg-image', `url("${img.replace(/"/g, '')}")`);
+  } else document.body.style.removeProperty('--chat-bg-image');
+  applyAnnouncementBanner();
+}
+function applyAnnouncementBanner() {
+  const text = String(getSetting('announcementBanner') || '').trim();
+  let banner = document.getElementById('announcementBanner');
+  if (!text || sessionStorage.getItem('sangam:banner-dismissed') === text) {
+    banner?.remove(); return;
+  }
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'announcementBanner';
+    banner.className = 'announcement-banner';
+    banner.setAttribute('role', 'status');
+    document.body.prepend(banner);
+  }
+  banner.dataset.type = getSetting('announcementBannerType') || 'info';
+  banner.textContent = text;
+  const close = document.createElement('button');
+  close.type = 'button'; close.textContent = '✕'; close.setAttribute('aria-label', 'Dismiss announcement');
+  close.addEventListener('click', () => {
+    sessionStorage.setItem('sangam:banner-dismissed', text); banner.remove();
+  });
+  banner.appendChild(close);
+}
+let versionChecked = false;
+async function checkVersionNotices() {
+  if (versionChecked) return; versionChecked = true;
+  try {
+    const res = await fetch('/api/version');
+    if (!res.ok) return;
+    const data = await res.json();
+    const version = String(data.version || '');
+    if (!version) return;
+    const seen = localStorage.getItem('sangam:seen-version');
+    if (seen && seen !== version && getSetting('whatsNewOnLogin') !== false) {
+      showToast({ type: 'info', title: `Sangam ${version}`, message: "What's new is in Settings → About → Changelog." });
+    } else if (seen && seen !== version && getSetting('updateToasts') !== false) {
+      showToast({ type: 'info', title: `Updated to Sangam ${version}` });
+    }
+    localStorage.setItem('sangam:seen-version', version);
+  } catch { /* offline: no notice, honestly */ }
+}
+
 // REF-4 (D-REF-13): the toggle cycles all four themes in stored-value
 // order — Dark → Light → System → High contrast — and names the new theme
 // in a toast. The old implementation read the *effective* data-theme
 // attribute and wrote only 'light'/'dark', silently destroying a stored
 // 'system'/'contrast' choice on the first click (plan §8 S3).
-const THEME_CYCLE = ['dark', 'light', 'system', 'contrast'];
-const THEME_LABELS = { dark: 'Dark', light: 'Light', system: 'System', contrast: 'High contrast' };
+const THEME_CYCLE = ['dark', 'light', 'system', 'contrast', 'oled'];
+const THEME_LABELS = { dark: 'Dark', light: 'Light', system: 'System', contrast: 'High contrast', oled: 'OLED black' };
 
 /** Toggle theme (header button + Ctrl+Shift+T): cycle all four themes. */
 export function toggleTheme() {
@@ -73,6 +151,8 @@ export function toggleTheme() {
 /** Bind the header theme toggles; re-apply appearance on any settings change. */
 export function initAppearance() {
   applyAppearance();
+  applyPreferences();
+  checkVersionNotices();
   if (wired) return;
   wired = true;
   // D-SB-2: the theme toggle is the mobile-topbar button only now (the
@@ -90,6 +170,7 @@ export function initAppearance() {
   });
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
+    applyPreferences();
     if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion', 'customThemeTokens'].includes(key)) {
       applyAppearance();
     }

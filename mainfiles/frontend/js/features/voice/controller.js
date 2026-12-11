@@ -216,6 +216,10 @@ async function sendForTranscription() {
       input.value = input.value + (needsSpace ? ' ' : '') + text;
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.focus();
+      // P7-11b: auto-send after transcription (opt-in).
+      if (getSetting('voiceAutoSend') === true) {
+        document.querySelector('[data-chat-field="sendBtn"], #sendBtn')?.click();
+      }
     }
   } catch (err) {
     showToast({

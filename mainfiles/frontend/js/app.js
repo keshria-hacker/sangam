@@ -429,6 +429,17 @@ export async function startApplication() {
   } catch (e) { console.warn('[settings] startup load failed', e); }
   // Apply saved appearance settings (theme/font/density from settings store)
   applyAppearance();
+  // P7-11b: landing page mode (overview default / chat / search).
+  try {
+    const { getSetting: _gs } = await import('./shared/settings_store.js');
+    const landing = _gs('landingMode');
+    if (landing === 'chat') {
+      document.querySelector('[data-chat-field="messageInput"]')?.focus();
+    } else if (landing === 'search') {
+      document.dispatchEvent(new KeyboardEvent('keydown',
+        { key: 'k', ctrlKey: true, bubbles: true }));
+    }
+  } catch { /* landing preference is best-effort */ }
 
   // i18n: apply the language setting
   try { setLang(getSetting('language') || 'en'); } catch {}

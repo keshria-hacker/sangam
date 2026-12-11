@@ -1,0 +1,193 @@
+/**
+ * Composer triggers (P7-11b): @ models/context, # knowledge/URL,
+ * $ skills, : emoji. Ideas adapted from the reference checklist;
+ * Sangam-native code.
+ *
+ * - `@model` switches the workspace model (callback), `@chat:` /
+ *   `@file:` insert a context reference token the user can see/edit.
+ * - `#knowledge` inserts a knowledge reference; `#https://…` offers
+ *   URL ingestion via callback.
+ * - `$skill` inserts the skill invocation text.
+ * - `:emoji` inserts the emoji character.
+ * Keyboard mirrors the slash menu: ↑↓, Enter/Tab select, Esc close.
+ */
+import { escapeHtml } from '../../shared/utils.js';
+import { apiFetch } from '../../shared/http.js';
+import { getModels } from '../../core/state.js';
+
+console.log('[Module] composer/triggers.js loaded');
+
+export const EMOJI = [
+  ['smile', '😊'], ['laugh', '😂'], ['heart', '❤️'], ['thumbs-up', '👍'],
+  ['thumbs-down', '👎'], ['fire', '🔥'], ['star', '⭐'], ['check', '✅'],
+  ['cross', '❌'], ['warning', '⚠️'], ['idea', '💡'], ['rocket', '🚀'],
+  ['eyes', '👀'], ['thinking', '🤔'], ['party', '🎉'], ['pray', '🙏'],
+  ['clap', '👏'], ['wave', '👋'], ['ok', '👌'], ['100', '💯'],
+  ['book', '📚'], ['code', '💻'], ['bug', '🐛'], ['sparkles', '✨'],
+];
+
+let skillsCache = null;
+async function loadSkills() {
+  if (skillsCache) return skillsCache;
+  try {
+    const data = await (await apiFetch('/skills')).json();
+    const list = Array.isArray(data) ? data : (data.skills || data.items || []);
+    skillsCache = list.map((s) => ({
+      name: String(s.name || s.title || s.id || ''),
+      desc: String(s.description || ''),
+    })).filter((s) => s.name);
+  } catch { skillsCache = []; }
+  return skillsCache;
+}
+
+let knowledgeCache = null;
+async function loadKnowledge() {
+  if (knowledgeCache) return knowledgeCache;
+  try {
+    const data = await (await apiFetch('/knowledge/watched-folders')).json();
+    const list = Array.isArray(data) ? data : (data.folders || data.sources || []);
+    knowledgeCache = list.map((f) => ({
+      name: String(f.name || f.label || f.path || f.id || ''),
+      desc: 'Watched knowledge folder',
+    })).filter((f) => f.name);
+  } catch { knowledgeCache = []; }
+  return knowledgeCache;
+}
+
+/** Pure matcher (exported for tests): trigger char + query at cursor. */
+export function matchTrigger(beforeCursor) {
+  const match = /(?:^|\s)([@#$:])([a-zA-Z0-9._\-/]*)$/.exec(beforeCursor || '');
+  if (!match) return null;
+  // ':' only for emoji words (avoid times/URLs), '$' not for prices.
+  if (match[1] === ':' && !/^[a-z][a-z0-9-]*$/.test(match[2])) return null;
+  if (match[1] === '$' && /^[0-9]/.test(match[2])) return null;
+  return { trigger: match[1], query: match[2].toLowerCase(),
+           start: beforeCursor.length - match[2].length - 1 };
+}
+
+export function initComposerTriggers(textarea, signal, {
+  onModel, onUrl, onReference,
+} = {}) {
+  if (!textarea?.isConnected || signal?.aborted || textarea.dataset.triggersInit === '1') return;
+  textarea.dataset.triggersInit = '1';
+  const composer = textarea.closest('.composer') || textarea.parentElement;
+  const menu = document.createElement('div');
+  menu.className = 'trigger-menu hidden';
+  menu.setAttribute('role', 'listbox');
+  menu.setAttribute('aria-label', 'Composer triggers');
+  composer.appendChild(menu);
+  signal?.addEventListener('abort', () => {
+    menu.remove(); delete textarea.dataset.triggersInit;
+  }, { once: true });
+
+  let items = [];
+  let active = 0;
+  let current = null;
+
+  function close() { menu.classList.add('hidden'); menu.innerHTML = ''; items = []; current = null; }
+  function render() {
+    if (!items.length) { close(); return; }
+    active = Math.max(0, Math.min(active, items.length - 1));
+    menu.innerHTML = items.map((item, i) => `
+      <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option"
+        aria-selected="${i === active}" data-idx="${i}">
+        <span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.desc || '')}</small></span>
+        <span class="slash-item-label">${escapeHtml(item.kind)}</span>
+      </button>`).join('')
+      + '<div class="slash-hint">↑↓ navigate · Enter select · Esc close</div>';
+    menu.classList.remove('hidden');
+    menu.querySelectorAll('.slash-item').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault(); run(items[Number(btn.dataset.idx)]);
+      });
+    });
+  }
+
+  function replaceToken(text) {
+    const value = textarea.value;
+    const pos = textarea.selectionStart ?? value.length;
+    const before = value.slice(0, current.start);
+    const after = value.slice(pos);
+    textarea.value = before + text + after;
+    const next = before.length + text.length;
+    textarea.setSelectionRange(next, next);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.focus();
+  }
+
+  function run(item) {
+    if (!item || !current) return;
+    const trigger = current.trigger;
+    if (item.kind === 'model' && onModel) { replaceToken(''); onModel(item.id); }
+    else if (item.kind === 'url' && onUrl) { replaceToken(''); onUrl(item.id); }
+    else if (trigger === ':') replaceToken(item.id);
+    else if (trigger === '$') replaceToken(`Use the ${item.id} skill: `);
+    else if (trigger === '#') replaceToken(`[knowledge: ${item.id}] `);
+    else replaceToken(`@${item.id} `);
+    if (onReference && item.kind !== 'model') onReference(item);
+    close();
+  }
+
+  async function buildItems(trigger, query) {
+    const q = query.toLowerCase();
+    const hit = (name) => !q || name.toLowerCase().includes(q);
+    if (trigger === '@') {
+      const models = (getModels() || [])
+        .filter((m) => hit(m.id) || hit(m.name || ''))
+        .slice(0, 8)
+        .map((m) => ({ id: m.id, label: `@${m.name || m.id}`, desc: m.id, kind: 'model' }));
+      return [...models,
+        { id: 'chat', label: '@chat', desc: 'Reference another chat as context', kind: 'context' },
+        { id: 'file', label: '@file', desc: 'Reference an attached file', kind: 'context' }]
+        .filter((i) => hit(i.id) || i.kind === 'model');
+    }
+    if (trigger === '#') {
+      const folders = (await loadKnowledge()).filter((f) => hit(f.name)).slice(0, 8)
+        .map((f) => ({ id: f.name, label: `#${f.name}`, desc: f.desc, kind: 'knowledge' }));
+      const urlItem = /^https?:/.test(query)
+        ? [{ id: query, label: `#${query}`, desc: 'Ingest this URL into knowledge', kind: 'url' }]
+        : [{ id: 'url', label: '#https://…', desc: 'Type a URL after # to ingest it', kind: 'knowledge' }];
+      return [...folders, ...urlItem];
+    }
+    if (trigger === '$') {
+      const skills = (await loadSkills()).filter((s) => hit(s.name)).slice(0, 10)
+        .map((s) => ({ id: s.name, label: `$${s.name}`, desc: s.desc, kind: 'skill' }));
+      return skills.length ? skills
+        : [{ id: 'skill', label: '$skill', desc: 'No skills found — add one in Library', kind: 'skill' }];
+    }
+    return EMOJI.filter(([name]) => hit(name)).slice(0, 10)
+      .map(([name, char]) => ({ id: char, label: `${char} :${name}:`, desc: name, kind: 'emoji' }));
+  }
+
+  textarea.addEventListener('input', async () => {
+    const pos = textarea.selectionStart ?? textarea.value.length;
+    const found = matchTrigger(textarea.value.slice(0, pos));
+    if (!found) { close(); return; }
+    current = found;
+    items = await buildItems(found.trigger, found.query);
+    if (current !== found) return; // superseded while loading
+    active = 0;
+    render();
+  }, { signal });
+
+  textarea.addEventListener('keydown', (e) => {
+    if (e.isComposing || menu.classList.contains('hidden')) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      active = (active + 1) % items.length; render();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      active = (active - 1 + items.length) % items.length; render();
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      run(items[active]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      close();
+    }
+  }, { capture: true, signal });
+
+  document.addEventListener('click', (e) => {
+    if (!menu.classList.contains('hidden') && !menu.contains(e.target) && e.target !== textarea) close();
+  }, { signal });
+}

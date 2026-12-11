@@ -37,6 +37,7 @@ import { renderSecuritySection } from './security.js';
 import { renderDistributionSection } from './distribution.js';
 import { renderBudgetsSection } from './budgets.js';
 import { renderPrivacySection } from './privacy.js';
+import { renderProfileSection, renderRetrievalTuningSection } from './preferences_section.js';
 import { renderShortcutsSection } from './shortcuts.js';
 import { renderThemeTokensSection } from './theme_tokens.js';
 import { wireSettingsPortability } from './settings_portability.js';
@@ -57,6 +58,12 @@ async function renderModelCatalogSection(host) {
 }
 
 const CUSTOM_SECTIONS = [
+  { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
+    description: 'Display name, avatar, bio, change password, default and pinned models.',
+    terms: 'profile display name avatar bio password change default model pinned models account' },
+  { id: 'retrieval-tuning', category: 'knowledge', label: 'Retrieval tuning', render: renderRetrievalTuningSection,
+    description: 'TopK, reranker, relevance threshold, BM25 weight, chunking and RAG template with preview.',
+    terms: 'retrieval tuning topk reranker bm25 threshold chunk overlap rag template preview' },
   { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
     description: 'Version, changelog, documentation, credits and support links.',
     terms: 'about version changelog credits documentation support notices' },

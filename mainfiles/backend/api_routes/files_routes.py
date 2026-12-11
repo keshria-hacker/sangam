@@ -628,7 +628,22 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         if extracted:
             # Index before exposing the row so a concurrent delete cannot race
             # a still-running index write. No database write lock is held here.
-            _chunks = await run_in_threadpool(index_document, file_id, extracted, filename)
+            # P7-11b: user chunking settings (chars -> approx tokens).
+            _chunk_size, _chunk_overlap = 500, 100
+            try:
+                import json as _json
+                from ..models import UserPreference as _UP
+                from ..preferences import resolve_retrieval_tuning as _tuning
+                _pref = await db.get(_UP, user.id)
+                _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+                _t = _tuning(_blob if isinstance(_blob, dict) else {})
+                _chunk_size = max(50, _t["chunkSize"] // 4)
+                _chunk_overlap = min(_chunk_size - 1, _t["chunkOverlap"] // 4)
+            except Exception:  # noqa: BLE001 — chunking prefs never block upload
+                pass
+            _chunks = await run_in_threadpool(
+                index_document, file_id, extracted, filename,
+                _chunk_size, _chunk_overlap)
             # P7-3 ledger: local ONNX embedding is a known zero cost.
             if isinstance(_chunks, int) and _chunks > 0:
                 from ..budgets import record_usage as _record_usage

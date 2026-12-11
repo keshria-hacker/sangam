@@ -2,6 +2,7 @@
  * Models feature - Model selection, provider listing, and live model fetching.
  */
 
+import { getSetting } from '../../shared/settings_store.js';
 import { ApiError, getApiBaseUrl, apiFetch, streamChatCompletion } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, bucketFor } from '../../shared/utils.js';
@@ -454,7 +455,11 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
   function render() {
     const focused = list.contains(document.activeElement) ? document.activeElement : null;
     const focusedId = focused?.dataset.modelId;
-    const choices = getModels();
+    // P7-11b: pinned models sort first in the picker.
+    let _pinned = [];
+    try { _pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { _pinned = []; }
+    const choices = [...getModels()].sort((a, b) =>
+      (_pinned.includes(b.id) ? 1 : 0) - (_pinned.includes(a.id) ? 1 : 0));
     list.replaceChildren();
     const status = catalogState === 'loading' ? (choices.length ? 'Refreshing model catalog…' : 'Loading models…')
       : catalogState === 'stale' ? 'Refresh failed. Showing the last loaded catalog.'
