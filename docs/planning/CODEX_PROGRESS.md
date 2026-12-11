@@ -4776,3 +4776,41 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   pins 865 → 869.
 - **Next:** #55 coolify, #37 candidates, deep-extraction second
   passes. Local only, no push.
+
+## 46. Phase F P3-74 — #55 coolify mechanisms (2026-12-11, HEAD `8ff0cb72`)
+
+- Third Phase F batch. #55 coollabsio/coolify (Apache-2.0 — adapt with
+  credit, no names/branding; credit **A106**). Worktree commit
+  cherry-picked onto `10679e75` as `8ff0cb72`, 20 files, +2155/−43.
+  Alembic `d74a55c00174` (35 revisions, single head; metadata 130 → 133
+  tables); 11 new routes. Counts unchanged **729/4/0**. Decisions
+  D-P3-74-1…7 in the batch file before implementing. **#83 Gotify
+  second pass discharged here.**
+- **Backup BUILT**: `backup` automation action in the trigger layer +
+  manual run/list/get/re-verify + Settings Backups section; SQLite
+  online snapshot + Chroma copy-tree, sha256 manifest with per-table
+  row counts, retention prunes only marked folders,
+  restore-into-scratch verification on every backup (verify failure =
+  backup failure), backup events without double-sending; no S3/Docker.
+  **Channels BUILT**: Telegram, Discord, Slack, email on the P3-66
+  model (encrypted secret, masked reads, toggles OFF, send-test,
+  delivery log); Pushover skipped; stub-verified only. **Matrix +
+  hygiene BUILT**: 7 events grouped runs/backups/scheduled_tasks/system
+  per channel (Gotify extended); channel auto-disable after 3
+  consecutive failures; repeat-failure external suppression;
+  scheduled-task auto-disable after 10 consecutive failures (first
+  >24h old) + `system_alert`; one P3-66 pin updated (4→7 events).
+  **Ops strip BUILT** (host CPU/memory/disk + DB health on Runs, honest
+  "unavailable"; no web terminal). **PR-preview SKIPPED with reasons**
+  (D-P3-74-6).
+- Verification: 14 new tests (backup round-trip, tamper detection);
+  neighbours 47 + **128 passed**; mutants each made its test fail,
+  cmp-clean restore; probe **7/7 PASS, 0 page errors** (1 genuine bug
+  found + fixed: status text lost on re-render); ruff clean; slop
+  0 FAIL / 1 WARN; frontend 123/123. Merged-tree (coordinator):
+  **27 passed, 1 skipped**; frontend 123/123; slop 0 FAIL — after
+  re-pinning `settings_custom_sections` 22 → 24. §13.2 rows added,
+  drift pins 869 → 880; ARCHITECTURE re-pinned (35 revisions, head
+  `d74a55c00174`, 133 tables); DUPLICATION_AUDIT regenerated.
+- **Next:** #37 candidates, deep-extraction second passes. Local only,
+  no push.

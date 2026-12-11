@@ -4950,3 +4950,77 @@ slop 0 FAIL. §13.2 rows for the 4 routes added, drift pins 865 → 869.
 
 **Next:** Phase F continues — #55 coolify, #37 candidates,
 deep-extraction second passes. Local only, no push.
+
+## Phase F P3-74 — #55 coolify mechanisms (2026-12-11; HEAD `8ff0cb72`)
+
+Third Phase F batch. #55 coollabsio/coolify (Apache-2.0 — adapt with
+credit, no names/branding; credit **A106**). Worktree commit
+cherry-picked onto `10679e75` as `8ff0cb72`, 20 files, +2155/−43.
+Alembic `d74a55c00174` (chain 35 revisions, single head; metadata
+130 → 133 tables: `notify_channels`, `notify_delivery_attempts`,
+`backup_runs`); 11 new routes. Counts unchanged **729/4/0**. Decisions
+D-P3-74-1…7 in `~/workspace/sangam-perfect/batches/P3-74.md` before
+implementing. **#83 Gotify second pass discharged here** (multi-channel
+notifications built once).
+
+Per item:
+- **Scheduled backup + restore verification (K1+K2) — BUILT.** New
+  `backup` automation action in the existing trigger layer
+  (destination/retention 1–100/verify config, validated) + manual
+  run/list/get/re-verify + Settings Backups section + Automations form
+  fields. SQLite online-backup snapshot + Chroma copy-tree (absent dir
+  recorded honestly, sources only copied), marked `manifest.json`
+  (per-file sha256, per-table row counts), retention prunes *only*
+  marked backup folders, restore-into-scratch verification on every
+  backup (DB opened + integrity_check + row-count compare, Chroma
+  hash-verified; verify failure = backup failure),
+  `backup_succeeded`/`backup_failed` events without double-sending.
+  No S3/Docker.
+- **Telegram, Discord, Slack, email channels (K3+K6) — BUILT** (Slack/
+  email built per D-P3-74-2 — the generic table made the pattern clean;
+  Pushover skipped, recorded). All on the P3-66 model: Fernet-encrypted
+  secret, masked reads, toggles OFF by default, send-test, delivery
+  log, Settings section. Telegram `api_base` override restricted to
+  loopback. Stub-verified only — no real-service delivery claimed.
+- **Per-channel event matrix + failure hygiene (K4+K5) — BUILT.** 7
+  events grouped runs/backups/scheduled_tasks/system per channel;
+  Gotify extended to match. Channel auto-disable after 3 consecutive
+  failures (incl. Gotify; save/successful-test re-enables, reason
+  shown); repeat-failure external suppression (in-app always recorded);
+  scheduled-task auto-disable after 10 consecutive failures with first
+  >24h old + `system_alert`. One P3-66 pin updated (4→7 default-off
+  events, deliberate).
+- **Ops resource strip (K7) — BUILT.** Host CPU/memory/disk + DB health
+  on Runs beside the live board (15s refresh, honest "unavailable").
+  No web terminal.
+- **PR-preview analogue (K8) — SKIPPED with reasons** (D-P3-74-6: no
+  deployment target/PR object, artifact preview exists, would be
+  deployment machinery).
+
+Routes added (11): `GET /api/notifications/channels`,
+`GET|PUT|DELETE /api/notifications/channels/{channel}`,
+`POST …/{channel}/test`, `GET …/{channel}/deliveries`,
+`POST /api/backups/run`, `GET /api/backups`,
+`GET /api/backups/{backup_id}`, `POST /api/backups/{backup_id}/verify`,
+`GET /api/ops/resources`.
+
+Verification: 14 new tests (incl. backup round-trip snapshot→restore
+rows match, tamper detection); final re-run with alembic chain 17
+passed; neighbours gotify+scheduled-notifications+alembic+run-board 47
+passed (+1 pin updated), gotify+automation-integrations+run-guardrails
+**128 passed**. Mutants (verify-always-ok, channel-disable removed,
+suppression removed, task-disable removed) each made its test fail,
+cmp-verified restore. Browser probe (real Chromium, local stub
+webhook/Bot-API server): **7/7 PASS, 0 page errors**; 1 genuine bug
+found (status text lost on section re-render after backup/save) —
+fixed, re-probe green. Ruff clean on new files; slop 0 FAIL / 1 WARN;
+frontend 123/123 parse+link. Merged-tree verification (coordinator):
+new tests + drift + records + alembic **27 passed, 1 skipped**;
+frontend 123/123; slop 0 FAIL — after re-pinning
+`settings_custom_sections` 22 → 24 (Backups + channels sections), which
+the drift test caught. §13.2 rows for the 11 routes added, drift pins
+869 → 880; ARCHITECTURE re-pinned (35 revisions, head `d74a55c00174`,
+133-table metadata); DUPLICATION_AUDIT regenerated.
+
+**Next:** Phase F continues — #37 candidates, deep-extraction second
+passes. Local only, no push.
