@@ -100,6 +100,9 @@ async def save_memory(
     drawer: str = "general",
     linked_memory_ids: list[str] | None = None,
     defense_scan: bool = False,
+    created_at: datetime | None = None,
+    last_accessed: datetime | None = None,
+    access_count: int | None = None,
 ) -> MemoryRecord | None:
     """Persist one memory record. Returns the record, or None on failure.
 
@@ -109,6 +112,13 @@ async def save_memory(
     the redacted text. The canonical retain path
     (``log.append_memory``) always scans; this flag is for callers
     that want the same guard on the raw primitive.
+
+    ``created_at`` / ``last_accessed`` / ``access_count`` (P4-E2,
+    D-P4-E2-3): explicit history for bench/test seeding only — a
+    recall fixture's memories carry distinct timestamps, and the
+    live bench must seed them faithfully or the temporal / recency
+    / access signals the shipped scorer relies on flatten to
+    nothing. Production callers leave them unset (now / now / 0).
     """
     try:
         content = (content or "").strip()
@@ -131,6 +141,11 @@ async def save_memory(
             chat_id=chat_id,
             user_id=user_id,
             importance=importance if importance is not None else 0.4,
+            created_at=created_at if created_at is not None else datetime.now(UTC),
+            last_accessed=(
+                last_accessed if last_accessed is not None else datetime.now(UTC)
+            ),
+            access_count=access_count if access_count is not None else 0,
             room=room,
             drawer=drawer,
             linked_memory_ids=list(linked_memory_ids or []),

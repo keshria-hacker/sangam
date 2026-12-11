@@ -29,7 +29,7 @@ from ..graph_provenance import AnswerProvenance
 from ..memory import (
     extract_from_turn_background,
     extract_from_turn_llm_background,
-    recall,
+    recall_with_status,
 )
 from ..models import (
     Chat, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin, ChatTurnFailure, Message, Project, ProjectPlanItem, ProjectSavedReply, SavedChatArtifact,
@@ -1107,12 +1107,20 @@ async def chat_stream(  # noqa: PLR0912
             )))
             # Account memory and legacy installation memory share the
             # same recall path. Project conversations keep separate context.
-            records = await recall(
+            # P4-E2 (D-P4-E2-5): recall() never raises, so a mid-turn
+            # recall failure used to be invisible here — the except
+            # below could never fire for it. recall_with_status()
+            # reports the failure, and the turn carries the
+            # "memory" degraded part (SSE event + generation_details)
+            # instead of presenting an ungrounded reply as grounded.
+            records, _recall_status = await recall_with_status(
                 last_user_content, top_k=3, exclude_chat_id=chat.id,
                 db=db, graph_user_id=str(current_user.id),
                 exclude_chat_ids=excluded_memory_chat_ids,
                 user_id=current_user.id, include_installation=True,
             )
+            if _recall_status.get("degraded"):
+                degraded_parts.append("memory")
             if records:
                 memory_context = "\n".join(f"- {r.content}" for r in records)
                 memory_message = {

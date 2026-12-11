@@ -28,6 +28,7 @@ import asyncio
 import os
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +77,11 @@ def _live_report(fixture_path: Path) -> int:
     genuinely isolated collection. As a backstop the report now
     refuses (exit 2) instead of measuring when the resolved
     ``CHROMA_DB_DIR`` is not the throwaway directory.
+
+    P4-E2 (D-P4-E2-3): the seed also passes the fixture's
+    ``created_at`` / ``last_accessed`` / ``access_count`` through
+    (``save_memory`` overrides, bench seeding only) — see
+    ``_seed_and_run``.
     """
     import shutil
 
@@ -97,9 +103,20 @@ def _live_report(fixture_path: Path) -> int:
 
         async def _seed_and_run() -> dict:
             for item in fixture["corpus"]:
+                # P4-E2 (D-P4-E2-3): seed the fixture's own history,
+                # not "now" for every memory. The shipped scorer
+                # relies on created_at (temporal demotion, 60 s gap),
+                # last_accessed (recency) and access_count — seeding
+                # them all flat measured a degraded path, not the
+                # real one (live 10/12 vs fixture 11/12 at HEAD
+                # 0f81eeff, both live misses being the two
+                # restatement pairs the temporal signal decides).
                 await save_memory(
                     item["text"], kind=item["kind"], user_id="bench",
                     importance=float(item.get("importance", 0.4)),
+                    created_at=datetime.fromisoformat(item["created_at"]),
+                    last_accessed=datetime.fromisoformat(item["last_accessed"]),
+                    access_count=int(item.get("access_count", 0)),
                 )
             # The seeded records get fresh ids; map them back to
             # fixture ids by verbatim text so the scorer can judge.

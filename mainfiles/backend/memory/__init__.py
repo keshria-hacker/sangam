@@ -67,6 +67,7 @@ from .retrieval import (
     find_near_duplicate,
     graph_entity_names,
     recall,
+    recall_with_status,
     retrieve_memories,
     superseded_factors,
 )
@@ -157,6 +158,7 @@ __all__ = [
     "pinned_facts_for_query",
     "rank_score",
     "recall",
+    "recall_with_status",
     "refresh_standing_answer",
     "register_memory_extension",
     "reset_memory_for_testing",

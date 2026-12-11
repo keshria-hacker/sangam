@@ -12,11 +12,13 @@ local ONNX embeddings and asserts on those real numbers.
 Measured (2026-12-09, fixture mode, ``scripts/recall_benchmark.py``):
 - v1 (7 queries): fused recall@3 7/7, top-1 6/7, MRR 0.929;
   vector-only recall@3 7/7, top-1 1/7, MRR 0.571.
-- v2 (12 queries): fused recall@1 11/12, recall@3 12/12, top-1
-  11/12, MRR 0.958; vector-only recall@1 1/12, recall@3 11/12,
-  top-1 1/12, MRR 0.493.
-- v2 live ``recall()``: recall@1 10/12, recall@3 12/12, top-1
-  10/12, MRR 0.917.
+- v2 (12 queries): fused recall@1 12/12, recall@3 12/12, top-1
+  12/12, MRR 1.000; vector-only recall@1 1/12, recall@3 11/12,
+  top-1 1/12, MRR 0.493. (P4-E2: was 11/12 / 0.958 — the
+  query-term-coverage factor fixed q-neutral-berlin-trip.)
+- v2 live ``recall()``: recall@1 12/12, recall@3 12/12, top-1
+  12/12, MRR 1.000. (P4-E2: was 10/12 / 0.917 — faithful seeding
+  restored the temporal signal the live bench had flattened.)
 """
 from __future__ import annotations
 
@@ -80,7 +82,7 @@ def test_harness_report_prints_recall_at_k():
     fused = evaluate(fused_ranker(V2), V2)
     report = format_report(fused, "memory_recall_eval_v2.json [fused]")
     assert "recall@1" in report and "recall@3" in report
-    assert "MRR" in report and "0.958" in report
+    assert "MRR" in report and "1.000" in report  # P4-E2: was 0.958
     assert "SIMULATED" in report  # the honesty label is printed
     assert "q-current-live" in report and "q-rex-vet" in report
     assert "vector ranks: SIMULATED" in report
@@ -91,7 +93,8 @@ def test_harness_per_query_rows_carry_ranks():
     by_id = {row["id"]: row for row in fused["per_query"]}
     assert by_id["q-current-live"]["rank"] == 1
     assert by_id["q-rex-vet"]["rank"] == 1
-    assert by_id["q-neutral-berlin-trip"]["rank"] == 2
+    # P4-E2: was 2 — the coverage factor fixed the berlin-trip miss.
+    assert by_id["q-neutral-berlin-trip"]["rank"] == 1
     assert by_id["q-past-dog"]["top1"] is True
 
 
@@ -122,13 +125,22 @@ async def chroma(tmp_path, monkeypatch):
 async def test_live_recall_measures_real_numbers(chroma):
     """End-to-end: seed the v2 corpus via save_memory, run real
     recall() per query, score with the same metric code. Thresholds
-    sit below the measured live numbers (recall@1 10/12, MRR
-    0.917) with margin for embedding-path variation."""
+    sit below the measured live numbers (recall@1 12/12, MRR
+    1.000) with margin for embedding-path variation. The seed
+    passes the fixture's own history (P4-E2, D-P4-E2-3) — seeding
+    everything "now" flattened the temporal signal the scorer
+    relies on and measured 10/12 on a degraded path."""
+    from datetime import datetime
+
     from backend.memory import list_memories, recall, save_memory
 
     for item in V2["corpus"]:
-        await save_memory(item["text"], kind=item["kind"], user_id="bench",
-                          importance=float(item.get("importance", 0.4)))
+        await save_memory(
+            item["text"], kind=item["kind"], user_id="bench",
+            importance=float(item.get("importance", 0.4)),
+            created_at=datetime.fromisoformat(item["created_at"]),
+            last_accessed=datetime.fromisoformat(item["last_accessed"]),
+            access_count=int(item.get("access_count", 0)))
     stored = await list_memories(user_id="bench", limit=200)
     assert len(stored) == 14
     by_text = {r.content: r.id for r in stored}

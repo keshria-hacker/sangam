@@ -100,6 +100,23 @@ def fts_search(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[st
     return [row[0] for row in rows]
 
 
+def substring_coverage(query: str, text: str) -> float:
+    """Fraction of the query's usable terms present as
+    case-insensitive substrings of *text*.
+
+    The keyword rung's base signal (D-P4-E2-1): the same hit count
+    ``keyword_search`` orders by, as a fraction, so the fused scorer
+    can rank substring hits BM25 cannot see (a term split across a
+    token boundary). A query with no usable terms covers 0.0.
+    """
+    terms = _fts_query_terms(query)
+    if not terms:
+        return 0.0
+    lowered = (text or "").lower()
+    hits = sum(1 for term in terms if term in lowered)
+    return hits / len(terms)
+
+
 def keyword_search(
     docs: list[tuple[str, str]], query: str, limit: int = 10
 ) -> list[str]:
@@ -115,12 +132,11 @@ def keyword_search(
     terms = _fts_query_terms(query)
     if not terms or not docs:
         return []
-    scored: list[tuple[int, str]] = []
+    scored: list[tuple[float, str]] = []
     for doc_id, text in docs:
-        lowered = (text or "").lower()
-        hits = sum(1 for term in terms if term in lowered)
-        if hits:
-            scored.append((hits, doc_id))
+        coverage = substring_coverage(query, text)
+        if coverage > 0:
+            scored.append((coverage, doc_id))
     scored.sort(key=lambda pair: (-pair[0], pair[1]))
     return [doc_id for _, doc_id in scored[: max(1, int(limit))]]
 

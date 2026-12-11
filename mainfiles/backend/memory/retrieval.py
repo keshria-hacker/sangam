@@ -13,6 +13,12 @@ query over documents would find it.
 Degradation contract (unchanged): recall never raises. If the hybrid
 keyword pool, the rerank, or the graph lookup fails, recall falls
 back to the previous vector-only ranking instead of failing chat.
+P4-E2 (D-P4-E2-5): the fallback is now REPORTED — ``recall_with_status``
+returns ``{"degraded": bool, "fallback": str, "reason": str}`` alongside
+the records, so chat can fire its per-turn "recall degraded" signal
+instead of presenting an ungrounded reply as grounded. P4-E2
+(D-P4-E2-1): the ladder's FTS/keyword rungs order their hits through
+the same fused scorer as the semantic rung (``_finalize_candidate_scores``).
 """
 from __future__ import annotations
 
@@ -117,7 +123,66 @@ async def graph_entity_names(db: Any, user_id: str) -> list[str]:
         return []
 
 
-async def recall(
+def _finalize_candidate_scores(  # noqa: PLR0913 — scorer signature mirrors score_memory_candidates
+    query: str,
+    records: list[MemoryRecord],
+    blend: dict[str, float],
+    *,
+    entity_names: list[str] | tuple[str, ...] = (),
+    now=None,
+    temporal: bool = True,
+    superseded_ids: set[str] | frozenset[str] | list[str] | tuple[str, ...] = (),
+    temporal_records: list[MemoryRecord] | None = None,
+) -> list[MemoryRecord]:
+    """Shared post-fusion scoring for every recall rung (D-P4-E2-1).
+
+    One function orders every served record, whatever produced the
+    candidate pool: the semantic rung's RRF + rerank blend, the FTS
+    rung's BM25 blend, or the keyword rung's substring-coverage
+    blend. ``blend`` maps id -> base score in [0, 1]; a record
+    missing from it scores 0 on the base but is still ranked (a
+    prefix-only FTS hit has BM25 0 yet matched). On top of the base:
+    the additive entity boost, the query-term-coverage factor
+    (D-P4-E2-4: ``0.5 + 0.5 * coverage``, so a candidate covering
+    half the query cannot outrank one covering all of it on
+    access/recency grounds, while a paraphrase hit at coverage 0
+    still ranks on its base signal), the recency x importance x
+    access multipliers, and the temporal / superseded demotions.
+    ``temporal_records`` is the grouping set for the temporal
+    demotion (defaults to the scored records); the semantic rung
+    passes the whole pool so a candidate can be demoted against a
+    restatement that did not itself fuse. Sets ``record.score``
+    and returns best-first.
+    """
+    from ..hybrid_retrieval import query_term_coverage  # noqa: PLC0415, TID252 — lazy: keep import cost off the module top
+
+    if not records:
+        return []
+    boosts = entity_boosts(query, records, list(entity_names))
+    factors = (
+        temporal_factors(
+            query, temporal_records if temporal_records is not None else records)
+        if temporal else {}
+    )
+    factors.update(superseded_factors(query, superseded_ids))
+    scored: list[MemoryRecord] = []
+    for record in records:
+        base = float(blend.get(record.id, 0.0))
+        coverage = query_term_coverage(query, record.content or "")
+        record.score = (
+            (base + boosts.get(record.id, 0.0))
+            * (0.5 + 0.5 * coverage)
+            * (0.5 + 0.5 * recency_factor(record.last_accessed, now))
+            * (0.6 + 0.4 * max(0.0, min(1.0, record.importance)))
+            * access_boost(record.access_count)
+            * factors.get(record.id, 1.0)
+        )
+        scored.append(record)
+    scored.sort(key=lambda r: r.score, reverse=True)
+    return scored
+
+
+async def recall_with_status(  # noqa: PLR0913, PLR0917 — mirrors recall()'s scope args
     query: str,
     user_id: str = "",
     top_k: int = 3,
@@ -128,27 +193,35 @@ async def recall(
     graph_user_id: str = "",
     exclude_chat_ids: set[str] | None = None,
     include_installation: bool = False,
-) -> list[MemoryRecord]:
-    """Return the top_k memories for a query, best-first. Never raises.
+) -> tuple[list[MemoryRecord], dict[str, Any]]:
+    """Return (top_k memories best-first, status). Never raises.
 
-    ``db`` and ``graph_user_id`` feed the entity boost. Memory visibility
-    is controlled by the owner and conversation arguments. Without a
-    DB session the hybrid rerank still runs; without either, the
-    vector-only ranking is the fallback. The embedding is skipped
-    entirely when the calling account has no in-scope memories
-    (D-STAB4-2), and the query embedding is computed once by the
-    tuned function and passed precomputed (D-OPT4-1/2 — the
-    collection's default EF would rebuild the ONNX session per
-    query). Recalled records are touched at most once an hour after
-    their first touch (D-STAB4-4), and since OPT-4 (D-OPT4-4) the
-    touch is DEFERRED: `queue_touch` stages due records for one
-    batched Chroma write 5 s after the turn, so a recall performs no
-    Chroma writes at all.
+    Same ranking and scope as ``recall`` (fused semantic + keyword +
+    entity path; see ``score_memory_candidates``). ``status`` is
+    ``{"degraded": bool, "fallback": str, "reason": str}`` (D-P4-E2-5):
+    an empty query / empty collection / empty scope is NOT degraded
+    (correctly nothing to recall); a hybrid-rerank failure that
+    serves the vector-only ranking IS degraded (``fallback``
+    "vector-only"); a total failure serving [] IS degraded
+    (``fallback`` "none"). ``recall()`` is the records-only wrapper
+    around this; chat reads the status to fire its per-turn
+    "recall degraded" signal instead of presenting an ungrounded
+    reply as grounded.
+
+    ``db`` and ``graph_user_id`` feed the entity boost. The embedding
+    is skipped entirely when the calling account has no in-scope
+    memories (D-STAB4-2), and the query embedding is computed once by
+    the tuned function and passed precomputed (D-OPT4-1/2). Recalled
+    records are touched at most once an hour after their first touch
+    (D-STAB4-4), and since OPT-4 (D-OPT4-4) the touch is DEFERRED:
+    `queue_touch` stages due records for one batched Chroma write 5 s
+    after the turn, so a recall performs no Chroma writes at all.
     """
+    status: dict[str, Any] = {"degraded": False, "fallback": "", "reason": ""}
     try:
         query = (query or "").strip()
         if not query:
-            return []
+            return [], status
         col = _get_collection()
         # Scope first: the `where` below is exactly the filter the
         # vector query will use, so the emptiness probes can reuse it.
@@ -174,13 +247,13 @@ async def recall(
         # ChromaDB 1.5.9 — `count()` takes no filter.)
         try:
             if col.count() == 0:
-                return []
+                return [], status
         except Exception:  # noqa: BLE001 — fall through to the probe/query
             pass
         try:
             probe = col.get(where=where or None, include=[], limit=1) or {}
             if not (probe.get("ids") or []):
-                return []
+                return [], status
         except Exception:  # noqa: BLE001 — fall through to the query
             pass
         if where:
@@ -226,6 +299,8 @@ async def recall(
                 ranked = hybrid
         except Exception as exc:  # noqa: BLE001 — degrade, don't crash chat
             logger.warning("hybrid memory recall failed, vector-only: %s", exc)
+            status.update(degraded=True, fallback="vector-only",
+                          reason=str(exc)[:200])
         if touch:
             # OPT-4 (D-OPT4-4): touches are DEFERRED, not awaited —
             # the write leaves the recall read path. `queue_touch`
@@ -234,10 +309,39 @@ async def recall(
             # preserved, just not written on this turn.
             for record in ranked:
                 queue_touch(record)
-        return ranked
+        return ranked, status
     except Exception as exc:  # noqa: BLE001 — memory must never break chat
         logger.warning("recall failed: %s", exc)
-        return []
+        status.update(degraded=True, fallback="none", reason=str(exc)[:200])
+        return [], status
+
+
+async def recall(
+    query: str,
+    user_id: str = "",
+    top_k: int = 3,
+    kinds: list[MemoryKind | str] | None = None,
+    exclude_chat_id: str = "",
+    touch: bool = True,
+    db: Any = None,
+    graph_user_id: str = "",
+    exclude_chat_ids: set[str] | None = None,
+    include_installation: bool = False,
+) -> list[MemoryRecord]:
+    """Return the top_k memories for a query, best-first. Never raises.
+
+    Records-only wrapper around ``recall_with_status``; the contract
+    is unchanged. Callers that need to know whether the fused path
+    degraded mid-turn (chat's per-turn signal) use
+    ``recall_with_status`` directly.
+    """
+    records, _status = await recall_with_status(
+        query, user_id=user_id, top_k=top_k, kinds=kinds,
+        exclude_chat_id=exclude_chat_id, touch=touch, db=db,
+        graph_user_id=graph_user_id, exclude_chat_ids=exclude_chat_ids,
+        include_installation=include_installation,
+    )
+    return records
 
 
 async def _ladder_pool_records(  # noqa: PLR0913, PLR0917 — mirrors recall()'s scope args
@@ -301,7 +405,10 @@ async def recall_with_mode(  # noqa: PLR0913, PLR0917 — mirrors recall()'s sig
     (vector + hybrid keyword rerank); the FTS rung is an FTS5 index
     built lazily over the scoped pool and rebuilt when the pool
     changes; the keyword rung is a local substring scan of the same
-    pool. Never raises.
+    pool. Both fallback rungs order their hits through the same
+    fused scorer as the semantic rung (``_fuse_ladder_hits``,
+    D-P4-E2-1) — they differ in candidate generation, never in
+    ranking signals. Never raises.
     """
     from .fts_index import search_pool  # noqa: PLC0415 — lazy: same trap as the embeddings import in recall()
 
@@ -322,11 +429,17 @@ async def recall_with_mode(  # noqa: PLR0913, PLR0917 — mirrors recall()'s sig
         pool = await _ladder_pool_records(
             query, user_id, top_k, kinds, excluded, include_installation)
         pool_docs = [(r.id, r.content or "") for r in pool]
-        hit_ids, mode = search_pool(pool_docs, query, limit=top_k)
+        # LADDER_FUSE_POOL, not top_k: the fused scorer needs more
+        # candidates than the answer takes, or it cannot re-rank.
+        hit_ids, mode = search_pool(pool_docs, query, limit=LADDER_FUSE_POOL)
         if mode == "none":
             return [], "none"
         by_id = {r.id: r for r in pool}
-        records = [by_id[hit] for hit in hit_ids if hit in by_id]
+        hit_records = [by_id[hit] for hit in hit_ids if hit in by_id]
+        records = await _fuse_ladder_hits(
+            query, hit_records, pool, mode, db=db, graph_user_id=graph_user_id,
+        )
+        records = records[:top_k]
         for record in records:
             record.retrieval_mode = mode
         if touch:
@@ -336,6 +449,71 @@ async def recall_with_mode(  # noqa: PLR0913, PLR0917 — mirrors recall()'s sig
     except Exception as exc:  # noqa: BLE001 — recall must never break chat
         logger.warning("recall_with_mode failed: %s", exc)
         return [], "none"
+
+
+# Candidates the fused scorer re-ranks per fallback rung: the
+# search_pool hit list is a candidate set, not the answer order.
+LADDER_FUSE_POOL = 50
+
+
+async def _fuse_ladder_hits(  # noqa: PLR0913 — mirrors recall_with_mode's scope args
+    query: str,
+    hit_records: list[MemoryRecord],
+    pool_records: list[MemoryRecord],
+    mode: str,
+    *,
+    db: Any = None,
+    graph_user_id: str = "",
+) -> list[MemoryRecord]:
+    """Order one fallback rung's hits through the shared fused scorer
+    (D-P4-E2-1). The rungs differ in candidate generation, never in
+    ranking signals: both go through ``_finalize_candidate_scores``
+    (entity boost, query-term coverage, recency x importance x
+    access, temporal / superseded demotion) with the whole pool as
+    the temporal grouping set. The base blend is the rung's own
+    keyword signal — max-normalised BM25 for the FTS rung (mirrors
+    ``rerank``'s keyword side; a prefix-only hit scores BM25 0 but
+    survives, ranked by the shared signals), substring coverage for
+    the keyword rung (the signal BM25 cannot see: a term split
+    across a token boundary). Never raises: a scoring failure
+    yields the hits in search order rather than losing them.
+    """
+    try:
+        if not hit_records:
+            return []
+        if mode == "keyword":
+            from .fts_index import substring_coverage  # noqa: PLC0415 — lazy: same trap as the embeddings import in recall()
+
+            blend = {
+                r.id: substring_coverage(query, r.content or "")
+                for r in hit_records
+            }
+        else:  # "fts"
+            from ..hybrid_retrieval import bm25_scores  # noqa: PLC0415, TID252 — lazy: keep import cost off the module top
+
+            scores = bm25_scores(query, [r.content or "" for r in hit_records])
+            top = max(scores) if scores else 0.0
+            blend = {
+                r.id: (s / top if top > 0 else 0.0)
+                for r, s in zip(hit_records, scores, strict=True)
+            }
+        superseded: set[str] = set()
+        if db is not None and graph_user_id:
+            try:
+                from .log import superseded_memory_ids  # noqa: PLC0415 — lazy: avoid import cycle
+
+                superseded = await superseded_memory_ids(db, graph_user_id)
+            except Exception:  # noqa: BLE001 — log must never break recall
+                superseded = set()
+        return _finalize_candidate_scores(
+            query, hit_records, blend,
+            entity_names=await graph_entity_names(db, graph_user_id),
+            temporal_records=pool_records,
+            superseded_ids=superseded,
+        )
+    except Exception as exc:  # noqa: BLE001 — ladder must never break recall
+        logger.warning("ladder fusion failed, search order kept: %s", exc)
+        return list(hit_records)
 
 
 async def _hybrid_recall(
@@ -591,15 +769,21 @@ def score_memory_candidates(
     to temporal-only when combined), so the additive boost stays
     and the blend/RRF variants were removed, not left behind a
     flag (see the batch-12 VERIFIED section for the numbers);
-    (3) the recency × importance × access multipliers shared with
-    ``rank_score``; (4) the temporal factors from
+    (3) the query-term-coverage factor (D-P4-E2-4:
+    ``0.5 + 0.5 * coverage`` — a candidate covering half the query
+    must not outrank one covering all of it on access/recency
+    grounds); (4) the recency × importance × access multipliers
+    shared with ``rank_score``; (5) the temporal factors from
     ``temporal_factors`` (superseded instances of a fact demoted
     for current/neutral queries, never for past-intent queries),
     on by default — the fixture eval proves it (MRR 0.786 →
-    0.929, top-1 4/7 → 6/7, no recall regression); (5) the
+    0.929, top-1 4/7 → 6/7, no recall regression); (6) the
     ADD-only-log supersession factors from ``superseded_factors``
     (ids a CORRECT/SUPERSEDE log event superseded, same factor
-    and same past-intent exemption as (4)).
+    and same past-intent exemption as (5)). Signals (2)–(6) live in
+    ``_finalize_candidate_scores``, shared with the ladder's
+    fallback rungs so every served record is ordered by the same
+    signals.
     """
     from ..hybrid_retrieval import hybrid_rank
 
@@ -612,43 +796,26 @@ def score_memory_candidates(
         for rid in vector_ranked_ids if rid in by_id
     ]
     keyword_candidates = [{"id": r.id, "text": r.content} for r in records]
-    boosts: dict[str, float] = {}
     fused = hybrid_rank(
         query, vector_candidates, keyword_candidates,
         top_k=len(vector_candidates) + len(keyword_candidates),
     )
     if not fused:
         return []
-    # Additive entity boost (pre-batch-12 behaviour), computed over
-    # the FUSED candidates exactly as before: the damping counts
-    # how many fused candidates mention the entity.
-    boosts = entity_boosts(
-        query, [by_id[c["id"]] for c in fused if c["id"] in by_id],
-        list(entity_names))
-    factors = temporal_factors(query, records) if temporal else {}
-    # P3-2: explicit log supersession demotes like a temporal
-    # restatement (same factor, same past-intent exemption).
-    factors.update(superseded_factors(query, superseded_ids))
-    scored: list[MemoryRecord] = []
-    for cand in fused:
-        record = by_id.get(cand["id"])
-        if record is None:
-            continue
-        blend = float(cand.get("score") or 0.0) + boosts.get(record.id, 0.0)
-        # Same multipliers as rank_score, with the hybrid blend in
-        # place of raw vector similarity.
-        record.score = (
-            blend
-            * (0.5 + 0.5 * recency_factor(record.last_accessed, now))
-            * (0.6 + 0.4 * max(0.0, min(1.0, record.importance)))
-            * access_boost(record.access_count)
-            * factors.get(record.id, 1.0)
-        )
-        # Keep `similarity` as the vector similarity: near-duplicate
-        # detection (1 - similarity as L2 distance) depends on it.
-        scored.append(record)
-    scored.sort(key=lambda r: r.score, reverse=True)
-    return scored
+    blend = {
+        c["id"]: float(c.get("score") or 0.0)
+        for c in fused if c["id"] in by_id
+    }
+    return _finalize_candidate_scores(
+        query,
+        [by_id[c["id"]] for c in fused if c["id"] in by_id],
+        blend,
+        entity_names=entity_names,
+        now=now,
+        temporal=temporal,
+        superseded_ids=superseded_ids,
+        temporal_records=records,
+    )
 
 
 async def find_near_duplicate(
