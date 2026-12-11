@@ -384,17 +384,45 @@ async def _ladder_pool_records(  # noqa: PLR0913, PLR0917 — mirrors recall()'s
     The same ``where`` as the vector query, the same 500 cap as the
     hybrid keyword pool. Never raises: a pool failure yields [] and
     the ladder reports mode "none" instead of breaking recall.
+
+    P6-C (10k memories): the pool fetch is term-prefiltered first
+    (``where_document``, the hybrid rung's D-STAB4-3 clause), so an
+    exact-term memory beyond the arbitrary first-500 window is still
+    findable when the semantic rung serves nothing — measured before
+    the fix, a target at position 10,001 of 10,001 was missed
+    entirely. The owner ``where`` applies to both fetches, so
+    prefiltering never widens scope. A prefilter that matches
+    nothing (or fails) falls back to the unfiltered capped pool,
+    which rescues mixed-case/substring-only hits exactly as the
+    hybrid rung does.
     """
     try:
         col = _get_collection()
         where = _recall_where(
             user_id, kinds=kinds, exclude_chat_ids=exclude_chat_ids,
             include_installation=include_installation)
-        pool = col.get(
-            where=where or None,
-            limit=KEYWORD_POOL_LIMIT,
-            include=["documents", "metadatas"],
-        ) or {}
+
+        def fetch(clause):
+            kwargs: dict[str, Any] = {
+                "where": where or None,
+                "limit": KEYWORD_POOL_LIMIT,
+                "include": ["documents", "metadatas"],
+            }
+            if clause is not None:
+                kwargs["where_document"] = clause
+            return col.get(**kwargs) or {}
+
+        from ..hybrid_retrieval import keyword_where_document  # noqa: PLC0415, TID252
+
+        clause = keyword_where_document(query)
+        pool: dict[str, Any] = {}
+        if clause is not None:
+            try:
+                pool = fetch(clause)
+            except Exception:  # noqa: BLE001 — fall back to the capped pool
+                pool = {}
+        if not (pool.get("ids") or []):
+            pool = fetch(None)
         pool_ids = pool.get("ids") or []
         pool_docs = pool.get("documents") or []
         pool_metas = pool.get("metadatas") or []

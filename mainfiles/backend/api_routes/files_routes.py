@@ -590,7 +590,6 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         hint="Archives (.zip) are not supported as files.",
     )
 
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     file_id = uuid.uuid4().hex[:12]
     stored_name = f"{file_id}_{filename}"
     stored_path = settings.UPLOAD_DIR / stored_name
@@ -602,7 +601,20 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
     # so a failure mid-upload cannot leak one.
     upload_slot = concurrency.acquire_or_raise("upload", user.id)
     try:
-        await run_in_threadpool(stored_path.write_bytes, contents)
+        try:
+            settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            await run_in_threadpool(stored_path.write_bytes, contents)
+        except OSError as error:
+            # P6-C: disk-full / permission failure is an honest 507
+            # naming storage, not a bare 500. The finally below
+            # removes any partial file; no row is created.
+            logger.warning("Upload storage write failed (%s)",
+                           type(error).__name__)
+            raise HTTPException(
+                status_code=507,
+                detail="The file could not be saved: storage is full "
+                       "or not writable. Free some space and try again.",
+            ) from error
         extracted = await run_in_threadpool(extract_text, stored_path, extension)
         # OPT-7 (D-OPT7-1): image extraction without OCR (or a failed OCR
         # attempt) yields a bracketed placeholder, not document text.

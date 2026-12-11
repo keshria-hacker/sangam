@@ -79,9 +79,12 @@ async def _lan_enabled(db: AsyncSession, user_id: str) -> bool:
     if not pref or not pref.settings_json:
         return False
     try:
-        return bool(json.loads(pref.settings_json).get("LAN_ENABLED"))
+        values = json.loads(pref.settings_json)
     except (ValueError, TypeError):
         return False
+    # P6-C: valid JSON of the wrong type (corrupt/partial blob) is
+    # still "off", never an AttributeError 500.
+    return isinstance(values, dict) and bool(values.get("LAN_ENABLED"))
 
 
 def _client_ip(request: Request) -> str:

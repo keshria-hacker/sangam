@@ -219,7 +219,9 @@ async def get_current_user(
     lan_on = False
     if pref is not None and pref.settings_json:
         try:
-            lan_on = bool(json.loads(pref.settings_json).get("LAN_ENABLED"))
+            values = json.loads(pref.settings_json)
+            # P6-C: valid JSON of the wrong type reads as LAN off.
+            lan_on = isinstance(values, dict) and bool(values.get("LAN_ENABLED"))
         except (ValueError, TypeError):
             lan_on = False
     if not lan_on:

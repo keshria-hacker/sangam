@@ -221,35 +221,54 @@ async def _claude_stream_chunks(
     continuation = _ChartContinuation(chart_tool_name) if chart_tool_name else None
     async for frame in iter_json_sse(response):
         event = frame.get("type")
+        # P6-C: a malformed frame shape is an honest protocol error,
+        # never a KeyError/AttributeError leaking out of the adapter.
+        def _sub(key: str, _frame=frame, _event=event) -> dict:
+            value = _frame.get(key)
+            if not isinstance(value, dict):
+                raise RuntimeError(  # noqa: TRY004 — honest provider error, not a type bug
+                    f"Claude returned a malformed {_event} stream frame")
+            return value
+
         if event == "message_start":
-            usage.update(frame["message"].get("usage") or {})
+            start_usage = _sub("message").get("usage") or {}
+            if isinstance(start_usage, dict):
+                usage.update(start_usage)
         elif event == "message_delta":
-            usage.update(frame.get("usage") or {})
-            stop_reason = frame["delta"].get("stop_reason") or stop_reason
+            delta_usage = frame.get("usage") or {}
+            if isinstance(delta_usage, dict):
+                usage.update(delta_usage)
+            stop_reason = _sub("delta").get("stop_reason") or stop_reason
         elif event in {"content_block_start", "content_block_delta"}:
             if continuation is not None:
                 continuation.accept(frame)
             block = frame.get("content_block") or frame.get("delta") or {}
-            if block.get("type") in {"text", "text_delta"} and block.get("text"):
+            if not isinstance(block, dict):
+                raise RuntimeError(  # noqa: TRY004 — honest provider error
+                    f"Claude returned a malformed {event} stream frame")
+            if block.get("type") in {"text", "text_delta"} and isinstance(block.get("text"), str) and block["text"]:
                 yield ProviderStreamChunk(text=block["text"])
-            elif block.get("type") in {"thinking", "thinking_delta"} and block.get("thinking"):
+            elif block.get("type") in {"thinking", "thinking_delta"} and isinstance(block.get("thinking"), str) and block["thinking"]:
                 yield ProviderStreamChunk(reasoning=block["thinking"])
         elif event == "content_block_stop" and continuation is not None:
             continuation.accept(frame)
         elif event == "error":
-            code = frame.get("error", {}).get("type")
+            code = _sub("error").get("type")
             status = {"overloaded_error": 529, "api_error": 500, "rate_limit_error": 429}.get(code, 400)
             raise _claude_status_error(response, status)
         elif event == "message_stop":
             if not stop_reason:
                 break
             if isinstance(usage.get("input_tokens"), int):
-                usage["input_tokens"] += (
-                    (usage.get("cache_creation_input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
-                )
+                usage["input_tokens"] += sum(
+                    v for v in (usage.get("cache_creation_input_tokens"),
+                                usage.get("cache_read_input_tokens"))
+                    if isinstance(v, int))
             if isinstance(usage.get("cache_read_input_tokens"), int):
                 usage["input_tokens_details"] = {"cached_tokens": usage["cache_read_input_tokens"]}
-            details = usage.get("output_tokens_details") or {}
+            details = usage.get("output_tokens_details")
+            if not isinstance(details, dict):
+                details = {}
             if isinstance(details.get("thinking_tokens"), int):
                 usage["output_tokens_details"] = {"reasoning_tokens": details["thinking_tokens"]}
             reason = (

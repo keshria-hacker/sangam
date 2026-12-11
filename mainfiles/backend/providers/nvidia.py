@@ -155,12 +155,26 @@ class NVIDIAProvider(BaseProvider):
                                 break
                             try:
                                 chunk = json.loads(data)
+                                if not isinstance(chunk, dict):
+                                    raise RuntimeError(
+                                        "NVIDIA NIM returned a malformed stream chunk")
                                 if chunk.get("error"):
                                     raise RuntimeError(str(chunk["error"]))
                                 choices = chunk.get("choices") or []
+                                if not isinstance(choices, list):
+                                    raise RuntimeError(
+                                        "NVIDIA NIM returned a malformed stream chunk")
                                 choice = choices[0] if choices else {}
+                                if not isinstance(choice, dict):
+                                    raise RuntimeError(
+                                        "NVIDIA NIM returned a malformed stream chunk")
                                 delta = choice.get("delta") or {}
+                                if not isinstance(delta, dict):
+                                    raise RuntimeError(
+                                        "NVIDIA NIM returned a malformed stream chunk")
                                 content = delta.get("content")
+                                if not isinstance(content, str):
+                                    content = None
                                 reasoning = delta.get("reasoning_content")
                                 reasoning = reasoning if isinstance(reasoning, str) else None
                                 raw_finish = choice.get("finish_reason")

@@ -260,11 +260,24 @@ class OllamaProvider(BaseProvider):
                     async for line in response.aiter_lines():
                         if not line:
                             continue
-                        chunk = json.loads(line)
+                        try:
+                            chunk = json.loads(line)
+                        except ValueError as exc:
+                            raise RuntimeError(
+                                "Ollama returned a malformed JSON stream chunk"
+                            ) from exc
+                        if not isinstance(chunk, dict):
+                            raise RuntimeError(
+                                "Ollama returned a malformed stream chunk")
                         if chunk.get("error"):
-                            raise RuntimeError(chunk["error"])
-                        message = chunk.get("message", {})
+                            raise RuntimeError(str(chunk["error"]))
+                        message = chunk.get("message") or {}
+                        if not isinstance(message, dict):
+                            raise RuntimeError(
+                                "Ollama returned a malformed stream chunk")
                         content = message.get("content", "")
+                        if not isinstance(content, str):
+                            content = ""
                         thinking = message.get("thinking")
                         if content:
                             yielded_content = True
@@ -277,7 +290,11 @@ class OllamaProvider(BaseProvider):
                         }
                         usage = {key: value for key, value in usage.items() if isinstance(value, int)}
                         # Check for tool calls in the message - normalize Ollama format to OpenAI format
-                        ollama_tool_calls = chunk.get("message", {}).get("tool_calls", [])
+                        ollama_tool_calls = message.get("tool_calls") or []
+                        if not isinstance(ollama_tool_calls, list):
+                            ollama_tool_calls = []
+                        ollama_tool_calls = [
+                            tc for tc in ollama_tool_calls if isinstance(tc, dict)]
                         tool_calls = None
                         if ollama_tool_calls:
                             yielded_content = True  # Tool calls count as content
@@ -287,7 +304,9 @@ class OllamaProvider(BaseProvider):
                             # OpenAI: {"id": "...", "type": "function", "function": {"name": "...", "arguments": "..."}}
                             tool_calls = []
                             for tc in ollama_tool_calls:
-                                func = tc.get("function", {})
+                                func = tc.get("function") or {}
+                                if not isinstance(func, dict):
+                                    func = {}
                                 index = func.get("index")
                                 if type(index) is not int or index < 0:
                                     index = next_tool_index
