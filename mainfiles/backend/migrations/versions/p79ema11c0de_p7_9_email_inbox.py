@@ -1,7 +1,7 @@
 """p7-9: email inbox tables (merge of the three heads the base carried)
 
 Revision ID: p79ema11c0de
-Revises: a7c2e5f19b04, b73c0ffee001, p71a1b2c3d4e
+Revises: b73c0ffee001
 Create Date: 2026-12-12
 
 Phase 7 P7-9: ``email_accounts`` (encrypted app password, IMAP/SMTP
@@ -22,8 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = 'p79ema11c0de'
-down_revision: str | Sequence[str] | None = (
-    'a7c2e5f19b04', 'b73c0ffee001', 'p71a1b2c3d4e')
+down_revision: str | Sequence[str] | None = 'b73c0ffee001'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
