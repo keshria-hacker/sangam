@@ -13,7 +13,7 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import {
   speak, stopSpeaking as controllerStop, stopAllVoice,
-  toggleRecording, onVoiceState, getSpeakingNode,
+  toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk,
 } from './controller.js';
 
 console.log('[Module] voice.js loaded');
@@ -28,7 +28,7 @@ export async function initVoice() {
   const micBtn = document.getElementById('micBtn');
   if (micBtn && !micBtn.dataset.wired) {
     micBtn.dataset.wired = '1';
-    micBtn.addEventListener('click', toggleRecording);
+    wirePushToTalk(micBtn); // click toggles; hold = push-to-talk
   }
   // OPT-8: shared getter — one /features request for the whole startup.
   voiceEnabled = !!(await getFeatures()).voice;

@@ -70,6 +70,10 @@ class AgentTemplate:
     suggested_tools: tuple[str, ...] = field(default_factory=tuple)
     suggested_max_steps: int = 8
     suggested_approval_policy: str = "default"
+    # P3-72 (C4): output (draft PR / review / reply) waits for the
+    # user's click — never auto-sent or auto-merged. Enforced by the
+    # always_ask approval policy these templates instantiate with.
+    output_waits_for_click: bool = False
 
 
 def build_system_prompt(template: AgentTemplate) -> str:
@@ -91,6 +95,10 @@ def build_system_prompt(template: AgentTemplate) -> str:
     lines += ["", "You succeed when:"]
     lines += [f"- {m}" for m in template.success_metrics]
     lines += ["", f"Communication style: {template.communication_style}"]
+    if template.output_waits_for_click:
+        lines += ["", "Hard rule: your output waits for the user's "
+                  "click. Draft the change, review or reply, but never "
+                  "push, post, send or merge it yourself."]
     return "\n".join(lines)
 
 
@@ -111,6 +119,7 @@ def template_to_dict(template: AgentTemplate) -> dict:
         "suggested_tools": list(template.suggested_tools),
         "suggested_max_steps": template.suggested_max_steps,
         "suggested_approval_policy": template.suggested_approval_policy,
+        "output_waits_for_click": template.output_waits_for_click,
     }
 
 
@@ -191,6 +200,7 @@ def _t(  # noqa: PLR0913, PLR0917 — catalogue shorthand: one call per template
     tools=(),
     max_steps=8,
     policy="default",
+    waits=False,
 ) -> AgentTemplate:
     return AgentTemplate(
         slug=slug,
@@ -207,6 +217,7 @@ def _t(  # noqa: PLR0913, PLR0917 — catalogue shorthand: one call per template
         suggested_tools=tuple(tools),
         suggested_max_steps=max_steps,
         suggested_approval_policy=policy,
+        output_waits_for_click=waits,
     )
 
 
@@ -823,6 +834,154 @@ AGENT_TEMPLATES: tuple[AgentTemplate, ...] = (
     ),
 )
 
+# ---------------------------------------------------------------------------
+# Repo-agent templates (Phase F P3-72, #53 C3+C4): nine ready-made
+# repository workers in Sangam's own wording. Separate from the pinned
+# 20-template starter catalogue. Every one waits for the user's click:
+# drafts are never pushed, posted or merged by the agent, enforced by
+# instantiating with the always_ask approval policy.
+# ---------------------------------------------------------------------------
+
+def _repo(slug, name, tagline, mission, workflows, deliverables, tools,  # noqa: PLR0913, PLR0917 — catalogue shorthand, same as _t
+          max_steps=12):
+    return _t(
+        slug, name, "repository", tagline,
+        f"a repository worker whose job is: {tagline[0].lower()}{tagline[1:]}",
+        "Careful, evidence-first, and quiet: reports what it found, "
+        "drafts what it would change, and leaves the sending to you.",
+        mission, workflows, deliverables,
+        ["The draft is ready for one-click review.",
+         "Nothing was pushed, posted or merged by the agent.",
+         "Every claim cites a file, test or log line."],
+        "Short report first (what, where, risk), then the draft.",
+        tools=tools, max_steps=max_steps, policy="always_ask", waits=True)
+
+
+_READ = ("read_file", "list_files", "code_map", "run_bash")
+_WRITE = ("read_file", "list_files", "code_map", "run_bash",
+          "write_file", "edit_file", "execute_code")
+
+REPO_AGENT_TEMPLATES: tuple[AgentTemplate, ...] = (
+    _repo("night-shift", "Night Shift",
+          "Fixes labelled issues while you are away, as drafts.",
+          "Pick up labelled, well-scoped issues, reproduce each one, "
+          "draft the smallest fix with a test, and leave it ready "
+          "for morning review.",
+          ["List labelled issues and pick the smallest reproducible one.",
+           "Reproduce it with a failing test before changing code.",
+           "Draft the fix and re-run the focused tests.",
+           "Write the morning summary: issue, fix, evidence, risk."],
+          ["Draft fix per issue, with its failing-then-passing test.",
+           "Morning summary of what is ready for your click."],
+          _WRITE, max_steps=16),
+    _repo("pr-reviewer", "PR Reviewer",
+          "Reviews new pull requests and drafts the comments.",
+          "Read each new pull request diff against the codebase, "
+          "check correctness, tests and blast radius, and draft "
+          "review comments for the user to send.",
+          ["Read the diff and the code it touches.",
+           "Check tests cover the changed behaviour.",
+           "Draft comments ranked by severity, each citing a line.",
+           "Summarise: approve, request changes, or needs discussion."],
+          ["Draft review comments, ranked by severity.",
+           "One-line verdict with its reason."],
+          _READ),
+    _repo("ci-fixer", "CI Fixer",
+          "Diagnoses failing CI and drafts the fix.",
+          "Read the failing CI log, find the first real failure "
+          "(not its cascade), reproduce locally where possible, and "
+          "draft the fix.",
+          ["Read the CI log and isolate the first failure.",
+           "Reproduce it locally or explain why it cannot be.",
+           "Draft the smallest fix; re-run the failing check.",
+           "Report root cause, fix and remaining risk."],
+          ["Root-cause note citing the log lines.",
+           "Draft fix with the check re-run."],
+          _WRITE, max_steps=14),
+    _repo("issue-triage", "Issue Triage",
+          "Sorts new issues by severity, area and next action.",
+          "Read new issues, deduplicate against existing ones, label "
+          "severity and area, and draft the first reply for each.",
+          ["Read new issues and search for duplicates.",
+           "Classify severity, area and reproducibility.",
+           "Draft labels and a first reply per issue.",
+           "Rank the queue: fix now, schedule, needs information."],
+          ["Ranked triage list with draft labels.",
+           "Draft first replies, unsent."],
+          _READ),
+    _repo("deps-and-security", "Deps & Security",
+          "Watches dependencies and security advisories.",
+          "Check dependency versions against advisories, judge "
+          "reachability in this codebase, and draft upgrade changes "
+          "in risk order.",
+          ["List outdated or advised dependencies.",
+           "Check whether the vulnerable code path is reachable here.",
+           "Draft upgrades smallest-risk first, with test runs.",
+           "Report what is urgent, what can wait, and why."],
+          ["Advisory report with reachability judgement.",
+           "Draft upgrade changes, unmerged."],
+          _WRITE, max_steps=14),
+    _repo("ship-log", "Ship Log",
+          "Writes the changelog from what actually shipped.",
+          "Read merged changes since the last entry and draft a "
+          "changelog in the project's own voice — user-visible "
+          "changes first, internals last.",
+          ["Collect merged changes since the last changelog entry.",
+           "Group by user-visible effect, not by author.",
+           "Draft the entry; flag anything user-facing that lacks a note.",
+           "Leave the draft ready to publish on your click."],
+          ["Draft changelog entry.",
+           "List of changes missing user-facing notes."],
+          _READ),
+    _repo("release-prep", "Release Prep",
+          "Prepares a release: checks, notes, version draft.",
+          "Run the release checklist — tests, version bump draft, "
+          "release notes, migration notes — and report blockers "
+          "before anything is tagged.",
+          ["Run the test suite and record the result honestly.",
+           "Draft the version bump and release notes.",
+           "Check migrations and upgrade notes.",
+           "Report go / no-go with blockers named."],
+          ["Release checklist with evidence per item.",
+           "Draft notes and version change, untagged."],
+          _WRITE, max_steps=14),
+    _repo("memory-gardener", "Memory Gardener",
+          "Tends project memory: stale facts out, gaps named.",
+          "Review stored project memory for stale, duplicated or "
+          "contradicted facts and draft the tidy-up; deletions are "
+          "proposals, never silent.",
+          ["List memories and find duplicates and contradictions.",
+           "Check facts against the current codebase.",
+           "Draft corrections and deletions with reasons.",
+           "Name important gaps nothing remembers yet."],
+          ["Draft memory tidy-up, item by item.",
+           "Gap list: what the project should remember."],
+          _READ),
+    _repo("prod-watch", "Prod Watch",
+          "Watches production signals and drafts the response.",
+          "Check health signals and recent errors, separate noise "
+          "from incidents, and draft the incident note and next "
+          "actions for the user to send.",
+          ["Read health and error signals for the window.",
+           "Separate known noise from new failures.",
+           "Draft the incident note: impact, since when, evidence.",
+           "Propose next actions ranked by urgency."],
+          ["Signal summary with noise separated.",
+           "Draft incident note, unsent."],
+          _READ),
+)
+
+_REPO_BY_SLUG = {t.slug: t for t in REPO_AGENT_TEMPLATES}
+
+
+def get_repo_template(slug: str) -> AgentTemplate | None:
+    return _REPO_BY_SLUG.get((slug or "").strip().lower())
+
+
+def list_repo_templates() -> list[AgentTemplate]:
+    return list(REPO_AGENT_TEMPLATES)
+
+
 _BY_SLUG = {t.slug: t for t in AGENT_TEMPLATES}
 _BY_NAME = {t.name: t for t in AGENT_TEMPLATES}
 
@@ -1111,7 +1270,7 @@ def classify_roster(roster: dict, existing_agent_names: set[str]) -> dict:
 
 def _validate_template(template: AgentTemplate) -> list[str]:
     errors: list[str] = []
-    if template.division not in DIVISIONS:
+    if template.division not in DIVISIONS + ("repository",):
         errors.append(f"{template.slug}: bad division {template.division!r}")
     if not template.workflows or not template.deliverables or not template.success_metrics:
         errors.append(f"{template.slug}: empty workflows/deliverables/metrics")
@@ -1124,6 +1283,9 @@ def _validate_template(template: AgentTemplate) -> list[str]:
         errors.append(f"{template.slug}: bad approval policy")
     if not 1 <= template.suggested_max_steps <= 25:
         errors.append(f"{template.slug}: max_steps out of range")
+    if template.output_waits_for_click and \
+            template.suggested_approval_policy != "always_ask":
+        errors.append(f"{template.slug}: waits-for-click needs always_ask")
     prompt = build_system_prompt(template)
     if template.mission not in prompt or template.identity not in prompt:
         errors.append(f"{template.slug}: system prompt missing persona fields")
@@ -1155,5 +1317,14 @@ def validate_catalogue() -> list[str]:
         errors.append("duplicate template names")
     for template in AGENT_TEMPLATES:
         errors.extend(_validate_template(template))
+    repo_slugs = [t.slug for t in REPO_AGENT_TEMPLATES]
+    if len(set(repo_slugs)) != len(repo_slugs):
+        errors.append("duplicate repo template slugs")
+    if set(repo_slugs) & set(slugs):
+        errors.append("repo template slug collides with starter catalogue")
+    for template in REPO_AGENT_TEMPLATES:
+        errors.extend(_validate_template(template))
+        if not template.output_waits_for_click:
+            errors.append(f"{template.slug}: repo template must wait for click")
     errors.extend(_validate_teams())
     return errors

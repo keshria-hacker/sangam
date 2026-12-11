@@ -209,7 +209,8 @@ async function sendForTranscription() {
       throw new Error(err.detail || `Transcription failed (${res.status})`);
     }
     const { text } = await res.json();
-    lastBlob = null; // success — drop the blob
+    lastBlob = null; // success — drop the blob (delete-after-transcribe)
+    recordDictationStats(text, (Date.now() - recordStart) / 1000);
     if (input && text) {
       const needsSpace = input.value && !input.value.endsWith(' ') && !input.value.endsWith('\n');
       input.value = input.value + (needsSpace ? ' ' : '') + text;
@@ -233,4 +234,60 @@ async function sendForTranscription() {
 export function stopAllVoice() {
   stopSpeaking();
   if (dictState === 'recording') stopRecording(true);
+}
+
+
+// --- Push-to-talk + dictation stats (P3-72, C13) ---
+// A web app has no OS-global hotkey: push-to-talk works inside the
+// composer. Hold the mic button to talk, release to transcribe; a
+// short click keeps the toggle behaviour (keyboard path unchanged).
+
+const STATS_KEY = 'sangam.dictation.sessions';
+
+export function getDictationSessions() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(STATS_KEY) || '[]');
+    return Array.isArray(rows) ? rows : [];
+  } catch { return []; }
+}
+
+function recordDictationStats(text, seconds) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  if (!words) return;
+  try {
+    const rows = getDictationSessions();
+    rows.push({ date: new Date().toISOString().slice(0, 10),
+                words, seconds: Math.max(0, Math.round(seconds * 10) / 10) });
+    localStorage.setItem(STATS_KEY, JSON.stringify(rows.slice(-1000)));
+  } catch { /* counters are best-effort, on-device only */ }
+}
+
+export function wirePushToTalk(micBtn) {
+  if (!micBtn || micBtn.dataset.pttWired) return;
+  micBtn.dataset.pttWired = '1';
+  micBtn.title = 'Dictate: click to toggle, or hold to talk and release to transcribe (inside Sangam only — a web app has no system-wide hotkey)';
+  let holdTimer = null;
+  let pushToTalk = false;
+  let suppressClick = false;
+  micBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    holdTimer = window.setTimeout(() => {
+      pushToTalk = true;
+      if (dictState === 'idle') void toggleRecording();
+    }, 350);
+  });
+  const release = () => {
+    if (holdTimer) { window.clearTimeout(holdTimer); holdTimer = null; }
+    if (pushToTalk) {
+      pushToTalk = false;
+      suppressClick = true;
+      if (dictState === 'recording') stopRecording(false);
+    }
+  };
+  micBtn.addEventListener('pointerup', release);
+  micBtn.addEventListener('pointerleave', release);
+  micBtn.addEventListener('click', (e) => {
+    if (suppressClick) { suppressClick = false; e.preventDefault(); return; }
+    void toggleRecording();
+  });
 }

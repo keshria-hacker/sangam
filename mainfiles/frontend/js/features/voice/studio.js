@@ -34,6 +34,13 @@ export function renderVoiceStudio(bodyEl) {
           <span id="vsRecStatus" class="vs-status" role="status"></span>
         </div>
         <textarea id="vsSttOut" rows="4" aria-label="Transcription" readonly placeholder="Transcription appears here…"></textarea>
+        <p class="settings-hint">Notetaker: this records your microphone. System audio is only capturable when you share a tab or screen and tick "share audio" in the browser picker — Sangam cannot hear your speakers on its own. The audio is deleted once the transcript is written; only the text stays.</p>
+        <label class="settings-hint"><input type="checkbox" id="vsShareAudio"> Also capture shared tab/screen audio (browser will ask you to pick)</label>
+      </section>
+
+      <section class="vs-section">
+        <h4>Dictation stats</h4>
+        <p id="vsDictStats" class="settings-hint" role="status">Loading…</p>
       </section>
     </div>`;
 
@@ -123,7 +130,9 @@ export function renderVoiceStudio(bodyEl) {
   const output = bodyEl.querySelector('#vsSttOut');
   const releaseMicrophone = (session) => {
     session.stream?.getTracks().forEach((track) => track.stop());
+    session.displayStream?.getTracks().forEach((track) => track.stop());
     session.stream = null;
+    session.displayStream = null;
   };
   const resetRecordButton = () => {
     recBtn.textContent = 'Record';
@@ -155,6 +164,23 @@ export function renderVoiceStudio(bodyEl) {
     });
     try {
       session.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (bodyEl.querySelector('#vsShareAudio')?.checked) {
+        try {
+          const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+          const displayAudio = display.getAudioTracks();
+          display.getVideoTracks().forEach((t) => t.stop());
+          if (displayAudio.length) {
+            session.displayStream = display;
+            session.stream = new MediaStream([
+              ...session.stream.getAudioTracks(), ...displayAudio]);
+          } else {
+            display.getTracks().forEach((t) => t.stop());
+            recStatus.textContent = 'No shared audio was granted — recording microphone only.';
+          }
+        } catch {
+          recStatus.textContent = 'Shared audio not granted — recording microphone only.';
+        }
+      }
       if (disposed || recording !== session) {
         releaseMicrophone(session);
         return;
@@ -179,6 +205,7 @@ export function renderVoiceStudio(bodyEl) {
         transcription = request;
         syncRequests();
         const blob = new Blob(session.chunks, { type: recorder.mimeType || 'audio/webm' });
+        session.chunks = []; // delete-after-transcribe: audio never kept
         const form = new FormData();
         const extension = { 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' }[blob.type.split(';')[0]] || 'webm';
         form.append('audio', blob, `recording.${extension}`);
@@ -210,6 +237,25 @@ export function renderVoiceStudio(bodyEl) {
       finishJob(session.job, 'failed', error.message);
     }
   });
+  void (async () => {
+    const el = bodyEl.querySelector('#vsDictStats');
+    try {
+      const { getDictationSessions } = await import('./controller.js');
+      const sessions = getDictationSessions();
+      const res = await apiFetch('/voice/dictation-stats', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessions }),
+      });
+      const stats = await res.json();
+      if (!disposed && el) {
+        el.textContent = stats.sessions
+          ? `${stats.words} words dictated in ${stats.sessions} session(s) · ${stats.words_per_minute} words/min · ${stats.streak_days}-day streak. Counted on this device; never sent anywhere.`
+          : 'No dictation yet. Hold the mic button in the composer to talk, release to transcribe.';
+      }
+    } catch {
+      if (!disposed && el) el.textContent = 'Dictation stats unavailable.';
+    }
+  })();
   return () => {
     disposed = true;
     if (recording) stopJob(recording.job);

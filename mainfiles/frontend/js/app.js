@@ -455,6 +455,8 @@ export async function startApplication() {
     import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => {});
     // OPT-7 (D-OPT7-6): notifications bell (sidebar footer + mobile topbar).
     import('./features/notifications/notifications.js').then((m) => m.initNotifications()).catch(() => {});
+    // P3-72: approval strip under the tab strip (5s poll, live-runs interval).
+    import('./features/approvals/strip.js').then((m) => m.initApprovalStrip()).catch(() => {});
     // Command palette (Ctrl+P).
     import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => {});
     // Batch 1: guided first-run setup in Chat when no provider is ready.

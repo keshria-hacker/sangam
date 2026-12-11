@@ -65,6 +65,7 @@ export async function renderAgentHub(bodyEl) {
     <div class="agent-hub">
       <div class="hub-header">
         <button class="btn-primary btn-sm" id="hubNew"><i class="fa-solid fa-plus"></i> New agent</button>
+        <button class="btn-secondary btn-sm" id="hubBuild4"><i class="fa-solid fa-wand-magic-sparkles"></i> Build in 4 steps</button>
       </div>
       <p class="settings-hint" id="hubSetupPresetNote" hidden></p>
       <div class="sp-custom-section" id="hubRuntime">
@@ -92,6 +93,7 @@ export async function renderAgentHub(bodyEl) {
         </details>
       </div>
       <div id="hubFormWrap"></div>
+      <div id="hubBuilderWrap"></div>
       <!-- P4-A4 (F-P2-25): your agents first, the catalogue second. -->
       <h4 class="hub-section-title">My agents</h4>
       <div class="hub-grid" id="hubMine"><p class="settings-hint">Loading…</p></div>
@@ -111,6 +113,12 @@ export async function renderAgentHub(bodyEl) {
         </label>
       </div>
       <div class="hub-grid" id="hubTemplates"><p class="settings-hint">Loading…</p></div>
+      <h4 class="hub-section-title">Repository workers</h4>
+      <p class="settings-hint">Nine ready-made repo agents. Their output always waits for your click — a draft change, review or reply is never pushed, posted or merged by the agent (every tool call asks first).</p>
+      <div class="hub-grid" id="hubRepoTemplates"><p class="settings-hint">Loading…</p></div>
+      <h4 class="hub-section-title">Monday routines</h4>
+      <p class="settings-hint">Routine templates create a disabled Monday 09:00 UTC automation — nothing runs until you enable it in Automations.</p>
+      <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint">Loading…</p></div>
       <div id="hubRunWrap"></div>
     </div>`;
 
@@ -131,6 +139,7 @@ export async function renderAgentHub(bodyEl) {
   });
 
   bodyEl.querySelector('#hubNew')?.addEventListener('click', () => openForm(bodyEl, null));
+  bodyEl.querySelector('#hubBuild4')?.addEventListener('click', () => openBuilder4(bodyEl));
   // P3-45: the applied setup preset name is shown where agent defaults
   // are displayed. Best-effort: a missing backend leaves the note hidden.
   import('../setup-presets/setup_presets.js').then((m) => m.fetchAppliedSetupPreset())
@@ -207,6 +216,8 @@ export async function renderAgentHub(bodyEl) {
   });
   await loadMine(bodyEl);
   await loadTemplates(bodyEl);
+  await loadRepoTemplates(bodyEl);
+  await loadRoutineTemplates(bodyEl);
   bodyEl.querySelector('#hubTemplateDivision')?.addEventListener('change', () => loadTemplates(bodyEl));
 }
 
@@ -253,6 +264,154 @@ async function loadTemplates(bodyEl) {
     wrap.innerHTML = `<p class="settings-hint">Could not load templates: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
+
+/** P3-72: nine repo-agent templates; output waits for your click. */
+async function loadRepoTemplates(bodyEl) {
+  const wrap = bodyEl.querySelector('#hubRepoTemplates');
+  if (!wrap) return;
+  try {
+    const templates = await (await apiFetch('/repo-agent-templates')).json();
+    wrap.innerHTML = templates.map((t) => `
+      <div class="hub-card" data-repo-slug="${escapeHtml(t.slug)}">
+        <div class="hub-card-head"><i class="fa-solid fa-code-branch"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <p>${escapeHtml(t.tagline || '')}</p>
+        <div class="settings-hint">Output waits for your click · asks before every tool call</div>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" data-repo-instantiate><i class="fa-solid fa-plus"></i> Instantiate</button>
+        </div>
+      </div>`).join('');
+    wrap.querySelectorAll('[data-repo-instantiate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const slug = btn.closest('[data-repo-slug]')?.dataset.repoSlug;
+        if (!slug) return;
+        btn.disabled = true;
+        try {
+          const data = await (await apiFetch(`/repo-agent-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
+          showToast({ type: 'success', title: data.created ? `Agent "${data.agent.name}" created` : `Agent "${data.agent.name}" already exists` });
+          if (bodyEl.isConnected) await loadMine(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not instantiate', message: err?.message });
+        } finally { btn.disabled = false; }
+      });
+    });
+  } catch (e) {
+    wrap.innerHTML = `<p class="settings-hint">Could not load repository workers: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+/** P3-72: Monday routine templates (created disabled). */
+async function loadRoutineTemplates(bodyEl) {
+  const wrap = bodyEl.querySelector('#hubRoutineTemplates');
+  if (!wrap) return;
+  try {
+    const templates = await (await apiFetch('/routine-templates')).json();
+    wrap.innerHTML = templates.map((t) => `
+      <div class="hub-card" data-routine-slug="${escapeHtml(t.slug)}">
+        <div class="hub-card-head"><i class="fa-solid fa-calendar-week"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <p>${escapeHtml(t.description || '')}</p>
+        <div class="settings-hint">${escapeHtml(t.note || '')}</div>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" data-routine-instantiate><i class="fa-solid fa-plus"></i> Add routine (disabled)</button>
+        </div>
+      </div>`).join('');
+    wrap.querySelectorAll('[data-routine-instantiate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const slug = btn.closest('[data-routine-slug]')?.dataset.routineSlug;
+        if (!slug) return;
+        btn.disabled = true;
+        try {
+          const data = await (await apiFetch(`/routine-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
+          showToast({ type: 'success', title: data.created ? `Routine "${data.name}" added (disabled)` : `Routine "${data.name}" already exists`, message: 'Enable it in Automations when you are ready.' });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not add routine', message: err?.message });
+        } finally { btn.disabled = false; }
+      });
+    });
+  } catch (e) {
+    wrap.innerHTML = `<p class="settings-hint">Could not load routines: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+/** P3-72 (C7): make your own agent in 4 steps, over POST /agents.
+ * Team import already exists in Teams (roster JSON, preview first). */
+function openBuilder4(bodyEl) {
+  const wrap = bodyEl.querySelector('#hubBuilderWrap');
+  if (!wrap) return;
+  const state = { step: 1, name: '', job: '', instructions: '', tools: [], policy: 'default' };
+  const stepNames = ['Name & job', 'Instructions', 'Tools & approvals', 'Review & create'];
+  function render() {
+    const steps = stepNames.map((n, i) =>
+      `<span class="builder-step${state.step === i + 1 ? ' active' : ''}">${i + 1}. ${escapeHtml(n)}</span>`).join('');
+    let body = '';
+    if (state.step === 1) {
+      body = `<label class="settings-hint">Name <input class="provider-key-input" data-b-name maxlength="100" value="${escapeHtml(state.name)}"></label>
+        <label class="settings-hint">Job in one line <input class="provider-key-input" data-b-job maxlength="500" value="${escapeHtml(state.job)}"></label>`;
+    } else if (state.step === 2) {
+      body = `<label class="settings-hint">Instructions <textarea class="provider-key-input" data-b-instructions rows="5">${escapeHtml(state.instructions)}</textarea></label>`;
+    } else if (state.step === 3) {
+      body = `<div>${ALL_TOOLS.map((t) => `<label class="approval-option"><input type="checkbox" data-b-tool="${escapeHtml(t)}" ${state.tools.includes(t) ? 'checked' : ''}> ${escapeHtml(t)}</label>`).join('')}</div>
+        <label class="settings-hint">Approvals <select class="provider-key-input" data-b-policy>
+          <option value="default" ${state.policy === 'default' ? 'selected' : ''}>Ask for sensitive tools</option>
+          <option value="always_ask" ${state.policy === 'always_ask' ? 'selected' : ''}>Ask before every tool call</option>
+          <option value="automatic" ${state.policy === 'automatic' ? 'selected' : ''}>Automatic (denials still apply)</option>
+        </select></label>`;
+    } else {
+      body = `<p><strong>${escapeHtml(state.name)}</strong> — ${escapeHtml(state.job)}</p>
+        <p class="settings-hint">Tools: ${escapeHtml(state.tools.join(', ') || 'none')} · Approvals: ${escapeHtml(state.policy)}</p>
+        <p class="settings-hint">Importing a whole team instead? Teams has roster import with a dry-run preview.</p>`;
+    }
+    wrap.innerHTML = `<div class="sp-custom-section" data-builder4>
+      <h3 class="sp-section-title">Build an agent in 4 steps</h3>
+      <div class="builder-steps">${steps}</div>
+      ${body}
+      <div class="hub-actions">
+        ${state.step > 1 ? '<button class="btn-secondary btn-sm" data-b-back>Back</button>' : ''}
+        ${state.step < 4 ? '<button class="btn-primary btn-sm" data-b-next>Next</button>'
+          : '<button class="btn-primary btn-sm" data-b-create>Create agent</button>'}
+        <button class="btn-secondary btn-sm" data-b-cancel>Cancel</button>
+      </div></div>`;
+    const collect = () => {
+      state.name = wrap.querySelector('[data-b-name]')?.value ?? state.name;
+      state.job = wrap.querySelector('[data-b-job]')?.value ?? state.job;
+      state.instructions = wrap.querySelector('[data-b-instructions]')?.value ?? state.instructions;
+      const checked = [...wrap.querySelectorAll('[data-b-tool]:checked')].map((i) => i.dataset.bTool);
+      if (wrap.querySelector('[data-b-tool]')) state.tools = checked;
+      state.policy = wrap.querySelector('[data-b-policy]')?.value ?? state.policy;
+    };
+    wrap.querySelector('[data-b-back]')?.addEventListener('click', () => { collect(); state.step -= 1; render(); });
+    wrap.querySelector('[data-b-cancel]')?.addEventListener('click', () => { wrap.innerHTML = ''; });
+    wrap.querySelector('[data-b-next]')?.addEventListener('click', () => {
+      collect();
+      if (state.step === 1 && !state.name.trim()) {
+        showToast({ type: 'error', title: 'Give the agent a name first.' });
+        return;
+      }
+      state.step += 1; render();
+    });
+    wrap.querySelector('[data-b-create]')?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const res = await apiFetch('/agents', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: state.name.trim(), description: state.job.trim(),
+            system_prompt: state.instructions.trim() || state.job.trim(),
+            tool_names: state.tools, approval_policy: state.policy,
+          }),
+        });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Create failed (${res.status})`);
+        showToast({ type: 'success', title: `Agent "${state.name.trim()}" created` });
+        wrap.innerHTML = '';
+        if (bodyEl.isConnected) await loadMine(bodyEl);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not create agent', message: err?.message || String(err) });
+        e.currentTarget.disabled = false;
+      }
+    });
+  }
+  render();
+}
+
 
 async function loadMine(bodyEl) {
   const wrap = bodyEl.querySelector('#hubMine');
@@ -1309,6 +1468,22 @@ function renderApprovalsView(container) {
         releases exactly one waiting call.</p>
       <div data-approval-tray><p class="settings-hint">Loading tray…</p></div>
       <button class="btn-secondary btn-sm" data-tray-refresh><i class="fa-solid fa-rotate"></i> Refresh tray</button>
+    </div>
+    <div class="sp-custom-section">
+      <h3 class="sp-section-title"><i class="fa-solid fa-circle-check"></i> Always allowed</h3>
+      <p class="settings-hint">Tools you chose "Always" for in the approval strip. Revoking returns the tool to asking. Denied-by-rule calls stay denied either way.</p>
+      <div data-always-list><p class="settings-hint">Loading…</p></div>
+    </div>
+    <div class="sp-custom-section">
+      <h3 class="sp-section-title"><i class="fa-solid fa-chart-simple"></i> Insights</h3>
+      <div data-insights><p class="settings-hint">Loading…</p></div>
+    </div>
+    <div class="sp-custom-section">
+      <h3 class="sp-section-title"><i class="fa-solid fa-users"></i> Team lead report</h3>
+      <p class="settings-hint">One consolidated report for a team run: verdicts, findings, unmet goals.</p>
+      <label class="settings-hint">Team run id <input class="provider-key-input" data-lead-run-id></label>
+      <button class="btn-secondary btn-sm" data-lead-load>Load lead report</button>
+      <div data-lead-report></div>
     </div>`;
   const trayEl = container.querySelector('[data-approval-tray]');
   async function loadTray() {
@@ -1354,4 +1529,80 @@ function renderApprovalsView(container) {
   }).catch(() => {
     body.innerHTML = '<p class="settings-hint">Could not load policy.</p>';
   });
+  loadAlwaysList(container);
+  loadInsights(container);
+  container.querySelector('[data-lead-load]')?.addEventListener('click', async () => {
+    const runId = container.querySelector('[data-lead-run-id]')?.value.trim();
+    const out = container.querySelector('[data-lead-report]');
+    if (!runId || !out) return;
+    try {
+      const r = await (await apiFetch(`/teams/pipeline/${encodeURIComponent(runId)}/lead-report`)).json();
+      out.innerHTML = `<p><strong>${escapeHtml(r.headline || '')}</strong></p>
+        <p class="settings-hint">Status ${escapeHtml(r.status || '')} · fix iterations ${r.fix_iterations}/${r.fix_bound} · verdicts ${escapeHtml(JSON.stringify(r.verdicts || {}))}</p>
+        ${(r.findings || []).map((f) => `<p class="settings-hint">${escapeHtml(f.severity || '')} ${escapeHtml(f.summary || '')} (${escapeHtml(f.reviewer_role || '')})</p>`).join('')}
+        ${(r.unmet_goals || []).length ? `<p class="settings-hint">Unmet goals: ${escapeHtml(JSON.stringify(r.unmet_goals))}</p>` : ''}`;
+    } catch (err) {
+      out.innerHTML = `<p class="team-error">Could not load lead report: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  });
+}
+
+/** P3-72: stored always-allow choices with revoke. */
+async function loadAlwaysList(container) {
+  const el = container.querySelector('[data-always-list]');
+  if (!el) return;
+  try {
+    const data = await (await apiFetch('/permissions/tools')).json();
+    const stored = (data.tools || []).filter((t) => t.choice !== 'ask');
+    if (!stored.length) {
+      el.innerHTML = '<p class="settings-hint">No stored always-allow or always-deny choices.</p>';
+      return;
+    }
+    el.innerHTML = stored.map((t) => `
+      <div class="run-row" data-always-tool="${escapeHtml(t.tool)}">
+        <div class="run-main"><strong>${escapeHtml(t.tool)}</strong>
+          <span class="settings-hint">${escapeHtml(t.choice)}</span></div>
+        <button class="btn-secondary btn-sm" data-always-revoke>Revoke</button>
+      </div>`).join('');
+    el.querySelectorAll('[data-always-revoke]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tool = btn.closest('[data-always-tool]')?.dataset.alwaysTool;
+        await apiFetch(`/permissions/tools/${encodeURIComponent(tool)}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ choice: 'ask' }),
+        });
+        showToast({ type: 'success', title: `${tool} will ask again.` });
+        await loadAlwaysList(container);
+      });
+    });
+  } catch (err) {
+    el.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
+}
+
+/** P3-72: repeated-task proposals, memory ranking, weekly recap. */
+async function loadInsights(container) {
+  const el = container.querySelector('[data-insights]');
+  if (!el) return;
+  try {
+    const [repeated, memory, recap] = await Promise.all([
+      apiFetch('/insights/repeated-tasks').then((r) => r.json()),
+      apiFetch('/insights/memory-effectiveness').then((r) => r.json()),
+      apiFetch('/insights/weekly-recap').then((r) => r.json()),
+    ]);
+    const proposals = (repeated.proposals || []).map((p) => `
+      <p><strong>${escapeHtml(p.name)}</strong> <span class="settings-hint">asked ${p.count} times — ${escapeHtml(p.proposal)}</span></p>`).join('')
+      || '<p class="settings-hint">No repeated task found yet (needs the same kind of ask at least 3 times).</p>';
+    const memories = (memory.memories || []).slice(0, 5).map((m) => `
+      <p class="settings-hint">${escapeHtml(m.content)} — ${escapeHtml(m.basis)}</p>`).join('')
+      || '<p class="settings-hint">No memories recorded yet.</p>';
+    el.innerHTML = `
+      <h4>Tasks you keep asking for</h4>${proposals}
+      <p class="settings-hint">${escapeHtml(repeated.note || '')}</p>
+      <h4>Memories that help most</h4>${memories}
+      <h4>Your week</h4>
+      <p class="settings-hint">${recap.runs} run(s) · ${recap.tokens} tokens · $${Number(recap.cost_usd || 0).toFixed(2)} · ${recap.approvals_decided} approval(s) decided · ${recap.chats} chat(s), ${recap.messages} message(s)${recap.busiest_day ? ` · busiest day ${escapeHtml(recap.busiest_day.date)} (${recap.busiest_day.runs} runs)` : ''}${recap.top_model ? ` · top model ${escapeHtml(recap.top_model.model)}` : ''}</p>`;
+  } catch (err) {
+    el.innerHTML = `<p class="team-error">Could not load insights: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
 }

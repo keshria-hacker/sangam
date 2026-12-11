@@ -247,6 +247,15 @@ if (location.protocol === 'file:') {
     </div>
     <p id="tabOrderStatus" class="sr-only" role="status"></p>
 
+    <!-- P3-72: approval strip — pending approvals visible wherever
+         the user is, under the tab strip (sidebar stays minimal).
+         Hidden when nothing is pending and no provider quota is known. -->
+    <div class="approval-strip" id="approvalStrip" role="region"
+         aria-label="Approvals waiting for you" hidden>
+      <div class="approval-strip-list" data-approval-strip-list></div>
+      <div class="approval-strip-pill" data-plan-pill hidden></div>
+    </div>
+
     <div class="workspace-content">
     <div class="workspace-views" id="workspaceViews">
     <!-- Chat view (main tab) -->
