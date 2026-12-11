@@ -15,17 +15,19 @@ workflow routes (reference #14 spec-kit, ADAPT, idea-level only).
   POST /api/engineering/{pid}/chain/ideas/{idea_id}/advance
 
 Project routes are owner-only (``_owned_project``); chain routes
-follow the existing chain routes' pattern (no per-user auth — the
-local single-user app authenticates at the session, as
-``engineering_routes`` does). All workflow state reuses existing
-tables (see ``spec_workflow.py``): no new table, no Alembic revision.
+are owner-or-legacy scoped through ``_get_pipe`` (P5-C, same as
+``engineering_routes``).
 """
 from __future__ import annotations
 
 from backend import pipeline_agents
-from backend.auth import get_current_user
+from backend.auth import get_current_user, tool_owner_id
 from backend.database import get_db
-from backend.engineering_pipeline import EngineeringPipeline, new_pipeline_id
+from backend.engineering_pipeline import (
+    EngineeringPipeline,
+    get_visible_pipeline,
+    new_pipeline_id,
+)
 from backend.models import ProjectDocument
 from backend.spec_chain import (
     SpecChainArtifact,
@@ -122,9 +124,8 @@ class IdeaAdvanceIn(BaseModel):
 
 
 async def _get_pipe(db: AsyncSession, pid: str) -> EngineeringPipeline:
-    row = await db.execute(
-        select(EngineeringPipeline).where(EngineeringPipeline.id == pid))
-    pipe = row.scalars().first()
+    # P5-C: owner-or-legacy; wrong-owner is a 404, same as missing.
+    pipe = await get_visible_pipeline(db, pid, tool_owner_id.get())
     if pipe is None:
         raise HTTPException(404, "Engineering pipeline not found")
     return pipe
@@ -178,7 +179,8 @@ async def create_project_spec(project_id: str, payload: SpecCreateIn,
                               user=Depends(get_current_user)):
     await lock_owned_project(db, project_id, user.id)
     pipe = EngineeringPipeline(id=new_pipeline_id(), title=payload.title,
-                               goal=payload.problem or "")
+                               goal=payload.problem or "",
+                               user_id=user.id)
     db.add(pipe)
     await db.commit()
     spec_text = render_spec_from_inputs(

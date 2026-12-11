@@ -121,20 +121,6 @@ def anonymize_reviews(reviews: list[dict], *, seed: int = 0) -> list[dict]:
     return out
 
 
-def rebuttal_prompt(material: str, own_review: str,
-                    anonymized: list[dict]) -> str:
-    others = "\n\n".join(f"Reviewer {r['label']}:\n{r['text']}"
-                          for r in anonymized)
-    return (
-        "You reviewed the material below independently. Other reviewers' "
-        "findings follow, anonymised. For every numbered finding that "
-        "touches your own review, start a line with exactly one of "
-        "UPHOLD, REJECT, CONCEDE or MISSED, then the finding reference "
-        "(e.g. B3), then your reason. Do not concede just because someone "
-        "disagreed; do not invent agreement.\n\n"
-        f"Material:\n{material}\n\nYour review:\n{own_review}\n\n{others}")
-
-
 def parse_positions(text: str) -> list[dict[str, Any]]:
     return [{"position": m.group(1), "label": m.group(2),
              "finding": int(m.group(3)), "reason": m.group(4).strip(" -—:")}

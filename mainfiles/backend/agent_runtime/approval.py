@@ -42,6 +42,7 @@ class DeferredApproval:
     reason: str = ""
     source: str = ""  # "chat" | "paired-device" | "" (undecided)
     call_id: str = ""  # tool-call id, so the run matches the decision back
+    owner_id: str | None = None  # P5-C: account that deferred the call
     created_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict:
@@ -52,36 +53,56 @@ class DeferredApproval:
 
 
 class AsyncApprovalChannel:
-    """Tray for deferred approvals with exactly-once decisions."""
+    """Tray for deferred approvals with exactly-once decisions.
+
+    P5-C: items are owner-stamped; the API filters tray/strip by
+    owner and a wrong-owner decision reads as unknown. Bounded:
+    decided items evict first, then oldest pending."""
+
+    MAX_ITEMS = 512
 
     def __init__(self) -> None:
         self._items: dict[str, DeferredApproval] = {}
 
     def defer(self, run_id: str, tool: str, args: dict | None = None,
-              call_id: str | None = None) -> DeferredApproval:
+              call_id: str | None = None,
+              owner_id: str | None = None) -> DeferredApproval:
         """Park a risky call. ``args`` are preview-capped, never stored raw
         beyond 500 chars (previews only — the full args stay with the run)."""
         preview = "" if args is None else str(args)[:500]
         item = DeferredApproval(
             id=f"def-{uuid.uuid4().hex[:12]}", run_id=run_id or "",
-            tool=tool, args_preview=preview, call_id=call_id or "")
+            tool=tool, args_preview=preview, call_id=call_id or "",
+            owner_id=owner_id)
         self._items[item.id] = item
+        while len(self._items) > self.MAX_ITEMS:
+            decided = next((i for i in self._items.values()
+                            if i.status != "pending"), None)
+            victim = decided or next(iter(self._items.values()))
+            del self._items[victim.id]
         return item
 
-    def pending(self, run_id: str | None = None) -> list[DeferredApproval]:
+    def pending(self, run_id: str | None = None,
+                owner_id: str | None = None,
+                *, filter_owner: bool = False) -> list[DeferredApproval]:
         items = [i for i in self._items.values() if i.status == "pending"]
         if run_id is not None:
             items = [i for i in items if i.run_id == run_id]
+        if filter_owner:
+            items = [i for i in items if i.owner_id == owner_id]
         return items
 
     def get(self, approval_id: str) -> DeferredApproval | None:
         return self._items.get(approval_id)
 
-    def decide(self, approval_id: str, approved: bool,
-               source: str = "chat", reason: str = "") -> dict:
-        """Apply a decision exactly once. Returns {ok, ...} or {ok: False, error}."""
+    def decide(self, approval_id: str, approved: bool,  # noqa: PLR0913 — owner scope
+               source: str = "chat", reason: str = "",
+               owner_id: str | None = None, 
+               *, filter_owner: bool = False) -> dict:
+        """Apply a decision exactly once. Returns {ok, ...} or {ok: False, error}.
+        With ``filter_owner``, another account's item is unknown."""
         item = self._items.get(approval_id)
-        if item is None:
+        if item is None or (filter_owner and item.owner_id != owner_id):
             return {"ok": False, "error": f"unknown deferred approval: {approval_id!r}"}
         if item.status != "pending":
             return {"ok": False, "error": f"approval already {item.status}; decisions apply once"}
@@ -94,10 +115,14 @@ class AsyncApprovalChannel:
         return {"ok": True, "id": item.id, "status": item.status,
                 "decision": item.decision, "source": source}
 
-    def tray(self) -> list[dict]:
+    def tray(self, owner_id: str | None = None,
+             *, filter_owner: bool = False) -> list[dict]:
         """The 'Needs you' tray: pending items first, then decided."""
-        pending = [i.to_dict() for i in self.pending()]
-        decided = [i.to_dict() for i in self._items.values() if i.status != "pending"]
+        pending = [i.to_dict() for i in self.pending(
+            owner_id=owner_id, filter_owner=filter_owner)]
+        decided = [i.to_dict() for i in self._items.values()
+                   if i.status != "pending"
+                   and (not filter_owner or i.owner_id == owner_id)]
         return pending + decided
 
 

@@ -54,6 +54,8 @@ class SteeringQueue:
         if not text:
             raise ValueError("steering message must not be empty")
         with self._lock:
+            if len(self._messages) >= 100:  # P5-C: bounded queue
+                raise ValueError("steering queue is full (100 messages)")
             self._messages.append(text)
             return {"queued": len(self._messages), "message": text}
 
@@ -318,25 +320,46 @@ class BranchStore:
     session persistence stays with the existing Runs centre.
     """
 
+    MAX_BRANCHES = 256  # P5-C: bounded in-memory store, oldest evicted
+
     def __init__(self) -> None:
         self._branches: dict[str, CompactionSummary] = {}
+        self._owners: dict[str, str | None] = {}
 
-    def save(self, summary: CompactionSummary) -> CompactionSummary:
+    def _evict(self) -> None:
+        while len(self._branches) > self.MAX_BRANCHES:
+            oldest = next(iter(self._branches))
+            del self._branches[oldest]
+            self._owners.pop(oldest, None)
+
+    def save(self, summary: CompactionSummary,
+             owner_id: str | None = None) -> CompactionSummary:
         self._branches[summary.branch_id] = summary
+        self._owners[summary.branch_id] = owner_id
+        self._evict()
         return summary
 
     def get(self, branch_id: str) -> CompactionSummary | None:
         return self._branches.get(branch_id)
 
-    def list_branches(self) -> list[dict]:
-        return [b.to_dict() for b in self._branches.values()]
+    def list_branches(self, owner_id: str | None = None,
+                      *, filter_owner: bool = False) -> list[dict]:
+        """Branches, optionally only ``owner_id``'s (P5-C: the API
+        always filters, so one account never lists another's
+        compaction summaries)."""
+        return [b.to_dict() for bid, b in self._branches.items()
+                if not filter_owner or self._owners.get(bid) == owner_id]
 
-    def resume(self, branch_id: str, new_messages: list[dict] | None = None,
+    def resume(self, branch_id: str, new_messages: list[dict] | None = None,  # noqa: PLR0913
                read_files: list[str] | None = None,
-               modified_files: list[str] | None = None) -> CompactionSummary:
-        """Resume a branch: compact new messages as its child branch."""
+               modified_files: list[str] | None = None,
+               owner_id: str | None = None, 
+               *, filter_owner: bool = False) -> CompactionSummary:
+        """Resume a branch: compact new messages as its child branch.
+        With ``filter_owner``, another account's branch is unknown."""
         parent = self._branches.get(branch_id)
-        if parent is None:
+        if parent is None or (filter_owner
+                              and self._owners.get(branch_id) != owner_id):
             raise ValueError(f"unknown branch: {branch_id!r}")
         merged_read = list(parent.read_files) + list(read_files or [])
         merged_mod = list(parent.modified_files) + list(modified_files or [])
@@ -345,4 +368,6 @@ class BranchStore:
         child.summary = (f"Resumed from branch {branch_id}.\n"
                          f"Parent summary:\n{parent.summary}\n---\n{child.summary}")
         self._branches[child.branch_id] = child
+        self._owners[child.branch_id] = self._owners.get(branch_id)
+        self._evict()
         return child

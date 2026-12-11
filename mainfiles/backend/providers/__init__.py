@@ -894,7 +894,7 @@ __all__ = [
     "_inaccessible_models",
     "cleanup_ollama",
     # Response events
-    stream_response_events,
+    "stream_response_events",
 ]
 
 

@@ -109,7 +109,7 @@ async def approval_strip(db: AsyncSession = Depends(get_db),
         )).scalars().all()
         titles = {r.id: r.title for r in runs}
     items = [_approval_out(r, titles.get(r.run_id or "", "")) for r in rows]
-    for tray_item in CHANNEL.pending():
+    for tray_item in CHANNEL.pending(owner_id=user.id, filter_owner=True):
         entry = tray_item.to_dict()
         entry.update({"source": "tray", "run_title": "", "summary": {},
                       "questions": None,

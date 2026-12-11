@@ -690,7 +690,10 @@ def export_graph_html(graph: dict, title: str = "Sangam code graph") -> str:
     total = len(data["nodes"])
     shown = data["nodes"][:2000]
     data["nodes"] = shown
-    payload = json.dumps(data)
+    # P5-C: escape <>& so a symbol/file name cannot break out of
+    # the inline <script> (names come from a scanned repo).
+    payload = (json.dumps(data).replace('<', '\\u003c')
+               .replace('>', '\\u003e').replace('&', '\\u0026'))
     note = (f"Showing {len(shown)} of {total} nodes."
             if total > len(shown) else f"{total} nodes.")
     return f"""<!DOCTYPE html>
@@ -706,12 +709,16 @@ input{{width:100%;padding:6px;margin:8px 0}}</style></head>
 <script>const DATA = {payload};
 const rows = document.getElementById('rows');
 function render(filter) {{
-  rows.innerHTML = '';
+  rows.replaceChildren();
   for (const n of DATA.nodes) {{
     if (n.type !== 'symbol') continue;
     if (filter && !n.label.toLowerCase().includes(filter)) continue;
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td>' + n.label + '</td><td>' + n.kind + '</td><td>' + n.file + '</td><td>' + n.line + '</td>';
+    for (const v of [n.label, n.kind, n.file, n.line]) {{
+      const td = document.createElement('td');
+      td.textContent = v;
+      tr.appendChild(td);
+    }}
     rows.appendChild(tr);
   }}
 }}

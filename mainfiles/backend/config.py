@@ -7,6 +7,10 @@ module should read `os.environ` directly — import `settings` from here instead
 """
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # lazy at runtime (see http_fetch_timeout)
+    import httpx
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict

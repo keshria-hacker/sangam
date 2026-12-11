@@ -130,6 +130,12 @@ async def _add_missing_columns(conn: Any) -> None:
         "diagram_brands": {
             "user_id": "ALTER TABLE diagram_brands ADD COLUMN user_id VARCHAR(64)",
         },
+        # P5-C: engineering pipelines gained an owner column.
+        # Nullable on purpose: pre-scoping rows have no owner and
+        # stay legacy-readable (see EngineeringPipeline).
+        "engineering_pipelines": {
+            "user_id": "ALTER TABLE engineering_pipelines ADD COLUMN user_id VARCHAR(64)",
+        },
         # Deep-read Wave-2: message-evidence persistence + graph hardening.
         # (New tables — goals, pending_pairings, note_link_index — are
         # covered by create_all; only new columns on existing tables

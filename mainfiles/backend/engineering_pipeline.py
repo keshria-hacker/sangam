@@ -53,9 +53,16 @@ PREREQUISITE_STAGE = {
 
 
 class EngineeringPipeline(Base):
+    """P5-C: scoped per account. ``user_id`` is NULL for pipelines
+    created before scoping (legacy rows stay readable by every
+    account, the single-owner-legacy precedent — no guessed owners,
+    no bulk backfill); every pipeline created now is stamped with
+    its owner and visible only to that account."""
+
     __tablename__ = "engineering_pipelines"
 
     id = Column(String, primary_key=True)
+    user_id = Column(String(64), index=True, default=None)
     title = Column(String, nullable=False)
     goal = Column(Text, nullable=False, default="")
     current_stage = Column(String, nullable=False, default="")
@@ -77,6 +84,26 @@ class EngineeringStage(Base):
 
 def new_pipeline_id() -> str:
     return f"eng-{uuid.uuid4().hex[:12]}"
+
+
+def pipeline_visible_to(pipe: EngineeringPipeline, user_id: str | None) -> bool:
+    """Owner-or-legacy visibility (P5-C). An unbound caller
+    (``user_id=None``) sees only legacy ownerless rows — fail closed
+    for owned pipelines."""
+    return pipe.user_id is None or pipe.user_id == user_id
+
+
+async def get_visible_pipeline(
+    db: AsyncSession, pid: str, user_id: str | None,
+) -> EngineeringPipeline | None:
+    """Fetch by id iff visible to ``user_id``; wrong-owner and
+    missing are indistinguishable (both None -> route 404)."""
+    row = await db.execute(
+        select(EngineeringPipeline).where(EngineeringPipeline.id == pid))
+    pipe = row.scalars().first()
+    if pipe is None or not pipeline_visible_to(pipe, user_id):
+        return None
+    return pipe
 
 
 def next_stage(current: str) -> str | None:

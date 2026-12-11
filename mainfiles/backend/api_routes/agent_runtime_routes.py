@@ -58,14 +58,24 @@ from ..agent_runtime.sandbox import (
     detect_test_command,
     run_verify_gate,
 )
+from ..auth import tool_owner_id
 from .common import router
 
 _BRANCHES = BranchStore()
-_STEERING: dict[str, SteeringQueue] = {}
+# P5-C: steering queues are per (owner, run) — another account's
+# queue for the same run_id is a different, empty queue. Bounded.
+_STEERING: dict[tuple[str | None, str], SteeringQueue] = {}
+_MAX_STEERING_QUEUES = 512
 
 
 def _steering_for(run_id: str) -> SteeringQueue:
-    return _STEERING.setdefault(run_id, SteeringQueue())
+    key = (tool_owner_id.get(), run_id)
+    queue = _STEERING.get(key)
+    if queue is None:
+        queue = _STEERING[key] = SteeringQueue()
+        while len(_STEERING) > _MAX_STEERING_QUEUES:
+            del _STEERING[next(iter(_STEERING))]
+    return queue
 
 
 class PlanIn(BaseModel):
@@ -127,13 +137,14 @@ class CompactIn(BaseModel):
 async def runtime_compact(payload: CompactIn):
     summary = compact(payload.messages, read_files=payload.read_files,
                       modified_files=payload.modified_files)
-    _BRANCHES.save(summary)
+    _BRANCHES.save(summary, owner_id=tool_owner_id.get())
     return summary.to_dict()
 
 
 @router.get("/agent/runtime/branches")
 async def runtime_branches():
-    return {"branches": _BRANCHES.list_branches()}
+    return {"branches": _BRANCHES.list_branches(
+        tool_owner_id.get(), filter_owner=True)}
 
 
 class ResumeIn(BaseModel):
@@ -147,7 +158,9 @@ async def runtime_resume(branch_id: str, payload: ResumeIn):
     try:
         child = _BRANCHES.resume(branch_id, new_messages=payload.messages,
                                  read_files=payload.read_files,
-                                 modified_files=payload.modified_files)
+                                 modified_files=payload.modified_files,
+                                 owner_id=tool_owner_id.get(),
+                                 filter_owner=True)
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
     return child.to_dict()
@@ -195,12 +208,13 @@ async def runtime_defer(payload: DeferIn):
     if not payload.tool:
         raise HTTPException(422, "tool is required")
     return CHANNEL.defer(payload.run_id, payload.tool, args=payload.args,
-                         call_id=payload.call_id).to_dict()
+                         call_id=payload.call_id,
+                         owner_id=tool_owner_id.get()).to_dict()
 
 
 @router.get("/agent/runtime/approvals/tray")
 async def runtime_tray():
-    return {"tray": CHANNEL.tray()}
+    return {"tray": CHANNEL.tray(tool_owner_id.get(), filter_owner=True)}
 
 
 class DecideIn(BaseModel):
@@ -212,7 +226,8 @@ class DecideIn(BaseModel):
 @router.post("/agent/runtime/approvals/{approval_id}/decide")
 async def runtime_decide(approval_id: str, payload: DecideIn):
     result = CHANNEL.decide(approval_id, payload.approved,
-                            source=payload.source, reason=payload.reason)
+                            source=payload.source, reason=payload.reason,
+                            owner_id=tool_owner_id.get(), filter_owner=True)
     if not result.get("ok"):
         raise HTTPException(404 if "unknown" in result.get("error", "") else 422,
                             result["error"])

@@ -22,6 +22,10 @@ from __future__ import annotations
 
 import io
 import wave
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # lazy at runtime (P4-G7 cold start)
+    import numpy as np
 
 
 FRAME_MS = 20

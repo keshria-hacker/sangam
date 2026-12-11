@@ -64,7 +64,7 @@ from backend.skills.recommend import (
     suggest_for_project,
 )
 from backend.skills.registry import get_registry, reload_registry
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -723,8 +723,10 @@ async def scaffold_skill_endpoint(payload: ScaffoldIn):
 
 
 @router.get("/{name}/trigger-eval")
-async def trigger_eval_endpoint(name: str, positive: list[str] = [],
-                                negative: list[str] = []):
+async def trigger_eval_endpoint(
+        name: str,
+        positive: list[str] = Query(default_factory=list),
+        negative: list[str] = Query(default_factory=list)):
     from ..skills.creator import trigger_eval
     skill_dir = _skill_dir_or_404(name)
     try:
