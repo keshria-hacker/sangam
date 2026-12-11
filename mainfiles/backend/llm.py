@@ -188,6 +188,79 @@ async def _guard_provider(chain: Any, provider_id: str) -> None:
     await chain.breakers.get(provider_id).guard()
 
 
+#: P7-5: same-model key rotations allowed per request on top of the
+#: P3-26 cross-provider fallback cap. Each rotation benches/terminals/
+#: locks the failed connection, so rotation always makes progress;
+#: the cap is a hard bound, never infinite.
+MAX_KEY_ROTATIONS = 4
+
+
+async def _select_attempt_connection(
+    db: Any, user_id: str | None, provider_id: str | None, model_id: str,
+) -> Any:
+    """Pool connection for this attempt (P7-5), or None to proceed
+    exactly as before (no db / no provider / selection failure).
+    ``none_configured`` also proceeds: local providers need no key
+    and an unconfigured cloud provider errors honestly downstream."""
+    if db is None or not provider_id:
+        return None
+    try:
+        from .providers.key_resolver import select_connection
+
+        return await select_connection(
+            provider_id, db, user_id=user_id, model_id=model_id, touch=True)
+    except Exception:  # noqa: BLE001 — selection never breaks a call
+        return None
+
+
+async def _rotation_available(
+    db: Any, user_id: str | None, provider_id: str | None,
+    model_id: str, failed_connection_id: str | None,
+) -> bool:
+    """Whether a sibling connection can serve the same model now."""
+    if db is None or not provider_id or not failed_connection_id:
+        return False
+    try:
+        from .providers.key_resolver import select_connection
+
+        peek = await select_connection(
+            provider_id, db, user_id=user_id, model_id=model_id)
+        return (peek.status == "selected"
+                and peek.connection_id != failed_connection_id)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def _record_attempt_outcome(
+    chain: Any, db: Any, selection: Any, provider_id: str | None,
+    model_id: str, error: Any,
+) -> str:
+    """Bench/terminal/lock the failed connection (P7-5).
+
+    With a selected connection the effect is scoped to that key (or
+    the env connection) for that account — never the provider
+    globally. Without one (no key configured / unknown connection)
+    the legacy P3-26 global provider cooldown applies to quota
+    errors, unchanged.
+    """
+    from .quota_routing import is_quota_error
+
+    if selection is not None and selection.status == "selected":
+        from .providers.key_resolver import record_connection_outcome
+
+        return await record_connection_outcome(
+            db, selection, error, model_id=model_id)
+    if provider_id and is_quota_error(error):
+        chain.record_quota_exhausted(
+            provider_id,
+            retry_after_seconds=getattr(error, "retry_after_seconds", None),
+            reason=str(getattr(getattr(error, "category", None), "value",
+                               getattr(error, "category", None))),
+        )
+        return "cooldown"
+    return "failure"
+
+
 async def _next_fallback_model(
     chain: Any,
     db: Any,
@@ -216,7 +289,7 @@ async def _next_fallback_model(
             combos,
             available,
             provider_order=chain.provider_order,
-            cooled_down_providers=chain.cooled_down_providers(),
+            cooled_down_providers=chain.cooled_down_providers(user_id),
         )
     for candidate in holder["chain"]:
         if candidate not in tried:
@@ -298,7 +371,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
                     _available = None
                 _checked = apply_routing_rules(
                     _last_user, _rules, available_model_ids=_available,
-                    cooled_down_providers=chain.cooled_down_providers())
+                    cooled_down_providers=chain.cooled_down_providers(user_id))
                 if _checked is not None and _checked.get("model_id"):
                     model_to_try = _checked["model_id"]
         except Exception:  # noqa: BLE001 — routing rules never break a call
@@ -306,6 +379,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
     tried: list[str] = []
     first_raised: BaseException | None = None
     holder: dict[str, Any] = {"chain": None}
+    rotations = 0
 
     while True:
         tried.append(model_to_try)
@@ -316,12 +390,24 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
         except Exception:
             pass
 
+        # P7-5: select this attempt's pool connection. All keys
+        # benched/terminal/locked is a guard failure (skippable to
+        # the next provider, honest error when none) — a dead key
+        # is never retried.
+        selection = await _select_attempt_connection(
+            db, user_id, provider_id, model_to_try)
         guard_exc: BaseException | None = None
-        if provider_id:
+        if selection is not None and selection.status == "all_unavailable":
+            guard_exc = RuntimeError(selection.describe_unavailable())
+            if user_id and provider_id:
+                chain.record_scoped_provider_cooldown(
+                    user_id, provider_id, reason="all_connections_unavailable")
+        elif provider_id:
             try:
                 await _guard_provider(chain, provider_id)
             except Exception as exc:  # noqa: BLE001 — guard failure is an attempt failure
                 guard_exc = exc
+        rotate = False
         if guard_exc is not None:
             if first_raised is None:
                 first_raised = guard_exc
@@ -332,6 +418,9 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
                 async for chunk in providers.stream_completion(
                     model_to_try, messages, db, temperature, max_tokens, reasoning_effort,
                     user_id=user_id,
+                    **({"api_key_override": selection.api_key}
+                       if selection is not None
+                       and selection.status == "selected" else {}),
                 ):
                     yielded_anything = True
                     yield chunk
@@ -350,21 +439,34 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 — one
                 if provider_id:
                     with contextlib.suppress(Exception):
                         await chain.breakers.get(provider_id).record_failure()
-                    if is_quota_error(normalized):
-                        chain.record_quota_exhausted(
-                            provider_id,
-                            retry_after_seconds=normalized.retry_after_seconds,
-                            reason=str(getattr(normalized.category, "value", normalized.category)),
-                        )
+                # P7-5: bench/terminal/lock THIS connection; a sibling
+                # key then retries the same model before any
+                # cross-provider fallback (auth/model errors rotate
+                # too — they are per-key/per-model, not per-request).
+                action = await _record_attempt_outcome(
+                    chain, db, selection, provider_id, model_to_try, normalized)
+                if (action != "failure" and rotations < MAX_KEY_ROTATIONS
+                        and selection is not None
+                        and await _rotation_available(
+                            db, user_id, provider_id, model_to_try,
+                            selection.connection_id)):
+                    rotate = True
             else:
                 # Success: record it
                 if provider_id:
                     await chain.breakers.get(provider_id).record_success()
                     if provider_id in chain.quotas:
                         chain.quotas[provider_id].record()
+                if selection is not None:
+                    from .providers.key_resolver import record_connection_success
+
+                    await record_connection_success(db, selection)
                 return
 
-        if not eligible or len(tried) - 1 >= MAX_FALLBACK_ATTEMPTS:
+        if rotate:
+            rotations += 1
+            continue  # same model, next key in the pool
+        if not eligible or len(set(tried)) - 1 >= MAX_FALLBACK_ATTEMPTS:
             raise first_raised  # type: ignore[misc]  # the original error, preserved
         next_model = await _next_fallback_model(
             chain, db, user_id, model_id, tried, holder=holder)
@@ -462,7 +564,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
                 _checked = apply_routing_rules(
                     _last_user, _rules,
                     available_model_ids=_available,
-                    cooled_down_providers=chain.cooled_down_providers())
+                    cooled_down_providers=chain.cooled_down_providers(user_id))
                 if _checked is not None and _checked.get("model_id"):
                     _target = _checked["model_id"]
                     _decision = _checked
@@ -517,6 +619,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
     # later attempt failed differently.
     first_failure_kind: str | None = None
     fallback_info: dict[str, Any] | None = None
+    rotations = 0  # P7-5 same-model key rotations used
 
     def _synthetic_error_events(
         error_provider: str | None, error_model: str, error: Any,
@@ -543,8 +646,18 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
         except Exception:
             pass
 
+        # P7-5: select this attempt's pool connection (see
+        # stream_completion). All keys benched/terminal/locked is a
+        # guard failure — a dead key is never retried.
+        selection = await _select_attempt_connection(
+            db, user_id, provider_id, model_to_try)
         guard_exc: BaseException | None = None
-        if provider_id:
+        if selection is not None and selection.status == "all_unavailable":
+            guard_exc = RuntimeError(selection.describe_unavailable())
+            if user_id and provider_id:
+                chain.record_scoped_provider_cooldown(
+                    user_id, provider_id, reason="all_connections_unavailable")
+        elif provider_id:
             try:
                 await _guard_provider(chain, provider_id)
             except Exception as exc:  # noqa: BLE001 — guard failure is an attempt failure
@@ -581,6 +694,9 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
                     **({"ollama_details": ollama_details} if ollama_details is not None else {}),
                     **({"tool_prompt": tool_prompt} if tool_prompt is not None else {}),
                     **({"reply_media": reply_media} if reply_media else {}),
+                    **({"api_key_override": selection.api_key}
+                       if selection is not None
+                       and selection.status == "selected" else {}),
                 ):
                     if not released and event.type == ResponseEventType.MESSAGE_START:
                         buffered.append(event)
@@ -662,28 +778,48 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
                     await chain.breakers.get(provider_id).record_success()
                     if provider_id in chain.quotas:
                         chain.quotas[provider_id].record()
+                if selection is not None:
+                    from .providers.key_resolver import record_connection_success
+
+                    await record_connection_success(db, selection)
                 return
 
         if not attempt_failed:
             return  # pragma: no cover — the loop always fails or succeeds
 
         # Bookkeeping for a failed pre-content attempt.
+        rotate = False
         if provider_id and guard_exc is None:
             with contextlib.suppress(Exception):
                 await chain.breakers.get(provider_id).record_failure()
-            if attempt_error is not None and is_quota_error(attempt_error):
-                chain.record_quota_exhausted(
-                    provider_id,
-                    retry_after_seconds=getattr(
-                        attempt_error, "retry_after_seconds", None),
-                    reason=str(getattr(
-                        getattr(attempt_error, "category", None), "value",
-                        getattr(attempt_error, "category", None))),
-                )
+            if attempt_error is not None:
+                # P7-5: bench/terminal/lock THIS connection only; a
+                # sibling key retries the same model before any
+                # cross-provider fallback.
+                action = await _record_attempt_outcome(
+                    chain, db, selection, provider_id, model_to_try,
+                    attempt_error)
+                if (action != "failure" and rotations < MAX_KEY_ROTATIONS
+                        and selection is not None
+                        and await _rotation_available(
+                            db, user_id, provider_id, model_to_try,
+                            selection.connection_id)):
+                    rotate = True
         if attempt_error_event is not None and first_failure_kind is None:
             first_error_events = [*buffered, attempt_error_event]
             first_failure_kind = "events"
-        if not attempt_eligible or len(tried) - 1 >= MAX_FALLBACK_ATTEMPTS:
+        if rotate:
+            rotations += 1
+            fallback_info = {
+                "from_model": model_to_try,
+                "from_provider": provider_id,
+                "to_model": model_to_try,
+                "to_provider": provider_id,
+                "key_rotation": True,
+                **_fallback_reason(attempt_error),
+            }
+            continue  # same model, next key in the pool
+        if not attempt_eligible or len(set(tried)) - 1 >= MAX_FALLBACK_ATTEMPTS:
             if first_failure_kind == "events" and first_error_events is not None:
                 for buffered_event in first_error_events:
                     yield buffered_event

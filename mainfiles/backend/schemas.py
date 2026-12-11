@@ -312,6 +312,53 @@ class ProviderStatus(BaseModel):
 
 class ProviderKeyIn(BaseModel):
     api_key: str = Field(min_length=1, max_length=500)
+    # P7-5 pool fields (optional; the legacy PUT ignores them beyond
+    # labelling the primary it replaces).
+    label: str = Field(default="", max_length=80)
+    priority: int = Field(default=0, ge=-100, le=100)
+
+
+class ProviderKeyPatchIn(BaseModel):
+    """P7-5: edit one pool key. ``api_key`` replaces its secret and
+    clears terminal/cooldown health (the operator fixed it);
+    ``reset_health`` re-enables a terminal/cooled/locked key without
+    changing the secret."""
+
+    label: str | None = Field(default=None, max_length=80)
+    priority: int | None = Field(default=None, ge=-100, le=100)
+    enabled: bool | None = None
+    api_key: str | None = Field(default=None, min_length=1, max_length=500)
+    reset_health: bool = False
+
+
+class ProviderModelLockoutOut(BaseModel):
+    id: str
+    provider_id: str
+    provider_key_id: str | None = None
+    model_id: str
+    reason: str
+    locked_until: str | None = None
+    seconds_remaining: float | None = None
+    manual_reenable_required: bool = True
+
+
+class ProviderKeyEntryOut(BaseModel):
+    """One pool key (P7-5). Masked only — never key material."""
+
+    id: str
+    provider_id: str
+    label: str = ""
+    masked_key: str
+    priority: int = 0
+    enabled: bool = True
+    state: str = "healthy"  # healthy | cooldown | terminal | disabled
+    terminal_reason: str | None = None
+    cooldown_until: str | None = None
+    cooldown_seconds_remaining: float | None = None
+    consecutive_failures: int = 0
+    last_error_category: str | None = None
+    last_used_at: str | None = None
+    model_lockouts: list[ProviderModelLockoutOut] = []
 
 
 class ProviderKeyOut(BaseModel):
@@ -323,6 +370,10 @@ class ProviderKeyOut(BaseModel):
     # provider and the caller owns no key for it. The legacy key is
     # never resolved and never masked — the UI shows "re-enter to use".
     legacy: bool = False
+    # P7-5: the caller's whole key pool for this provider, in
+    # selection order, with per-key health. Empty for env/legacy.
+    keys: list[ProviderKeyEntryOut] = []
+    key_count: int = 0
 
 
 class ModelInfo(BaseModel):

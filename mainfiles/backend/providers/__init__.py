@@ -48,7 +48,16 @@ from .groq_models import groq_gpt_oss_slug
 from .inaccessible import (
     clear_inaccessible,
 )
-from .key_resolver import get_db_keys, get_static_env_key, list_linked_providers, resolve_api_key
+from .key_resolver import (
+    ConnectionSelection,
+    get_db_keys,
+    get_static_env_key,
+    list_linked_providers,
+    record_connection_outcome,
+    record_connection_success,
+    resolve_api_key,
+    select_connection,
+)
 from .model_discovery import (
     cleanup_ollama,
     fetch_models_from_provider,
@@ -430,15 +439,22 @@ async def stream_completion(
     reasoning_effort: str | None = None,
     *,
     user_id: str | None = None,
+    api_key_override: str | None = None,
 ) -> AsyncGenerator[str]:
-    """Stream completion from the appropriate provider."""
+    """Stream completion from the appropriate provider.
+
+    ``api_key_override`` is the pool connection ``llm.py`` selected
+    for this attempt (P7-5); without it the healthy pool key (or
+    env) is resolved here, model-lockout aware.
+    """
     _ensure_initialized()
 
     # Resolve which provider this model belongs to
     provider_id, litellm_id = _resolve_model(model_id)
 
     # Get API key
-    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
+    api_key = api_key_override or await resolve_api_key(
+        provider_id, db, user_id=user_id, model_id=model_id)
 
     # Get provider class
     provider_class = registry.get_provider_class(provider_id)
@@ -535,11 +551,15 @@ async def stream_response_events(
     ollama_details: dict | None = None,
     tool_prompt: str | None = None,
     reply_media: str | None = None,
+    api_key_override: str | None = None,
 ) -> AsyncGenerator[ResponseEvent]:
     """Stream canonical Sangam response events with tool execution support."""
     _ensure_initialized()
     provider_id, litellm_id = _resolve_model(model_id)
-    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
+    # P7-5: llm.py selects the pool connection per attempt and passes
+    # its key; direct callers resolve the healthy pool key here.
+    api_key = api_key_override or await resolve_api_key(
+        provider_id, db, user_id=user_id, model_id=model_id)
     provider_class = registry.get_provider_class(provider_id)
     if not provider_class:
         from .litellm_fallback import LiteLLMProvider
@@ -875,6 +895,10 @@ __all__ = [
     # Key resolution
     "resolve_api_key",
     "get_db_keys",
+    "select_connection",
+    "record_connection_outcome",
+    "record_connection_success",
+    "ConnectionSelection",
     # Models
     "ModelInfo",
     "ProviderConfig",

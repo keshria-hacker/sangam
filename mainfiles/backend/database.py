@@ -121,11 +121,21 @@ async def _add_missing_columns(conn: Any) -> None:
             "cost_budget":
                 "ALTER TABLE custom_agents ADD COLUMN cost_budget FLOAT DEFAULT 0.0",
         },
-        # Provider keys scoping (SG-0094 / SG-0147): per-account keys.
-        # The composite primary key is rebuilt by
-        # _rebuild_provider_keys_pk below; this only adds the column.
+        # Provider keys scoping (SG-0094 / SG-0147) + P7-5 pool:
+        # the primary-key shape is rebuilt by
+        # _rebuild_provider_keys_pk below; these only add columns so
+        # a failed rebuild still leaves a readable table.
         "provider_keys": {
             "user_id": "ALTER TABLE provider_keys ADD COLUMN user_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE",
+            "label": "ALTER TABLE provider_keys ADD COLUMN label VARCHAR(80) NOT NULL DEFAULT ''",
+            "priority": "ALTER TABLE provider_keys ADD COLUMN priority INTEGER NOT NULL DEFAULT 0",
+            "enabled": "ALTER TABLE provider_keys ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT 1",
+            "terminal_reason": "ALTER TABLE provider_keys ADD COLUMN terminal_reason VARCHAR(40)",
+            "cooldown_until": "ALTER TABLE provider_keys ADD COLUMN cooldown_until DATETIME",
+            "consecutive_failures": "ALTER TABLE provider_keys ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0",
+            "last_error_category": "ALTER TABLE provider_keys ADD COLUMN last_error_category VARCHAR(40)",
+            "last_used_at": "ALTER TABLE provider_keys ADD COLUMN last_used_at DATETIME",
+            "created_at": "ALTER TABLE provider_keys ADD COLUMN created_at DATETIME",
         },
         # P4-B2 (D-P4-B2-2): diagram brands gained an owner column.
         # Nullable on purpose: pre-scoping rows have no owner and
@@ -215,19 +225,19 @@ async def _add_missing_columns(conn: Any) -> None:
 
 
 async def _rebuild_provider_keys_pk(conn: Any) -> None:
-    """Rebuild ``provider_keys`` with the composite ``(provider_id, user_id)`` PK.
+    """Rebuild ``provider_keys`` to the current pool shape (P7-5).
 
-    ``create_all`` only creates the new shape for fresh databases, and
-    ``_add_missing_columns`` can only ADD the ``user_id`` column — it
-    cannot change the old single-column primary key on
-    ``provider_id``. An existing database left with the old PK would
-    reject a second account storing a key for the same provider, so
-    on startup the table is rebuilt (new table, copy rows verbatim —
-    encrypted bytes are never decrypted — swap, drop) when its PK is
-    still the old shape. Idempotent: a table already on the composite
-    PK, or a missing table, is left alone. The table is tiny (one row
-    per account per provider) and the rebuild runs inside the
-    ``init_db`` transaction.
+    History: single-column PK (global keys) -> composite
+    ``(provider_id, user_id)`` PK (per-account, SG-0094) -> surrogate
+    ``id`` PK + label/priority/enabled/health columns (multi-key
+    pool, P7-5). ``create_all`` only creates the new shape for fresh
+    databases and ``_add_missing_columns`` cannot change a primary
+    key, so an existing table in any older shape is rebuilt here:
+    new table, copy rows verbatim (encrypted bytes are never
+    decrypted; existing keys keep working as the pool's primary),
+    swap, drop, recreate indexes. Idempotent: a table already in
+    pool shape, or a missing table, is left alone. Runs inside the
+    ``init_db`` transaction; the table is tiny.
     """
     from sqlalchemy import text
 
@@ -244,54 +254,86 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
     if not info:
         return
     # PRAGMA table_info rows: (cid, name, type, notnull, dflt_value, pk).
-    pk = {row[1] for row in info if row[5]}
-    if pk == {"provider_id", "user_id"}:
-        return
     columns = {row[1] for row in info}
-    if "user_id" not in columns:
-        # Normally _add_missing_columns (run just before this in
-        # init_db) adds it; add it here too so the rebuild is
-        # self-sufficient.
-        try:
-            await conn.execute(text(
-                "ALTER TABLE provider_keys ADD COLUMN user_id VARCHAR(12) "
-                "REFERENCES users(id) ON DELETE CASCADE"
-            ))
-        except Exception:
-            return
+    pk = {row[1] for row in info if row[5]}
+    pool_columns = {
+        "id", "provider_id", "user_id", "api_key_encrypted", "label",
+        "priority", "enabled", "terminal_reason", "cooldown_until",
+        "consecutive_failures", "last_error_category", "last_used_at",
+        "created_at", "updated_at",
+    }
+    if pk == {"id"} and pool_columns <= columns:
+        return
+
+    def _col(name: str, fallback: str) -> str:
+        return name if name in columns else fallback
+
+    # Surrogate ids for pre-pool rows: 12 hex chars, same shape as
+    # models.new_id. Existing ids (partial upgrades) are preserved.
+    id_expr = ("COALESCE(id, lower(hex(randomblob(6))))"
+               if "id" in columns else "lower(hex(randomblob(6)))")
+    select_exprs = ", ".join([
+        id_expr,
+        "provider_id",
+        _col("user_id", "NULL"),
+        "api_key_encrypted",
+        _col("label", "''"),
+        _col("priority", "0"),
+        _col("enabled", "1"),
+        _col("terminal_reason", "NULL"),
+        _col("cooldown_until", "NULL"),
+        _col("consecutive_failures", "0"),
+        _col("last_error_category", "NULL"),
+        _col("last_used_at", "NULL"),
+        # created_at falls back to updated_at so pool order keeps the
+        # pre-pool primary first (oldest = the existing key).
+        ("COALESCE(created_at, updated_at)"
+         if {"created_at", "updated_at"} <= columns
+         else _col("created_at", _col("updated_at", "NULL"))),
+        _col("updated_at", "NULL"),
+    ])
     try:
+        await conn.execute(text("DROP TABLE IF EXISTS provider_keys_new"))
         await conn.execute(text(
-            # Table-level FOREIGN KEY (not inline REFERENCES) — identical
-            # in form to the a7b8c9d0e1f2 Alembic migration. The inline
-            # form reflects back with ondelete=None under SQLAlchemy's
-            # SQLite reflection, which made autogenerate flag a phantom
-            # FK diff forever; the table-level form reflects correctly.
-            # Semantically the same CASCADE behaviour. (Stabilisation
-            # batch 1, D-STAB1-3 amendment.)
-            #
-            # Deliberate difference from the migration: updated_at stays
-            # nullable here. The migration can declare it NOT NULL
-            # because its input is a chain-built database (NOT NULL by
-            # construction since the initial migration), but this rebuild
-            # runs on arbitrary old databases whose rows may carry NULL
-            # updated_at — the scoping test inserts one, and the copy
-            # would fail on a NOT NULL column. The chain's end state
-            # still matches the model: the migration declares NOT NULL
-            # and the catch-up revision needs no provider_keys op.
+            # Table-level FOREIGN KEY (not inline REFERENCES) so
+            # SQLAlchemy reflection matches the model/Alembic shape
+            # (stabilisation batch 1, D-STAB1-3). updated_at stays
+            # nullable here: arbitrary old databases may carry NULL
+            # updated_at rows and the copy must not fail on them; the
+            # Alembic chain's end state declares NOT NULL.
             "CREATE TABLE provider_keys_new ("
+            "id VARCHAR(12) NOT NULL, "
             "provider_id VARCHAR(32) NOT NULL, "
             "user_id VARCHAR(12), "
             "api_key_encrypted BLOB NOT NULL, "
+            "label VARCHAR(80) NOT NULL, "
+            "priority INTEGER NOT NULL, "
+            "enabled BOOLEAN NOT NULL, "
+            "terminal_reason VARCHAR(40), "
+            "cooldown_until DATETIME, "
+            "consecutive_failures INTEGER NOT NULL, "
+            "last_error_category VARCHAR(40), "
+            "last_used_at DATETIME, "
+            "created_at DATETIME, "
             "updated_at DATETIME, "
-            "PRIMARY KEY (provider_id, user_id), "
+            "PRIMARY KEY (id), "
             "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE)"
         ))
         await conn.execute(text(
-            "INSERT INTO provider_keys_new (provider_id, user_id, api_key_encrypted, updated_at) "
-            "SELECT provider_id, user_id, api_key_encrypted, updated_at FROM provider_keys"
+            "INSERT INTO provider_keys_new (id, provider_id, user_id, "
+            "api_key_encrypted, label, priority, enabled, terminal_reason, "
+            "cooldown_until, consecutive_failures, last_error_category, "
+            "last_used_at, created_at, updated_at) "
+            f"SELECT {select_exprs} FROM provider_keys"
         ))
         await conn.execute(text("DROP TABLE provider_keys"))
         await conn.execute(text("ALTER TABLE provider_keys_new RENAME TO provider_keys"))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_provider_keys_provider_id "
+            "ON provider_keys (provider_id)"))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_provider_keys_user_id "
+            "ON provider_keys (user_id)"))
     except Exception:
         # Best effort: a failed rebuild must not break startup; the
         # Alembic migration covers alembic-managed databases.

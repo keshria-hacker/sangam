@@ -154,31 +154,76 @@ class FallbackChainIn(BaseModel):
 
 
 @router.get("/routing/health")
-async def routing_health(user=Depends(get_current_user)):
-    """Live provider health as the router sees it (P3-26).
+async def routing_health(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Live provider health as the router sees it (P3-26, P7-5).
 
-    Per-provider circuit + quota state from the fallback chain,
-    including live quota-exhaustion cooldowns (a 429 cools a provider
-    down until its Retry-After elapses), plus the providers currently
-    usable for routing. This is the routing decision surface; the
-    breaker/quota bookkeeping underneath is GET /providers/status.
+    Per-provider circuit + quota state from the fallback chain, plus
+    the providers currently usable for routing — scoped to the
+    caller: a 429 benches one connection for one account, so
+    ``cooled_down_providers`` and ``connections`` here are THIS
+    account's pool (per-key state, model lockouts, env connection),
+    never another account's. This is the routing decision surface;
+    the breaker/quota bookkeeping underneath is GET /providers/status.
     """
+    from ..provider_keys import (
+        key_entry_out,
+        list_model_lockouts,
+        list_provider_key_rows,
+        lockout_out,
+        primary_order,
+    )
     from ..providers.fallback_chain import STRATEGIES, choose_provider, get_fallback_chain
+    from ..providers.key_resolver import get_static_env_key
 
     chain = get_fallback_chain()
-    states = chain.get_states()
+    states = chain.get_states(user_id=user.id)
     usable: list[str] = []
     for provider_id in chain.provider_order:
         chosen, _reasons = choose_provider(
             [provider_id], "priority", states)
         if chosen is not None:
             usable.append(provider_id)
+
+    rows = await list_provider_key_rows(db, user.id)
+    lockouts = await list_model_lockouts(db, user.id)
+    lockouts_by_key: dict[str, list] = {}
+    for lock in lockouts:
+        if lock.provider_key_id:
+            lockouts_by_key.setdefault(lock.provider_key_id, []).append(lock)
+    pools: dict[str, list] = {}
+    for row in rows:
+        if row.user_id == user.id:
+            pools.setdefault(row.provider_id, []).append(row)
+    connections: dict[str, dict] = {}
+    for provider_id in sorted(set(pools) | set(chain.provider_order)):
+        entries = [key_entry_out(row, lockouts_by_key.get(row.id, []))
+                   for row in primary_order(pools.get(provider_id, []))]
+        env_state = None
+        if get_static_env_key(provider_id):
+            blocked = chain.connection_state(user.id, provider_id, "env")
+            env_state = {"connection_id": "env", "source": "env",
+                         "state": (blocked or {}).get("state", "healthy"),
+                         **({k: v for k, v in (blocked or {}).items()
+                             if k != "state"})}
+        if entries or env_state:
+            connections[provider_id] = {
+                "keys": entries,
+                "env": env_state,
+                "healthy_keys": sum(
+                    1 for e in entries if e["state"] == "healthy"),
+            }
     return {
         "providers": states,
         "provider_order": chain.provider_order,
         "usable_providers": usable,
-        "cooled_down_providers": sorted(chain.cooled_down_providers()),
+        "cooled_down_providers": sorted(chain.cooled_down_providers(user.id)),
         "strategies": list(STRATEGIES),
+        "connections": connections,
+        "model_lockouts": [lockout_out(lock) for lock in lockouts],
+        "scoped_connection_state": chain.connection_states(user.id),
     }
 
 
@@ -223,13 +268,13 @@ async def routing_fallback_chain(
     resolved = resolve_fallback_chain(
         payload.model_id, combos, available,
         provider_order=chain.provider_order,
-        cooled_down_providers=chain.cooled_down_providers(),
+        cooled_down_providers=chain.cooled_down_providers(user.id),
     )
     return {
         "model_id": payload.model_id,
         "chain": resolved,
         "combo": matching_combo["name"] if matching_combo else None,
-        "cooled_down_providers": sorted(chain.cooled_down_providers()),
+        "cooled_down_providers": sorted(chain.cooled_down_providers(user.id)),
         "max_fallbacks": MAX_FALLBACK_ATTEMPTS,
         "note": ("No fallback available: no combo starts with this model "
                  "and no other provider offers the same model.")

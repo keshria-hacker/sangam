@@ -24,8 +24,10 @@ from ..config import APP_VERSION, PROJECT_ROOT, settings
 from ..database import get_db
 from ..models import ProviderKey, ProviderRoleDefault
 from ..schemas import (
+    ProviderKeyEntryOut,
     ProviderKeyIn,
     ProviderKeyOut,
+    ProviderKeyPatchIn,
     ProviderModelEntry,
     ProviderStatus,
     RefreshModelsOut,
@@ -78,19 +80,45 @@ async def list_provider_keys(
     ``legacy=True`` with NO masked fragment, since the viewer does not
     own that key and it is never resolved for them.
     """
-    from ..provider_keys import list_provider_key_rows
+    from ..provider_keys import (
+        key_entry_out,
+        list_model_lockouts,
+        list_provider_key_rows,
+        primary_order,
+    )
 
     db_keys = await llm.get_db_keys(db, user_id=user.id)
     rows = await list_provider_key_rows(db, user.id)
     legacy_ids = {row.provider_id for row in rows if row.user_id is None}
+    # P7-5: the caller's pool per provider + active model lockouts,
+    # so Settings shows every key's honest state (healthy / cooldown
+    # / terminal / disabled / model-locked), masked only.
+    pools: dict[str, list] = {}
+    for row in rows:
+        if row.user_id == user.id:
+            pools.setdefault(row.provider_id, []).append(row)
+    lockouts = await list_model_lockouts(db, user.id)
+    lockouts_by_key: dict[str, list] = {}
+    for lock in lockouts:
+        if lock.provider_key_id:
+            lockouts_by_key.setdefault(lock.provider_key_id, []).append(lock)
+
+    def _entries(pid: str) -> list[ProviderKeyEntryOut]:
+        return [ProviderKeyEntryOut(**key_entry_out(
+            row, lockouts_by_key.get(row.id, [])))
+            for row in primary_order(pools.get(pid, []))]
+
     out = []
     for pid, meta in llm.list_providers_static().items():
         if meta["local"]:
             continue
+        entries = _entries(pid)
         db_key = db_keys.get(pid)
         if db_key:
             masked = f"{db_key[:6]}···{db_key[-4:]}" if len(db_key) > 10 else "···"
-            out.append(ProviderKeyOut(provider_id=pid, label=meta["label"], linked=True, masked_key=masked))
+            out.append(ProviderKeyOut(
+                provider_id=pid, label=meta["label"], linked=True,
+                masked_key=masked, keys=entries, key_count=len(entries)))
         elif pid in legacy_ids:
             out.append(ProviderKeyOut(provider_id=pid, label=meta["label"], linked=True, masked_key=None, legacy=True))
         elif meta["env_key_set"]:
@@ -131,11 +159,24 @@ async def set_provider_key(
 
     static = llm.list_providers_static()
 
+    from ..provider_keys import clear_key_health, clear_model_lockouts
+
     existing = await get_owned_provider_key_row(db, provider_id, user.id)
     if existing:
         existing.api_key = api_key
+        if payload.label:
+            existing.label = payload.label.strip()
+        # P7-5: re-entering a key is the operator fixing it — a
+        # terminal/cooled/locked primary becomes selectable again.
+        clear_key_health(existing)
+        existing.enabled = True
+        await clear_model_lockouts(
+            db, user_id=user.id, provider_key_id=existing.id)
+        _clear_chain_connection(user.id, provider_id, existing.id)
     else:
-        db.add(ProviderKey(provider_id=provider_id, user_id=user.id, api_key=api_key))
+        db.add(ProviderKey(
+            provider_id=provider_id, user_id=user.id, api_key=api_key,
+            label=payload.label.strip(), priority=payload.priority))
     audit_provider_key(db, user_id=user.id, action="provider_key.set", provider_id=provider_id)
     await db.commit()
 
@@ -329,6 +370,144 @@ async def delete_provider_key(
         await delete_provider_key_row(db, provider_id, existing.user_id)
         audit_provider_key(db, user_id=user.id, action="provider_key.delete", provider_id=provider_id)
         await db.commit()
+
+
+
+def _clear_chain_connection(user_id: str, provider_id: str, connection_id: str) -> None:
+    """Forget in-process bench/terminal/lockout state (manual fix)."""
+    try:
+        from ..providers.fallback_chain import get_fallback_chain
+
+        get_fallback_chain().clear_connection_state(
+            user_id, provider_id, connection_id)
+    except Exception:  # noqa: BLE001 — reporting state only
+        pass
+
+
+def _validate_pool_provider(provider_id: str, api_key: str) -> None:
+    """Same 404/400/422 order as the legacy key PUT (SG-0541)."""
+    from ..providers.config_validation import validate_provider_configuration
+
+    report = validate_provider_configuration(provider_id, api_key=api_key)
+    if not report.checks.get("registered"):
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
+    if report.checks.get("local"):
+        raise HTTPException(status_code=400, detail="Local runtimes don't use an API key")
+    if not api_key:
+        raise HTTPException(status_code=422, detail="API key cannot be blank")
+
+
+@router.post(
+    "/settings/providers/{provider_id}/keys",
+    response_model=ProviderKeyEntryOut, status_code=201)
+async def add_provider_pool_key(
+    provider_id: str, payload: ProviderKeyIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Add another key to the caller's pool for a provider (P7-5).
+
+    The pool rotates on 429/auth/model failures instead of benching
+    the provider. Label + priority are the operator's; selection is
+    priority, then least-recently-used.
+    """
+    from ..provider_keys import audit_provider_key, key_entry_out
+
+    api_key = payload.api_key.strip()
+    _validate_pool_provider(provider_id, api_key)
+    row = ProviderKey(
+        provider_id=provider_id, user_id=user.id, api_key=api_key,
+        label=payload.label.strip(), priority=payload.priority)
+    db.add(row)
+    audit_provider_key(db, user_id=user.id, action="provider_key.set", provider_id=provider_id)
+    await db.commit()
+    await db.refresh(row)
+    return ProviderKeyEntryOut(**key_entry_out(row))
+
+
+@router.patch(
+    "/settings/providers/{provider_id}/keys/{key_id}",
+    response_model=ProviderKeyEntryOut)
+async def patch_provider_pool_key(
+    provider_id: str, key_id: str, payload: ProviderKeyPatchIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Edit one pool key: label/priority/enabled, replace its secret,
+    or manually re-enable it (``reset_health`` clears terminal /
+    cooldown / model lockouts). Another account's key is a 404."""
+    from ..provider_keys import (
+        audit_provider_key,
+        clear_key_health,
+        clear_model_lockouts,
+        get_pool_key_by_id,
+        key_entry_out,
+        list_model_lockouts,
+    )
+
+    row = await get_pool_key_by_id(db, key_id, user.id)
+    if row is None or row.provider_id != provider_id:
+        raise HTTPException(status_code=404, detail="Provider key not found")
+    if payload.label is not None:
+        row.label = payload.label.strip()
+    if payload.priority is not None:
+        row.priority = payload.priority
+    if payload.enabled is not None:
+        row.enabled = payload.enabled
+    if payload.api_key is not None:
+        row.api_key = payload.api_key.strip()
+        clear_key_health(row)
+        row.enabled = True
+        await clear_model_lockouts(db, user_id=user.id, provider_key_id=row.id)
+        _clear_chain_connection(user.id, provider_id, row.id)
+        audit_provider_key(db, user_id=user.id, action="provider_key.set", provider_id=provider_id)
+    elif payload.reset_health:
+        clear_key_health(row)
+        row.enabled = True
+        await clear_model_lockouts(db, user_id=user.id, provider_key_id=row.id)
+        _clear_chain_connection(user.id, provider_id, row.id)
+    await db.commit()
+    await db.refresh(row)
+    lockouts = [lock for lock in await list_model_lockouts(db, user.id, provider_id)
+                if lock.provider_key_id == row.id]
+    return ProviderKeyEntryOut(**key_entry_out(row, lockouts))
+
+
+@router.delete(
+    "/settings/providers/{provider_id}/keys/{key_id}", status_code=204)
+async def delete_provider_pool_key(
+    provider_id: str, key_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Remove one pool key (siblings keep serving)."""
+    from ..provider_keys import (
+        audit_provider_key,
+        delete_pool_key_by_id,
+        get_pool_key_by_id,
+    )
+
+    row = await get_pool_key_by_id(db, key_id, user.id)
+    if row is None or row.provider_id != provider_id:
+        raise HTTPException(status_code=404, detail="Provider key not found")
+    db.expunge(row)
+    await delete_pool_key_by_id(db, key_id, user.id)
+    _clear_chain_connection(user.id, provider_id, key_id)
+    audit_provider_key(db, user_id=user.id, action="provider_key.delete", provider_id=provider_id)
+    await db.commit()
+
+
+@router.post("/settings/providers/{provider_id}/keys/{key_id}/reenable",
+             response_model=ProviderKeyEntryOut)
+async def reenable_provider_pool_key(
+    provider_id: str, key_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Manually re-enable a terminal/cooled/model-locked key (P7-5)."""
+    return await patch_provider_pool_key(
+        provider_id, key_id, ProviderKeyPatchIn(reset_health=True),
+        db=db, user=user)
 
 
 @router.get("/settings/providers/{provider_id}/models/refresh", response_model=RefreshModelsOut)

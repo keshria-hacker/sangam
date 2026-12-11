@@ -66,6 +66,30 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     // the provider. Refresh is hidden: there is no key to refresh with.
     const legacy = Boolean(k.legacy);
     const state = legacy ? 'Legacy key — re-enter to use' : (linked ? (k.masked_key || 'Linked') : 'Not linked');
+    // P7-5: the key pool — every key with its honest state. A 429
+    // benches one key (cooldown), a bad/exhausted key goes terminal
+    // until re-enabled or replaced; siblings keep serving.
+    const pool = Array.isArray(k.keys) ? k.keys : [];
+    const poolRows = pool.map((entry) => {
+      const locks = Array.isArray(entry.model_lockouts) ? entry.model_lockouts : [];
+      let entryState = entry.state || 'healthy';
+      if (entryState === 'cooldown' && entry.cooldown_seconds_remaining != null) {
+        entryState = `cooldown (${Math.ceil(entry.cooldown_seconds_remaining / 60)}m left)`;
+      } else if (entryState === 'terminal') {
+        entryState = `terminal: ${entry.terminal_reason || 'unusable'} — re-enable or replace`;
+      }
+      const lockText = locks.length
+        ? ` · locked: ${locks.map((l) => `${l.model_id} (${l.reason})`).join(', ')}` : '';
+      const name = entry.label ? `${entry.label} · ${entry.masked_key}` : entry.masked_key;
+      return `
+      <div class="provider-status-row provider-pool-row" data-pool-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">
+        <span class="provider-label">${escapeHtml(name)}</span>
+        <span class="provider-state ${entry.state === 'healthy' ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(entryState + lockText)}</span>
+        ${(entry.state !== 'healthy' || locks.length) ? `<button class="btn-secondary btn-sm reenable-key-btn" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Re-enable</button>` : ''}
+        <button class="btn-secondary btn-sm replace-pool-key-btn" title="Replace this key with the pasted key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Replace</button>
+        <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash"></i></button>
+      </div>`;
+    }).join('');
     return `
       <div class="provider-status-row" data-provider="${escapeHtml(pid)}">
         <span class="provider-dot" style="--dot-color:${color}"></span>
@@ -73,11 +97,12 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <span class="provider-state ${linked ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
         <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
-        <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace key' : 'Save key'}" aria-label="${linked ? 'Replace key' : 'Save key'}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
+        <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? 'Replace primary key' : 'Save key'}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
+        ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Add the pasted key to this provider's pool — keys rotate when one is rate-limited" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
         ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Auto-assign defaults — test the key, then set the language and embedding models" aria-label="Auto-assign defaults" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles"></i></button>` : ''}
-      </div>`;
+      </div>${poolRows}`;
   }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {
     if (drafts.has(input.dataset.provider)) input.value = drafts.get(input.dataset.provider);
@@ -151,6 +176,71 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       } finally {
         setPending(false);
       }
+    });
+  });
+
+
+  // P7-5 pool actions: add / replace-one / re-enable / remove-one.
+  const poolAction = async (btn, run, doneMessage) => {
+    if (btn.disabled) return;
+    setPending(true);
+    try {
+      await run();
+      showToast({ type: 'success', message: doneMessage });
+      await refreshRows();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Key pool', message: err?.message || String(err) });
+    } finally {
+      setPending(false);
+    }
+  };
+  list.querySelectorAll('.add-key-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pid = btn.dataset.provider;
+      const input = list.querySelector(`input[data-provider="${CSS.escape(pid)}"]`);
+      const value = input?.value.trim();
+      if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); return; }
+      await poolAction(btn, async () => {
+        await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: value }),
+        });
+        if (input.value.trim() === value) input.value = '';
+      }, `${providerLabel(pid)} key added to the pool.`);
+    });
+  });
+  list.querySelectorAll('.reenable-key-btn').forEach((btn) => {
+    btn.addEventListener('click', () => poolAction(btn, () => apiFetch(
+      `/settings/providers/${encodeURIComponent(btn.dataset.provider)}/keys/${encodeURIComponent(btn.dataset.keyId)}/reenable`,
+      { method: 'POST' }), 'Key re-enabled.'));
+  });
+  list.querySelectorAll('.replace-pool-key-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pid = btn.dataset.provider;
+      const input = list.querySelector(`input[data-provider="${CSS.escape(pid)}"]`);
+      const value = input?.value.trim();
+      if (!value) { showToast({ type: 'info', message: 'Paste the replacement key first.' }); return; }
+      await poolAction(btn, async () => {
+        await apiFetch(
+          `/settings/providers/${encodeURIComponent(pid)}/keys/${encodeURIComponent(btn.dataset.keyId)}`,
+          { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ api_key: value }) });
+        if (input.value.trim() === value) input.value = '';
+      }, 'Key replaced and re-enabled.');
+    });
+  });
+  list.querySelectorAll('.remove-pool-key-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const approvedRemove = await showConfirmDialog({
+        title: `Remove this ${providerLabel(btn.dataset.provider)} key?`,
+        message: 'This pool key will be permanently removed. Other keys keep serving.',
+        confirmLabel: 'Remove key',
+      });
+      if (!approvedRemove) return;
+      await poolAction(btn, () => apiFetch(
+        `/settings/providers/${encodeURIComponent(btn.dataset.provider)}/keys/${encodeURIComponent(btn.dataset.keyId)}`,
+        { method: 'DELETE' }), 'Pool key removed.');
     });
   });
 

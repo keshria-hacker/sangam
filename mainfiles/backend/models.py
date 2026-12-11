@@ -5,7 +5,7 @@ in schemas.py; keep persistence and validation concerns separate.
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, LargeBinary, String, Text, and_, false, func, or_, select, true
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, and_, false, func, or_, select, true
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -433,21 +433,47 @@ class ProviderKey(Base):
     Per-account since the provider_keys scoping batch (SG-0094 /
     SG-0147): ``user_id`` is the owning account, NULL for legacy
     (pre-scoping) rows, which are unattributed and never resolved —
-    see ``backend/provider_keys.py``. The primary key is
-    ``(provider_id, user_id)`` so each account holds at most one key
-    per provider. SQLite treats NULLs in a composite key as distinct,
-    so the single legacy row per provider is a code-level invariant
-    (``provider_keys.py`` / the PUT route), not a DB constraint.
+    see ``backend/provider_keys.py``.
+
+    Phase 7 P7-5 (OmniRoute ADAPT, MIT): an account may hold a POOL
+    of keys per provider. ``id`` is the surrogate primary key (the
+    old ``(provider_id, user_id)`` composite allowed exactly one);
+    each row is one connection with a label, a selection priority
+    (lower first, least-recently-used breaks ties), an enabled flag,
+    and persisted per-connection health: a 429 benches THIS key
+    (``cooldown_until``), an auth-invalid / credits-exhausted key
+    goes terminal (``terminal_reason``) and stops being selected
+    until the operator re-enters or re-enables it. Legacy rows keep
+    ``user_id`` NULL, are never resolved, and stay a code-level
+    one-per-provider invariant. OAuth connector tokens and the
+    gateway key share this table as single-row pools (primary =
+    lowest priority, then oldest).
     """
     __tablename__ = "provider_keys"
 
-    provider_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    provider_id: Mapped[str] = mapped_column(String(32), index=True)
     user_id: Mapped[str | None] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, nullable=True
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
     )
     api_key_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    label: Mapped[str] = mapped_column(String(80), default="")
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    # Per-connection health (P7-5). ``terminal_reason`` non-NULL means
+    # the key will not be selected again until fixed/re-enabled;
+    # ``cooldown_until`` benches it until that instant.
+    terminal_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    last_error_category: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC)
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)
+        DateTime, default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
 
     # --- Hybrids for transparent encrypt/decrypt ---
@@ -466,6 +492,42 @@ class ProviderKey(Base):
     def api_key(cls):
         # Not queryable (encrypted); use provider_id only for lookups
         return func.null()
+
+
+class ProviderModelLockout(Base):
+    """P7-5 per-model lockout: one model locked on one connection.
+
+    A model-scoped failure (model-not-found / access-denied for that
+    model, or a model-bucket 429) locks just ``(connection, model)``
+    — sibling models on the same key and the same model on sibling
+    keys keep serving. ``provider_key_id`` NULL means the operator
+    env connection; ``user_id`` scopes it to the account that hit
+    the failure (NULL only for legacy/global records, never created
+    by the live path). ``locked_until`` NULL = locked until manually
+    re-enabled (Settings / routing health); a timestamp = timed
+    lockout that lapses on its own.
+    """
+
+    __tablename__ = "provider_model_lockouts"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    provider_key_id: Mapped[str | None] = mapped_column(
+        ForeignKey("provider_keys.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    provider_id: Mapped[str] = mapped_column(String(32), index=True)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    model_id: Mapped[str] = mapped_column(String(200), index=True)
+    reason: Mapped[str] = mapped_column(String(40), default="model_not_found")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
 
 
 class ProviderRoleDefault(Base):
