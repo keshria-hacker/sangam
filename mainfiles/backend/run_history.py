@@ -71,6 +71,10 @@ _RECORDED_STEP_KINDS = frozenset({
     # decision (probabilities, threshold, outcome), read back by
     # GET /runs/{id}. Every routing is recorded, never silent.
     "decision",
+    # Phase 4 P4-E1: the file-restore step — the run's recorded
+    # restore outcome, read back by GET /runs/{id} (the restore
+    # endpoint appends it after the run finished).
+    "restore",
 })
 
 _RUNNING = "running"

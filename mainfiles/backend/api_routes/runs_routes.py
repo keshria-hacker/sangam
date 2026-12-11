@@ -9,8 +9,11 @@ import uuid
 from contextlib import suppress
 from datetime import UTC, datetime
 
+from backend.durable_conversations import has_conversation_checkpoint
 from backend.model_routing import RoutingSelectIn, select_routing_model
 from backend.run_board import derive_run_board, pending_approvals_for_run
+from backend.run_file_snapshots import list_snapshots
+from backend.run_file_snapshots import restore_run as _restore_run
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -317,6 +320,21 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         result["approach"] = memory.get("approach")
     except Exception:  # noqa: BLE001 — run-memory never breaks the read
         pass
+    # Phase 4 P4-E1: the run's file snapshot (count + per-file
+    # metadata, no bytes) and whether a conversation checkpoint
+    # exists — the detail UI shows the restore action exactly when
+    # one of them does. Best-effort, never breaks the read.
+    result["file_snapshot"] = {"count": 0, "files": []}
+    result["has_conversation_checkpoint"] = False
+    try:
+        snapshots = await list_snapshots(db, run_id=run_id, user_id=user.id)
+        result["file_snapshot"] = {"count": len(snapshots),
+                                   "files": snapshots}
+        result["has_conversation_checkpoint"] = \
+            await has_conversation_checkpoint(db, run_id=run_id,
+                                              user_id=user.id)
+    except Exception:  # noqa: BLE001 — snapshot state never breaks the read
+        pass
     # Phase 3 P3-65: the team-pipeline record for this run, best-effort.
     result.update(await _team_pipeline_enrichment(db, run_id, user.id))
     return result
@@ -452,6 +470,65 @@ async def resume_run(run_id: str, db: AsyncSession = Depends(get_db),
         "note": ("Resume re-runs the task from the start as a new run; "
                  "the interrupted run keeps its checkpointed steps."),
     }
+
+
+@router.post("/runs/{run_id}/restore")
+async def restore_run_endpoint(run_id: str, payload: dict | None = None,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Rewind a finished run (Phase 4 P4-E1, G-04).
+
+    ``scope`` is ``code`` (restore the run's files to their pre-run
+    bytes, checkpoint untouched), ``conversation`` (delete the run's
+    P3-59 durable conversation checkpoint, files untouched), or
+    ``both``. A running run cannot be restored — it is still writing.
+    The outcome is recorded as a ``restore`` step on the run so the
+    detail view shows what came back. A run that never edited files
+    has no snapshot: that is a 200 with nothing restored, not an
+    error.
+    """
+    run = await db.get(AgentRun, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if run.status == "running":
+        raise HTTPException(
+            status_code=409,
+            detail="Run is still running; restore only after it finishes")
+    scope = str((payload or {}).get("scope") or "code").strip().lower()
+    if scope not in ("code", "conversation", "both"):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown restore scope: {scope!r}")
+    result = await _restore_run(db, run_id=run_id, user_id=user.id,
+                                scope=scope)
+    # Record the restore on the run (the step survives in steps_json;
+    # the 50k cap is the same one finish_run applies).
+    steps = []
+    with suppress(ValueError, TypeError):
+        steps = json.loads(run.steps_json or "[]")
+    if not isinstance(steps, list):
+        steps = []
+    restored = result["files"]["restored"]
+    skipped = result["files"]["skipped"]
+    summary = (
+        f"Restored to before this run ({scope}): "
+        + (f"{len(restored)} file(s) "
+           + ", ".join(f"{e['path']} ({e['action']})" for e in restored[:5])
+           + (f", +{len(restored) - 5} more" if len(restored) > 5 else "")
+           if restored else "no files changed")
+        + (f"; {len(skipped)} skipped: "
+           + ", ".join(f"{e['path']} ({e['action']})" for e in skipped[:3])
+           if skipped else "")
+        + ("; conversation checkpoint deleted"
+           if result["conversation_restored"] else
+           ("; " + result["conversation_note"]
+            if scope in ("conversation", "both") else ""))
+    )
+    steps.append({"kind": "restore", "content": summary[:2000],
+                  "ts": datetime.now(UTC).isoformat()})
+    run.steps_json = json.dumps(steps)[:50000]
+    await db.commit()
+    return {"ok": True, "id": run_id, "scope": scope, **result}
 
 
 @router.post("/runs/{run_id}/review")

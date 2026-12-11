@@ -229,7 +229,12 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     # P3-37: fresh-context review + pre-flight scan.
                     fresh_review=payload.fresh_review,
                     preflight=payload.preflight,
-                    planned_writes=payload.planned_writes)
+                    planned_writes=payload.planned_writes,
+                    # Phase 4 P4-E1 (D-P4-E1-7): save the P3-59
+                    # conversation checkpoint per turn, so the
+                    # run-detail conversation restore has a checkpoint
+                    # to rewind.
+                    persist_conversation=True)
             elif mode == "review":
                 runner = run_review_agent(
                     task, model_id=model_id, db=db, user_id=user.id,
@@ -272,7 +277,13 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                                         # P3-56: ponytail ladder mode +
                                         # the workspace the pre-check greps.
                                         ponytail_mode=ponytail_mode,
-                                        workspace_root=_get_workspace_root())
+                                        workspace_root=_get_workspace_root(),
+                                        # Phase 4 P4-E1 (D-P4-E1-7): save
+                                        # the P3-59 conversation checkpoint
+                                        # per turn, so the run-detail
+                                        # conversation restore has a
+                                        # checkpoint to rewind.
+                                        persist_conversation=True)
             async for step in runner:
                 data = step_to_dict(step)
                 append_step(steps, data)

@@ -301,6 +301,7 @@ async def init_db() -> None:
         hook_monitor,
         phone_approval,
         quality_loop,  # noqa: F401 — P3-63: same lazy-import trap as durable_conversations
+        run_file_snapshots,  # noqa: F401 — P4-E1: same lazy-import trap
         run_memory,  # noqa: F401 — P3-64: same lazy-import trap
         team_pipeline,  # noqa: F401 — P3-65: same lazy-import trap
         typed_decisions,  # noqa: F401 — P3-68: same lazy-import trap
@@ -325,6 +326,7 @@ async def reset_db() -> None:
         models,
         phone_approval,
         quality_loop,  # P3-63: same trap as durable_conversations
+        run_file_snapshots,  # P4-E1: same trap as durable_conversations
         run_memory,
         team_pipeline,  # P3-65: same trap as durable_conversations
         typed_decisions,  # P3-68: same trap as durable_conversations

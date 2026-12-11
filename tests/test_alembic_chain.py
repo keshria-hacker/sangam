@@ -58,6 +58,10 @@ from backend import durable_conversations, hook_monitor, phone_approval  # noqa:
 from backend import embedding_guard, quality_loop, run_memory  # noqa: F401
 from backend import gotify, team_pipeline  # noqa: F401
 from backend import hunt_campaign, typed_decisions  # noqa: F401
+# P4-E1 (2026-12-11): same trap for run_file_snapshots — the loop and
+# the runs routes import it lazily inside functions, so init_db
+# registers it explicitly and the builder must too.
+from backend import run_file_snapshots  # noqa: F401
 from backend.database import Base
 from backend.models import message_history_index
 from sqlalchemy.ext.asyncio import create_async_engine

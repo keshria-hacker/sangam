@@ -1419,6 +1419,23 @@ async function loadRunDetails(details, id, signal) {
     const reviewActions = `<p><button type="button" class="btn-secondary" data-run-fresh-review="${escapeHtml(id)}">Fresh review</button> `
       + `<button type="button" class="btn-secondary" data-run-remember="${escapeHtml(id)}">Remember lessons</button> `
       + `<button type="button" class="btn-secondary" data-run-verify="${escapeHtml(id)}">Verify run</button></p>`;
+    // Phase 4 P4-E1: the file-restore rewind — shown only when there
+    // is something to rewind (a file snapshot, a conversation
+    // checkpoint, or both). The choice is files only, conversation
+    // only, or both; the button is danger-styled and arms on the
+    // first click (a restore overwrites live files), executing on
+    // the second.
+    const snapshot = run.file_snapshot && typeof run.file_snapshot === 'object' ? run.file_snapshot : null;
+    const snapshotCount = Number(snapshot?.count) || 0;
+    const snapshotFiles = Array.isArray(snapshot?.files) ? snapshot.files : [];
+    const hasCheckpoint = run.has_conversation_checkpoint === true;
+    const restoreBlock = (snapshotCount > 0 || hasCheckpoint) ? `<h4>Restore to before this run</h4>`
+      + `<p>${snapshotCount ? `${snapshotCount} file(s) snapshotted before this run's first edit${snapshotFiles.length ? `: ${snapshotFiles.slice(0, 5).map((f) => escapeHtml(String(f?.path || ''))).join(', ')}${snapshotFiles.length > 5 ? `, +${snapshotFiles.length - 5} more` : ''}` : ''}.` : 'This run changed no files.'}`
+      + `${hasCheckpoint ? ' A saved conversation checkpoint exists for this run.' : ' No saved conversation checkpoint for this run.'}</p>`
+      + `<p><label><input type="radio" name="restore-scope-${escapeHtml(id)}" value="code" checked> Files only</label> `
+      + `<label><input type="radio" name="restore-scope-${escapeHtml(id)}" value="conversation"> Conversation only</label> `
+      + `<label><input type="radio" name="restore-scope-${escapeHtml(id)}" value="both"> Files and conversation</label></p>`
+      + `<p><button type="button" class="btn-danger" data-run-restore="${escapeHtml(id)}">Restore files to before this run</button> <span data-run-restore-result role="status"></span></p>` : '';
     // Phase 3 P3-43: the independent post-run verification verdict
     // recorded on the run (None when never verified), scanned from
     // the run's diff — never from the run's own claims.
@@ -1452,6 +1469,12 @@ async function loadRunDetails(details, id, signal) {
     const teamLine = (teamFix || teamVerdicts.length) ? `<h4>Team pipeline</h4>`
       + (teamFix ? `<p>Status ${escapeHtml(String(teamFix.status))} · fix loop ${Number(teamFix.iterations) || 0} of ${Number(teamFix.bound) || 0}${Array.isArray(teamFix.unmet_goals) && teamFix.unmet_goals.length ? ` · ${teamFix.unmet_goals.length} unmet evidence goal(s): ${teamFix.unmet_goals.slice(0, 3).map((g) => escapeHtml(String(g?.step || '')).slice(0, 120)).join('; ')}` : ''}</p>` : '')
       + (teamVerdicts.length ? `<ol>${teamVerdicts.map((v) => `<li>${escapeHtml(String(v?.verdict || ''))} (${escapeHtml(String(v?.stage || ''))} · ${escapeHtml(String(v?.reviewer_role || ''))})${Array.isArray(v?.findings) && v.findings.length ? ` — ${v.findings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.claim || ''} (evidence: ${f?.evidence || 'no_evidence'})`.slice(0, 180))).join('; ')}` : ' — no findings'}</li>`).join('')}</ol>` : '') : '';
+    // Phase 4 P4-E1: the latest restore recorded on the run (the
+    // step list below shows labels only, so a restore would otherwise
+    // leave no visible trace after the detail reloads).
+    const restoreSteps = steps.filter((s) => s?.kind === 'restore');
+    const latestRestore = restoreSteps.length ? restoreSteps[restoreSteps.length - 1] : null;
+    const restoreLine = latestRestore ? `<p>Restore: ${escapeHtml(String(latestRestore.content || '').slice(0, 500))}</p>` : '';
     const goalLine = teamGoal ? `<h4>Goal artifact</h4><p>${escapeHtml(String(teamGoal.goal || '').slice(0, 500))}</p>`
       + (Array.isArray(teamGoal.checkpoints) && teamGoal.checkpoints.length ? `<ol>${teamGoal.checkpoints.map((c) => `<li>${escapeHtml(String(c?.label || ''))} — ${escapeHtml(String(c?.status || ''))}${c?.evidence_ref ? ` · evidence: ${escapeHtml(String(c.evidence_ref).slice(0, 120))}` : ''}</li>`).join('')}</ol>` : '<p class="settings-hint">No checkpoints recorded.</p>') : '';
     body.innerHTML = `
@@ -1462,11 +1485,13 @@ async function loadRunDetails(details, id, signal) {
       ${bandLine}
       ${reviewLine}
       ${verifyLine}
+      ${restoreLine}
       ${memoryLine}
       ${approachLine}
       ${teamLine}
       ${goalLine}
       ${reviewActions}
+      ${restoreBlock}
       <div data-run-quality><p class="settings-hint" role="status">Loading quality score…</p></div>
       ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
@@ -1517,6 +1542,41 @@ async function loadRunDetails(details, id, signal) {
           showToast({ type: 'error', title: 'Run verification failed', message: err?.message || String(err) });
         } finally {
           button.disabled = false;
+        }
+      });
+    }
+    // P4-E1: wire the file-restore rewind; after a restore the
+    // detail reloads so the recorded restore step is visible. The
+    // button arms on the first click (a restore overwrites live
+    // files) and executes on the second.
+    for (const button of body.querySelectorAll('[data-run-restore]')) {
+      button.addEventListener('click', async () => {
+        if (button.dataset.armed !== 'true') {
+          button.dataset.armed = 'true';
+          button.textContent = 'Click again to confirm restore';
+          return;
+        }
+        button.disabled = true;
+        const scopeInput = body.querySelector(`input[name="restore-scope-${CSS.escape(id)}"]:checked`);
+        const scope = scopeInput ? scopeInput.value : 'code';
+        const resultEl = body.querySelector('[data-run-restore-result]');
+        try {
+          const res = await apiPost(`/runs/${encodeURIComponent(id)}/restore`, { scope });
+          const done = Array.isArray(res?.files?.restored) ? res.files.restored.length : 0;
+          const skipped = Array.isArray(res?.files?.skipped) ? res.files.skipped.length : 0;
+          const msg = scope === 'conversation'
+            ? (res?.conversation_restored ? 'Conversation rewound to before this run.' : 'No conversation checkpoint to rewind.')
+            : `Restored ${done} file(s)${skipped ? `, ${skipped} skipped` : ''}${res?.conversation_restored ? ' · conversation rewound' : ''}.`;
+          showToast({ type: 'info', title: 'Restore complete', message: msg });
+          if (resultEl) resultEl.textContent = msg;
+          details.dataset.loaded = '';
+          await loadRunDetails(details, id, signal);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Restore failed', message: err?.message || String(err) });
+          if (resultEl) resultEl.textContent = `Restore failed: ${err?.message || err}`;
+        } finally {
+          button.disabled = false;
+          button.dataset.armed = '';
         }
       });
     }

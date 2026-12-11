@@ -179,3 +179,17 @@ async def delete_conversation_checkpoint(db: Any, *, run_id: str,
     await db.delete(row)
     await db.commit()
     return True
+
+
+async def has_conversation_checkpoint(db: Any, *, run_id: str,
+                                      user_id: str) -> bool:
+    """Whether a checkpoint row exists for this run and owner.
+
+    Phase 4 P4-E1: the run-detail read needs presence without loading
+    the (up to 500k) message payload — a restore is possible exactly
+    when a checkpoint exists.
+    """
+    if not run_id or not user_id or db is None:
+        return False
+    row = await db.get(DurableConversation, run_id)
+    return row is not None and row.user_id == user_id

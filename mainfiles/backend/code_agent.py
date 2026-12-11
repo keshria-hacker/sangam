@@ -1247,6 +1247,24 @@ async def run_agent(task: str, model_id: str, db: Any,
             else:
                 yield AgentStep(kind="tool_call", content=f"{fname}({json.dumps(fargs)[:200]})",
                                 tool_name=fname, tool_args=fargs)
+                # Phase 4 P4-E1 (D-P4-E1-2): snapshot the file BEFORE
+                # its first edit in this run — only for the file-write
+                # tools, only when the call will actually execute
+                # (policy / approval / journal all passed above), and
+                # only when the run has an id to hang the snapshot on.
+                # Best-effort: a snapshot failure is logged and the
+                # run continues — the edit is never blocked by it.
+                if fname in ("write_file", "edit_file") and run_id \
+                        and user_id and db is not None:
+                    try:
+                        from .run_file_snapshots import snapshot_before_edit  # noqa: PLC0415 — lazy: same import-at-call-time reason as the learnings block above
+
+                        await snapshot_before_edit(
+                            db, run_id=run_id, user_id=user_id,
+                            path=str(fargs.get("path") or ""))
+                    except Exception as exc:  # noqa: BLE001 — snapshot never breaks a run
+                        logger.warning("file snapshot failed for %s: %s",
+                                       fargs.get("path"), exc)
                 result = await _execute_tool(fname, fargs)
                 if journal_entry_key is not None and db is not None:
                     try:
@@ -1347,7 +1365,12 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                          # step (D-P56-5), and the mode note joins the
                          # system prompt.
                          ponytail_mode: str = "off",
-                         workspace_root: Any = None):
+                         workspace_root: Any = None,
+                         # Phase 4 P4-E1 (D-P4-E1-7): save the P3-59
+                         # conversation checkpoint per turn, so the
+                         # run-detail conversation restore has a
+                         # checkpoint to rewind. Off by default.
+                         persist_conversation: bool = False):
     """Code Agent loop (tab). Yields AgentStep events.
 
     Phase 3 P3-16: ``approval_policy`` / ``approval_timeout`` thread
@@ -1397,6 +1420,9 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         # Phase 3 P3-37: pre-flight scan, threaded through.
         preflight=preflight,
         planned_writes=planned_writes,
+        # Phase 4 P4-E1 (D-P4-E1-7): checkpoint the conversation so
+        # the run-detail restore can rewind it.
+        persist_conversation=persist_conversation,
     ):
         # Map 'answer' to 'done' for the code-agent UI
         if step.kind == "answer":
@@ -1529,7 +1555,13 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,  # noqa: PLR091
                               fresh_review: bool = False,
                               preflight: bool = False,
                               planned_writes: list[str] | None = None,
-                              fresh_review_runner: Any = None):
+                              fresh_review_runner: Any = None,
+                              # Phase 4 P4-E1 (D-P4-E1-7): save the
+                              # P3-59 conversation checkpoint per turn,
+                              # so the run-detail conversation restore
+                              # has a checkpoint to rewind. Off by
+                              # default.
+                              persist_conversation: bool = False):
     """Run a task through the agent-run lifecycle (opt-in).
 
     One bounded ``run_agent`` turn per enabled stage, in lifecycle
@@ -1663,6 +1695,9 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,  # noqa: PLR091
             # P3-11: the run link, so this stage's tool approvals
             # appear in the P3-3 inbox (lifecycle runs had none).
             run_id=run_id,
+            # Phase 4 P4-E1 (D-P4-E1-7): checkpoint the conversation
+            # so the run-detail restore can rewind it.
+            persist_conversation=persist_conversation,
         ):
             # P3-37: collect the build stage's writes for the
             # fresh-context reviewer.
