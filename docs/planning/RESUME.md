@@ -5024,3 +5024,82 @@ the drift test caught. §13.2 rows for the 11 routes added, drift pins
 
 **Next:** Phase F continues — #37 candidates, deep-extraction second
 passes. Local only, no push.
+
+## Phase F P3-75 — #37 awesome-llm-apps candidates A1…A15 (2026-12-11; HEAD `d162e46a`)
+
+Fourth Phase F batch. #37 Shubhamsaboo/awesome-llm-apps (Apache-2.0
+collection — adapt with credit, no names/branding; one credit **A107**
+naming all candidates taken). All 15 READMEs fetched live from the
+collection (commit `152095a`); each candidate surveyed before
+implementation. Worktree commit cherry-picked onto `8a61709a` as
+`d162e46a`, 11 files, +1502/−6. No new table/Alembic; 14 new routes.
+Counts unchanged **729/4/0**. Decisions D-P3-75-A1…A15 in
+`~/workspace/sangam-perfect/batches/P3-75.md` before implementing.
+
+Per candidate:
+- **A1 Corrective RAG — BUILT (gap only).** Grader/rewrite/retry already
+  existed in the knowledge route; the chat attached-files path was
+  vector-only ungraded — wired hybrid grade + one rewrite-retry into
+  chat via `rag.retrieve_corrective_chunks`. (The README's named grader
+  model doesn't match a real public model — deterministic grade kept.)
+- **A2 Typed Agentic RAG — BUILT remainder.** P3-73 evidence contract
+  not rebuilt; added typed refusal in chat RAG (still-weak evidence →
+  explicit insufficient-evidence instruction, not grounding) +
+  exact-quote citation validator.
+- **A3 RAG Diagnostics — BUILT deterministic** (retrieval/ranking/
+  chunking/generation classification with evidence numbers; the LLM
+  prompt-classifier not built). **A4 LLM Panel — BUILT core**
+  (anonymised shuffled rebuttal builder, UPHOLD/REJECT/CONCEDE/MISSED
+  parser, regroup-by-finding + CONTESTED, unreadable rebuttals named;
+  no OpenRouter dependency). **A5 Release Radar — BUILT** (impact
+  ranking + patch-noise filtering + brief, `dependency-brief`
+  automation action dry-run; live GitHub fetching deliberately left).
+- **A6 Trust-Gated — chain BUILT, trust scores confirmed SKIP** (scores
+  are invented constants 75/60/5; SHA-256 hash-chained audit
+  append/verify built, tamper-evident, cheap). **A7 Self-Improving
+  Skills — BUILT proposal-only** (binary-criteria scoring, diff shown;
+  apply requires `approved=true` through the P3-71 versioned save; no
+  silent-overwrite path). **A8 Scope Creep — BUILT** (diff vs intent →
+  keep/split/justify; Dev & QA panel). **A9 Commit Archaeologist —
+  BUILT** (read-only local git history, path-safety checked).
+- **A10 Dependency Doctor + Upgrade Advisor — BUILT as one** (manifest
+  checks + upgrade verdict from version delta and note signals;
+  external MCP services not adopted; yanked check stays opt-in online,
+  not run). **A11 Project Graveyard — BUILT, Sangam-native scope**
+  (stalled audit, cause signals, pulse ranking, one recommendation
+  ≤7 steps; machine-wide scanning not taken). **A12 First Reader —
+  BUILT** (skim view + passage attention scaffold, report-only,
+  labelled simulated; Writing Studio panel).
+- **A13 Toonify — MEASURED, adopted subset:** uniform 100-row table
+  JSON 3502 → compact 1499 tokens (**−57.2%**, Sangam tiktoken counter);
+  irregular/nested data refused, JSON kept; no dependency. **A14
+  Headroom — MEASURED, adopted subset:** 200-row log fixture full 8607
+  tokens; current 8000-char truncation 3209 tokens with the FATAL
+  needle **lost**; anomaly-keeping compaction **324 tokens, needle
+  kept**; proxy/ML machinery not adopted.
+- **A15 Dashboard Canvas — BUILT into artifacts** (validated dashboard
+  spec rendered as one script-free HTML artifact; no second canvas).
+
+Routes added (14): `POST /api/review/rag-diagnosis`,
+`/api/review/citations/validate`, `/api/review/panel/regroup`,
+`/api/review/release-brief`, `/api/review/audit-chain`,
+`/api/review/skill-proposal`, `/api/review/skill-proposal/apply`,
+`/api/review/scope-creep`, `/api/review/commit-history`,
+`/api/review/dependency-check`, `/api/review/stalled-projects`,
+`/api/writing/first-reader`, `/api/review/token-report`,
+`/api/review/dashboard` (201).
+
+Verification: 17 new tests; neighbours green (rag/opt4/deep-knowledge
+115 with new; context-manager/batch12/p3-71 79; writing-studio/
+artifact-capability/automation-integrations 63). Mutants (scope
+justify→split, chain-verify bypass, refusal always-answered, compaction
+anomaly-keep disabled) all FAIL as required, cmp-verified restores.
+Browser probe (real Chromium): **5/5 PASS, 0 page errors** — APIs + Dev
+& QA Review tools panel + Writing Studio Reader pass driven. Ruff clean
+on new files; slop 0 FAIL / 1 WARN; frontend 123/123 parse+link.
+Merged-tree verification (coordinator): new tests + drift + records
+**27 passed, 1 skipped**; frontend 123/123; slop 0 FAIL. §13.2 rows for
+the 14 routes added, drift pins 880 → 894.
+
+**Next:** Phase F continues — deep-extraction second passes. Local
+only, no push.

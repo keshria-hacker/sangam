@@ -4814,3 +4814,41 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   `d74a55c00174`, 133 tables); DUPLICATION_AUDIT regenerated.
 - **Next:** #37 candidates, deep-extraction second passes. Local only,
   no push.
+
+## 47. Phase F P3-75 — #37 awesome-llm-apps candidates A1…A15 (2026-12-11, HEAD `d162e46a`)
+
+- Fourth Phase F batch. #37 Shubhamsaboo/awesome-llm-apps (Apache-2.0
+  collection — adapt with credit, no names/branding; one credit
+  **A107** naming all candidates taken). All 15 READMEs fetched live
+  (collection commit `152095a`); each candidate surveyed first.
+  Worktree commit cherry-picked onto `8a61709a` as `d162e46a`, 11
+  files, +1502/−6. No new table/Alembic; 14 new routes. Counts
+  unchanged **729/4/0**. Decisions D-P3-75-A1…A15 in the batch file
+  before implementing.
+- **A1 Corrective RAG BUILT (gap only)** — chat attached-files path
+  wired to hybrid grade + one rewrite-retry (knowledge route already
+  had it). **A2 Typed Agentic RAG remainder BUILT** — typed refusal in
+  chat RAG + exact-quote citation validator (P3-73 contract not
+  rebuilt). **A3 RAG Diagnostics BUILT deterministic**. **A4 LLM Panel
+  core BUILT** (anonymised rebuttals, regroup + CONTESTED). **A5
+  Release Radar BUILT** (impact ranking, patch-noise filtering,
+  `dependency-brief` automation dry-run; live fetching left). **A6
+  hash-chained audit BUILT, trust scores confirmed SKIP** (invented
+  constants). **A7 Self-Improving Skills BUILT proposal-only** (apply
+  needs `approved=true` via P3-71 versioned save). **A8 Scope Creep
+  BUILT**. **A9 Commit Archaeologist BUILT** (read-only local git,
+  path-safety). **A10 Dependency Doctor + Upgrade Advisor BUILT as
+  one**. **A11 Project Graveyard BUILT, Sangam-native scope**. **A12
+  First Reader BUILT** (report-only, labelled simulated). **A13
+  Toonify MEASURED, subset adopted** (100-row table 3502 → 1499
+  tokens, −57.2%; irregular refused). **A14 Headroom MEASURED, subset
+  adopted** (200-row log: truncation 3209 tokens needle lost;
+  anomaly-keeping compaction 324 tokens needle kept). **A15 Dashboard
+  Canvas BUILT into artifacts** (script-free HTML artifact, no second
+  canvas).
+- Verification: 17 new tests; neighbours green (115 + 79 + 63);
+  mutants all FAIL as required, cmp-clean restore; probe **5/5 PASS,
+  0 page errors**; ruff clean; slop 0 FAIL / 1 WARN; frontend 123/123.
+  Merged-tree (coordinator): **27 passed, 1 skipped**; frontend
+  123/123; slop 0 FAIL. §13.2 rows added, drift pins 880 → 894.
+- **Next:** deep-extraction second passes. Local only, no push.

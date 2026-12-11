@@ -339,7 +339,14 @@ def test_docs_table_matches_live_routes():
     # ops resources (1) (coolify mechanisms, #55) — pin moves
     # 869 -> 880; the §13.2 table rows land with the coordinator's
     # doc consolidation.
-    assert len(live) == 880, f"expected 880 live routes, found {len(live)}"
+    # P3-75 (2026-12-11): +14 routes — review rag-diagnosis, citations/
+    # validate, panel/regroup, release-brief, audit-chain, skill-
+    # proposal + apply, scope-creep, commit-history, dependency-check,
+    # stalled-projects, token-report, dashboard (13) + writing/first-
+    # reader (1) (awesome-llm-apps candidates, #37) — pin moves
+    # 880 -> 894; the §13.2 table rows land with the coordinator's
+    # doc consolidation.
+    assert len(live) == 894, f"expected 894 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -389,7 +396,9 @@ def test_docs_table_matches_live_routes():
     # ARCHITECTURE.md, so the table pin moves 865 -> 869 too.
     # Coordinator (2026-12-11): the 11 P3-74 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 869 -> 880 too.
-    assert len(table) == 880, f"expected 880 §13.2 rows, found {len(table)}"
+    # Coordinator (2026-12-11): the 14 P3-75 §13.2 rows landed in
+    # ARCHITECTURE.md, so the table pin moves 880 -> 894 too.
+    assert len(table) == 894, f"expected 894 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

@@ -2328,6 +2328,20 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/backups/{backup_id}` | Yes | One backup run with its manifest and verification detail (Phase F P3-74) |
 | POST | `/api/backups/{backup_id}/verify` | Yes | Re-verify a backup: restore into scratch, integrity check, row-count compare, Chroma hash check (Phase F P3-74) |
 | GET | `/api/ops/resources` | Yes | Ops resource strip feed (Phase F P3-74): host CPU/memory/disk + DB health for the Runs page; honest "unavailable" when a metric cannot be read |
+| POST | `/api/review/rag-diagnosis` | Yes | RAG failure diagnostics (Phase F P3-75 A3): deterministic retrieval/ranking/chunking/generation classification with evidence numbers |
+| POST | `/api/review/citations/validate` | Yes | Exact-quote citation validator (Phase F P3-75 A2): a citation that does not quote its source exactly is refused |
+| POST | `/api/review/panel/regroup` | Yes | LLM panel regroup (Phase F P3-75 A4): anonymised shuffled rebuttals regrouped by finding, UPHOLD/REJECT/CONCEDE/MISSED, CONTESTED named, unreadable rebuttals named |
+| POST | `/api/review/release-brief` | Yes | Release radar brief (Phase F P3-75 A5): release-note impact ranking + patch-noise filtering; also a `dependency-brief` automation action (dry-run, no delivery) |
+| POST | `/api/review/audit-chain` | Yes | Hash-chained audit append/verify (Phase F P3-75 A6): SHA-256 chain, tamper-evident; invented trust scores confirmed SKIP |
+| POST | `/api/review/skill-proposal` | Yes | Self-improving skill proposal (Phase F P3-75 A7): binary-criteria scoring of current vs proposed, diff shown; proposal-only |
+| POST | `/api/review/skill-proposal/apply` | Yes | Apply a skill proposal (Phase F P3-75 A7): requires `approved=true`, goes through the versioned save; no silent-overwrite path |
+| POST | `/api/review/scope-creep` | Yes | Scope creep detector (Phase F P3-75 A8): diff vs stated intent → keep/split/justify |
+| POST | `/api/review/commit-history` | Yes | Commit archaeologist (Phase F P3-75 A9): read-only local git history — introducing commit, timeline, co-changes, authorship, revert/workaround/TODO/issue signals; path-safety checked |
+| POST | `/api/review/dependency-check` | Yes | Dependency doctor + upgrade advisor (Phase F P3-75 A10): manifest checks (stdlib pins, backports, unpinned, duplicates/conflicting) + upgrade verdict from version delta and note signals |
+| POST | `/api/review/stalled-projects` | Yes | Project graveyard audit (Phase F P3-75 A11): stalled-work audit over supplied/Sangam projects, cause signals, pulse ranking, one recommendation; no machine-wide scanning |
+| POST | `/api/writing/first-reader` | Yes | First reader pass (Phase F P3-75 A12): skim view + passage attention scaffold, report-only, labelled simulated, never rewrites |
+| POST | `/api/review/token-report` | Yes | Token/context optimisation report (Phase F P3-75 A13/A14): measured compact-table serialisation and anomaly-keeping compaction on Sangam fixtures; irregular data refused, JSON kept |
+| POST | `/api/review/dashboard` | Yes | Dashboard canvas (Phase F P3-75 A15): validated dashboard spec (chart/KPI/table panels) rendered as one script-free HTML artifact; no second canvas |
 | POST | `/api/hunt-campaigns` | Yes | Create a hunt campaign with an explicit scope record (own code / own systems / allowlisted target; anything else refused) (Phase 3 P3-67) |
 | GET | `/api/hunt-campaigns` | Yes | List hunt campaigns (Phase 3 P3-67) |
 | GET | `/api/hunt-campaigns/{campaign_id}` | Yes | Read one hunt campaign with its stage history (Phase 3 P3-67) |
