@@ -4852,3 +4852,29 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   Merged-tree (coordinator): **27 passed, 1 skipped**; frontend
   123/123; slop 0 FAIL. §13.2 rows added, drift pins 880 → 894.
 - **Next:** deep-extraction second passes. Local only, no push.
+
+## 48. Phase F P3-76 — deep-extraction second passes (2026-12-11, HEAD `02f3246a`)
+
+- Final Phase F batch; complete extraction (D-P4-6) discharged.
+  Worktree `c0aeed98` cherry-picked onto `e53e13ba`, 41 files,
+  +2567/−151. Alembic `e76a1b2c3d4f` (36 revisions); tables 133;
+  9 HTTP routes + `WS /runs/events/ws`. Counts **729/4/0**.
+- Built: #13 watched kinds folder/git/wiki + auto-poll + stale check
+  (bucket 422 honest); #69 bounded routing policy (≤15%, auditable),
+  streaming blind SSE, LM Studio/vLLM Cookbook (honest 503/422);
+  #79 App Mode form, fingerprint partial re-execution, audio/image-op
+  recipes, chat recipe panel; #83 owner-scoped WS fan-out w/ poll
+  fallback; #71 LLM labels + fallback, concept callouts, 120-stop
+  tours, Deep Interactive, teaching profile; runners-up templates,
+  SearxNG, stream routing rules, honest cost basis, mark-reused UI.
+  Discover feed / container jail / still-no lists left with reasons.
+- Credits extended (A65, A66, A67, A69, A71, A72, A79, A92, A94, A96).
+- Verification: 19 new tests; 68+132 passed isolated; mutants 6/6
+  killed cmp-clean; probe **15/15 PASS, 0 page errors** (live local
+  engines unverified — none installed; honest-unavailable verified);
+  ruff clean new files; frontend 124/124; slop 0 FAIL / 1 WARN.
+  Merged-tree (coordinator): **32 passed, 1 skipped**; §13.2 rows,
+  drift pins 894 → 903, JS files 123 → 124, DUPLICATION_AUDIT regen.
+- **Phase F complete.** Next: G-08…G-18 ranked gaps; awaiting
+  Abhishek (white-box approval, click-to-run pick, G-01, .chromadb).
+  Local only, no push.

@@ -5103,3 +5103,67 @@ the 14 routes added, drift pins 880 → 894.
 
 **Next:** Phase F continues — deep-extraction second passes. Local
 only, no push.
+
+## Phase F P3-76 — deep-extraction second passes (2026-12-11; HEAD `02f3246a`)
+
+Fifth and final Phase F batch — complete extraction (D-P4-6) is now
+discharged: #53/#54/#55/#37 built (P3-72…75) and the second passes over
+already-credited projects done here. Worktree commit `c0aeed98`
+cherry-picked onto `e53e13ba` as `02f3246a`, 41 files, +2567/−151.
+Alembic `e76a1b2c3d4f` (36 revisions, single head); tables stay 133
+(columns only); 9 new HTTP routes + 1 WebSocket. Counts unchanged
+**729/4/0**. Decisions in `~/workspace/sangam-perfect/batches/P3-76.md`
+before implementing. Credits extended, no duplicates (register A65, A66,
+A67, A69, A71, A72, A79, A92, A94, A96).
+
+Per pick — all built:
+- **#13 watched sources:** kinds folder/git/wiki (git records
+  `branch@shortsha` from `.git/HEAD`, no fetch; bucket refused 422
+  honestly), per-source opt-in auto-poll with lifespan poller,
+  stale-marking check without ingest. UI kind select/poll/stale badge.
+- **#69 blind/Cookbook:** bounded routing policy (30-day half-life,
+  shrinkage prior, ≤15% adjustment, capability/cost-cap dominate,
+  auditable score fields); streaming blind letter-slot SSE; LM Studio +
+  vLLM Cookbook adapters with honest 503/422 (existing `VLLM_BASE_URL`
+  default :8001 kept).
+- **#79 recipes/App Mode:** App Mode form, partial re-execution via node
+  fingerprints, audio recipes (TTS `save=true`), image-op
+  operation-chain recipes, chat recipe panel + inline `<video>`.
+- **#83 fan-out (4b):** owner-scoped pub/sub hub, `WS /runs/events/ws`
+  snapshot-then-push, first-message token auth, Runs push refresh with
+  poll fallback. (4a discharged in P3-74.)
+- **#71 teach-first:** LLM domain labels w/ deterministic fallback +
+  `label_source`, evidence-based concept callouts, tour notes to 120
+  stops w/ coverage, five-type Deep Interactive (material-grounded, no
+  code execution), per-owner teaching profile.
+- **Runners-up:** sorting-bars + TeX templates, SearxNG provider +
+  media categories, routing rules on `stream_completion`,
+  `cost_basis="estimated"` only from real prices + planner usage,
+  mark-reused UI. Discover feed not built (no live source); motion
+  container jail still blocked (GPL/GPU); still-no lists unbuilt.
+
+Routes added (9 HTTP + WS): `POST /api/knowledge/watched-folders/{source_id}/check`,
+`GET /api/models/local-engines`, `POST /api/models/{engine}/serve`,
+`GET /api/workflows/{workflow_id}/app`,
+`POST /api/workflows/{workflow_id}/app/run`,
+`POST /api/workflows/{workflow_id}/runs/{run_id}/rerun-changed`,
+`POST /api/learn/interactive`, `GET|PUT /api/learn/teaching-profile`,
+`WS /runs/events/ws` (not in the HTTP drift count).
+
+Verification: 19 new tests; isolated runs 68 passed/4 skipped +
+132 passed/1 skipped (neighbours incl. alembic chain); mutants 6/6
+killed, cmp-verified restore; browser probe (real Chromium) **15/15
+PASS, 0 page errors** — live LM Studio/vLLM serve not verified (no
+servers here), honest-unavailable verified. Genuine bug found+fixed:
+`sync_watched_folder` loop variable shadowed source kind. Ruff clean on
+new files; frontend 124/124; slop 0 FAIL / 1 WARN. Merged-tree
+(coordinator): new tests + drift + alembic + records **32 passed,
+1 skipped**; frontend 124/124; slop 0 FAIL. §13.2 rows added, drift pins
+894 → 903, frontend_js_files 123 → 124, ARCHITECTURE Alembic 35 → 36
+revisions head `e76a1b2c3d4f`, DUPLICATION_AUDIT regenerated.
+
+**Phase F complete.** Remaining ranked gaps G-08…G-18 in
+`~/workspace/sangam-perfect/competitive.md`. Still needs Abhishek:
+final white-box verification approval; click-to-run Stage 1 vs Stage 2
+pick; G-01 composer-draft decision; `.chromadb` fixture-memory cleanup.
+Local only, no push.
