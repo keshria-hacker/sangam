@@ -709,3 +709,56 @@ def validate_citations(citations: list[dict[str, Any]],
     return {"valid": valid, "answered": valid, "citations": checked,
             "reason": "" if valid else
             "a citation quote does not match the retrieved evidence verbatim"}
+
+
+def get_indexed_chunk(
+    file_id: str,
+    chunk_index: int | None = None,
+    element_id: str | None = None,
+) -> dict[str, Any] | None:
+    """P4-G1 (G-08, D-P4G1-5): the exact indexed chunk a citation
+    points at, with its neighbouring text chunks for context.
+
+    Text chunks are addressed by their ingest id ``{file_id}_{i}``;
+    element chunks (P3-25) by ``element_id`` metadata. Returns
+    ``{text, chunk_index, before, after}`` or ``None`` when the index
+    has no such chunk (never a guessed passage)."""
+    if not file_id or (chunk_index is None and not element_id):
+        return None
+    try:
+        collection = _get_collection()
+        if element_id:
+            found = collection.get(
+                where={"$and": [{"file_id": file_id},
+                                {"element_id": element_id}]},
+                include=["documents", "metadatas"],
+            ) or {}
+            docs = found.get("documents") or []
+            metas = found.get("metadatas") or []
+            if not docs or not docs[0]:
+                return None
+            meta = metas[0] if metas else {}
+            return {"text": docs[0],
+                    "chunk_index": meta.get("chunk_index"),
+                    "before": "", "after": ""}
+        ids = [f"{file_id}_{chunk_index}"]
+        if chunk_index > 0:
+            ids.append(f"{file_id}_{chunk_index - 1}")
+        ids.append(f"{file_id}_{chunk_index + 1}")
+        found = collection.get(ids=ids, include=["documents"]) or {}
+        by_id = dict(zip(found.get("ids") or [],
+                         found.get("documents") or [], strict=False))
+        text = by_id.get(f"{file_id}_{chunk_index}")
+        if not text:
+            return None
+        return {
+            "text": text,
+            "chunk_index": chunk_index,
+            "before": by_id.get(f"{file_id}_{chunk_index - 1}", "") or "",
+            "after": by_id.get(f"{file_id}_{chunk_index + 1}", "") or "",
+        }
+    except Exception:
+        logger.exception(
+            "get_indexed_chunk failed (file_id=%r, chunk_index=%r)",
+            file_id, chunk_index)
+        return None

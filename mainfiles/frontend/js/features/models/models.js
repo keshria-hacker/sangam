@@ -48,6 +48,14 @@ export function getModelCatalogState() {
   return catalogState;
 }
 
+/** P4-G1 (G-17): provider reachability probe state
+ * ('loading' | 'ready' | 'unreachable' | 'error'). The composer's
+ * offline boundary line keys off this so it never renders an
+ * "unreachable" claim before the first real probe resolves. */
+export function getProviderReachabilityState() {
+  return providerState;
+}
+
 /**
  * Initialize DOM element references.
  */

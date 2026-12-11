@@ -1723,6 +1723,14 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .insp-ev-item .citation-preview p{white-space:pre-wrap;}
 .chat-compare-evidence .citation-preview p{white-space:pre-wrap; overflow-wrap:anywhere;}
 .citation-item:focus{outline:2px solid var(--accent);}
+/* P4-G1 (G-08): jump-to-passage viewer — the cited chunk highlighted
+   inside its neighbouring context, existing accent token only. */
+.citation-passage-dialog .passage-view mark{background:color-mix(in srgb, var(--accent) 28%, transparent); color:inherit; border-radius:var(--radius-xs); padding:0 var(--space-1);}
+.citation-passage-btn{flex:0 0 auto;}
+/* P4-G1 (G-17): offline boundary line in the composer — one plain
+   line, secondary text, no banner chrome. */
+.composer-offline-line{margin:0; padding:var(--space-3) var(--space-6) 0; color:var(--text-secondary); font-size:var(--text-meta); overflow-wrap:anywhere;}
+.composer-offline-line[hidden]{display:none;}
 .response-outline{margin:var(--space-4) 0; color:var(--text-secondary);}
 .response-outline summary{cursor:pointer;}
 .response-outline ul{display:flex; gap:var(--space-3); flex-wrap:wrap; list-style:none; padding:0;}

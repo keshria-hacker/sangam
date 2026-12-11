@@ -380,14 +380,85 @@ function citationNumber(citation, fallback) {
   return Number.isSafeInteger(citation.index) && citation.index > 0 ? citation.index : fallback;
 }
 
+// P4-G1 (G-08, D-P4G1-4): a citation that carries a chunk anchor
+// (file_id + chunk_index / element_id, as the chat stream now emits
+// for retrieved chunks) can open the exact passage. Anything else
+// keeps today's behaviour (title + optional web link + preview).
+export function citationPassageAnchor(citation) {
+  if (!citation || typeof citation !== 'object') return null;
+  const fileId = typeof citation.file_id === 'string' ? citation.file_id : '';
+  if (!/^[a-f0-9]{12}$/.test(fileId)) return null;
+  if (Number.isSafeInteger(citation.chunk_index) && citation.chunk_index >= 0) {
+    return { fileId, chunkIndex: citation.chunk_index };
+  }
+  if (typeof citation.element_id === 'string' && citation.element_id) {
+    return { fileId, elementId: citation.element_id };
+  }
+  return null;
+}
+
+async function openCitationPassage(citation, trigger) {
+  const anchor = citationPassageAnchor(citation);
+  if (!anchor || document.getElementById('citationPassageDialog')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'citationPassageDialog';
+  dialog.className = 'file-preview-dialog citation-passage-dialog';
+  dialog.setAttribute('aria-labelledby', 'citationPassageTitle');
+  dialog.innerHTML = `
+    <h2 id="citationPassageTitle"></h2>
+    <p class="settings-hint" data-passage-status role="status">Loading passage…</p>
+    <pre class="passage-view" data-passage-view hidden></pre>
+    <form method="dialog"><button class="btn-secondary" autofocus>Close passage</button></form>`;
+  dialog.querySelector('h2').textContent =
+    citation.title || citation.filename || 'Source passage';
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (trigger?.isConnected) trigger.focus();
+  }, { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  const status = dialog.querySelector('[data-passage-status]');
+  const view = dialog.querySelector('[data-passage-view]');
+  const query = anchor.chunkIndex !== undefined
+    ? `chunk_index=${anchor.chunkIndex}`
+    : `element_id=${encodeURIComponent(anchor.elementId)}`;
+  try {
+    const data = await (await apiFetch(
+      `/files/${encodeURIComponent(anchor.fileId)}/passage?${query}`)).json();
+    if (!dialog.open) return;
+    // Build with text nodes only: passage text is untrusted file
+    // content and must never become markup. The cited chunk is the
+    // <mark>, scrolled into view inside its neighbouring context.
+    const mark = document.createElement('mark');
+    mark.textContent = data.passage || '';
+    view.replaceChildren(
+      document.createTextNode(data.before ? `${data.before}\n\n` : ''),
+      mark,
+      document.createTextNode(data.after ? `\n\n${data.after}` : ''),
+    );
+    view.hidden = false;
+    const where = Number.isSafeInteger(data.chunk_index)
+      ? `Passage ${data.chunk_index + 1}${data.chunk_count ? ` of ${data.chunk_count}` : ''} in ${data.filename || 'this file'}, highlighted below.`
+      : `Cited passage in ${data.filename || 'this file'}, highlighted below.`;
+    status.textContent = where;
+    mark.scrollIntoView({ block: 'center' });
+  } catch (error) {
+    if (dialog.open) {
+      status.textContent = `Could not open the passage. ${error?.message || error}`;
+    }
+  }
+}
+
 function citationMarkup(citation, index) {
   const title = escapeHtml(citation.title || citation.label || citation.filename
     || (typeof citation.text === 'string' && citation.text.slice(0, 80)) || 'Source');
   const url = webLink(citation.url);
   const excerpt = [citation.content, citation.snippet, citation.text, citation.reason]
     .find((value) => typeof value === 'string' && value.trim());
+  const anchor = citationPassageAnchor(citation);
   return `<span class="citation-badge">[${index}]</span>
     <span class="citation-title">${title}</span>
+    ${anchor ? `<button type="button" class="btn-secondary btn-sm citation-passage-btn" data-test-id="citation-passage-btn">Open passage<span class="sr-only"> in ${title}</span></button>` : ''}
     ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
     ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}`;
 }
@@ -424,13 +495,18 @@ export function showCitationInNode(node, citation) {
   }
   const view = citationInteraction(citeEl);
   citeEl.innerHTML = citationMarkup(citation, idx);
+  citeEl.querySelector('.citation-passage-btn')?.addEventListener('click', (event) => {
+    void openCitationPassage(citation, event.currentTarget);
+  });
   restoreCitationInteraction(citeEl, view);
 }
 
 function citationInteraction(item) {
   const active = document.activeElement;
   const focused = item.contains(active)
-    ? (active.matches('summary') ? 'summary' : active.matches('a') ? 'a' : 'item') : null;
+    ? (active.matches('summary') ? 'summary'
+      : active.matches('.citation-passage-btn') ? '.citation-passage-btn'
+      : active.matches('a') ? 'a' : 'item') : null;
   return { focused, open: Boolean(item.querySelector('details')?.open) };
 }
 

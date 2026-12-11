@@ -25,6 +25,7 @@ from ..config import settings
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
 from ..database import AsyncSessionLocal, get_db
 from ..jsonutil import loads_or
+from ..kb_sync import watched_scope_file_ids
 from ..graph_provenance import AnswerProvenance
 from ..memory import (
     extract_from_turn_background,
@@ -295,6 +296,7 @@ async def chat_stream(  # noqa: PLR0912
                 or payload.resume_prefix or payload.retry_attempt_id or payload.web_search
                 or payload.file_ids or payload.media_ids or payload.require_image_input or payload.project_source
                 or payload.notebook_id or payload.excluded_source_ids
+                or payload.watched_folder_ids is not None
                 or any(message.parts for message in payload.messages)):
             raise HTTPException(422, "Send one WAV with a new Chat turn and an audio reply. Remove other attachments and turn off web search.")
         if not payload.model.startswith("openai::"):
@@ -806,11 +808,47 @@ async def chat_stream(  # noqa: PLR0912
             excluded_set = set(excluded_ids)
             effective_file_ids = [fid for fid in effective_file_ids
                                   if fid not in excluded_set]
+    if audio_input is None and payload.watched_folder_ids is not None:
+        # P4-G1 (G-08, D-P4G1-1): per-question watched-folder scope.
+        # Applied AFTER attachment / follow-up reuse / notebook fill
+        # so the allow-list constrains every path into the pool:
+        # ticked folders' files join, files mirrored by the caller's
+        # unticked watched folders drop out before retrieval AND
+        # before the extracted-text fallback. Direct uploads (not
+        # mirrored by any watched folder) are untouched. A scope
+        # resolution failure must not break chat, but it also must
+        # not silently widen the scope: on failure the pool keeps
+        # only ids that are not watched-folder files we know of —
+        # which we cannot know — so fall back to dropping nothing
+        # and adding nothing, and log it (same degrade as the
+        # notebook filter above).
+        try:
+            scope_included, scope_excluded = await watched_scope_file_ids(
+                db, current_user.id, payload.watched_folder_ids)
+        except Exception:  # noqa: BLE001 — a filter failure must not break chat
+            logger.warning("Watched-folder scope resolution failed", exc_info=True)
+            scope_included, scope_excluded = [], []
+        if scope_excluded:
+            scope_excluded_set = set(scope_excluded)
+            effective_file_ids = [fid for fid in effective_file_ids
+                                  if fid not in scope_excluded_set]
+        for fid in scope_included:
+            if fid not in effective_file_ids:
+                effective_file_ids.append(fid)
+    # P4-G1 (G-08, D-P4G1-4): citations for the chunks this turn
+    # actually retrieves, with the chunk anchor the passage viewer
+    # needs. Filled in the retrieval block below; persisted with the
+    # reply and carried live in the provenance event.
+    rag_citations: list[dict] = []
     if effective_file_ids:
         result = await db.execute(select(UploadedFile).where(
             UploadedFile.id.in_(effective_file_ids), rag_visible_to(current_user.id),
         ))
         files = result.scalars().all()
+        # P4-G1: keep pool order (explicit attachments first, scoped
+        # watched files after) so caps below are deterministic.
+        _pool_order = {fid: i for i, fid in enumerate(effective_file_ids)}
+        files.sort(key=lambda f: _pool_order.get(f.id, len(_pool_order)))
         if files and messages:
             last_user_msg = messages[-1]["content"]
             stage_timings.start("retrieval_ms")
@@ -847,12 +885,38 @@ async def chat_stream(  # noqa: PLR0912
                         reason="Retrieved document excerpt",
                         message=latest_prompt,
                     )
+                    # P4-G1 (D-P4G1-4): one citation per retrieved
+                    # chunk, carrying the exact anchor (file +
+                    # chunk_index / element_id) so the UI can open
+                    # the passage, not just the file. Deduplicated by
+                    # anchor; excerpt capped like other evidence.
+                    if c.get("file_id"):
+                        anchor = (c["file_id"], c.get("chunk_index"),
+                                  c.get("element_id"))
+                        if anchor not in {
+                                (x["file_id"], x.get("chunk_index"),
+                                 x.get("element_id")) for x in rag_citations}:
+                            rag_citations.append({
+                                "title": c["filename"],
+                                "file_id": c["file_id"],
+                                "chunk_index": c.get("chunk_index"),
+                                **({"element_id": c["element_id"]}
+                                   if c.get("element_id") else {}),
+                                "text": (c.get("text") or "")[:2400],
+                                "source_type": "document_chunk",
+                            })
             else:
                 # Fallback: bound the text included per document.
+                # P4-G1 (D-P4G1-3): the pool can now exceed the old
+                # 10-file ceiling via a watched-folder scope; the
+                # fallback stays bounded to the first 10 files, which
+                # is exactly today's behaviour for every pool that
+                # existed before scoping.
+                fallback_files = files[:10]
                 file_context = "\n\n".join(
-                    f"--- {f.filename} ---\n{f.extracted_text[:20_000]}" for f in files if f.extracted_text
+                    f"--- {f.filename} ---\n{f.extracted_text[:20_000]}" for f in fallback_files if f.extracted_text
                 )
-                for f in files:
+                for f in fallback_files:
                     if f.extracted_text:
                         provenance.mark_used(f"doc:{f.id}", "document", f.filename,
                                              reason="Excerpt from extracted text", message=latest_prompt)
@@ -2020,8 +2084,10 @@ async def chat_stream(  # noqa: PLR0912
                     "tool_calls_json": _evidence_json(
                         list(stream_tool_calls.values()), _EVIDENCE_TOOL_CALL_LIMIT),
                     "citations_json": _evidence_json(
-                        stream_citations[:_EVIDENCE_CITATION_LIMIT] + prompt_sources,
-                        _EVIDENCE_CITATION_LIMIT + _EVIDENCE_CONTEXT_LIMIT),
+                        stream_citations[:_EVIDENCE_CITATION_LIMIT]
+                        + rag_citations + prompt_sources,
+                        _EVIDENCE_CITATION_LIMIT + _EVIDENCE_CONTEXT_LIMIT
+                        + len(rag_citations)),
                     "artifacts_json": _evidence_json(stream_artifacts, _EVIDENCE_ARTIFACT_LIMIT),
                     "generation_json": json.dumps(generation),
                     "media_json": json.dumps(saved_media) if saved_media else None,
@@ -2161,8 +2227,9 @@ async def chat_stream(  # noqa: PLR0912
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Summarize trigger failed: %s", exc)
 
-                if prompt_sources:
-                    yield sse_event(json.dumps({**provenance.to_dict(), "sources": prompt_sources}), event="provenance")
+                if prompt_sources or rag_citations:
+                    yield sse_event(json.dumps({**provenance.to_dict(), "sources": prompt_sources,
+                                                "citations": rag_citations}), event="provenance")
 
                 if user_message_id:
                     yield sse_event(user_message_id, event="user_message_id")

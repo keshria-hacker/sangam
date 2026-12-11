@@ -11,7 +11,7 @@ import { createResponseController } from './response_controller.js';
 import { getDraftRecoveryPreference, readInterruptedReply, readWorkspaceDrafts, saveInterruptedReply,
   clearInterruptedReply, saveRecoverableDrafts, serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
-  createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, subscribeProviders,
+  createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
   subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
   getChats, setChats,
 } from '../../core/state.js';
@@ -25,6 +25,7 @@ import {
 } from '../composer/popovers.js';
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
+  getProviderReachabilityState,
   modelSupportsChatTools, selectModel as chooseChatModel, wireWorkspaceModelPicker } from '../models/models.js';
 import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
 import {
@@ -71,6 +72,44 @@ const CHAT_IMAGE_CLIPBOARD_NAMES = new Map([
 // session and resets on reload; the panel element itself stays
 // closure-local because it is DOM-bound.
 let chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
+
+// P4-G1 (G-08, D-P4G1-1/2): per-question watched-folder scope.
+// null = unscoped (today's behaviour, nothing sent); a non-empty
+// array = the ticked folders are the only watched folders this
+// question may use. Same module-level lifetime as the notebook
+// picker above; resets on reload, never persisted per chat.
+let chatWatchedScope = null;
+
+// P4-G1 (G-17, D-P4G1-6): the offline boundary line's text, or null
+// when there is nothing honest to say. `configured` is the
+// /settings/providers list (linked + non-legacy only — a legacy key
+// is never resolved for this account, so it is not configured);
+// `reachable` is the real /providers probe result; `models` decides
+// whether the local test model genuinely exists. Local/mock chat is
+// only claimed when it is actually available.
+export function offlineBoundaryText(configured, reachable, models) {
+  const reachableIds = new Set((reachable || []).map((p) => p?.id).filter(Boolean));
+  const unavailable = (configured || [])
+    .filter((p) => p?.linked && !p?.legacy && !reachableIds.has(p.provider_id))
+    .map((p) => p.label || p.provider_id);
+  if (!unavailable.length) return null;
+  const names = unavailable.length === 1
+    ? unavailable[0]
+    : `${unavailable.slice(0, -1).join(', ')} and ${unavailable.at(-1)}`;
+  const verb = unavailable.length === 1 ? 'is' : 'are';
+  const stillWorks = [];
+  if (reachableIds.has('ollama')) stillWorks.push('local Ollama chat');
+  if ((models || []).some((m) => m?.provider === 'mock')) {
+    stillWorks.push('the local test model');
+  }
+  if (!stillWorks.length) {
+    return `${names} ${verb} unreachable right now, and no local model is available either. Check the connection, or start Ollama for local chat.`;
+  }
+  const works = stillWorks.length === 1
+    ? stillWorks[0]
+    : `${stillWorks[0]} and ${stillWorks[1]}`;
+  return `${names} ${verb} unreachable right now. ${works[0].toUpperCase()}${works.slice(1)} still works.`;
+}
 
 function readStreamCitation(event) {
   const metadata = event.metadata?.citation ?? event.metadata;
@@ -175,6 +214,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // *state* lives at module scope (see above) so it survives chat
   // creation/switching.
   let chatNotebookPickerPanel = null;
+  let offlineBoundarySeq = 0;
   let replyMediaChoice;
   let attachmentPreviewDialog;
   let displayedChatId;
@@ -216,6 +256,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       composer: find('composer'),
       tokenCounter: find('tokenCounter'),
       providerNotice: find('chatProviderNotice'),
+      offlineBoundaryLine: find('offlineBoundaryLine'),
       replyMediaControl: find('chatReplyMediaControl'),
       replyMedia: find('chatReplyMedia'),
       projectSource: find('chatProjectSource'),
@@ -1248,10 +1289,49 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!btn) return;
     const { notebookId, excludedSourceIds } = chatNotebookPicker;
     btn.setAttribute('aria-expanded', String(Boolean(chatNotebookPickerPanel && !chatNotebookPickerPanel.hidden)));
-    btn.title = notebookId
-      ? `Notebook sources — ${excludedSourceIds.length} source(s) excluded from this chat`
-      : 'Notebook sources — choose which notebook sources this chat may use';
-    btn.style.setProperty('--sources-excluded', excludedSourceIds.length ? '#D97757' : 'transparent');
+    const scopedFolders = chatWatchedScope?.length || 0;
+    btn.title = scopedFolders
+      ? `Knowledge sources — this question may use ${scopedFolders} watched folder(s)${notebookId ? ' plus the picked notebook' : ''}`
+      : notebookId
+        ? `Notebook sources — ${excludedSourceIds.length} source(s) excluded from this chat`
+        : 'Knowledge sources — choose which notebook and watched-folder sources this question may use';
+    btn.setAttribute('aria-label', scopedFolders || notebookId
+      ? 'Knowledge sources (scoped for this question)' : 'Knowledge sources');
+    btn.style.setProperty('--sources-excluded',
+      excludedSourceIds.length || scopedFolders ? '#D97757' : 'transparent');
+  }
+
+  // P4-G1 (G-17, D-P4G1-6): offline boundary line. Renders only
+  // from a resolved reachability probe (the providers signal, fed by
+  // GET /providers) plus the configured-provider list; any failure
+  // hides the line instead of guessing an offline state.
+  async function refreshOfflineBoundary(reachable) {
+    const line = elements.offlineBoundaryLine;
+    if (!line) return;
+    const seq = ++offlineBoundarySeq;
+    try {
+      const configured = await (await apiFetch('/settings/providers')).json();
+      if (seq !== offlineBoundarySeq || !line.isConnected) return;
+      const text = offlineBoundaryText(
+        Array.isArray(configured) ? configured : [], reachable, getModels());
+      line.textContent = text || '';
+      line.hidden = !text;
+    } catch {
+      if (seq === offlineBoundarySeq && line.isConnected) line.hidden = true;
+    }
+  }
+
+  async function reprobeOfflineBoundary() {
+    const line = elements.offlineBoundaryLine;
+    if (!line) return;
+    try {
+      const reachable = await (await apiFetch('/providers')).json();
+      if (Array.isArray(reachable)) await refreshOfflineBoundary(reachable);
+    } catch {
+      // Backend itself unreachable: the backend-down state owns that
+      // message; naming providers here would be a guess.
+      line.hidden = true;
+    }
   }
 
   function closeNotebookSourcePicker() {
@@ -1299,6 +1379,51 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
+  // P4-G1 (G-08): watched-folder checkboxes in the same Sources
+  // panel. Ticking is the allow-list (D-P4G1-1); unticking the last
+  // folder returns to unscoped.
+  async function renderWatchedPickerSources(panel) {
+    const box = panel.querySelector('[data-watched-picker-sources]');
+    if (!box) return;
+    box.innerHTML = '<p class="settings-hint">Loading watched folders…</p>';
+    try {
+      const data = await (await apiFetch('/knowledge/watched-folders')).json();
+      const folders = data.sources || [];
+      if (!panel.isConnected) return;
+      if (!folders.length) {
+        box.innerHTML = '<p class="settings-hint">No watched folders yet — add one in Knowledge → Watched folders.</p>';
+        return;
+      }
+      box.innerHTML = folders.map((folder) => {
+        const name = folder.name || folder.path || folder.id;
+        const ticked = chatWatchedScope?.includes(folder.id);
+        const count = Number.isSafeInteger(folder.files_count)
+          ? ` (${folder.files_count} file${folder.files_count === 1 ? '' : 's'})` : '';
+        return `<label class="settings-hint" style="display:flex;gap:var(--space-4);align-items:center;">
+          <input type="checkbox" data-watched-picker-source="${escapeHtml(folder.id)}"
+            ${ticked ? 'checked' : ''}
+            aria-label="Use watched folder ${escapeHtml(name)} for this question">
+          <span class="kn-chip">watched</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}${escapeHtml(count)}</span>
+          ${folder.enabled === false ? '<span>(sync off)</span>' : ''}
+        </label>`;
+      }).join('');
+      box.querySelectorAll('[data-watched-picker-source]').forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+          const ticked = new Set(chatWatchedScope || []);
+          if (checkbox.checked) ticked.add(checkbox.dataset.watchedPickerSource);
+          else ticked.delete(checkbox.dataset.watchedPickerSource);
+          chatWatchedScope = ticked.size ? [...ticked] : null;
+          updateSourcesButton();
+        });
+      });
+    } catch {
+      if (panel.isConnected) {
+        box.innerHTML = '<p class="settings-hint">Could not load watched folders.</p>';
+      }
+    }
+  }
+
   async function openNotebookSourcePicker() {
     const composer = elements.composer;
     if (!composer) return;
@@ -1316,7 +1441,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           <button type="button" class="btn-secondary btn-sm" id="nbPickerDone">Done</button>
         </div>
         <p class="settings-hint">Checked sources are shared with the AI for this chat; unchecked ones are excluded from retrieval. Sources already excluded in the notebook stay excluded.</p>
-        <div data-nb-picker-sources></div>`;
+        <div data-nb-picker-sources></div>
+        <p class="settings-hint">Watched folders: tick the folders this question may use. Once any folder is ticked, only ticked folders are used — files from unticked watched folders are left out, even if attached earlier. Nothing ticked means no folder scoping.</p>
+        <div data-watched-picker-sources></div>`;
       elements.fileChips?.after(panel);
       chatNotebookPickerPanel = panel;
       const select = panel.querySelector('#nbPickerSelect');
@@ -1329,8 +1456,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       });
       panel.querySelector('#nbPickerClear').addEventListener('click', () => {
         chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
+        chatWatchedScope = null;
         select.value = '';
         panel.querySelector('[data-nb-picker-sources]').innerHTML = '';
+        panel.querySelectorAll('[data-watched-picker-source]').forEach((box) => {
+          box.checked = false;
+        });
         updateSourcesButton();
       });
       panel.querySelector('#nbPickerDone').addEventListener('click', closeNotebookSourcePicker);
@@ -1349,6 +1480,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       } catch {
         panel.querySelector('[data-nb-picker-sources]').innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
       }
+      await renderWatchedPickerSources(panel);
     }
     panel.hidden = !wasHidden;
     updateSourcesButton();
@@ -2405,6 +2537,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(chatNotebookPicker.notebookId
         ? { notebook_id: chatNotebookPicker.notebookId,
             excluded_source_ids: [...chatNotebookPicker.excludedSourceIds] } : {}),
+      // P4-G1 (G-08): watched-folder allow-list for this question;
+      // absent when unscoped so the turn is exactly today's.
+      ...(chatWatchedScope?.length
+        ? { watched_folder_ids: [...chatWatchedScope] } : {}),
       ...(source ? { project_source: { project_id: source.project_id, kind: source.kind, id: source.id } } : {}),
       media_ids: mediaIds || [],
       ...(requireImageInput ? { require_image_input: true } : {}),
@@ -2769,6 +2905,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               reason: node.reason, purpose: 'prompt_context',
             }));
             citations.push(...sources.filter((source) => source?.purpose === 'prompt_context'));
+            // P4-G1 (G-08): retrieved-chunk citations ride the same
+            // event; they render as real citations with an
+            // "Open passage" anchor, live and after reload alike.
+            if (Array.isArray(evidence.citations)) {
+              citations.push(...evidence.citations.filter(
+                (cite) => cite && typeof cite === 'object'));
+            }
           } catch { /* ignore malformed provenance */ }
           continue;
         }
@@ -3488,6 +3631,29 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // P3-28 (#31 open-notebook, ADAPT): notebook source picker.
     elements.sourcesBtn?.addEventListener('click', () => void openNotebookSourcePicker(), { signal });
     updateSourcesButton();
+    // P4-G1 (G-17): offline boundary line — follow the real
+    // reachability probe; re-probe when the browser's connectivity
+    // flips so the line appears/disappears with the network, and
+    // refresh when the catalog lands (local test model truth).
+    if (elements.offlineBoundaryLine) {
+      if (getProviderReachabilityState() === 'ready') {
+        void refreshOfflineBoundary(getProviders());
+      }
+      signal.addEventListener('abort', subscribeProviders(() => {
+        if (getProviderReachabilityState() === 'ready') {
+          void refreshOfflineBoundary(getProviders());
+        } else if (elements.offlineBoundaryLine) {
+          elements.offlineBoundaryLine.hidden = true;
+        }
+      }), { once: true });
+      signal.addEventListener('abort', subscribeModels(() => {
+        if (getProviderReachabilityState() === 'ready') {
+          void refreshOfflineBoundary(getProviders());
+        }
+      }), { once: true });
+      window.addEventListener('online', () => void reprobeOfflineBoundary(), { signal });
+      window.addEventListener('offline', () => void reprobeOfflineBoundary(), { signal });
+    }
     const unsubscribeCompareBar = subscribeActiveChatId((chatId) => {
       showFailedTurn(null);
       if (getChatHistoryLoad().status === 'ready') {

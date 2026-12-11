@@ -369,7 +369,7 @@ if (location.protocol === 'file:') {
           <button class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files">
             <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
           </button>
-          <button class="icon-btn" id="sourcesBtn" title="Notebook sources — choose which notebook sources this chat may use" aria-label="Notebook sources" aria-expanded="false">
+          <button class="icon-btn" id="sourcesBtn" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" aria-expanded="false">
             <i class="fa-solid fa-book-open" aria-hidden="true"></i>
           </button>
           <button class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message">
@@ -399,6 +399,11 @@ if (location.protocol === 'file:') {
           </button>
           <button class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
         </div>
+
+        <!-- P4-G1 (G-17): offline boundary line. Hidden unless a
+             configured provider is really unreachable (see chat.js);
+             never a guessed offline state. -->
+        <p class="composer-offline-line" id="offlineBoundaryLine" role="status" hidden></p>
 
         <div class="composer-controls">
           <div class="model-selector" id="modelSelector">

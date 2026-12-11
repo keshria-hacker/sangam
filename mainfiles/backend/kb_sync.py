@@ -632,3 +632,53 @@ async def start_watched_folder_poller(tick_seconds: float = 60.0) -> None:
             raise
         except Exception:  # noqa: BLE001 — the loop never dies
             logger.debug("Watched-folder poll tick failed", exc_info=True)
+
+
+#: P4-G1 (D-P4G1-3): cap on watched-folder files one chat question's
+#: scope may add to the retrieval pool.
+CHAT_SCOPE_MAX_FILES = 50
+
+
+async def watched_scope_file_ids(
+    db: AsyncSession, user_id: str, folder_ids: list[str],
+) -> tuple[list[str], list[str]]:
+    """P4-G1 (G-08, D-P4G1-1): per-question watched-folder scoping.
+
+    Splits the caller's watched-folder mirrored files into
+    ``(included_file_ids, excluded_file_ids)`` for one chat turn:
+    files mirrored by a ticked folder are included (capped at
+    ``CHAT_SCOPE_MAX_FILES``, rel_path order so the cap is
+    deterministic); files mirrored by any of the caller's *unticked*
+    folders are excluded, so the caller can drop them from the pool
+    however they arrived (attachment, follow-up reuse, notebook fill).
+    A file mirrored by both a ticked and an unticked folder is
+    included — ticking one of its sources is an explicit allow.
+    Owner-scoped throughout: unknown or other-owner folder ids
+    contribute nothing and leak nothing. Disabled folders still count
+    for exclusion (their files exist and are retrievable today), but a
+    disabled folder ticked explicitly still includes its files — the
+    tick is the user's per-question choice, `enabled` only gates
+    syncing.
+    """
+    ticked = set(folder_ids or [])
+    folders = (await db.execute(
+        _select(WatchedFolder.id).where(WatchedFolder.user_id == user_id)
+    )).scalars().all()
+    if not folders:
+        return [], []
+    rows = (await db.execute(
+        _select(WatchedFile.source_id, WatchedFile.file_id)
+        .where(WatchedFile.source_id.in_(folders))
+        .order_by(WatchedFile.rel_path, WatchedFile.file_id)
+    )).all()
+    included: list[str] = []
+    excluded: list[str] = []
+    for source_id, file_id in rows:
+        if source_id in ticked:
+            if file_id not in included:
+                included.append(file_id)
+        elif file_id not in excluded:
+            excluded.append(file_id)
+    included_set = set(included)
+    excluded = [fid for fid in excluded if fid not in included_set]
+    return included[:CHAT_SCOPE_MAX_FILES], excluded

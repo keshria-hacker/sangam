@@ -22,7 +22,7 @@ from ..config import settings
 from ..database import get_db
 from ..document import extract_text, truncate_preview
 from ..models import Message, Project, ProjectFile, UploadedFile
-from ..rag import delete_document_chunks, index_document
+from ..rag import chunk_text, delete_document_chunks, get_indexed_chunk, index_document
 from ..schemas import FileUploadOut
 from .common import ALLOWED_MIME_TYPES, router, validate_upload_file
 from .projects_routes import lock_owned_project
@@ -98,6 +98,66 @@ async def list_files(
 async def preview_file(file_id: str, response: Response, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     response.headers["Cache-Control"] = "private, no-store"
     return await read_file_preview(file_id, db, user.id)
+
+
+@router.get("/files/{file_id}/passage")
+async def file_passage(  # noqa: PLR0913, PLR0917 — FastAPI handler parameters
+    file_id: str,
+    response: Response,
+    chunk_index: int | None = Query(default=None, ge=0, le=100_000),
+    element_id: str | None = Query(default=None, max_length=200),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P4-G1 (G-08, D-P4G1-5): the exact chunk a citation points at.
+
+    Same ``visible_to`` gate as the text preview (owner, or legacy
+    readable per SG-0094/SG-0147; another owner's file is the same
+    404 as a missing one). The passage is the indexed chunk when the
+    vector index has it, else the same-index chunk from re-chunking
+    the stored extracted text with the ingest chunker (deterministic,
+    so the anchor still lands on the cited text). An anchor that
+    resolves to nothing is an honest 404 — never a guessed passage.
+    Neighbouring chunks ride along so the viewer can highlight the
+    passage in context."""
+    response.headers["Cache-Control"] = "private, no-store"
+    if chunk_index is None and not element_id:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a chunk_index or element_id to open a passage.")
+    record = await _load_visible_upload(db, file_id, user.id)
+    indexed = await run_in_threadpool(
+        get_indexed_chunk, record.id, chunk_index, element_id)
+    chunks = chunk_text(record.extracted_text) if record.extracted_text else []
+    if indexed is not None:
+        passage = indexed["text"]
+        resolved_index = indexed["chunk_index"]
+        before, after = indexed["before"], indexed["after"]
+        if chunk_index is not None and chunks and 0 <= chunk_index < len(chunks):
+            # Fill neighbours the index could not supply (e.g. the
+            # index was pruned) from the deterministic re-chunk.
+            before = before or (chunks[chunk_index - 1] if chunk_index > 0 else "")
+            after = after or (chunks[chunk_index + 1]
+                              if chunk_index + 1 < len(chunks) else "")
+    elif chunk_index is not None and 0 <= chunk_index < len(chunks):
+        passage = chunks[chunk_index]
+        resolved_index = chunk_index
+        before = chunks[chunk_index - 1] if chunk_index > 0 else ""
+        after = chunks[chunk_index + 1] if chunk_index + 1 < len(chunks) else ""
+    else:
+        raise HTTPException(
+            status_code=404,
+            detail="That passage is no longer in this file. "
+                   "The file may have changed since the citation was made.")
+    return {
+        "file_id": record.id,
+        "filename": record.filename,
+        "chunk_index": resolved_index,
+        "chunk_count": len(chunks) or None,
+        "before": before,
+        "passage": passage,
+        "after": after,
+    }
 
 
 async def read_file_preview(file_id: str, db: AsyncSession, user_id: str) -> FileUploadOut:

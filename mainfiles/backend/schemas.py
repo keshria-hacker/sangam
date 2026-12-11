@@ -116,6 +116,12 @@ class ChatStreamRequest(BaseModel):
     # notebook_chat_file_filter for the resolution rules.
     notebook_id: str | None = Field(default=None, max_length=32, description="Notebook whose sources scope this turn's RAG")
     excluded_source_ids: list[str] = Field(default_factory=list, max_length=50, description="Notebook source ids excluded from this turn's RAG")
+    # P4-G1 (G-08, D-P4G1-1): per-question watched-folder scope.
+    # None/absent = unscoped (today's behaviour); a list (possibly
+    # empty) = allow-list: ticked folders' files join the retrieval
+    # pool, files mirrored by the caller's unticked watched folders
+    # are dropped from it. See kb_sync.watched_scope_file_ids.
+    watched_folder_ids: list[str] | None = Field(default=None, max_length=50, description="Watched folder ids this turn may use; null = unscoped")
     project_source: ProjectSourceIn | None = None
     temperature: float | None = Field(default=0.7, ge=0.0, le=2.0, description="Null uses the provider default")
     max_tokens: int | None = Field(default=None, gt=0, le=128_000, description="Max tokens to generate (1-128k); null = provider default")
