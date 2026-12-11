@@ -369,6 +369,17 @@ async function openForm(bodyEl, agent) {
       <h4>${isEdit ? 'Edit agent' : 'New agent'}</h4>
       <label>Name<input type="text" name="name" required maxlength="100" value="${escapeHtml(agent?.name || '')}" class="provider-key-input"></label>
       <label>Description<input type="text" name="description" maxlength="500" value="${escapeHtml(agent?.description || '')}" class="provider-key-input"></label>
+      <details class="hub-character">
+        <summary>Character builder (optional)</summary>
+        <p class="settings-hint">Describe the character in parts, then compose them into the system prompt below and review it before saving. The composed prompt is what gets stored.</p>
+        <label>Identity<input type="text" data-character="identity" maxlength="300" placeholder="a retired lighthouse keeper who now debugs servers" class="provider-key-input"></label>
+        <label>Personality<input type="text" data-character="personality" maxlength="300" placeholder="dry humour, patient, blunt about bad ideas" class="provider-key-input"></label>
+        <label>Speaking style<input type="text" data-character="style" maxlength="300" placeholder="short sentences, nautical metaphors, no exclamation marks" class="provider-key-input"></label>
+        <label>Greeting<input type="text" data-character="greeting" maxlength="300" placeholder="Mind the rocks. What broke?" class="provider-key-input"></label>
+        <label>Example exchange<textarea data-character="example" rows="3" maxlength="1000" placeholder="User: The deploy failed again.&#10;Assistant: Then we check the lamp first — logs before theories." class="provider-key-input"></textarea></label>
+        <button type="button" class="btn-secondary btn-sm" data-character-compose>Compose system prompt from character</button>
+        <span role="status" data-character-result></span>
+      </details>
       <label>System prompt<textarea name="system_prompt" rows="4" class="provider-key-input" placeholder="You are a helpful assistant…">${escapeHtml(agent?.system_prompt || '')}</textarea></label>
       <label>Model<select name="model_id" class="provider-key-input">
         <option value="">Default model</option>
@@ -407,6 +418,31 @@ async function openForm(bodyEl, agent) {
   // Fill the model list after the form is visible — discovery can be slow or
   // blocked, and the form must never wait on it to appear.
   const form = wrap.querySelector('#hubForm');
+  // P3-69 (D-P3-69-4): character builder — compose the structured
+  // fields into the system prompt for review; nothing is saved until
+  // the form itself is submitted, and empty fields are omitted, never
+  // filled with invented character traits.
+  form.querySelector('[data-character-compose]')?.addEventListener('click', () => {
+    const field = (key) => form.querySelector(`[data-character="${key}"]`)?.value.trim() || '';
+    const name = form.elements.name?.value.trim() || 'this agent';
+    const lines = [];
+    if (field('identity')) lines.push(`You are ${name}, ${field('identity')}.`);
+    if (field('personality')) lines.push(`Personality: ${field('personality')}.`);
+    if (field('style')) lines.push(`Speaking style: ${field('style')}.`);
+    if (field('greeting')) lines.push(`Open conversations in character, in the spirit of: "${field('greeting')}"`);
+    if (field('example')) lines.push(`Example exchange:\n${field('example')}`);
+    const resultEl = form.querySelector('[data-character-result]');
+    if (!lines.length) {
+      if (resultEl) resultEl.textContent = 'Fill in at least one character field first.';
+      return;
+    }
+    lines.push('Stay in character while remaining genuinely helpful; if character and correctness conflict, correctness wins.');
+    const promptEl = form.elements.system_prompt;
+    promptEl.value = lines.join('\n');
+    promptEl.dispatchEvent(new Event('input', { bubbles: true }));
+    if (resultEl) resultEl.textContent = 'Composed below — review it before saving.';
+    promptEl.focus();
+  });
   // P3-33: the MCP details block follows the toggle (edit mode only has
   // an endpoint to show; a new agent gets one after its first save).
   const mcpToggle = form.querySelector('[data-mcp-toggle]');

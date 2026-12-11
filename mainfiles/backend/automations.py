@@ -6,6 +6,12 @@ Actions: 'agent' (run agent task), 'chat' (send chat message),
 'briefing' (SG-0724: deliver a deterministic monitored-updates digest
 as a chat message + BriefingDelivery row — no model call, so no live
 provider is needed; a model-written narrative summary stays BLOCKED).
+
+Phase D P3-69 (D-P3-69-2): a cron trigger computes its real next fire
+time (5-field: minute hour day-of-month month day-of-week; lists,
+ranges and steps; standard dom/dow OR semantics when both are
+restricted) in UTC, matching the UTC ``next_run`` storage. Before this,
+any 5-field expression scheduled now+1h, so ``0 9 * * 1`` fired hourly.
 """
 from __future__ import annotations
 
@@ -46,23 +52,124 @@ def validate_briefing_config(config: Any) -> str | None:
     return None
 
 
-def _is_cron(expr: str) -> bool:
+# (min, max) per cron field: minute, hour, day-of-month, month, day-of-week.
+# Day-of-week accepts 0-7 with both 0 and 7 meaning Sunday (POSIX).
+_CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+
+
+def _parse_cron_field(field: str, lo: int, hi: int) -> set[int] | None:  # noqa: PLR0911 — one return per invalid shape keeps validation readable
+    """One cron field → the set of matching values, or None if invalid.
+
+    Supports ``*``, single values, ``a-b`` ranges, comma lists, and
+    ``/step`` on any of those (``*/15``, ``1-30/2``, ``2/3`` = 2..hi/3).
+    """
+    values: set[int] = set()
+    for part in field.split(","):
+        if not part:
+            return None
+        base, slash, step_text = part.partition("/")
+        step = 1
+        if slash:
+            if not step_text.isdigit() or int(step_text) < 1:
+                return None
+            step = int(step_text)
+        if base == "*":
+            start, end = lo, hi
+        elif "-" in base:
+            low_text, _, high_text = base.partition("-")
+            if not (low_text.isdigit() and high_text.isdigit()):
+                return None
+            start, end = int(low_text), int(high_text)
+            if start > end:
+                return None
+        elif base.isdigit():
+            start = int(base)
+            end = hi if slash else start
+        else:
+            return None
+        if start < lo or end > hi:
+            return None
+        values.update(range(start, end + 1, step))
+    return values or None
+
+
+def _parse_cron(expr: str) -> list[set[int]] | None:
+    """A 5-field cron expression → per-field value sets, or None."""
+    if not isinstance(expr, str):
+        return None
     parts = expr.strip().split()
-    return len(parts) == 5 and all(p.replace("*", "").replace("/", "").replace("-", "").replace(",", "").isdigit() or p == "*" for p in parts)
+    if len(parts) != 5:
+        return None
+    fields = []
+    for part, (lo, hi) in zip(parts, _CRON_RANGES, strict=True):
+        values = _parse_cron_field(part, lo, hi)
+        if values is None:
+            return None
+        fields.append(values)
+    # Normalise Sunday: 7 → 0 (datetime weekday Mon=0..Sun=6 is
+    # converted at match time; cron here is Sun=0..Sat=6).
+    fields[4] = {0 if v == 7 else v for v in fields[4]}
+    return fields
 
 
-def parse_schedule(trigger: str) -> datetime | None:
-    """Compute next run time."""
-    now = datetime.now(UTC)
+def _is_cron(expr: str) -> bool:
+    return _parse_cron(expr) is not None
+
+
+def _cron_next(fields: list[set[int]], expr: str, now: datetime) -> datetime | None:
+    """Next minute boundary after ``now`` matching the cron fields.
+
+    Day matching follows standard cron: when both day-of-month and
+    day-of-week are restricted (neither is ``*``), a day matches when
+    EITHER matches; otherwise both must match. The search is bounded
+    to 4 years so an impossible date (Feb 30) returns None instead of
+    looping forever; such a schedule yields next_run=None, which the
+    UI shows honestly rather than inventing a fire time.
+    """
+    minutes, hours, doms, months, dows = fields
+    parts = expr.strip().split()
+    dom_restricted = parts[2] != "*"
+    dow_restricted = parts[4] != "*"
+    candidate = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    limit = candidate + timedelta(days=366 * 4)
+    while candidate <= limit:
+        if candidate.month not in months:
+            # Jump to the first day of next month.
+            year = candidate.year + (candidate.month == 12)
+            month = 1 if candidate.month == 12 else candidate.month + 1
+            candidate = candidate.replace(year=year, month=month, day=1,
+                                          hour=0, minute=0)
+            continue
+        cron_dow = (candidate.weekday() + 1) % 7  # Mon=0 → cron Sun=0
+        dom_ok = candidate.day in doms
+        dow_ok = cron_dow in dows
+        day_ok = (dom_ok or dow_ok) if (dom_restricted and dow_restricted) \
+            else (dom_ok and dow_ok)
+        if not day_ok:
+            candidate = (candidate + timedelta(days=1)).replace(hour=0, minute=0)
+            continue
+        if candidate.hour not in hours:
+            candidate = (candidate + timedelta(hours=1)).replace(minute=0)
+            continue
+        if candidate.minute not in minutes:
+            candidate += timedelta(minutes=1)
+            continue
+        return candidate
+    return None
+
+
+def parse_schedule(trigger: str, now: datetime | None = None) -> datetime | None:
+    """Compute next run time (UTC). ``now`` is injectable for tests."""
+    now = now or datetime.now(UTC)
     if trigger == "hourly":
         return now + timedelta(hours=1)
     if trigger == "daily":
         return now + timedelta(days=1)
     if trigger == "weekly":
         return now + timedelta(weeks=1)
-    # Cron: simplified — next hour
-    if _is_cron(trigger):
-        return now + timedelta(hours=1)
+    fields = _parse_cron(trigger)
+    if fields is not None:
+        return _cron_next(fields, trigger, now)
     return None
 
 

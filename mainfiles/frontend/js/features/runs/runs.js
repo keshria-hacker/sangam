@@ -1482,6 +1482,34 @@ async function loadRunDetails(details, id, signal) {
     const restoreSteps = steps.filter((s) => s?.kind === 'restore');
     const latestRestore = restoreSteps.length ? restoreSteps[restoreSteps.length - 1] : null;
     const restoreLine = latestRestore ? `<p>Restore: ${escapeHtml(String(latestRestore.content || '').slice(0, 500))}</p>` : '';
+    // Phase D P3-69 (D-P3-69-1): hunk-by-hunk review — each hunk of
+    // each snapshotted file (pre-run snapshot vs the file now) can be
+    // accepted (decision recorded, file untouched) or rejected (that
+    // hunk alone reverts to its pre-run lines). Files that cannot be
+    // diffed say why instead of showing a fabricated diff.
+    const hunkFiles = Array.isArray(run.hunk_review) ? run.hunk_review : [];
+    const hunkBlock = hunkFiles.length ? `<h4>Review changes hunk by hunk</h4>`
+      + `<p class="settings-hint">Accept keeps a hunk as it is; reject reverts only that hunk to before this run. Rejecting the only hunk of a file this run created leaves an empty file — use Restore above to delete it.</p>`
+      + hunkFiles.map((file) => {
+        const hunks = Array.isArray(file?.hunks) ? file.hunks : [];
+        if (!hunks.length) {
+          return `<p>${escapeHtml(String(file?.path || ''))} — ${escapeHtml(file?.state === 'ok' ? 'no differences from before this run.' : String(file?.reason || 'not reviewable.'))}</p>`;
+        }
+        return `<p><strong>${escapeHtml(String(file.path))}</strong> — ${hunks.length} hunk(s)${file.hunks_truncated ? ' (first 50 shown)' : ''}</p>`
+          + hunks.map((hunk) => {
+            const lines = (Array.isArray(hunk?.lines) ? hunk.lines : []).map((line) => {
+              const sign = line?.type === 'add' ? '+' : line?.type === 'del' ? '-' : ' ';
+              return `<span class="hunk-line hunk-${escapeHtml(String(line?.type || 'context'))}">${sign}${escapeHtml(String(line?.text ?? ''))}</span>`;
+            }).join('\n');
+            const decision = hunk?.decision ? ` <span class="settings-hint" data-hunk-decision>${escapeHtml(String(hunk.decision))}</span>` : '';
+            return `<div class="ca-diff" data-hunk="${escapeHtml(String(hunk.id))}" data-hunk-path="${escapeHtml(String(file.path))}">`
+              + `<p>${escapeHtml(String(hunk.header || ''))}${decision}</p>`
+              + `<pre>${lines}${hunk.lines_truncated ? '\n… (hunk truncated for display)' : ''}</pre>`
+              + `<p><button type="button" class="btn-secondary btn-sm" data-hunk-accept>Accept hunk</button> `
+              + `<button type="button" class="btn-secondary btn-sm" data-hunk-reject>Reject hunk</button> `
+              + `<span role="status" data-hunk-result></span></p></div>`;
+          }).join('');
+      }).join('') : '';
     const goalLine = teamGoal ? `<h4>Goal artifact</h4><p>${escapeHtml(String(teamGoal.goal || '').slice(0, 500))}</p>`
       + (Array.isArray(teamGoal.checkpoints) && teamGoal.checkpoints.length ? `<ol>${teamGoal.checkpoints.map((c) => `<li>${escapeHtml(String(c?.label || ''))} — ${escapeHtml(String(c?.status || ''))}${c?.evidence_ref ? ` · evidence: ${escapeHtml(String(c.evidence_ref).slice(0, 120))}` : ''}</li>`).join('')}</ol>` : '<p class="settings-hint">No checkpoints recorded.</p>') : '';
     body.innerHTML = `
@@ -1499,6 +1527,7 @@ async function loadRunDetails(details, id, signal) {
       ${goalLine}
       ${reviewActions}
       ${restoreBlock}
+      ${hunkBlock}
       <div data-run-quality><p class="settings-hint" role="status">Loading quality score…</p></div>
       ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
@@ -1585,6 +1614,42 @@ async function loadRunDetails(details, id, signal) {
           button.disabled = false;
           button.dataset.armed = '';
         }
+      });
+    }
+    // P3-69: wire hunk accept/reject. Reject arms on first click (it
+    // rewrites the live file); either decision reloads the detail so
+    // the remaining hunks and recorded decisions are current. A stale
+    // hunk (409) says so and reloads instead of pretending.
+    for (const wrap of body.querySelectorAll('[data-hunk]')) {
+      const decide = async (scope, button) => {
+        button.disabled = true;
+        const resultEl = wrap.querySelector('[data-hunk-result]');
+        try {
+          await apiPost(`/runs/${encodeURIComponent(id)}/restore`, {
+            scope, path: wrap.dataset.hunkPath, hunk_id: wrap.dataset.hunk,
+          });
+          showToast({ type: 'info', title: scope === 'hunk_reject' ? 'Hunk rejected — reverted to before this run' : 'Hunk accepted' });
+          details.dataset.loaded = '';
+          await loadRunDetails(details, id, signal);
+        } catch (err) {
+          if (resultEl) resultEl.textContent = err?.message || String(err);
+          showToast({ type: 'error', title: 'Hunk decision failed', message: err?.message || String(err) });
+          button.disabled = false;
+          button.dataset.armed = '';
+          if (button.dataset.hunkReject !== undefined) button.textContent = 'Reject hunk';
+        }
+      };
+      wrap.querySelector('[data-hunk-accept]')?.addEventListener('click', (event) => {
+        void decide('hunk_accept', event.currentTarget);
+      });
+      wrap.querySelector('[data-hunk-reject]')?.addEventListener('click', (event) => {
+        const button = event.currentTarget;
+        if (button.dataset.armed !== 'true') {
+          button.dataset.armed = 'true';
+          button.textContent = 'Click again to revert this hunk';
+          return;
+        }
+        void decide('hunk_reject', button);
       });
     }
     // P3-11: wire the board's gate buttons, replay slider, and

@@ -249,6 +249,25 @@ async def _team_pipeline_enrichment(db, run_id: str, user_id: str) -> dict:
     return enrichment
 
 
+async def _hunk_review_enrichment(db, run_id: str, user_id: str, steps) -> list:
+    """Hunk-by-hunk review payload for GET /runs/{id} (D-P3-69-1):
+    per-file hunks with the latest recorded decision per hunk.
+    Best-effort — [] on any failure, never breaks the read."""
+    try:
+        from backend.hunk_review import list_run_hunks  # noqa: PLC0415 — lazy
+
+        decisions = {}
+        for step in steps if isinstance(steps, list) else []:
+            if isinstance(step, dict) and step.get("kind") == "hunk_review":
+                decisions[(str(step.get("path") or ""),
+                           str(step.get("hunk_id") or ""))] = \
+                    str(step.get("decision") or "")
+        return await list_run_hunks(
+            db, run_id=run_id, user_id=user_id, decisions=decisions)
+    except Exception:  # noqa: BLE001 — hunk review never breaks the read
+        return []
+
+
 @router.get("/runs/{run_id}")
 async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
                   user=Depends(get_current_user)):
@@ -335,6 +354,12 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
                                               user_id=user.id)
     except Exception:  # noqa: BLE001 — snapshot state never breaks the read
         pass
+    # Phase D P3-69 (D-P3-69-1): hunk-by-hunk review — per-file hunks
+    # between the pre-run snapshot and the file as it stands now, with
+    # the latest recorded decision per hunk (from hunk_review steps).
+    # Best-effort, never breaks the read; empty when nothing snapshotted.
+    result["hunk_review"] = await _hunk_review_enrichment(
+        db, run_id, user.id, steps)
     # Phase 3 P3-65: the team-pipeline record for this run, best-effort.
     result.update(await _team_pipeline_enrichment(db, run_id, user.id))
     return result
@@ -472,6 +497,44 @@ async def resume_run(run_id: str, db: AsyncSession = Depends(get_db),
     }
 
 
+async def _hunk_decision(run, payload: dict, scope: str, db, user):
+    """Record one hunk-review decision (D-P3-69-1). Reject applies the
+    splice first — a stale hunk is a 409 and records nothing, so the
+    recorded decisions always describe what actually happened."""
+    from backend.hunk_review import apply_hunk_reject  # noqa: PLC0415 — lazy
+
+    path = str(payload.get("path") or "").strip()
+    hunk_id = str(payload.get("hunk_id") or "").strip()
+    if not path or not hunk_id:
+        raise HTTPException(
+            status_code=422,
+            detail="Hunk review needs both path and hunk_id.")
+    decision = "accepted" if scope == "hunk_accept" else "rejected"
+    result: dict = {"ok": True, "path": path, "hunk_id": hunk_id}
+    if scope == "hunk_reject":
+        result = await apply_hunk_reject(
+            db, run_id=run.id, user_id=user.id, path=path, hunk_id=hunk_id)
+        if not result.get("ok"):
+            raise HTTPException(
+                status_code=409 if result.get("stale") else 422,
+                detail=result.get("error") or "Hunk reject failed.")
+    steps = []
+    with suppress(ValueError, TypeError):
+        steps = json.loads(run.steps_json or "[]")
+    if not isinstance(steps, list):
+        steps = []
+    steps.append({
+        "kind": "hunk_review", "path": path, "hunk_id": hunk_id,
+        "decision": decision,
+        "content": f"Hunk {decision} in {path} ({hunk_id})",
+        "ts": datetime.now(UTC).isoformat(),
+    })
+    run.steps_json = json.dumps(steps)[:50000]
+    await db.commit()
+    return {"ok": True, "id": run.id, "scope": scope,
+            "decision": decision, **result}
+
+
 @router.post("/runs/{run_id}/restore")
 async def restore_run_endpoint(run_id: str, payload: dict | None = None,
                                db: AsyncSession = Depends(get_db),
@@ -486,6 +549,12 @@ async def restore_run_endpoint(run_id: str, payload: dict | None = None,
     detail view shows what came back. A run that never edited files
     has no snapshot: that is a 200 with nothing restored, not an
     error.
+
+    Phase D P3-69 (D-P3-69-1): ``scope`` may also be ``hunk_accept`` /
+    ``hunk_reject`` with ``path`` + ``hunk_id`` — the per-hunk review
+    decision. Reject splices that one hunk back to its pre-run lines
+    (409 when the hunk changed since review); accept records the
+    decision only. Either way a ``hunk_review`` step is recorded.
     """
     run = await db.get(AgentRun, run_id)
     if not run or run.user_id != user.id:
@@ -495,6 +564,8 @@ async def restore_run_endpoint(run_id: str, payload: dict | None = None,
             status_code=409,
             detail="Run is still running; restore only after it finishes")
     scope = str((payload or {}).get("scope") or "code").strip().lower()
+    if scope in ("hunk_accept", "hunk_reject"):
+        return await _hunk_decision(run, payload or {}, scope, db, user)
     if scope not in ("code", "conversation", "both"):
         raise HTTPException(
             status_code=422,

@@ -43,6 +43,11 @@ export async function renderModelsWorkspace(body) {
   let catalogError = '';
   let partial = false;
   let successfullyLoaded = false;
+  // P3-69 (D-P3-69-3): local-model fit marks from the existing advisor
+  // endpoint, keyed by model id. Empty until/unless the advisor
+  // answers — a failed advisor fetch leaves the catalog unmarked
+  // rather than guessing whether a model fits this machine.
+  let fitMarks = new Map();
 
   function display() {
     const term = input.value.trim().toLowerCase();
@@ -66,6 +71,12 @@ export async function renderModelsWorkspace(body) {
       const capabilities = model.capabilities || {};
       const flags = Object.entries(CAPABILITY_LABELS).filter(([key]) => capabilities[key] === true).map(([, label]) => label);
       const facts = [model.id, model.provider, model.catalogStale && 'Last listed', ...flags];
+      // P3-69: mark local models with their hardware fit; remote
+      // models consume no local memory and get no mark.
+      const fit = fitMarks.get(model.id);
+      if (fit && fit.local && fit.fits_label) {
+        facts.push(fit.est_memory_gb ? `${fit.fits_label} (est. ${fit.est_memory_gb} GB)` : fit.fits_label);
+      }
       if (Number.isFinite(model.context_window)) facts.push(`${model.context_window.toLocaleString()} context tokens`);
       if (Number.isFinite(capabilities.max_output_tokens)) {
         facts.push(`Up to ${capabilities.max_output_tokens.toLocaleString()} reply tokens`);
@@ -86,6 +97,16 @@ export async function renderModelsWorkspace(body) {
     refresh.disabled = true;
     status.textContent = 'Loading models…';
     const providerRequest = apiFetch('/providers').then((response) => response.json()).catch(() => null);
+    // P3-69: fit marks load alongside the catalog; failure is silent
+    // (unmarked catalog), never a catalog error.
+    void apiFetch('/models/advisor/providers')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (revision !== refreshRevision || !data || !Array.isArray(data.models)) return;
+        fitMarks = new Map(data.models.map((row) => [row.id, row]));
+        if (successfullyLoaded) display();
+      })
+      .catch(() => {});
     void providerRequest.then((statuses) => {
       if (revision !== refreshRevision) return;
       providerList.replaceChildren();
