@@ -29,6 +29,7 @@ export const FEATURES = [
   { id: 'work.artifacts',   dest: 'work',  title: 'Artifacts',   icon: 'fa-box-archive',        desc: 'Browse, preview and download saved outputs.', load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
   { id: 'work.security',    dest: 'work',  title: 'Security',    icon: 'fa-shield-halved',      desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.', load: async () => (await import('../security/security.js')).renderSecurityPage },
   { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'Enforced grill → design → plan → subagent → review → finish pipeline.', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
+  { id: 'work.calendar',    dest: 'work', title: 'Calendar', icon: 'fa-calendar-days', desc: 'Events, recurrence, reminders; iCal import, subscribe and export.', load: async () => (await import('../calendar/calendar.js')).renderCalendarPage },
   { id: 'work.devqa',       dest: 'work',  title: 'Dev & QA',    icon: 'fa-bug-slash',          desc: 'Workflow starters, writing checks, security review, service health, webhook notifications, chat folders.', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
 
   // --- Create ---
@@ -85,6 +86,7 @@ const LEGACY_MAP = new Map([
   ['design',  'create.design'],
   ['skills',  'library.skills'],
   ['diagrams', 'create.diagrams'],
+  ['calendar', 'work.calendar'],
   ['documents', 'create.documents'],
 ]);
 

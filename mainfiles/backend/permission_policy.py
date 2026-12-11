@@ -98,7 +98,9 @@ CONFIG_DENYLIST_PATTERNS: list[tuple[str, re.Pattern]] = [
 
 # Tools that ask for approval under the default policy.
 DEFAULT_APPROVAL_TOOLS = frozenset(
-    {"write_file", "edit_file", "run_bash", "execute_code"}
+    {"write_file", "edit_file", "run_bash", "execute_code",
+     "calendar_create_event", "calendar_update_event",
+     "calendar_delete_event"}  # P7-8: calendar writes ask
 )
 
 
@@ -124,6 +126,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "calculate_arithmetic": "allow",
     "create_bar_chart": "allow",
     "create_line_chart": "allow",
+    "calendar_list_events": "allow",  # P7-8
     # Sensitive / irreversible — ask.
     "write_file": "ask",
     "edit_file": "ask",
@@ -131,6 +134,9 @@ PERMISSION_MATRIX: dict[str, str] = {
     "execute_code": "ask",
     "generate_image": "ask",
     "render_motion_scene": "ask",
+    "calendar_create_event": "ask",  # P7-8: writes the user's calendar
+    "calendar_update_event": "ask",
+    "calendar_delete_event": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

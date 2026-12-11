@@ -266,6 +266,7 @@ def test_toggles_default_off_and_delete_removes_channel(tmp_path, monkeypatch):
         "backup_failed": False,
         "scheduled_task_done": False,
         "system_alert": False,
+        "calendar_reminder": False,  # P7-8
     }
     r = client.delete("/api/notifications/gotify", headers=h)
     assert r.status_code == 200, r.text

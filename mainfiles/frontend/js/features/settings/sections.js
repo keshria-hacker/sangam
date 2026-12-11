@@ -1092,6 +1092,7 @@ export const GOTIFY_EVENT_LABELS = {
   backup_failed: 'Backup failed',
   scheduled_task_done: 'Scheduled task done',
   system_alert: 'System alert',
+  calendar_reminder: 'Calendar reminder',
 };
 
 export async function renderGotifySection(container) {

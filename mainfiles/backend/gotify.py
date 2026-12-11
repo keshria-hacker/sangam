@@ -68,7 +68,7 @@ logger = logging.getLogger("sangam.gotify")
 EVENT_TYPES = (
     "run_finished", "run_failed", "agent_needs_input",
     "backup_succeeded", "backup_failed",
-    "scheduled_task_done", "system_alert",
+    "scheduled_task_done", "system_alert", "calendar_reminder",
 )
 EVENT_LABELS = {
     "run_finished": "Run finished",
@@ -78,11 +78,12 @@ EVENT_LABELS = {
     "backup_failed": "Backup failed",
     "scheduled_task_done": "Scheduled task done",
     "system_alert": "System alert",
+    "calendar_reminder": "Calendar reminder",
 }
 EVENT_GROUPS = {
     "runs": ("run_finished", "run_failed", "agent_needs_input"),
     "backups": ("backup_succeeded", "backup_failed"),
-    "scheduled_tasks": ("scheduled_task_done",),
+    "scheduled_tasks": ("scheduled_task_done", "calendar_reminder"),
     "system": ("system_alert",),
 }
 # P3-74 D-P3-74-4: a channel is auto-disabled after this many failed
@@ -109,6 +110,7 @@ KIND_TO_EVENT = {
     "backup_completed": "backup_succeeded",
     "backup_failed": "backup_failed",
     "system_alert": "system_alert",
+    "calendar_reminder": "calendar_reminder",
 }
 
 # D-P66-5: one honest attempt, 10 s total timeout, no retries.

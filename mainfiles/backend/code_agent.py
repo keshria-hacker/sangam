@@ -158,7 +158,9 @@ CODE_AGENT_TOOLS = ["list_files", "read_file", "write_file", "edit_file",
                     "run_bash", "execute_code", "web_search", "code_map"]
 
 CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
-                    "code_map", "render_motion_scene"]
+                    "code_map", "render_motion_scene",
+                    "calendar_list_events", "calendar_create_event",
+                    "calendar_update_event", "calendar_delete_event"]  # P7-8
 
 
 @dataclass

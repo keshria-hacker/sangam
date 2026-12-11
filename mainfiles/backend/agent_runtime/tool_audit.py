@@ -1,8 +1,8 @@
 """agent_runtime/tool_audit.py — pi "four built-in tools only" design check (P3-59).
 
 pi ships exactly four built-in tools (read / bash / edit / write) in
-``pi-coding-agent``; everything else is an extension. Sangam ships 13
-registered built-ins (P3-21 count pin). This module is the design
+``pi-coding-agent``; everything else is an extension. Sangam ships 17
+registered built-ins (13 at P3-59; P7-8 added 4 calendar tools) (P3-21 count pin). This module is the design
 check, not a deletion spree (D-P59-4): it enumerates the registered
 tools, classifies each against pi's four, and returns a per-tool
 verdict — ``keep`` with the reason, or ``flag`` as a candidate for
@@ -47,6 +47,14 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                             "pi's four"),
     "create_bar_chart": ("other", "keep",
                          "deterministic chart rendering (read-only output)"),
+    "calendar_list_events": ("other", "keep",
+                             "P7-8 calendar read — personal-workspace data"),
+    "calendar_create_event": ("other", "keep",
+                              "P7-8 calendar write, ask-tier approval"),
+    "calendar_update_event": ("other", "keep",
+                              "P7-8 calendar write, ask-tier approval"),
+    "calendar_delete_event": ("other", "keep",
+                              "P7-8 calendar write, ask-tier approval"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "

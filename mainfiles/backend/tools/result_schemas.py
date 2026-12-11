@@ -18,7 +18,7 @@ validators assume the shape). A shape-valid result proceeds to
 semantic validation unchanged. A validator exception fails open (log
 + proceed as valid) so a validator bug can never crash a turn.
 
-Scope (D-VC-11): the 13 builtin tools registered by
+Scope (D-VC-11): the 17 builtin tools (13 + P7-8 calendar x4) registered by
 ``register_builtin_tools``. MCP-bridged tools and extension-registered
 tools are out of scope — their result shapes are provider- /
 third-party-defined, not Sangam-defined — and ``validate_tool_result_shape``
@@ -177,6 +177,24 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         },
         "kind": {"const": "line"},
     }, ["title", "rows", "kind"]),
+    # P7-8 calendar tools.
+    "calendar_list_events": _schema({
+        "events": {"type": "array", "items": _schema({
+            "event_id": {"type": "string"}, "title": {"type": "string"},
+            "occurrence_start": {"type": "string"},
+            "occurrence_end": {"type": "string"},
+        }, ["event_id", "title", "occurrence_start", "occurrence_end"])},
+        "count": {"type": "integer"},
+    }, ["events", "count"]),
+    "calendar_create_event": _schema({
+        "ok": {"const": True}, "event": _TOOL_RESULT,
+    }, ["ok", "event"]),
+    "calendar_update_event": _schema({
+        "ok": {"const": True}, "event": _TOOL_RESULT,
+    }, ["ok", "event"]),
+    "calendar_delete_event": _schema({
+        "ok": {"const": True}, "deleted": {"type": "string"},
+    }, ["ok", "deleted"]),
 }
 
 

@@ -944,7 +944,7 @@ def test_skill_index_check_passes():
 
 
 def test_tool_surface_minimalism_check():
-    """D-P321-5: pi ships four built-in tools; Sangam ships 13.
+    """D-P321-5: pi ships four built-in tools; Sangam ships 17.
     No tool is stripped — but the loops' offered sets must stay
     subsets of the registry, and the registry count is recorded
     here so the surface cannot grow silently past review."""
@@ -952,8 +952,10 @@ def test_tool_surface_minimalism_check():
     # (the chat motion tool, already in CHAT_AGENT_TOOLS, which this
     # test asserts is a subset) without moving the pin. Reviewed: all
     # 13 names are legitimate Sangam tools, no silent growth.
+    # P7-8: 13 -> 17 — calendar_list/create/update/delete_event
+    # (personal-workspace calendar; writes ask-tier). Reviewed.
     names = set(default_registry.names())
-    assert len(names) == 13
+    assert len(names) == 17
     assert set(CHAT_AGENT_TOOLS) <= names
     assert set(CODE_AGENT_TOOLS) <= names
     assert set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS) <= names

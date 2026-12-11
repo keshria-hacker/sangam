@@ -31,7 +31,7 @@ def test_all_builtin_tools_have_result_schemas():
 
     register_builtin_tools()
     assert set(TOOL_RESULT_SCHEMAS) == set(registry.list_all())
-    assert len(TOOL_RESULT_SCHEMAS) == 13  # P3-41 added render_motion_scene
+    assert len(TOOL_RESULT_SCHEMAS) == 17  # P3-41 render_motion_scene; P7-8 calendar x4
 
 
 def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
@@ -58,6 +58,10 @@ def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
         "code_map": {"symbol": "f", "called_by": ["g"], "calls": [], "call_count": 1, "call_out_count": 0},
         "create_bar_chart": {"title": "T", "rows": [{"label": "a", "value": 1}]},
         "create_line_chart": {"title": "T", "rows": [{"label": "a", "value": 1}, {"label": "b", "value": 2}], "kind": "line"},
+        "calendar_list_events": {"events": [{"event_id": "e1", "title": "T", "occurrence_start": "2026-01-01T09:00:00Z", "occurrence_end": "2026-01-01T10:00:00Z"}], "count": 1},
+        "calendar_create_event": {"ok": True, "event": {"id": "e1"}},
+        "calendar_update_event": {"ok": True, "event": {"id": "e1"}},
+        "calendar_delete_event": {"ok": True, "deleted": "e1"},
     }
     for name, result in good.items():
         ok, errors = validate_tool_result_shape(name, result)

@@ -457,6 +457,10 @@ def register_builtin_tools() -> None:
     registry.register(edit_file_tool)
     registry.register(run_bash_tool)
     registry.register(code_map_tool)
+    registry.register(calendar_list_events_tool)
+    registry.register(calendar_create_event_tool)
+    registry.register(calendar_update_event_tool)
+    registry.register(calendar_delete_event_tool)
 
 
 
@@ -567,7 +571,7 @@ async def run_bash_handler(command: str, timeout: int = 60) -> dict[str, Any]:
         )
         try:
             out, err = await _asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except _asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             return {"error": f"Command timed out after {timeout}s", "command": command}
         return {
@@ -645,6 +649,208 @@ code_map_tool = ToolDefinition(
     requires_confirmation=False,
 )
 
+
+# -----------------------------------------------------------------------------
+# Calendar Tools (P7-8) — owner-scoped via tool_owner_id; writes are
+# ask-tier in permission_policy.PERMISSION_MATRIX / DEFAULT_APPROVAL_TOOLS.
+# -----------------------------------------------------------------------------
+def _calendar_owner() -> str | None:
+    return tool_owner_id.get()
+
+
+async def calendar_list_events_handler(start: str | None = None,
+                                       end: str | None = None) -> dict[str, Any]:
+    """List the signed-in account's calendar occurrences in a window."""
+    owner_id = _calendar_owner()
+    if not owner_id:
+        return {"error": "Calendar requires a signed-in account."}
+    from datetime import UTC, datetime, timedelta
+
+    from ..calendar_events import CalendarError, list_occurrences, parse_instant
+    try:
+        window_start = parse_instant(start) if start else datetime.now(UTC)
+        window_end = parse_instant(end) if end else window_start + timedelta(days=7)
+        if window_end <= window_start or window_end - window_start > timedelta(days=400):
+            return {"error": "end must be after start, window capped at 400 days"}
+    except CalendarError as exc:
+        return {"error": str(exc)}
+    async with AsyncSessionLocal() as db:
+        occurrences = await list_occurrences(db, owner_id, window_start, window_end)
+    return {"events": [{
+        "event_id": o["event_id"], "title": o["title"],
+        "occurrence_start": o["occurrence_start"],
+        "occurrence_end": o["occurrence_end"], "timezone": o["timezone"],
+        "all_day": o["all_day"], "location": o["location"],
+        "is_recurring": o["is_recurring"],
+    } for o in occurrences], "count": len(occurrences)}
+
+
+calendar_list_events_tool = ToolDefinition(
+    name="calendar_list_events",
+    description="List the user's calendar events (expanded occurrences) between start and end ISO-8601 datetimes. Defaults to the next 7 days.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "start": {"type": "string", "description": "Window start, ISO-8601"},
+            "end": {"type": "string", "description": "Window end, ISO-8601"},
+        },
+        "required": [],
+        "additionalProperties": False,
+    },
+    handler=calendar_list_events_handler,
+    capabilities=["calendar_read"],
+    category="general",
+    safety_level="safe",
+    read_only=True,
+    requires_confirmation=False,
+)
+
+
+async def calendar_create_event_handler(
+        title: str, starts_at: str, ends_at: str | None = None,
+        timezone: str = "UTC", description: str = "", location: str = "",
+        all_day: bool = False, recurrence_freq: str | None = None,
+        reminder_minutes: list[int] | None = None) -> dict[str, Any]:
+    """Create a calendar event for the signed-in account (approval-gated)."""
+    owner_id = _calendar_owner()
+    if not owner_id:
+        return {"error": "Calendar requires a signed-in account."}
+    from ..calendar_events import CalendarError, CalendarEvent, event_out, normalise_event_payload
+    payload: dict[str, Any] = {
+        "title": title, "starts_at": starts_at, "timezone": timezone,
+        "description": description, "location": location, "all_day": all_day,
+        "reminder_minutes": reminder_minutes or [],
+    }
+    if ends_at:
+        payload["ends_at"] = ends_at
+    if recurrence_freq:
+        payload["recurrence"] = {"freq": recurrence_freq}
+    try:
+        values = normalise_event_payload(payload)
+    except CalendarError as exc:
+        return {"error": str(exc)}
+    async with AsyncSessionLocal() as db:
+        ev = CalendarEvent(user_id=owner_id, source="manual", **values)
+        db.add(ev)
+        await db.commit()
+        await db.refresh(ev)
+        return {"ok": True, "event": event_out(ev)}
+
+
+calendar_create_event_tool = ToolDefinition(
+    name="calendar_create_event",
+    description="Create a calendar event for the user. starts_at/ends_at are ISO-8601; naive times are read in timezone (IANA name). recurrence_freq: daily|weekly|monthly|yearly. Requires user approval.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "starts_at": {"type": "string", "description": "ISO-8601 start"},
+            "ends_at": {"type": "string", "description": "ISO-8601 end (default +1h, +1d all-day)"},
+            "timezone": {"type": "string", "description": "IANA timezone, default UTC"},
+            "description": {"type": "string"},
+            "location": {"type": "string"},
+            "all_day": {"type": "boolean"},
+            "recurrence_freq": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"]},
+            "reminder_minutes": {"type": "array", "items": {"type": "integer"},
+                                 "description": "Minutes-before reminders, e.g. [15]"},
+        },
+        "required": ["title", "starts_at"],
+        "additionalProperties": False,
+    },
+    handler=calendar_create_event_handler,
+    capabilities=["calendar_write"],
+    category="general",
+    safety_level="caution",
+    read_only=False,
+    requires_confirmation=True,
+)
+
+
+async def calendar_update_event_handler(
+        event_id: str, title: str | None = None, starts_at: str | None = None,
+        ends_at: str | None = None, timezone: str | None = None,
+        description: str | None = None, location: str | None = None) -> dict[str, Any]:
+    """Update one of the signed-in account's events (approval-gated)."""
+    owner_id = _calendar_owner()
+    if not owner_id:
+        return {"error": "Calendar requires a signed-in account."}
+    from ..calendar_events import CalendarError, CalendarEvent, event_out, normalise_event_payload
+    payload = {k: v for k, v in {
+        "title": title, "starts_at": starts_at, "ends_at": ends_at,
+        "timezone": timezone, "description": description,
+        "location": location}.items() if v is not None}
+    async with AsyncSessionLocal() as db:
+        ev = await db.get(CalendarEvent, event_id)
+        if ev is None or ev.user_id != owner_id:
+            return {"error": "Event not found"}
+        try:
+            values = normalise_event_payload(payload, existing=ev)
+        except CalendarError as exc:
+            return {"error": str(exc)}
+        for key, value in values.items():
+            setattr(ev, key, value)
+        await db.commit()
+        await db.refresh(ev)
+        return {"ok": True, "event": event_out(ev)}
+
+
+calendar_update_event_tool = ToolDefinition(
+    name="calendar_update_event",
+    description="Update a calendar event by event_id (from calendar_list_events). Only supplied fields change. Requires user approval.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "event_id": {"type": "string"},
+            "title": {"type": "string"},
+            "starts_at": {"type": "string"},
+            "ends_at": {"type": "string"},
+            "timezone": {"type": "string"},
+            "description": {"type": "string"},
+            "location": {"type": "string"},
+        },
+        "required": ["event_id"],
+        "additionalProperties": False,
+    },
+    handler=calendar_update_event_handler,
+    capabilities=["calendar_write"],
+    category="general",
+    safety_level="caution",
+    read_only=False,
+    requires_confirmation=True,
+)
+
+
+async def calendar_delete_event_handler(event_id: str) -> dict[str, Any]:
+    """Delete one of the signed-in account's events (approval-gated)."""
+    owner_id = _calendar_owner()
+    if not owner_id:
+        return {"error": "Calendar requires a signed-in account."}
+    from ..calendar_events import CalendarEvent
+    async with AsyncSessionLocal() as db:
+        ev = await db.get(CalendarEvent, event_id)
+        if ev is None or ev.user_id != owner_id:
+            return {"error": "Event not found"}
+        await db.delete(ev)
+        await db.commit()
+    return {"ok": True, "deleted": event_id}
+
+
+calendar_delete_event_tool = ToolDefinition(
+    name="calendar_delete_event",
+    description="Delete a calendar event by event_id. Requires user approval.",
+    parameters={
+        "type": "object",
+        "properties": {"event_id": {"type": "string"}},
+        "required": ["event_id"],
+        "additionalProperties": False,
+    },
+    handler=calendar_delete_event_handler,
+    capabilities=["calendar_write"],
+    category="general",
+    safety_level="caution",
+    read_only=False,
+    requires_confirmation=True,
+)
 
 # Auto-register on import
 register_builtin_tools()

@@ -30,6 +30,7 @@ const SECTIONS = [
   { id: 'artifacts', label: 'Artifacts', desc: 'Browse, preview and download saved outputs.' },
   { id: 'security',  label: 'Security',  desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.' },
   { id: 'engineering', label: 'Engineering', desc: 'Enforced grill → design → plan → subagent → two-stage review → finish pipelines.' },
+  { id: 'calendar', label: 'Calendar', desc: 'Your events, recurrence and reminders; import or subscribe to iCal feeds.' },
   { id: 'devqa', label: 'Dev & QA', desc: 'Workflow starters, writing checks, security review, service health, webhook notifications, chat folders.' },
 ];
 
@@ -41,6 +42,7 @@ const LOADERS = {
   artifacts: async () => (await import('../runs/runs.js')).renderArtifactsTab,
   security: async () => (await import('../security/security.js')).renderSecurityPage,
   engineering: async () => (await import('./engineering.js')).renderEngineeringPage,
+  calendar: async () => (await import('../calendar/calendar.js')).renderCalendarPage,
   devqa: async () => (await import('./devqa.js')).renderDevQaPage,
 };
 

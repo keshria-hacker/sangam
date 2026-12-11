@@ -1,0 +1,276 @@
+"""api_routes/calendar_routes.py — calendar core endpoints (P7-8).
+
+Owner-scoped throughout: another account's event/subscription is a
+404, never a leak. ``GET /calendar/events?start&end`` returns expanded
+occurrences in the window; the raw row is ``GET /calendar/events/{id}``.
+"""
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..calendar_events import (
+    CalendarError,
+    CalendarEvent,
+    CalendarSubscription,
+    encrypt_subscription_url,
+    event_out,
+    export_ics,
+    fire_due_reminders,
+    iso_utc,
+    list_occurrences,
+    normalise_event_payload,
+    parse_ics,
+    parse_instant,
+    subscription_out,
+    sync_subscription,
+    upsert_imported_events,
+)
+from ..database import get_db
+from .common import router
+
+MAX_WINDOW_DAYS = 400
+
+
+def _bad(exc: CalendarError):
+    raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+async def _own_event(db: AsyncSession, user, event_id: str) -> CalendarEvent:
+    ev = await db.get(CalendarEvent, event_id)
+    if ev is None or ev.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return ev
+
+
+async def _own_subscription(db, user, sub_id: str) -> CalendarSubscription:
+    sub = await db.get(CalendarSubscription, sub_id)
+    if sub is None or sub.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    return sub
+
+
+@router.get("/calendar/events")
+async def list_calendar_events(start: str | None = None, end: str | None = None,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Expanded occurrences overlapping [start, end) (default: next 30d)."""
+    try:
+        window_start = parse_instant(start) if start else datetime.now(UTC)
+        window_end = (parse_instant(end) if end
+                      else window_start + timedelta(days=30))
+    except CalendarError as exc:
+        _bad(exc)
+    if window_end <= window_start:
+        raise HTTPException(status_code=422, detail="end must be after start")
+    if window_end - window_start > timedelta(days=MAX_WINDOW_DAYS):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Window is capped at {MAX_WINDOW_DAYS} days")
+    occurrences = await list_occurrences(db, user.id, window_start, window_end)
+    return {"events": occurrences,
+            "window": {"start": iso_utc(window_start), "end": iso_utc(window_end)}}
+
+
+@router.post("/calendar/events", status_code=201)
+async def create_calendar_event(request: Request,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    payload = await request.json()
+    try:
+        values = normalise_event_payload(payload or {})
+    except CalendarError as exc:
+        _bad(exc)
+    ev = CalendarEvent(user_id=user.id, source="manual", **values)
+    db.add(ev)
+    await db.commit()
+    await db.refresh(ev)
+    return event_out(ev)
+
+
+@router.get("/calendar/events/{event_id}")
+async def get_calendar_event(event_id: str, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    return event_out(await _own_event(db, user, event_id))
+
+
+@router.put("/calendar/events/{event_id}")
+async def update_calendar_event(event_id: str, request: Request,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    ev = await _own_event(db, user, event_id)
+    payload = await request.json()
+    try:
+        values = normalise_event_payload(payload or {}, existing=ev)
+    except CalendarError as exc:
+        _bad(exc)
+    for key, value in values.items():
+        setattr(ev, key, value)
+    await db.commit()
+    await db.refresh(ev)
+    return event_out(ev)
+
+
+@router.delete("/calendar/events/{event_id}")
+async def delete_calendar_event(event_id: str,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    ev = await _own_event(db, user, event_id)
+    await db.delete(ev)
+    await db.commit()
+    return {"ok": True, "id": event_id}
+
+
+@router.post("/calendar/events/{event_id}/exceptions")
+async def add_event_exception(event_id: str, request: Request,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    """Skip one occurrence of a recurring event (adds an exdate)."""
+    ev = await _own_event(db, user, event_id)
+    payload = await request.json() or {}
+    if not ev.recurrence_json:
+        raise HTTPException(status_code=422,
+                            detail="Only recurring events have exceptions")
+    try:
+        occurrence = iso_utc(parse_instant(payload.get("occurrence_start")))
+    except CalendarError as exc:
+        _bad(exc)
+    rule = json.loads(ev.recurrence_json)
+    exdates = sorted(set(rule.get("exdates") or []) | {occurrence})
+    rule["exdates"] = exdates
+    ev.recurrence_json = json.dumps(rule)
+    await db.commit()
+    return {"ok": True, "id": ev.id, "exdates": exdates}
+
+
+@router.delete("/calendar/events/{event_id}/exceptions")
+async def remove_event_exception(event_id: str, occurrence_start: str,
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    ev = await _own_event(db, user, event_id)
+    if not ev.recurrence_json:
+        raise HTTPException(status_code=422,
+                            detail="Only recurring events have exceptions")
+    try:
+        occurrence = iso_utc(parse_instant(occurrence_start))
+    except CalendarError as exc:
+        _bad(exc)
+    rule = json.loads(ev.recurrence_json)
+    rule["exdates"] = [e for e in rule.get("exdates") or [] if e != occurrence]
+    if not rule["exdates"]:
+        rule.pop("exdates")
+    ev.recurrence_json = json.dumps(rule)
+    await db.commit()
+    return {"ok": True, "id": ev.id, "exdates": rule.get("exdates", [])}
+
+
+@router.get("/calendar/export.ics")
+async def export_calendar(db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    rows = (await db.execute(select(CalendarEvent).where(
+        CalendarEvent.user_id == user.id).order_by(CalendarEvent.starts_at))
+    ).scalars().all()
+    return PlainTextResponse(
+        export_ics(list(rows)), media_type="text/calendar",
+        headers={"Content-Disposition": 'attachment; filename="sangam-calendar.ics"'})
+
+
+@router.post("/calendar/import")
+async def import_calendar(request: Request,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Import .ics text (JSON ``{ics_text}`` or a raw text/calendar body).
+
+    Dedupes by UID per account: re-importing updates in place.
+    """
+    content_type = request.headers.get("content-type", "")
+    if "application/json" in content_type:
+        payload = await request.json() or {}
+        text = str(payload.get("ics_text") or "")
+    else:
+        text = (await request.body()).decode("utf-8", "replace")
+    if not text.strip():
+        raise HTTPException(status_code=422, detail="No iCal text supplied")
+    try:
+        parsed = parse_ics(text)
+        result = await upsert_imported_events(
+            db, user.id, parsed["events"], source="import")
+    except CalendarError as exc:
+        _bad(exc)
+    await db.commit()
+    return {"ok": True, "imported": result["imported"],
+            "updated": result["updated"], "skipped": parsed["skipped"],
+            "unsupported": parsed["unsupported"]}
+
+
+@router.get("/calendar/subscriptions")
+async def list_subscriptions(db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    rows = (await db.execute(select(CalendarSubscription).where(
+        CalendarSubscription.user_id == user.id)
+        .order_by(CalendarSubscription.created_at))).scalars().all()
+    return {"subscriptions": [subscription_out(s) for s in rows]}
+
+
+@router.post("/calendar/subscriptions", status_code=201)
+async def create_subscription(request: Request,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    payload = await request.json() or {}
+    url = str(payload.get("url") or "").strip()
+    if url.lower().startswith("webcal://"):
+        url = "https://" + url[len("webcal://"):]
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(
+            status_code=422,
+            detail="Subscription URL must be http(s):// or webcal:// with a host")
+    if parsed.username or parsed.password:
+        raise HTTPException(status_code=422,
+                            detail="Subscription URL must not embed credentials")
+    name = str(payload.get("name") or parsed.hostname)[:120]
+    sub = CalendarSubscription(
+        user_id=user.id, name=name,
+        url_encrypted=encrypt_subscription_url(url),
+        url_host=parsed.hostname)
+    db.add(sub)
+    await db.commit()
+    await db.refresh(sub)
+    sync = await sync_subscription(db, sub)
+    return {**subscription_out(sub), "sync": sync}
+
+
+@router.post("/calendar/subscriptions/{sub_id}/sync")
+async def sync_one_subscription(sub_id: str,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    sub = await _own_subscription(db, user, sub_id)
+    result = await sync_subscription(db, sub)
+    return {**subscription_out(sub), "sync": result}
+
+
+@router.delete("/calendar/subscriptions/{sub_id}")
+async def delete_subscription(sub_id: str,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    sub = await _own_subscription(db, user, sub_id)
+    # Its events cascade-delete with the subscription row.
+    await db.delete(sub)
+    await db.commit()
+    return {"ok": True, "id": sub_id}
+
+
+@router.post("/calendar/reminders/run")
+async def run_reminders(db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Fire the caller's due reminders now (the loop does this minutely)."""
+    result = await fire_due_reminders(db, user_id=user.id)
+    await db.commit()
+    return {"ok": True, **result}

@@ -62,6 +62,7 @@ from backend import hunt_campaign, typed_decisions  # noqa: F401
 # the runs routes import it lazily inside functions, so init_db
 # registers it explicitly and the builder must too.
 from backend import run_file_snapshots  # noqa: F401
+from backend import calendar_events  # noqa: F401 — P7-8 calendar tables
 from backend.database import Base
 from backend.models import message_history_index
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -116,10 +117,16 @@ def _parse_chain() -> tuple[dict[str, str | None], dict[str, str]]:
                 target, value = node.target.id, node.value
             elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
                 target, value = node.targets[0].id, node.value
-            if target in ("revision", "down_revision") and value is not None and isinstance(
-                value, ast.Constant
-            ) and (value.value is None or isinstance(value.value, str)):
-                found[target] = value.value
+            if target in ("revision", "down_revision") and value is not None:
+                # P7-8: a merge revision declares down_revision as a
+                # tuple of revision ids (the P7-1/P7-5 heads merged).
+                if isinstance(value, ast.Constant) and (
+                        value.value is None or isinstance(value.value, str)):
+                    found[target] = value.value
+                elif isinstance(value, ast.Tuple) and all(
+                        isinstance(e, ast.Constant) and isinstance(e.value, str)
+                        for e in value.elts):
+                    found[target] = tuple(e.value for e in value.elts)
         assert "revision" in found, f"{path.name} declares no revision"
         assert "down_revision" in found, f"{path.name} declares no down_revision"
         revisions[found["revision"]] = found["down_revision"]  # type: ignore[assignment]
@@ -127,28 +134,38 @@ def _parse_chain() -> tuple[dict[str, str | None], dict[str, str]]:
     return revisions, files
 
 
-def _single_head(revisions: dict[str, str | None]) -> str:
-    """Walk the chain from its root; return the one head revision."""
-    children: dict[str, list[str]] = {}
-    roots = []
-    for rev, down in revisions.items():
-        if down is None:
-            roots.append(rev)
-        else:
-            children.setdefault(down, []).append(rev)
+def _downs(down) -> tuple:
+    """Normalise a down_revision (None | str | merge tuple) to a tuple."""
+    if down is None:
+        return ()
+    return down if isinstance(down, tuple) else (down,)
+
+
+def _single_head(revisions: dict) -> str:
+    """Return the one head; every revision must reach it.
+
+    P7-8: the chain may contain a merge revision (tuple
+    down_revision) joining parallel branches — the P7-1/P7-5 fork —
+    but it must still have exactly one root, exactly one head, no
+    cycles, and no orphaned revision."""
+    roots = [rev for rev, down in revisions.items() if not _downs(down)]
     assert len(roots) == 1, f"expected exactly one root revision, got {roots}"
-    for rev, kids in children.items():
-        assert len(kids) == 1, f"revision {rev} has {len(kids)} children {kids} — chain is forked"
-    seen: list[str] = []
-    current: str | None = roots[0]
-    while current is not None:
-        assert current not in seen, f"chain cycles at {current}"
-        seen.append(current)
-        current = children.get(current, [None])[0]
-    assert sorted(seen) == sorted(revisions), (
-        f"chain walk from root {roots[0]} visited {len(seen)} of {len(revisions)} revisions"
+    referenced = {d for down in revisions.values() for d in _downs(down)}
+    heads = [rev for rev in revisions if rev not in referenced]
+    assert len(heads) == 1, f"expected exactly one head, got {heads}"
+    seen: set[str] = set()
+    stack = [heads[0]]
+    while stack:
+        rev = stack.pop()
+        if rev in seen:
+            continue
+        seen.add(rev)
+        stack.extend(_downs(revisions[rev]))
+    assert seen == set(revisions), (
+        f"walk from head {heads[0]} visited {len(seen)} of "
+        f"{len(revisions)} revisions — orphans: {sorted(set(revisions) - seen)}"
     )
-    return seen[-1]
+    return heads[0]
 
 
 def test_chain_has_no_duplicates_and_exactly_one_head() -> None:
@@ -162,12 +179,12 @@ def test_chain_has_no_duplicates_and_exactly_one_head() -> None:
     )
     assert len(revisions) == len(set(revisions)), "duplicate revision id in versions/"
     for rev, down in revisions.items():
-        assert down is None or down in revisions, (
-            f"revision {rev} ({files[rev]}) has unresolvable down_revision {down!r}"
-        )
-    head = _single_head(revisions)
-    heads = [rev for rev in revisions if rev not in {d for d in revisions.values() if d is not None}]
-    assert heads == [head], f"expected exactly one head, got {heads}"
+        for parent in _downs(down):
+            assert parent in revisions, (
+                f"revision {rev} ({files[rev]}) has unresolvable "
+                f"down_revision {parent!r}"
+            )
+    _single_head(revisions)
 
 
 def test_alembic_history_runs_clean_and_reports_one_head() -> None:

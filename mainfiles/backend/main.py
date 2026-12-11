@@ -426,6 +426,14 @@ def create_app() -> FastAPI:
         app.state.router_warm_task = _asyncio.create_task(
             _asyncio.to_thread(_warm_in_background)
         )
+        # P7-8: calendar reminder + subscription-refresh loop
+        # (minutely; off in TEST_MODE, where tests drive it directly).
+        try:
+            from .calendar_events import start_calendar_reminder_loop
+            _calendar_task = _asyncio.create_task(start_calendar_reminder_loop())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Calendar reminder loop skipped: {exc}")
+            _calendar_task = None
         # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
         # serves the cached value and never blocks on the probe.
         _ollama_task = _asyncio.create_task(_ollama_status_refresher())
@@ -457,6 +465,8 @@ def create_app() -> FastAPI:
         _scheduler_task.cancel()
         if _trigger_task is not None:  # P3-3 run-trigger scheduler
             _trigger_task.cancel()
+        if _calendar_task is not None:
+            _calendar_task.cancel()
         _ollama_task.cancel()
         if _watched_task is not None:
             _watched_task.cancel()
