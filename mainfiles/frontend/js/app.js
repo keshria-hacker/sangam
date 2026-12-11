@@ -25,7 +25,7 @@ import { initElements as initSidebarElements, initSidebar, openMobileSidebar, cl
 import { showToast, initToasts } from './shared/toast.js';
 import { getApiBaseUrl } from './shared/http.js';
 import { injectMarkdownCSP } from './shared/markdown.js';
-import { $, $$ } from './shared/utils.js';
+import { $ } from './shared/utils.js';
 
 // Global elements that cross module boundaries
 let elements = {};
