@@ -4667,3 +4667,39 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   0 FAIL. §13.2 rows added, drift pins 847 → 850.
 - **Next:** #91 hachi; then Phase F (D-P4-6) under D-P4-7/D-P4-8,
   build-first (D-P4-9). Local only, no push.
+
+## 43. Phase D P3-71 — #91 hachi mechanisms (2026-12-11, HEAD `99e79012`) — Phase D complete
+
+- Third and last Phase D batch. #91 OpenGigantic/hachi (Apache-2.0 —
+  adapt with credit, no names/branding; credit **A103**). Worktree
+  commit cherry-picked onto `6da5dba3` as `99e79012`, 15 files,
+  +1090/−16. No new table/Alembic; 1 new route. Counts unchanged
+  **729/4/0**. Decisions D-P3-71-1…7 in the batch file before
+  implementing.
+- **Routing index ALREADY-HAVE** (`progressive_injection`,
+  `skills/registry.py:133-207`; node-level loading deliberately not
+  built). **Executable assertions BUILT**: `skills/assertions.py`,
+  closed deterministic DSL in SKILL.md frontmatter (no eval); executor
+  checks before dependencies/model — failure refuses with assertions
+  named, model never called; invalid syntax fails authoring + fails
+  closed at runtime. **Versioned save + changelog BUILT**:
+  `skills/versioning.py` archives prior content under
+  `.skill-history/` + changelog entry (seq/time/SHA-256 pair/note/
+  line-delta) on every save over an existing SKILL.md; wired into
+  `draft_skill` + `install_skill`; no silent overwrite remains;
+  `GET /api/skills/{name}/changelog` (API only). **Worst-case cost
+  refusal BUILT**: hard-stop budgets refuse before the model call when
+  spent + worst-case would cross the cap (real prices, unknown stays
+  unknown); wired into custom-agent + both code-agent paths.
+  **Permission tiers + memory gardener ALREADY-HAVE**, not rebuilt.
+- Verification: 9 new tests; neighbours **242 + 94 passed**, final
+  re-run 31; deterministic cost test (cap 100 → 429 before provider);
+  mutants caught (assertion gate / versioning / worst-case branch),
+  cmp-clean restore; probe **14/14 PASS, 0 page errors**; ruff clean;
+  slop 0 FAIL / 1 WARN. Merged-tree (coordinator): **19 passed, 1
+  skipped**; frontend 122/122; slop 0 FAIL. §13.2 row added, drift pins
+  850 → 851.
+- **Phase D complete** (#90 P3-69, #19 P3-70, #91 P3-71). **Next:**
+  Phase F complete extraction (D-P4-6) under D-P4-7/D-P4-8, build-first
+  (D-P4-9): #53 coucou, #54 rea, #55 coolify, #37 candidates,
+  deep-extraction second passes. Local only, no push.

@@ -4745,3 +4745,67 @@ drift pins 847 → 850.
 **Next:** Phase D continues — #91 hachi; then Phase F complete
 extraction (D-P4-6) under D-P4-7/D-P4-8, build-first (D-P4-9). Local
 only, no push.
+
+## Phase D P3-71 — #91 hachi mechanisms (2026-12-11; HEAD `99e79012`) — Phase D complete
+
+Third and last Phase D batch. #91 OpenGigantic/hachi (Apache-2.0 —
+adapt with credit, no names/branding; the `.og` name does not enter
+Sangam; credit **A103**). Worktree commit cherry-picked onto `6da5dba3`
+as `99e79012`, 15 files, +1090/−16. No new table/Alembic; 1 new route.
+Counts unchanged **729/4/0**. Decisions D-P3-71-1…7 in
+`~/workspace/sangam-perfect/batches/P3-71.md` before implementing.
+
+Per mechanism:
+- **Routing index — ALREADY-HAVE.** `progressive_injection`
+  (`skills/registry.py:133-207`: descriptions capped 300 chars, exactly
+  one body, lazy references as pointers, 4000-char budget) +
+  deterministic `match_skills`. Node/section-level body loading
+  deliberately not built (marginal gain, would change pinned injection
+  semantics).
+- **Executable assertions — BUILT.** New `skills/assertions.py`: closed
+  deterministic DSL in SKILL.md frontmatter (`param:x non-empty`,
+  comparisons, `in [...]`, `tool:y available`; no eval). Executor checks
+  after param validation, before dependencies/model — failure refuses
+  with assertions named, model never called (call count asserted).
+  Invalid syntax fails authoring checks and fails closed at runtime.
+  Wired through registry, verify, creator, `POST /skills/drafts/save`.
+- **Versioned save + changelog — BUILT.** New `skills/versioning.py`:
+  every save over an existing SKILL.md archives prior content under
+  `.skill-history/` (excluded from bundle hash) + appends a changelog
+  entry (seq/time/prior+new SHA-256/note/line-delta). Wired into
+  `draft_skill` and `install_skill` (history carried across rmtree and
+  draft→install; identical re-save records nothing). No silent overwrite
+  remains. Route: `GET /api/skills/{name}/changelog` (API only, no UI).
+- **Worst-case cost refusal — BUILT.** `worst_case_estimate` +
+  `check_budget(estimated_tokens, estimated_cost_usd)` in
+  `run_guardrails.py`: hard-stop budgets refuse **before** the model
+  call when spent + worst-case (prompt tokens × steps + 4096
+  output/step ceiling, real model prices, unknown price stays unknown)
+  would cross the cap; warn-only warns. Wired into custom-agent run
+  (agent+global) and both code-agent paths. Previously refusal only
+  happened after the ledger already crossed. Left: mid-loop per-call
+  re-check; crew/team runs not wired to the estimate.
+- **Permission tiers — ALREADY-HAVE** (permission_policy tier matrix,
+  shell-guard allow/ask/block, approval policies, P3-68 typed-decision
+  gate). **Memory gardener — ALREADY-HAVE** (`memory/log.py` ADD-only,
+  supersede-not-rewrite). Neither rebuilt.
+
+Verification: 9 new tests; neighbours **242 passed** (guardrails/skills/
+executor) + **94 passed** (agent behaviour, p3_52/57, crew); final
+re-run 31 passed. Deterministic cost test: spent=0, token_cap=100 →
+code-agent run 429 worst-case before provider. Mutants (cp backup,
+cmp-verified restore): assertion gate off → test fails; versioning
+neutered → draft+install tests fail; worst-case branch off → unit+route
+tests fail. Browser probe (`tests/e2e/probe_p3_71_skill_guards.py`):
+**14/14 PASS, 0 page errors** (Library Skills, draft v1→v2 versioned
+save + archive, assertions check, install, changelog count=2,
+worst-case 429). Ruff clean on new files; slop 0 FAIL / 1 WARN.
+Merged-tree verification (coordinator): new tests + drift + records
+**19 passed, 1 skipped**; frontend 122/122; slop 0 FAIL. §13.2 row for
+the new route added, drift pins 850 → 851.
+
+**Phase D complete** (#90 P3-69, #19 P3-70, #91 P3-71). **Next:** Phase F
+complete extraction (D-P4-6) under D-P4-7/D-P4-8, build-first (D-P4-9):
+#53 coucou, #54 rea, #55 coolify, #37 candidates, deep-extraction second
+passes — scope in `~/workspace/sangam-perfect/extraction-analysis.md`.
+Local only, no push.

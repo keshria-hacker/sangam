@@ -1970,6 +1970,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/provenance` | Yes | Per-skill provenance review (source, author, license, attribution) |
 | GET | `/api/skills/{name}/checks` | Yes | Per-skill checks |
 | GET | `/api/skills/{name}/checklist` | Yes | One skill's validation checklist items, parsed from its SKILL.md (Phase 3 P3-22) |
+| GET | `/api/skills/{name}/changelog` | Yes | Versioned skill-save changelog (Phase D P3-71): every save over an existing SKILL.md archives the prior content under `.skill-history/` and appends an entry (seq/time/prior+new SHA-256/note/line-delta) — no silent overwrite remains |
 | GET | `/api/skills/template` | Yes | The template-skill SKILL.md (Phase 3 P3-52): spec-minimal frontmatter (exactly `name` + `description`), the starting point for every new Sangam skill |
 | POST | `/api/skills/scaffold` | Yes | Scaffold a new skill from the template (draft-only; Phase 3 P3-52) |
 | GET | `/api/skills/{name}/conformance` | Yes | Standalone spec-conformance verdict for one skill (name slug == dir, description 1–1024, instructions with Examples + Guidelines, ≤500 lines; non-spec extra keys = warning, never failure) (Phase 3 P3-52) |
