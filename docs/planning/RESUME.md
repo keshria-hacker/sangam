@@ -4893,3 +4893,60 @@ drift pins 851 → 865; frontend_js_files pin 122 → 123 (`strip.js`).
 
 **Next:** Phase F continues — #54 rea, #55 coolify, #37 candidates,
 deep-extraction second passes. Local only, no push.
+
+## Phase F P3-73 — #54 rea mechanisms (2026-12-11; HEAD `987c5b81`)
+
+Second Phase F batch. #54 morluto/rea (MIT — adapt with credit, no
+names/branding; credit **A105**). Worktree commit cherry-picked onto
+`f0ecf528` as `987c5b81`, 12 files, +707/−4. No new table/Alembic; 4 new
+routes. Counts unchanged **729/4/0**. Decisions D-P3-73-1…8 in
+`~/workspace/sangam-perfect/batches/P3-73.md` before implementing.
+**Ethical boundary held — no reverse-engineering capability taken;** the
+borrowings are the output contract and the catalog.
+
+Per item (all built, extending verified overlap):
+1. **Evidence + limitations schema (R1+R2).** New `evidence_contract.py`:
+   typed record `claim/basis/confidence (observed|derived|inferred)/
+   authority/limitations/unknowns`. REA's own MCP-contracts field names
+   could not be confirmed live (web search failed), so Sangam's own field
+   names are used and that is stated in code, credits and VERIFIED.
+   Enforcement: uncited observed/derived claim refused, limitations
+   always required, inferred requires unknowns. Wired into research
+   `write_report` (always appends "Limitations and unknowns", computed
+   not invented), code-graph `evidence_block` (additive validated
+   `contract` record, existing keys untouched), and
+   `POST /api/evidence/validate` as the agent-answer gate (chat SSE
+   schema deliberately not rewritten — D-P3-73-1).
+2. **Generated tool catalog (R3+R4).** Generated on-read from the live
+   registry + result schemas + stage/summarizer prompts + contracts,
+   with a content fingerprint (13 tools); rendered searchable in Library
+   Reference (inside the Reference tab, not a new tab, to avoid
+   tab-count pins). `GET /api/library/tool-catalog`.
+3. **Showcase-verification template (R5).** "Verified" requires the
+   original + method + check count ≥1, else refused; this batch's own
+   VERIFIED follows it. `POST /api/evidence/verification-template`.
+4. **Recorded-session practice fixtures (R6).** Verified browser
+   recordings → reproducible fixtures via the existing `execute_replay`
+   (zero model calls); unverified refused; fresh install honestly shows
+   0. `GET /api/library/practice-fixtures`.
+5. **Readiness doctor + backup-before-install (R7+R8).** Extended the
+   existing `doctor.py` (voice-engine checks with exact remediation,
+   tool check, `readiness` summary) and wired the Doctor UI to actually
+   call `/system/doctor` (it never did); skill install backs up the full
+   existing dir to `config/skill-backups/` before replacing, dry-run
+   plan shows `will_replace` + backup destination.
+6. **Provider-selection matrix (R9).** Voice-engine capability matrix
+   (kind/available/reason/remediation) in doctor readiness. No RE
+   providers.
+
+Verification: browser probe (real Chromium) **8/8 PASS, 0 page errors**;
+12 new tests; neighbours **90 passed / 0 failed** (research ×2, skills,
+code-graph, tabs-refine + new). Mutants 3/3 killed (uncited gate, backup
+copy, limitations heading), cp-backup + cmp-verified restores, suite
+re-run green after. Ruff clean on new files; slop 0 FAIL / 1 WARN;
+frontend 123/123 parse+link. Merged-tree verification (coordinator):
+new tests + drift + records **22 passed, 1 skipped**; frontend 123/123;
+slop 0 FAIL. §13.2 rows for the 4 routes added, drift pins 865 → 869.
+
+**Next:** Phase F continues — #55 coolify, #37 candidates,
+deep-extraction second passes. Local only, no push.

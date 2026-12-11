@@ -1859,6 +1859,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/teams/pipeline/{run_id}/lead-report` | Yes | Team lead report (Phase F P3-72): one consolidated report per team run — pipeline, verdicts, findings, unmet goals |
 | POST | `/api/voice/dictation-stats` | Yes | On-device dictation stats (Phase F P3-72): words, WPM, streak — counted locally, never sent anywhere |
 | GET | `/api/plan-usage` | Yes | Plan-usage pill feed (Phase F P3-72): provider plan limits where known; honest unknown renders nothing, never an invented number |
+| POST | `/api/evidence/validate` | Yes | Evidence-contract gate for agent answers (Phase F P3-73): typed record claim/basis/confidence (observed\|derived\|inferred)/authority/limitations/unknowns — uncited observed/derived claim refused, limitations always required, inferred requires unknowns |
+| POST | `/api/evidence/verification-template` | Yes | Showcase-verification template (Phase F P3-73): "verified" requires the original, the method, and a check count of at least 1, else refused |
+| GET | `/api/library/tool-catalog` | Yes | Generated tool catalog (Phase F P3-73): generated on-read from the live registry + result schemas + prompts + contracts with a content fingerprint; rendered searchable in Library Reference |
+| GET | `/api/library/practice-fixtures` | Yes | Recorded-session practice fixtures (Phase F P3-73): verified browser recordings as reproducible fixtures via the replay cassette, zero model calls; unverified refused |
 | GET | `/api/artifacts` | Yes | List artifacts with optional type, title and current-content filters |
 | POST | `/api/artifacts` | Yes | Create artifact |
 | GET | `/api/artifacts/{id}` | Yes | Get artifact |

@@ -4741,3 +4741,38 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   851 → 865; frontend_js_files 122 → 123.
 - **Next:** #54 rea, #55 coolify, #37 candidates, deep-extraction
   second passes. Local only, no push.
+
+## 45. Phase F P3-73 — #54 rea mechanisms (2026-12-11, HEAD `987c5b81`)
+
+- Second Phase F batch. #54 morluto/rea (MIT — adapt with credit, no
+  names/branding; credit **A105**). Worktree commit cherry-picked onto
+  `f0ecf528` as `987c5b81`, 12 files, +707/−4. No new table/Alembic;
+  4 new routes. Counts unchanged **729/4/0**. Decisions D-P3-73-1…8 in
+  the batch file before implementing. **Ethical boundary held — no
+  reverse-engineering capability taken.**
+- **Evidence + limitations BUILT**: `evidence_contract.py` typed record
+  (claim/basis/confidence observed|derived|inferred/authority/
+  limitations/unknowns; Sangam's own field names — REA's could not be
+  confirmed live, stated in code/credits/VERIFIED); uncited
+  observed/derived refused, limitations always required, inferred
+  requires unknowns; wired into research `write_report`, code-graph
+  `evidence_block` (additive `contract`), `POST /api/evidence/validate`
+  gate (chat SSE schema not rewritten). **Generated tool catalog
+  BUILT** (on-read from live registry + schemas + prompts + contracts,
+  fingerprint, 13 tools; Library Reference; `GET /api/library/tool-catalog`).
+  **Verification template BUILT** (original + method + check count ≥1
+  or refused). **Practice fixtures BUILT** (verified recordings →
+  fixtures via `execute_replay`, zero model calls; unverified refused).
+  **Doctor + backup BUILT** (voice-engine checks with exact remediation,
+  `readiness` summary, Doctor UI wired to `/system/doctor` for the
+  first time; skill install backs up to `config/skill-backups/` first,
+  dry-run plan). **R9 matrix**: voice-engine capability matrix in
+  doctor readiness.
+- Verification: probe **8/8 PASS, 0 page errors**; 12 new tests;
+  neighbours **90 passed / 0 failed**; mutants 3/3 killed, cmp-clean
+  restore, suite re-run green; ruff clean; slop 0 FAIL / 1 WARN;
+  frontend 123/123. Merged-tree (coordinator): **22 passed, 1
+  skipped**; frontend 123/123; slop 0 FAIL. §13.2 rows added, drift
+  pins 865 → 869.
+- **Next:** #55 coolify, #37 candidates, deep-extraction second
+  passes. Local only, no push.
