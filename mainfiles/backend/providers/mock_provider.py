@@ -212,7 +212,7 @@ class MockProvider(BaseProvider):
             return _mock_response(model_id, text, None, tool_calls_made)
         name, args = call
         tool_call = SimpleNamespace(
-            id=f"call-mock-{tool_calls_made + 1}",
+            id=f"call-mock-{tool_calls_made + 1}-{uuid.uuid4().hex[:8]}",
             type="function",
             function=SimpleNamespace(name=name, arguments=json.dumps(args)),
         )

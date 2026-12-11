@@ -1403,6 +1403,13 @@ async function loadRunDetails(details, id, signal) {
       + ` · ${Number(band.reuse_seeking_calls) || 0} reuse-seeking calls`
       + ` · tests ${escapeHtml(String(band.test_status || 'unknown'))}</p>` : '';
     const summaries = steps.slice(0, 100).map((step, index) => {
+      // Phase 4 P4-E3: a test_gate step's label IS its verdict — the
+      // generic "Step N" label would hide the evidence the gate
+      // exists to show (command, verdict, exit code, first line).
+      if (step?.kind === 'test_gate') {
+        const verdict = String(step?.content || '').split('\n')[0].slice(0, 200);
+        return `<li>${escapeHtml(verdict || 'Test gate')}</li>`;
+      }
       const label = [step?.name, step?.tool, step?.type].find((value) => typeof value === 'string' && value.trim());
       const status = typeof step?.status === 'string' ? step.status.slice(0, 80) : '';
       const sources = Number.isSafeInteger(step?.sources) && step.sources >= 0 ? ` · ${step.sources} sources` : '';

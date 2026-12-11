@@ -65,6 +65,14 @@ from .run_board import (
     record_stage_gate_row,
     wait_for_stage_gate,
 )
+from .test_gate import (
+    discover_test_command,
+    format_fix_task,
+    run_test_command,
+    test_gate_content,
+    test_gate_status,
+    test_gate_tool_args,
+)
 from .typed_decisions import (
     consult_destructive_command_decision,
     decision_summary_text,
@@ -155,7 +163,7 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
 
 @dataclass
 class AgentStep:
-    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict' | 'review' | 'reuse_ladder' | 'decision'
+    kind: str  # 'thought' | 'tool_call' | 'tool_result' | 'answer' | 'done' | 'error' | 'approval_needed' | 'stage' | 'blast_radius' | 'decision_conflict' | 'review' | 'reuse_ladder' | 'decision' | 'test_gate'
     content: str
     tool_name: str = ""
     tool_args: dict = field(default_factory=dict)
@@ -1370,7 +1378,11 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                          # conversation checkpoint per turn, so the
                          # run-detail conversation restore has a
                          # checkpoint to rewind. Off by default.
-                         persist_conversation: bool = False):
+                         persist_conversation: bool = False,
+                         # Phase 4 P4-E3: the test gate's command
+                         # timeout (injectable for tests; the route
+                         # uses the default).
+                         test_timeout_s: float = 300.0):
     """Code Agent loop (tab). Yields AgentStep events.
 
     Phase 3 P3-16: ``approval_policy`` / ``approval_timeout`` thread
@@ -1379,6 +1391,16 @@ async def run_code_agent(task: str, model_id: str, db: Any,
     is the authorization — while the shell-guard block tier still
     denies destructive commands under any policy.
     Phase 3 P3-15: ``project_id`` scopes learnings injection.
+    Phase 4 P4-E3 (G-05): the test gate. After the loop, when the run
+    edited files and the caller supplied a workspace root, the
+    workspace's declared test command runs and its result is yielded
+    as a ``test_gate`` step in the run record. A failure feeds back
+    into exactly one fix iteration and one re-run; a run that is
+    still failing after that ends ``error``, never ``done``. A run
+    with no declared command yields an ``untested`` test_gate step
+    and is done as "done, untested" — never a faked pass. A run that
+    ended in error / denied / cancelled, or that made no edits, gets
+    no gate: the gate proves edits, it does not re-decide the loop.
     """
     from .permission_policy import DEFAULT_APPROVAL_TOOLS
 
@@ -1402,6 +1424,15 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                  "until it passes (GREEN), then refactor. Show test evidence.")
     if ponytail_mode != "off":
         extra = (extra + "\n" + ponytail.mode_prompt_note(ponytail_mode)).strip()
+    # Phase 4 P4-E3: hold the terminal step back — the gate runs
+    # between the loop's last word and the run's "done", so the
+    # record carries test evidence BEFORE "done". A mid-loop error
+    # step does not end the loop (the loop can continue past it),
+    # so completion is "an answer or a max-steps done was seen",
+    # not "no error step appeared".
+    edited = False
+    final_answer: str | None = None
+    terminal_done: str | None = None
     async for step in run_agent(
         task, model_id, db,
         user_id=user_id,
@@ -1424,11 +1455,132 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         # the run-detail restore can rewind it.
         persist_conversation=persist_conversation,
     ):
-        # Map 'answer' to 'done' for the code-agent UI
         if step.kind == "answer":
-            yield AgentStep(kind="done", content=step.content)
+            final_answer = step.content
+        elif step.kind == "done":
+            terminal_done = step.content
+        else:
+            if (step.kind == "tool_call"
+                    and step.tool_name in ("write_file", "edit_file")):
+                edited = True
+            yield step
+    if final_answer is None and terminal_done is None:
+        # The loop ended in error / denied / cancelled (or empty):
+        # its terminal step already streamed, and the gate does not
+        # re-decide a run the loop did not finish.
+        return
+    done_content = (final_answer if final_answer is not None
+                    else terminal_done or "Done.")
+    if edited and workspace_root is not None:
+        gate_outcome: dict[str, bool] = {}
+        async for gate_step in _run_test_gate(
+                task=task, model_id=model_id, db=db, user_id=user_id,
+                run_id=run_id, max_tokens=max_tokens,
+                project_id=project_id,
+                approval_policy=approval_policy,
+                approval_timeout=approval_timeout,
+                approval_tools=approval_tools,
+                on_usage_detail=on_usage_detail,
+                max_iterations=max_iterations,
+                workspace_root=workspace_root,
+                test_timeout_s=test_timeout_s,
+                outcome=gate_outcome):
+            yield gate_step
+        if not gate_outcome.get("ok"):
+            # The gate already yielded its evidence + the error step;
+            # the run is not done.
+            return
+    # Map 'answer' to 'done' for the code-agent UI — only now, with
+    # the gate evidence (or its honest absence) already recorded.
+    yield AgentStep(kind="done", content=done_content)
+
+
+async def _run_test_gate(*, task: str, model_id: str, db: Any,
+                         user_id: str | None, run_id: str | None,
+                         max_tokens: int, project_id: str | None,
+                         approval_policy: str, approval_timeout: float,
+                         approval_tools: list[str], on_usage_detail: Any,
+                         max_iterations: int, workspace_root: Any,
+                         test_timeout_s: float,
+                         outcome: dict[str, bool]) -> Any:
+    """Run the P4-E3 test gate; yield its steps.
+
+    Sets ``outcome["ok"]`` (an async generator cannot return a
+    value): True when the run may be marked "done", False when the
+    gate already ended the run with an error step. One failing
+    result gets exactly one fix iteration (a fresh ``run_agent``
+    turn, max 6 iterations, fed the failing output) and one
+    re-run. The fix turn's terminal steps are yielded as ``answer``
+    / ``thought`` — never ``done`` / ``error`` — so a fix attempt
+    cannot mark the run done early or poison a run the re-run then
+    passes.
+    """
+    declared = discover_test_command(workspace_root)
+    if declared is None:
+        yield AgentStep(
+            kind="test_gate",
+            content=test_gate_content("", "", None, 1),
+            tool_args=test_gate_tool_args("", "", None, 1))
+        outcome["ok"] = True
+        return
+    command = declared["command"]
+    source = declared["source"]
+    result = await run_test_command(command, workspace_root,
+                                    timeout_s=test_timeout_s)
+    yield AgentStep(
+        kind="test_gate",
+        content=test_gate_content(command, source, result, 1),
+        tool_args=test_gate_tool_args(command, source, result, 1))
+    status = test_gate_status(result)
+    if status == "passed":
+        outcome["ok"] = True
+        return
+    if status == "error":
+        yield AgentStep(
+            kind="error",
+            content=("Test gate could not run the declared test command "
+                     f"`{command}` ({source}): "
+                     f"{result.get('output') or 'no output'}. The run is "
+                     "not marked done — the tests produced no verdict."))
+        outcome["ok"] = False
+        return
+    # Failed: one fix iteration, then one re-run.
+    fix_task = format_fix_task(task, command, source, result)
+    async for step in run_agent(
+            fix_task, model_id, db,
+            user_id=user_id,
+            tool_names=CODE_AGENT_TOOLS,
+            system_prompt=CODE_AGENT_SYSTEM,
+            max_iterations=min(max_iterations, 6),
+            extra_system="",
+            require_approval=approval_tools,
+            on_usage_detail=on_usage_detail,
+            run_id=run_id,
+            max_tokens=max_tokens,
+            project_id=project_id,
+            approval_policy=approval_policy,
+            approval_timeout=approval_timeout):
+        if step.kind == "answer":
+            yield AgentStep(kind="answer", content=step.content)
+        elif step.kind in ("done", "error", "denied", "cancelled"):
+            yield AgentStep(kind="thought", content=step.content)
         else:
             yield step
+    rerun = await run_test_command(command, workspace_root,
+                                   timeout_s=test_timeout_s)
+    yield AgentStep(
+        kind="test_gate",
+        content=test_gate_content(command, source, rerun, 2),
+        tool_args=test_gate_tool_args(command, source, rerun, 2))
+    if test_gate_status(rerun) == "passed":
+        outcome["ok"] = True
+        return
+    yield AgentStep(
+        kind="error",
+        content=("Tests still failing after one fix iteration: "
+                 f"`{command}` ({source}). The run is not marked done "
+                 "— fix the failing tests and re-run."))
+    outcome["ok"] = False
 
 
 # ------------------------------------------------- Phase 3 P3-4: lifecycle

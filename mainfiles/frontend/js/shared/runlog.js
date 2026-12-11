@@ -67,6 +67,11 @@ export function appendStep(logEl, step, { signal } = {}) {
     // Phase 3 P3-56: the recorded reuse-ladder rung for the run — which
     // rung the pre-check stopped at, or that rungs 3-7 apply in-run.
     div.innerHTML = `<div class="rl-ladder"><i class="fa-solid fa-recycle"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+  } else if (step.kind === 'test_gate') {
+    // Phase 4 P4-E3: the wired test-gate verdict — declared command,
+    // source, exit code and passed/failed/untested status. Text,
+    // never colour-only: an "untested" gate is a fact, not a pass.
+    div.innerHTML = `<div class="rl-test-gate"><i class="fa-solid fa-vial-circle-check"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'decision') {
     // Phase 3 P3-68: the typed-decision step — the question, the
     // probability distribution, the threshold and the outcome

@@ -75,6 +75,11 @@ _RECORDED_STEP_KINDS = frozenset({
     # restore outcome, read back by GET /runs/{id} (the restore
     # endpoint appends it after the run finished).
     "restore",
+    # Phase 4 P4-E3: the test-gate step — the run's recorded test
+    # evidence (declared command, source, exit code, verdict),
+    # read back by GET /runs/{id}. A run is "done" only with this
+    # step (or an honest "untested" one) before its "done" step.
+    "test_gate",
 })
 
 _RUNNING = "running"

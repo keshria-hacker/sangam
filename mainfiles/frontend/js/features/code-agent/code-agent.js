@@ -343,6 +343,14 @@ async function renderCodeAgentView(bodyEl) {
         stepCount += 1;
         if (step.kind === 'tool_call') {
           setPhase(`Step ${stepCount}/${maxIterations} · Running ${step.tool || 'tool'}…`);
+        } else if (step.kind === 'test_gate') {
+          // Phase 4 P4-E3: the wired test gate — the verdict is text
+          // in the log; the phase line says which attempt it was.
+          const verdict = String(step.tool_args?.status || '');
+          setPhase(verdict === 'passed' ? 'Tests passed'
+            : verdict === 'failed' ? `Tests failed (attempt ${Number(step.tool_args?.attempt) || 1}) — fixing…`
+            : verdict === 'untested' ? 'No test command declared — untested'
+            : 'Running tests…');
         } else if (step.kind === 'stage') {
           setPhase(`Lifecycle · ${step.stage || 'stage'} ${step.stage_status || ''}`);
         } else if (step.kind === 'thought') {

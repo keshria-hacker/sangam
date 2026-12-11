@@ -345,6 +345,11 @@ def compute_run_band(steps: list[dict] | None, tokens: int = 0,
         step = step or {}
         kind = step.get("kind")
         tool = str(step.get("tool") or "")
+        if kind == "test_gate":
+            # Phase 4 P4-E3: the gate's own verdict is the
+            # authoritative test evidence (see _test_status_from_gate).
+            test_status = _test_status_from_gate(step, test_status)
+            continue
         if kind != "tool_call" and kind != "tool_result":
             continue
         if kind == "tool_call" and tool in REUSE_SEEKING_TOOLS:
@@ -394,6 +399,22 @@ def _step_path(step: dict) -> str:
         return str(args["path"])
     match = re.search(r'"path"\s*:\s*"([^"]+)"', str(step.get("content") or ""))
     return match.group(1) if match else ""
+
+
+def _test_status_from_gate(step: dict, current: str) -> str:
+    """Fold one test_gate step into the run's test status.
+
+    Phase 4 P4-E3: a recorded "passed" / "failed" gate verdict is
+    authoritative and beats the conservative tool-result parse; an
+    "untested" / "error" gate never upgrades "unknown" to a guessed
+    verdict. The last gate verdict wins (a failed first attempt
+    fixed by the second reads as passed).
+    """
+    args = step.get("tool_args") or {}
+    gate_status = str(args.get("status") or "")
+    if gate_status in ("passed", "failed"):
+        return gate_status
+    return current
 
 
 def _test_status_from(content: str, current: str) -> str:
