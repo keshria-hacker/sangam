@@ -36,7 +36,7 @@ from ..models import (
     SavedChatCode, UploadedFile,
 )
 from ..rag import TOP_K as RAG_TOP_K
-from ..rag import retrieve_relevant_chunks
+from ..rag import retrieve_corrective_chunks, retrieve_relevant_chunks  # noqa: F401 — retrieve_relevant_chunks kept for patch points
 from ..rag_visibility import rag_visible_to
 from backend.research.depth_widgets import (
     answer_widgets_for,
@@ -815,10 +815,27 @@ async def chat_stream(  # noqa: PLR0912
             last_user_msg = messages[-1]["content"]
             stage_timings.start("retrieval_ms")
             try:
-                rag_chunks = retrieve_relevant_chunks(last_user_msg, [file.id for file in files], top_k=RAG_TOP_K)
+                # P3-75 A1/A2: hybrid retrieval that grades itself and
+                # retries once with a rewritten query; still-weak
+                # evidence is a typed refusal, not grounding.
+                try:
+                    _corrective = retrieve_corrective_chunks(
+                        last_user_msg, [file.id for file in files],
+                        top_k=RAG_TOP_K)
+                except Exception:  # noqa: BLE001 — grading must never break chat
+                    _corrective = {"chunks": [], "grade": "weak",
+                                   "answered": False}
+                rag_chunks = _corrective["chunks"] if _corrective["answered"] else []
+                _rag_refused = bool(_corrective["chunks"]) and not _corrective["answered"]
             finally:
                 stage_timings.stop("retrieval_ms")
-            if rag_chunks:
+            if _rag_refused:
+                file_context = (
+                    "[Insufficient evidence] The attached files do not "
+                    "contain evidence that answers this question "
+                    f"(retrieval grade: {_corrective['grade']}). Say so "
+                    "plainly and do not invent an answer from the files.")
+            elif rag_chunks:
                 file_context = "\n\n".join(
                     f"--- From {c['filename']} ---\n{c['text']}" for c in rag_chunks
                 )

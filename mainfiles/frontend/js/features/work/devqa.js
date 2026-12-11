@@ -131,6 +131,29 @@ export function renderDevQaPage(bodyEl) {
         <div id="rtOut" class="kn-mem-list">${EMPTY('No probe run yet.')}</div>
       </section>
       <section>
+        <h3>Review tools</h3>
+        <p class="settings-hint">Deterministic checks, nothing stored: does a diff match its
+        stated intent (keep / split / justify), does a dependency manifest have surface
+        footguns, and where did a retrieval answer go wrong (retrieval vs ranking vs
+        generation, with evidence).</p>
+        <input type="text" id="dqRvIntent" class="provider-key-input w-full" placeholder="Stated intent, e.g. fix null dereference in parser" aria-label="Stated intent">
+        <textarea id="dqRvDiff" class="provider-key-input w-full" rows="5" aria-label="Unified diff" placeholder="Paste a unified diff…"></textarea>
+        <div class="kn-mem-controls" style="margin-top:var(--space-4)">
+          <button type="button" class="btn-secondary" id="dqRvScopeBtn">Check scope</button>
+        </div>
+        <textarea id="dqRvManifest" class="provider-key-input w-full" rows="4" aria-label="Dependency manifest" placeholder="Paste requirements.txt…"></textarea>
+        <div class="kn-mem-controls" style="margin-top:var(--space-4)">
+          <button type="button" class="btn-secondary" id="dqRvDepBtn">Check dependencies</button>
+        </div>
+        <input type="text" id="dqRvQuery" class="provider-key-input w-full" placeholder="Retrieval question" aria-label="Retrieval question">
+        <textarea id="dqRvAnswer" class="provider-key-input w-full" rows="3" aria-label="Answer given" placeholder="Answer the system gave (optional)…"></textarea>
+        <div class="kn-mem-controls" style="margin-top:var(--space-4)">
+          <button type="button" class="btn-secondary" id="dqRvRagBtn">Diagnose retrieval</button>
+        </div>
+        <p class="settings-hint" id="dqRvStatus" role="status"></p>
+        <div id="dqRvOut" class="kn-mem-list">${EMPTY('No review run yet.')}</div>
+      </section>
+      <section>
         <h3>Service health</h3>
         <p class="settings-hint">Register a local service URL you run, then probe it. Uptime
         comes only from probes actually recorded — no history means unknown, not 100%.</p>
@@ -190,6 +213,39 @@ export function renderDevQaPage(bodyEl) {
     if (!lintPending) lintStatus.textContent = '';
     show('#dqLintOut', EMPTY(lintText.value.trim() ? 'Check this version of the text.' : 'No text checked yet.'));
     syncDraft();
+  });
+
+  // P3-75 review tools: scope / dependencies / retrieval diagnosis.
+  const rvOut = find('#dqRvOut');
+  const rvStatus = find('#dqRvStatus');
+  const rvShow = (html) => { rvOut.innerHTML = html; };
+  find('#dqRvScopeBtn').addEventListener('click', async () => {
+    try {
+      const data = await (await apiPost('/review/scope-creep', {
+        diff: find('#dqRvDiff').value, intent: find('#dqRvIntent').value,
+      })).json();
+      rvStatus.textContent = `Keep ${data.summary.keep} · split ${data.summary.split} · justify ${data.summary.justify}`;
+      rvShow(data.files.map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.verdict)}</strong> ${escapeHtml(f.path)}` +
+        `${f.flags.length ? ` — ${escapeHtml(f.flags.join(', '))}` : ''}</div>`).join('') || EMPTY('No files in diff.'));
+    } catch (err) { rvStatus.textContent = err?.message || String(err); }
+  });
+  find('#dqRvDepBtn').addEventListener('click', async () => {
+    try {
+      const data = await (await apiPost('/review/dependency-check', {
+        manifest: find('#dqRvManifest').value, kind: 'requirements',
+      })).json();
+      rvStatus.textContent = `${data.dependencies.length} dependencies · ${data.findings.length} finding(s)`;
+      rvShow(data.findings.map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.kind)}</strong> ${escapeHtml(f.detail)} ${escapeHtml(f.fix)}</div>`).join('') || EMPTY('No surface footguns found.'));
+    } catch (err) { rvStatus.textContent = err?.message || String(err); }
+  });
+  find('#dqRvRagBtn').addEventListener('click', async () => {
+    try {
+      const data = await (await apiPost('/review/rag-diagnosis', {
+        query: find('#dqRvQuery').value, answer: find('#dqRvAnswer').value, chunks: [],
+      })).json();
+      rvStatus.textContent = `Stage: ${data.stage} (${data.confidence} confidence)`;
+      rvShow(data.findings.map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.signal)}</strong> ${escapeHtml(f.detail)}<p class="settings-hint">${escapeHtml(f.fix)}</p></div>`).join(''));
+    } catch (err) { rvStatus.textContent = err?.message || String(err); }
   });
 
   // P3-5 red-team: run the guardrail probes and render the score +

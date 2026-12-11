@@ -167,9 +167,44 @@ export async function renderWritingStudio(bodyEl) {
         <div class="writing-output" data-ws-polish-preview hidden></div>
         <div data-ws-polish-list></div>
       </section>
+
+      <section class="writing-panel" aria-label="Reader pass">
+        <h4>Reader pass</h4>
+        <p class="settings-hint">A simulated-reader scaffold over your draft: what a skimmer
+          sees first, where attention is at risk passage by passage, and where a reader
+          may stop. Report only — it never rewrites a word, and it is not a real reader.</p>
+        <input type="text" class="provider-key-input" data-ws-reader-audience
+          placeholder="Who is it for? (e.g. backend engineers)" aria-label="Audience">
+        <textarea class="provider-key-input writing-textarea" data-ws-reader-input rows="6"
+          placeholder="Paste a draft here…" aria-label="Draft for reader pass"></textarea>
+        <div class="writing-actions">
+          <button class="btn-primary btn-sm" type="button" data-ws-reader-run>Run reader pass</button>
+        </div>
+        <div data-ws-reader-out role="status"></div>
+      </section>
     </div>`;
 
   const $ = (sel) => bodyEl.querySelector(sel);
+
+  // ---- 6. Reader pass (P3-75): report-only, never rewrites.
+  $('[data-ws-reader-run]').addEventListener('click', async () => {
+    const out = $('[data-ws-reader-out]');
+    const text = $('[data-ws-reader-input]').value;
+    if (!text.trim()) { out.innerHTML = '<p class="settings-hint">Paste a draft first.</p>'; return; }
+    try {
+      const data = await (await apiPost('/writing/first-reader', {
+        text, audience: $('[data-ws-reader-audience]').value,
+      })).json();
+      const rows = (data.attention || []).map((a) =>
+        `<div class="kn-mem-row"><strong>Passage ${a.passage}</strong> (${a.words} words)` +
+        `${a.flags.length ? ` — ${escapeHtml(a.flags.join(', '))}` : ''}` +
+        `<p class="settings-hint">${escapeHtml(a.preview)}</p></div>`).join('');
+      out.innerHTML = `<p class="settings-hint">Skim view: ${escapeHtml(data.skim.title || '(no title)')} · ` +
+        `${data.skim.word_count} words` +
+        `${data.quit_risk_passages.length ? ` · quit-risk passages: ${data.quit_risk_passages.join(', ')}` : ' · no quit-risk passages'}` +
+        `</p>${rows}<p class="settings-hint">${escapeHtml(data.note)}</p>`;
+    } catch (err) { showError(out, err); }
+  });
 
   // ---- 1. Clean pasted text
   $('[data-ws-purge-run]').addEventListener('click', async () => {

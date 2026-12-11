@@ -32,8 +32,8 @@ def validate_automation(trigger: str, action: str) -> str | None:
     valid_triggers = {"hourly", "daily", "weekly"}
     if trigger not in valid_triggers and not _is_cron(trigger):
         return f"Invalid trigger: {trigger}. Use hourly/daily/weekly or cron."
-    if action not in {"agent", "chat", "briefing", "backup"}:
-        return f"Invalid action: {action}. Use agent/chat/briefing/backup."
+    if action not in {"agent", "chat", "briefing", "backup", "dependency-brief"}:
+        return f"Invalid action: {action}. Use agent/chat/briefing/backup/dependency-brief."
     return None
 
 
@@ -228,7 +228,7 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             model_id = await default_model_id(db, user_id=user_id) or ""
         if model_id:
             recipient = recipient_for_model(model_id)
-    elif auto.action in ("chat", "briefing", "backup"):
+    elif auto.action in ("chat", "briefing", "backup", "dependency-brief"):
         # Deterministic actions: no model call by design.
         recipient_note = "no provider call"
 
@@ -267,6 +267,20 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                                       automation_id=auto_id, config=config)
             if not result.get("ok"):
                 raise RuntimeError(result.get("error") or "Backup failed.")
+        elif auto.action == "dependency-brief":
+            # P3-75 A5: scheduled dependency-release brief. Dry-run by
+            # design — ranks supplied release data, filters routine
+            # noise, delivers nothing without a configured channel.
+            from .review_tools import dependency_check, release_brief
+
+            check = dependency_check(str(config.get("manifest") or ""),
+                                     str(config.get("kind") or "requirements"))
+            brief = release_brief(list(config.get("releases") or []))
+            result = {"ok": True, "dry_run": True,
+                      "attention": len(brief["attention"]),
+                      "filtered": brief["filtered"],
+                      "manifest_findings": len(check["findings"]),
+                      "brief": brief["brief"]}
         else:
             return {"ok": False, "error": "Unknown action"}
     except Exception as exc:

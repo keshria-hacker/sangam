@@ -613,3 +613,99 @@ def close_client() -> None:
         SharedSystemClient.clear_system_cache()
     except Exception:
         logger.debug("could not clear chromadb system cache", exc_info=True)
+
+
+# ---------------------------------------------------------------------------
+# Corrective retrieval + typed refusal (Phase F P3-75, #37 A1/A2)
+# ---------------------------------------------------------------------------
+
+def grade_chunks(query: str, chunks: list[dict[str, Any]],
+                 threshold: float = 0.35) -> tuple[str, float]:
+    """Same rule as the knowledge route's grader (knowledge_routes
+    grade_results: score threshold + query-term coverage floor),
+    implemented here over hybrid_retrieval to avoid a route import."""
+    from .hybrid_retrieval import GRADE_MIN_COVERAGE, query_term_coverage
+
+    if not chunks:
+        return "weak", 0.0
+    top_chunk = max(chunks, key=lambda c: float(c.get("score") or 0.0))
+    top = float(top_chunk.get("score") or 0.0)
+    if top < threshold:
+        return "weak", top
+    text = top_chunk.get("text") or (
+        top_chunk.get("citation") or {}).get("excerpt") or ""
+    if query_term_coverage(query, text) <= GRADE_MIN_COVERAGE:
+        return "weak", top
+    return "strong", top
+
+
+def retrieve_corrective_chunks(query: str, file_ids: list[str],
+                               top_k: int = TOP_K) -> dict[str, Any]:
+    """Hybrid retrieval that grades itself and retries once with a
+    rewritten (content-terms) query when weak. Returns
+    {chunks, grade, top_score, retried, answered}. `answered` is the
+    typed-refusal gate: False when evidence is still weak after the
+    retry — the caller must refuse/insufficient-evidence rather than
+    ground an answer in weak chunks. Falls back to vector-only chunks
+    (graded by coverage) if hybrid retrieval returns nothing."""
+    from .hybrid_retrieval import tokenize
+
+    def rewrite_query(q: str) -> str:
+        terms = tokenize(q)
+        return " ".join(terms) if terms else q
+
+    chunks = retrieve_hybrid_chunks(query, file_ids, top_k=top_k)
+    retried = False
+    if chunks:
+        grade, top = grade_chunks(query, chunks)
+        if grade == "weak":
+            rewritten = rewrite_query(query)
+            if rewritten and rewritten != query:
+                retry = retrieve_hybrid_chunks(rewritten, file_ids,
+                                               top_k=top_k)
+                retried = True
+                if retry:
+                    retry_grade, retry_top = grade_chunks(query, retry)
+                    if retry_grade == "strong" or retry_top > top:
+                        chunks, grade, top = retry, retry_grade, retry_top
+        return {"chunks": chunks, "grade": grade, "top_score": top,
+                "retried": retried, "answered": grade == "strong"}
+    # Hybrid empty (index/keyword failure): vector-only fallback, still
+    # graded — coverage floor decides answered, score is distance-based
+    # so it is not compared against the hybrid threshold.
+    vector = retrieve_relevant_chunks(query, file_ids, top_k=top_k)
+    if not vector:
+        return {"chunks": [], "grade": "weak", "top_score": 0.0,
+                "retried": False, "answered": False}
+    from .hybrid_retrieval import GRADE_MIN_COVERAGE, query_term_coverage
+
+    best = max(query_term_coverage(query, c.get("text") or "")
+               for c in vector)
+    strong = best > GRADE_MIN_COVERAGE
+    return {"chunks": vector, "grade": "strong" if strong else "weak",
+            "top_score": round(best, 3), "retried": False,
+            "answered": strong}
+
+
+def validate_citations(citations: list[dict[str, Any]],
+                       chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Exact-quote citation check: every citation's quote must appear
+    verbatim in a retrieved chunk (optionally the named file/chunk).
+    Any invalid or missing citation makes the answer a refusal."""
+    if not citations:
+        return {"valid": False, "answered": False,
+                "reason": "no citations — an uncited answer is a refusal"}
+    checked = []
+    for cit in citations:
+        quote = str(cit.get("quote") or "").strip()
+        pool = chunks
+        if cit.get("file_id"):
+            pool = [c for c in chunks
+                    if str(c.get("file_id") or "") == str(cit["file_id"])]
+        ok = bool(quote) and any(quote in (c.get("text") or "")
+                                 for c in pool)
+        checked.append({**cit, "exact": ok})
+    valid = all(c["exact"] for c in checked)
+    return {"valid": valid, "answered": valid, "citations": checked,
+            "reason": "" if valid else
+            "a citation quote does not match the retrieved evidence verbatim"}
