@@ -20,6 +20,7 @@ import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
 
 console.log('[Module] library.js loaded');
 
@@ -1166,7 +1167,7 @@ async function loadMyPrompts(container) {
       <label>Title<input type="text" name="title" required maxlength="200" class="provider-key-input"></label>
       <label>Category<input type="text" name="category" maxlength="64" class="provider-key-input" placeholder="general"></label>
       <label>Tags (comma-separated)<input type="text" name="tags" class="provider-key-input" placeholder="review, code"></label>
-      <label>Prompt<textarea name="body" rows="4" required class="provider-key-input"></textarea></label>
+      <label>Prompt<textarea name="body" rows="4" required class="provider-key-input" placeholder="Use {{variable}} or {{variable=default}} — you will be asked to fill them in when you use the prompt."></textarea></label>
       <div class="hub-form-actions">
         <button type="submit" class="btn-primary btn-sm">Save prompt</button>
         <button type="button" class="btn-secondary btn-sm" data-prompt-cancel>Cancel</button>
@@ -1204,7 +1205,7 @@ async function loadMyPrompts(container) {
             <span class="lib-kind">${escapeHtml(p.category || 'general')}</span>
           </div>
           <pre class="lib-template-body">${escapeHtml(p.body.slice(0, 160))}${p.body.length > 160 ? '…' : ''}</pre>
-          <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}</div>
+          <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}${(p.variables || []).length ? ` · variables: ${escapeHtml(p.variables.map((v) => v.name).join(', '))}` : ''}</div>
           <div class="lib-card-foot">
             <button class="btn-secondary btn-sm" data-prompt-use>Use in chat</button>
             <button class="btn-secondary btn-sm" data-prompt-copy>Copy</button>
@@ -1217,13 +1218,17 @@ async function loadMyPrompts(container) {
         if (!prompt) return;
         card.querySelector('[data-prompt-use]')?.addEventListener('click', async () => {
           try {
-            await apiPost(`/prompts/${encodeURIComponent(prompt.id)}/use`, {});
+            // P7-11: fill {{variables}} first; cancel = no use counted.
+            const values = await fillPromptVariables(prompt.title, prompt.body);
+            if (values === null) return;
+            const used = await (await apiPost(
+              `/prompts/${encodeURIComponent(prompt.id)}/use`, { values })).json();
             const tabs = await import('../tabs/tabs.js');
             tabs.switchTab('main');
             const chat = await import('../chat/chat.js');
-            await chat.startNewChatWithText(prompt.body);
-          } catch {
-            showToast({ type: 'error', title: 'Could not open chat' });
+            await chat.startNewChatWithText(used.body);
+          } catch (err) {
+            showToast({ type: 'error', title: 'Could not open chat', message: err?.message });
           }
         });
         card.querySelector('[data-prompt-copy]')?.addEventListener('click', async () => {
@@ -1443,10 +1448,13 @@ function renderTemplates(wrap) {
       const t = all.find((x) => x.name === b.dataset.useTpl);
       if (!t) return;
       try {
+        const values = await fillPromptVariables(t.name, t.body);
+        if (values === null) return;
+        const { text } = renderPromptVariables(t.body, values);
         const tabs = await import('../tabs/tabs.js');
         tabs.switchTab('main');
         const chat = await import('../chat/chat.js');
-        await chat.startNewChatWithText(t.body);
+        await chat.startNewChatWithText(text);
       } catch {
         showToast({ type: 'error', title: 'Could not open chat' });
       }

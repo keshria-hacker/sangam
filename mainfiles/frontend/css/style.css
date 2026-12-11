@@ -3956,6 +3956,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .hub-tools-field legend{font-size:var(--text-meta); color:var(--text-tertiary); padding:0 var(--space-3);}
 .hub-tools-field .popover-check{padding:var(--space-3) var(--space-3);}
 .hub-form-actions{display:flex; gap:var(--space-4); margin-top:var(--space-2);}
+.prompt-var-field{display:block; margin-bottom:var(--space-5); text-align:left;}
+.prompt-var-field textarea{width:100%; margin-top:var(--space-2);}
 .hub-run{background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-12); padding:var(--space-9); margin-top:var(--space-10);}
 .hub-run h4{margin:0 0 var(--space-6);}
 .hub-run-input{display:flex; gap:var(--space-4); margin-bottom:var(--space-6);}

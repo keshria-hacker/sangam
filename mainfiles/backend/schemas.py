@@ -115,6 +115,9 @@ class ChatStreamRequest(BaseModel):
     # of the sources' own context_mode. See notebooks_routes.
     # notebook_chat_file_filter for the resolution rules.
     notebook_id: str | None = Field(default=None, max_length=32, description="Notebook whose sources scope this turn's RAG")
+    # P7-11: notes attached to this turn — full text injected as
+    # reference material (owner-scoped, capped server-side).
+    note_ids: list[str] = Field(default_factory=list, max_length=5, description="Max 5 attached notes per request")
     excluded_source_ids: list[str] = Field(default_factory=list, max_length=50, description="Notebook source ids excluded from this turn's RAG")
     # P4-G1 (G-08, D-P4G1-1): per-question watched-folder scope.
     # None/absent = unscoped (today's behaviour); a list (possibly

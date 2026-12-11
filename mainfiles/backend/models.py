@@ -648,6 +648,35 @@ class ArtifactVersion(Base):
     artifact: Mapped["Artifact"] = relationship(back_populates="versions")
 
 
+class ArtifactKVEntry(Base):
+    """One key-value entry owned by an artifact mini-app (P7-11).
+
+    Scoped to exactly one artifact and its owner: the bridge in the
+    sandboxed preview can only ever reach its own artifact's keys,
+    and the API re-checks ownership on every call. ``value_json`` is
+    validated JSON text (see backend/artifact_kv.py for caps).
+    """
+
+    __tablename__ = "artifact_kv_entries"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    artifact_id: Mapped[str] = mapped_column(
+        ForeignKey("artifacts.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(128))
+    value_json: Mapped[str] = mapped_column(Text)
+    value_bytes: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC))
+
+    __table_args__ = (
+        Index("ix_artifact_kv_unique", "artifact_id", "key", unique=True),
+    )
+
+
 class SavedChatArtifact(Base):
     """An account's saved revision of one generated artifact in a reply."""
 

@@ -455,6 +455,25 @@ async function viewNote(panel, path, noteId) {
           <strong>Backlinks (${links.length})</strong>
           ${links.length ? `<ul>${links.map((b) => `<li>${escapeHtml(b.title)}</li>`).join('')}</ul>` : '<p class="settings-hint">No notes link here yet.</p>'}
         </div>
+        <div class="kn-mem-controls">
+          <button class="btn-secondary btn-sm" id="nbAttachNoteBtn">Attach to chat</button>
+        </div>
+        <div id="nbRewriteBox">
+          <strong>AI rewrite</strong>
+          <p class="settings-hint">Select part of the note above to rewrite only that, or rewrite the whole note. Preview first — nothing changes until you apply.</p>
+          <div class="kn-mem-controls">
+            <select id="nbRewriteStyle" class="provider-key-input" aria-label="Rewrite style">
+              <option value="clearer">Clearer</option>
+              <option value="shorter">Shorter</option>
+              <option value="formal">Formal</option>
+              <option value="friendly">Friendly</option>
+              <option value="fix">Fix grammar</option>
+            </select>
+            <input type="text" id="nbRewriteInstruction" class="provider-key-input flex-1" placeholder="Extra instruction (optional)" aria-label="Extra rewrite instruction" maxlength="500">
+            <button class="btn-secondary btn-sm" id="nbRewriteBtn">Rewrite</button>
+          </div>
+          <div id="nbRewriteResult"></div>
+        </div>
         <div id="nbRenameBox">
           <strong>Rename note</strong>
           <div class="kn-mem-controls">
@@ -479,6 +498,67 @@ async function viewNote(panel, path, noteId) {
         previewBox.textContent = `Rename to "${newTitle}": will rewrite links in ${data.updates_count} note(s); ${dangling.length} dangling reference(s)${dangling.length ? ` — e.g. ${dangling[0].raw} in ${dangling[0].note_title}` : ''}.`;
       } catch (err) {
         previewBox.textContent = `Rename preview failed: ${errMessage(err)}`;
+      }
+    });
+    el(box, 'nbAttachNoteBtn').addEventListener('click', async () => {
+      try {
+        const chat = await import('../chat/chat.js');
+        if (!chat.attachNoteToChat(noteId)) {
+          showToast({ type: 'info', message: 'Up to 5 notes per message — send or clear some first.' });
+          return;
+        }
+        const tabs = await import('../tabs/tabs.js');
+        tabs.switchTab('main');
+        showToast({ type: 'success', message: `Note attached: ${note.title}` });
+      } catch (err) {
+        showToast({ type: 'error', message: `Attach failed: ${errMessage(err)}` });
+      }
+    });
+    el(box, 'nbRewriteBtn').addEventListener('click', async () => {
+      const resultBox = el(box, 'nbRewriteResult');
+      const selection = String(window.getSelection?.() || '');
+      const payload = {
+        style: el(box, 'nbRewriteStyle').value,
+        instruction: el(box, 'nbRewriteInstruction').value.trim(),
+        selection: selection && (note.content || '').includes(selection) ? selection : '',
+        apply: false,
+      };
+      resultBox.innerHTML = '<p class="settings-hint">Rewriting…</p>';
+      try {
+        const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}/rewrite`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })).json();
+        resultBox.innerHTML = `
+          <p class="settings-hint">${payload.selection ? 'Rewritten selection' : 'Rewritten note'} — preview only:</p>
+          <p data-nb-rewrite-text></p>
+          <div class="kn-mem-controls">
+            <button class="btn-primary btn-sm" id="nbRewriteApplyBtn">Apply rewrite</button>
+            <button class="btn-secondary btn-sm" id="nbRewriteDiscardBtn">Discard</button>
+          </div>`;
+        resultBox.querySelector('[data-nb-rewrite-text]').textContent = data.rewritten;
+        el(resultBox, 'nbRewriteDiscardBtn').addEventListener('click', () => {
+          resultBox.innerHTML = '';
+        });
+        el(resultBox, 'nbRewriteApplyBtn').addEventListener('click', async () => {
+          try {
+            // Apply the exact previewed text; the server validates
+            // the selection still exists before splicing.
+            await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}/rewrite`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...payload, apply: true, rewritten: data.rewritten }),
+            })).json();
+            showToast({ type: 'success', message: 'Rewrite applied' });
+            await viewNote(panel, path, noteId);
+            await loadNotes(panel, path);
+          } catch (err) {
+            showToast({ type: 'error', message: `Apply failed: ${errMessage(err)}` });
+          }
+        });
+      } catch (err) {
+        resultBox.innerHTML = `<p class="settings-hint">Rewrite failed: ${escapeHtml(errMessage(err))}</p>`;
       }
     });
     el(box, 'nbRenameApplyBtn').addEventListener('click', async () => {

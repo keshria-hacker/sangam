@@ -103,6 +103,8 @@ __all__ = [
     "notebook_chat_file_filter", "BUILTIN_TRANSFORMS",
     "list_transform_library", "seed_transform_library",
     "run_saved_transform",
+    # P7-11: attach-note picker + AI rewrite.
+    "list_all_notes", "rewrite_notebook_note",
 ]
 
 
@@ -913,6 +915,132 @@ async def get_notebook_note(
     await _get_notebook(db, user.id, nb_id)
     row = await _get_note(db, user.id, nb_id, note_id)
     return _note_out(row, with_links=True)
+
+
+@router.get("/notes")
+async def list_all_notes(
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=100, ge=1, le=200),
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """The caller's notes across every notebook (P7-11 attach picker).
+
+    Owner-scoped; ``q`` matches title/content. Content is truncated
+    to a preview — attaching sends the note id, and the chat route
+    loads the full text server-side.
+    """
+    stmt = (select(NotebookNote, Notebook.name)
+            .join(Notebook, Notebook.id == NotebookNote.notebook_id)
+            .where(NotebookNote.user_id == user.id))
+    if q and q.strip():
+        needle = f"%{q.strip().lower()}%"
+        from sqlalchemy import func, or_
+        stmt = stmt.where(or_(
+            func.lower(NotebookNote.title).like(needle),
+            func.lower(NotebookNote.content).like(needle)))
+    rows = (await db.execute(stmt.order_by(
+        desc(NotebookNote.created_at), desc(NotebookNote.id)).limit(limit))).all()
+    return {"notes": [
+        {"id": note.id, "notebook_id": note.notebook_id,
+         "notebook_name": nb_name, "title": note.title,
+         "preview": (note.content or "")[:240],
+         "created_at": note.created_at.isoformat() if note.created_at else None}
+        for note, nb_name in rows]}
+
+
+NOTE_REWRITE_STYLES = {
+    "clearer": "Rewrite for clarity: same meaning, plainer words, tighter sentences.",
+    "shorter": "Rewrite more concisely: keep every fact, cut filler.",
+    "formal": "Rewrite in a formal, professional tone.",
+    "friendly": "Rewrite in a warm, friendly tone.",
+    "fix": "Fix grammar, spelling and punctuation only; change nothing else.",
+}
+
+
+class NoteRewriteIn(BaseModel):
+    style: str = Field(default="clearer", max_length=32)
+    instruction: str = Field(default="", max_length=500)
+    # Exact substring of the note to rewrite; empty = whole note.
+    selection: str = Field(default="", max_length=50_000)
+    apply: bool = False
+    # The exact previewed rewrite to apply (no second model call, so
+    # what the user previewed is what lands). Editing one's own note
+    # is already allowed, so accepting the text is not a new power.
+    rewritten: str = Field(default="", max_length=100_000)
+
+
+@router.post("/notebooks/{nb_id}/notes/{note_id}/rewrite")
+async def rewrite_notebook_note(
+    nb_id: str, note_id: str, payload: NoteRewriteIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """AI-rewrite a note (or an exact selection of it) — P7-11.
+
+    Preview by default: returns the rewritten text and writes
+    nothing. ``apply=true`` splices the rewrite back (selection
+    replaced in place, first occurrence) only after a non-empty
+    model result; no configured model is an honest 503, never
+    fabricated text. A selection that is not in the note is a 422.
+    """
+    await _get_notebook(db, user.id, nb_id)
+    row = await _get_note(db, user.id, nb_id, note_id)
+    if payload.style not in NOTE_REWRITE_STYLES:
+        raise HTTPException(
+            status_code=422,
+            detail="style must be one of " + ", ".join(NOTE_REWRITE_STYLES))
+    original = payload.selection or (row.content or "")
+    if payload.selection and payload.selection not in (row.content or ""):
+        raise HTTPException(
+            status_code=422,
+            detail="The selected text is no longer in this note; "
+                   "reload the note and select again.")
+    if not original.strip():
+        raise HTTPException(status_code=422, detail="The note is empty; nothing to rewrite.")
+    if len(original) > 50_000:
+        raise HTTPException(
+            status_code=422,
+            detail="That text is over 50,000 characters; select a smaller part to rewrite.")
+    if payload.apply and payload.rewritten.strip():
+        rewritten = payload.rewritten.strip()
+        row.content = ((row.content or "").replace(payload.selection, rewritten, 1)
+                       if payload.selection else rewritten)
+        await db.commit()
+        await db.refresh(row)
+        await _rebuild_note_index(db, nb_id)
+        return {"note_id": row.id, "style": payload.style,
+                "original": original, "rewritten": rewritten,
+                "applied": True, "note": _note_out(row, with_links=True)}
+    instruction = NOTE_REWRITE_STYLES[payload.style]
+    if payload.instruction.strip():
+        instruction += f" Extra instruction from the user: {payload.instruction.strip()}"
+    rewritten = await extract_llm.complete_text(
+        db,
+        [{"role": "system",
+          "content": "You rewrite the user's note text. Return only the "
+                     "rewritten text, with no preamble or explanation. "
+                     "Preserve facts, names, numbers and [[wiki links]]."},
+         {"role": "user", "content": f"{instruction}\n\n--- TEXT ---\n{original}"}],
+        max_tokens=4000, user_id=user.id)
+    if rewritten is None:
+        raise HTTPException(
+            status_code=503,
+            detail="No model is configured. Link a provider model first, "
+                   "then try the rewrite again.")
+    rewritten = rewritten.strip()
+    if not rewritten:
+        raise HTTPException(
+            status_code=422, detail="The rewrite came back empty; the note was not changed.")
+    applied = False
+    if payload.apply:
+        row.content = ((row.content or "").replace(payload.selection, rewritten, 1)
+                       if payload.selection else rewritten)
+        await db.commit()
+        await db.refresh(row)
+        await _rebuild_note_index(db, nb_id)
+        applied = True
+    return {"note_id": row.id, "style": payload.style,
+            "original": original, "rewritten": rewritten,
+            "applied": applied, "note": _note_out(row, with_links=True)}
 
 
 class FromChatIn(BaseModel):

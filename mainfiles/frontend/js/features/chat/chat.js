@@ -82,6 +82,11 @@ let chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
 // picker above; resets on reload, never persisted per chat.
 let chatWatchedScope = null;
 
+// P7-11: notes attached to the next turn (full text injected
+// server-side). Module-level like the picker above; max 5, matching
+// the API cap. Cleared with the Sources panel's Clear button.
+let chatAttachedNoteIds = [];
+
 // P4-G1 (G-17, D-P4G1-6): the offline boundary line's text, or null
 // when there is nothing honest to say. `configured` is the
 // /settings/providers list (linked + non-legacy only — a legacy key
@@ -1314,7 +1319,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const { notebookId, excludedSourceIds } = chatNotebookPicker;
     btn.setAttribute('aria-expanded', String(Boolean(chatNotebookPickerPanel && !chatNotebookPickerPanel.hidden)));
     const scopedFolders = chatWatchedScope?.length || 0;
-    btn.title = scopedFolders
+    btn.title = chatAttachedNoteIds.length
+      ? `Knowledge sources — ${chatAttachedNoteIds.length} note(s) attached to the next message`
+      : scopedFolders
       ? `Knowledge sources — this question may use ${scopedFolders} watched folder(s)${notebookId ? ' plus the picked notebook' : ''}`
       : notebookId
         ? `Notebook sources — ${excludedSourceIds.length} source(s) excluded from this chat`
@@ -1448,6 +1455,48 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
+  // P7-11: attach-note checkboxes in the Sources panel.
+  async function renderNotePickerNotes(panel) {
+    const box = panel.querySelector('[data-note-picker-notes]');
+    if (!box) return;
+    box.innerHTML = '<p class="settings-hint">Loading notes…</p>';
+    try {
+      const data = await (await apiFetch('/notes?limit=100')).json();
+      const notes = data.notes || [];
+      if (!panel.isConnected) return;
+      if (!notes.length) {
+        box.innerHTML = '<p class="settings-hint">No notes yet — add some in Knowledge → Notebooks.</p>';
+        return;
+      }
+      box.innerHTML = notes.map((note) => `
+        <label class="settings-hint" style="display:flex;gap:var(--space-4);align-items:center;">
+          <input type="checkbox" data-note-picker-note="${escapeHtml(note.id)}"
+            ${chatAttachedNoteIds.includes(note.id) ? 'checked' : ''}
+            aria-label="Attach note ${escapeHtml(note.title)} to the next message">
+          <span class="kn-chip">note</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(note.title)}${note.notebook_name ? ` · ${escapeHtml(note.notebook_name)}` : ''}</span>
+        </label>`).join('');
+      box.querySelectorAll('[data-note-picker-note]').forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+          const id = checkbox.dataset.notePickerNote;
+          if (checkbox.checked) {
+            if (chatAttachedNoteIds.length >= 5) {
+              checkbox.checked = false;
+              showToast({ type: 'info', title: 'Up to 5 notes per message' });
+              return;
+            }
+            chatAttachedNoteIds = [...chatAttachedNoteIds, id];
+          } else {
+            chatAttachedNoteIds = chatAttachedNoteIds.filter((x) => x !== id);
+          }
+          updateSourcesButton();
+        });
+      });
+    } catch {
+      if (panel.isConnected) box.innerHTML = '<p class="settings-hint">Could not load notes.</p>';
+    }
+  }
+
   async function openNotebookSourcePicker() {
     const composer = elements.composer;
     if (!composer) return;
@@ -1467,7 +1516,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         <p class="settings-hint">Checked sources are shared with the AI for this chat; unchecked ones are excluded from retrieval. Sources already excluded in the notebook stay excluded.</p>
         <div data-nb-picker-sources></div>
         <p class="settings-hint">Watched folders: tick the folders this question may use. Once any folder is ticked, only ticked folders are used — files from unticked watched folders are left out, even if attached earlier. Nothing ticked means no folder scoping.</p>
-        <div data-watched-picker-sources></div>`;
+        <div data-watched-picker-sources></div>
+        <p class="settings-hint">Attach notes: tick up to 5 notes to include their full text with your next message.</p>
+        <div data-note-picker-notes></div>`;
       elements.fileChips?.after(panel);
       chatNotebookPickerPanel = panel;
       const select = panel.querySelector('#nbPickerSelect');
@@ -1481,6 +1532,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       panel.querySelector('#nbPickerClear').addEventListener('click', () => {
         chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
         chatWatchedScope = null;
+        chatAttachedNoteIds = [];
+        panel.querySelectorAll('[data-note-picker-note]').forEach((box) => {
+          box.checked = false;
+        });
         select.value = '';
         panel.querySelector('[data-nb-picker-sources]').innerHTML = '';
         panel.querySelectorAll('[data-watched-picker-source]').forEach((box) => {
@@ -1505,6 +1560,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         panel.querySelector('[data-nb-picker-sources]').innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
       }
       await renderWatchedPickerSources(panel);
+      await renderNotePickerNotes(panel);
     }
     panel.hidden = !wasHidden;
     updateSourcesButton();
@@ -2886,6 +2942,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // absent when unscoped so the turn is exactly today's.
       ...(chatWatchedScope?.length
         ? { watched_folder_ids: [...chatWatchedScope] } : {}),
+      // P7-11: attached notes for this turn (full text server-side).
+      ...(chatAttachedNoteIds.length
+        ? { note_ids: [...chatAttachedNoteIds] } : {}),
       ...(source ? { project_source: { project_id: source.project_id, kind: source.kind, id: source.id } } : {}),
       media_ids: mediaIds || [],
       ...(requireImageInput ? { require_image_input: true } : {}),
@@ -4400,6 +4459,15 @@ export const {
   attachStudioImage,
   focusMessage,
 } = createChatWorkspace(pinnedChatWorkspaceState, () => document.getElementById('chatView') || document);
+
+// P7-11: attach a note from elsewhere (Knowledge → Notebooks) to
+// the next chat turn. Returns false when the 5-note cap is full.
+export function attachNoteToChat(noteId) {
+  if (!noteId || chatAttachedNoteIds.includes(noteId)) return true;
+  if (chatAttachedNoteIds.length >= 5) return false;
+  chatAttachedNoteIds = [...chatAttachedNoteIds, noteId];
+  return true;
+}
 
 export function mountChatWorkspace(container, {
   tabId, chatId, modelId, tune, taskMode, onConversationChange, onModelChange, onTuneChange, onTaskModeChange,

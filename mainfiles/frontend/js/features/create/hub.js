@@ -21,6 +21,7 @@ import {
   tweakDefaults,
 } from '../../shared/tweaks.js';
 import { renderDataChart } from '../chat/data_chart.js';
+import { attachArtifactKV, buildArtifactSrcdoc, newKVNonce } from '../../shared/artifact_kv_bridge.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
 import { wireRevisionDiff } from './revision_diff.js';
@@ -56,6 +57,7 @@ const EDITOR_HINTS = {
   // P3-23: figure models are JSON — state variables, box parts, readouts.
   // The preview audits the model: an intersecting part or a readout that
   // disagrees with the model fails here, before it can be saved.
+  html: 'HTML page — runs sandboxed. Persist state with await sangam.kv.get(key) / set(key, value) / delete(key) / list(); values are JSON, scoped to this page only.',
   figure: 'Figure model (JSON) — state variables, isometric box parts, readouts from the same model. The preview runs the self-audit: intersecting parts or a mismatched readout fail before saving.',
 };
 const EDITOR_PLACEHOLDERS = {
@@ -561,7 +563,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         || (renderedContent === textarea.value && renderedLanguage === a.language)) return;
       renderedContent = textarea.value;
       renderedLanguage = a.language;
-      updatePreview(a.type, renderedContent, preview, renderedLanguage);
+      updatePreview(a.type, renderedContent, preview, renderedLanguage, a.id);
     };
     const doPreview = debounce(refreshPreview, 250);
     textarea.addEventListener('input', () => {
@@ -846,6 +848,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 // survive. Last-rendered args per preview element, so a panel change
 // can re-render the same content with new tweak values.
 const previewState = new WeakMap();
+const previewKVDispose = new WeakMap(); // P7-11 bridge listener per preview
 
 function tweakSurfaceFor(type) {
   return type === 'diagram' ? 'diagram' : type === 'code' ? 'artifact' : null;
@@ -876,7 +879,7 @@ function syncTweaksPanel(previewEl, type) {
     onApply: (values) => {
       setLiveTweaks(previewEl, surfaceId, values);
       const state = previewState.get(previewEl);
-      if (state) updatePreview(state.type, state.content, previewEl, state.language);
+      if (state) updatePreview(state.type, state.content, previewEl, state.language, state.artifactId);
     },
   }).catch(() => {
     delete slot.dataset.tweaksSurface;
@@ -884,8 +887,10 @@ function syncTweaksPanel(previewEl, type) {
   });
 }
 
-function updatePreview(type, content, previewEl, language) {
-  previewState.set(previewEl, { type, content, language });
+function updatePreview(type, content, previewEl, language, artifactId = null) {
+  previewState.set(previewEl, { type, content, language, artifactId });
+  previewKVDispose.get(previewEl)?.();
+  previewKVDispose.delete(previewEl);
   // P3-46: live tweak values for this surface (panel-owned; defaults
   // until the panel mounts and applies saved values). Tweaks only ever
   // restyle / re-lay-out the render — the artifact content is untouched.
@@ -919,8 +924,17 @@ function updatePreview(type, content, previewEl, language) {
       frame.className = 'create-html-frame';
       frame.setAttribute('sandbox', 'allow-scripts');
       frame.setAttribute('title', 'HTML preview');
-      frame.srcdoc = content;
-      previewEl.appendChild(frame);
+      // P7-11: saved pages get the KV bridge (parent-mediated,
+      // bound to this artifact id); the sandbox/CSP are unchanged.
+      if (artifactId) {
+        const nonce = newKVNonce();
+        frame.srcdoc = buildArtifactSrcdoc(content, nonce);
+        previewEl.appendChild(frame);
+        previewKVDispose.set(previewEl, attachArtifactKV(frame, artifactId, nonce));
+      } else {
+        frame.srcdoc = content;
+        previewEl.appendChild(frame);
+      }
     }
   } catch (err) {
     previewEl.innerHTML = `<p class="settings-hint">Preview error: ${escapeHtml(err?.message || String(err))}</p>`;

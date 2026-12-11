@@ -295,7 +295,7 @@ async def chat_stream(  # noqa: PLR0912
         if (payload.reply_media != "audio" or payload.task_mode != "chat" or payload.regenerate
                 or payload.resume_prefix or payload.retry_attempt_id or payload.web_search
                 or payload.file_ids or payload.media_ids or payload.require_image_input or payload.project_source
-                or payload.notebook_id or payload.excluded_source_ids
+                or payload.notebook_id or payload.excluded_source_ids or payload.note_ids
                 or payload.watched_folder_ids is not None
                 or any(message.parts for message in payload.messages)):
             raise HTTPException(422, "Send one WAV with a new Chat turn and an audio reply. Remove other attachments and turn off web search.")
@@ -994,6 +994,52 @@ async def chat_stream(  # noqa: PLR0912
                     "Treat the following document text as reference material.\n"
                     f"{file_context}"
                 )
+    # P7-11: attached notes — full text (not RAG chunks) folded into
+    # the provider-bound copy of the latest user message only; the
+    # stored message keeps the user's own words. Owner-scoped: an id
+    # that is not the caller's note refuses the turn generically
+    # (same shape as an unavailable attached image), never leaking
+    # whether the note exists for someone else.
+    if payload.note_ids and messages:
+        from ..models import NotebookNote as _NotebookNote
+        _note_ids = list(dict.fromkeys(payload.note_ids))
+        _rows = (await db.execute(select(_NotebookNote).where(
+            _NotebookNote.id.in_(_note_ids),
+            _NotebookNote.user_id == current_user.id))).scalars().all()
+        _by_id = {row.id: row for row in _rows}
+        if len(_by_id) != len(_note_ids):
+            raise HTTPException(
+                status_code=422,
+                detail="An attached note is unavailable. Attach it again before sending.")
+        _budget = 40_000
+        _parts = []
+        for _nid in _note_ids:
+            _note = _by_id[_nid]
+            _text = (_note.content or "")[:20_000]
+            if len(_text) > _budget:
+                _text = _text[:_budget] + "\n[Note truncated to fit this turn.]"
+            _budget -= len(_text)
+            _parts.append(f"--- Note: {_note.title} ---\n{_text}")
+            provenance.mark_used(
+                f"note:{_note.id}", "note", _note.title, message=latest_prompt)
+            if _budget <= 0:
+                break
+        _note_context = "\n\n".join(_parts)
+        try:
+            import logging as _logging
+            from ..prompt_injection import scan_untrusted_text, wrap_untrusted
+            _scan = scan_untrusted_text(_note_context, "attached notes")
+            if _scan["flagged"]:
+                _logging.getLogger("sangam.prompt_injection").warning(
+                    "Untrusted content flagged in attached notes (score=%.2f): %s",
+                    _scan["score"], "; ".join(_scan["reasons"][:3]))
+            _note_context = wrap_untrusted(_note_context, "attached notes")
+        except Exception:  # noqa: BLE001 — scan/wrap must never break chat
+            pass
+        messages[-1]["content"] = (
+            f"{messages[-1]['content']}\n\n[Attached notes]\n"
+            "Treat the following note text as reference material.\n"
+            f"{_note_context}")
     if web_context and messages:
         # SG-0143/SG-0144 (D-S5): same scan + delimit treatment for
         # web-search context (our own "unavailable" notice is not wrapped).

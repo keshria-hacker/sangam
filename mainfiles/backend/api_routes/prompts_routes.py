@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import SavedPrompt
+from ..prompt_variables import parse_variables, render_prompt
 from .common import router
 
 MAX_PROMPT_TITLE = 200
@@ -49,6 +50,7 @@ def _out(prompt: SavedPrompt) -> dict:
         "category": prompt.category or "general",
         "tags": _tags_out(prompt),
         "use_count": int(prompt.use_count or 0),
+        "variables": parse_variables(prompt.body),
         "created_at": prompt.created_at.isoformat() if prompt.created_at else None,
         "updated_at": prompt.updated_at.isoformat() if prompt.updated_at else None,
     }
@@ -144,18 +146,50 @@ async def delete_prompt(prompt_id: str, db: AsyncSession = Depends(get_db),
     return {"ok": True}
 
 
-@router.post("/prompts/{prompt_id}/use")
-async def use_prompt(prompt_id: str, db: AsyncSession = Depends(get_db),
-                     current_user=Depends(get_current_user)):
-    """Record one "Use in chat" insertion and return the body.
+class PromptRenderIn(BaseModel):
+    body: str = Field(min_length=1, max_length=MAX_PROMPT_BODY)
+    values: dict[str, str] | None = None
 
-    The frontend prefills a new chat with the returned body; the
-    count is the reuse signal, not a send — nothing is sent until the
+
+class PromptUseIn(BaseModel):
+    values: dict[str, str] | None = None
+
+
+@router.post("/prompts/render")
+async def render_prompt_body(payload: PromptRenderIn,
+                             current_user=Depends(get_current_user)):
+    """Render ``{{variables}}`` in an ad-hoc body (templates, preview).
+
+    Stateless: nothing is stored and no use is counted. Missing
+    required variables are named, never silently left or invented.
+    """
+    rendered, missing = render_prompt(payload.body, payload.values)
+    return {"body": rendered, "variables": parse_variables(payload.body),
+            "missing": missing}
+
+
+@router.post("/prompts/{prompt_id}/use")
+async def use_prompt(prompt_id: str, payload: PromptUseIn | None = None,
+                     db: AsyncSession = Depends(get_db),
+                     current_user=Depends(get_current_user)):
+    """Record one "Use in chat" insertion and return the rendered body.
+
+    ``{{variable}}`` placeholders are filled from ``values`` (defaults
+    apply when a value is absent); a missing required variable is a
+    422 naming it and does not count as a use. The frontend prefills
+    a new chat with the returned body; nothing is sent until the
     user submits the chat.
     """
     prompt = await _get_owned(prompt_id, current_user.id, db)
+    rendered, missing = render_prompt(
+        prompt.body, payload.values if payload else None)
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail="Fill in the prompt variables first: " + ", ".join(missing))
     prompt.use_count = int(prompt.use_count or 0) + 1
     await db.commit()
     await db.refresh(prompt)
-    return {"id": prompt.id, "title": prompt.title, "body": prompt.body,
+    return {"id": prompt.id, "title": prompt.title, "body": rendered,
+            "variables": parse_variables(prompt.body),
             "use_count": prompt.use_count}
