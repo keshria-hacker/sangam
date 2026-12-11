@@ -438,7 +438,11 @@ def test_ia_counts_match_architecture():
         # NOTE (coordinator, 2026-12-10): P3-66 added the Push
         # notifications section in Settings -> General, so
         # settings_custom_sections 20 -> 21 on the merged tree.
-        "settings_custom_sections": 21,
+        # NOTE (Phase 4 milestone, 2026-12-11): P4-A2 added the
+        # Model catalog section in Settings -> Models, so
+        # settings_custom_sections 21 -> 22; ARCHITECTURE.md §4.2
+        # updated in the same fix.
+        "settings_custom_sections": 22,
         "frontend_js_files": 122,
     }
     for key, want in expected.items():

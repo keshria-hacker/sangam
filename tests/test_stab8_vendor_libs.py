@@ -119,7 +119,11 @@ def test_markdown_csp_carries_no_cdn_origin():
     assert "style-src 'self' 'unsafe-inline'" in text
     assert "font-src 'self' data:" in text
     # The theme swap must point at the vendored themes, not the CDN.
-    assert "const base = 'js/vendor/highlight/';" in text
+    # P4-B2 removed markdown.js's inline theme swap (the `const base =
+    # 'js/vendor/highlight/'` block); the swap now lives in
+    # features/settings/appearance.js via CODE_THEME_URLS in
+    # shared/constants.js — pinned by
+    # test_code_theme_urls_are_local_and_exist below.
 
 
 def test_code_theme_urls_are_local_and_exist():

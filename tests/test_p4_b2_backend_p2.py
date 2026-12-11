@@ -43,7 +43,6 @@ from backend.config import settings  # noqa: E402
 from backend.contracts import redact_error_message  # noqa: E402
 from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.main import create_app  # noqa: E402
-from backend.memory import reset_memory_for_testing  # noqa: E402
 from backend.memory.entities import (  # noqa: E402
     entities_for_memory,
     link_memory_entities,
@@ -259,6 +258,7 @@ def test_live_recall_bench_contract():
     proc = subprocess.run(
         [sys.executable, "scripts/recall_benchmark.py", "--live"],
         cwd=str(_ROOT), capture_output=True, text=True, timeout=900,
+        check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     m = re.search(r"^top-1\s+(\d+)/(\d+)", proc.stdout, re.MULTILINE)

@@ -2948,8 +2948,8 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
   flex:1; min-width:0;
   background:var(--input-bg);
   /* D-P4-A2-3 (F-P1-05 family): --border-soft is nearly the same colour as
-     --input-bg (dark #2D2B27 vs #292825), so the field floated with no
-     visible edge. --border is the visible field edge, both themes. */
+     --input-bg in the dark theme, so the field floated with no visible
+     edge. --border is the visible field edge, both themes. */
   border:1px solid var(--border);
   border-radius:var(--radius-sm);
   padding:var(--space-3) var(--space-5);

@@ -39,6 +39,12 @@ high-contrast (1607,1613)->(1612,1618), accent overrides
 (1731,1748)->(1747,1758). Every waived literal and scrim verified
 present with identical content at its new line; hex total still 123,
 rgba total still 93 — no new hardcoded value was introduced.
+Pins re-based again at the Phase 4 milestone (2026-12-11): the
+P4-A1/A2/A3/A4 CSS edits shifted every token block, waived literal
+and scrim (token ranges are now the exact brace spans, verified by
+brace matching); P4-A2's comment had added two hex literals, reworded
+out in the same fix. Hex total still 123, rgba total still 93 — no
+new hardcoded value was introduced.
 """
 import re
 from pathlib import Path
@@ -68,7 +74,14 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # moved the two token blocks after 1600 again — high-contrast
 # (1607,1613)->(1612,1618), accent overrides (1731,1748)->(1747,1758);
 # contents verified identical, hex total still 123.
-TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (346, 351), (1612, 1618), (1747, 1758)]
+# Phase 4 milestone re-baseline (2026-12-11): the P4-A1/A2/A3/A4 CSS
+# edits shifted every token block — ranges are now the exact brace
+# spans (:root 15-108, light 111-178, dark 181-252, swatch 352-357,
+# high-contrast 1648-1654, accent/font overrides 1793-1810), verified
+# by brace matching; every waived literal and scrim verified present
+# with identical content at its new line (hex total still 123 once
+# P4-A2's comment hex pair was reworded out, rgba total still 93).
+TOKEN_RANGES = [(15, 108), (111, 178), (181, 252), (352, 357), (1648, 1654), (1793, 1810)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -119,18 +132,24 @@ def _contrast(a, b):
 # (3882->3916, 3883->3917) and the QR quiet zone +100 (4137->4237);
 # every literal verified present with identical content at its new
 # line, hex total still 123.
+# Phase 4 milestone re-baseline (2026-12-11): P4 CSS insertions moved
+# the gallery glyph +28 (653->681), the diagram block +36
+# (1653->1689, 1661->1697, 1662->1698, 1663->1699, 1664->1700), the
+# preview frames +67 (3916->3983, 3917->3984) and the QR quiet zone
+# +71 (4237->4308); every literal verified present with identical
+# content at its new line, hex total still 123.
 WAIVED_HEX = [
-    (653, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1653, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1653, "#222"),   # D-FIN-4-1 diagram text
-    (1661, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1662, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1662, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1663, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1664, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3916, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3917, "#fff"),   # D-FIN-4-2 React preview frame
-    (4237, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (681, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1689, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1689, "#222"),   # D-FIN-4-1 diagram text
+    (1697, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1698, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1698, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1699, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1700, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (3983, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3984, "#fff"),   # D-FIN-4-2 React preview frame
+    (4308, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -178,15 +197,19 @@ def test_no_hex_outside_token_blocks_except_waived():
 # shifted the four scrims after line 2500 by +16 (2586->2602,
 # 2764->2780, 2896->2912, 2906->2922); values identical, rgba total
 # still 93.
+# Phase 4 milestone re-baseline (2026-12-11): P4 CSS insertions moved
+# every scrim (649->677, 653->681, 966->997, 1081->1117, 2602->2648,
+# 2780->2828, 2912->2966, 2922->2976); values identical, rgba total
+# still 93.
 WAIVED_SCRIMS = [
-    (649, "rgba(0,0,0,.6)"),    # gallery gradient
-    (653, "rgba(0,0,0,.5)"),    # gallery icon button
-    (966, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1081, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2602, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2780, "rgba(10,10,12,.6)"),  # modal overlay
-    (2912, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2922, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (677, "rgba(0,0,0,.6)"),    # gallery gradient
+    (681, "rgba(0,0,0,.5)"),    # gallery icon button
+    (997, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1117, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2648, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2828, "rgba(10,10,12,.6)"),  # modal overlay
+    (2966, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2976, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 
@@ -220,7 +243,7 @@ def _file_icon_colours():
 
 def _light_text_primary():
     lines = _lines()
-    for i in range(112, 182):  # light theme block
+    for i in range(111, 179):  # light theme block
         m = re.search(r"--text-primary:(#[0-9A-Fa-f]{6})", lines[i - 1])
         if m:
             return m.group(1)
