@@ -99,7 +99,7 @@ export async function renderKnowledgeTab(bodyEl) {
       <div class="kn-header">
         <div class="kn-search-wrap">
           <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="search" id="knSearch" placeholder="Search knowledge (memories, documents, chats)" maxlength="200" autocomplete="off" aria-label="Search knowledge (memories, documents, chats)" aria-controls="knSearchResults">
+          <input type="search" id="knSearch" placeholder="Search knowledge…" maxlength="200" autocomplete="off" aria-label="Search knowledge (memories, documents, chats)" aria-controls="knSearchResults">
           <div class="kn-search-results hidden" id="knSearchResults" role="region" aria-label="Knowledge search results"></div>
         </div>
         <div class="kn-stats" id="knStats"></div>
@@ -294,11 +294,9 @@ export async function renderKnowledgeTab(bodyEl) {
             ${escapeHtml(s.label)}
           </button>`).join('')}
       </div>
-      <p class="settings-hint" id="knSectionDesc">${escapeHtml(SECTIONS[0].desc)}</p>
       <div id="knSubBody"></div>`;
   bodyEl.querySelector('#knMcp').insertAdjacentHTML('afterend', tabListHTML);
   const subBody = bodyEl.querySelector('#knSubBody');
-  const descEl = bodyEl.querySelector('#knSectionDesc');
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'knsection', show);
   const mountedSections = new Set();
 
@@ -340,7 +338,6 @@ export async function renderKnowledgeTab(bodyEl) {
   async function show(id) {
     const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
     tabs.select(section.id);
-    descEl.textContent = section.desc;
     if (mountedSections.has(section.id)) {
       // Phase 3 P3-15: a lazily-loaded section refreshes on revisit so
       // a list changed elsewhere (e.g. an override recorded via the

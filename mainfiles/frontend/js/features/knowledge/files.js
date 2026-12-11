@@ -488,7 +488,10 @@ export async function renderFilesWorkspace(body) {
       previous.disabled = page === 0;
       next.disabled = !pageStarts[page + 1];
       // R-55: no pager for an empty list.
-      previous.closest('nav').hidden = count === 0;
+      // D-P4-A3 (F-P2-17): no pager on a single page either — page 0
+      // with no next page known. Later pages keep Previous; a next page
+      // keeps Next.
+      previous.closest('nav').hidden = count === 0 || (page === 0 && !pageStarts[page + 1]);
       if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
         (list.querySelector('summary') || input).focus();
       }

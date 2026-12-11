@@ -420,12 +420,22 @@ async def list_artifacts(db: AsyncSession = Depends(get_db),
         )
     total = (await db.execute(
         select(func.count()).select_from(base.subquery()))).scalar() or 0
-    stmt = base.order_by(desc(Artifact.updated_at), Artifact.id).limit(params.limit).offset(params.offset)
-    arts = (await db.execute(stmt)).scalars().all()
+    # D-P4-A3-6 (F-P2-03): rows carry date + size. The size is the length
+    # of the current version's content, computed in SQL over the existing
+    # current-version subquery — no schema change, no extra round trip.
+    size_expr = func.coalesce(func.length(current_artifact_text()), 0)
+    stmt = (
+        base.add_columns(size_expr.label("size_bytes"))
+        .order_by(desc(Artifact.updated_at), Artifact.id)
+        .limit(params.limit)
+        .offset(params.offset)
+    )
+    rows = (await db.execute(stmt)).all()
     items = [
         {"id": a.id, "title": a.title, "type": a.type, "language": a.language,
-         "updated_at": a.updated_at.isoformat() if a.updated_at else None}
-        for a in arts
+         "updated_at": a.updated_at.isoformat() if a.updated_at else None,
+         "size_bytes": size_bytes}
+        for a, size_bytes in rows
     ]
     return {"artifacts": items, "pagination": paginate(items, total, params)["pagination"]}
 

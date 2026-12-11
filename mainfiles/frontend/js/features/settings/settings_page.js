@@ -334,11 +334,15 @@ function settingRow(def, opts = {}) {
   };
   right.appendChild(describedControl(def, refreshDot));
   const resetBtn = document.createElement('button');
-  resetBtn.className = 'icon-btn sp-reset-btn';
+  // D-P4-A3 (F-P2-14): the reset control carries a visible "Reset" label,
+  // not just an icon + title tooltip — an icon alone does not say what it
+  // does. The D-POL-2 show-when-meaningful rule (hover/focus/changed) is
+  // unchanged, so the label only appears where a reset is meaningful.
+  resetBtn.className = 'btn-secondary btn-sm sp-reset-btn';
   resetBtn.type = 'button';
   resetBtn.title = `Reset "${def.label}" to default`;
   resetBtn.setAttribute('aria-label', resetBtn.title);
-  resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i>';
+  resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i> Reset';
   resetBtn.addEventListener('click', () => {
     resetSetting(def.key);
     refreshRowControl(row, def);
@@ -443,6 +447,16 @@ export function renderSettingsPage(bodyEl) {
     return SETTINGS_SCHEMA.filter((s) => s.category === catId && isChanged(s)).length;
   }
 
+  // D-P4-A3 (F-P2-15): scroll-state fade for the category list, same
+  // pattern as the tab strip (syncTabStripOverflow). The flags are
+  // re-synced after every renderCats, which rebuilds the list.
+  function syncCatsOverflow() {
+    catsEl.dataset.overflowTop = catsEl.scrollTop > 0 ? '1' : '0';
+    catsEl.dataset.overflowBottom =
+      catsEl.scrollTop + catsEl.clientHeight < catsEl.scrollHeight - 1 ? '1' : '0';
+  }
+  catsEl.addEventListener('scroll', syncCatsOverflow, { passive: true });
+
   function renderCats() {
     const focused = catsEl.contains(document.activeElement) ? document.activeElement : null;
     const focusedCategory = focused?.dataset.cat;
@@ -488,12 +502,17 @@ export function renderSettingsPage(bodyEl) {
       b.dataset.cat = c.id;
       if (c.id === activeCategory && !query) b.setAttribute('aria-current', 'page');
       const n = countChanged(c.id);
+      // D-P4-A3 (F-P2-05): the count is settings changed from their
+      // defaults in this category (e.g. 1 after switching theme) — say
+      // so in the tooltip and the button's accessible name, not just "1".
       b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}"></i><span>${escapeHtml(c.label)}</span>`
-        + (n ? `<span class="sp-cat-count" title="${n} changed">${n}</span>` : '');
+        + (n ? `<span class="sp-cat-count" title="${n} setting${n === 1 ? '' : 's'} changed from default">${n}</span>` : '');
+      if (n) b.setAttribute('aria-label', `${c.label} — ${n} setting${n === 1 ? '' : 's'} changed from default`);
       b.addEventListener('click', () => showCategory(c.id));
       catsEl.appendChild(b);
       if (focusedCategory === c.id) b.focus({ preventScroll: true });
     }
+    syncCatsOverflow();
   }
 
   function showCategory(category, sectionId, selector) {

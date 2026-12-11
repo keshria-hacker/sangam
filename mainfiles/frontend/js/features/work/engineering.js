@@ -41,7 +41,10 @@ export async function renderEngineeringPage(bodyEl) {
     </section>
     <section class="library" aria-labelledby="specTitle">
       <h2 id="specTitle">Spec workflow</h2>
-      <p class="settings-hint">Per-project specs (reference #14, adapted): constitution → spec → plan → tasks as versioned spec artifacts in the project, then a convergence loop that re-runs the project's checks until the report says converged — the report is saved as a versioned artifact too. Bugs live in the project-local Bugs folder and decided ideas as Ideas artifacts, on the same pipeline. Start one from chat with /spec.</p>
+      <p class="settings-hint">Per-project specs: constitution → spec → plan → tasks, with checks re-run until they converge. Start one from chat with /spec.</p>
+      <details class="advanced-section"><summary>How specs are stored</summary>
+      <p class="settings-hint">Each stage is a versioned spec artifact in the project (adapted from reference #14), and the convergence report is saved as one too. Bugs live in the project-local Bugs folder and decided ideas as Ideas artifacts, on the same pipeline.</p>
+      </details>
       <label>Project
         <select id="specProjectSelect" aria-label="Project for specs">
           <option value="">Choose a project…</option>

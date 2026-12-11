@@ -2649,6 +2649,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             document_recovery_setting.uncheck()
             expect(document_recovery_setting).not_to_be_checked()
             assert _document_draft_recovery_enabled(page) is False
+            # D-P4-A3-2 (F-P2-07): the new-chat memory default lives in
+            # Knowledge & Memory now, not Privacy & Data.
+            settings.get_by_role('button', name='Knowledge & Memory').click()
             new_chat_memory_default = settings.get_by_role('checkbox', name='Use saved memory in new chats')
             expect(new_chat_memory_default).to_be_checked()
             with page.expect_response(lambda response: response.url.endswith('/api/user/settings')
@@ -2665,6 +2668,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                                       and response.request.method == 'PUT') as restored_default:
                 new_chat_memory_default.press('Space')
             assert restored_default.value.ok
+            settings.get_by_role('button', name='Privacy & Data').click()
             privacy.get_by_text('Review archived conversations', exact=True).click()
             expect(privacy.get_by_text('No archived conversations are due for review.')).to_be_visible()
             privacy.get_by_role('button', name='Manage services').press('Enter')

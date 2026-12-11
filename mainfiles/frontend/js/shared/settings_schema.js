@@ -136,6 +136,9 @@ export const SETTINGS_SCHEMA = [
   // ---- Knowledge & Memory ----
   { key: 'memoryAutoExtract', label: 'Auto-extract memories', description: 'Save important facts from conversations.', type: 'boolean',
     default: true, category: 'knowledge' },
+  { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
+    description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
+    type: 'boolean', default: true, category: 'knowledge' },
 
   // ---- Research ----
   { key: 'webSearchEnabled', label: 'Web search', description: 'Allow current web results to be added to research and chat responses.', type: 'boolean',
@@ -183,9 +186,9 @@ export const SETTINGS_SCHEMA = [
     default: 'general', category: 'writing' },
 
   // ---- Privacy ----
-  { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
-    description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
-    type: 'boolean', default: true, category: 'privacy' },
+  // D-P4-A3-2 (F-P2-07): "Use saved memory in new chats" lives in
+  // Knowledge & Memory now — it is a memory preference, not a privacy
+  // control; the key and stored value are unchanged, only the grouping.
   { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys.', type: 'boolean',
     default: false, category: 'privacy' },
 

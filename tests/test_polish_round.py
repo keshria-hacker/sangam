@@ -199,9 +199,17 @@ def test_r53_media_recent_jobs():
 
 
 def test_r41_settings_sidebar_scroll_cue():
-    """D-POL-7 (R-41): the Settings category list has a fade + thin scrollbar."""
+    """D-POL-7 (R-41), completed by D-P4-A3-5 (F-P2-15): the Settings
+    category list fades on the scrolled edge only, driven by scroll
+    state — the static 20px fade never signalled anything once the
+    list was scrolled a full item."""
     text = CSS.read_text()
-    assert "mask-image:linear-gradient(180deg, transparent, black 20px" in text
+    assert '.sp-cats[data-overflow-top="1"]{mask-image:linear-gradient(180deg, transparent, black 24px, black 100%);}' in text
+    assert '.sp-cats[data-overflow-bottom="1"]{mask-image:linear-gradient(180deg, black, black calc(100% - 24px), transparent);}' in text
+    assert "scrollbar-width:thin" in text
+    settings = _read("mainfiles/frontend/js/features/settings/settings_page.js")
+    assert "syncCatsOverflow" in settings
+    assert "dataset.overflowTop" in settings
 
 
 def test_r44_new_chat_in_open_drawer():

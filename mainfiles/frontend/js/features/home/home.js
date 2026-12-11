@@ -162,19 +162,19 @@ export async function renderHome(bodyEl) {
   // D-POL-14 (R-27b, variant B): the two stacked one-line empty states
   // collapse to one. When recent work AND attention are both empty,
   // the Continue section carries the single combined line and the
-  // Needs-attention section hides entirely; when either has content,
-  // each section reports its own state as before.
+  // Needs-attention section hides entirely.
+  // D-P4-A3 (F-P2-08): the section also hides whenever attention is
+  // empty on its own — the one-liner next to real content reads as
+  // filler. It returns the moment a suggestion appears.
   function syncHomeEmpty() {
     const recentEmpty = !recentEl.querySelector('[data-chat], [data-job]');
     const suggEmpty = !suggestionsEl.querySelector('[data-suggestion]');
     const suggSection = suggestionsEl.closest('.home-section');
+    if (suggSection) suggSection.hidden = suggEmpty;
     if (recentEmpty && suggEmpty) {
       recentEl.innerHTML = '<p class="home-empty">Nothing yet — your recent chats, runs and anything needing you will land here.</p>';
-      if (suggSection) suggSection.hidden = true;
-    } else {
-      if (suggSection) suggSection.hidden = false;
-      if (recentEmpty) recentEl.innerHTML = '<p class="home-empty">Nothing yet — start a chat or run an agent above.</p>';
-      if (suggEmpty) suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
+    } else if (recentEmpty) {
+      recentEl.innerHTML = '<p class="home-empty">Nothing yet — start a chat or run an agent above.</p>';
     }
   }
   const dismissedKey = 'sangam-dismissed-suggestions';
@@ -183,7 +183,6 @@ export async function renderHome(bodyEl) {
     const { suggestions } = await (await apiFetch('/suggestions')).json();
     const visible = (suggestions || []).filter((s) => !dismissed.has(s.id));
     if (!visible.length) {
-      suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
       syncHomeEmpty();
     } else {
       suggestionsEl.innerHTML = visible.map((s) => `
@@ -222,7 +221,7 @@ export async function renderHome(bodyEl) {
         });
       });
     }
-  } catch { /* offline — hide the section quietly */ suggestionsEl.innerHTML = ''; }
+  } catch { /* offline — hide the section quietly */ suggestionsEl.innerHTML = ''; syncHomeEmpty(); }
 
   // --- Setup status: provider check ---
   const setupEl = bodyEl.querySelector('#homeSetup');

@@ -20,7 +20,7 @@
  */
 import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, formatBytes } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../shared/artifact_preview.js';
@@ -135,7 +135,7 @@ export function renderRunsTab(bodyEl) {
         <p class="settings-hint">Hand a big task to a coordinator: it splits the work across worker runs, each in its own git worktree of a repo in your workspace, then merges the results back here with per-worker attribution. Worktrees are removed after the merge unless you keep them.</p>
         <form class="artifact-filters" aria-label="Start a crew run" data-crew-form>
           <label>Task
-            <input type="text" name="task" id="crewTask" class="provider-key-input" maxlength="4000" required placeholder="Add a farewell helper beside greet">
+            <input type="text" name="task" id="crewTask" class="provider-key-input" maxlength="4000" required placeholder="e.g. Add a farewell helper">
           </label>
           <label>Repo in workspace
             <input type="text" name="repo" id="crewRepo" class="provider-key-input" maxlength="500" required placeholder="demo-repo">
@@ -156,7 +156,7 @@ export function renderRunsTab(bodyEl) {
         <p class="settings-hint">Run a staged team pipeline: plan → spec → execute → verify → fix (bounded loop). A Lookout pre-flight scan runs first; a blocked briefing needs your explicit confirmation below.</p>
         <form class="artifact-filters" aria-label="Start a team run" data-team-form>
           <label>Briefing
-            <textarea name="briefing" id="teamBriefing" class="provider-key-input" rows="3" maxlength="8000" required placeholder="Add a farewell helper beside greet"></textarea>
+            <textarea name="briefing" id="teamBriefing" class="provider-key-input" rows="3" maxlength="8000" required placeholder="e.g. Add a farewell helper"></textarea>
           </label>
           <label>Team
             <select name="team" id="teamSelect" class="provider-key-input" aria-label="Team for the pipeline run">
@@ -168,7 +168,7 @@ export function renderRunsTab(bodyEl) {
           </label>
           <label><input type="checkbox" name="persistent"> Persistent mode (keep going until the goal is met or you stop it)</label>
           <label>Evidence goals — persistent mode only, one per line
-            <textarea name="criteria" id="teamCriteria" class="provider-key-input" rows="2" maxlength="4000" placeholder="Add the helper -> verify: the new test passes"></textarea>
+            <textarea name="criteria" id="teamCriteria" class="provider-key-input" rows="2" maxlength="4000" placeholder="e.g. Add helper -&gt; verify: test passes"></textarea>
           </label>
           <p class="settings-hint">Persistent mode needs at least one evidence goal above, written as “Step -&gt; verify: check”. Without a goal the run cannot start in persistent mode.</p>
           <label><input type="checkbox" name="lookout_confirmed"> Proceed even if Lookout blocks this briefing</label>
@@ -1929,18 +1929,25 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
     const empty = filters.type || filters.query ? 'No artifacts match these filters.'
       : 'No artifacts yet. Create one from the Create hub or an agent run.';
     results.innerHTML = listHtml(arts, empty,
-      (a) => `${escapeHtml(a.title)} ${stateBadge(a.type)}
+      (a) => {
+        // D-P4-A3-6 (F-P2-03): one primary action per row (Preview); the
+        // rest are de-emphasised secondary buttons, Delete an icon-only
+        // danger button. Rows carry their updated date + size.
+        const meta = [runDate(a.updated_at), formatBytes(a.size_bytes ?? 0)].filter(Boolean).join(' · ');
+        return `${escapeHtml(a.title)} ${stateBadge(a.type)}
+        <span class="settings-hint">${meta}</span>
         <button type="button" class="btn" data-art-view="${escapeHtml(a.id)}" aria-expanded="false" aria-label="Preview artifact ${escapeHtml(a.title)}">Preview</button>
-        <button type="button" class="btn" data-art-download="${escapeHtml(a.id)}" aria-label="Download artifact ${escapeHtml(a.title)}">Download</button>
-        <button type="button" class="btn" data-art-share="${escapeHtml(a.id)}" aria-label="Share artifact ${escapeHtml(a.title)}" aria-haspopup="dialog">Share link</button>
-        <button type="button" class="btn" data-art-open="${escapeHtml(a.id)}" aria-label="Open artifact ${escapeHtml(a.title)} in Documents">Open in Documents</button>
-        <button type="button" class="btn" data-art-delete="${escapeHtml(a.id)}" aria-label="Delete artifact ${escapeHtml(a.title)}">Delete</button>
+        <button type="button" class="btn-secondary btn-sm" data-art-download="${escapeHtml(a.id)}" aria-label="Download artifact ${escapeHtml(a.title)}">Download</button>
+        <button type="button" class="btn-secondary btn-sm" data-art-share="${escapeHtml(a.id)}" aria-label="Share artifact ${escapeHtml(a.title)}" aria-haspopup="dialog">Share link</button>
+        <button type="button" class="btn-secondary btn-sm" data-art-open="${escapeHtml(a.id)}" aria-label="Open artifact ${escapeHtml(a.title)} in Documents">Open in Documents</button>
+        <button type="button" class="btn-secondary btn-sm hub-danger" data-art-delete="${escapeHtml(a.id)}" aria-label="Delete artifact ${escapeHtml(a.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         <div data-art-preview="${escapeHtml(a.id)}" role="region"
              aria-label="Artifact preview for ${escapeHtml(a.title)}" tabindex="-1" hidden>
           <p class="settings-hint sr-only" role="status" data-preview-status></p>
           <div data-preview-body></div>
           <button type="button" class="btn-secondary btn-sm" data-preview-close>Close preview</button>
-        </div>`);
+        </div>`;
+      });
     status.textContent = '';
     results.querySelectorAll('[data-art-view]').forEach((b) => {
       const preview = b.parentElement.querySelector('[data-art-preview]');

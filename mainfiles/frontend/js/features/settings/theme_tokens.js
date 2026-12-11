@@ -97,7 +97,9 @@ export function renderThemeTokensSection(container) {
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-palette"></i> Theme Studio</h3>
     <p class="settings-hint">Design your theme: pick colours and corner radii, see them live on the preview below, and save named themes to come back to.</p>
+    <details class="advanced-section"><summary>Accepted formats</summary>
     <p class="settings-hint">Colours accept #rgb, #rrggbb, rgb(), rgba(), hsl() or hsla(); radii accept px or rem (up to 999px). Setting an accent derives its soft variant and text-on-accent automatically unless you set those too. Overrides apply immediately and survive theme switches; clearing one restores the theme default.</p>
+    </details>
     <div class="studio-preview" data-studio-preview aria-label="Theme preview">
       <button type="button" class="btn-primary">Accent button</button>
       <div class="studio-preview-card">Card <span class="studio-preview-muted">muted text</span></div>

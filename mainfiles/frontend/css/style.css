@@ -503,10 +503,13 @@ a{color:var(--accent);}
   padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:60px;
 }
 .ds-brief-row textarea:focus{outline:none; border-color:var(--accent);}
+/* D-P4-A3 (F-P2-09): the log sizes to its content instead of stretching
+   the left pane to the preview's height (same pattern as .ca-log, D-P4-A2-4).
+   It grows with steps up to the cap, then scrolls. */
 .ds-log{
-  flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-5);
+  overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-5);
   background:var(--surface-sunken); border:1px solid var(--border-soft);
-  border-radius:var(--radius-sm); padding:var(--space-7); min-height:150px;
+  border-radius:var(--radius-sm); padding:var(--space-7); min-height:0; max-height:480px;
 }
 .ds-refine-row{display:flex; gap:var(--space-5);}
 .ds-refine-row input{flex:1; min-width:0;}
@@ -519,6 +522,10 @@ a{color:var(--accent);}
 .ds-preview-empty{padding:var(--space-10) var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-sm);}
 /* D-POL-2 (R-21): while the preview is empty the iframe is hidden so the
    viewport is one modest empty state, not a vast blank rectangle. */
+/* D-P4-A3 (F-P2-09): the empty viewport also collapses to its message
+   instead of holding a 400px min-height; it grows again the moment a
+   design loads (data-empty flips to false). */
+.ds-preview-viewport[data-empty="true"]{flex:none; min-height:0;}
 .ds-preview-viewport[data-empty="true"] .ds-frame{display:none;}
 .ds-examples{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
 .ds-examples .settings-hint{margin:0;}
@@ -593,7 +600,11 @@ a{color:var(--accent);}
 .ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
 /* D-POL-2 (R-11): baseline alignment so the TDD tag sits on the
    text baseline instead of floating above the checkbox line. */
+/* D-P4-A3 (F-P2-19): the tag still rode high — the global .settings-hint
+   negative top margin (calc(var(--space-3) * -1)) lifts the span above
+   the baseline despite align-items:baseline. Reset the margin here. */
 .ca-tdd{display:flex; align-items:baseline; gap:var(--space-3); font-size:var(--text-meta); color:var(--text-secondary); cursor:pointer;}
+.ca-tdd .settings-hint{margin:0;}
 /* D-P4-A2-4 (F-P1-09): the inspector log sizes to its content instead of
    stretching to fill the column (the old flex:1 made an empty ~190px box).
    It grows with steps up to the cap, then scrolls; the first-run hint is
@@ -1713,6 +1724,10 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .response-outline summary{cursor:pointer;}
 .response-outline ul{display:flex; gap:var(--space-3); flex-wrap:wrap; list-style:none; padding:0;}
 .artifact-pages{display:flex; gap:var(--space-4); flex-wrap:wrap; margin-block:var(--space-4);}
+/* D-P4-A3 (F-P2-17): .artifact-pages sets display:flex, which outranks
+   the UA [hidden] rule — the R-55 pager hide never actually hid the nav.
+   Same class of bug as the #runHistory rule below it. */
+.artifact-pages[hidden]{display:none;}
 #runHistory .artifact-pages[hidden]{display:none;}
 #runHistory [data-history-retry][aria-disabled="true"]{opacity:.55; cursor:wait;}
 .files-workspace,.files-workspace details,.files-workspace .artifact-pages > *,
@@ -1740,6 +1755,12 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .chat-instructions-dialog [data-chat-memory] label{display:block;}
 .artifact-filters{display:flex; gap:var(--space-4); align-items:end; flex-wrap:wrap; margin-block:var(--space-4);}
 .artifact-filters label:has(select),.artifact-filters label:has(input[type="search"]){display:grid; gap:var(--space-2);}
+/* D-P4-A3-6 (F-P2-03): artifact rows are a plain list, not a bulleted
+   one — the `listHtml` `<ul>` is shared with run lists, so the rule is
+   scoped to the artifact results container, not the helper. */
+[data-artifact-results] ul{list-style:none; margin:0; padding:0;}
+[data-artifact-results] li{padding:var(--space-5) 0; border-bottom:1px solid var(--border-soft);}
+[data-artifact-results] li:last-child{border-bottom:none;}
 .assistant-response th, .assistant-response td {
   padding: var(--space-5) var(--space-7); text-align: left; border-bottom: 1px solid var(--border-soft);
   vertical-align: top;
@@ -2799,6 +2820,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .token-counter.warning{color:var(--warning); border-color:color-mix(in srgb, var(--warning) 35%, transparent); background:var(--warning-soft);}
 .token-counter.danger{color:var(--danger); border-color:color-mix(in srgb, var(--danger) 35%, transparent); background:var(--danger-soft);}
+/* D-P4-A3-4 (F-P2-11): the info mark on the estimate button. */
+.token-counter .fa-circle-info{font-size:var(--text-label); color:var(--text-tertiary);}
 
 /* ---------- Modals ---------- */
 .modal-overlay{
@@ -2911,6 +2934,9 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 @keyframes voicePulse{0%,100%{opacity:1;}50%{opacity:.45;}}
 .voice-settings-row{display:flex; align-items:center; justify-content:space-between; gap:var(--space-6); margin-top:var(--space-5);}
 .voice-settings-row .switch-label{font-size:var(--text-sm); color:var(--text-secondary);}
+/* D-P4-A3 (F-P2-06): engine status is a short list, not run-on fragments. */
+.voice-status-list{list-style:none; margin:0 0 var(--space-4); padding:0; display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm); color:var(--text-secondary);}
+.voice-status-list strong{color:var(--text-primary); font-weight:600;}
 .provider-status-row{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-2); flex-wrap:wrap;}
 .provider-status-row .provider-dot{width:8px; height:8px;}
 .provider-status-row .provider-label{font-size:var(--text-sm); flex:1;}
@@ -3492,10 +3518,17 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .sp-search{position:relative;}
 .sp-search i{position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--text-tertiary); font-size:var(--text-meta); pointer-events:none;}
 .sp-search input{padding-left:var(--space-15); width:100%;}
-/* D-POL-7 (R-41): the Settings category list gets the same scroll
-   cue as the tab strip — a fade at the cut edges plus a visible thin
-   scrollbar, so the top item is never silently half-cut. */
-.sp-cats{display:flex; flex-direction:column; gap:var(--space-1); overflow-y:auto; scrollbar-width:thin; mask-image:linear-gradient(180deg, transparent, black 20px, black calc(100% - 20px), transparent); padding-top:var(--space-2);}
+/* D-POL-7 (R-41) + D-P4-A3 (F-P2-15): the Settings category list gets
+   the same scroll cue as the tab strip — a fade at the cut edges plus a
+   visible thin scrollbar. The static 20px fade never signalled anything
+   once the list was scrolled a full item (the first visible item sits
+   below the fade zone), so the fade is now scroll-state-driven, exactly
+   like the tab strip: edge flags set by syncCatsOverflow() in
+   settings_page.js, mask only where there is more to scroll to. */
+.sp-cats{display:flex; flex-direction:column; gap:var(--space-1); overflow-y:auto; scrollbar-width:thin; padding-top:var(--space-2);}
+.sp-cats[data-overflow-top="1"]{mask-image:linear-gradient(180deg, transparent, black 24px, black 100%);}
+.sp-cats[data-overflow-bottom="1"]{mask-image:linear-gradient(180deg, black, black calc(100% - 24px), transparent);}
+.sp-cats[data-overflow-top="1"][data-overflow-bottom="1"]{mask-image:linear-gradient(180deg, transparent, black 24px, black calc(100% - 24px), transparent);}
 .sp-cat{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-6); border:none; background:transparent; border-radius:var(--radius-sm); color:var(--text-secondary); font-size:var(--text-sm); cursor:pointer; text-align:left;}
 .sp-cat i{width:16px; text-align:center; color:var(--text-tertiary);}
 .sp-cat:hover{background:var(--bg-hover); color:var(--text-primary);}
@@ -3543,12 +3576,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .sp-setting-right select{min-width:160px;}
 .sp-setting-right input[type="text"]{min-width:200px;}
 .sp-number{width:100px;}
-/* D-POL-2 (R-40): the per-row reset icon is contextual, not permanent
-   furniture — hidden at default (nothing to reset), shown on row
-   hover/focus and whenever the row differs from its default (the
-   changed-dot is visible). Its title/aria-label ("Reset \"X\" to
-   default") already names the action; showing it only where a reset
-   is meaningful is what makes it legible. */
+/* D-POL-2 (R-40) + D-P4-A3 (F-P2-14): the per-row reset is contextual,
+   not permanent furniture — hidden at default (nothing to reset), shown
+   on row hover/focus and whenever the row differs from its default (the
+   changed-dot is visible). It carries a visible "Reset" label, not just
+   an icon + title tooltip. */
 .sp-reset-btn{opacity:0;}
 .sp-setting-row:hover .sp-reset-btn,.sp-setting-row:focus-within .sp-reset-btn,.sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:.55;}
 .sp-reset-btn:hover{opacity:1;}
@@ -3864,8 +3896,14 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .hub-section-title{font-size:var(--text-meta); text-transform:uppercase; letter-spacing:.06em; color:var(--text-tertiary); margin:var(--space-10) 0 var(--space-5);}
 /* D-POL-5 (R-20b): the three Pipeline tools are separate sections, not one
    run-on page; the Diagram/Subtitles textareas are work-sized, not 420px. */
+/* D-P4-A3 (F-P2-10): the dividers did not read as separation, so each tool
+   is now its own bordered card with its own primary action, and the JSON
+   textareas size to their content (~3 lines) instead of the 120px floor. */
 .studio-panel>.hub-section-title:not(:first-of-type){border-top:1px solid var(--border-soft); padding-top:var(--space-8);}
+.studio-tool{border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--surface-raised); padding:var(--space-7); margin-bottom:var(--space-8);}
+.studio-tool .hub-section-title{margin:0 0 var(--space-5);}
 .studio-form .create-ed-input{min-height:120px;}
+#studioDiagram, #studioDub{min-height:88px;}
 .hub-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:var(--space-6);}
 .hub-card{background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-12); padding:var(--space-7); display:flex; flex-direction:column; gap:var(--space-4);}
 .hub-card-head{display:flex; align-items:center; gap:var(--space-4); font-size:var(--text-body);}

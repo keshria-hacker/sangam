@@ -991,7 +991,7 @@ async function renderDrafts(wrap) {
 function renderMcp(wrap, state) {
   const servers = state.extensions.filter((e) => e.kind === 'mcp_server');
   wrap.innerHTML = `
-    <p class="settings-hint">MCP servers expose tools to agents automatically once connected. Servers are registered on this Sangam server — there is no add-server form here yet. Library › Reference lists the MCP servers Sangam already knows about, with the feature that covers each one.</p>
+    <p class="settings-hint">MCP servers expose tools to agents automatically once connected. To add one, set <code>MCP_SERVERS_JSON</code> in the server configuration to a JSON list like <code>[{"name": "filesystem", "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/folder"]}]</code> and restart Sangam — servers connect at startup. Library › Reference lists the MCP servers Sangam already knows about, with the feature that covers each one.</p>
     <p><button class="btn-secondary btn-sm" type="button" data-mcp-reference>Browse MCP servers in Reference</button></p>
     <div class="lib-list">
       ${servers.map((s) => `
@@ -1005,7 +1005,7 @@ function renderMcp(wrap, state) {
           <button class="btn-secondary btn-sm" data-mcp="${escapeHtml(s.name)}" data-on="${s.enabled ? '0' : '1'}">
             ${s.enabled ? 'Disconnect' : 'Connect'}
           </button>
-        </div>`).join('') || '<p class="settings-hint">No MCP servers configured.</p>'}
+        </div>`).join('') || '<p class="settings-hint">No MCP servers configured yet — see above for how to add one.</p>'}
     </div>`;
   wrap.querySelectorAll('[data-mcp]').forEach((b) => {
     b.addEventListener('click', () => changeExtension(wrap.closest('[data-library-state]'), b.dataset.mcp, b.dataset.on === '1'));
@@ -1203,8 +1203,8 @@ async function loadMyPrompts(container) {
           <pre class="lib-template-body">${escapeHtml(p.body.slice(0, 160))}${p.body.length > 160 ? '…' : ''}</pre>
           <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}</div>
           <div class="lib-card-foot">
-            <button class="btn-secondary btn-sm" data-prompt-use><i class="fa-regular fa-comment"></i> Use in chat</button>
-            <button class="btn-secondary btn-sm" data-prompt-copy><i class="fa-regular fa-copy"></i> Copy</button>
+            <button class="btn-secondary btn-sm" data-prompt-use>Use in chat</button>
+            <button class="btn-secondary btn-sm" data-prompt-copy>Copy</button>
             <button class="btn-secondary btn-sm" data-prompt-edit>Edit</button>
             <button class="btn-secondary btn-sm hub-danger" data-prompt-del aria-label="Delete prompt"><i class="fa-solid fa-trash"></i></button>
           </div>

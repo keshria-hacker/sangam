@@ -3307,6 +3307,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (projectSource) notes.push('The selected project source can add up to 2,000 characters.');
     budgetNotes = notes;
     tokenCounter.textContent = details.join(' · ');
+    // D-P4-A3-4 (F-P2-11): the counter opens the estimate dialog, so it
+    // is a control, not a status display — carry a visible info affordance
+    // so keyboard focus on it reads as intentional. (textContent above
+    // wipes children, so the icon is appended after, on every update.)
+    const infoIcon = document.createElement('i');
+    infoIcon.className = 'fa-solid fa-circle-info';
+    infoIcon.setAttribute('aria-hidden', 'true');
+    tokenCounter.append(infoIcon);
     tokenCounter.title = notes.join(' ');
     tokenCounter.setAttribute('aria-label', `Context and cost estimate. ${tokenCounter.textContent}`);
   }

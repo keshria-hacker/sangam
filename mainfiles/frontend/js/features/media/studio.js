@@ -17,7 +17,8 @@ console.log('[Module] media/studio.js loaded');
 export async function renderStudioSection(container) {
   container.innerHTML = `
     <div class="studio-panel">
-      <h4 class="hub-section-title">Advanced: multi-step jobs</h4>
+      <section class="studio-tool" aria-labelledby="studioJobsTitle">
+      <h4 class="hub-section-title" id="studioJobsTitle">Advanced: multi-step jobs</h4>
       <p class="settings-hint">Build a staged job: stages run in order, and a stage set to
         pause waits for your approval before the next stage runs. Nothing here clones
         a voice, makes video, or uses face identity — those requests are refused.</p>
@@ -36,16 +37,20 @@ export async function renderStudioSection(container) {
         <button class="btn-primary btn-sm" id="studioCreate">Create pipeline job</button>
       </div>
       <div id="studioJobs"><p class="settings-hint">No pipeline jobs yet — create one above.</p></div>
-      <h4 class="hub-section-title">Diagram check</h4>
+      </section>
+      <section class="studio-tool" aria-labelledby="studioDiagramTitle">
+      <h4 class="hub-section-title" id="studioDiagramTitle">Diagram check</h4>
       <p class="settings-hint">Paste a typed diagram (architecture, ERD, sequence, workflow,
         timeline) as JSON to validate it, or check a layout's 4px grid and overlap.</p>
       <div class="studio-form">
-        <textarea id="studioDiagram" class="create-ed-input" rows="4" aria-label="Diagram JSON"
+        <textarea id="studioDiagram" class="create-ed-input" rows="3" aria-label="Diagram JSON"
           placeholder='{"schema_version": 1, "diagram_type": "erd", "meta": {"title": "…", "evidence": "illustrative"}, "tables": []}'></textarea>
         <button class="btn-secondary btn-sm" id="studioValidate">Validate diagram</button>
         <pre id="studioValidateOut" class="settings-hint" role="status"></pre>
       </div>
-      <h4 class="hub-section-title">Subtitles for video</h4>
+      </section>
+      <section class="studio-tool" aria-labelledby="studioDubTitle">
+      <h4 class="hub-section-title" id="studioDubTitle">Subtitles for video</h4>
       <p class="settings-hint">Subtitles for video fits a script onto timed subtitle segments and
         exports SRT, VTT and word-level ASS. It needs timed segments — timings are never
         invented. The Media jobs "dub" kind only voices a script; this section builds the timed subtitles.</p>
@@ -55,6 +60,7 @@ export async function renderStudioSection(container) {
         <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
         <pre id="studioDubOut" class="settings-hint" role="status"></pre>
       </div>
+      </section>
     </div>`;
 
   const select = (id) => container.querySelector(id);

@@ -106,11 +106,10 @@ export async function renderVoiceSettings(host) {
   const ttsEngine = status.tts_engine;
   const sttEngine = status.stt_engine;
 
-  // D-POL-10 (R-38): an empty voice list must say so — a bare
-  // "default voice" chip reads as a blank control. The install hint
-  // for the engines=none case already sits below this block.
-  let voicesHtml = '<span class="memory-stat">default voice</span>'
-    + '<span class="settings-hint">No other voices installed.</span>';
+  // D-P4-A3 (F-P2-06): the engine status is a short list with full
+  // labels and punctuation, not run-on fragments ("TTS unavailable
+  // STT unavailable"); the no-voices line is a sentence.
+  let voicesHtml = '<p class="settings-hint">Using the default voice — no other voices installed.</p>';
   try {
     const voices = await (await apiFetch('/voice/voices')).json();
     if (Array.isArray(voices) && voices.length) {
@@ -126,10 +125,10 @@ export async function renderVoiceSettings(host) {
   // stores its base URL (voiceEngineBaseUrl setting) and probes it.
   const engineUrl = getSetting('voiceEngineBaseUrl') || '';
   host.innerHTML = `
-    <div class="memory-stats">
-      <span class="memory-stat"><strong>TTS</strong>${escapeHtml(ttsEngine || 'unavailable')}</span>
-      <span class="memory-stat"><strong>STT</strong>${escapeHtml(sttEngine || 'unavailable')}</span>
-    </div>
+    <ul class="voice-status-list">
+      <li><strong>Text-to-speech:</strong> ${escapeHtml(ttsEngine || 'unavailable')}</li>
+      <li><strong>Speech-to-text:</strong> ${escapeHtml(sttEngine || 'unavailable')}</li>
+    </ul>
     <div class="memory-controls">${voicesHtml}</div>
     <div class="voice-settings-row">
       <span class="switch-label">Read responses aloud automatically</span>

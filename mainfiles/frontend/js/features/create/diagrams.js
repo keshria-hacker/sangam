@@ -250,6 +250,19 @@ export async function renderDiagramsSection(bodyEl) {
           if (entry && await confirmReplace()) replaceSource(entry.template);
         });
       });
+      // D-P4-A3 (F-P2-18): the editor starts with a starter diagram
+      // instead of an empty box — the Flowchart template, which is also
+      // what the Flowchart picker chip loads. It is the saved baseline,
+      // so picking another type replaces it without a "replace unsaved
+      // source" prompt, and it does not flag the tab as having a draft.
+      if (!editor.value) {
+        const starter = cats.find((c) => c.id === 'flowchart');
+        if (starter) {
+          editor.value = starter.template;
+          savedSource = editor.value;
+          sourceChanged();
+        }
+      }
     } catch {
       picker.innerHTML = '<p class="team-error">Catalogue unavailable.</p>';
     }
