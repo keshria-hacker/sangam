@@ -5,6 +5,10 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 10 — UI perfection round 3 (2026-12-13; in progress)
+
+- **P10-UI:** fresh-eyes audit of every surface (desktop + mobile, empty + filled + error + keyboard). Fixed a missing CSS brace that had trapped Calendar/Email styles inside a mobile query since Phase 7 (desktop calendar grid collapsed), overlapping Automations header/empty text, centred briefing checkboxes, duplicate sub-tab headings, and too-small tap targets; plain names first on Saved outputs and Extensions (exact names kept), poster/sheet intros de-duplicated, poster canvas first on phones. Counts stay 729/4/0.
+
 ### Phase 10 — Existence depth (2026-12-13; in progress)
 
 - **P10-SHEET:** spreadsheet grid + formulas — editable grid in Create › Documents (keyboard navigation, copy/paste, fill handle and fill down/right, insert/delete rows and columns with formulas following, column widths), a safe formula engine (SUM/AVERAGE/MIN/MAX/COUNT/IF/ROUND and more, cross-sheet references, honest error values, no code evaluation), number/currency (₹)/percent/date formats, multiple sheets, undo, and CSV/Excel import + export round-trip (Excel keeps real formulas). Older CSV spreadsheets open as workbooks. Works fully without AI. Counts stay 729/4/0.

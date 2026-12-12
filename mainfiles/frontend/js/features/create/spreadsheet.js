@@ -101,9 +101,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           aria-label="Formula bar — type a value or a formula like =SUM(B2:B5)"
           placeholder="Type a value, or a formula like =SUM(B2:B5)">
       </div>
-      <p class="settings-hint sheet-hint">Click a cell and type. Start with = for a formula
-        (SUM, AVERAGE, IF, ROUND…). Arrow keys move, Enter confirms, Ctrl+D fills down.
-        Works fully without AI.</p>
+      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down.</p>
       <div class="sheet-scroll">
         <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
       </div>

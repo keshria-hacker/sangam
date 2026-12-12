@@ -3541,3 +3541,16 @@ render computed values. Works fully with no AI provider. Counts stay
   `backend/poster_design.py` + `posters_routes.py`. No AI needed;
   no new table/migration. Counts stay **729/4/0**; i18n expansion
   still held (new strings follow the feature-UI English house style).
+- **P10-UI round 3 (2026-12-13):** fresh-eyes audit of every surface
+  (29 features + 6 destinations + chat/welcome/auth, empty + filled +
+  error, desktop + mobile, keyboard). P0: Calendar/Email/pairing base
+  styles sat inside a `max-width:760px` block for want of one closing
+  brace (since P7-8) — desktop month grid collapsed to a vertical list;
+  brace restored, stray close removed, depth pinned by test. Surface
+  layer duplicate-title check now also matches the active sub-tab.
+  Comfort/overlap fixes (hub header, empty-in-grid, briefing checkbox
+  rows, 36px disclosure rows, calendar/slide/forgot-password targets),
+  plain names first on Saved outputs + Extensions (exact name kept one
+  line deeper), poster/sheet intro de-duplication, poster Open disabled
+  when nothing saved, phone poster canvas before open-row. No routes,
+  tables or counts change (729/4/0); i18n held; sidebar unchanged.

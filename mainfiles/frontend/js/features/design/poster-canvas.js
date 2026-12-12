@@ -158,7 +158,7 @@ export async function renderPosterSection(bodyEl) {
 
   bodyEl.innerHTML = `
     <div class="poster-studio">
-      <p class="poster-start">Make a poster yourself — no AI needed. Add words, shapes and pictures, move them around, then download a PNG. Everything stays on this device until you save.</p>
+      <p class="poster-start">Everything stays on this device until you save.</p>
       <div class="poster-topbar">
         <input type="text" class="provider-key-input poster-title" data-poster-title
                value="${escapeHtml(title)}" aria-label="Poster name" maxlength="200">
@@ -1002,9 +1002,13 @@ export async function renderPosterSection(bodyEl) {
         ? posters.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`).join('')
         : '<option value="">No saved posters yet</option>';
       if (artifactId) select.value = artifactId;
+      const openBtn = $('[data-poster-open]');
+      if (openBtn) openBtn.disabled = !posters.length;
     } catch {
       if (bodyEl.isConnected) {
         select.innerHTML = '<option value="">Saved posters unavailable</option>';
+        const openBtn = $('[data-poster-open]');
+        if (openBtn) openBtn.disabled = true;
       }
     }
   }

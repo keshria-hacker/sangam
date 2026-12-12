@@ -5370,3 +5370,17 @@ Interleaved A/B (5 pairs): import CPU 5.35→4.32 s (−19%), RSS
 off/on, routes 1,294 unchanged. Tests: new 8, neighbours 28, auth
 88, smoke 154/0/1, tabs 368/0. Deferred registration not done (moves cost to
 first request). Counts 729/4/0, local only.
+## Phase 10 P10-UI — UI perfection round 3 (2026-12-13; branch `p10-ui`)
+
+Audit: Chromium desktop+mobile, all destinations/features empty,
+filled sheet/slides/poster/automation/workflow, error + keyboard.
+P0 missing CSS brace trapped Calendar/Email/pairing styles in a
+mobile query (desktop calendar vertical list) — fixed + depth pin.
+P1 overlaps (automations header/empty), centred briefing checkboxes,
+duplicate sub-tab headings, small targets (summary/calendar/slide/
+forgot-password). P2 plain Saved outputs + Extensions names,
+poster/sheet de-duplication, poster Open disabled when empty, phone
+canvas-first, Delete demoted, shortcut hint size. Neighbour pin
+drift (5, proven on base) corrected. Tests: new 6 failing-first →
+pass, UI neighbours 25 pass, P10 neighbours 61+14 pass, slop
+0 FAIL/1 WARN, frontend 155/155. Counts 729/4/0, local only.

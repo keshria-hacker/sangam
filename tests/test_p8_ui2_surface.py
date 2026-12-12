@@ -72,7 +72,7 @@ def test_empty_and_loading_states_designed():
 
 def test_panel_system_and_mobile_rules():
     css = (FE / "css" / "style.css").read_text(encoding="utf-8")
-    block = css.split("P8-UI-2 inside-tab perfection")[1]
+    block = css.split("P8-UI-2 inside-tab perfection")[1].split("/* ----------")[0]  # P10-UI: bound to its section
     for family in (".sp-custom-section", ".routes-section", ".diagrams-section",
                    ".motion-section", ".email-panel"):
         assert family in block, family

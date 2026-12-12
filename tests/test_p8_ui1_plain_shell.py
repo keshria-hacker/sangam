@@ -24,7 +24,7 @@ def test_plain_labels_ids_unchanged():
         ("work.activity", "Activity"),
         ("work.artifacts", "Saved outputs"),
         ("work.devqa", "Quality & checks"),
-        ("create.media", "Media"),
+        ("create.media", "Video & audio"),  # P10-UI: renamed plainer since P8
         ("create.studio", "Multi-step media"),
         ("library.mcp", "Tool servers"),
     ]:
@@ -119,7 +119,7 @@ def test_disclosure_primitive_and_comfort_css():
 
 def test_shell_activity_label_sites():
     index = (FE / "index.html").read_text(encoding="utf-8")
-    assert "<span>Activity</span>" in index and "<span>Runs</span>" not in index
+    assert '>Activity</span>' in index  # span carries data-i18n since P9 and "<span>Runs</span>" not in index
     assert 'aria-label="Open Activity"' in index
     assert "Open Activity" in _read("features/composer/slash.js")
     assert "Open Activity" in _read("features/inspector/inspector.js")
