@@ -5127,3 +5127,8 @@ Shared surface layer: one-line prose + Show details, one primary per panel, dupl
 ## Phase 8 P8-GAP-2 — deferred integrations (2026-12-12; HEAD `6dd0dd22`)
 
 CalDAV two-way, opt-in OTEL/Langfuse, quick notes/share/activity, MCP Apps, text proposals, podcast bed/MP3, folder knowledge, voice/image defaults. Evidence `~/workspace/sangam-phase8/evidence/P8-GAP-2.md`. Merged 6+2 passed; routes 1135, tables 167, Alembic 53. Counts 729/4/0.
+
+
+## Phase 8 P8-EVAL-1 — eval suites (2026-12-12; HEAD `0c2b0553`)
+
+Versioned suites, 13 scorers/blind judge, runs/A-B/offline, regression gate, calibration kappa, proposal loop with rollback. Evidence `~/workspace/sangam-phase8/evidence/P8-EVAL-1.md`. Merged 9+2 passed; routes 1163, tables 173, Alembic 54. Counts 729/4/0.

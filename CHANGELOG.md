@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-EVAL-1 (`0c2b0553`):** eval suites — versioned cases, 13 scorers + blind judge, models×cases runs, regression gate, calibration (kappa), improvement proposals with A/B oracle and exact rollback, never auto-applied. Routes 1135→1163; Alembic 54; verified merged 9 passed + drift 2 passed.
 - **P8-GAP-2 (`6dd0dd22`):** CalDAV two-way sync with conflict honesty, opt-in OTEL/Langfuse metadata export, quick notes + share note + activity feed, MCP Apps shape, prompt/skill proposals with rollback, podcast music bed/MP3, folder-default knowledge, voice/image defaults. Routes 1120→1135; Alembic 53; verified merged 6 passed + drift 2 passed.
 - **P8-UI-2 (`b5fbd9b3`):** inside-tab perfection — shared surface layer: one-line explanations + Show details, one main button per panel, duplicate titles removed, designed empty/loading states, calm panel system, mobile task-first. Verified 50-surface Chromium before/after (hint prose −25%, primary above fold 22→39/50), frontend 142/142, slop 0 FAIL.
 - **P8-CODE-1 (`310b106f`):** code-agent depth — typed git tools, Ask/Plan/Bypass modes, workspace explorer/preview/diff with secret guard, worktree task isolation, monorepo scope, review guarantee gate, commit/PR helpers. Routes 1109→1120; verified merged 14 passed + drift 2 passed, Chromium probe 4/4.
