@@ -645,9 +645,15 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
                     _chunk_separator = str(_blob.get("chunkSeparator") or "")[:200]
             except Exception:  # noqa: BLE001 — chunking prefs never block upload
                 pass
+            # Default chunk mode/separator ride index_document's own
+            # defaults; only a non-default choice is passed through.
+            _index_kwargs = {}
+            if _chunk_mode != "paragraph" or _chunk_separator:
+                _index_kwargs = {"mode": _chunk_mode,
+                                 "separator": _chunk_separator}
             _chunks = await run_in_threadpool(
                 index_document, file_id, extracted, filename,
-                _chunk_size, _chunk_overlap, _chunk_mode, _chunk_separator)
+                _chunk_size, _chunk_overlap, **_index_kwargs)
             # P7-3 ledger: local ONNX embedding is a known zero cost.
             if isinstance(_chunks, int) and _chunks > 0:
                 from ..budgets import record_usage as _record_usage

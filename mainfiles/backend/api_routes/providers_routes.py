@@ -571,19 +571,33 @@ async def refresh_provider_models(
         return RefreshModelsOut(provider_id=provider_id, success=False, count=0, models=[])
 
 
-@router.get("/websearch/providers")
-async def get_websearch_providers(db: AsyncSession = Depends(get_db),
-                                  current_user=Depends(get_current_user)):
-    """Provider choices for Settings; keys reported as present/absent."""
+async def _websearch_choice(db, current_user) -> str:
+    """The user's saved search-provider choice, or "auto".
+
+    Direct callers (tests, internal reuse) may not pass a real
+    session/user — the FastAPI ``Depends`` defaults are not usable
+    objects — so anything without a callable ``get`` and a string
+    user id falls back to the configured provider via "auto".
+    """
     import json as _json
 
+    if not callable(getattr(db, "get", None)) \
+            or not isinstance(getattr(current_user, "id", None), str):
+        return "auto"
     from ..models import UserPreference
     pref = await db.get(UserPreference, current_user.id)
     try:
         blob = _json.loads(pref.settings_json) if pref and pref.settings_json else {}
     except (ValueError, TypeError):
         blob = {}
-    choice = str(blob.get("webSearchProvider") or "auto") if isinstance(blob, dict) else "auto"
+    return str(blob.get("webSearchProvider") or "auto") if isinstance(blob, dict) else "auto"
+
+
+@router.get("/websearch/providers")
+async def get_websearch_providers(db: AsyncSession = Depends(get_db),
+                                  current_user=Depends(get_current_user)):
+    """Provider choices for Settings; keys reported as present/absent."""
+    choice = await _websearch_choice(db, current_user)
     effective, note = websearch.resolve_provider(choice)
     return {**websearch.provider_status(), "choice": choice,
             "effective": effective, "note": note}
@@ -598,15 +612,7 @@ async def get_websearch(
     user's provider choice (Personalization) wins when configured."""
     if not q or not q.strip():
         raise HTTPException(status_code=422, detail="Query (q) is required")
-    import json as _json
-
-    from ..models import UserPreference
-    pref = await db.get(UserPreference, current_user.id)
-    try:
-        blob = _json.loads(pref.settings_json) if pref and pref.settings_json else {}
-    except (ValueError, TypeError):
-        blob = {}
-    choice = str(blob.get("webSearchProvider") or "auto") if isinstance(blob, dict) else "auto"
+    choice = await _websearch_choice(db, current_user)
     provider, provider_note = websearch.resolve_provider(choice)
     if expected_search_provider is not None and expected_search_provider != provider:
         raise HTTPException(status_code=409, detail="The web search provider changed. Review the new provider and search again.")

@@ -184,6 +184,13 @@ async def create_memory(payload: MemoryIn, db: AsyncSession = Depends(get_db),
     return MemoryOut.from_record(record)
 
 
+def _export_str(record: MemoryRecord, field: str, default: str = "") -> str:
+    """Export fields are always JSON strings; a record missing a
+    newer field (legacy/mock) exports its default, never a 500."""
+    value = getattr(record, field, default)
+    return value if isinstance(value, str) else default
+
+
 def _memory_export_row(record: MemoryRecord) -> dict:
     return {
         "id": record.id,
@@ -199,13 +206,13 @@ def _memory_export_row(record: MemoryRecord) -> dict:
         # owner id ("" for a legacy row). No owner identity
         # (email/name) is ever exported.
         "user_id": record.user_id,
-        "scope": record.scope,
-        "project_id": record.project_id,
-        "status": record.status,
-        "source_quote": record.source_quote,
-        "origin": record.origin,
-        "valid_from": record.valid_from,
-        "valid_until": record.valid_until,
+        "scope": _export_str(record, "scope", "personal"),
+        "project_id": _export_str(record, "project_id", ""),
+        "status": _export_str(record, "status", "active"),
+        "source_quote": _export_str(record, "source_quote", ""),
+        "origin": _export_str(record, "origin", ""),
+        "valid_from": _export_str(record, "valid_from", ""),
+        "valid_until": _export_str(record, "valid_until", ""),
     }
 
 

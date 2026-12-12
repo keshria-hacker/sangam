@@ -383,6 +383,9 @@ async def recall(
         exclude_chat_id=exclude_chat_id, touch=touch, db=db,
         graph_user_id=graph_user_id, exclude_chat_ids=exclude_chat_ids,
         include_installation=include_installation,
+        scope=scope, project_id=project_id,
+        context_chat_id=context_chat_id,
+        include_pending=include_pending,
     )
     return records
 
@@ -394,6 +397,10 @@ async def _ladder_pool_records(  # noqa: PLR0913, PLR0917 — mirrors recall()'s
     kinds: list[MemoryKind | str] | None,
     exclude_chat_ids: set[str] | None,
     include_installation: bool,
+    scope: str = "personal",
+    project_id: str = "",
+    context_chat_id: str = "",
+    include_pending: bool = False,
 ) -> list[MemoryRecord]:
     """The scoped Chroma pool the FTS/keyword rungs search.
 
