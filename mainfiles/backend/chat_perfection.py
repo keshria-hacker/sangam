@@ -1,0 +1,226 @@
+"""chat_perfection.py — Phase 8 P8-CHAT-1 pure helpers.
+
+Version-preserving message edits/regenerations, plain-text + PDF chat
+export rendering, avatar-photo validation, sampling-default resolution
+and fenced-code-block replacement. Pure functions only (no DB, no I/O)
+so every rule is unit-testable without the app.
+"""
+from __future__ import annotations
+
+import json
+import textwrap
+from datetime import UTC, datetime
+
+MAX_VERSIONS = 10
+MAX_VERSION_CHARS = 100_000
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+# Schema defaults (settings_schema.js / schema_migration.py). Values equal
+# to these are NOT injected into a turn: the provider default stays
+# untouched, so an untouched preference changes nothing on the wire.
+SAMPLING_SCHEMA_DEFAULTS = {"defaultTopP": ("top_p", 1.0),
+                            "defaultFrequencyPenalty": ("frequency_penalty", 0.0)}
+
+
+# ------------------------------------------------------------- versions
+def parse_generation(raw: str | None) -> dict:
+    try:
+        parsed = json.loads(raw or "{}")
+    except (ValueError, TypeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def message_versions(generation: dict) -> list[dict]:
+    versions = generation.get("versions")
+    if not isinstance(versions, list):
+        return []
+    return [v for v in versions
+            if isinstance(v, dict) and isinstance(v.get("content"), str)]
+
+
+def push_version(generation: dict, *, content: str, model: str | None,
+                 reason: str) -> dict:
+    """Return a copy of ``generation`` with the outgoing reply kept as a
+    version (newest last, capped). Empty/duplicate content is not kept."""
+    out = dict(generation)
+    versions = message_versions(out)
+    if content and content.strip() and not (
+            versions and versions[-1].get("content") == content):
+        versions.append({
+            "content": content[:MAX_VERSION_CHARS],
+            "model": model,
+            "reason": reason,  # "regenerated" | "edited" | "restored"
+            "at": datetime.now(UTC).isoformat(),
+        })
+    out["versions"] = versions[-MAX_VERSIONS:]
+    return out
+
+
+# ------------------------------------------------------- sampling defaults
+def sampling_defaults(blob: dict | None) -> dict:
+    """User sampling defaults to inject when a turn sets none.
+
+    Only values the user actually moved away from the schema default are
+    returned; invalid/out-of-range values are ignored, never clamped into
+    a surprise."""
+    if not isinstance(blob, dict):
+        return {}
+    out: dict[str, float] = {}
+    for key, (field, schema_default) in SAMPLING_SCHEMA_DEFAULTS.items():
+        value = blob.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        value = float(value)
+        low, high = (0.0, 1.0) if field == "top_p" else (-2.0, 2.0)
+        if not low <= value <= high or value == schema_default:
+            continue
+        out[field] = value
+    return out
+
+
+# ------------------------------------------------------------- code blocks
+def replace_code_block(content: str, index: int, new_code: str) -> str | None:
+    """Replace the ``index``-th fenced code block's body, keeping its
+    fence + language. Returns None when there is no such block."""
+    lines = content.split("\n")
+    seen = -1
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip().startswith("```"):
+            if start is None:
+                seen += 1
+                if seen == index:
+                    start = i
+            elif start is not None:
+                body = new_code.rstrip("\n").split("\n") if new_code.strip() else [""]
+                return "\n".join(lines[:start + 1] + body + lines[i:])
+            else:
+                start = None
+    return None
+
+
+def code_block_languages(content: str) -> list[str]:
+    languages, inside = [], False
+    for line in content.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            if not inside:
+                languages.append(stripped[3:].strip().split()[0].lower()
+                                 if stripped[3:].strip() else "")
+            inside = not inside
+    return languages
+
+
+# ------------------------------------------------------------------ export
+def render_chat_text(title: str, model: str | None, created: str,
+                     messages: list[tuple[str, str]]) -> str:
+    lines = [title or "Chat", "=" * min(len(title or "Chat"), 72),
+             f"Exported from Sangam · model: {model or '—'} · {created}", ""]
+    for role, content in messages:
+        lines.append("You:" if role == "user" else "Assistant:")
+        lines.append(content or "")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _pdf_escape(text: str) -> str:
+    # WinAnsiEncoding: keep Latin-1, replace the rest honestly with '?'
+    # rather than emitting broken glyphs.
+    safe = text.encode("latin-1", errors="replace").decode("latin-1")
+    return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def render_chat_pdf(title: str, model: str | None, created: str,
+                    messages: list[tuple[str, str]]) -> bytes:
+    """Dependency-free text PDF (Helvetica, A4-ish). Markdown is shown as
+    plain text — this is a readable transcript, not a typeset document."""
+    wrapped: list[tuple[int, str]] = []  # (font size, line)
+    wrapped.append((16, title or "Chat"))
+    wrapped.append((9, f"Exported from Sangam · model: {model or '-'} · {created}"))
+    wrapped.append((11, ""))
+    for role, content in messages:
+        wrapped.append((11, "You:" if role == "user" else "Assistant:"))
+        for paragraph in (content or "").split("\n"):
+            for line in textwrap.wrap(paragraph, width=92) or [""]:
+                wrapped.append((11, line))
+        wrapped.append((11, ""))
+
+    pages: list[list[tuple[int, str]]] = []
+    page: list[tuple[int, str]] = []
+    y = 800.0
+    for size, line in wrapped:
+        step = size * 1.45
+        if y - step < 48:
+            pages.append(page)
+            page, y = [], 800.0
+        page.append((size, line))
+        y -= step
+    pages.append(page)
+
+    objects: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)  # 1-based object number
+
+    font_id = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+                  b"/Encoding /WinAnsiEncoding >>")
+    page_ids = []
+    content_ids = []
+    for lines in pages:
+        stream = []
+        y = 800.0
+        for size, line in lines:
+            y -= size * 1.45
+            if line:
+                stream.append(f"BT /F1 {size} Tf 48 {y:.1f} Td "
+                              f"({_pdf_escape(line)}) Tj ET")
+        data = "\n".join(stream).encode("latin-1", errors="replace")
+        content_ids.append(add(b"<< /Length %d >>\nstream\n" % len(data)
+                               + data + b"\nendstream"))
+    pages_id_placeholder = len(objects) + len(pages) + 1
+    for content_id in content_ids:
+        page_ids.append(add(
+            f"<< /Type /Page /Parent {pages_id_placeholder} 0 R "
+            f"/MediaBox [0 0 595 842] /Contents {content_id} 0 R "
+            f"/Resources << /Font << /F1 {font_id} 0 R >> >> >>".encode()))
+    kids = " ".join(f"{pid} 0 R" for pid in page_ids)
+    pages_id = add(f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>".encode())
+    assert pages_id == pages_id_placeholder
+    catalog_id = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode())
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (f"trailer\n<< /Size {len(objects) + 1} /Root {catalog_id} 0 R >>\n"
+            f"startxref\n{xref}\n%%EOF\n").encode()
+    return bytes(out)
+
+
+# ------------------------------------------------------------------ avatar
+_AVATAR_MAGIC = (
+    (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
+    (b"\xff\xd8\xff", "jpg", "image/jpeg"),
+    (b"GIF87a", "gif", "image/gif"),
+    (b"GIF89a", "gif", "image/gif"),
+)
+
+
+def validate_avatar(data: bytes) -> tuple[str, str] | None:
+    """(extension, media type) from magic bytes, or None. SVG is refused:
+    it is markup, not a photo, and would need sanitising to serve."""
+    if not data or len(data) > AVATAR_MAX_BYTES:
+        return None
+    for magic, ext, media in _AVATAR_MAGIC:
+        if data.startswith(magic):
+            return ext, media
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp", "image/webp"
+    return None

@@ -88,7 +88,11 @@ def test_export_chat_bad_format(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     chat_id = _make_chat(client, headers)
+    # P8-CHAT-1: pdf/txt are real formats now; docx stays unsupported.
     resp = client.get(f"/api/chats/{chat_id}/export?format=pdf", headers=headers)
+    assert resp.status_code == 200
+    assert resp.content.startswith(b"%PDF-")
+    resp = client.get(f"/api/chats/{chat_id}/export?format=docx", headers=headers)
     assert resp.status_code == 400
 
 

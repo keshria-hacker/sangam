@@ -222,6 +222,7 @@ _SHORTCUT_ACTION_IDS = frozenset({
     "new-chat", "open-palette", "search-content", "open-settings",
     "switch-model", "copy-last", "regenerate", "toggle-theme",
     "toggle-web-search", "shortcuts-help", "focus-composer",
+    "toggle-format-bar", "edit-last-prompt", "export-chat", "side-chat",
 })
 _SHORTCUT_MODIFIERS = ("ctrl", "alt", "shift")  # canonical order; meta is an alias for ctrl
 _RESERVED_BINDINGS = frozenset({

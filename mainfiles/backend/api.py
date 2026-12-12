@@ -216,6 +216,7 @@ from .api_routes import chat_depth_routes  # noqa: F401 — P7-13 background tur
 from .api_routes import distribution_routes  # noqa: F401 — P7-14 publish/embed/packages/annotation-eval
 from .api_routes import polish_routes  # noqa: F401 — P7-17 notify ingress/OpenSearch/group chat/podcast
 from .api_routes import preferences_routes  # noqa: F401 — P7-11b title/tags, ghost completion, profile, retrieval tuning
+from .api_routes import chat_perfection_routes  # noqa: F401 — P8-CHAT-1 edit/versions, side/multi ask, code-run, folder export, avatar photo (before chats_routes so /chats/export-folder wins over /chats/{id})
 from .api_routes import ledger_routes  # noqa: F401 — P7-18 proof/egress ledgers, abstention, improvement
 from .api_routes import mcp_catalogue_routes  # noqa: F401 — P8-BIG-1 MCP catalogue
 # P3-45: importing the module registers the setup-preset endpoints

@@ -540,6 +540,18 @@ async def chat_stream(  # noqa: PLR0912
     else:
         supported_sampling = ()
     requested_sampling = payload.sampling.model_dump(exclude_none=True) if payload.sampling else {}
+    # P8-CHAT-1: sampling defaults stream-wired. A default the user moved
+    # away from the schema default fills only fields this turn did not
+    # set (per-turn Tune always wins); untouched defaults inject nothing.
+    try:
+        from ..chat_perfection import sampling_defaults as _sampling_defaults
+        _pref_defaults = await get_user_preference(db, current_user.id, request)
+        _blob_defaults = json.loads(_pref_defaults.settings_json) \
+            if _pref_defaults and _pref_defaults.settings_json else {}
+        for _field, _value in _sampling_defaults(_blob_defaults).items():
+            requested_sampling.setdefault(_field, _value)
+    except Exception:  # noqa: BLE001 — defaults must never break chat
+        pass
     sampling = (
         deepseek_sampling(deepseek_model, reasoning_effort, requested_sampling) if deepseek_model
         else {key: value for key, value in requested_sampling.items() if key in supported_sampling}
@@ -2321,6 +2333,18 @@ async def chat_stream(  # noqa: PLR0912
                         ChatMediaReference.message_id == payload.replace_response_id,
                     ).returning(ChatMediaReference.media_id))).all()
                     await prune_generated_media(stream_db, old_media)
+                    # P8-CHAT-1: regenerate keeps the outgoing reply as
+                    # a version on the message (pager + restore in UI).
+                    _old_reply = await stream_db.get(Message, payload.replace_response_id)
+                    if _old_reply is not None and (_old_reply.content or "").strip():
+                        from ..chat_perfection import parse_generation as _parse_gen
+                        from ..chat_perfection import push_version as _push_version
+                        _kept = _push_version(
+                            {"versions": _parse_gen(_old_reply.generation_json).get("versions", [])},
+                            content=_old_reply.content, model=_old_reply.model,
+                            reason="regenerated")
+                        generation["versions"] = _kept["versions"]
+                        response_fields["generation_json"] = json.dumps(generation)
                     reply = await stream_db.execute(
                         update(Message)
                         .where(Message.id == payload.replace_response_id,

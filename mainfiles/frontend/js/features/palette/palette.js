@@ -198,9 +198,11 @@ function openExportFormatDialog(source) {
   dialog.setAttribute('aria-labelledby', 'chatExportTitle');
   dialog.innerHTML = `
     <h2 id="chatExportTitle">Export current chat</h2>
-    <p>Choose a format. Both contain the conversation title and full message text. JSON also includes dates and attachment references.</p>
+    <p>Choose a format. All contain the conversation title and full message text. JSON also includes dates and attachment references; PDF is a plain readable transcript.</p>
     <div class="chat-share-actions">
       <button type="button" class="btn-secondary" data-format="markdown">Markdown</button>
+      <button type="button" class="btn-secondary" data-format="txt">Plain text</button>
+      <button type="button" class="btn-secondary" data-format="pdf">PDF</button>
       <button type="button" class="btn-secondary" data-format="json">JSON</button>
     </div>
     <form method="dialog"><button class="btn-secondary" data-close>Close</button></form>`;

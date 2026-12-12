@@ -3,7 +3,7 @@
  * default/pinned models, retrieval tuning panel with live preview.
  * Values persist through the typed settings store / profile API.
  */
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPost, apiPostForm } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
@@ -26,7 +26,12 @@ export async function renderProfileSection(container) {
     <p class="settings-note">Signed in as <strong>${escapeHtml(profile.username || '')}</strong>.
     Your display name and avatar appear on your messages.</p>
     ${field('Display name', `<input data-profile-name maxlength="80" value="${escapeHtml(profile.displayName || '')}" placeholder="Your name">`)}
-    ${field('Avatar (emoji or initials)', `<input data-profile-avatar maxlength="8" value="${escapeHtml(profile.profileAvatar || '')}" placeholder="🙂">`)}
+    ${field('Avatar (emoji or initials)', `<input data-profile-avatar maxlength="8" value="${escapeHtml(profile.profileAvatar === 'photo' ? '' : profile.profileAvatar || '')}" placeholder="🙂">`)}
+    ${field('Avatar photo', `<input type="file" data-avatar-photo accept="image/png,image/jpeg,image/gif,image/webp">`)}
+    <p class="settings-note" data-avatar-status>${profile.profileAvatar === 'photo'
+      ? 'A photo is your avatar. Upload another to replace it, or remove it to go back to emoji/initials.'
+      : 'Or upload a photo (PNG, JPEG, GIF or WebP, up to 2 MB). It is only shown to you.'}</p>
+    ${profile.profileAvatar === 'photo' ? '<button type="button" class="btn-secondary" data-avatar-remove>Remove photo</button>' : ''}
     ${field('Bio', `<textarea data-profile-bio rows="3" maxlength="500" placeholder="A short line about you">${escapeHtml(profile.profileBio || '')}</textarea>`)}
     <button type="button" class="btn-primary" data-profile-save>Save profile</button>
     <h3>Change password</h3>
@@ -61,6 +66,30 @@ export async function renderProfileSection(container) {
       setSetting('profileBio', saved.profileBio);
       showToast({ type: 'success', title: 'Profile saved' });
     } catch (err) { showToast({ type: 'error', title: 'Profile not saved', message: err.message }); }
+  });
+  container.querySelector('[data-avatar-photo]').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      await apiPostForm('/user/profile/avatar', form);
+      setSetting('profileAvatar', 'photo');
+      showToast({ type: 'success', title: 'Avatar photo saved' });
+      void renderProfileSection(container);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Photo not saved', message: err.message });
+    }
+  });
+  container.querySelector('[data-avatar-remove]')?.addEventListener('click', async () => {
+    try {
+      await apiDelete('/user/profile/avatar');
+      setSetting('profileAvatar', '');
+      showToast({ type: 'success', title: 'Avatar photo removed' });
+      void renderProfileSection(container);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Photo not removed', message: err.message });
+    }
   });
   container.querySelector('[data-pw-save]').addEventListener('click', async () => {
     try {

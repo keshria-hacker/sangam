@@ -515,8 +515,26 @@ export function renderChatHistory(filter) {
 
   for (const [group, chats] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
     const label = document.createElement('div');
-    label.className = 'chat-history-label';
-    label.textContent = group;
+    label.className = 'chat-history-label chat-group-label';
+    const groupName = document.createElement('span');
+    groupName.textContent = group;
+    const exportBtn = document.createElement('button');
+    exportBtn.type = 'button';
+    exportBtn.className = 'chat-group-export-btn';
+    exportBtn.dataset.testId = 'folder-export-btn';
+    exportBtn.title = `Export every chat in “${group}” as a zip`;
+    exportBtn.setAttribute('aria-label', `Export folder ${group}`);
+    exportBtn.innerHTML = '<i class="fa-solid fa-download" aria-hidden="true"></i>';
+    exportBtn.addEventListener('click', async () => {
+      try {
+        const { downloadFolderExport } = await import('../../shared/downloads.js');
+        await downloadFolderExport(group, { signal: getSettingsAccount()?.signal });
+        showToast({ type: 'success', title: 'Folder exported' });
+      } catch (error) {
+        showToast({ type: 'error', title: 'Export failed', message: error.message });
+      }
+    });
+    label.append(groupName, exportBtn);
     container.appendChild(label);
     for (const chat of chats) container.appendChild(buildChatItem(chat, false));
   }

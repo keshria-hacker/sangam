@@ -657,11 +657,12 @@ async def export_chat(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Export a visible conversation as Markdown or portable transcript JSON."""
+    """Export a visible conversation as Markdown, plain text, PDF or
+    portable transcript JSON (P8-CHAT-1 added txt/pdf)."""
     from fastapi.responses import PlainTextResponse
 
-    if format not in ("markdown", "md", "json"):
-        raise HTTPException(status_code=400, detail="Unsupported format. Choose Markdown or JSON.")
+    if format not in ("markdown", "md", "json", "txt", "text", "pdf"):
+        raise HTTPException(status_code=400, detail="Unsupported format. Choose Markdown, text, PDF or JSON.")
     query = select(Chat).where(*_chat_scope(chat_id, current_user.id))
     if format != "json":
         query = query.options(selectinload(Chat.messages))
@@ -694,7 +695,7 @@ async def export_chat(
             ))
             await audit_db.commit()
 
-    extension = "json" if format == "json" else "md"
+    extension = {"json": "json", "txt": "txt", "text": "txt", "pdf": "pdf"}.get(format, "md")
     safe_title = "".join(c if c.isalnum() or c in ("-", "_") else "-" for c in (chat.title or "chat"))[:60]
     ascii_title = safe_title.encode("ascii", errors="ignore").decode("ascii").strip("-_") or "sangam-chat"
     filename = quote(f"{safe_title}.{extension}", safe="")
@@ -703,6 +704,18 @@ async def export_chat(
     if format == "json":
         return await _json_chat_export(chat, db, headers, provenance=provenance)
 
+    if format in ("txt", "text", "pdf"):
+        from ..chat_perfection import render_chat_pdf, render_chat_text
+        pairs = [(msg.role, msg.content or "") for msg in
+                 sorted(chat.messages, key=lambda m: m.created_at or datetime.min)
+                 if msg.role in ("user", "assistant")]
+        created_iso = chat.created_at.isoformat() if chat.created_at else ""
+        if format == "pdf":
+            return Response(render_chat_pdf(chat.title, chat.model, created_iso, pairs),
+                            media_type="application/pdf", headers=headers)
+        return PlainTextResponse(
+            render_chat_text(chat.title, chat.model, created_iso, pairs),
+            media_type="text/plain", headers=headers)
     lines = [f"# {chat.title or 'Chat'}", ""]
     created = chat.created_at.isoformat() if chat.created_at else ""
     lines.append(f"_Exported from Sangam · model: {chat.model or '—'} · {created}_")

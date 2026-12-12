@@ -4898,6 +4898,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         },
       });
     }).catch(() => {});
+    // P8-CHAT-1: formatting toolbar + panel reload hook.
+    import('../composer/format_toolbar.js').then((m) => {
+      m.initFormatToolbar(elements.messageInput, signal);
+    }).catch(() => {});
+    document.addEventListener('sangam:reload-active-chat', () => {
+      const active = getActiveChatId();
+      if (active && !getIsGenerating()) void openConversation(active);
+    }, { signal });
     import('../composer/ghost.js').then((m) => {
       m.initGhostCompletion(elements.messageInput, signal,
         { getModel: () => getWorkspaceModel()?.id || null });

@@ -38,6 +38,10 @@ export const SHORTCUT_ACTIONS = [
   { id: 'toggle-web-search', label: 'Toggle web search', defaultBinding: 'alt+w', description: 'Toggle web search for the next reply.' },
   { id: 'shortcuts-help', label: 'Show keyboard shortcuts', defaultBinding: 'ctrl+/', description: 'Open the shortcuts help dialog.' },
   { id: 'focus-composer', label: 'Focus message input', defaultBinding: '/', description: 'Move focus to the message input.' },
+  { id: 'toggle-format-bar', label: 'Toggle formatting bar', defaultBinding: 'alt+f', description: 'Show or hide the composer formatting bar.' },
+  { id: 'edit-last-prompt', label: 'Edit last prompt', defaultBinding: 'alt+e', description: 'Edit your last message.' },
+  { id: 'export-chat', label: 'Export chat', defaultBinding: 'ctrl+shift+e', description: 'Download the current chat as Markdown.' },
+  { id: 'side-chat', label: 'Side chat', defaultBinding: 'alt+s', description: 'Ask a side question about the last reply.' },
 ];
 
 export const SHORTCUT_ACTION_IDS = new Set(SHORTCUT_ACTIONS.map((a) => a.id));

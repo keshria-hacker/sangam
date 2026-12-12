@@ -3,7 +3,7 @@
  * Main entry point - bootstraps all feature modules.
  */
 
-import { initAppState, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
+import { initAppState, getModels, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
 import { initElements as initChatElements, initChatEvents, handleSend, regenerate, runGeneration, stopGeneration, autoResizeTextarea, scrollToBottom, buildMessageNode, renderMessages, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
 import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderProviderStatusList, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
 import { openSettings } from './features/settings/open.js';
@@ -304,6 +304,36 @@ function initGlobalListeners() {
         showToast({ type: 'info', title: changed ? (on ? 'Web search on for the next reply' : 'Web search off') : 'Web search unavailable' });
       });
     }
+    // P8-CHAT-1 shortcut expansion.
+    if (action === 'toggle-format-bar') {
+      e.preventDefault();
+      const composer = (workspace ? document.querySelector('.tool-tab-body .composer') : null)
+        || document.querySelector('#chatView .composer, .composer');
+      composer?.dispatchEvent(new CustomEvent('sangam:toggle-format-bar'));
+    }
+    if (action === 'edit-last-prompt') {
+      e.preventDefault();
+      const buttons = document.querySelectorAll('.msg.user .msg-edit-btn');
+      const last = buttons[buttons.length - 1];
+      if (last) last.click();
+      else showToast({ type: 'info', message: 'No prompt to edit yet.' });
+    }
+    if (action === 'export-chat') {
+      e.preventDefault();
+      const chatId = workspace ? workspace.getActiveChatId() : getActiveChatId();
+      if (!chatId) showToast({ type: 'info', message: 'No saved chat to export.' });
+      else import('./shared/downloads.js').then(({ downloadConversationExport }) =>
+        downloadConversationExport(chatId, 'markdown')).then(() =>
+        showToast({ type: 'success', title: 'Chat exported' })).catch((err) =>
+        showToast({ type: 'error', title: 'Export failed', message: err.message }));
+    }
+    if (action === 'side-chat') {
+      e.preventDefault();
+      const buttons = document.querySelectorAll('.side-chat-btn');
+      const last = buttons[buttons.length - 1];
+      if (last) last.click();
+      else showToast({ type: 'info', message: 'Open a saved chat with a reply first.' });
+    }
     // Shortcuts help
     if (action === 'shortcuts-help') {
       e.preventDefault();
@@ -484,6 +514,36 @@ export async function startApplication() {
       if (rememberedChat) await openDefaultChatConversation(rememberedChat);
       else await chatStartNewChat({ preserveDraft: true });
     }
+    // P8-CHAT-1 URL params: ?chat=<id> opens a chat, ?model=<id>
+    // selects a model, ?prompt=<text> prefills the composer (sent only
+    // with explicit &send=1). Params are stripped after consuming so a
+    // reload never re-sends. (?q= search entry is unchanged.)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlChat = params.get('chat');
+      const urlModel = params.get('model');
+      const urlPrompt = params.get('prompt');
+      if (urlChat || urlModel || urlPrompt) {
+        const url = new URL(window.location.href);
+        for (const key of ['chat', 'model', 'prompt', 'send']) url.searchParams.delete(key);
+        window.history.replaceState(null, '', url);
+        if (urlChat && /^[a-f0-9]{12}$/.test(urlChat)) {
+          await openDefaultChatConversation(urlChat);
+        }
+        if (urlModel) {
+          const model = getModels().find((item) => item.id === urlModel);
+          if (model) selectModel(model);
+          else showToast({ type: 'info', title: 'That model is not available', message: urlModel });
+        }
+        if (urlPrompt && elements.messageInput) {
+          elements.messageInput.value = urlPrompt.slice(0, 32000);
+          elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+          autoResizeTextarea();
+          elements.messageInput.focus();
+          if (params.get('send') === '1') void handleSend();
+        }
+      }
+    } catch { /* URL params are best-effort */ }
     // Voice: show mic/speak UI only when the backend flag is on.
     import('./features/voice/voice.js').then((m) => m.initVoice()).catch(() => {});
     // Image generation: show the composer button only when the flag is on.

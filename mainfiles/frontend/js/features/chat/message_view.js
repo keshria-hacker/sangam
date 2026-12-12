@@ -7,7 +7,7 @@ artifacts). No streaming or event logic lives here — that is chat.js.
 */
 import { escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
@@ -36,10 +36,10 @@ function startChatAction(origin) {
 
 function addCodeDocumentActions(response, chatId, messageId) {
   const savedReply = /^[a-f0-9]{12}$/.test(chatId || '') && /^[a-f0-9]{12}$/.test(messageId || '');
-  for (const block of response.querySelectorAll('.code-block')) {
+  [...response.querySelectorAll('.code-block')].forEach((block, blockIndex) => {
     const code = block.querySelector('pre > code');
     const controls = block.querySelector('.code-block-controls');
-    if (!controls || !code?.textContent.trim() || controls.querySelector('.open-code-document-btn')) continue;
+    if (!controls || !code?.textContent.trim() || controls.querySelector('.open-code-document-btn')) return;
     const content = code.textContent;
     const language = /(?:^|\s)language-([a-z0-9_+.-]{1,32})(?=\s|$)/i.exec(code.className)?.[1] || '';
     const button = document.createElement('button');
@@ -90,7 +90,80 @@ function addCodeDocumentActions(response, chatId, messageId) {
         finish?.();
       }
     });
-  }
+    // P8-CHAT-1: run Python blocks in the sandbox; edit a block in
+    // place (previous reply kept as a version server-side).
+    if (['python', 'py'].includes(language.toLowerCase())) {
+      const run = document.createElement('button');
+      run.type = 'button';
+      run.className = 'copy-code-btn run-code-btn';
+      run.dataset.testId = 'run-code-btn';
+      run.textContent = 'Run';
+      run.title = 'Run this Python in a sandbox (no files, network or tools)';
+      const output = document.createElement('pre');
+      output.className = 'code-run-output';
+      output.hidden = true;
+      block.appendChild(output);
+      run.addEventListener('click', async () => {
+        run.disabled = true;
+        output.hidden = false;
+        output.textContent = 'Running…';
+        try {
+          const data = await (await apiPost('/chat/code-run',
+            { language: 'python', code: code.textContent })).json();
+          const parts = [data.output || '', data.error || '',
+                         data.result != null ? `Result: ${JSON.stringify(data.result)}` : '']
+            .filter(Boolean);
+          output.textContent = parts.join('\n') || '(no output)';
+        } catch (error) {
+          output.textContent = `Could not run. ${error.message}`;
+        } finally { run.disabled = false; }
+      });
+      controls.appendChild(run);
+    }
+    if (savedReply) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'copy-code-btn edit-code-btn';
+      edit.dataset.testId = 'edit-code-btn';
+      edit.textContent = 'Edit code';
+      edit.addEventListener('click', () => {
+        if (block.querySelector('.code-edit-area')) return;
+        const area = document.createElement('textarea');
+        area.className = 'code-edit-area provider-key-input';
+        area.value = code.textContent;
+        area.rows = Math.min(20, Math.max(4, area.value.split('\n').length));
+        area.setAttribute('aria-label', 'Edit this code block');
+        const save = document.createElement('button');
+        save.type = 'button';
+        save.className = 'btn-primary btn-sm';
+        save.textContent = 'Save code';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'btn-secondary btn-sm';
+        cancel.textContent = 'Cancel';
+        const cleanup = () => { area.remove(); save.remove(); cancel.remove(); };
+        cancel.addEventListener('click', cleanup);
+        save.addEventListener('click', async () => {
+          save.disabled = true;
+          try {
+            await apiPatch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`,
+                           { code_block_index: blockIndex, code: area.value });
+            code.textContent = area.value;
+            cleanup();
+            showToast({ type: 'success', title: 'Code saved',
+                        message: 'The earlier reply is kept as a version.' });
+            document.dispatchEvent(new CustomEvent('sangam:reload-active-chat'));
+          } catch (error) {
+            showToast({ type: 'error', title: 'Could not save code', message: error.message });
+            save.disabled = false;
+          }
+        });
+        block.append(area, save, cancel);
+        area.focus();
+      });
+      controls.appendChild(edit);
+    }
+  });
 }
 
 function wireArtifactActions(element, artifact, { source, chart }) {
@@ -482,6 +555,54 @@ async function openCitationPassage(citation, trigger) {
   }
 }
 
+// P8-CHAT-1: excerpt citations without a chunk anchor open a
+// paragraph-numbered panel (copy one paragraph, or all). Chunk-anchored
+// citations keep the exact-passage dialog above — better mechanism wins.
+export function citationParagraphs(citation) {
+  const excerpt = [citation?.content, citation?.snippet, citation?.text, citation?.reason]
+    .find((value) => typeof value === 'string' && value.trim()) || '';
+  return excerpt.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+}
+
+function openCitationParagraphs(citation, trigger) {
+  if (document.getElementById('citationParagraphDialog')) return;
+  const paragraphs = citationParagraphs(citation);
+  if (!paragraphs.length) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'citationParagraphDialog';
+  dialog.className = 'file-preview-dialog citation-passage-dialog';
+  dialog.setAttribute('aria-label', 'Source paragraphs');
+  const heading = document.createElement('h2');
+  heading.textContent = citation.title || citation.filename || 'Source';
+  dialog.appendChild(heading);
+  paragraphs.forEach((paragraph, i) => {
+    const row = document.createElement('div');
+    row.className = 'citation-paragraph-row';
+    const text = document.createElement('p');
+    text.textContent = paragraph;
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'btn-secondary btn-sm';
+    copy.textContent = `Copy paragraph ${i + 1}`;
+    copy.addEventListener('click', () => {
+      navigator.clipboard.writeText(paragraph).then(() =>
+        showToast({ type: 'success', title: `Paragraph ${i + 1} copied` }));
+    });
+    row.append(text, copy);
+    dialog.appendChild(row);
+  });
+  const closeForm = document.createElement('form');
+  closeForm.method = 'dialog';
+  closeForm.innerHTML = '<button class="btn-secondary" autofocus>Close</button>';
+  dialog.appendChild(closeForm);
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (trigger?.isConnected) trigger.focus();
+  }, { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
 function citationMarkup(citation, index) {
   const title = escapeHtml(citation.title || citation.label || citation.filename
     || (typeof citation.text === 'string' && citation.text.slice(0, 80)) || 'Source');
@@ -492,6 +613,7 @@ function citationMarkup(citation, index) {
   return `<span class="citation-badge">[${index}]</span>
     <span class="citation-title">${title}</span>
     ${anchor ? `<button type="button" class="btn-secondary btn-sm citation-passage-btn" data-test-id="citation-passage-btn">Open passage<span class="sr-only"> in ${title}</span></button>` : ''}
+    ${excerpt && !anchor ? `<button type="button" class="btn-secondary btn-sm citation-paragraphs-btn" data-test-id="citation-paragraphs-btn">Read paragraphs<span class="sr-only"> from ${title}</span></button>` : ''}
     ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
     ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}`;
 }
@@ -530,6 +652,9 @@ export function showCitationInNode(node, citation) {
   citeEl.innerHTML = citationMarkup(citation, idx);
   citeEl.querySelector('.citation-passage-btn')?.addEventListener('click', (event) => {
     void openCitationPassage(citation, event.currentTarget);
+  });
+  citeEl.querySelector('.citation-paragraphs-btn')?.addEventListener('click', (event) => {
+    openCitationParagraphs(citation, event.currentTarget);
   });
   restoreCitationInteraction(citeEl, view);
 }
@@ -1035,7 +1160,7 @@ function buildMessageNode(msg, {
     node.setAttribute('role', 'article');
     node.setAttribute('aria-label', `Your message, ${formatTime(msg.created_at)}`);
     node.innerHTML = `
-      <div class="msg-avatar" aria-hidden="true">${getSetting('profileAvatar') ? escapeHtml(getSetting('profileAvatar')) : '<i class="fa-solid fa-user" aria-hidden="true"></i>'}</div>
+      <div class="msg-avatar" aria-hidden="true">${getSetting('profileAvatar') === 'photo' ? '<img class="msg-avatar-photo" src="${escapeHtml(getApiBaseUrl())}/user/profile/avatar" alt="">' : getSetting('profileAvatar') ? escapeHtml(getSetting('profileAvatar')) : '<i class="fa-solid fa-user" aria-hidden="true"></i>'}</div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author" data-test-id="msg-author">${escapeHtml(getSetting('displayUsername') === true && getSetting('displayName') ? getSetting('displayName') : 'You')}</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
         <div class="msg-content">${getSetting('renderUserMarkdown') === true ? renderMarkdown(msg.content) : escapeHtml(msg.content)}</div>
@@ -1242,6 +1367,13 @@ function buildMessageNode(msg, {
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
         ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
         <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
+        ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
+          <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>
+          <span class="msg-version-label">Version ${msg.generation.versions.length + 1} of ${msg.generation.versions.length + 1}</span>
+          <button type="button" class="msg-action-btn version-next-btn" aria-label="View later version" disabled>›</button>
+          <button type="button" class="msg-action-btn version-restore-btn" hidden>Use this version</button>
+        </span>` : ''}
+        ${msg.generation?.edited_at ? '<span class="msg-edited" data-test-id="msg-edited">Edited</span>' : ''}
         <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save</button>
         <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
         <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
@@ -1249,6 +1381,9 @@ function buildMessageNode(msg, {
         ${getProjectId?.() && msg.content?.trim() ? `<button type="button" class="msg-action-btn save-project-reply-btn${msg.id ? '' : ' hidden'}">Save reply to project</button>` : ''}
         ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
         ${branchWithModel ? `<button type="button" class="msg-action-btn branch-model-btn${msg.id ? '' : ' hidden'}">Branch with another model</button>` : ''}
+        ${msg.id && chatId ? `<button type="button" class="msg-action-btn edit-reply-btn" data-test-id="edit-reply-btn">Edit reply</button>
+        <button type="button" class="msg-action-btn side-chat-btn" data-test-id="side-chat-btn">Side chat</button>
+        <button type="button" class="msg-action-btn multi-ask-btn" data-test-id="multi-ask-btn">Ask other models</button>` : ''}
         ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
         ${openMessageLabels ? `<button type="button" class="msg-action-btn labels-msg-btn${msg.id ? '' : ' hidden'}">Edit labels</button>` : ''}
         ${copyMessageLink ? `<button type="button" class="msg-action-btn link-msg-btn${msg.id ? '' : ' hidden'}">Copy message link</button>` : ''}
@@ -1284,6 +1419,60 @@ function buildMessageNode(msg, {
   const regenBtn = node.querySelector('.regenerate-btn');
   regenBtn.addEventListener('click', () => regenerate(msg));
   node.querySelector('.branch-model-btn')?.addEventListener('click', () => branchWithModel(msg));
+  // P8-CHAT-1: edit reply / side chat / ask other models / version pager.
+  const refreshAfterPanel = () => {
+    // Panels append or edit saved messages; reload this conversation
+    // through the same path a reopen uses.
+    document.dispatchEvent(new CustomEvent('sangam:reload-active-chat'));
+  };
+  node.querySelector('.edit-reply-btn')?.addEventListener('click', async () => {
+    const { openEditAssistant } = await import('./chat_panels.js');
+    openEditAssistant({ chatId, message: msg, onSaved: refreshAfterPanel });
+  });
+  node.querySelector('.side-chat-btn')?.addEventListener('click', async () => {
+    const { openSideChat } = await import('./chat_panels.js');
+    openSideChat({ chatId, messageId: msg.id,
+                   modelId: getSelectedModel?.()?.id || msg.model,
+                   onKept: refreshAfterPanel });
+  });
+  node.querySelector('.multi-ask-btn')?.addEventListener('click', async () => {
+    const { openMultiAsk } = await import('./chat_panels.js');
+    const prompt = (getMessages?.() || []).filter((m) => m.role === 'user').at(-1);
+    openMultiAsk({ chatId, initialPrompt: prompt?.content || '',
+                   onKept: refreshAfterPanel });
+  });
+  const versions = Array.isArray(msg.generation?.versions) ? msg.generation.versions : [];
+  if (versions.length) {
+    let viewing = versions.length; // index of current; < length = a version
+    const label = node.querySelector('.msg-version-label');
+    const prev = node.querySelector('.version-prev-btn');
+    const next = node.querySelector('.version-next-btn');
+    const restore = node.querySelector('.version-restore-btn');
+    const article = node.querySelector('article.assistant-response');
+    const currentHtml = article.innerHTML;
+    const show = () => {
+      label.textContent = `Version ${viewing + 1} of ${versions.length + 1}`;
+      prev.disabled = viewing === 0;
+      next.disabled = viewing === versions.length;
+      restore.hidden = viewing === versions.length;
+      if (viewing === versions.length) article.innerHTML = currentHtml;
+      else article.innerHTML = renderMarkdown(versions[viewing].content);
+      finalizeMarkdownRender(article);
+    };
+    prev.addEventListener('click', () => { viewing = Math.max(0, viewing - 1); show(); });
+    next.addEventListener('click', () => { viewing = Math.min(versions.length, viewing + 1); show(); });
+    restore.addEventListener('click', async () => {
+      restore.disabled = true;
+      try {
+        await apiPost(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(msg.id)}/restore`,
+                      { version_index: viewing });
+        refreshAfterPanel();
+      } catch (error) {
+        showToast({ type: 'error', title: 'Could not restore that version', message: error.message });
+        restore.disabled = false;
+      }
+    });
+  }
   node.querySelector('.quote-msg-btn')?.addEventListener('click', () => quoteMessage(msg));
   node.querySelector('.labels-msg-btn')?.addEventListener('click', () => openMessageLabels(msg, moreBtn));
   node.querySelector('.link-msg-btn')?.addEventListener('click', () => copyMessageLink(msg));
