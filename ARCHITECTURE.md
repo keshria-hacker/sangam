@@ -1662,6 +1662,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/tags` | Yes | Ollama-compatible model list (Phase 8 P8-CONN-1) |
 | POST | `/api/generate` | Yes | Ollama-compatible generate; /api/chat also served (Phase 8 P8-CONN-1) |
 | POST | `/api/chat` | Yes | Ollama-compatible chat (Phase 8 P8-CONN-1) |
+| GET | `/api/code-agent/depth/panes` | Yes | Browser pane sessions (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/panes` | Yes | Open browser pane (throwaway profile) (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/panes/{pane_id}/act` | Yes | Record pane action (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/batch/plan` | Yes | Batch/headless plan (Phase 8 P8-CODE-2) |
+| GET | `/api/code-agent/depth/machines` | Yes | SSH machine registry (key-path only) (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/machines` | Yes | Add SSH machine, passwords refused (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/helpers` | Yes | Code-graph/deploy/CI helper shapes (Phase 8 P8-CODE-2) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -3264,10 +3271,10 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1243 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243, 0 stale;
+**1250 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **107 route
 modules**, **177 tables**, **59 Alembic revisions** (single head
-`p8conn1a2b3c4`), **382 test files**, **146 frontend JS modules**,
+`p8conn1a2b3c4`), **383 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
