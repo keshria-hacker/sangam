@@ -5147,3 +5147,8 @@ Anthropic Messages inbound + reasoning replay, declarative actions/filters, sign
 ## Phase 8 P8-MEM-1 — memory/RAG depth (2026-12-12; HEAD `6e2ac53a`)
 
 Scoped/quarantined/quote-backed memory, project memory, summary/audit/check/sweep, chunk modes, quote citations, query modes, reindex. Evidence `~/workspace/sangam-phase8/evidence/P8-MEM-1.md`. Merged 7 passed; routes 1185. Counts 729/4/0.
+
+
+## Phase 8 P8-LIFE-1 — life/workflow/publish/i18n (2026-12-12; HEAD `c7f14552`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-LIFE-1.md`. Alembic rerun 3 passed; routes 1202, tables 176, Alembic 56. Counts 729/4/0.

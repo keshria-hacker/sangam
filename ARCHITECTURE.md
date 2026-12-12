@@ -532,7 +532,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 145 modules total (verified by
+feature owns its own DOM, state, and logic. 146 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1389,7 +1389,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 145 frontend JS files (1 `app.js` + 3 `core/` + 105 `features/` + 29 `shared/` + 7
+all 146 frontend JS files (1 `app.js` + 3 `core/` + 106 `features/` + 29 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1603,6 +1603,23 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/memory/check` | Yes | Deterministic contradiction check, abstains (Phase 8 P8-MEM-1) |
 | POST | `/api/memory/{memory_id}/review` | Yes | Approve/reject pending memory (Phase 8 P8-MEM-1) |
 | POST | `/api/memory/sweep` | Yes | Verbatim past-chat memory sweep, dry-run default (Phase 8 P8-MEM-1) |
+| GET | `/api/distribution/pages/{page_id}/diff` | Yes | Published snapshot vs current diff (Phase 8 P8-LIFE-1) |
+| POST | `/api/distribution/revoke-all` | Yes | Revoke all published pages (kill switch) (Phase 8 P8-LIFE-1) |
+| GET | `/api/distribution/embeds/{widget_id}/usage` | Yes | Embed usage history (Phase 8 P8-LIFE-1) |
+| GET | `/api/life/entries` | Yes | Own life entries (Phase 8 P8-LIFE-1) |
+| POST | `/api/life/entries` | Yes | Add life entry (Phase 8 P8-LIFE-1) |
+| PATCH | `/api/life/entries/{entry_id}` | Yes | Edit life entry (Phase 8 P8-LIFE-1) |
+| DELETE | `/api/life/entries/{entry_id}` | Yes | Delete life entry (Phase 8 P8-LIFE-1) |
+| GET | `/api/life/summary` | Yes | Life summary, currencies never summed (Phase 8 P8-LIFE-1) |
+| GET | `/api/life/export` | Yes | Life data JSON export (Phase 8 P8-LIFE-1) |
+| POST | `/api/life/reminders/notify-due` | Yes | Notify due reminders, deduped (Phase 8 P8-LIFE-1) |
+| POST | `/api/life/calculate` | Yes | Safe calculator (Phase 8 P8-LIFE-1) |
+| POST | `/api/life/convert` | Yes | Unit converter (Phase 8 P8-LIFE-1) |
+| GET | `/api/workflows/{workflow_id}/versions` | Yes | Workflow version history (Phase 8 P8-LIFE-1) |
+| POST | `/api/workflows/{workflow_id}/versions/{version_id}/restore` | Yes | Restore workflow version (Phase 8 P8-LIFE-1) |
+| GET | `/api/workflows/{workflow_id}/bundle` | Yes | Checksummed workflow bundle export (Phase 8 P8-LIFE-1) |
+| POST | `/api/workflows/import-bundle` | Yes | Import workflow bundle (Phase 8 P8-LIFE-1) |
+| POST | `/api/workflows/{workflow_id}/bulk-run` | Yes | Bulk run up to 20 (Phase 8 P8-LIFE-1) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -2990,7 +3007,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 174 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 176 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3205,14 +3222,14 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1185 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185, 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **106 route
-modules**, **174 tables**, **55 Alembic revisions** (single head
-`p8agent1a2b3`), **375 test files**, **145 frontend JS modules**,
+**1202 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **107 route
+modules**, **176 tables**, **56 Alembic revisions** (single head
+`p8life1a2b3c`), **376 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
-frontend 145/145, fresh-DB 30/30, isolated gates/Alembic/drift/
+frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
 here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
 deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill
