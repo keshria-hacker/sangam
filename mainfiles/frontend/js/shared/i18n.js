@@ -73,6 +73,22 @@ const STRINGS = {
   },
 };
 
+// P8-LIFE-1: wider core-word set + Arabic (RTL) and Spanish packs.
+// Still core words only — the rest of Sangam stays English, labelled
+// honestly in Settings. No fake full-string coverage claim.
+const EXTRA = {
+  en: { work: "Work", overview: "Overview", calendar: "Calendar", email: "Email", workflows: "Workflows", reminders: "Reminders", money: "Money", shopping: "Shopping", places: "Places", health: "Health", add: "Add", edit: "Edit", done: "Done", today: "Today", overdue: "Overdue", export: "Export", import: "Import", publish: "Publish", share: "Share", revoke: "Revoke", history: "History", run: "Run", search_chats: "Search chats…", account: "Account", notifications: "Notifications" },
+  hi: { work: "काम", overview: "अवलोकन", calendar: "कैलेंडर", email: "ईमेल", workflows: "वर्कफ़्लो", reminders: "रिमाइंडर", money: "पैसा", shopping: "ख़रीदारी", places: "जगहें", health: "स्वास्थ्य", add: "जोड़ें", edit: "बदलें", done: "हो गया", today: "आज", overdue: "समय बीत गया", export: "निर्यात", import: "आयात", publish: "प्रकाशित करें", share: "साझा करें", revoke: "रद्द करें", history: "इतिहास", run: "चलाएं", search_chats: "चैट खोजें…", account: "खाता", notifications: "सूचनाएं" },
+  ur: { work: "کام", overview: "جائزہ", calendar: "کیلنڈر", email: "ای میل", workflows: "ورک فلو", reminders: "یاد دہانیاں", money: "رقم", shopping: "خریداری", places: "مقامات", health: "صحت", add: "شامل کریں", edit: "ترمیم", done: "مکمل", today: "آج", overdue: "تاخیر شدہ", export: "برآمد", import: "درآمد", publish: "شائع کریں", share: "بانٹیں", revoke: "منسوخ کریں", history: "تاریخ", run: "چلائیں", search_chats: "گفتگو تلاش کریں…", account: "کھاتا", notifications: "اطلاعات" },
+  ar: { work: "العمل", overview: "نظرة عامة", calendar: "التقويم", email: "البريد", workflows: "سير العمل", reminders: "التذكيرات", money: "المال", shopping: "التسوق", places: "الأماكن", health: "الصحة", add: "إضافة", edit: "تعديل", done: "تم", today: "اليوم", overdue: "متأخر", export: "تصدير", import: "استيراد", publish: "نشر", share: "مشاركة", revoke: "إلغاء", history: "السجل", run: "تشغيل", search_chats: "ابحث في المحادثات…", account: "الحساب", notifications: "الإشعارات" },
+  es: { work: "Trabajo", overview: "Resumen", calendar: "Calendario", email: "Correo", workflows: "Flujos", reminders: "Recordatorios", money: "Dinero", shopping: "Compras", places: "Lugares", health: "Salud", add: "Añadir", edit: "Editar", done: "Hecho", today: "Hoy", overdue: "Vencido", export: "Exportar", import: "Importar", publish: "Publicar", share: "Compartir", revoke: "Revocar", history: "Historial", run: "Ejecutar", search_chats: "Buscar chats…", account: "Cuenta", notifications: "Notificaciones" },
+};
+for (const [code, words] of Object.entries(EXTRA)) {
+  STRINGS[code] = { ...(STRINGS[code] || {}), ...words };
+}
+STRINGS.ar = { new_chat: "محادثة جديدة", settings: "الإعدادات", send: "إرسال", stop: "إيقاف", close: "إغلاق", cancel: "إلغاء", delete: "حذف", save: "حفظ", search: "بحث", home: "الرئيسية", chat: "محادثة", agents: "الوكلاء", knowledge: "المعرفة", create: "إنشاء", code: "الكود", learn: "تعلّم", library: "المكتبة", insights: "رؤى", message_sangam: "راسل Sangam…", skip_to_conversation: "تخطَّ إلى المحادثة", toggle_theme: "تبديل المظهر", command_palette: "لوحة الأوامر", collapse_sidebar: "طي الشريط الجانبي", expand_sidebar: "توسيع الشريط الجانبي", ...STRINGS.ar };
+STRINGS.es = { new_chat: "Nuevo chat", settings: "Ajustes", send: "Enviar", stop: "Detener", close: "Cerrar", cancel: "Cancelar", delete: "Eliminar", save: "Guardar", search: "Buscar", home: "Inicio", chat: "Chat", agents: "Agentes", knowledge: "Conocimiento", create: "Crear", code: "Código", learn: "Aprender", library: "Biblioteca", insights: "Ideas", message_sangam: "Escribe a Sangam…", skip_to_conversation: "Ir a la conversación", toggle_theme: "Cambiar tema", command_palette: "Paleta de comandos", collapse_sidebar: "Contraer barra lateral", expand_sidebar: "Expandir barra lateral", ...STRINGS.es };
+
 const RTL_LANGS = new Set(['ur', 'ar', 'fa', 'he']);
 let lang = 'en';
 let labelOverrides = {};
@@ -82,7 +98,32 @@ export function setLang(l) {
     lang = l;
     document.documentElement.setAttribute('lang', l);
     document.documentElement.setAttribute('dir', RTL_LANGS.has(l) ? 'rtl' : 'ltr');
+    applyI18n();
   }
+}
+
+/** Honest coverage: core words translated vs English core words. */
+export function packCoverage() {
+  const total = Object.keys(STRINGS.en).length;
+  return Object.fromEntries(Object.entries(STRINGS).map(
+    ([code, words]) => [code, { translated: Object.keys(words).length, total }]));
+}
+
+/** P8-LIFE-1: actually label the DOM. Elements opt in with
+ * data-i18n (text), data-i18n-aria, data-i18n-placeholder. */
+export function applyI18n(root = document) {
+  if (!root || !root.querySelectorAll) return 0;
+  let applied = 0;
+  root.querySelectorAll('[data-i18n]').forEach((el) => {
+    el.textContent = t(el.getAttribute('data-i18n')); applied += 1;
+  });
+  root.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+    el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); applied += 1;
+  });
+  root.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder'))); applied += 1;
+  });
+  return applied;
 }
 
 export function getLang() { return lang; }

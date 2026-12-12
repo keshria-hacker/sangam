@@ -105,7 +105,9 @@ NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               # Batch 12: human-in-the-loop pause node.
               "human_input",
               # Skills cluster (SG-0103): typed skill execution node.
-              "skill"}
+              "skill",
+              # P8-LIFE-1: rationale note node (records text, calls nothing).
+              "note"}
 
 
 class HumanInputNeeded(Exception):
@@ -334,6 +336,8 @@ def _validate_new_node(node: dict) -> None:
             raise WorkflowError(f"node {nid}: crawl max_depth must be 0..2")
     if ntype == "extract" and not (config.get("pattern") or config.get("json_path")):
         raise WorkflowError(f"node {nid}: extract needs pattern or json_path")
+    if ntype == "note" and not str(config.get("text") or "").strip():
+        raise WorkflowError(f"node {nid}: note needs config.text (why this step exists)")
     if ntype == "human_input" and not config.get("prompt"):
         raise WorkflowError(f"node {nid}: human_input needs config.prompt")
     if ntype == "skill":
@@ -549,6 +553,10 @@ async def _run_node(
     """
     ntype = node["type"]
     config = node.get("config") or {}
+    if ntype == "note":
+        # Rationale node: output is its text (templatable downstream);
+        # no model/tool call, so a run records why, not just what.
+        return render_template(config.get("text", ""), run_input, node_outputs)
     if ntype == "text":
         return render_template(config.get("template", ""), run_input, node_outputs)
     if ntype == "transform":
@@ -1478,3 +1486,127 @@ async def start_workflow_scheduler(app=None) -> None:
                     await db.commit()
         except Exception:
             pass
+
+
+# --- P8-LIFE-1 workflow depth: refs check, diff, bundle, versions ---
+
+def check_template_refs(definition: dict) -> list[str]:
+    """Warnings for {{nodes.<id>}} refs that cannot resolve.
+
+    A typo previously rendered as "" silently. Input keys are only
+    known at run time, so only node refs are checked: unknown node,
+    self-reference, or a node that is not upstream of the referrer.
+    """
+    try:
+        expanded = _expanded(definition)
+        order = validate_definition(expanded)
+    except WorkflowError:
+        return []
+    nodes = expanded.get("nodes") or []
+    ids = {n["id"] for n in nodes if isinstance(n, dict)}
+    position = {nid: i for i, nid in enumerate(order)}
+    warnings: list[str] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        blob = json.dumps(node.get("config") or {})
+        for ref in sorted(set(_TEMPLATE_RE.findall(blob))):
+            if not ref.startswith("nodes."):
+                continue
+            target = ref.split(".")[1] if len(ref.split(".")) > 1 else ""
+            if target not in ids:
+                warnings.append(
+                    f"node {node['id']}: {{{{{ref}}}}} names no node in this workflow")
+            elif target == node["id"]:
+                warnings.append(f"node {node['id']}: {{{{{ref}}}}} refers to itself")
+            elif position.get(target, 0) > position.get(node["id"], 0):
+                warnings.append(
+                    f"node {node['id']}: {{{{{ref}}}}} runs after it, so it will be empty")
+    return warnings
+
+
+def definition_diff(old: dict, new: dict) -> dict:
+    """Deterministic node/edge diff between two definitions."""
+    def nodes_of(d):
+        return {n["id"]: n for n in (d or {}).get("nodes") or []
+                if isinstance(n, dict) and n.get("id")}
+    def edges_of(d):
+        return {(e.get("from"), e.get("to")) for e in (d or {}).get("edges") or []
+                if isinstance(e, dict)}
+    old_n, new_n = nodes_of(old), nodes_of(new)
+    changed = []
+    for nid in sorted(old_n.keys() & new_n.keys()):
+        if json.dumps(old_n[nid], sort_keys=True) != json.dumps(new_n[nid], sort_keys=True):
+            fields = sorted(k for k in set(old_n[nid]) | set(new_n[nid])
+                            if old_n[nid].get(k) != new_n[nid].get(k))
+            changed.append({"id": nid, "fields": fields})
+    return {
+        "added_nodes": sorted(new_n.keys() - old_n.keys()),
+        "removed_nodes": sorted(old_n.keys() - new_n.keys()),
+        "changed_nodes": changed,
+        "added_edges": [list(e) for e in sorted(edges_of(new) - edges_of(old))],
+        "removed_edges": [list(e) for e in sorted(edges_of(old) - edges_of(new))],
+    }
+
+
+BUNDLE_FORMAT = "sangam-workflow-bundle"
+
+
+def workflow_bundle(name: str, definition: dict) -> dict:
+    """Shareable bundle; owner/webhook secrets never ride along."""
+    core = {"name": name, "definition": definition}
+    checksum = hashlib.sha256(
+        json.dumps(core, sort_keys=True).encode()).hexdigest()
+    return {"format": BUNDLE_FORMAT, "version": 1, **core,
+            "checksum": checksum,
+            "readme": "Import in Sangam: Workflows -> Import bundle. "
+                      "Runs manually; no keys or secrets are included."}
+
+
+def parse_workflow_bundle(bundle: object) -> tuple[str, dict]:
+    if not isinstance(bundle, dict) or bundle.get("format") != BUNDLE_FORMAT:
+        raise WorkflowError("not a Sangam workflow bundle")
+    name = " ".join(str(bundle.get("name") or "").split())[:200]
+    definition = bundle.get("definition")
+    if not name or not isinstance(definition, dict):
+        raise WorkflowError("bundle needs a name and a definition")
+    checksum = bundle.get("checksum")
+    if checksum:
+        core = {"name": bundle.get("name"), "definition": definition}
+        actual = hashlib.sha256(
+            json.dumps(core, sort_keys=True).encode()).hexdigest()
+        if actual != checksum:
+            raise WorkflowError("bundle checksum does not match its contents")
+    validate_definition(definition)
+    return name, definition
+
+
+def _version_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+try:
+    from sqlalchemy import DateTime as _DateTime
+    from sqlalchemy import Integer as _Integer
+    from sqlalchemy import String as _String
+    from sqlalchemy import Text as _Text
+    from sqlalchemy.orm import Mapped as _Mapped
+    from sqlalchemy.orm import mapped_column as _mapped_column
+
+    from .database import Base as _Base
+
+    class WorkflowVersion(_Base):
+        """Previous definition snapshot taken on every update."""
+
+        __tablename__ = "workflow_versions"
+
+        id: _Mapped[str] = _mapped_column(_String(12), primary_key=True, default=_version_id)
+        workflow_id: _Mapped[str] = _mapped_column(_String(32), index=True)
+        user_id: _Mapped[str] = _mapped_column(_String(64), index=True)
+        version: _Mapped[int] = _mapped_column(_Integer, default=1)
+        name: _Mapped[str] = _mapped_column(_String(200), default="")
+        definition_json: _Mapped[str] = _mapped_column(_Text, default="{}")
+        created_at: _Mapped[datetime] = _mapped_column(
+            _DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
+except Exception:  # pragma: no cover - sqlalchemy always present in app
+    WorkflowVersion = None  # type: ignore[assignment]

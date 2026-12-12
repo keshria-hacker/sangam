@@ -39,7 +39,8 @@ SETTINGS_VERSION_KEY = "settingsVersion"
 # key -> {"type", "default", "options" (select/multiselect), "min"/"max" (number)}
 # Mirrors SETTINGS_SCHEMA in mainfiles/frontend/js/shared/settings_schema.js.
 SETTINGS_TABLE: dict[str, dict] = {
-    "language": {"type": "select", "default": "en", "options": ["en", "hi", "ur"]},
+    "language": {"type": "select", "default": "en", "options": ["en", "hi", "ur", "ar", "es"]},
+    "replyLanguage": {"type": "select", "default": "auto", "options": ["auto", "en", "hi", "ur", "ar", "es"]},
     # SG-0175 (D-EXT-5/D-EXT-7): JSON-string settings whose *content* is
     # validated too (see validate_custom_shortcuts /
     # validate_custom_theme_tokens below, mirroring the frontend modules

@@ -26,7 +26,16 @@ from datetime import UTC, datetime
 
 # D-OPT6-4: absolute import (OPT-4 precedent) so the new name adds no
 # TID252 to the relative-import block below.
-from backend.workflows import app_form_schema, clear_workflow_run_controls, plan_partial_rerun
+from backend.workflows import (  # noqa: F401
+    WorkflowVersion,
+    app_form_schema,
+    check_template_refs,
+    clear_workflow_run_controls,
+    definition_diff,
+    parse_workflow_bundle,
+    plan_partial_rerun,
+    workflow_bundle,
+)
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -169,7 +178,8 @@ async def preview_workflow(payload: WorkflowPreviewIn, user=Depends(get_current_
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     nodes = {node["id"]: node["type"] for node in payload.definition["nodes"]}
-    return {"nodes": [{"id": node_id, "type": nodes[node_id]} for node_id in order]}
+    return {"nodes": [{"id": node_id, "type": nodes[node_id]} for node_id in order],
+            "warnings": check_template_refs(payload.definition)}
 
 
 
@@ -441,6 +451,7 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     # differs from any valid payload, so the update bumps the version
     # and overwrites it with the valid definition.
     if loads_or(wf.definition_json, {}) != payload.definition:
+        await _snapshot_version(db, wf)
         wf.version = (wf.version or 1) + 1
     wf.name = payload.name
     wf.definition_json = json.dumps(payload.definition)
@@ -891,3 +902,106 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
         raise HTTPException(status_code=422, detail="Workflow is disabled")
     run = await run_workflow_row(wf, db, payload if isinstance(payload, dict) else {})
     return _run_out(run, _definition_of(wf))
+
+
+# --- P8-LIFE-1: version history, bundle share, bulk run ---
+
+async def _snapshot_version(db: AsyncSession, wf: Workflow) -> None:
+    """Keep the previous definition (capped at 50 per workflow)."""
+    if WorkflowVersion is None:
+        return
+    db.add(WorkflowVersion(
+        workflow_id=wf.id, user_id=wf.user_id, version=wf.version or 1,
+        name=wf.name, definition_json=wf.definition_json))
+    rows = (await db.execute(select(WorkflowVersion).where(
+        WorkflowVersion.workflow_id == wf.id)
+        .order_by(desc(WorkflowVersion.created_at)))).scalars().all()
+    for old in rows[49:]:
+        await db.delete(old)
+
+
+@router.get("/workflows/{workflow_id}/versions")
+async def list_workflow_versions(workflow_id: str, db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    rows = (await db.execute(select(WorkflowVersion).where(
+        WorkflowVersion.workflow_id == wf.id, WorkflowVersion.user_id == user.id)
+        .order_by(desc(WorkflowVersion.created_at)).limit(50))).scalars().all()
+    current = _definition_of(wf)
+    return {"current_version": wf.version, "versions": [{
+        "id": r.id, "version": r.version, "name": r.name,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "diff_from_current": definition_diff(loads_or(r.definition_json, {}), current),
+    } for r in rows]}
+
+
+@router.post("/workflows/{workflow_id}/versions/{version_id}/restore")
+async def restore_workflow_version(workflow_id: str, version_id: str,
+                                   db: AsyncSession = Depends(get_db),
+                                   user=Depends(get_current_user)):
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    row = await db.get(WorkflowVersion, version_id)
+    if row is None or row.workflow_id != wf.id or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Version not found")
+    definition = loads_or(row.definition_json, {})
+    try:
+        validate_definition(definition)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    await _snapshot_version(db, wf)  # restoring is itself undoable
+    wf.name = row.name or wf.name
+    wf.definition_json = json.dumps(definition)
+    wf.version = (wf.version or 1) + 1
+    wf.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(wf)
+    return _wf_out(wf)
+
+
+@router.get("/workflows/{workflow_id}/bundle")
+async def export_workflow_bundle(workflow_id: str, db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    return workflow_bundle(wf.name, _definition_of(wf))
+
+
+class BundleImportIn(BaseModel):
+    bundle: dict
+    name: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/workflows/import-bundle", status_code=201)
+async def import_workflow_bundle(payload: BundleImportIn,
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    try:
+        name, definition = parse_workflow_bundle(payload.bundle)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    wf = Workflow(
+        id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
+        name=payload.name or name, definition_json=json.dumps(definition),
+        trigger="manual", webhook_token=secrets.token_urlsafe(24),
+        webhook_secret=secrets.token_urlsafe(24), enabled=True, next_run=None)
+    db.add(wf)
+    await db.commit()
+    await db.refresh(wf)
+    return _wf_out(wf)
+
+
+class BulkRunIn(BaseModel):
+    inputs: list[dict] = Field(min_length=1, max_length=20)
+
+
+@router.post("/workflows/{workflow_id}/bulk-run", status_code=202)
+async def bulk_run_workflow(workflow_id: str, payload: BulkRunIn,
+                            background_tasks: BackgroundTasks,
+                            db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """Queue one run per input (max 20); ids returned for polling."""
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    runs = []
+    for run_input in payload.inputs:
+        run = await _queue_background_run(db, wf, run_input, background_tasks, user)
+        runs.append({"id": run.id, "status": run.status})
+    return {"workflow_id": wf.id, "runs": runs, "count": len(runs)}

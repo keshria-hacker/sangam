@@ -82,14 +82,21 @@ export async function renderDistributionSection(container) {
       </select>
       <button class="btn-secondary btn-sm" data-pub-create ${sourceOptions ? '' : 'disabled'}>Publish</button>
     </div>
+    <div class="sp-row">
+      <input data-pub-desc placeholder="Short description shown on the page (optional)" aria-label="Page description" maxlength="300" style="flex:1">
+    </div>
     <div data-pub-result></div>
     <div data-pub-list>${pages.map((p) => `
       <div class="provider-status-row">
         <span class="provider-label">${escapeHtml(p.title)}</span>
         <span class="provider-state">${p.revoked ? 'revoked' : (p.expired ? 'expired' : `live · ${p.view_count} views · expires ${escapeHtml(fmtDate(p.expires_at))}`)}</span>
-        ${p.revoked ? '' : `<button class="btn-secondary btn-sm" data-pub-republish="${escapeHtml(p.id)}">Republish</button>
+        ${p.revoked ? '' : `<button class="btn-secondary btn-sm" data-pub-diff="${escapeHtml(p.id)}">What changed?</button>
+        <button class="btn-secondary btn-sm" data-pub-republish="${escapeHtml(p.id)}">Republish</button>
         <button class="btn-secondary btn-sm" data-pub-revoke="${escapeHtml(p.id)}">Revoke</button>`}
       </div>`).join('') || '<p class="settings-hint">Nothing published yet.</p>'}</div>
+
+    <div data-pub-diff-out></div>
+    <p><button class="btn-secondary btn-sm" data-revoke-all>Revoke everything (all pages + widgets)</button></p>
 
     <h4>Embed chat on your site</h4>
     <p class="settings-hint">Bound to a chat-scoped API token (revoke the token and the widget stops), only from origins you list, with daily message/spend caps. No tools, files or memory are reachable from the widget.</p>
@@ -112,7 +119,8 @@ export async function renderDistributionSection(container) {
       <div class="provider-status-row">
         <span class="provider-label">${escapeHtml(w.name)}</span>
         <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} msgs`}</span>
-        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
+        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-emb-usage="${escapeHtml(w.id)}">Last 7 days</button>
+        <button class="btn-secondary btn-sm" data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
         <button class="btn-secondary btn-sm" data-emb-revoke="${escapeHtml(w.id)}">Revoke</button>`}
       </div>`).join('') || '<p class="settings-hint">No widgets yet.</p>'}</div>
 
@@ -153,6 +161,7 @@ export async function renderDistributionSection(container) {
     try {
       const data = await jsonOrThrow(await apiPost('/distribution/pages', {
         kind, source_id: sourceId,
+        description: body.querySelector('[data-pub-desc]')?.value.trim() || '',
         expires_in_hours: Number(body.querySelector('[data-pub-expiry]').value),
       }));
       showOnce('[data-pub-result]', 'Published link', data.url);
@@ -169,6 +178,33 @@ export async function renderDistributionSection(container) {
       const data = await jsonOrThrow(await apiPost(
         `/distribution/pages/${btn.dataset.pubRepublish}/republish`, { expires_in_hours: 168 }));
       showOnce('[data-pub-result]', 'New published link (old link is dead)', data.url);
+    } catch (err) { fail(err); }
+  }));
+
+  body.querySelectorAll('[data-pub-diff]').forEach((btn) => btn.addEventListener('click', async () => {
+    const out = body.querySelector('[data-pub-diff-out]');
+    try {
+      const data = await jsonOrThrow(await apiGet(`/distribution/pages/${btn.dataset.pubDiff}/diff`));
+      out.innerHTML = data.source_gone
+        ? `<p class="settings-hint">${escapeHtml(data.detail)}</p>`
+        : (data.changed
+          ? `<p class="settings-hint">Changed since publishing (${data.published_chars} → ${data.current_chars} characters). Republishing replaces the snapshot and kills the old link.</p>
+             <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(data.diff)}</pre>`
+          : '<p class="settings-hint">No changes since publishing.</p>');
+    } catch (err) { fail(err); }
+  }));
+  body.querySelector('[data-revoke-all]')?.addEventListener('click', async () => {
+    if (!await showConfirmDialog({ title: 'Revoke everything?', message: 'Every published page link and embed widget stops working immediately.' })) return;
+    try {
+      const data = await jsonOrThrow(await apiPost('/distribution/revoke-all', { pages: true, embeds: true }));
+      say(`Revoked ${data.pages_revoked} page(s) and ${data.embeds_revoked} widget(s).`);
+      refresh();
+    } catch (err) { fail(err); }
+  });
+  body.querySelectorAll('[data-emb-usage]').forEach((btn) => btn.addEventListener('click', async () => {
+    try {
+      const data = await jsonOrThrow(await apiGet(`/distribution/embeds/${btn.dataset.embUsage}/usage?days=7`));
+      say(`Last 7 days: ${data.total_messages} messages, about $${data.total_est_cost_usd} estimated.`);
     } catch (err) { fail(err); }
   }));
 

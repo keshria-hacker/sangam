@@ -44,6 +44,7 @@ from ..distribution import (
     normalize_origin,
     normalize_origins,
     score_annotation_case,
+    text_direction,
     validate_package,
 )
 from ..models import (
@@ -98,6 +99,7 @@ def _client_ip(request: Request) -> str:
 class PublishIn(BaseModel):
     kind: str = Field(pattern=r"^(artifact|note)$")
     source_id: str = Field(min_length=1, max_length=64)
+    description: str = Field(default="", max_length=300)
     # 0 = never expires (explicit owner choice); default one week.
     expires_in_hours: int = Field(default=168, ge=0, le=24 * 365)
 
@@ -130,7 +132,8 @@ def _page_out(page: PublishedPage) -> dict:
     expires = _aware(page.expires_at)
     return {
         "id": page.id, "kind": page.kind, "source_id": page.source_id,
-        "title": page.title, "content_type": page.content_type,
+        "title": page.title, "description": page.description or "",
+        "content_type": page.content_type, "dir": text_direction(page.content),
         "expires_at": _iso(page.expires_at),
         "revoked": page.revoked_at is not None,
         "expired": bool(expires and expires <= _now()),
@@ -156,7 +159,8 @@ async def publish_page(payload: PublishIn, request: Request,
     raw_token = issue_token(PAGE_TOKEN_PREFIX)
     page = PublishedPage(
         user_id=user.id, kind=payload.kind, source_id=payload.source_id,
-        title=title[:200], content_type=content_type, language=language,
+        title=title[:200], description=payload.description.strip(),
+        content_type=content_type, language=language,
         content=content, token_hash=hash_token(raw_token),
         expires_at=_expiry(payload.expires_in_hours))
     db.add(page)
@@ -267,7 +271,8 @@ async def public_page_content(payload: PublicPageIn, request: Request,
     await db.commit()
     # Minimal surface: no owner, no source id, no account data.
     return JSONResponse({
-        "title": page.title, "kind": page.kind,
+        "title": page.title, "description": page.description or "",
+        "dir": text_direction(page.content), "kind": page.kind,
         "content_type": page.content_type, "language": page.language,
         "content": page.content, "expires_at": _iso(page.expires_at),
     }, headers=_PRIVATE_HEADERS)
@@ -283,7 +288,7 @@ main{max-inline-size:52rem;margin-inline:auto;padding:1.5rem}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 iframe{width:100%;height:80vh;border:1px solid #8884;border-radius:.5rem;background:#fff}
 </style></head><body><main>
-<h1 id="title">Loading…</h1><p id="status" role="status"></p>
+<h1 id="title">Loading…</h1><p id="desc"></p><p id="status" role="status"></p>
 <pre id="body" hidden></pre><div id="frame"></div>
 <noscript>This page requires JavaScript.</noscript></main>
 <script nonce="{nonce}">
@@ -296,7 +301,10 @@ fetch(location.pathname, {method:'POST', credentials:'omit', cache:'no-store',
      'This page link is invalid or has expired.'; return; }
    const data = await r.json();
    document.title = data.title;
+   document.documentElement.dir = data.dir === 'rtl' ? 'rtl' : 'ltr';
+   if (data.language) document.documentElement.lang = data.language;
    document.querySelector('#title').textContent = data.title;
+   document.querySelector('#desc').textContent = data.description || '';
    if (data.content_type === 'html') {
      const frame = document.createElement('iframe');
      frame.setAttribute('sandbox', '');  // no scripts, no same-origin
@@ -1309,3 +1317,76 @@ async def dataset_results(dataset_id: str, db: AsyncSession = Depends(get_db),
                         "created_at": _iso(row.created_at)})
     return {"dataset_id": dataset.id, "results": results,
             "summary": _summarize(results)}
+
+
+# --- P8-LIFE-1 publish depth: diff, kill switch, embed usage history ---
+
+@router.get("/distribution/pages/{page_id}/diff")
+async def page_diff(page_id: str, db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    """What republishing would change: snapshot vs current source."""
+    import difflib
+
+    page = await _owned_page(db, page_id, user.id)
+    try:
+        title, content, _ct, _lang = await _snapshot_source(
+            db, user.id, page.kind, page.source_id)
+    except HTTPException:
+        return {"page_id": page.id, "source_gone": True, "changed": None,
+                "detail": "The original artifact/note no longer exists; "
+                          "the published snapshot is unchanged."}
+    diff = list(difflib.unified_diff(
+        page.content.splitlines(), content.splitlines(),
+        fromfile="published", tofile="current", lineterm=""))
+    return {"page_id": page.id, "source_gone": False,
+            "changed": content != page.content or title != page.title,
+            "title_changed": title != page.title,
+            "published_chars": len(page.content), "current_chars": len(content),
+            "diff": "\n".join(diff[:200]), "diff_truncated": len(diff) > 200}
+
+
+class RevokeAllIn(BaseModel):
+    pages: bool = True
+    embeds: bool = True
+
+
+@router.post("/distribution/revoke-all")
+async def revoke_all_distribution(payload: RevokeAllIn,
+                                  db: AsyncSession = Depends(get_db),
+                                  user=Depends(get_current_user)):
+    """Kill switch: revoke every live page and/or embed at once."""
+    counts = {"pages_revoked": 0, "embeds_revoked": 0}
+    if payload.pages:
+        rows = (await db.execute(select(PublishedPage).where(
+            PublishedPage.user_id == user.id,
+            PublishedPage.revoked_at.is_(None)))).scalars().all()
+        for page in rows:
+            page.revoked_at = _now()
+        counts["pages_revoked"] = len(rows)
+    if payload.embeds:
+        rows = (await db.execute(select(EmbedWidget).where(
+            EmbedWidget.user_id == user.id,
+            EmbedWidget.revoked_at.is_(None)))).scalars().all()
+        for widget in rows:
+            widget.revoked_at = _now()
+            widget.enabled = False
+        counts["embeds_revoked"] = len(rows)
+    await db.commit()
+    return {"ok": True, **counts}
+
+
+@router.get("/distribution/embeds/{widget_id}/usage")
+async def embed_usage_history(widget_id: str, days: int = 7,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    widget = await _owned_widget(db, widget_id, user.id)
+    days = max(1, min(days, 90))
+    since = (_now() - timedelta(days=days - 1)).date().isoformat()
+    rows = (await db.execute(select(EmbedUsage).where(
+        EmbedUsage.widget_id == widget.id, EmbedUsage.day >= since)
+        .order_by(EmbedUsage.day))).scalars().all()
+    return {"widget_id": widget.id, "days": days, "usage": [
+        {"day": r.day, "messages": int(r.messages or 0),
+         "est_cost_usd": float(r.est_cost_usd or 0.0)} for r in rows],
+        "total_messages": sum(int(r.messages or 0) for r in rows),
+        "total_est_cost_usd": round(sum(float(r.est_cost_usd or 0.0) for r in rows), 6)}

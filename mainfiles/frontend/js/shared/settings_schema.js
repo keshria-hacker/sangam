@@ -44,8 +44,10 @@ export const OUTPUT_STYLE_OPTIONS = [
 
 export const SETTINGS_SCHEMA = [
   // ---- General ----
-  { key: 'language', label: 'Language', description: 'Interface language.', type: 'select',
-    options: [{ v: 'en', l: 'English' }, { v: 'hi', l: 'Hindi' }, { v: 'ur', l: 'Urdu (right-to-left, core words)' }], default: 'en', category: 'general' },
+  { key: 'language', label: 'Language', description: 'Interface language. Non-English packs translate core words (buttons, tabs, lists); the rest stays English for now. Urdu and Arabic also switch the layout right-to-left.', type: 'select',
+    options: [{ v: 'en', l: 'English' }, { v: 'hi', l: 'Hindi (core words)' }, { v: 'ur', l: 'Urdu (right-to-left, core words)' }, { v: 'ar', l: 'Arabic (right-to-left, core words)' }, { v: 'es', l: 'Spanish (core words)' }], default: 'en', category: 'general' },
+  { key: 'replyLanguage', label: 'Reply language', description: 'Language Sangam replies in. Automatic matches the language and script you write in.', type: 'select',
+    options: [{ v: 'auto', l: 'Automatic (match me)' }, { v: 'en', l: 'English' }, { v: 'hi', l: 'Hindi' }, { v: 'ur', l: 'Urdu' }, { v: 'ar', l: 'Arabic' }, { v: 'es', l: 'Spanish' }], default: 'auto', category: 'chat' },
   { key: 'customShortcuts', label: 'Custom shortcuts', description: 'Keyboard shortcut overrides as JSON (action id → binding, e.g. {"toggle-theme": "ctrl+shift+y"}). The Shortcuts section below is the easier way to edit these.', type: 'string',
     default: '{}', category: 'general' },
 

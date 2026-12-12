@@ -75,7 +75,7 @@ if (location.protocol === 'file:') {
     </span>
     <span>Sangam</span>
   </div>
-  <button type="button" class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat">
+  <button type="button" class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat" data-i18n-aria="new_chat">
     <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
   </button>
   <!-- OPT-7 (D-OPT7-5/D-OPT7-6): theme toggle + notifications bell, mobile header parity with the sidebar footer. -->
@@ -118,12 +118,12 @@ if (location.protocol === 'file:') {
 
       <button type="button" class="new-chat-btn" id="newChatBtn" title="Start a new chat (Ctrl K)" aria-keyshortcuts="Control+K Meta+K">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
-        <span>New chat</span>
+        <span data-i18n="new_chat">New chat</span>
       </button>
 
       <div class="sidebar-search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-        <input type="search" id="searchChats" placeholder="Search chats…" maxlength="200" autocomplete="off" aria-label="Search chat history">
+        <input type="search" id="searchChats" placeholder="Search chats…" data-i18n-placeholder="search_chats" maxlength="200" autocomplete="off" aria-label="Search chat history">
         <!-- D-SB-5: Filters is a single funnel icon-button docked in the
              search field (was a full-width pill row shared with Archived).
              The (n) count rides in the badge + aria-label; the FIN-5

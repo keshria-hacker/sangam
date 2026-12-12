@@ -168,7 +168,7 @@ def scrub_settings_for_export(blob: dict) -> dict:
 
 IMPORTABLE_SETTING_KEYS = frozenset({
     "displayName", "profileBio", "profileAvatar", "accountSystemPrompt",
-    "defaultModel", "pinnedModels", "language", "theme", "density",
+    "defaultModel", "pinnedModels", "language", "replyLanguage", "theme", "density",
     "userVariables", "labelOverrides", "folderDefaults", "customCss",
     "customCssEnabled", "followUpPrompt", "autocompletePrompt",
     "webSearchProvider", "browserVoiceInput", "browserVoiceOutput",

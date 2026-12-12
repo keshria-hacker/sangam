@@ -98,6 +98,7 @@ class PublishedPage(Base):
     kind: Mapped[str] = mapped_column(String(16))  # artifact | note
     source_id: Mapped[str] = mapped_column(String(64))
     title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(String(300), default="")
     content_type: Mapped[str] = mapped_column(String(32), default="text")
     language: Mapped[str | None] = mapped_column(String(32), nullable=True)
     content: Mapped[str] = mapped_column(Text, default="")
@@ -392,3 +393,25 @@ def score_annotation_case(reply: str, *, rating: int, reference_reply: str = "",
         score = 0.0
     return {"score": score, "passed": bool(text.strip()) and not hard_failed and score >= 0.5,
             "checks": checks}
+
+
+_RTL_RANGES = ((0x0590, 0x05FF), (0x0600, 0x06FF), (0x0750, 0x077F),
+               (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+
+
+def text_direction(text: str) -> str:
+    """'rtl' when RTL-script letters dominate the snapshot, else 'ltr'.
+
+    Deterministic script ratio — a published Urdu/Arabic page should
+    not render left-to-right just because the shell defaults to en.
+    """
+    rtl = ltr = 0
+    for ch in (text or "")[:20000]:
+        if not ch.isalpha():
+            continue
+        code = ord(ch)
+        if any(lo <= code <= hi for lo, hi in _RTL_RANGES):
+            rtl += 1
+        else:
+            ltr += 1
+    return "rtl" if rtl > ltr else "ltr"

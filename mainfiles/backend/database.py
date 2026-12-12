@@ -227,6 +227,10 @@ async def _add_missing_columns(conn: Any) -> None:
             "requested_ua": "ALTER TABLE pending_pairings ADD COLUMN requested_ua VARCHAR(512)",
             "failed_attempts": "ALTER TABLE pending_pairings ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0",
         },
+        # P8-LIFE-1: published page description.
+        "published_pages": {
+            "description": "ALTER TABLE published_pages ADD COLUMN description VARCHAR(300) NOT NULL DEFAULT ''",
+        },
         "memory_relations": {
             "confidence":
                 "ALTER TABLE memory_relations ADD COLUMN confidence FLOAT DEFAULT 1.0",
@@ -415,6 +419,7 @@ async def init_db() -> None:
         mcp_catalogue,  # noqa: F401 — P8-BIG-1: mcp_servers table registration
         quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
         eval_suites,  # noqa: F401 — P8-EVAL-1: eval_suite_* tables registration
+        life_data, workflows,  # noqa: F401 — P8-LIFE-1 life_entries/workflow_versions
     )
     from .models import message_history_index
     async with engine.begin() as conn:
@@ -450,6 +455,7 @@ async def reset_db() -> None:
         mcp_catalogue,  # P8-BIG-1: same trap as init_db
         quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
         eval_suites,  # noqa: F401 — P8-EVAL-1: same trap as init_db
+        life_data, workflows,  # noqa: F401 — P8-LIFE-1: same trap as init_db
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

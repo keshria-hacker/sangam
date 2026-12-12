@@ -1,0 +1,164 @@
+"""life_data.py — P8-LIFE-1 private life data (single-person shape).
+
+Owner-scoped manual records: reminders, money in/out, shopping list,
+saved places, health notes. Manual entries only — no connected bank
+or health accounts, no live prices/weather/maps feeds (no provider;
+invented numbers would be fake). Summaries are deterministic and
+currencies are never summed together. Ideas from the C24 rows;
+Sangam-native code, credit in THIRD_PARTY_NOTICES.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import Boolean, DateTime, Float, Index, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .database import Base
+
+KINDS = ("reminder", "expense", "income", "shopping", "place", "health")
+MONEY_KINDS = ("expense", "income")
+MAX_TITLE = 200
+MAX_NOTE = 2000
+MAX_CATEGORY = 60
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+class LifeEntry(Base):
+    __tablename__ = "life_entries"
+    __table_args__ = (
+        Index("ix_life_entries_user_kind", "user_id", "kind"),
+        Index("ix_life_entries_user_due", "user_id", "due_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(200), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(60), default="")
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    currency: Mapped[str] = mapped_column(String(8), default="")
+    due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() + "Z" if value else None
+
+
+def entry_out(entry: LifeEntry, now: datetime | None = None) -> dict:
+    now = now or _now()
+    overdue = bool(entry.kind == "reminder" and not entry.done
+                   and entry.due_at and entry.due_at < now)
+    return {
+        "id": entry.id, "kind": entry.kind, "title": entry.title,
+        "note": entry.note, "category": entry.category,
+        "amount": entry.amount, "currency": entry.currency,
+        "due_at": _iso(entry.due_at), "done": bool(entry.done),
+        "overdue": overdue,
+        "created_at": _iso(entry.created_at), "updated_at": _iso(entry.updated_at),
+    }
+
+
+def validate_entry(kind: object, title: object, amount: object,
+                   currency: object) -> tuple[str, str, float | None, str]:
+    """Normalise or raise ValueError with a plain message."""
+    kind_s = str(kind or "").strip().lower()
+    if kind_s not in KINDS:
+        raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+    title_s = " ".join(str(title or "").split())[:MAX_TITLE]
+    if not title_s:
+        raise ValueError("title is required")
+    amount_f: float | None = None
+    currency_s = str(currency or "").strip().upper()[:8]
+    if kind_s in MONEY_KINDS:
+        try:
+            amount_f = round(float(amount), 2)  # type: ignore[arg-type]
+        except (TypeError, ValueError) as exc:
+            raise ValueError("money entries need an amount") from exc
+        if amount_f < 0 or amount_f > 1e12:
+            raise ValueError("amount is out of range")
+        if not currency_s:
+            currency_s = "INR"
+    return kind_s, title_s, amount_f, currency_s
+
+
+def summarise(entries: list[LifeEntry], now: datetime | None = None) -> dict:
+    """Deterministic summary; month = current UTC month."""
+    now = now or _now()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    due_soon, overdue, open_shopping = [], [], []
+    money: dict[str, dict] = {}
+    counts = dict.fromkeys(KINDS, 0)
+    for entry in entries:
+        counts[entry.kind] = counts.get(entry.kind, 0) + 1
+        if entry.kind == "reminder" and not entry.done and entry.due_at:
+            if entry.due_at < now:
+                overdue.append(entry)
+            elif (entry.due_at - now).days < 7:
+                due_soon.append(entry)
+        if entry.kind == "shopping" and not entry.done:
+            open_shopping.append(entry)
+        if entry.kind in MONEY_KINDS and entry.amount is not None \
+                and entry.created_at and entry.created_at >= month_start:
+            bucket = money.setdefault(entry.currency or "INR", {
+                "currency": entry.currency or "INR", "expense": 0.0,
+                "income": 0.0, "by_category": {}})
+            bucket[entry.kind] = round(bucket[entry.kind] + entry.amount, 2)
+            cat = entry.category or "other"
+            signed = entry.amount if entry.kind == "income" else -entry.amount
+            bucket["by_category"][cat] = round(
+                bucket["by_category"].get(cat, 0.0) + signed, 2)
+    for bucket in money.values():
+        bucket["net"] = round(bucket["income"] - bucket["expense"], 2)
+    sort_due = lambda e: e.due_at or now  # noqa: E731
+    return {
+        "counts": counts,
+        "overdue_reminders": [entry_out(e, now) for e in sorted(overdue, key=sort_due)[:20]],
+        "due_soon_reminders": [entry_out(e, now) for e in sorted(due_soon, key=sort_due)[:20]],
+        "open_shopping": [entry_out(e, now) for e in open_shopping[:50]],
+        "month_money": sorted(money.values(), key=lambda b: b["currency"]),
+        "month": now.strftime("%Y-%m"),
+    }
+
+
+# Fixed unit table (exact factors where defined). Temperature is affine.
+_UNITS: dict[str, tuple[str, float]] = {
+    "m": ("length", 1.0), "km": ("length", 1000.0), "cm": ("length", 0.01),
+    "mm": ("length", 0.001), "mi": ("length", 1609.344),
+    "yd": ("length", 0.9144), "ft": ("length", 0.3048), "in": ("length", 0.0254),
+    "kg": ("mass", 1.0), "g": ("mass", 0.001), "lb": ("mass", 0.45359237),
+    "oz": ("mass", 0.028349523125),
+    "l": ("volume", 1.0), "ml": ("volume", 0.001),
+    "gal": ("volume", 3.785411784),
+    "s": ("time", 1.0), "min": ("time", 60.0), "h": ("time", 3600.0),
+    "day": ("time", 86400.0),
+}
+_TEMP_UNITS = ("c", "f", "k")
+
+
+def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
+    src, dst = from_unit.strip().lower(), to_unit.strip().lower()
+    if src in _TEMP_UNITS or dst in _TEMP_UNITS:
+        if src not in _TEMP_UNITS or dst not in _TEMP_UNITS:
+            raise ValueError("temperature only converts to temperature")
+        celsius = {"c": value, "f": (value - 32) * 5 / 9,
+                   "k": value - 273.15}[src]
+        return {"c": celsius, "f": celsius * 9 / 5 + 32,
+                "k": celsius + 273.15}[dst]
+    if src not in _UNITS or dst not in _UNITS:
+        raise ValueError(f"unknown unit; known: {', '.join(sorted(_UNITS))}, c, f, k")
+    if _UNITS[src][0] != _UNITS[dst][0]:
+        raise ValueError(f"cannot convert {_UNITS[src][0]} to {_UNITS[dst][0]}")
+    return value * _UNITS[src][1] / _UNITS[dst][1]

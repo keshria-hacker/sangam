@@ -11,6 +11,7 @@ import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { renderLifeSection } from './life.js';
 
 console.log('[Module] calendar/calendar.js loaded');
 
@@ -74,6 +75,7 @@ export async function renderCalendarPage(bodyEl) {
         </form>
         <div data-cal-subscriptions><p class="settings-hint">Loading subscriptions…</p></div>
       </section>
+      <div data-life-mount></div>
     </div>`;
 
   const body = bodyEl.querySelector('[data-cal-body]');
@@ -413,5 +415,6 @@ export async function renderCalendarPage(bodyEl) {
     }
   });
 
-  await Promise.all([load(), loadSubscriptions()]);
+  await Promise.all([load(), loadSubscriptions(),
+    renderLifeSection(bodyEl.querySelector('[data-life-mount]'))]);
 }

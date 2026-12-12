@@ -11,7 +11,7 @@ import { CODE_THEME_URLS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
 import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
-import { setLang, setLabelOverrides } from '../../shared/i18n.js';
+import { applyI18n, setLang, setLabelOverrides } from '../../shared/i18n.js';
 
 console.log('[Module] settings/appearance.js loaded');
 
@@ -106,7 +106,7 @@ export function sanitizeCssClient(css) {
 }
 export function applyPersonalization() {
   try { setLang(getSetting('language') || 'en'); } catch {}
-  try { setLabelOverrides(getSetting('labelOverrides') || '{}'); } catch {}
+  try { setLabelOverrides(getSetting('labelOverrides') || '{}'); applyI18n(); } catch {}
   let style = document.getElementById('sangam-custom-css');
   const css = getSetting('customCssEnabled') ? sanitizeCssClient(getSetting('customCss')) : '';
   if (!css) { style?.remove(); return; }

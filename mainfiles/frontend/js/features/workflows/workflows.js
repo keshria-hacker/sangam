@@ -102,6 +102,8 @@ export async function renderWorkflowsTab(bodyEl) {
           <input type="text" id="wfName" class="provider-key-input flex-1" placeholder="Workflow name" aria-label="Workflow name">
           <button class="btn-secondary" id="wfCreateBtn">Create</button>
           <button class="btn-secondary" id="wfPreviewBtn" type="button">Preview execution order</button>
+          <label class="btn-secondary">Import bundle
+            <input type="file" accept="application/json,.json" id="wfBundleImport" hidden></label>
         </div>
         <textarea id="wfDefinition" class="provider-key-input w-full font-mono" rows="12" style="margin-top:var(--space-4)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
         <div id="wfCreateStatus" class="settings-hint" role="status"></div>
@@ -120,7 +122,7 @@ export async function renderWorkflowsTab(bodyEl) {
              workflow's Canvas button opens a real canvas — it is labelled
              as one, and its text is visible, not a collapsed disclosure. -->
         <h3 id="wfCanvasTitle">How workflows work</h3>
-        <div id="wfCanvas"><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result. Nodes (16): text, transform, retrieve, memory_save, http_fetch, llm, agent, tool, code, condition, loop, crawl, extract, prompt_transform, human_input, skill. Runs are idempotent by key; resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p></div>
+        <div id="wfCanvas"><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result. Nodes (17): text, transform, retrieve, memory_save, http_fetch, llm, agent, tool, code, condition, loop, crawl, extract, prompt_transform, human_input, skill, note (why this step exists). Every edit keeps the previous version — History restores it. Bundle shares a workflow as a file with no keys inside. Runs are idempotent by key; resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p></div>
       </section>
       <section aria-labelledby="wfExternalTitle">
         <h3 id="wfExternalTitle">Your graph server</h3>
@@ -169,7 +171,9 @@ export async function renderWorkflowsTab(bodyEl) {
         item.textContent = `${id} (${type})`;
         order.append(item);
       }
-      previewStatus.replaceChildren('Validated. No workflow was saved or run.', order);
+      const warn = (data.warnings || []).length
+        ? ` Warnings: ${data.warnings.join(' ')}` : '';
+      previewStatus.replaceChildren(`Validated. No workflow was saved or run.${warn}`, order);
     } catch (error) {
       if (definitionInput.value === source) previewStatus.textContent = error.message;
     } finally {
@@ -213,6 +217,26 @@ export async function renderWorkflowsTab(bodyEl) {
       create.disabled = false;
       createSection.removeAttribute('data-workspace-pending-action');
     }
+  });
+
+  bodyEl.querySelector('#wfBundleImport')?.addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    const status = bodyEl.querySelector('#wfCreateStatus');
+    try {
+      const bundle = JSON.parse(await file.text());
+      const res = await apiFetch('/workflows/import-bundle', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bundle }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      status.textContent = `Imported “${data.name}” (manual trigger).`;
+      void loadWorkflows(bodyEl);
+    } catch (err) {
+      status.textContent = `Import failed: ${err?.message || err}`;
+    }
+    event.target.value = '';
   });
 
   loadWorkflows(bodyEl);
@@ -372,6 +396,9 @@ async function loadWorkflows(bodyEl) {
         <button class="btn-secondary wf-runs-btn">Activity</button>
         <button class="btn-secondary wf-canvas-btn">Canvas</button>
         <button class="btn-secondary wf-app-btn" type="button">App form</button>
+        <button class="btn-secondary wf-bundle-btn" type="button">Bundle</button>
+        <button class="btn-secondary wf-history-btn" type="button">History</button>
+        <button class="btn-secondary wf-bulk-btn" type="button" title="Run once per object in a JSON array in the input box (max 20)">Bulk run</button>
         <button class="icon-btn wf-del-btn" title="Delete workflow" aria-label="Delete workflow"><i class="fa-solid fa-trash"></i></button>
         <span class="settings-hint wf-row-status" data-wf-row-status role="status"></span>
       </div>`).join('');
@@ -423,6 +450,54 @@ async function loadWorkflows(bodyEl) {
         }
       });
       row.querySelector('.wf-runs-btn').addEventListener('click', () => loadRuns(bodyEl, workflow));
+      row.querySelector('.wf-bundle-btn').addEventListener('click', async () => {
+        try {
+          const bundle = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/bundle`)).json();
+          const url = URL.createObjectURL(new Blob(
+            [JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+          const a = document.createElement('a');
+          a.href = url; a.download = 'sangam-workflow-bundle.json'; a.click();
+          URL.revokeObjectURL(url);
+          setRunStatus(state, id, 'Bundle downloaded (no keys inside).');
+        } catch (err) { setRunStatus(state, id, `Bundle failed: ${err?.message || err}`); }
+      });
+      row.querySelector('.wf-history-btn').addEventListener('click', async () => {
+        try {
+          const data = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/versions`)).json();
+          if (!data.versions.length) {
+            setRunStatus(state, id, `Version ${data.current_version}; no earlier versions yet.`);
+            return;
+          }
+          const latest = data.versions[0];
+          const d = latest.diff_from_current;
+          const summary = `Version ${data.current_version}. Previous: v${latest.version} `
+            + `(+${d.added_nodes.length}/-${d.removed_nodes.length} nodes, `
+            + `${d.changed_nodes.length} changed since). Restore it?`;
+          if (await showConfirmDialog({ title: 'Restore previous version?', message: summary, confirmLabel: 'Restore' })) {
+            await apiFetch(`/workflows/${encodeURIComponent(id)}/versions/${encodeURIComponent(latest.id)}/restore`,
+              { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            setRunStatus(state, id, 'Restored. The version you replaced is kept in History.');
+            void loadWorkflows(bodyEl);
+          }
+        } catch (err) { setRunStatus(state, id, `History failed: ${err?.message || err}`); }
+      });
+      row.querySelector('.wf-bulk-btn').addEventListener('click', async () => {
+        let inputs;
+        try {
+          inputs = JSON.parse(field.value || '[]');
+          if (!Array.isArray(inputs) || !inputs.length) throw new Error();
+        } catch {
+          setRunStatus(state, id, 'Bulk run needs a JSON array of inputs, e.g. [{"name":"Ada"},{"name":"Bo"}].');
+          return;
+        }
+        try {
+          const data = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/bulk-run`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ inputs }),
+          })).json();
+          setRunStatus(state, id, `Queued ${data.count} run(s). See Activity.`);
+        } catch (err) { setRunStatus(state, id, `Bulk run failed: ${err?.message || err}`); }
+      });
       row.querySelector('.wf-canvas-btn').addEventListener('click', () => openCanvas(bodyEl, id));
       row.querySelector('.wf-app-btn').addEventListener('click', () => openAppForm(bodyEl, workflow));
       row.querySelector('.wf-del-btn').addEventListener('click', async () => {

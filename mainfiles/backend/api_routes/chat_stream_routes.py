@@ -1588,6 +1588,16 @@ async def chat_stream(  # noqa: PLR0912
             _guidance = await _atg(db, current_user.id)
         except Exception:  # noqa: BLE001
             _guidance = []
+        # P8-LIFE-1: reply language (auto = match the user's script).
+        _reply_lang = str(_blob2.get("replyLanguage") or "auto") \
+            if isinstance(_blob2, dict) else "auto"
+        _lang_names = {"en": "English", "hi": "Hindi (Devanagari script)",
+                       "ur": "Urdu (Nastaliq script)", "ar": "Arabic",
+                       "es": "Spanish"}
+        if _reply_lang in _lang_names:
+            _guidance = _guidance + [
+                f"Reply in {_lang_names[_reply_lang]}, keeping code, "
+                "names and quoted text as they are."]
         _account_parts = _guidance + [t for t in (_account_prompt,
                                       f"About the user: {_profile_bio}" if _profile_bio else "") if t]
         if _account_parts:

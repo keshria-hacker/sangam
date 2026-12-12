@@ -57,7 +57,7 @@ export async function renderPersonalizationSection(container) {
 
     <h4>Your words for buttons</h4>
     <p class="settings-note">Rename core buttons. Leave blank to keep the usual word.
-    Language (including Urdu, right-to-left for core words) is in General settings;
+    Language (Hindi, Urdu and Arabic right-to-left, Spanish — core words) and reply language are in General settings;
     words outside the core set stay English for now.</p>
     ${LABEL_WORDS.map(([key, word]) => `<label class="settings-field"><span>${escapeHtml(word)}</span>
       <input data-p-label="${key}" maxlength="40" placeholder="${escapeHtml(word)}"
@@ -159,7 +159,7 @@ export async function renderPersonalizationSection(container) {
     const out = q('[data-p-voice-out]');
     if (!Rec) { out.textContent = 'This browser does not offer voice typing.'; return; }
     const rec = new Rec();
-    rec.lang = getSetting('language') === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.lang = ({ hi: 'hi-IN', ur: 'ur-PK', ar: 'ar-SA', es: 'es-ES' })[getSetting('language')] || 'en-IN';
     out.textContent = 'Listening… speak now.';
     rec.onresult = (e) => { out.textContent = `Heard: ${e.results[0][0].transcript}`; };
     rec.onerror = (e) => { out.textContent = `Voice typing stopped: ${e.error}. Nothing was saved.`; };
