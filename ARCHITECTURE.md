@@ -1527,6 +1527,17 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/designs/{project_id}/claim` | Yes | Claim a legacy (ownerless) Design project for the signed-in account. Returns the owner and whether the project was legacy. A project already owned by another account returns 404 "Design project not found" — indistinguishable from a missing project (stabilisation batch 7, D-STAB7-4) — and its owner is never changed. |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/code-agent/debt` | Yes | Read-only `shortcut:` debt scan (.py/.js/.ts/.tsx, rot-first, each with a `resolve_task`) (Phase 3 P3-56) |
+| GET | `/api/code-agent/workspace/tree` | Yes | Bounded workspace file tree with git status overlay; secret-like files listed, never previewed/diffed (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/workspace/preview` | Yes | Text preview of a contained workspace file; binary and secret-like files refused (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/workspace/scopes` | Yes | Monorepo scope discovery (package.json/pnpm/Cargo manifests) (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/status` | Yes | Typed argv-only git status (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/diff` | Yes | Typed git diff; secret-like files never diffed (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/log` | Yes | Typed git log (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/review` | Yes | Deterministic review gate: secrets, conflict markers, protected config, out-of-scope files (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/commit-draft` | Yes | Commit message draft from the working tree (Phase 8 P8-CODE-1) |
+| POST | `/api/code-agent/git/commit` | Yes | Explicit-path commit (never `-A`, hooks run, secrets refused) (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/pr-draft` | Yes | Pull-request draft from branch diff (Phase 8 P8-CODE-1) |
+| POST | `/api/code-agent/git/pr` | Yes | Create PR via `gh` after explicit confirm (pushes branch; gh absent = honest error) (Phase 8 P8-CODE-1) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -3129,10 +3140,10 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1109 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109, 0 stale;
+**1120 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **103 route
 modules**, **163 tables**, **52 Alembic revisions** (single head
-`p8big1a2b3c4`), **368 test files**, **141 frontend JS modules**,
+`p8big1a2b3c4`), **369 test files**, **141 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 30 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,

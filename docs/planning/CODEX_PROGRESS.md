@@ -5112,3 +5112,8 @@ Personalization page and backend: variables/templates/defaults/folder defaults/l
 ## Phase 8 P8-CHAT-1 — chat perfection (2026-12-12; HEAD `31dcf378`)
 
 Format toolbar, versions/edit/restore, side+multi ask, exports, URL params, citation paragraphs, run-code, shortcuts, sampling defaults, avatar photo. Evidence `~/workspace/sangam-phase8/evidence/P8-CHAT-1.md`. Merged 20 passed, frontend 141/141, slop 0 FAIL; routes 1109, modules 103. Counts 729/4/0.
+
+
+## Phase 8 P8-CODE-1 — code-agent depth (2026-12-12; HEAD `310b106f`)
+
+Typed git tools, Ask/Plan/Bypass, workspace explorer/preview/diff (secret guard), worktree isolation pinning all tools, monorepo scope, review guarantee gate, commit/PR helpers. Evidence `~/workspace/sangam-phase8/evidence/P8-CODE-1.md` (120 C11 items dispositioned). Merged 14 passed + drift 2 passed; probe 4/4; routes 1120, test files 369. Counts 729/4/0.
