@@ -169,7 +169,14 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     # deliberate scope rules — any scope may list models, but spending
     # (chat completions, embeddings) needs "chat" or "admin-lite"; a
     # read-only token can never spend the account's provider keys.
-    if rel == "/v1" or rel.startswith("/v1/"):
+    if rel == "/v1" or rel.startswith("/v1/") \
+            or rel == "/v1beta" or rel.startswith("/v1beta/"):
+        if method in _SAFE_METHODS:
+            return True
+        return "chat" in scopes or "admin-lite" in scopes
+    # P8-CONN-1 Ollama inbound (exact full paths at the app root, not
+    # the /api/v1 Sangam API): same spend rule as /v1.
+    if path in ("/api/tags", "/api/version", "/api/chat", "/api/generate"):
         if method in _SAFE_METHODS:
             return True
         return "chat" in scopes or "admin-lite" in scopes

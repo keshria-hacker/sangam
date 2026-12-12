@@ -40,8 +40,12 @@ from backend.kb_sync import (  # noqa: F401 — top-level on purpose: importing
     _new_id as _kb_new_id,
     check_stale,
     delete_watched_folder_files,
+    parse_github_repo,
     resolve_allowed_path,
+    set_source_token,
     sync_watched_folder,
+    validate_remote_branch,
+    validate_remote_path,
     validate_poll_interval,
     validate_source_kind,
     watched_folder_out,
@@ -673,12 +677,23 @@ async def create_watched_folder(
     name = str((payload or {}).get("name") or "").strip()[:200]
     if not raw_path:
         raise HTTPException(status_code=422, detail="path is required")
+    remote_branch = ""
+    remote_path = ""
     try:
         poll_minutes = validate_poll_interval((payload or {}).get("poll_interval_minutes"))
-        if raw_kind == "web":
-            # P8-EXT-1: watched web page; path stores the URL and the
-            # SSRF guard validates it now and on every sync.
-            kind = validate_source_kind("web", raw_path)
+        if raw_kind == "github":
+            # P8-CONN-1: repo-scope sync; path stores canonical
+            # owner/name, branch/path scope validated, token encrypted.
+            kind = validate_source_kind("github", raw_path)
+            stored_path = parse_github_repo(raw_path)
+            remote_branch = validate_remote_branch((payload or {}).get("branch"))
+            remote_path = validate_remote_path(
+                (payload or {}).get("remote_path") or (payload or {}).get("folder"))
+            default_name = stored_path
+        elif raw_kind in ("web", "feed"):
+            # P8-EXT-1 watched web page / P8-CONN-1 feed: path stores
+            # the URL and the SSRF guard validates it now and per sync.
+            kind = validate_source_kind(raw_kind, raw_path)
             stored_path = raw_path
             default_name = raw_path
         else:
@@ -693,7 +708,10 @@ async def create_watched_folder(
     existing = (await db.execute(
         select(WatchedFolder).where(
             WatchedFolder.user_id == user.id,
-            WatchedFolder.path == stored_path)
+            WatchedFolder.path == stored_path,
+            WatchedFolder.kind == kind,
+            WatchedFolder.remote_branch == remote_branch,
+            WatchedFolder.remote_path == remote_path)
     )).scalars().first()
     if existing is not None:
         raise HTTPException(
@@ -706,7 +724,11 @@ async def create_watched_folder(
         enabled=True,
         kind=kind,
         poll_interval_minutes=poll_minutes,
+        remote_branch=remote_branch,
+        remote_path=remote_path,
     )
+    if kind == "github" and (payload or {}).get("token"):
+        set_source_token(source, str(payload["token"]))
     db.add(source)
     await db.commit()
     await db.refresh(source)
@@ -821,6 +843,17 @@ async def update_watched_folder(
         source.name = str(payload["name"]).strip()[:200] or source.name
     if (payload or {}).get("enabled") is not None:
         source.enabled = bool(payload["enabled"])
+    if source.kind == "github":
+        try:
+            if (payload or {}).get("branch") is not None:
+                source.remote_branch = validate_remote_branch(payload["branch"])
+            if (payload or {}).get("remote_path") is not None:
+                source.remote_path = validate_remote_path(payload["remote_path"])
+        except WatchedFolderError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if (payload or {}).get("token") is not None:
+            # Write-only: empty string clears; value never returned.
+            set_source_token(source, str(payload["token"]))
     if (payload or {}).get("poll_interval_minutes") is not None:
         try:
             source.poll_interval_minutes = validate_poll_interval(

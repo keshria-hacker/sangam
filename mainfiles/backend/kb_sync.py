@@ -39,13 +39,14 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy import select as _select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -69,7 +70,7 @@ SYNCABLE_EXTENSIONS = frozenset(
 #: (``.git`` present; HEAD recorded, never fetched), ``wiki`` is a
 #: folder of markdown/text pages. ``bucket`` is deliberately absent:
 #: no live bucket source is configured, so it is refused, not faked.
-SOURCE_KINDS = ("folder", "git", "wiki", "web")
+SOURCE_KINDS = ("folder", "git", "wiki", "web", "github", "feed")
 WIKI_EXTENSIONS = frozenset({"md", "markdown", "txt", "rst"})
 MIN_POLL_MINUTES = 5
 MAX_POLL_MINUTES = 1440
@@ -87,8 +88,14 @@ def validate_source_kind(kind: str, root: Path) -> str:
     if kind not in SOURCE_KINDS:
         raise WatchedFolderError(
             f"Unknown watched-source kind: {kind!r} "
-            "(use folder, git, wiki or web)")
-    if kind == "web":
+            "(use folder, git, wiki, web, github or feed)")
+    if kind == "github":
+        # P8-CONN-1: repo-scope sync. ``root`` carries owner/name (or a
+        # github.com URL); the API host is fixed in code, never taken
+        # from user input, so there is no SSRF surface here.
+        parse_github_repo(str(root))
+        return kind
+    if kind in ("web", "feed"):
         # P8-EXT-1 (Open WebUI row #67): a watched web page. ``root``
         # carries the URL here; the SSRF-guarded fetch in
         # ingest_url validates it again on every sync.
@@ -193,6 +200,11 @@ class WatchedFolder(Base):
     stale_count: Mapped[int] = mapped_column(Integer, default=0)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     source_ref: Mapped[str] = mapped_column(String(200), default="")
+    # P8-CONN-1: GitHub repo-scope sync (branch + path prefix; the
+    # optional PAT is Fernet-encrypted, never returned or logged).
+    remote_branch: Mapped[str] = mapped_column(String(200), default="")
+    remote_path: Mapped[str] = mapped_column(String(512), default="")
+    token_encrypted: Mapped[bytes] = mapped_column(LargeBinary, default=b"")
 
 
 class WatchedFile(Base):
@@ -235,6 +247,9 @@ def watched_folder_out(source: WatchedFolder, files_count: int | None = None) ->
             source.last_checked_at.isoformat()
             if getattr(source, "last_checked_at", None) else None),
         "source_ref": getattr(source, "source_ref", "") or "",
+        "remote_branch": getattr(source, "remote_branch", "") or "",
+        "remote_path": getattr(source, "remote_path", "") or "",
+        "has_token": bool(getattr(source, "token_encrypted", b"")),
         "created_at": source.created_at.isoformat() if source.created_at else None,
     }
 
@@ -446,6 +461,8 @@ async def sync_watched_folder(
     *,
     index_fn=None,
     delete_fn=None,
+    transport=None,
+    feed_fetch_fn=None,
 ) -> dict:
     """Incrementally sync one watched folder (D-P338-6/7).
 
@@ -468,6 +485,10 @@ async def sync_watched_folder(
     if (getattr(source, "kind", None) or "folder") == "web":
         return await _sync_web_source(
             db, source, index_fn=index_fn, delete_fn=delete_fn)
+    if (getattr(source, "kind", None) or "folder") in ("github", "feed"):
+        return await _sync_remote_source(
+            db, source, index_fn=index_fn, delete_fn=delete_fn,
+            transport=transport, feed_fetch_fn=feed_fetch_fn)
     summary: dict = {
         "source_id": source.id, "added": 0, "changed": 0, "removed": 0,
         "unchanged": 0, "skipped": 0, "errors": [],
@@ -657,7 +678,8 @@ async def delete_watched_folder_files(
     return len(rows)
 
 
-async def check_stale(db: AsyncSession, source: WatchedFolder) -> dict:
+async def check_stale(db: AsyncSession, source: WatchedFolder, *,
+                      transport=None, feed_fetch_fn=None) -> dict:
     """Stale-marking (P3-76, D-P3-76-1): hash-scan without ingesting.
 
     Compares the folder's current hashes with the stored sync state
@@ -670,6 +692,10 @@ async def check_stale(db: AsyncSession, source: WatchedFolder) -> dict:
               "added": 0, "changed": 0, "vanished": 0, "error": ""}
     if (getattr(source, "kind", None) or "folder") == "web":
         return await _check_web_stale(db, source, result)
+    if (getattr(source, "kind", None) or "folder") in ("github", "feed"):
+        return await _check_remote_stale(
+            db, source, result, transport=transport,
+            feed_fetch_fn=feed_fetch_fn)
     try:
         root = await asyncio.to_thread(resolve_allowed_path, source.path)
     except WatchedFolderError as exc:
@@ -763,6 +789,418 @@ async def start_watched_folder_poller(tick_seconds: float = 60.0) -> None:
             raise
         except Exception:  # noqa: BLE001 — the loop never dies
             logger.debug("Watched-folder poll tick failed", exc_info=True)
+
+
+
+# ---------------------------------------------------------------------------
+# P8-CONN-1: remote KB sources — GitHub repo-scope sync + RSS/Atom feed sync.
+#
+# Both ride the same hash-diff mirror as folder/web sync. The load-bearing
+# rule: every remote fetch completes BEFORE any database mutation, so a
+# network/API/parse failure keeps the old mirror exactly (never a partial
+# delete). GitHub's API host is fixed in code (api.github.com); the user
+# supplies only owner/name + branch + path prefix, so there is no SSRF
+# surface. The optional PAT is Fernet-encrypted at rest, sent only as an
+# Authorization header to that fixed host, and never returned or logged.
+# Feed URLs go through the ingest_url SSRF guard on every sync.
+# ---------------------------------------------------------------------------
+
+_GITHUB_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+#: Text formats fetched raw from GitHub (binary/office counted skipped).
+GITHUB_SYNCABLE_EXTENSIONS = frozenset(PLAIN_TEXT_EXTENSIONS | {"csv", "tsv", "yaml", "yml", "toml", "ini", "cfg", "sh", "bat", "ps1", "ts", "tsx", "jsx", "css", "scss", "swift", "kt", "rb", "pl", "lua", "vue", "svelte"})
+MAX_FEED_ENTRIES = 200
+GITHUB_API_BASE = "https://api.github.com"
+
+
+def parse_github_repo(raw: str) -> str:
+    """Canonical ``owner/name`` from ``owner/name`` or a github.com URL.
+    Any other host or shape is refused (fixed-host SSRF rule)."""
+    text = (raw or "").strip()
+    if text.startswith(("http://", "https://")):
+        from urllib.parse import urlparse  # noqa: PLC0415 — lazy, remote-sync section
+
+        parsed = urlparse(text)
+        if parsed.hostname not in ("github.com", "www.github.com"):
+            raise WatchedFolderError(
+                "Only github.com repositories can be synced this way; "
+                "use owner/name or a github.com URL")
+        text = parsed.path.strip("/")
+    text = text.removesuffix(".git").strip("/")
+    parts = text.split("/")
+    if len(parts) != 2:
+        raise WatchedFolderError("GitHub repository must be owner/name")
+    owner, repo = parts
+    if not _GITHUB_OWNER_RE.match(owner) or not _GITHUB_REPO_RE.match(repo) \
+            or repo in (".", ".."):
+        raise WatchedFolderError("GitHub repository must be owner/name")
+    return f"{owner}/{repo}"
+
+
+def validate_remote_branch(raw) -> str:
+    branch = str(raw or "").strip()
+    if not branch:
+        return ""
+    if len(branch) > 200 or ".." in branch or branch.startswith(("/", "-")) \
+            or any(ord(c) < 32 or c in " ~^:?*[\\" for c in branch):
+        raise WatchedFolderError("Invalid branch name")
+    return branch
+
+
+def validate_remote_path(raw) -> str:
+    path = str(raw or "").strip().strip("/")
+    if not path:
+        return ""
+    if len(path) > 512 or any(part in ("", ".", "..") for part in path.split("/")) \
+            or any(ord(c) < 32 for c in path):
+        raise WatchedFolderError(
+            "Folder in repo must be a plain relative path like docs/guide")
+    return path
+
+
+def set_source_token(source: WatchedFolder, token: str) -> None:
+    """Store (or clear, with empty) the source PAT, encrypted."""
+    from .security import encrypt_field  # noqa: PLC0415 — lazy (security imports settings)
+
+    source.token_encrypted = encrypt_field(token.strip()) if token and token.strip() else b""
+
+
+def _source_token(source: WatchedFolder) -> str:
+    raw = getattr(source, "token_encrypted", b"") or b""
+    if not raw:
+        return ""
+    from .security import decrypt_field  # noqa: PLC0415 — lazy (see set_source_token)
+
+    return decrypt_field(raw)
+
+
+@dataclass
+class RemoteEntry:
+    rel_path: str
+    sha: str  # diff key: git blob sha (github) / content hash (feed)
+    size_bytes: int
+    text: str | None = None  # None = unchanged, not fetched
+
+
+async def _github_get(path: str, token: str, *, accept: str):
+    """One GET against the fixed GitHub API host. Returns (status, body).
+    Redirects are not followed: a renamed repo must be updated by the
+    user, not silently chased. The token is never logged."""
+    import httpx  # noqa: PLC0415 — lazy, only on remote sync
+
+    from .config import http_fetch_timeout  # noqa: PLC0415 — lazy
+
+    headers = {"Accept": accept, "User-Agent": "Sangam/1.0 (+local-first)",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    async with httpx.AsyncClient(timeout=http_fetch_timeout(),
+                                 follow_redirects=False) as client:
+        resp = await client.get(f"{GITHUB_API_BASE}{path}", headers=headers)
+    return resp.status_code, resp.content
+
+
+def _github_error(status: int, what: str) -> WatchedFolderError:
+    hints = {
+        401: "GitHub rejected the token; check or replace it",
+        403: "GitHub refused the request (rate limit or token scope); "
+             "try later or add a token",
+        404: "Repository, branch or folder not found on GitHub "
+             "(a private repo needs a token with access to it)",
+        301: "Repository moved on GitHub; update owner/name",
+        422: "GitHub could not resolve that branch or path",
+    }
+    return WatchedFolderError(
+        f"{what}: HTTP {status}. {hints.get(status, 'Sync kept the previous mirror.')}")
+
+
+async def _fetch_github_entries(source: WatchedFolder, existing_shas: dict,  # noqa: PLR0912, PLR0915 — one linear fetch pipeline
+                                transport=None, *, contents: bool = True) -> tuple[list[RemoteEntry], int, str]:
+    """Fetch tree + changed file contents. Raises WatchedFolderError on
+    ANY failure before returning, so the caller mutates nothing.
+    ``transport(path, token, accept=...) -> (status, body)`` is the test seam.
+    Returns (entries, skipped, source_ref)."""
+    import json as _json  # noqa: PLC0415 — lazy, remote-sync section
+    from urllib.parse import quote  # noqa: PLC0415 — lazy
+
+    get = transport or _github_get
+    repo = parse_github_repo(source.path)
+    token = _source_token(source)
+    branch = validate_remote_branch(getattr(source, "remote_branch", ""))
+    scope = validate_remote_path(getattr(source, "remote_path", ""))
+    if not branch:
+        status, body = await get(f"/repos/{repo}", token,
+                                 accept="application/vnd.github+json")
+        if status != 200:
+            raise _github_error(status, "Could not read repository")
+        branch = str(_json.loads(body).get("default_branch") or "")
+        if not branch:
+            raise WatchedFolderError("Repository has no default branch")
+    status, body = await get(
+        f"/repos/{repo}/git/trees/{quote(branch, safe='')}?recursive=1",
+        token, accept="application/vnd.github+json")
+    if status != 200:
+        raise _github_error(status, "Could not list repository files")
+    tree = _json.loads(body)
+    if tree.get("truncated"):
+        raise WatchedFolderError(
+            "Repository tree is too large for one sync; narrow the "
+            "folder-in-repo scope. Previous mirror kept.")
+    prefix = f"{scope}/" if scope else ""
+    entries: list[RemoteEntry] = []
+    skipped = 0
+    total = 0
+    for item in tree.get("tree") or []:
+        if item.get("type") != "blob":
+            continue
+        path = str(item.get("path") or "")
+        if prefix and not path.startswith(prefix):
+            continue
+        rel = path[len(prefix):] if prefix else path
+        if not rel or any(part.startswith(".") for part in rel.split("/")):
+            skipped += 1
+            continue
+        ext = rel.rsplit(".", 1)[-1].lower() if "." in rel else ""
+        size = int(item.get("size") or 0)
+        if ext not in GITHUB_SYNCABLE_EXTENSIONS or size > MAX_FILE_BYTES \
+                or total + size > MAX_TOTAL_BYTES \
+                or len(entries) >= MAX_FILES_PER_SYNC:
+            skipped += 1
+            continue
+        total += size
+        entries.append(RemoteEntry(rel_path=rel, sha=str(item.get("sha") or ""),
+                                   size_bytes=size))
+    # Fetch contents for added/changed only; any failure aborts all.
+    # Stale checks pass contents=False (tree compare only).
+    for entry in entries if contents else []:
+        if existing_shas.get(entry.rel_path) == entry.sha and entry.sha:
+            continue
+        full = f"{prefix}{entry.rel_path}"
+        status, body = await get(
+            f"/repos/{repo}/contents/{quote(full, safe='/')}"
+            f"?ref={quote(branch, safe='')}",
+            token, accept="application/vnd.github.raw+json")
+        if status != 200:
+            raise _github_error(status, f"Could not fetch {entry.rel_path}")
+        if len(body) > MAX_FILE_BYTES:
+            raise WatchedFolderError(
+                f"{entry.rel_path} exceeds the per-file sync cap; "
+                "previous mirror kept")
+        entry.text = body.decode("utf-8", errors="replace")
+        entry.size_bytes = len(body)
+    tree_sha = str(tree.get("sha") or "")[:12]
+    return entries, skipped, f"{branch}@{tree_sha}" if tree_sha else branch
+
+
+def parse_feed_entries(body: bytes) -> list[RemoteEntry]:
+    """RSS 2.0 / Atom entries -> mirrored text files. Stdlib XML only;
+    ElementTree does not resolve external entities. Raises
+    WatchedFolderError on unparseable input (caller keeps old mirror)."""
+    import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy, feed sync only
+
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        raise WatchedFolderError(
+            "That address did not return a readable RSS/Atom feed; "
+            "previous mirror kept") from None
+
+    def local(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1].lower()
+
+    def child_text(el, names) -> str:
+        for child in el:
+            if local(child.tag) in names and (child.text or "").strip():
+                return child.text.strip()
+        return ""
+
+    items = [el for el in root.iter() if local(el.tag) in ("item", "entry")]
+    entries: list[RemoteEntry] = []
+    seen: set[str] = set()
+    for item in items[:MAX_FEED_ENTRIES]:
+        title = child_text(item, ("title",)) or "Untitled"
+        link = child_text(item, ("link",))
+        if not link:  # Atom link href
+            for child in item:
+                if local(child.tag) == "link" and child.get("href"):
+                    link = child.get("href", "")
+                    break
+        ident = child_text(item, ("guid", "id")) or link or title
+        body_text = child_text(item, ("encoded", "content", "description", "summary"))
+        from .ingest_url import html_to_text  # noqa: PLC0415 — lazy
+
+        text = "\n\n".join(part for part in (
+            title, link, html_to_text(body_text) if "<" in body_text else body_text)
+            if part)
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "entry"
+        rel = f"{slug}-{hashlib.sha256(ident.encode()).hexdigest()[:8]}.txt"
+        if rel in seen:
+            continue
+        seen.add(rel)
+        entries.append(RemoteEntry(
+            rel_path=rel, sha=hashlib.sha256(text.encode()).hexdigest(),
+            size_bytes=len(text.encode()), text=text))
+    if not entries:
+        raise WatchedFolderError(
+            "Feed contained no entries; previous mirror kept")
+    return entries
+
+
+async def _fetch_feed_entries(source: WatchedFolder, fetch_fn=None):
+    if fetch_fn is not None:
+        body = await fetch_fn(source)
+    else:
+        from .ingest_url import fetch_raw_bytes  # noqa: PLC0415 — lazy
+
+        body = await fetch_raw_bytes(source.path)
+    return parse_feed_entries(body), 0, source.path[:200]
+
+
+async def _sync_remote_entries(db: AsyncSession, source: WatchedFolder,  # noqa: PLR0913, PLR0912, PLR0915 — hash-diff mirror
+                               entries: list[RemoteEntry], skipped: int,
+                               kind: str, *, index_fn, delete_fn) -> dict:
+    """Hash-diff mirror for remote entries (github/feed). All fetching
+    already happened; a per-file indexing failure keeps that file's old
+    hash and old text, so the next sync retries it."""
+    from .models import UploadedFile  # noqa: PLC0415 — function-level (models import cycle guard)
+
+    summary: dict = {
+        "source_id": source.id, "added": 0, "changed": 0, "removed": 0,
+        "unchanged": 0, "skipped": skipped, "errors": [],
+        "added_paths": [], "changed_paths": [], "removed_paths": [],
+    }
+    rows = (await db.execute(
+        _select(WatchedFile).where(WatchedFile.source_id == source.id)
+    )).scalars().all()
+    by_rel = {row.rel_path: row for row in rows}
+    seen_rels = set()
+    for entry in entries:
+        seen_rels.add(entry.rel_path)
+        row = by_rel.get(entry.rel_path)
+        if row is not None and row.sha256 == entry.sha:
+            summary["unchanged"] += 1
+            continue
+        if entry.text is None:  # unchanged upstream but no local row: retry next sync
+            summary["errors"].append(
+                f"{entry.rel_path}: content not fetched; will retry next sync")
+            continue
+        record = None if row is None else await db.get(UploadedFile, row.file_id)
+        created = record is None
+        if created:
+            record = UploadedFile(
+                filename=entry.rel_path, owner_id=source.user_id,
+                stored_path="", extension=entry.rel_path.rsplit(".", 1)[-1].lower()
+                if "." in entry.rel_path else "txt",
+                size_bytes=entry.size_bytes, extracted_text=entry.text)
+            db.add(record)
+            await db.flush()
+        chunks = 0
+        if entry.text.strip():
+            chunks = await asyncio.to_thread(
+                index_fn, record.id, entry.text, entry.rel_path)
+        if chunks == -1:
+            if created:
+                await db.delete(record)
+                await db.flush()
+            summary["errors"].append(
+                f"{entry.rel_path}: indexing failed; will retry next sync")
+            continue
+        if not created:
+            record.extracted_text = entry.text
+            record.size_bytes = entry.size_bytes
+            record.filename = entry.rel_path
+        if row is None:
+            db.add(WatchedFile(
+                source_id=source.id, rel_path=entry.rel_path,
+                file_id=record.id, sha256=entry.sha,
+                size_bytes=entry.size_bytes, last_synced_at=_now()))
+            summary["added"] += 1
+            bucket = summary["added_paths"]
+        else:
+            row.sha256 = entry.sha
+            row.size_bytes = entry.size_bytes
+            row.file_id = record.id
+            row.last_synced_at = _now()
+            summary["changed"] += 1
+            bucket = summary["changed_paths"]
+        if len(bucket) < 100:
+            bucket.append(entry.rel_path)
+    for rel, row in by_rel.items():
+        if rel in seen_rels:
+            continue
+        error = await _remove_missing(db, rel, row, delete_fn)
+        if error is not None:
+            summary["errors"].append(error)
+        summary["removed"] += 1
+        if len(summary["removed_paths"]) < 100:
+            summary["removed_paths"].append(rel)
+    _finish_sync(source, summary, kind, len(entries), _now())
+    await db.flush()
+    return summary
+
+
+async def _sync_remote_source(db: AsyncSession, source: WatchedFolder, *,  # noqa: PLR0913 — injectable seams
+                              index_fn, delete_fn, transport=None,
+                              feed_fetch_fn=None) -> dict:
+    kind = source.kind
+    rows = (await db.execute(
+        _select(WatchedFile).where(WatchedFile.source_id == source.id)
+    )).scalars().all()
+    existing_shas = {row.rel_path: row.sha256 for row in rows}
+    try:
+        if kind == "github":
+            entries, skipped, ref = await _fetch_github_entries(
+                source, existing_shas, transport=transport)
+        else:
+            entries, skipped, ref = await _fetch_feed_entries(
+                source, fetch_fn=feed_fetch_fn)
+    except Exception as exc:  # noqa: BLE001 — failure keeps old mirror
+        message = str(exc)[:500]
+        source.last_error = message
+        source.last_synced_at = _now()
+        await db.flush()
+        return {"source_id": source.id, "added": 0, "changed": 0,
+                "removed": 0, "unchanged": len(rows), "skipped": 0,
+                "errors": [message], "kind": kind,
+                "source_ref": getattr(source, "source_ref", "") or ""}
+    source.source_ref = ref
+    return await _sync_remote_entries(
+        db, source, entries, skipped, kind,
+        index_fn=index_fn, delete_fn=delete_fn)
+
+
+async def _check_remote_stale(db: AsyncSession, source: WatchedFolder,
+                              result: dict, *, transport=None,
+                              feed_fetch_fn=None) -> dict:
+    rows = (await db.execute(
+        _select(WatchedFile).where(WatchedFile.source_id == source.id)
+    )).scalars().all()
+    stored = {row.rel_path: row.sha256 for row in rows}
+    try:
+        if source.kind == "github":
+            entries, _skipped, ref = await _fetch_github_entries(
+                source, stored, transport=transport, contents=False)
+        else:
+            entries, _skipped, ref = await _fetch_feed_entries(
+                source, fetch_fn=feed_fetch_fn)
+    except Exception as exc:  # noqa: BLE001 — recorded honestly
+        result["error"] = str(exc)[:500]
+        source.last_error = result["error"]
+        source.last_checked_at = _now()
+        await db.flush()
+        return result
+    current = {e.rel_path: e.sha for e in entries}
+    result["added"] = sum(1 for rel in current if rel not in stored)
+    result["changed"] = sum(
+        1 for rel in current if rel in stored and stored[rel] != current[rel])
+    result["vanished"] = sum(1 for rel in stored if rel not in current)
+    result["stale_count"] = result["added"] + result["changed"] + result["vanished"]
+    result["stale"] = result["stale_count"] > 0
+    result["source_ref"] = ref
+    source.stale_count = result["stale_count"]
+    source.last_checked_at = _now()
+    await db.flush()
+    return result
 
 
 #: P4-G1 (D-P4G1-3): cap on watched-folder files one chat question's

@@ -216,6 +216,10 @@ async def _add_missing_columns(conn: Any) -> None:
             "stale_count": "ALTER TABLE watched_folders ADD COLUMN stale_count INTEGER NOT NULL DEFAULT 0",
             "last_checked_at": "ALTER TABLE watched_folders ADD COLUMN last_checked_at DATETIME",
             "source_ref": "ALTER TABLE watched_folders ADD COLUMN source_ref VARCHAR(200) NOT NULL DEFAULT ''",
+            # P8-CONN-1: GitHub repo-scope sync.
+            "remote_branch": "ALTER TABLE watched_folders ADD COLUMN remote_branch VARCHAR(200) NOT NULL DEFAULT ''",
+            "remote_path": "ALTER TABLE watched_folders ADD COLUMN remote_path VARCHAR(512) NOT NULL DEFAULT ''",
+            "token_encrypted": "ALTER TABLE watched_folders ADD COLUMN token_encrypted BLOB NOT NULL DEFAULT ''",
         },
         # P7-10: programmable automations (expiry, persisted check
         # state, run counters). automation_runs is a new table and is

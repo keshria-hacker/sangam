@@ -183,3 +183,34 @@ async def fetch_page_text(url: str) -> tuple[str, str]:
     if not text:
         raise IngestUrlError("No readable text found on the page")
     return text, content_type
+
+
+async def fetch_raw_bytes(url: str) -> bytes:
+    """SSRF-guarded raw fetch for feed sync (P8-CONN-1): same guard,
+    no-redirect and size-cap rules as fetch_page_text, but returns the
+    body bytes for XML parsing. Only feed-ish content types accepted."""
+    import httpx
+
+    validate_url(url)
+    try:
+        async with httpx.AsyncClient(
+            timeout=http_fetch_timeout(), follow_redirects=False,
+        ) as client:
+            resp = await client.get(
+                url, headers={"User-Agent": "Sangam/1.0 (+local-first)",
+                              "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"})
+    except Exception as exc:  # noqa: BLE001 — network failure is a fetch failure
+        raise RuntimeError(f"Could not fetch feed ({exc})") from exc
+    if resp.status_code in (301, 302, 303, 307, 308):
+        raise IngestUrlError("Redirects are not followed for feed sync")
+    if resp.status_code != 200:
+        raise RuntimeError(f"Feed returned HTTP {resp.status_code}")
+    content_type = (resp.headers.get("content-type") or "").lower()
+    if not any(kind in content_type for kind in
+               ("xml", "rss", "atom", "text/plain")):
+        raise IngestUrlError(
+            f"Unsupported feed content type: {content_type or 'unknown'}")
+    body = resp.content[: MAX_BODY_BYTES + 1]
+    if len(body) > MAX_BODY_BYTES:
+        raise IngestUrlError("Feed exceeds 2 MB sync limit")
+    return body

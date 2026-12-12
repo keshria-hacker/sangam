@@ -35,7 +35,7 @@ function sourceCard(source) {
     <h4>${escapeHtml(source.name || source.path)}</h4>
     <p class="settings-hint">${escapeHtml(source.path)}</p>
     <p class="settings-hint" data-wf-card-status>${escapeHtml(statusLine(source))}</p>
-    <p class="settings-hint">Files mirrored: ${source.files_count ?? 0} · ${source.enabled ? 'Enabled' : 'Disabled'} · kind: ${escapeHtml(source.kind || 'folder')}${source.source_ref ? ` · ${escapeHtml(source.source_ref)}` : ''} · auto-poll: ${source.poll_interval_minutes ? `every ${source.poll_interval_minutes} min` : 'off'}</p>
+    <p class="settings-hint">Files mirrored: ${source.files_count ?? 0} · ${source.enabled ? 'Enabled' : 'Disabled'} · kind: ${escapeHtml(source.kind || 'folder')}${source.source_ref ? ` · ${escapeHtml(source.source_ref)}` : ''}${source.remote_path ? ` · folder: ${escapeHtml(source.remote_path)}` : ''}${source.has_token ? ' · token saved' : ''} · auto-poll: ${source.poll_interval_minutes ? `every ${source.poll_interval_minutes} min` : 'off'}</p>
     ${source.stale ? `<p class="settings-hint" data-wf-stale role="status">Stale: ${source.stale_count} file(s) added, changed or vanished since the last sync. Re-sync to update Knowledge.</p>` : ''}
     <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" ${source.enabled ? '' : 'disabled'}>${source.stale ? 'Re-sync' : 'Sync now'}</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-check="${escapeHtml(source.id)}">Check for changes</button>
@@ -48,7 +48,8 @@ export async function renderWatchedFoldersWorkspace(body) {
   body.innerHTML = `
     <section class="library">
       <p class="settings-hint">Mirror a folder, a local git repository, or a
-      markdown wiki inside the workspace — or one web page — into Knowledge.
+      markdown wiki inside the workspace — or a web page, an RSS/Atom feed,
+      or a GitHub repository — into Knowledge.
       A watched page is re-fetched on sync and re-ingested only when its
       text changed. A sync ingests only
       added or changed files, removes files deleted from the source, and leaves
@@ -69,7 +70,20 @@ export async function renderWatchedFoldersWorkspace(body) {
             <option value="git">Local git repository</option>
             <option value="wiki">Markdown wiki</option>
             <option value="web">Web page</option>
+            <option value="feed">RSS / Atom feed</option>
+            <option value="github">GitHub repository</option>
           </select></label>
+        <div data-wf-github hidden>
+          <label>Branch (empty = default branch)
+            <input class="provider-key-input" name="branch" maxlength="200"
+              placeholder="main"></label>
+          <label>Folder in repo (optional)
+            <input class="provider-key-input" name="remote_path" maxlength="512"
+              placeholder="docs"></label>
+          <label>GitHub token (optional, for private repos; stored encrypted, never shown again)
+            <input class="provider-key-input" name="token" type="password"
+              autocomplete="off" placeholder="Fine-grained token, read-only"></label>
+        </div>
         <label>Auto-poll every (minutes, 0 = off)
           <input class="provider-key-input" name="poll_interval_minutes" data-wf-poll
             type="number" min="0" max="1440" step="5" value="0"></label>
@@ -85,10 +99,18 @@ export async function renderWatchedFoldersWorkspace(body) {
   const kindEl = body.querySelector('[data-wf-kind]');
   const pathEl = body.querySelector('[data-wf-path]');
   const pathLabel = body.querySelector('[data-wf-path-label]');
+  const githubEl = body.querySelector('[data-wf-github]');
   kindEl?.addEventListener('change', () => {
-    const web = kindEl.value === 'web';
-    if (pathLabel) pathLabel.textContent = web ? 'Web page address' : 'Folder path (inside the workspace)';
-    if (pathEl) pathEl.placeholder = web ? 'https://example.com/page' : 'e.g. notes/research';
+    const labels = {
+      web: ['Web page address', 'https://example.com/page'],
+      feed: ['Feed address', 'https://example.com/feed.xml'],
+      github: ['GitHub repository (owner/name)', 'e.g. octocat/hello-world'],
+    };
+    const [label, placeholder] = labels[kindEl.value]
+      || ['Folder path (inside the workspace)', 'e.g. notes/research'];
+    if (pathLabel) pathLabel.textContent = label;
+    if (pathEl) pathEl.placeholder = placeholder;
+    if (githubEl) githubEl.hidden = kindEl.value !== 'github';
   });
 
   async function refresh() {
@@ -173,7 +195,14 @@ export async function renderWatchedFoldersWorkspace(body) {
     if (!path) return;
     statusEl.textContent = 'Watching folder and running the first sync…';
     try {
-      const { source, sync } = await asJson(await apiPost('/knowledge/watched-folders', { path, name, kind, poll_interval_minutes: poll }));
+      const payload = { path, name, kind, poll_interval_minutes: poll };
+      if (kind === 'github') {
+        payload.branch = String(form.get('branch') || '').trim();
+        payload.remote_path = String(form.get('remote_path') || '').trim();
+        const token = String(form.get('token') || '').trim();
+        if (token) payload.token = token;
+      }
+      const { source, sync } = await asJson(await apiPost('/knowledge/watched-folders', payload));
       statusEl.textContent = `Watching ${source.name}: added ${sync.added}, changed ${sync.changed}, removed ${sync.removed}, unchanged ${sync.unchanged}, skipped ${sync.skipped}.`;
       formEl.reset();
     } catch (err) {

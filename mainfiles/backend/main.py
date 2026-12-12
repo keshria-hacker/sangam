@@ -21,7 +21,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from .api import public_router
 from .api import router as api_router
 from .api_routes.agent_mcp_routes import mcp_router
-from .api_routes.gateway_v1_routes import gateway_router
+from .api_routes.gateway_v1_routes import GeminiError, gemini_router, gateway_router, ollama_router
 from .anthropic_messages import AnthropicError
 from .gateway import GatewayError
 from .auth import bind_tool_owner, get_current_user, verify_csrf
@@ -631,6 +631,10 @@ def create_app() -> FastAPI:
         # P8-EXT-1: /v1/messages errors are Anthropic-shaped.
         return JSONResponse(status_code=exc.status, content=exc.body())
 
+    @app.exception_handler(GeminiError)
+    async def gemini_error_handler(request: Request, exc: GeminiError):
+        return JSONResponse(status_code=exc.status, content=exc.body())
+
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
         from .contracts import correlation_id_for, http_error_body
@@ -812,6 +816,10 @@ def create_app() -> FastAPI:
     # Auth + PAT scope rules run inside gateway_user so failures leave
     # in OpenAI shape, not the Sangam envelope.
     app.include_router(gateway_router)
+    # P8-CONN-1: Ollama (/api/tags|chat|generate) + Gemini (/v1beta)
+    # inbound shapes on the same Sangam key; auth inside the routes.
+    app.include_router(ollama_router)
+    app.include_router(gemini_router)
 
     # Foundation F6: versioned API aliases. /api/v1/* mirrors /api/* so future
     # breaking changes can ship under /api/v2 while clients migrate.

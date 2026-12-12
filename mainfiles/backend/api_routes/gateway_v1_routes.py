@@ -293,7 +293,7 @@ async def _collect(stream: Any) -> dict[str, Any]:
 
 
 @gateway_router.post("/chat/completions")
-async def gateway_chat_completions(  # noqa: PLR0915 — one linear request pipeline
+async def gateway_chat_completions(  # noqa: PLR0915, PLR0912 — one linear request pipeline
         request: Request, db: AsyncSession = Depends(get_db),
         user=Depends(gateway_user)):
     try:
@@ -304,7 +304,14 @@ async def gateway_chat_completions(  # noqa: PLR0915 — one linear request pipe
     if not isinstance(payload, dict):
         raise GatewayError(400, "Request body must be a JSON object",
                            code="invalid_json")
+    if not payload.get("stream"):
+        replay = _idempotency_lookup(request, user.id, payload)
+        if replay is not None:
+            return replay
     headers = await _rate_limit(request, user.id, "chat")
+    session_id = (request.headers.get("x-session-id") or "").strip()[:200]
+    if session_id:
+        headers = {**headers, "X-Session-Id": session_id}
     resolved = await resolve_model(db, user.id, str(payload.get("model") or ""))
     messages = normalize_messages(payload.get("messages"))
     tools, tool_choice = normalize_tools(payload)
@@ -360,7 +367,9 @@ async def gateway_chat_completions(  # noqa: PLR0915 — one linear request pipe
             }],
             "usage": _usage_dict(result["usage"]),
         }
-        return JSONResponse(content=body, headers=headers)
+        return _idempotency_store(
+            request, user.id, payload,
+            JSONResponse(content=body, headers=headers))
 
     async def event_stream():  # noqa: PLR0912 — delta kinds branch
         yield _chunk(completion_id, created, resolved.requested,
@@ -756,6 +765,9 @@ async def gateway_info(request: Request, db: AsyncSession = Depends(get_db),
         "chat_completions_url": f"{origin}/v1/chat/completions",
         "embeddings_url": f"{origin}/v1/embeddings",
         "messages_url": f"{origin}/v1/messages",
+        "responses_url": f"{origin}/v1/responses",
+        "ollama_url": origin,
+        "gemini_url": f"{origin}/v1beta",
         "embedding_model": EMBEDDING_MODEL_ID,
         "model_count": len(models),
         "models": models[:200],
@@ -786,3 +798,472 @@ async def gateway_put_aliases(payload: dict[str, Any],
                 f"resolve: {exc.message}",
                 code="invalid_aliases", param="aliases") from None
     return {"aliases": await save_aliases(db, user.id, aliases)}
+
+
+# ---------------------------------------------------------------------------
+# P8-CONN-1: Responses / Ollama / Gemini inbound + idempotency.
+# Same pipeline as chat completions (resolve, budget, rate limit, caller
+# tools pass through); only the wire shape differs (gateway_formats.py).
+# ---------------------------------------------------------------------------
+
+from backend.gateway_formats import (  # noqa: E402
+    gemini_body,
+    ollama_body,
+    responses_body,
+    translate_gemini,
+    translate_ollama,
+    translate_responses,
+)
+
+ollama_router = APIRouter(prefix="/api", tags=["gateway-ollama"])
+gemini_router = APIRouter(prefix="/v1beta", tags=["gateway-gemini"])
+
+#: Idempotency-Key replay store: (user_id, key) -> (expires, body_hash,
+#: status, content). Bounded, in-memory: a restart forgets, which is
+#: honest for a 10-minute dedup window on a single-person local app.
+_IDEMPOTENCY: dict[tuple[str, str], tuple[float, str, int, bytes]] = {}
+_IDEMPOTENCY_TTL = 600.0
+
+
+def _idempotency_lookup(request: Request, user_id: str,
+                        payload: dict) -> JSONResponse | None:
+    key = (request.headers.get("idempotency-key") or "").strip()
+    if not key:
+        return None
+    if len(key) > 200:
+        raise GatewayError(400, "Idempotency-Key is too long",
+                           code="invalid_idempotency_key")
+    body_hash = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+    now = time.monotonic()
+    for stale in [k for k, v in _IDEMPOTENCY.items() if v[0] < now]:
+        _IDEMPOTENCY.pop(stale, None)
+    hit = _IDEMPOTENCY.get((user_id, key))
+    if hit is None:
+        return None
+    if hit[1] != body_hash:
+        raise GatewayError(
+            409, "Idempotency-Key was already used with a different "
+            "request body", code="idempotency_key_reuse")
+    return JSONResponse(status_code=hit[2],
+                        content=json.loads(hit[3]),
+                        headers={"X-Sangam-Idempotent-Replay": "true"})
+
+
+def _idempotency_store(request: Request, user_id: str, payload: dict,
+                       response: JSONResponse) -> JSONResponse:
+    key = (request.headers.get("idempotency-key") or "").strip()
+    if key and len(key) <= 200:
+        if len(_IDEMPOTENCY) > 512:
+            _IDEMPOTENCY.pop(next(iter(_IDEMPOTENCY)), None)
+        body_hash = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+        _IDEMPOTENCY[(user_id, key)] = (
+            time.monotonic() + _IDEMPOTENCY_TTL, body_hash,
+            response.status_code, bytes(response.body))
+    return response
+
+
+async def _prepare_translated(request: Request, db: AsyncSession, user,
+                              translated: dict, bucket: str):
+    """Rate-limit, resolve, budget-check one translated request.
+    Returns (resolved, headers, make_stream)."""
+    headers = await _rate_limit(request, user.id, bucket)
+    session_id = (request.headers.get("x-session-id") or "").strip()[:200]
+    if session_id:
+        headers = {**headers, "X-Session-Id": session_id}
+    resolved = await resolve_model(db, user.id, translated["model"])
+    messages = translated["messages"]
+    if resolved.system_prompt:
+        messages = [{"role": "system", "content": resolved.system_prompt},
+                    *messages]
+    params = translated["params"]
+    warnings = await _budget_precheck(
+        db, user.id, resolved.model_id, messages, params["max_tokens"])
+    if warnings:
+        headers = {**headers,
+                   "X-Sangam-Budget-Warning": " | ".join(warnings)[:500]}
+
+    def make_stream():
+        return llm.stream_completion(
+            resolved.model_id, messages, db,
+            temperature=params["temperature"],
+            max_tokens=params["max_tokens"],
+            reasoning_effort=params["reasoning_effort"],
+            user_id=user.id, usage_modality="chat",
+            tools=translated["tools"],
+            tool_choice=translated["tool_choice"],
+            sampling=params["sampling"])
+
+    return resolved, headers, make_stream
+
+
+async def _collect_translated(make_stream, resolved, params) -> dict:
+    try:
+        result = await _collect(make_stream())
+    except GatewayError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — mapped, never a raw 500
+        raise _provider_error(exc, resolved.model_id) from None
+    text, stopped = apply_stop(result["text"], params["stop"])
+    result["text"] = text
+    result["finish_reason"] = _finish_reason(
+        result["finish"], tool_calls=bool(result["tool_calls"]),
+        stopped=stopped)
+    result["usage_dict"] = _usage_dict(result["usage"])
+    return result
+
+
+async def _json_payload(request: Request) -> dict:
+    try:
+        payload = await request.json()
+    except Exception:
+        raise GatewayError(400, "Request body must be JSON",
+                           code="invalid_json") from None
+    if not isinstance(payload, dict):
+        raise GatewayError(400, "Request body must be a JSON object",
+                           code="invalid_json")
+    return payload
+
+
+@gateway_router.post("/responses")
+async def gateway_responses(request: Request,  # noqa: PLR0915 — one linear request pipeline
+                            db: AsyncSession = Depends(get_db),
+                            user=Depends(gateway_user)):
+    payload = await _json_payload(request)
+    translated = translate_responses(payload)
+    if not translated["params"]["stream"]:
+        replay = _idempotency_lookup(request, user.id, payload)
+        if replay is not None:
+            return replay
+    resolved, headers, make_stream = await _prepare_translated(
+        request, db, user, translated, "responses")
+    response_id = f"resp_{uuid.uuid4().hex[:24]}"
+    created = int(time.time())
+    params = translated["params"]
+    if not params["stream"]:
+        result = await _collect_translated(make_stream, resolved, params)
+        body = responses_body(
+            response_id=response_id, created=created,
+            model=resolved.requested, resolved_model=resolved.model_id,
+            text=result["text"], tool_calls=result["tool_calls"],
+            usage=result["usage_dict"], finish=result["finish_reason"])
+        return _idempotency_store(
+            request, user.id, payload,
+            JSONResponse(content=body, headers=headers))
+
+    async def event_stream():
+        seq = 0
+
+        def event(name: str, data: dict) -> str:
+            nonlocal seq
+            seq += 1
+            return (f"event: {name}\n"
+                    f"data: {json.dumps({'type': name, 'sequence_number': seq, **data})}\n\n")
+
+        skeleton = responses_body(
+            response_id=response_id, created=created,
+            model=resolved.requested, resolved_model=resolved.model_id,
+            text="", tool_calls=[], usage=None, finish="stop")
+        skeleton["status"] = "in_progress"
+        skeleton["output"] = []
+        yield event("response.created", {"response": skeleton})
+        yield event("response.output_item.added", {
+            "output_index": 0,
+            "item": {"type": "message", "id": f"msg_{response_id[5:]}",
+                     "status": "in_progress", "role": "assistant",
+                     "content": []}})
+        text_parts: list[str] = []
+        tool_calls: dict[int, dict] = {}
+        usage = None
+        finish = None
+        try:
+            async for chunk in make_stream():
+                if isinstance(chunk, str):
+                    chunk_text, calls = chunk, None
+                else:
+                    chunk_text = getattr(chunk, "text", None)
+                    calls = getattr(chunk, "tool_calls", None)
+                    if getattr(chunk, "usage", None) is not None:
+                        usage = chunk.usage
+                    if getattr(chunk, "finish_reason", None) is not None:
+                        finish = chunk.finish_reason
+                for position, call in enumerate(calls or []):
+                    index = call.get("index", position)
+                    slot = tool_calls.setdefault(index, {
+                        "id": call.get("id") or f"call_{index}",
+                        "type": "function",
+                        "function": {"name": "", "arguments": ""}})
+                    if call.get("id"):
+                        slot["id"] = call["id"]
+                    function = call.get("function") or {}
+                    if function.get("name"):
+                        slot["function"]["name"] = function["name"]
+                    arguments = function.get("arguments") or ""
+                    slot["function"]["arguments"] += (
+                        json.dumps(arguments) if isinstance(arguments, dict)
+                        else arguments)
+                if chunk_text:
+                    text_parts.append(chunk_text)
+                    yield event("response.output_text.delta", {
+                        "item_id": f"msg_{response_id[5:]}",
+                        "output_index": 0, "content_index": 0,
+                        "delta": chunk_text})
+        except Exception as exc:  # noqa: BLE001 — mid-stream error frame
+            error = _provider_error(exc, resolved.model_id)
+            yield event("error", {"error": error.body()["error"]})
+            return
+        text, stopped = apply_stop("".join(text_parts), params["stop"])
+        calls = [tool_calls[k] for k in sorted(tool_calls)
+                 if tool_calls[k]["function"]["name"]]
+        final = responses_body(
+            response_id=response_id, created=created,
+            model=resolved.requested, resolved_model=resolved.model_id,
+            text=text, tool_calls=calls, usage=_usage_dict(usage),
+            finish=_finish_reason(finish, tool_calls=bool(calls),
+                                  stopped=stopped))
+        yield event("response.completed", {"response": final})
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream",
+                             headers={**headers, "Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------------------
+# Ollama inbound (auth required: an open local endpoint would spend the
+# user's provider keys from anywhere on the LAN)
+# ---------------------------------------------------------------------------
+
+@ollama_router.get("/version")
+async def ollama_version(user=Depends(gateway_user)):
+    return {"version": "sangam-gateway-1"}
+
+
+@ollama_router.get("/tags")
+async def ollama_tags(db: AsyncSession = Depends(get_db),
+                      user=Depends(gateway_user)):
+    models = []
+    for entry in await list_gateway_models(db, user.id):
+        models.append({
+            "name": entry["id"], "model": entry["id"],
+            "modified_at": "1970-01-01T00:00:00Z", "size": 0,
+            "digest": "",
+            "details": {"format": "sangam", "family": "sangam",
+                        "parameter_size": "", "quantization_level": ""}})
+    return {"models": models}
+
+
+async def _ollama_chat(request: Request, db: AsyncSession, user,
+                       *, generate: bool):
+    payload = await _json_payload(request)
+    translated = translate_ollama(payload, generate=generate)
+    resolved, headers, make_stream = await _prepare_translated(
+        request, db, user, translated, "ollama")
+    params = translated["params"]
+    created_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if not params["stream"]:
+        result = await _collect_translated(make_stream, resolved, params)
+        return JSONResponse(content=ollama_body(
+            model=resolved.requested, text=result["text"],
+            tool_calls=result["tool_calls"], usage=result["usage_dict"],
+            finish=result["finish_reason"], generate=generate,
+            created_at=created_at), headers=headers)
+
+    async def ndjson_stream():
+        tool_calls: dict[int, dict] = {}
+        usage = None
+        finish = None
+        try:
+            async for chunk in make_stream():
+                if isinstance(chunk, str):
+                    chunk_text, calls = chunk, None
+                else:
+                    chunk_text = getattr(chunk, "text", None)
+                    calls = getattr(chunk, "tool_calls", None)
+                    if getattr(chunk, "usage", None) is not None:
+                        usage = chunk.usage
+                    if getattr(chunk, "finish_reason", None) is not None:
+                        finish = chunk.finish_reason
+                for position, call in enumerate(calls or []):
+                    index = call.get("index", position)
+                    slot = tool_calls.setdefault(index, {
+                        "id": call.get("id") or f"call_{index}",
+                        "type": "function",
+                        "function": {"name": "", "arguments": ""}})
+                    function = call.get("function") or {}
+                    if function.get("name"):
+                        slot["function"]["name"] = function["name"]
+                    arguments = function.get("arguments") or ""
+                    slot["function"]["arguments"] += (
+                        json.dumps(arguments) if isinstance(arguments, dict)
+                        else arguments)
+                if chunk_text:
+                    frame = ollama_body(
+                        model=resolved.requested, text=chunk_text,
+                        tool_calls=[], usage=None, finish="stop",
+                        generate=generate, created_at=created_at)
+                    frame["done"] = False
+                    frame.pop("done_reason", None)
+                    yield json.dumps(frame) + "\n"
+        except Exception as exc:  # noqa: BLE001 — mid-stream error frame
+            yield json.dumps(
+                {"error": _provider_error(exc, resolved.model_id).message}) + "\n"
+            return
+        calls = [tool_calls[k] for k in sorted(tool_calls)
+                 if tool_calls[k]["function"]["name"]]
+        final = ollama_body(
+            model=resolved.requested, text="", tool_calls=calls,
+            usage=_usage_dict(usage),
+            finish=_finish_reason(finish, tool_calls=bool(calls),
+                                  stopped=False),
+            generate=generate, created_at=created_at)
+        yield json.dumps(final) + "\n"
+
+    return StreamingResponse(ndjson_stream(),
+                             media_type="application/x-ndjson",
+                             headers={**headers, "Cache-Control": "no-cache"})
+
+
+@ollama_router.post("/chat")
+async def ollama_chat(request: Request, db: AsyncSession = Depends(get_db),
+                      user=Depends(gateway_user)):
+    return await _ollama_chat(request, db, user, generate=False)
+
+
+@ollama_router.post("/generate")
+async def ollama_generate(request: Request,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(gateway_user)):
+    return await _ollama_chat(request, db, user, generate=True)
+
+
+# ---------------------------------------------------------------------------
+# Gemini inbound (x-goog-api-key or Bearer Sangam key)
+# ---------------------------------------------------------------------------
+
+class GeminiError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+    def body(self) -> dict:
+        status_name = {400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED",
+                       403: "PERMISSION_DENIED", 404: "NOT_FOUND",
+                       429: "RESOURCE_EXHAUSTED"}.get(self.status, "INTERNAL")
+        return {"error": {"code": self.status, "message": self.message,
+                          "status": status_name}}
+
+
+async def gemini_user(request: Request,
+                      authorization: str | None = Header(default=None),
+                      x_goog_api_key: str | None = Header(default=None),
+                      db: AsyncSession = Depends(get_db)):
+    auth = authorization
+    if not auth and x_goog_api_key:
+        auth = f"Bearer {x_goog_api_key}"
+    try:
+        return await get_current_user(request, auth, db)
+    except HTTPException as exc:
+        raise GeminiError(
+            401 if exc.status_code != 403 else 403,
+            "Invalid API key. Use your Sangam key (Settings → Security → "
+            "Your Sangam key) as x-goog-api-key.") from None
+
+
+def _as_gemini(exc: GatewayError) -> GeminiError:
+    return GeminiError(exc.status, exc.message)
+
+
+@gemini_router.get("/models")
+async def gemini_models(db: AsyncSession = Depends(get_db),
+                        user=Depends(gemini_user)):
+    return {"models": [{
+        "name": f"models/{entry['id']}",
+        "displayName": entry.get("id"),
+        "supportedGenerationMethods": ["generateContent",
+                                       "streamGenerateContent"],
+    } for entry in await list_gateway_models(db, user.id)]}
+
+
+@gemini_router.post("/models/{model_action:path}")
+async def gemini_generate(model_action: str, request: Request,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(gemini_user)):
+    if ":" not in model_action:
+        raise GeminiError(404, "Use models/{model}:generateContent")
+    model, action = model_action.rsplit(":", 1)
+    if action not in ("generateContent", "streamGenerateContent"):
+        raise GeminiError(404, f"Unsupported method {action!r}")
+    try:
+        payload = await _json_payload(request)
+        translated = translate_gemini(payload, model)
+        resolved, headers, make_stream = await _prepare_translated(
+            request, db, user, translated, "gemini")
+    except GatewayError as exc:
+        raise _as_gemini(exc) from None
+    params = translated["params"]
+    if action == "generateContent":
+        try:
+            result = await _collect_translated(make_stream, resolved, params)
+        except GatewayError as exc:
+            raise _as_gemini(exc) from None
+        return JSONResponse(content=gemini_body(
+            model=resolved.requested, text=result["text"],
+            tool_calls=result["tool_calls"], usage=result["usage_dict"],
+            finish=result["finish_reason"]), headers=headers)
+    sse = request.query_params.get("alt") == "sse"
+
+    async def gemini_stream():
+        usage = None
+        finish = None
+        tool_calls: dict[int, dict] = {}
+        try:
+            async for chunk in make_stream():
+                if isinstance(chunk, str):
+                    chunk_text, calls = chunk, None
+                else:
+                    chunk_text = getattr(chunk, "text", None)
+                    calls = getattr(chunk, "tool_calls", None)
+                    if getattr(chunk, "usage", None) is not None:
+                        usage = chunk.usage
+                    if getattr(chunk, "finish_reason", None) is not None:
+                        finish = chunk.finish_reason
+                for position, call in enumerate(calls or []):
+                    index = call.get("index", position)
+                    slot = tool_calls.setdefault(index, {
+                        "id": call.get("id") or f"call_{index}",
+                        "type": "function",
+                        "function": {"name": "", "arguments": ""}})
+                    function = call.get("function") or {}
+                    if function.get("name"):
+                        slot["function"]["name"] = function["name"]
+                    arguments = function.get("arguments") or ""
+                    slot["function"]["arguments"] += (
+                        json.dumps(arguments) if isinstance(arguments, dict)
+                        else arguments)
+                if chunk_text:
+                    frame = gemini_body(
+                        model=resolved.requested, text=chunk_text,
+                        tool_calls=[], usage=None, finish="stop")
+                    yield (f"data: {json.dumps(frame)}\n\n" if sse
+                           else json.dumps(frame) + "\n")
+        except Exception as exc:  # noqa: BLE001 — mid-stream error frame
+            error = _as_gemini(_provider_error(exc, resolved.model_id))
+            yield (f"data: {json.dumps(error.body())}\n\n" if sse
+                   else json.dumps(error.body()) + "\n")
+            return
+        calls = [tool_calls[k] for k in sorted(tool_calls)
+                 if tool_calls[k]["function"]["name"]]
+        if calls or usage is not None:
+            frame = gemini_body(
+                model=resolved.requested, text="", tool_calls=calls,
+                usage=_usage_dict(usage),
+                finish=_finish_reason(finish, tool_calls=bool(calls),
+                                      stopped=False))
+            yield (f"data: {json.dumps(frame)}\n\n" if sse
+                   else json.dumps(frame) + "\n")
+
+    return StreamingResponse(
+        gemini_stream(),
+        media_type="text/event-stream" if sse else "application/json",
+        headers={**headers, "Cache-Control": "no-cache"})
