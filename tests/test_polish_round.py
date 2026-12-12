@@ -170,13 +170,15 @@ def test_r37b_security_forms_stacked():
 
 
 def test_r08_workflow_intro_short():
-    """D-POL-17 (R-08): the node spec dump lives in the disclosure now.
+    """D-POL-17 (R-08): no node spec dump in the intro.
 
-    P8-FIX-3: 17 node types since the P8-LIFE-1 note node.
+    P9-AUTO replaced the disclosure dump with a plain-language intro
+    (steps palette named in words); the dump must not come back.
     """
     text = _read("mainfiles/frontend/js/features/workflows/workflows.js")
-    assert "Typed DAG nodes (17)" not in text
-    assert "Nodes (17):" in text
+    assert "Typed DAG nodes" not in text
+    assert "Nodes (17):" not in text
+    assert "Build automations step by step" in text
 
 
 def test_r09_diagram_descriptions_on_hover():

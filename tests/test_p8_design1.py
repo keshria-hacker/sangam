@@ -20,10 +20,12 @@ def test_diagrams_canvas_first_grouped_one_primary():
     src = _read("features/create/diagrams.js")
     assert 'class="diag-canvas"' in src and 'class="diag-stage"' in src
     # Preview stage comes after controls in DOM (right pane desktop,
-    # order:-1 first on mobile via CSS) and export is the one primary.
+    # order:-1 first on mobile via CSS) and Save is the one primary
+    # (P9-EXIST made saving the diagram the primary action; export
+    # stays one click beside it).
     assert src.index("diag-controls") < src.index("diag-stage")
     assert src.count("btn-primary") == 1
-    assert "data-diag-export-svg" in src.split("btn-primary")[1][:120]
+    assert "data-diag-save" in src.split("btn-primary")[1][:120]
     for label in ("Import a diagram", "Brand style", "More export options",
                   "Check diagram", "Export SVG", "Export PNG",
                   "Download source", "Import file"):

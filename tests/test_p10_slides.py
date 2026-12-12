@@ -5,7 +5,6 @@ artifact; old markdown decks still open (converted) and export.
 """
 from __future__ import annotations
 
-import base64
 import io
 import json
 import os
@@ -57,7 +56,8 @@ def test_deck_parse_normalise_and_reject():
     assert is_deck_content(json.dumps(_deck()))
     assert not is_deck_content("# Old markdown deck\n- point")
     # Out-of-range geometry is clamped, not stored raw.
-    raw = _deck(); raw["slides"][0]["blocks"][0]["x"] = 500
+    raw = _deck()
+    raw["slides"][0]["blocks"][0]["x"] = 500
     assert parse_deck(json.dumps(raw))["slides"][0]["blocks"][0]["x"] <= 100
     for bad in (
         '{"sangam_slides": 1, "slides": []}',
@@ -85,9 +85,8 @@ def test_markdown_deck_converts_and_roundtrips():
 
 
 def test_pptx_export_is_positioned_with_notes_and_image(real_pil):
-    from pptx import Presentation
-
     from backend.document_export import export_document
+    from pptx import Presentation
 
     out = export_document("My talk", json.dumps(_deck()), "slides", "pptx")
     prs = Presentation(io.BytesIO(out.data))
