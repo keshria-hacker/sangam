@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-CONN-1 (`9866cb24`):** GitHub + feed knowledge sync (failure keeps old mirror), Responses/Ollama/Gemini gateway inbound on the one Sangam key, idempotency replay. Routes 1240→1243; Alembic 59.
 - **P8-CHAT-2 (`8ffab25f`):** background command to chat with approval tiers, conversation overview, locked chats, rewrite styles/drafts, daily brief, timezone scheduling, per-automation budgets, email server search. Routes 1230→1240; Alembic 58; verified merged 15 passed.
 - **P8-MISC-1 (`ab354d02`):** engine depth + ComfyUI/A1111 drivers, CLI/REPL/doctor, TS SDK, LSP/ACP + extension source, grounded-only answers, seed forwarding, ghost-text/next-edit. Routes 1215→1230; verified merged 15 passed.
 - **P8-RESEARCH-1 (`c7fbc06e`):** research focus/clarify/double-check, defensive SARIF/OWASP/scope exports, learner progress. Routes 1206→1215; Alembic 57; verified merged 14 passed.

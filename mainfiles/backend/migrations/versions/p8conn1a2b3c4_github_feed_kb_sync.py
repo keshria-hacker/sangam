@@ -7,7 +7,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 revision: str = "p8conn1a2b3c4"
-down_revision: str | Sequence[str] | None = "p8agent1a2b3"
+down_revision: str | Sequence[str] | None = "p8chat2a1b2c"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -17,7 +17,7 @@ def upgrade() -> None:
     op.add_column("watched_folders",
         sa.Column("remote_path", sa.String(512), nullable=False, server_default=""))
     op.add_column("watched_folders",
-        sa.Column("token_encrypted", sa.LargeBinary(), nullable=False, server_default=b""))
+        sa.Column("token_encrypted", sa.LargeBinary(), nullable=False, server_default=sa.text("x''")))
 
 def downgrade() -> None:
     op.drop_column("watched_folders", "token_encrypted")
