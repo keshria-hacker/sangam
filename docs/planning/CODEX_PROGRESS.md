@@ -5162,3 +5162,8 @@ Evidence `~/workspace/sangam-phase8/evidence/P8-DESIGN-1.md`. Merged 18 passed. 
 ## Phase 8 P8-MEDIA-1 — media adapters (2026-12-12; HEAD `0862f230`)
 
 Evidence `~/workspace/sangam-phase8/evidence/P8-MEDIA-1.md`. Merged 10 passed; routes 1206. Counts 729/4/0.
+
+
+## Phase 8 P8-RESEARCH-1 — research/security/learning (2026-12-12; HEAD `c7fbc06e`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-RESEARCH-1.md`. Merged 14 passed; routes 1215. Counts 729/4/0.
