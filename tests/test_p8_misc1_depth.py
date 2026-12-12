@@ -494,8 +494,10 @@ def test_routes_whatif_batch_lsp_ghost_search_admin(tmp_path, monkeypatch):
 
     subs = client.get("/api/system/subscription-clis", headers=headers)
     assert subs.status_code == 200
+    # P8-CODE-2 widened external CLI breadth.
     assert {c["id"] for c in subs.json()["clis"]} == {
-        "claude", "codex", "gemini"}
+        "claude", "codex", "gemini", "aider", "goose", "opencode",
+        "qwen", "copilot"}
     unconfirmed = client.post(
         "/api/system/subscription-clis/claude/ask", headers=headers,
         json={"prompt": "hi"})

@@ -112,7 +112,8 @@ def test_monorepo_scopes(repo):
 
 def test_permission_modes_and_plan_tools():
     from backend.code_agent import CODE_AGENT_TOOLS, PERMISSION_MODES, PLAN_MODE_TOOLS
-    assert PERMISSION_MODES == ("ask", "plan", "bypass")
+    # P8-CODE-2 added accept-edits + auto classifier modes.
+    assert PERMISSION_MODES == ("ask", "plan", "accept-edits", "auto", "bypass")
     assert not {"write_file", "edit_file", "run_bash", "execute_code",
                 "git_commit"} & set(PLAN_MODE_TOOLS)
     assert {"git_status", "git_diff", "git_log", "git_commit"} <= set(CODE_AGENT_TOOLS)

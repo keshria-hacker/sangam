@@ -164,7 +164,7 @@ CODE_AGENT_TOOLS = ["list_files", "read_file", "write_file", "edit_file",
 # approvals with blacklist/shell-block/stored-deny still denying.
 PLAN_MODE_TOOLS = ["list_files", "read_file", "web_search", "code_map",
                    "git_status", "git_diff", "git_log"]
-PERMISSION_MODES = ("ask", "plan", "bypass")
+PERMISSION_MODES = ("ask", "plan", "accept-edits", "auto", "bypass")
 
 CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "code_map", "render_motion_scene",
@@ -509,7 +509,9 @@ async def run_agent(task: str, model_id: str, db: Any,
                     # messages, drained at each iteration boundary
                     # and injected as user messages.
                     deferred_tools: bool = False,
-                    steering_source: Any = None):
+                    steering_source: Any = None,
+                    # P8-CODE-2: accept-edits/auto classifier modes.
+                    permission_mode: str = "ask"):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -1149,6 +1151,23 @@ async def run_agent(task: str, model_id: str, db: Any,
                 continue
             needs_approval = decision.decision == "ask" or (
                 shell_verdict is not None and shell_verdict.tier == "ask")
+            # P8-CODE-2 accept-edits/auto: conservative classifier may
+            # downgrade an ask to allow — never over a stored ask, a
+            # shell-guard ask/block, or a policy deny (handled above).
+            # Every auto-approval is recorded, never silent.
+            if (needs_approval
+                    and permission_mode in ("accept-edits", "auto")
+                    and stored_choice != "ask"
+                    and not (shell_verdict is not None
+                             and shell_verdict.tier in ("ask", "block"))):
+                from .code_depth import classify_approval
+                _cls = classify_approval(permission_mode, fname, fargs)
+                if _cls["decision"] == "allow":
+                    needs_approval = False
+                    yield AgentStep(
+                        kind="thought",
+                        content=f"Auto-approved ({_cls['reason']}): {fname}",
+                        tool_name=fname)
             # P3-68: the destructive-command ask tier consults a typed
             # decision ("is this command safe to auto-apply?") through
             # the GateNode seam before the approval gate — but ONLY
@@ -1546,6 +1565,15 @@ async def _run_code_agent_impl(task: str, model_id: str, db: Any,
                  "(files to change, steps, tests, risks). Do NOT edit "
                  "anything — write tools are unavailable in this run. "
                  "End with the plan for the user to approve.")
+    elif permission_mode == "accept-edits":
+        extra = ("ACCEPT-EDITS MODE: workspace file edits are "
+                 "auto-approved; commands, code execution and commits "
+                 "still ask. Protected paths still ask.")
+    elif permission_mode == "auto":
+        extra = ("AUTO MODE: a conservative classifier auto-approves "
+                 "workspace edits, read-only commands and test runs; "
+                 "everything else still asks. Blocked actions are "
+                 "still refused.")
     elif permission_mode == "bypass":
         extra = ("BYPASS MODE: the user opted out of per-action approval "
                  "for this run. Destructive/blocked actions are still "
@@ -1589,6 +1617,7 @@ async def _run_code_agent_impl(task: str, model_id: str, db: Any,
         # Phase 4 P4-E1 (D-P4-E1-7): checkpoint the conversation so
         # the run-detail restore can rewind it.
         persist_conversation=persist_conversation,
+        permission_mode=permission_mode,
     ):
         if step.kind == "answer":
             final_answer = step.content

@@ -74,6 +74,8 @@ async function renderCodeAgentView(bodyEl) {
             <select id="caPermission" class="provider-key-input" aria-label="Permission mode">
               <option value="ask" selected>Ask — approve edits &amp; commands</option>
               <option value="plan">Plan — read-only, written plan only</option>
+              <option value="accept-edits">Accept edits — edits auto, commands ask</option>
+              <option value="auto">Auto — safe actions auto, rest ask</option>
               <option value="bypass">Bypass — no approval prompts this run</option>
             </select>
           </label>

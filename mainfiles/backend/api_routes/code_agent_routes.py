@@ -1009,3 +1009,97 @@ async def code_agent_next_edit(payload: NextEditIn,
     return {"model": model_id, "suggestion": suggestion,
             "abstain_reason": abstain,
             "note": "Suggestion only — nothing was written."}
+
+
+# --- P8-CODE-2 depth shapes (browser pane, batch, machines, helpers) ---
+class _DepthIn(BaseModel):
+    data: dict = Field(default_factory=dict)
+
+
+def _depth(fn, *args, **kwargs):
+    from fastapi import HTTPException
+
+    from ..code_depth import CodeDepthError
+    try:
+        return fn(*args, **kwargs)
+    except CodeDepthError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/code-agent/depth/panes")
+async def depth_panes(user=Depends(get_current_user)):
+    from ..code_depth import pane_list
+    return {"panes": pane_list(user.id)}
+
+
+@router.post("/code-agent/depth/panes", status_code=201)
+async def depth_pane_create(payload: _DepthIn, user=Depends(get_current_user)):
+    from ..code_depth import pane_create
+    return _depth(pane_create, user.id, str(payload.data.get("url") or ""),
+                  str(payload.data.get("label") or ""))
+
+
+@router.post("/code-agent/depth/panes/{pane_id}/act")
+async def depth_pane_act(pane_id: str, payload: _DepthIn,
+                         user=Depends(get_current_user)):
+    from ..code_depth import pane_act, pane_stop
+    action = str(payload.data.get("action") or "")
+    if action == "stop":
+        return _depth(pane_stop, user.id, pane_id)
+    return _depth(pane_act, user.id, pane_id, action, payload.data)
+
+
+@router.post("/code-agent/depth/batch/plan")
+async def depth_batch_plan(payload: _DepthIn, user=Depends(get_current_user)):
+    from ..code_depth import headless_argv, plan_batch
+    tasks = payload.data.get("tasks") or []
+    plan = _depth(plan_batch, [str(t) for t in tasks],
+                  int(payload.data.get("max_parallel") or 4))
+    plan["headless_argv"] = _depth(
+        headless_argv, plan["tasks"][0],
+        str(payload.data.get("permission_mode") or "ask"))
+    return plan
+
+
+@router.get("/code-agent/depth/machines")
+async def depth_machines(user=Depends(get_current_user)):
+    from ..code_depth import machine_list
+    return {"machines": machine_list(user.id),
+            "note": "Key path only — Sangam stores no passwords."}
+
+
+@router.post("/code-agent/depth/machines", status_code=201)
+async def depth_machine_add(payload: _DepthIn, user=Depends(get_current_user)):
+    from ..code_depth import machine_add
+    data = dict(payload.data)
+    return _depth(machine_add, user.id, str(data.pop("name", "") or ""),
+                  str(data.pop("host", "") or ""),
+                  str(data.pop("user", "") or ""),
+                  int(data.pop("port", 22) or 22),
+                  str(data.pop("key_path", "") or ""), **data)
+
+
+@router.post("/code-agent/depth/helpers")
+async def depth_helpers(payload: _DepthIn, user=Depends(get_current_user)):
+    """Dry-run helper shapes: PR preview, deploy, catalogue, explainer."""
+    from .. import code_depth as cd
+    kind = str(payload.data.get("kind") or "")
+    data = payload.data
+    if kind == "pr-preview":
+        return _depth(cd.pr_preview_plan, str(data.get("branch") or ""),
+                      str(data.get("base") or "main"))
+    if kind == "deploy":
+        return _depth(cd.deploy_plan, str(data.get("environment") or ""),
+                      str(data.get("ref") or ""))
+    if kind == "mcp-catalogue":
+        return cd.mcp_catalogue_search(str(data.get("query") or ""))
+    if kind == "explainer":
+        return cd.repo_explainer(_get_workspace_root())
+    if kind == "ci-plan":
+        return cd.ci_gate_plan()
+    if kind == "classify":
+        return _depth(cd.classify_approval,
+                      str(data.get("mode") or "ask"),
+                      str(data.get("tool") or ""), data.get("args") or {})
+    from fastapi import HTTPException
+    raise HTTPException(status_code=422, detail=f"Unknown helper: {kind!r}")

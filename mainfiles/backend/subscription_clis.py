@@ -42,6 +42,38 @@ CLIS: dict[str, dict] = {
         "argv": lambda prompt: ["-p", prompt],
         "hint": "Install the Gemini CLI and sign in, then retry.",
     },
+    # P8-CODE-2 external coding-agent breadth: same rules — user
+    # installs + signs in, argv-only, no bypass flags, no stored creds.
+    "aider": {
+        "label": "Aider",
+        "binary": "aider",
+        "argv": lambda prompt: ["--message", prompt, "--no-auto-commits"],
+        "hint": "Install Aider and configure your model, then retry.",
+    },
+    "goose": {
+        "label": "Goose",
+        "binary": "goose",
+        "argv": lambda prompt: ["run", "-t", prompt],
+        "hint": "Install Goose and configure a provider, then retry.",
+    },
+    "opencode": {
+        "label": "OpenCode",
+        "binary": "opencode",
+        "argv": lambda prompt: ["run", prompt],
+        "hint": "Install OpenCode and sign in, then retry.",
+    },
+    "qwen": {
+        "label": "Qwen Code CLI",
+        "binary": "qwen",
+        "argv": lambda prompt: ["-p", prompt],
+        "hint": "Install the Qwen Code CLI and sign in, then retry.",
+    },
+    "copilot": {
+        "label": "GitHub Copilot CLI",
+        "binary": "copilot",
+        "argv": lambda prompt: ["-p", prompt],
+        "hint": "Install the Copilot CLI and sign in, then retry.",
+    },
 }
 
 
@@ -55,7 +87,12 @@ def detect_subscription_clis() -> list[dict]:
         path = shutil.which(spec["binary"])
         out.append({"id": cli_id, "label": spec["label"],
                     "binary": spec["binary"], "available": bool(path),
-                    "path": path, "hint": spec["hint"]})
+                    "path": path, "hint": spec["hint"],
+                    # Prerequisites card shape (P8-CODE-2).
+                    "prerequisites": {
+                        "installed": bool(path),
+                        "sign_in": "your own account, in the CLI itself",
+                        "sangam_stores_credentials": False}})
     return out
 
 
