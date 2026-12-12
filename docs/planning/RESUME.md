@@ -5717,3 +5717,40 @@ Abhishek chose keep building gaps + UI perfection in real Sangam; no packaging; 
 - **P8-FIX-3 (`adf0c700`)**: CSS/design drift fixed (reduced-motion 1 block, duplicate rules removed, gzip tripwire justified 65k, note node catalogue), tab-picker search bug fixed, duplicate /api/version removed (Ollama superset payload), ARCH §3.4 complete, smoke 154 PASS + tabs 368 PASS restored. Merged 18 passed, frontend 146/146. Counts 729/4/0, local only.
 
 - **Phase 8 COMPLETE (2026-12-12)**: 18 batches + 3 milestone-fix batches landed locally, HEAD `9a4f98fe` before this record, 674 ahead, counts 729/4/0. Queue final: 2,136 analyzed rows = 808 BUILT / 777 ALREADY PERFECT / 504 CLOSED with reason / 0 REMAINING / 27 FLAGGED (voice cloning, FaceSwap, own-app analytics, OS tweaking — Abhishek decisions) / 20 BLOCKED (SG-0676 realtime voice, device legs). Milestone at `239e3172`: suite reconciled 5,944 passed-equivalent / 47 genuine / 112 skipped; all 47 fixed in FIX-1/2/3 and delta-verified (185 passed wave-3+formerly-failing, smoke 154, tabs 368, fresh-DB 30/30, frontend 146/146, slop 0 FAIL/1 WARN, Chromium data-filled 20/20). Routes 1289, modules 109, tables 180, Alembic 61, frontend 146, test files 386, Settings 12×31. Local only, no push; packaging off; white-box/black-box still gated on approval.
+
+## Phase 9 — Refine more (2026-12-12; IN PROGRESS)
+
+Abhishek chose "Keep refining more" over white-box/black-box and push. Plan:
+`~/workspace/sangam-phase9/plan.md`; evidence per batch in
+`~/workspace/sangam-phase9/evidence/`. No packaging, white-box/black-box gated,
+flagged items untouched, 4 Partials stay Partial.
+
+- **P9-UI (`66dc702c`)**: UI perfection round 2 — 58-surface Chromium audit
+  (desktop/mobile/zoom/keyboard), 1 P0 (composer Attach invisible: icon classes
+  missing from vendored Font Awesome subset; new test pins every used `fa-*`
+  against vendored CSS), 6 P1 (Settings Import no longer primary beside Reset,
+  unnamed controls labelled, hit-area floor small targets 1455→262, one-name
+  copy Sign in/Sign out + plain verbs, plain welcome suggestions), 3 P2.
+  Frontend 146/146, slop 0 FAIL, worker 52 passed, merged re-run green.
+  Leftovers: 19 unnamed dialog fields, 8 heading skips, composer 9 controls.
+- **P9-STRESS (`bc388e29`)**: failing-first 27 tests — 6 P1 (settings saves
+  wiping backend-owned keys; corrupt settings blob fail-closed 409 via new
+  `settings_blob.py`; CalDAV cross-origin credential leak; empty REPORT/garbage
+  feed mass-delete; media auth lookalike-host leak + SSRF), 9 P2 (per-row
+  degradation email/calendar/MCP/automation/eval, budget cap sanitization,
+  gateway lease leak, automation poison rows), 5 P3 bounds. Neighbours 60+197;
+  `test_memory_export_downloads` failure proven pre-existing on base.
+- **P9-BACKEND (`463f663a` + merge fix `3c5c34a3`)**: 4 P1 (debate-stop owner
+  gate, CalDAV origin pin converged with P9-STRESS flagged+reported contract,
+  duplicate `gotify_channels` key dropping a column migration, research fetch
+  content-type-as-text), P2 streaming body caps, atomic embed cap, bounded
+  in-memory stores, list limits, N+1 fixes, ruff genuine slice clean.
+  Neighbours 75+36; 4 test_p8_conn1 failures proven identical on base.
+  Leftover: Hive workspace-shared owner design flagged.
+- **P9-PERF (`3383ddb8`)**: route-match cache, pure-ASGI middleware (SSE
+  unbuffered), shared static gzip/ETag (phone/LAN path included), pricing
+  cache, shared-SSL sweep converged with P9-BACKEND capped streaming.
+  /api/health 18.5→0.75 ms CPU/req, first-load wire 1.70→0.48 MB (−72%),
+  gateway mock turn 709→96 ms median. Cold start/import 4.5 s CPU remains
+  dominant (deferred route registration = architecture change, not done).
+  Merged P9 test files green together. Test files 386→390. Counts 729/4/0.

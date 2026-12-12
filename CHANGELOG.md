@@ -5,6 +5,13 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 9 — Refine more (2026-12-12; in progress)
+
+- **P9-PERF (`3383ddb8`):** route-match cache, pure-ASGI middleware, static gzip/ETag incl. phone/LAN path, pricing cache; health 18.5→0.75 ms CPU/req, first-load wire −72%, gateway turn 709→96 ms.
+- **P9-BACKEND (`463f663a`):** debate-stop owner gate, CalDAV origin pin, gotify column migration fix, streaming body caps, bounded in-memory stores, N+1 fixes.
+- **P9-STRESS (`bc388e29`):** settings data-loss + corrupt-blob fail-closed, CalDAV/feed mass-delete guards, media credential/SSRF fixes, per-row degradation, gateway lease fix.
+- **P9-UI (`66dc702c`):** invisible Attach button fixed (+ icon pin test), hit areas, plain-language copy, Settings primary-action fix; 58-surface Chromium audit.
+
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; complete)
 
 - **P8-FIX-3 (`adf0c700`):** design/CSS drift, /api/version dedup, smoke 154 + tabs 368 restored.

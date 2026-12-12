@@ -5222,3 +5222,15 @@ Evidence `~/workspace/sangam-phase8/evidence/P8-FIX-3.md`. Smoke 154, tabs 368. 
 ## Phase 8 COMPLETE (2026-12-12)
 
 Queue 808/777/504/0/27/20 of 2,136. Milestone 47 genuine failures fixed + delta 185 passed; smoke 154, tabs 368, fresh-DB 30/30. Counts 729/4/0, local only.
+
+## Phase 9 wave 1 — UI/STRESS/BACKEND/PERF (2026-12-12; HEAD `3383ddb8`)
+
+P9-UI `66dc702c` (58-surface audit, Attach P0, 6 P1, 3 P2), P9-STRESS
+`bc388e29` (6 P1 data-loss/credential, 9 P2, 5 P3, failing-first 27),
+P9-BACKEND `463f663a`+`3c5c34a3` (4 P1 incl. debate owner gate + gotify
+column, streaming caps, bounded stores), P9-PERF `3383ddb8` (health
+18.5→0.75 ms CPU/req, first load −72%, gateway turn 709→96 ms).
+Merge convergences: CalDAV `_same_origin` unified (flagged+reported),
+capped streaming on shared-SSL client. Merged P9 suites green.
+Pre-existing failures proven on base: test_memory_export_downloads,
+4× test_p8_conn1. Counts 729/4/0, local only.
