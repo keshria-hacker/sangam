@@ -5247,3 +5247,14 @@ Welcome-first chalk Krishna, paper theme, scenes default/devotional
 secondary, 22 scheduled languages (expansion held), n8n-class builder
 (A122 ideas only), agent 48 tools any model, non-AI completeness.
 Counts 729/4/0, local only.
+
+## Phase 10 P10-AUTO (2026-12-13, branch `p10-auto`)
+
+Automation builder depth: +10 step types (44 engine types) over
+Sangam surfaces (data transforms, dates, files, calendar, notes,
+inbox list, draft-never-send email, tasks), retry with exponential
+backoff + attempt history, error-branch wires, run-history step
+inspection + re-run-from-step (routes 1294→1295), 16-template
+plain-language gallery (paused on instantiate/import), credential-
+scrubbing bundle export + plain-JSON import. Failing-first
+tests/test_p10_auto.py. Counts 729/4/0, local only, no push.

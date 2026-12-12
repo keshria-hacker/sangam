@@ -5793,3 +5793,20 @@ flagged items untouched, 4 Partials stay Partial.
   151 frontend JS, 397 test files, 28 tabs, Settings 12×33. Gated: flagged
   decisions (voice cloning/FaceSwap/analytics/OS tweaking), white-box/
   black-box approval, push. i18n expansion held by owner.
+- **Phase 10 P10-AUTO (branch `p10-auto`, 2026-12-13)**: automation
+  builder depth over P9-AUTO — 44 engine step types (+10 owner-scoped:
+  data_transform filter/sort/dedupe/pick/pluck/aggregate/limit/reverse,
+  date_time, file_list/file_append workspace-guarded, calendar_list,
+  note_search, email_list subjects-only, email_draft never-sends,
+  task_create/task_list), condition ops +starts/ends/not-contains/
+  is-empty, loop max_items cap; per-step retry ≤5 with exponential
+  backoff (`retry_delay_seconds`, attempt_errors/retry_delays in
+  history), continue-on-error + error-branch wires
+  (`on:"error"|"success"`, failed_branched, rescue gets {error});
+  run history `steps[]` inspection (input/output/attempts/duration)
+  + POST rerun-from-step (routes 1294→1295); 16-template gallery
+  (category + needs_ai; instantiate/import start paused/manual);
+  bundle export scrubs literal credentials (named in `scrubbed`),
+  plain-JSON import ({name,definition} or raw definition).
+  Hand-building no-AI; AI drafting never auto-activates. A122 extended.
+  Counts 729/4/0; i18n held; flagged items not built; no push.

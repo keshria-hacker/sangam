@@ -5,6 +5,10 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 10 — Deepen (2026-12-13; in progress)
+
+- **P10-AUTO:** automation builder depth — 10 new steps (clean up a list, date/time, list/add-to file, my calendar, find notes, my inbox, email draft that never sends, add/list tasks; 44 engine types), retry with exponential backoff + attempt history, continue-on-error and rescue-path wires (only if it fails / only if it works), run-history step inspection + re-run from a step, 16 plain-language templates (category + works-without-AI label; templates/imports start paused), export scrubbing literal credentials and plain-JSON import. Hand-building needs no AI; AI drafting still never auto-activates. Routes 1294→1295. Counts stay 729/4/0.
+
 ### Phase 9 — Refine more (2026-12-12/13; complete)
 
 - **P9-FUNC (`4cbb8dcc`):** everything-functional sweep — dead controls fixed.

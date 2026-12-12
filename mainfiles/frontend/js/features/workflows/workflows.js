@@ -306,7 +306,7 @@ async function loadTemplates(bodyEl) {
       <div class="wf-template-card">
         <strong>${escapeHtml(t.name)}</strong>
         <p class="settings-hint">${escapeHtml(t.description)}</p>
-        <p class="settings-hint">${(t.definition.nodes || []).length} nodes${t.definition.subgraphs ? ' · subgraph' : ''}</p>
+        <p class="settings-hint">${escapeHtml(t.category || 'Starters')} · ${(t.definition.nodes || []).length} steps · ${t.needs_ai ? 'needs a model' : 'works without AI'}${t.definition.subgraphs ? ' · subgraph' : ''}</p>
         <button class="btn-secondary btn-sm" type="button" data-template="${escapeHtml(t.id)}">Use template</button>
       </div>`).join('') || '<p class="settings-hint">No templates available.</p>';
     box.querySelectorAll('[data-template]').forEach((btn) => {
@@ -318,7 +318,7 @@ async function loadTemplates(bodyEl) {
           });
           const wf = await res.json();
           if (!res.ok) throw new Error(wf.detail || `HTTP ${res.status}`);
-          showToast({ type: 'success', title: `Created “${wf.name}” from template` });
+          showToast({ type: 'success', title: `Created “${wf.name}” from template — paused until you switch it on` });
           await loadWorkflows(bodyEl);
           void openCanvas(bodyEl, wf.id);
         } catch (err) {
@@ -703,9 +703,13 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
     const runs = data.runs || [];
     const focusedReplay = restoreReplay && document.activeElement?.matches('.wf-replay-btn');
     const markup = runs.map((r) => {
-      const nodes = Object.entries(r.node_results || {}).map(([nid, nr]) =>
-        `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.pinned ? ' (pinned sample)' : ''}${nr.error ? ` — ${escapeHtml(nr.error.slice(0, 120))}` : ''}</summary>`
-        + `<span class="settings-hint">Saw: ${escapeHtml(JSON.stringify(nr.input ?? {}).slice(0, 400))}<br>Gave: ${escapeHtml(JSON.stringify(nr.output ?? null).slice(0, 400))}</span></details>`).join('');
+      const stepRows = (r.steps && r.steps.length)
+        ? r.steps.map((st) => [st.node_id, st])
+        : Object.entries(r.node_results || {});
+      const nodes = stepRows.map(([nid, nr]) =>
+        `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.pinned ? ' (pinned sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(nr.error.slice(0, 120))}` : ''}</summary>`
+        + `<span class="settings-hint">Saw: ${escapeHtml(JSON.stringify(nr.input ?? {}).slice(0, 400))}<br>Gave: ${escapeHtml(JSON.stringify(nr.output ?? null).slice(0, 400))}</span>`
+        + ` <button class="btn-secondary btn-sm wf-rerun-from-btn" type="button" data-run="${escapeHtml(r.id)}" data-node="${escapeHtml(nid)}" title="Re-run this step and everything after it; earlier steps are reused">Re-run from this step</button></details>`).join('');
       const summary = r.summary
         ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} awaiting input` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
         : '';
@@ -822,6 +826,11 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         } finally { release(); }
         if (box.isConnected && state.selection?.id === workflowId) void loadRuns(bodyEl, workflow);
       });
+    });
+    box.querySelectorAll('.wf-rerun-from-btn').forEach((btn) => {
+      btn.addEventListener('click', () => controlAction(
+        btn, `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/rerun-from-step`,
+        { node_id: btn.dataset.node }, `Re-running from ${btn.dataset.node}`));
     });
     box.querySelectorAll('.wf-export-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -953,6 +962,16 @@ const CANVAS_NODE_TYPES = {
   knowledge_search: { query: '{{input.q}}', top_k: 5 },
   image_generate: { prompt: '{{input.prompt}}' },
   voice_speak: { text: '{{input.text}}' },
+  data_transform: { source: 'input.items', op: 'filter', field: '', compare: '==', value: '' },
+  date_time: { op: 'now', days: 0, hours: 0 },
+  file_list: { path: '.', pattern: '*' },
+  file_append: { path: 'log.txt', content: '{{input.text}}\n' },
+  calendar_list: { days_ahead: 7, limit: 20 },
+  note_search: { query: '', limit: 20 },
+  email_list: { query: '', limit: 20 },
+  email_draft: { to: '', subject: '{{input.subject}}', body: '{{input.text}}' },
+  task_create: { title: '{{input.title}}', priority: 'medium' },
+  task_list: { status: '', limit: 20 },
 };
 
 const PALETTE_CATEGORIES = ['Start', 'Do', 'Think (AI)', 'Decide', 'Data', 'Send'];
@@ -1180,10 +1199,10 @@ async function openCanvas(bodyEl, workflowId) {
       }).join('');
   }
 
-  function addEdge(from, to) {
+  function addEdge(from, to, on = '') {
     if (from === to) { showToast({ type: 'error', title: 'A node cannot connect to itself' }); return; }
-    if (!def.edges.some((e) => e.from === from && e.to === to)) {
-      def.edges.push({ from, to });
+    if (!def.edges.some((e) => e.from === from && e.to === to && (e.on || '') === on)) {
+      def.edges.push(on ? { from, to, on } : { from, to });
       showStatus(`Connected ${from} → ${to}. Save to keep it.`);
     }
     connectFrom = null;
@@ -1307,9 +1326,12 @@ async function openCanvas(bodyEl, workflowId) {
       <div class="field-stack" data-wf-fields>${fields}</div>
       <div class="kn-mem-controls">
         <label>If this step fails <select id="wfEdOnError" class="provider-key-input">
-          <option value="stop"${node.on_error !== 'continue' ? ' selected' : ''}>Stop the flow</option>
+          <option value="stop"${!['continue', 'branch'].includes(node.on_error) ? ' selected' : ''}>Stop the flow</option>
           <option value="continue"${node.on_error === 'continue' ? ' selected' : ''}>Keep going</option>
+          <option value="branch"${node.on_error === 'branch' ? ' selected' : ''}>Run the rescue path (wires marked “if it fails”)</option>
         </select></label>
+        <label>Retry <input type="number" id="wfEdRetries" class="provider-key-input" min="0" max="5" step="1" value="${node.retries || 0}" aria-label="Times to retry this step"> times</label>
+        <label>Wait <input type="number" id="wfEdRetryDelay" class="provider-key-input" min="0" max="60" step="1" value="${node.retry_delay_seconds ?? ''}" placeholder="brief" aria-label="Seconds to wait before the first retry; each retry waits twice as long"> s before retrying (doubles each time)</label>
         <button class="btn-secondary" id="wfEdTest" type="button">Test this step</button>
         <span class="settings-hint" id="wfEdTestOut" role="status"></span>
       </div>
@@ -1328,16 +1350,21 @@ async function openCanvas(bodyEl, workflowId) {
       <div class="kn-mem-controls">
         <label>Edge from <select id="wfEdFrom" class="provider-key-input">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
         <label>to <select id="wfEdTo" class="provider-key-input">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
+        <label>when <select id="wfEdEdgeOn" class="provider-key-input" aria-label="When this wire runs">
+          <option value="">normally</option>
+          <option value="success">only if it works</option>
+          <option value="error">only if it fails (rescue path)</option>
+        </select></label>
         <button class="btn-secondary" id="wfEdAddEdge">Add edge</button>
       </div>
-      <div>${def.edges.map((e) => `<span class="lib-kind">${escapeHtml(e.from)} → ${escapeHtml(e.to)} <button class="icon-btn wf-edge-del" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" aria-label="Delete edge">×</button></span> `).join('') || '<p class="settings-hint">No edges yet.</p>'}</div>`;
+      <div>${def.edges.map((e) => `<span class="lib-kind">${escapeHtml(e.from)} → ${escapeHtml(e.to)}${e.on === 'error' ? ' (if it fails)' : e.on === 'success' ? ' (if it works)' : ''} <button class="icon-btn wf-edge-del" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-on="${escapeHtml(e.on || '')}" aria-label="Delete edge">×</button></span> `).join('') || '<p class="settings-hint">No edges yet.</p>'}</div>`;
     ed.querySelectorAll('[data-wf-field]').forEach((field) => {
       field.addEventListener('input', () => {
         const metaField = (meta?.fields || []).find((f) => f.name === field.dataset.wfField);
         node.config = node.config || {};
         let nextValue = metaField?.kind === 'number'
           ? Number(field.value) : field.value;
-        if (['fields', 'cases', 'headers', 'params'].includes(field.dataset.wfField)) {
+        if (['fields', 'cases', 'headers', 'params', 'value'].includes(field.dataset.wfField)) {
           try { nextValue = JSON.parse(field.value); } catch { /* keep text until valid */ }
         }
         node.config[field.dataset.wfField] = nextValue;
@@ -1359,8 +1386,20 @@ async function openCanvas(bodyEl, workflowId) {
       syncDraft();
     });
     ed.querySelector('#wfEdOnError')?.addEventListener('change', (e) => {
-      if (e.target.value === 'continue') node.on_error = 'continue';
+      if (['continue', 'branch'].includes(e.target.value)) node.on_error = e.target.value;
       else delete node.on_error;
+      syncDraft();
+    });
+    ed.querySelector('#wfEdRetries')?.addEventListener('input', (e) => {
+      const value = Math.max(0, Math.min(5, Number(e.target.value) || 0));
+      if (value) node.retries = value; else delete node.retries;
+      syncDraft();
+    });
+    ed.querySelector('#wfEdRetryDelay')?.addEventListener('input', (e) => {
+      const value = Number(e.target.value);
+      if (e.target.value !== '' && Number.isFinite(value)) {
+        node.retry_delay_seconds = Math.max(0, Math.min(60, value));
+      } else delete node.retry_delay_seconds;
       syncDraft();
     });
     const applyPin = () => {
@@ -1414,11 +1453,12 @@ async function openCanvas(bodyEl, workflowId) {
       render();
     });
     ed.querySelector('#wfEdAddEdge').addEventListener('click', () => {
-      addEdge(ed.querySelector('#wfEdFrom').value, ed.querySelector('#wfEdTo').value);
+      addEdge(ed.querySelector('#wfEdFrom').value, ed.querySelector('#wfEdTo').value,
+        ed.querySelector('#wfEdEdgeOn')?.value || '');
     });
     ed.querySelectorAll('.wf-edge-del').forEach((btn) => {
       btn.addEventListener('click', () => {
-        def.edges = def.edges.filter((e) => !(e.from === btn.dataset.from && e.to === btn.dataset.to));
+        def.edges = def.edges.filter((e) => !(e.from === btn.dataset.from && e.to === btn.dataset.to && (e.on || '') === (btn.dataset.on || '')));
         render();
       });
     });

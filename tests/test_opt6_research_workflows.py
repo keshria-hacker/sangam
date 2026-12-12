@@ -433,7 +433,7 @@ def _auth_other(client, username="wf_opt6_other"):
 def test_intro_copy_lists_real_node_types():
     from backend.workflows import NODE_TYPES
 
-    assert len(NODE_TYPES) == 34, sorted(NODE_TYPES)  # + P9-AUTO library
+    assert len(NODE_TYPES) == 44, sorted(NODE_TYPES)  # P9-AUTO 34 + P10-AUTO 10
     js = (_ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text()
     # P9-AUTO restructured the intro: plain-language step-by-step copy
     # (no AI needed) and the node library lives in the canvas palette

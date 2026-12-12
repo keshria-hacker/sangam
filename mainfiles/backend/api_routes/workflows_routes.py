@@ -34,6 +34,7 @@ from backend.workflows import (  # noqa: F401
     definition_diff,
     parse_workflow_bundle,
     plan_partial_rerun,
+    plan_rerun_from_step,
     workflow_bundle,
 )
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
@@ -91,11 +92,37 @@ def _run_out(run: WorkflowRun, definition: dict | None = None) -> dict:
     # listed/pollable with its other fields intact.
     node_results = loads_or(run.node_results_json, {})
     summary = run_summary(definition or {}, node_results)
+    # P10-AUTO history inspection: steps in definition order, each
+    # with what it saw, what it gave, attempts and timing — the
+    # run-history view renders this directly.
+    node_types = {n["id"]: n.get("type")
+                  for n in (definition or {}).get("nodes") or []
+                  if isinstance(n, dict) and n.get("id")}
+    ordered = [nid for nid in node_types if nid in node_results]
+    ordered += [nid for nid in node_results if nid not in node_types]
+    steps = [{
+        "node_id": nid, "type": node_types.get(nid),
+        "status": (node_results.get(nid) or {}).get("status"),
+        "input": (node_results.get(nid) or {}).get("input"),
+        "output": (node_results.get(nid) or {}).get("output"),
+        "error": (node_results.get(nid) or {}).get("error"),
+        "reason": (node_results.get(nid) or {}).get("reason"),
+        "attempts": (node_results.get(nid) or {}).get("attempts", 0),
+        "attempt_errors": (node_results.get(nid) or {}).get(
+            "attempt_errors", []),
+        "retry_delays": (node_results.get(nid) or {}).get(
+            "retry_delays", []),
+        "duration_ms": (node_results.get(nid) or {}).get("duration_ms"),
+        "started_at": (node_results.get(nid) or {}).get("started_at"),
+        "finished_at": (node_results.get(nid) or {}).get("finished_at"),
+        "pinned": bool((node_results.get(nid) or {}).get("pinned")),
+    } for nid in ordered]
     return {
         "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
         "input": loads_or(run.input_json, {}),
         "output": loads_or(run.output_json, {}),
         "node_results": node_results,
+        "steps": steps,
         # D-WF-8 (SG-0645): derived final summary — completed/failed/
         # skipped/awaiting_input/pending counts + the blocked node.
         "summary": summary,
@@ -228,9 +255,12 @@ async def instantiate_template(template_id: str, payload: TemplateIn,
     wf = Workflow(
         id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
         name=(payload.name or template["name"]).strip() or template["name"],
+        # P10-AUTO: a template starts paused/manual — the human
+        # reviews it, then switches it on. Nothing auto-activates.
         definition_json=json.dumps(definition), trigger="manual",
+        enabled=False,
         webhook_token=secrets.token_urlsafe(24),
-        webhook_secret=secrets.token_urlsafe(32), enabled=True)
+        webhook_secret=secrets.token_urlsafe(32), )
     db.add(wf)
     await db.commit()
     await db.refresh(wf)
@@ -794,6 +824,60 @@ async def rerun_changed(workflow_id: str, run_id: str, payload: RerunChangedIn, 
     return {**_run_out(run, definition), "plan": plan}
 
 
+class RerunFromStepIn(BaseModel):
+    node_id: str = Field(min_length=1, max_length=200)
+    input_patch: dict | None = None
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/rerun-from-step",
+             status_code=202)
+async def rerun_from_step(workflow_id: str, run_id: str,  # noqa: PLR0913,PLR0917 — FastAPI route signature
+                          payload: RerunFromStepIn,
+                          background_tasks: BackgroundTasks,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Re-run from one step (P10-AUTO): that step and everything
+    downstream run again against the current definition; steps that
+    succeeded before and are not downstream are reused from the
+    checkpoint. Owner-scoped; the plan is returned with the new run."""
+    wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    definition = _definition_of(wf)
+    try:
+        plan = plan_rerun_from_step(
+            definition, loads_or(old.node_results_json, {}),
+            payload.node_id)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    old_results = loads_or(old.node_results_json, {})
+    old_outputs = loads_or(old.output_json, {})
+    resume_results = {nid: old_results[nid] for nid in plan["reuse"]
+                      if nid in old_results}
+    resume_outputs = {nid: old_outputs[nid] for nid in plan["reuse"]
+                      if nid in old_outputs}
+    merged = loads_or(old.input_json, {})
+    if payload.input_patch:
+        merged.update(payload.input_patch)
+    run = WorkflowRun(
+        id=f"wfr-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id, user_id=wf.user_id, status="running",
+        input_json=json.dumps(merged),
+        output_json=json.dumps(resume_outputs),
+        node_results_json=json.dumps(resume_results),
+        replay_of=old.id, started_at=datetime.now(UTC),
+    )
+    db.add(run)
+    await db.flush()
+    await _record_workflow_event(
+        db, run, "run.rerun_from_step",
+        f"Re-run from step {payload.node_id} of {old.id}: re-running "
+        f"{', '.join(plan['rerun']) or 'nothing'}; reusing "
+        f"{', '.join(plan['reuse']) or 'nothing'}")
+    await db.commit()
+    await db.refresh(run)
+    background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
+    return {**_run_out(run, definition), "plan": plan}
+
+
 @router.post("/workflows/{workflow_id}/runs/{run_id}/pause", status_code=202)
 async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
@@ -1050,8 +1134,9 @@ async def import_workflow_bundle(payload: BundleImportIn,
     wf = Workflow(
         id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
         name=payload.name or name, definition_json=json.dumps(definition),
-        trigger="manual", webhook_token=secrets.token_urlsafe(24),
-        webhook_secret=secrets.token_urlsafe(24), enabled=True, next_run=None)
+        # Importing never activates: paused + manual until reviewed.
+        trigger="manual", enabled=False, webhook_token=secrets.token_urlsafe(24),
+        webhook_secret=secrets.token_urlsafe(24), next_run=None)
     db.add(wf)
     await db.commit()
     await db.refresh(wf)
