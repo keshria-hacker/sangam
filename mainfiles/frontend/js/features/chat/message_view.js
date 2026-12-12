@@ -483,7 +483,8 @@ export function toolResultCard(toolCall) {
         data.note?.id ? `/quick-notes/${encodeURIComponent(data.note.id)}` : null);
     case 'create_artifact': {
       const open = data.artifact?.type === 'diagram' ? 'create.diagrams'
-        : data.artifact?.type === 'design' ? 'create.design' : 'create.documents';
+        : data.artifact?.type === 'design' ? 'create.design'
+        : data.artifact?.type === 'poster' ? 'create.poster' : 'create.documents';
       return card(data.artifact?.title || 'Created',
         data.artifact?.id ? `/artifacts/${encodeURIComponent(data.artifact.id)}` : null,
         open);

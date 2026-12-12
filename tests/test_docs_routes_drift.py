@@ -377,6 +377,10 @@ def test_docs_table_matches_live_routes():
     
     # P10-AUTO (2026-12-13): +1 route POST /api/workflows/{}/runs/{}/rerun-from-step; pin 1294 -> 1295, §13.2 row landed same batch.
         # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
+    # P10-DESIGN (2026-12-13): +2 routes — POST /api/posters/export-svg
+    # and POST /api/posters/export-png — pin moves 1294 -> 1296; the
+    # table rows were added in the same batch.
+    # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 669 -> 677 too.
@@ -431,8 +435,9 @@ def test_docs_table_matches_live_routes():
     # rows landed in ARCHITECTURE.md, so the table pin moves
     # 904 -> 1057 too.
     # P7-19: the 25 P7-11b/P7-18 rows landed, table pin 1057 -> 1082.
-    assert len(live) == 1298, f"expected 1298 live routes, found {len(live)}"
-    assert len(table) == 1298, f"expected 1298 §13.2 rows, found {len(table)}"
+
+    assert len(live) == 1300, f"expected 1300 live routes, found {len(live)}"
+    assert len(table) == 1300, f"expected 1300 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -502,9 +507,13 @@ def test_ia_counts_match_architecture():
     # arrangement — the doc update is the coordinator's.
     expected = {
         "top_level_destinations": 5,
-        "feature_tabs": 28,
+        # NOTE (P10-DESIGN, 2026-12-13): feature_tabs 28 -> 29 and
+        # create_subviews 9 -> 10 (Create > Poster), frontend_js_files
+        # 151 -> 152 (features/design/poster-canvas.js);
+        # ARCHITECTURE.md §4.2/§4.3 updated in the same batch.
+        "feature_tabs": 29,
         "work_sections": 11,
-        "create_subviews": 9,
+        "create_subviews": 10,
         "knowledge_sections": 12,
         "library_tabs": 5,
         "settings_categories": 12,
@@ -548,7 +557,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 33,
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 154,
+        "frontend_js_files": 155,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

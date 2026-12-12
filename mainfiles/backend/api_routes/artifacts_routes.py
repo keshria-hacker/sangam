@@ -64,6 +64,7 @@ _ARTIFACT_DOWNLOAD = {
     "figure": ("json", "application/json"),
     "sheet": ("csv", "text/csv"),
     "slides": ("md", "text/markdown"),
+    "poster": ("json", "application/json"),
 }
 _SVG_ROOT = re.compile(r"(?:<\?xml[^?]*\?>\s*)?<svg(?=\s|/?>)", re.ASCII)
 _VERSION_ORDER = (
@@ -240,6 +241,16 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
                 parse_workbook(payload.content)
             except SpreadsheetError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.type == "poster":
+        # P10-DESIGN: a poster artifact is its design JSON — validate
+        # and store the canonical form, so a broken design cannot be
+        # saved and later fail at export time.
+        from ..poster_design import PosterDesignError, canonical_poster_content
+
+        try:
+            payload.content = canonical_poster_content(payload.content)
+        except PosterDesignError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     art, ver = stage_artifact(db, user.id, payload)
     await db.commit()
     # P3-48: persist the reproduce manifest only after the row commits.
@@ -584,6 +595,25 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
             validate_deck_content(payload.content)
         except SlideDeckError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # P10-DESIGN: poster content is validated (and canonicalised)
+    # before the write lock; the type never changes, so this pre-read
+    # cannot race the update below. Another account's artifact is the
+    # same 404 as a missing one.
+    if payload.content is not None:
+        art_type = await db.scalar(select(Artifact.type).where(
+            Artifact.id == artifact_id, Artifact.user_id == user.id))
+        if art_type is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        if art_type == "poster":
+            from ..poster_design import (
+                PosterDesignError,
+                canonical_poster_content,
+            )
+
+            try:
+                payload.content = canonical_poster_content(payload.content)
+            except PosterDesignError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
     now = datetime.now(UTC)
     changes: dict[str, datetime | str] = {"updated_at": now}
     if payload.title:

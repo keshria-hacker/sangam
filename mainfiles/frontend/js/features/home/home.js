@@ -136,6 +136,7 @@ export async function renderHome(bodyEl) {
     ['Voice', 'Read text aloud and turn speech into text.', 'fa-microphone', 'create.voice', true],
     ['Design a page', 'Describe a page and refine the live preview.', 'fa-palette', 'create.design', false],
     ['Diagrams', 'Flowcharts and system diagrams you draw.', 'fa-diagram-project', 'create.diagrams', true],
+    ['Poster', 'Make a poster by hand and download a PNG.', 'fa-image', 'create.poster', true],
     ['Data', 'Explore a spreadsheet or CSV and chart it.', 'fa-chart-bar', 'create.data', true],
     ['Writing help', 'Clean text, citations and an offline check.', 'fa-pen', 'create', true],
     ['Calendar', 'Events, reminders and calendar feeds.', 'fa-calendar-days', 'work.calendar', true],

@@ -46,6 +46,7 @@ const TYPE_META = {
   sheet:   { label: 'Spreadsheet', icon: 'fa-table-cells', placeholder: 'Untitled spreadsheet' },
   slides:  { label: 'Slides', icon: 'fa-person-chalkboard', placeholder: 'Untitled slides' },
   figure:  { label: 'Figure',          icon: 'fa-cube',           placeholder: 'Untitled figure' },
+  poster:  { label: 'Poster',          icon: 'fa-image',          placeholder: 'Untitled poster' },
 };
 
 const CODE_LANGUAGES = [
@@ -65,6 +66,7 @@ const EDITOR_HINTS = {
   // The preview audits the model: an intersecting part or a readout that
   // disagrees with the model fails here, before it can be saved.
   html: 'HTML page — runs sandboxed. Persist state with await sangam.kv.get(key) / set(key, value) / delete(key) / list(); values are JSON, scoped to this page only.',
+  poster: 'Poster design (JSON) — edit it by hand in Create → Poster; this view is the raw design data.',
   figure: 'Figure model (JSON) — state variables, isometric box parts, readouts from the same model. The preview runs the self-audit: intersecting parts or a mismatched readout fail before saving.',
 };
 const EDITOR_PLACEHOLDERS = {
@@ -305,7 +307,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New blank <i class="fa-solid fa-chevron-down"></i></button>
             <div class="create-new-menu hidden" id="createNewMenu" role="menu">
               <div class="settings-hint create-new-menu-head">Blank — start empty. Templates below are pre-filled starters.</div>
-              ${Object.entries(TYPE_META).map(([k, m]) => `
+              ${Object.entries(TYPE_META).filter(([k]) => k !== 'poster').map(([k, m]) => `
                 <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}"></i> ${m.label}</button>`).join('')}
             </div>
           </div>
@@ -1140,6 +1142,7 @@ const CREATE_SUBVIEWS = [
   { id: 'image',     label: 'Image',     icon: 'fa-image', group: 'primary' },
   { id: 'voice',     label: 'Voice',     icon: 'fa-microphone', group: 'primary' },
   { id: 'design',    label: 'Design',    icon: 'fa-palette', group: 'primary' },
+  { id: 'poster',    label: 'Poster',    icon: 'fa-image', group: 'primary' },
   { id: 'media',     label: 'Media',     icon: 'fa-photo-film', group: 'primary' },
   { id: 'data',      label: 'Data',      icon: 'fa-table', group: 'primary' },
   { id: 'diagrams',  label: 'Diagrams',  icon: 'fa-diagram-project', group: 'more' },
@@ -1156,6 +1159,7 @@ const CREATE_SUBVIEW_JOBS = {
   image: 'Generate images from a prompt, then edit and keep them in the gallery.',
   voice: 'Turn text into speech, and speech into text.',
   design: 'Describe a page and generate it, then refine it from the live preview.',
+  poster: 'Make a poster by hand — words, shapes and pictures on a page, then download a PNG. No AI needed.',
   media: 'Make audio and video: one job, or several steps with approvals. Results collect in the gallery.',
   data: 'Explore CSV data — clean it, analyse it and chart it.',
   writing: 'Clean text, rewrite in a tone, build citations.',
@@ -1297,6 +1301,10 @@ async function renderCreateSubview(container, id) {
       const { renderDesignTab } = await import('../design/design-studio.js');
       if (!container.isConnected) return;
       return renderDesignTab(container);
+    } else if (id === 'poster') {
+      const { renderPosterSection } = await import('../design/poster-canvas.js');
+      if (!container.isConnected) return;
+      return renderPosterSection(container);
     } else if (id === 'media') {
       await renderMediaLane(container);
     } else if (id === 'data') {

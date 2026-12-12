@@ -5347,3 +5347,14 @@ phase1+slop+document-capability 51 passed / 1 split-run artifact
 (passes standalone on base and branch); frontend parse/link OK; slop
 0 FAIL / 1 pre-existing WARN; headless Chromium probe 14/14.
 Counts 729/4/0, local only, not merged (coordinator merges).
+## Phase 10 P10-DESIGN — poster design-by-hand (2026-12-13; branch `p10-design`)
+
+Create → Poster canvas: sizes (Instagram square/portrait, story,
+Facebook/link, slide, A4, A5, custom), text/shape/image layers from
+own files or bundled chalk artwork (no remote URLs), drag/resize/
+rotate, layers + reorder/hide, token colours/fonts, undo/redo,
+starter layouts, save/load as `poster` artifacts (owner-scoped,
+versioned, design JSON validated everywhere incl. agent tool),
+SVG + PNG 1×/2× export. No new table/tool; routes 1294→1296,
+feature tabs 28→29, Create sub-views 9→10, JS 151→152.
+Counts 729/4/0, local only, coordinator merges.

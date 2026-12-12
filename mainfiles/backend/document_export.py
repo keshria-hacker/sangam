@@ -649,6 +649,10 @@ def export_document(title: str, content: str, artifact_type: str,
     if fmt not in FORMATS:
         raise DocumentExportError(
             f"Export format '{fmt}' is not supported. Choose one of: {', '.join(FORMATS)}.")
+    if artifact_type == "poster":
+        raise DocumentExportError(
+            "Posters export as PNG or SVG — open it in Create > Poster "
+            "and use Download PNG / Download SVG.")
     if not (content or "").strip():
         raise DocumentExportError("There is nothing to export yet — write something first.")
     deck = _deck_or_none(content, artifact_type)

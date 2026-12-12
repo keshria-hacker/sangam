@@ -15,6 +15,9 @@
 ### Phase 10 — Existence gaps (2026-12-13; in progress)
 
 - **P10-SLIDES (`c2ffc0d5`):** drag slide editor — slide list (add/duplicate/delete/drag-reorder), 16:9 canvas with draggable/resizable text, picture and shape blocks, 6 layouts, paper/chalkboard/plain looks, speaker notes, Present mode (keyboard + fullscreen). Deck is validated JSON in the existing owner-scoped slides artifact (old markdown decks convert on open); PowerPoint/PDF export is positioned with notes, other formats use the deck's markdown form. Fully usable without AI.
+### Phase 10 — existence gaps (2026-12-13; in progress)
+
+- **P10-DESIGN:** Create → Poster — make a poster by hand, no AI needed: poster/social/print sizes + custom, text/shape/picture layers (your files or Sangam chalk artwork), drag/resize/turn, layer list, undo/redo, starter layouts, save/load with version history, download PNG (1×/2×) or SVG. The agent can create posters too, editable by hand afterwards.
 
 ### Phase 9 — Refine more (2026-12-12/13; complete)
 

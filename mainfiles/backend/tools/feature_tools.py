@@ -260,16 +260,16 @@ create_note_tool = ToolDefinition(
 
 
 # ---------------------------------------------------------------------------
-# Artifacts: documents, diagrams, design, code, html, spec
+# Artifacts: documents, diagrams, design, posters, code, html, spec
 # ---------------------------------------------------------------------------
 
-# P10-AGENT: every type the Create hub offers (artifact_capability
-# ARTIFACT_TYPES) — sheet/slides were P9 surfaces the agent could not
-# drive. Content formats match the hub hints: sheet is CSV rows,
-# slides is "# Title / - point / ---" markdown, chart is chart JSON.
+# P10-AGENT + P10-DESIGN: every type the Create hub offers
+# (artifact_capability ARTIFACT_TYPES). Content formats match the hub
+# hints: sheet is CSV rows, slides is "# Title / - point / ---"
+# markdown, chart is chart JSON, poster is design JSON.
 _ARTIFACT_TOOL_TYPES = ("doc", "diagram", "chart", "code", "html",
                         "design", "react", "spec", "figure", "sheet",
-                        "slides")
+                        "slides", "poster")
 
 
 async def list_artifacts_handler(type: str | None = None,
@@ -317,6 +317,18 @@ async def create_artifact_handler(title: str, content: str,
     if len(content or "") > 500_000:
         return {"error": "content is too large (500k characters max)"}
     warnings: list[str] = []
+    if type == "poster":
+        # P10-DESIGN: the agent makes posters through the same design
+        # JSON the hand editor saves — validated/canonicalised here so
+        # a broken design is an honest error, never a saved artifact
+        # that fails at export. The user can then open and edit it in
+        # Create > Poster.
+        from ..poster_design import PosterDesignError, canonical_poster_content
+
+        try:
+            content = canonical_poster_content(content or "")
+        except PosterDesignError as exc:
+            return {"error": f"poster content must be design JSON: {exc}"}
     if type == "diagram":
         from ..diagrams import lint_mermaid
 
@@ -358,11 +370,11 @@ async def create_artifact_handler(title: str, content: str,
 
 create_artifact_tool = ToolDefinition(
     name="create_artifact",
-    description="Create a saved document, spreadsheet, slides, diagram (Mermaid), design (HTML), chart, code file, web page or spec for the user. Requires user approval.",
+    description="Create a saved document, spreadsheet, slides, diagram (Mermaid), design (HTML), poster (design JSON: canvas width/height, background hex or null, layers of text/shape/image — editable by hand in Create > Poster, exportable as PNG/SVG), chart, code file, web page or spec for the user. Requires user approval.",
     parameters={"type": "object", "properties": {
         "title": {"type": "string"},
         "content": {"type": "string",
-                    "description": "Full content: Markdown for doc/spec, CSV rows for sheet, '# Title' + '- point' + '---' between slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart"},
+                    "description": "Full content: Markdown for doc/spec, CSV rows for sheet, '# Title' + '- point' + '---' between slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart, design JSON for poster"},
         "type": {"type": "string", "enum": list(_ARTIFACT_TOOL_TYPES),
                  "default": "doc"},
         "language": {"type": "string"}},

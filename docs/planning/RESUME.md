@@ -5899,3 +5899,41 @@ merges; nothing pushed.
   notes. Tests 7/7 new, neighbours green (1 proven split-run
   artifact), probe 14/14, slop 0 FAIL. Counts 729/4/0. Not merged —
   coordinator merges; i18n held, flagged items untouched.
+## Phase 10 — existence gaps (2026-12-13; IN PROGRESS)
+
+Ordered by Abhishek 2026-12-13 ~01:55 IST: close existence gaps,
+automation depth, agent-live reliability, UI round 3, cold-start,
+stress/docs; language held, flagged/push/white-box gated. Workers run
+in isolated worktrees; coordinator merges.
+
+- **P10-DESIGN canvas/poster design-by-hand (branch `p10-design`,
+  base `93237838`):** Create → Poster — poster/social/print sizes +
+  custom, text/shape/image layers (own uploaded files or bundled
+  chalk artwork; remote URLs refused), drag/resize/rotate, layer
+  list + reorder + hide, theme-token colours/fonts stored concrete,
+  undo/redo, starter layouts (announcement/quote/event/blank),
+  save/load/delete as owner-scoped versioned `poster` artifacts
+  (design JSON validated + canonicalised on create/update/
+  regenerate and in the agent `create_artifact` tool — no new tool,
+  no new table/migration), standalone SVG + Pillow PNG 1×/2× export
+  (`backend/poster_design.py`, `posters_routes.py`; another account's
+  image file is a 404 at export). Plain language first, exact
+  position/export notes one click deeper; paper/chalk tokens, no
+  gradients/emoji icons. Honest limits: PNG text uses Pillow's
+  built-in font (font roles show in editor + SVG; size/weight/colour/
+  place kept in PNG), no multi-select/grouping/crop-mask/freehand.
+  Shape after batch: 1,296 routes, 110 route modules, 180 tables,
+  Alembic 61, 152 frontend JS, 398 test files, 29 feature tabs,
+  Create 10 sub-views. Evidence: failing-first (module missing) →
+  `tests/test_p10_poster_design.py` 14 passed; combined with drift/
+  tabs/exist/slop neighbours 42 passed; artifact/agent-live/phase1
+  neighbours 53 passed; frontend 152/152 parse+link;
+  slop 0 FAIL/1 pre-existing WARN; Chromium probe
+  `tests/e2e/probe_p10_design_poster.py` 4/4 checks, 0 page errors
+  (starter, add/edit/drag/reorder/undo, artwork+story size+save+
+  reopen, PNG 1080×1920 + SVG download verified). One neighbour
+  failure (`test_p8_design1` diagrams-primary pin) proven identical
+  on base `93237838` in a pristine worktree — pre-existing, untouched
+  file. Counts stay 729/4/0; 4 Partials stay Partial;
+  i18n expansion still held (feature-UI English house style);
+  flagged items untouched.
