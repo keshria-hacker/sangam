@@ -5754,3 +5754,42 @@ flagged items untouched, 4 Partials stay Partial.
   gateway mock turn 709→96 ms median. Cold start/import 4.5 s CPU remains
   dominant (deferred route registration = architecture change, not done).
   Merged P9 test files green together. Test files 386→390. Counts 729/4/0.
+- **P9-FUNC (`4cbb8dcc`)**: 2,290 controls clicked, 51 surfaces, 0 page errors;
+  3 P2 fixed (dead /user/preferences call, toggle gating nothing, fake toggle state).
+- **P9-DOCS (`a9d5d81c`)**: 123 md audited; README gateway/calendar/email/
+  automations coverage added, false TLS claim fixed, counts/labels/credits fixed.
+- **P9-I18N (`b10d6c10`)**: all 22 scheduled languages; 13 full packs (148-key
+  catalogue after welcome merge), 9 core packs honest coverage; RTL, offline
+  script fonts, picker. HELD by Abhishek 2026-12-12 23:00: no further i18n
+  programme for now; foundation stays.
+- **P9-WELCOME (`58db0a63`+`9ce73942`)**: welcome before sign-up, framed chalk
+  Sri Krishna Gita artwork heart, Namaste + daily shloka, language picker,
+  setup after sign-up; paper theme matching chalk default, empty-scene
+  backgrounds default (Lotus at dawn), Devotional secondary; responsive
+  artwork pipeline scripts/prepare_artwork.py (49 variants, lazy backgrounds,
+  binaries local-only for snapshot push).
+- **P9-FLOW (`fad54941`)**: pure welcome first (no fields) → click/tap/Enter →
+  login/sign-up → home; back-to-welcome; greeting-off plain sign-in.
+- **P9-EXIST (`f989b0ea`)**: existence first — document export (PDF/Word/Excel/
+  PowerPoint/HTML/MD/TXT/CSV), spreadsheet + slides types, diagram builder +
+  save/SVG/PNG, automations surfaced no-AI default, human coding write/run,
+  local photo edit, voice browser fallback, capability map. No-provider
+  probe 36/36.
+- **P9-AUTO (`079b85e7`)**: n8n-class automation builder (ideas only, A122) —
+  palette Start/Do/Think/Decide/Data/Send, 35 step types, trigger/action/
+  logic/notify libraries, pin/test-step/inspection, AI drafting never
+  auto-activated, hand-building works with no AI.
+- **P9-AGENT-LIVE (`d20e0528`)**: 28→48 builtin tools, every feature area
+  agent-drivable, any-model tool path + structured fallback, live visible
+  activity + result cards/undo, approval gate for delete/publish/spend,
+  email still no send tool. Tool-necessity 1.0.
+- **Milestone (`a9d5d81c`)**: suite reconciled 6,066/22/112 raw, 7 artifacts
+  proven, 15 genuine (12 P9 test-fake seam + 3 pre-existing) →
+  6,073 passed-equivalent. **P9-FIX (`ab7c859f`+`3f698d34`)**: fakes/lint/
+  tabs harness fixed; delta verification smoke 155, tabs 406, fresh-DB 31/31,
+  sweep 52/52+8/8, gates 7, frontend 151/151, slop 0 FAIL.
+- **Phase 9 COMPLETE (2026-12-13)**: counts 729/4/0, local only, no push,
+  no packaging. Shape: 1,294 routes, 109 modules, 180 tables, Alembic 61,
+  151 frontend JS, 397 test files, 28 tabs, Settings 12×33. Gated: flagged
+  decisions (voice cloning/FaceSwap/analytics/OS tweaking), white-box/
+  black-box approval, push. i18n expansion held by owner.

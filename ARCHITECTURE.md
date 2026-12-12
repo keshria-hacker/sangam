@@ -1539,6 +1539,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/code-agent/workspace/tree` | Yes | Bounded workspace file tree with git status overlay; secret-like files listed, never previewed/diffed (Phase 8 P8-CODE-1) |
 | GET | `/api/code-agent/workspace/preview` | Yes | Text preview of a contained workspace file; binary and secret-like files refused (Phase 8 P8-CODE-1) |
 | GET | `/api/code-agent/workspace/scopes` | Yes | Monorepo scope discovery (package.json/pnpm/Cargo manifests) (Phase 8 P8-CODE-1) |
+| POST | `/api/code-agent/workspace/file` | Yes | Human coding: save a file you wrote yourself, path-contained, secret files refused, no model (Phase 9 P9-EXIST) |
+| POST | `/api/code-agent/workspace/run` | Yes | Human coding: run your own .py/.js file, bounded (Phase 9 P9-EXIST) |
 | GET | `/api/code-agent/git/status` | Yes | Typed argv-only git status (Phase 8 P8-CODE-1) |
 | GET | `/api/code-agent/git/diff` | Yes | Typed git diff; secret-like files never diffed (Phase 8 P8-CODE-1) |
 | GET | `/api/code-agent/git/log` | Yes | Typed git log (Phase 8 P8-CODE-1) |
@@ -1701,6 +1703,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/artifacts/{artifact_id}/mcp` | Yes | Artifact MCP bindings (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/mcp/bindings` | Yes | Bind MCP tool to artifact (consent) (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/mcp/call` | Yes | Artifact MCP call, bound tools only (Phase 8 P8-CONN-2) |
+| POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too (Phase 9 P9-EXIST) |
 | POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
 | GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
 | GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
@@ -2775,6 +2778,8 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | GET | `/api/workflows/templates` | Yes | Starter templates gallery (definitions, not yet saved). (Phase 7 P7-15) |
 | POST | `/api/workflows/templates/{template_id}/instantiate` | Yes | Create a real workflow from a gallery template. (Phase 7 P7-15) |
 | POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-plan` | Yes | Rerun plan (Phase 7 P7-15) |
+| POST | `/api/workflows/test-node` | Yes | Test one automation step with pin/mock data (Phase 9 P9-AUTO) |
+| POST | `/api/workflows/ai-assist` | Yes | AI drafts/edits/explains an automation; saved only on explicit user action, never auto-activated (Phase 9 P9-AUTO) |
 | POST | `/api/auth/change-password` | Yes | Change password; revokes other sessions (Phase 7 P7-11b) |
 | POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title/tags, heuristic fallback; custom titles kept without force (Phase 7 P7-11b) |
 | POST | `/api/composer/complete` | Yes | Ghost completion, opt-in gated server-side (Phase 7 P7-11b) |
@@ -3318,15 +3323,14 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-12 at Phase 9 base `4cbb8dcc` (`scripts/count_docs_numbers.py` +
-live-route walk; Phase 8 closed at these counts, Phase 9 wave 1 + P9-FUNC
-added no routes/tables):
-**1289 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289, 0 stale;
+2026-12-13 at Phase 9 close (`scripts/count_docs_numbers.py` +
+live-route walk):
+**1294 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289 → 1294, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **391 test files**, **146 frontend JS modules**,
-27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
-Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
+`p8agent2a2b3`), **397 test files**, **151 frontend JS modules**,
+28 feature tabs, Work 11 sections, Create 9 sub-views, Knowledge 12,
+Library 5, Settings 12 categories × 33 custom sections, 133 schema settings. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
@@ -3336,8 +3340,15 @@ prompt/skill proposals landed; egress beyond chat remains catalogued, not
 recorded). Phase 8 (2026-12-12, complete) closed all 2,136 analysed rows
 (808 built · 777 already perfect · 504 closed with recorded reason · 0
 remaining; 27 flagged for the owner, 20 blocked) and did the inside-tabs UI
-perfection pass. Phase 9 "Refine more" is in progress (P9-UI/STRESS/BACKEND/
-PERF/FUNC landed at `4cbb8dcc`). No packaging — Sangam runs from code.
+perfection pass. Phase 9 "Refine more" is complete (UI/STRESS/BACKEND/PERF/FUNC/DOCS +
+I18N/WELCOME/FLOW/EXIST/AUTO/AGENT-LIVE/FIX; milestone at `a9d5d81c`
+6,073 passed-equivalent, delta-verified at close: smoke 155, tabs 406,
+fresh-DB 31/31, sweep 52/52+8/8). Welcome-first chalk Krishna artwork,
+paper theme, empty-scene backgrounds default / devotional secondary,
+all 22 scheduled languages (13 full packs; further i18n held by owner),
+n8n-class automation builder (ideas only), agent-does-everything-live
+(48 tools, any model), non-AI completeness. No packaging — Sangam runs
+from code.
 White-box/black-box verification and push remain gated on the owner's
 explicit instruction.
 Counts stay **729/4/0**; local only, no push. Measured at consolidation

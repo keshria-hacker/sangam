@@ -5,11 +5,20 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
-### Phase 9 — Refine more (2026-12-12; in progress)
+### Phase 9 — Refine more (2026-12-12/13; complete)
 
 - **P9-FUNC (`4cbb8dcc`):** everything-functional sweep — dead controls fixed.
 - **P9-DOCS:** documentation accuracy audit vs measured tree (1,289 routes, 109 route modules, 180 tables, 61 Alembic, 146 frontend modules, 27 feature tabs, Settings 12×31); README gateway/QR/calendar-email coverage, plain-language labels, TLS-by-default correction, stale counts fixed.
 
+- **P9-FIX (`ab7c859f`+`3f698d34`):** milestone genuine failures fixed (streaming fakes, lint, tabs harness); delta smoke 155, tabs 406, fresh-DB 31/31.
+- **P9-AGENT-LIVE (`d20e0528`):** agent does everything live, any model — 48 tools, visible activity, result cards/undo, approval gate.
+- **P9-AUTO (`079b85e7`):** n8n-class automation builder — palette, triggers/actions/logic/notify, pin/test-step/inspection, AI drafting never auto-activated.
+- **P9-EXIST (`f989b0ea`):** documents/diagrams/automation without AI — export PDF/Word/Excel/PowerPoint, spreadsheet/slides, diagram builder, human coding.
+- **P9-FLOW (`fad54941`):** pure welcome first → click → login/sign-up → home.
+- **P9-WELCOME (`58db0a63`):** chalk Krishna Gita welcome, paper theme, empty-scene backgrounds default, devotional secondary, responsive artwork pipeline.
+- **P9-I18N (`b10d6c10`):** all 22 scheduled languages, 13 full packs (further i18n held by owner).
+- **P9-DOCS (`a9d5d81c`):** documentation accuracy vs measured tree.
+- **P9-FUNC (`4cbb8dcc`):** 2,290 controls swept; dead controls fixed.
 - **P9-PERF (`3383ddb8`):** route-match cache, pure-ASGI middleware, static gzip/ETag incl. phone/LAN path, pricing cache; health 18.5→0.75 ms CPU/req, first-load wire −72%, gateway turn 709→96 ms.
 - **P9-BACKEND (`463f663a`):** debate-stop owner gate, CalDAV origin pin, gotify column migration fix, streaming body caps, bounded in-memory stores, N+1 fixes.
 - **P9-STRESS (`bc388e29`):** settings data-loss + corrupt-blob fail-closed, CalDAV/feed mass-delete guards, media credential/SSRF fixes, per-row degradation, gateway lease fix.

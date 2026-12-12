@@ -432,6 +432,7 @@ within third-party archives.
 | Phase 8 P8-EXT-1 extensibility depth | Mechanisms adapted idea-level from OmniRoute, open-webui, LibreChat, AnythingLLM and Dify (Anthropic Messages inbound shape, declarative actions/filters, sharing packages, KB sync). No code copied, no names/branding in Sangam. | Ideas only. |
 
 | Phase 7 full extraction (P7-1…P7-19, credits A108–A120) | Mechanisms adapted idea-level from open-webui/open-webui, odysseus-dev/odysseus, cheaper-inference/OmniRoute, PurpleDoubleD/locally-uncensored, LibreChat-AI/LibreChat, Mintplex-Labs/anything-llm, langgenius/dify and Comfy-Org/ComfyUI (graph-authoring UX only), plus big chat products as feature research: one Sangam key gateway, QR pairing, calendar/email/automations/budgets, foreign chat import, ledgers. Per-path rows A108–A120 in the register; individual project rows above. No code/branding copied. |
+| Phase 9 refine more (credit A122) | Automation-builder mechanisms adapted idea-level from n8n (palette, trigger/action steps, pin data, test step, execution inspection); welcome/i18n/existence/agent-live work is Sangam-original. No code/branding copied. | Ideas only. |
 | Phase 8 gap-closing (credits A121 + extensions) | Mechanisms adapted idea-level from the same Phase 7 set plus the analysed reference rows: Anthropic/Gemini/Responses gateway inbound, eval suites, CalDAV sync, connector depth, plain-language UI. Per-path row A121 + P8-EXT-1 row above. No code/branding copied. |
 
 Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md`.
