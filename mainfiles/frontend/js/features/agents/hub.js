@@ -60,6 +60,76 @@ function modelSupportsTools(model) {
   return Boolean(caps.tools || caps.chart_tools);
 }
 
+
+/** P8-BIG-1 delegate surface: background hand-off to a saved agent. */
+async function wireDelegatePanel(bodyEl) {
+  const panel = bodyEl.querySelector('#hubDelegate');
+  if (!panel) return;
+  const select = panel.querySelector('[data-delegate-agent]');
+  const form = panel.querySelector('[data-delegate-form]');
+  const status = panel.querySelector('[data-delegate-status]');
+  const runsEl = panel.querySelector('[data-delegate-runs]');
+
+  async function refreshRuns() {
+    try {
+      const res = await apiFetch('/delegated-runs');
+      const data = await res.json();
+      const runs = data.runs || [];
+      runsEl.innerHTML = runs.length ? `<div class="lib-list">${runs.map((r) => `
+        <div class="lib-row">
+          <div class="lib-row-main">
+            <strong>${escapeHtml(r.title.replace(/^Delegated · /, ''))}</strong>
+            <span class="settings-hint">${escapeHtml(r.created_at ? new Date(r.created_at).toLocaleString() : '')}${r.error ? ` · ${escapeHtml(r.error)}` : ''}</span>
+          </div>
+          <span class="lib-status ${r.status === 'done' ? 'on' : 'off'}">${escapeHtml(r.status === 'running' ? 'Working…' : r.status)}</span>
+        </div>`).join('')}</div>`
+        : '<p class="settings-hint">Nothing delegated yet.</p>';
+      if (runs.some((r) => r.status === 'running') && panel.isConnected) {
+        setTimeout(() => { if (panel.isConnected) refreshRuns(); }, 5000);
+      }
+    } catch {
+      runsEl.innerHTML = '<p class="settings-hint">Could not load delegated tasks.</p>';
+    }
+  }
+
+  try {
+    const res = await apiFetch('/agents');
+    const data = await res.json();
+    const agents = Array.isArray(data) ? data : (data.agents || []);
+    select.innerHTML = agents.length
+      ? agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')
+      : '<option value="">Create an agent first (above)</option>';
+  } catch {
+    select.innerHTML = '<option value="">Could not load agents</option>';
+  }
+  refreshRuns();
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const agentId = select.value;
+    const task = form.querySelector('[name="task"]').value.trim();
+    if (!agentId || !task) return;
+    const btn = form.querySelector('[type="submit"]');
+    btn.disabled = true;
+    status.textContent = 'Handing it over…';
+    try {
+      const res = await apiFetch(`/agents/${agentId}/delegate`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task }),
+      });
+      const data = await res.json();
+      status.textContent = data.message || 'Delegated.';
+      form.querySelector('[name="task"]').value = '';
+      showToast({ type: 'success', title: 'Task delegated' });
+      refreshRuns();
+    } catch (err) {
+      status.textContent = err?.message || String(err);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 export async function renderAgentHub(bodyEl) {
   bodyEl.innerHTML = `
     <div class="agent-hub">
@@ -96,6 +166,21 @@ export async function renderAgentHub(bodyEl) {
         <div class="sg-panel-head"><h4 class="sg-panel-title">My agents</h4></div>
         <div class="hub-grid" id="hubMine"><p class="settings-hint" role="status">Loading agents…</p></div>
       </div>
+      <div class="sg-panel" id="hubDelegate">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Delegate a task</h4></div>
+        <p class="settings-hint">Hand a task to one of your agents and walk away. It runs in the
+        background with the agent's usual tools, budgets and approval rules — you can close this
+        tab. The result lands in Runs and you get a notification when it finishes.</p>
+        <form class="lib-form" data-delegate-form>
+          <label>Agent <select name="agent" data-delegate-agent required>
+            <option value="">Loading your agents…</option></select></label>
+          <label>Task <textarea name="task" rows="3" required maxlength="20000"
+            placeholder="e.g. Research the three best local backup tools and summarise the trade-offs"></textarea></label>
+          <button class="btn-primary btn-sm" type="submit">Delegate</button>
+          <span class="settings-hint" role="status" data-delegate-status></span>
+        </form>
+        <div data-delegate-runs><p class="settings-hint">Loading delegated tasks…</p></div>
+      </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h4 class="sg-panel-title">Built-in agents</h4></div>
         <div class="hub-grid" id="hubBuiltins"></div>
@@ -130,6 +215,7 @@ export async function renderAgentHub(bodyEl) {
       <div id="hubRunWrap"></div>
     </div>`;
 
+  wireDelegatePanel(bodyEl);
   // Built-ins
   const bi = bodyEl.querySelector('#hubBuiltins');
   bi.innerHTML = BUILTINS.map((b) => `

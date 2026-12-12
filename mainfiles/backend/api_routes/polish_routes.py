@@ -136,12 +136,47 @@ async def opensearch_description(request: Request):
         "and a media lane.</Description>\n"
         f'  <Url type="text/html" template="{xml_escape(origin)}/'
         '?q={searchTerms}&amp;focus=all"/>\n'
+        f'  <Url type="application/x-suggestions+json" rel="suggestions"'
+        f' template="{xml_escape(origin)}/api/opensearch-suggest'
+        '?q={searchTerms}"/>\n'
         f'  <Image height="16" width="16" type="image/x-icon">'
         f"{xml_escape(origin)}/favicon.ico</Image>\n"
         "  <InputEncoding>UTF-8</InputEncoding>\n"
         "</OpenSearchDescription>\n")
     return Response(content=xml,
                     media_type="application/opensearchdescription+xml")
+
+
+@public_router.get("/opensearch-suggest")
+async def opensearch_suggestions(request: Request, q: str = "",
+                                 db: AsyncSession = Depends(get_db)):
+    """P8-BIG-1: OpenSearch suggestions for the browser address bar.
+
+    Suggestions come only from the signed-in user's own chat titles
+    (the browser sends the session cookie). Anonymous requests get
+    an empty list — never anyone else's data, never web queries."""
+    from fastapi.responses import JSONResponse
+
+    query = (q or "").strip()[:200]
+    if len(query) < 2:
+        return JSONResponse([query, []])
+    try:
+        user = await get_current_user(request, authorization=None, db=db)
+    except HTTPException:
+        return JSONResponse([query, []])
+    from backend.models import Chat
+
+    rows = (await db.scalars(
+        select(Chat.title).where(
+            Chat.owner_id == user.id,
+            Chat.title.ilike(f"%{query}%"),
+        ).order_by(desc(Chat.updated_at)).limit(8))).all()
+    seen: list[str] = []
+    for title in rows:
+        title = (title or "").strip()
+        if title and title not in seen:
+            seen.append(title[:120])
+    return JSONResponse([query, seen])
 
 
 @router.get("/search/focus-presets")

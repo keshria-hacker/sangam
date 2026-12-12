@@ -217,6 +217,7 @@ from .api_routes import distribution_routes  # noqa: F401 — P7-14 publish/embe
 from .api_routes import polish_routes  # noqa: F401 — P7-17 notify ingress/OpenSearch/group chat/podcast
 from .api_routes import preferences_routes  # noqa: F401 — P7-11b title/tags, ghost completion, profile, retrieval tuning
 from .api_routes import ledger_routes  # noqa: F401 — P7-18 proof/egress ledgers, abstention, improvement
+from .api_routes import mcp_catalogue_routes  # noqa: F401 — P8-BIG-1 MCP catalogue
 # P3-45: importing the module registers the setup-preset endpoints
 # (GET /presets, POST /presets/{name}/preview|apply|undo).
 from .api_routes import setup_presets_routes  # noqa: F401

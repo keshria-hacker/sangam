@@ -396,6 +396,7 @@ async def init_db() -> None:
         budgets,  # noqa: F401 — P7-3: budget/ledger tables registration
         distribution,  # noqa: F401 — P7-14: publish/embed/eval-loop tables
         ledgers,  # noqa: F401 — P7-18: proof/egress/abstention tables
+        mcp_catalogue,  # noqa: F401 — P8-BIG-1: mcp_servers table registration
     )
     from .models import message_history_index
     async with engine.begin() as conn:
@@ -428,6 +429,7 @@ async def reset_db() -> None:
         budgets,  # P7-3: same trap as init_db
         distribution,  # P7-14: same trap as init_db
         ledgers,  # P7-18: same trap as init_db
+        mcp_catalogue,  # P8-BIG-1: same trap as init_db
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

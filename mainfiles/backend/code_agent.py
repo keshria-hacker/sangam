@@ -1413,6 +1413,25 @@ async def run_agent(task: str, model_id: str, db: Any,
     yield AgentStep(kind="done", content="Reached max steps. Stopping.")
 
 
+# P8-BIG-1: shell commands that can change files. Deliberately
+# conservative in the safe direction for common mutators, while
+# read-only inspection (ls, cat, grep, git status/diff/log) stays
+# ungated. Unknown commands containing redirection count as writes.
+_SHELL_WRITE_RE = re.compile(
+    r"(>>?|\btee\b|\bsed\s+-[a-z]*i|\b(rm|mv|cp|mkdir|rmdir|touch|chmod|chown|ln|dd|truncate|install)\b"
+    r"|\bgit\s+(commit|apply|checkout|restore|reset|stash|merge|rebase|pull|push|add|rm|mv)\b"
+    r"|\b(pip|pip3|npm|yarn|pnpm|uv|cargo|apt|apt-get|brew)\s+(install|add|remove|uninstall|update|upgrade)\b"
+    r"|\b(python3?|node|ruby|perl)\s+-c\b|\bmake\b(?!\s+(test|check|lint)\b)"
+    r"|\b(tar|unzip|zip)\b.*\s-[a-z]*[xcu]|\bcurl\b.*\s-[a-z]*[oO]|\bwget\b)")
+
+
+def _shell_command_may_write(tool_args: dict | None) -> bool:
+    command = str((tool_args or {}).get("command") or "")
+    if not command.strip():
+        return True  # unknown shell use: gate rather than assume read-only
+    return bool(_SHELL_WRITE_RE.search(command))
+
+
 async def run_code_agent(task: str, model_id: str, db: Any,
                          max_iterations: int = 12, tdd_mode: bool = False,
                          on_usage_detail: Any = None,
@@ -1523,8 +1542,13 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         elif step.kind == "done":
             terminal_done = step.content
         else:
-            if (step.kind == "tool_call"
-                    and step.tool_name in ("write_file", "edit_file")):
+            if step.kind == "tool_call" and (
+                    step.tool_name in ("write_file", "edit_file", "execute_code")
+                    or (step.tool_name == "run_bash"
+                        and _shell_command_may_write(step.tool_args))):
+                # P8-BIG-1: shell/code execution can write files too —
+                # a mutating shell command gates like an edit, while a
+                # read-only one (ls/cat/grep) does not.
                 edited = True
             yield step
     if final_answer is None and terminal_done is None:
@@ -1534,6 +1558,18 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         return
     done_content = (final_answer if final_answer is not None
                     else terminal_done or "Done.")
+    guarantee = ""
+    if edited and workspace_root is None:
+        # P8-BIG-1: edits with no workspace to test in must not finish
+        # silently ungated — record the honest untested verdict.
+        yield AgentStep(
+            kind="test_gate",
+            content=("Test gate: untested — this run changed files but "
+                     "no workspace was attached, so no tests could run."),
+            tool_args={"command": "", "source": "", "status": "untested",
+                       "attempt": 1, "exit_code": None, "passed": False,
+                       "reason": "no_workspace"})
+        guarantee = "Tests: not run — no workspace was attached to this run."
     if edited and workspace_root is not None:
         gate_outcome: dict[str, bool] = {}
         async for gate_step in _run_test_gate(
@@ -1553,8 +1589,13 @@ async def run_code_agent(task: str, model_id: str, db: Any,
             # The gate already yielded its evidence + the error step;
             # the run is not done.
             return
+        guarantee = str(gate_outcome.get("guarantee") or "")
     # Map 'answer' to 'done' for the code-agent UI — only now, with
     # the gate evidence (or its honest absence) already recorded.
+    # P8-BIG-1: the done message itself states the test outcome, so
+    # "done" can never quietly imply "tested".
+    if guarantee:
+        done_content = f"{done_content}\n\n{guarantee}"
     yield AgentStep(kind="done", content=done_content)
 
 
@@ -1585,6 +1626,8 @@ async def _run_test_gate(*, task: str, model_id: str, db: Any,
             content=test_gate_content("", "", None, 1),
             tool_args=test_gate_tool_args("", "", None, 1))
         outcome["ok"] = True
+        outcome["guarantee"] = ("Tests: not run — this workspace declares "
+                                "no test command.")
         return
     command = declared["command"]
     source = declared["source"]
@@ -1597,6 +1640,7 @@ async def _run_test_gate(*, task: str, model_id: str, db: Any,
     status = test_gate_status(result)
     if status == "passed":
         outcome["ok"] = True
+        outcome["guarantee"] = f"Tests: passed (`{command}`, {source})."
         return
     if status == "error":
         yield AgentStep(
@@ -1637,6 +1681,8 @@ async def _run_test_gate(*, task: str, model_id: str, db: Any,
         tool_args=test_gate_tool_args(command, source, rerun, 2))
     if test_gate_status(rerun) == "passed":
         outcome["ok"] = True
+        outcome["guarantee"] = (f"Tests: passed after one fix iteration "
+                                f"(`{command}`, {source}).")
         return
     yield AgentStep(
         kind="error",

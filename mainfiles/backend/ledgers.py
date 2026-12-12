@@ -869,3 +869,29 @@ async def record_turn_ledgers(*, user_id: str, message_id: str,  # noqa: PLR0913
             await db.commit()
     except Exception:  # noqa: BLE001
         logger.debug("record_turn_ledgers failed", exc_info=True)
+
+
+async def record_agent_run_egress(*, user_id: str, run_id: str,
+                                  model_id: str, task_chars: int,
+                                  tool_names: list[str] | None = None) -> None:
+    """P8-BIG-1: egress beyond chat turns — one record per agent /
+    delegated run. Categories carry sizes and tool names only, never
+    task content. Best-effort like ``record_turn_ledgers``."""
+    try:
+        from .database import AsyncSessionLocal  # noqa: PLC0415
+
+        provider_id = (model_id or "").split("/", 1)[0] if "/" in (model_id or "") else ""
+        dest = classify_provider(provider_id)
+        categories = {
+            "task": {"bytes_approx": max(0, int(task_chars or 0))},
+            "tools": {"names": sorted(tool_names or [])[:32]},
+        }
+        async with AsyncSessionLocal() as db:
+            await record_egress(
+                db, user_id=user_id, run_kind="agent", run_ref=run_id,
+                destination_kind="provider",
+                destination_label=f"{dest['label']} ({model_id})",
+                host=dest["host"], locality=dest["locality"],
+                categories=categories)
+    except Exception:  # noqa: BLE001
+        logger.debug("record_agent_run_egress failed", exc_info=True)

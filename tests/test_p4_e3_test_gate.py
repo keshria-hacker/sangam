@@ -305,7 +305,9 @@ async def test_gate_skipped_for_read_only_run(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 async def test_gate_skipped_without_a_workspace_root(monkeypatch, tmp_path):
     # Crew workers call run_code_agent with no workspace root: the
-    # gate is skipped, never run against another workspace's command.
+    # gate never runs against another workspace's command. P8-BIG-1:
+    # the run still records an explicit untested verdict instead of
+    # finishing silently ungated.
     _enable_mock(monkeypatch)
     _quiet_loop(monkeypatch)
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root", lambda: tmp_path)
@@ -322,5 +324,8 @@ async def test_gate_skipped_without_a_workspace_root(monkeypatch, tmp_path):
         )
     ]
     kinds = [s.kind for s in steps]
-    assert "test_gate" not in kinds
+    gate = next(s for s in steps if s.kind == "test_gate")
+    assert gate.tool_args["status"] == "untested"
+    assert gate.tool_args["reason"] == "no_workspace"
     assert "done" in kinds
+    assert "Tests: not run" in steps[-1].content

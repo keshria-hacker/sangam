@@ -990,34 +990,186 @@ async function renderDrafts(wrap) {
   });
 }
 
-// --- MCP Servers ---
+// --- MCP Servers (P8-BIG-1 catalogue) ---
+// Local curated catalogue + custom servers. Adding never runs
+// anything: a server starts disabled, and connecting requires
+// approving the exact command/address that will run.
+
+async function mcpJson(promise) {
+  const res = await promise;
+  return res?.json ? res.json() : res;
+}
 
 function renderMcp(wrap, state) {
-  const servers = state.extensions.filter((e) => e.kind === 'mcp_server');
+  const envServers = state.extensions.filter((e) => e.kind === 'mcp_server');
   wrap.innerHTML = `
-    <p class="settings-hint">MCP servers expose tools to agents automatically once connected. To add one, set <code>MCP_SERVERS_JSON</code> in the server configuration to a JSON list like <code>[{"name": "filesystem", "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/folder"]}]</code> and restart Sangam — servers connect at startup. Library › Reference lists the MCP servers Sangam already knows about, with the feature that covers each one.</p>
-    <p><button class="btn-secondary btn-sm" type="button" data-mcp-reference>Browse MCP servers in Reference</button></p>
-    <div class="lib-list">
-      ${servers.map((s) => `
+    <p class="settings-hint">MCP servers give agents extra tools — files, web pages, search and more.
+    Pick one below, or add your own. Nothing runs until you approve exactly what will run on this machine.</p>
+    <div data-mcp-mine><p class="settings-hint">Loading your servers…</p></div>
+    <h3 class="lib-subhead">Add a server</h3>
+    <div data-mcp-catalogue><p class="settings-hint">Loading catalogue…</p></div>
+    <details class="lib-details">
+      <summary>Add a custom server</summary>
+      <form data-mcp-custom class="lib-form">
+        <label>Name <input name="name" required maxlength="48" placeholder="my-server"></label>
+        <label>How it runs
+          <select name="transport">
+            <option value="stdio">Local command on this machine</option>
+            <option value="http">Web address (https)</option>
+          </select></label>
+        <label data-mcp-command-row>Command <input name="command" placeholder="npx -y @modelcontextprotocol/server-memory"></label>
+        <label data-mcp-url-row hidden>Address <input name="url" placeholder="https://example.com/mcp"></label>
+        <p class="settings-hint">Local commands may only start with npx, uvx, python, python3 or node.
+        Keys or tokens the server needs can be added after — they are stored encrypted and never shown back.</p>
+        <button class="btn-secondary btn-sm" type="submit">Add (stays off until you approve)</button>
+        <span class="settings-hint" role="status" data-mcp-custom-status></span>
+      </form>
+    </details>
+    ${envServers.length ? `<h3 class="lib-subhead">From server configuration</h3>
+    <div class="lib-list">${envServers.map((srv) => `
+      <div class="lib-row">
+        <i class="fa-solid fa-plug lib-row-icon"></i>
+        <div class="lib-row-main"><strong>${escapeHtml(srv.name)}</strong>
+        <span class="settings-hint">Set in MCP_SERVERS_JSON — managed outside Sangam.</span></div>
+        <span class="lib-status ${srv.enabled ? 'on' : 'off'}">${srv.enabled ? 'Connected' : 'Off'}</span>
+      </div>`).join('')}</div>` : ''}`;
+
+  const mine = wrap.querySelector('[data-mcp-mine]');
+  const catalogueEl = wrap.querySelector('[data-mcp-catalogue]');
+
+  async function refreshMine() {
+    try {
+      const data = await mcpJson(apiGet('/mcp-servers'));
+      const servers = data.servers || [];
+      mine.innerHTML = servers.length ? `<h3 class="lib-subhead">Your servers</h3>
+        <div class="lib-list">${servers.map((srv) => `
+        <div class="lib-row" data-mcp-row="${escapeHtml(srv.id)}">
+          <i class="fa-solid fa-plug lib-row-icon"></i>
+          <div class="lib-row-main">
+            <strong>${escapeHtml(srv.name)}</strong>
+            <span class="settings-hint"><code>${escapeHtml(srv.approval_target)}</code></span>
+            ${srv.env_keys?.length ? `<span class="settings-hint">Keys stored: ${srv.env_keys.map(escapeHtml).join(', ')}</span>` : ''}
+            ${srv.last_error ? `<span class="settings-hint">Last error: ${escapeHtml(srv.last_error)}</span>` : ''}
+          </div>
+          <span class="lib-status ${srv.connected ? 'on' : 'off'}">${srv.connected ? `Connected · ${srv.tool_count} tools` : srv.enabled ? 'On, not connected' : 'Off'}</span>
+          ${srv.enabled
+            ? `<button class="btn-secondary btn-sm" data-mcp-disable="${escapeHtml(srv.id)}">Turn off</button>`
+            : `<button class="btn-primary btn-sm" data-mcp-enable="${escapeHtml(srv.id)}">Approve &amp; connect</button>`}
+          <button class="btn-secondary btn-sm" data-mcp-delete="${escapeHtml(srv.id)}">Remove</button>
+        </div>`).join('')}</div>`
+        : '<p class="settings-hint">No servers added yet.</p>';
+      mine.querySelectorAll('[data-mcp-enable]').forEach((b) => b.addEventListener('click', async () => {
+        const srv = servers.find((x) => x.id === b.dataset.mcpEnable);
+        const ok = await showConfirmDialog({
+          title: `Connect ${srv.name}?`,
+          message: `This will run on this machine:\n${srv.approval_target}\n\nIts tools become available to your agents. You can turn it off any time.`,
+          confirmLabel: 'Approve & connect', danger: false,
+        });
+        if (!ok) return;
+        b.disabled = true;
+        try {
+          await mcpJson(apiPost(`/mcp-servers/${srv.id}/enable`, { confirm: srv.approval_target }));
+          showToast({ type: 'success', title: `${srv.name} connected` });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not connect', message: err?.message || String(err) });
+        }
+        refreshMine();
+      }));
+      mine.querySelectorAll('[data-mcp-disable]').forEach((b) => b.addEventListener('click', async () => {
+        await mcpJson(apiPost(`/mcp-servers/${b.dataset.mcpDisable}/disable`, {})).catch(() => {});
+        refreshMine();
+      }));
+      mine.querySelectorAll('[data-mcp-delete]').forEach((b) => b.addEventListener('click', async () => {
+        const srv = servers.find((x) => x.id === b.dataset.mcpDelete);
+        const ok = await showConfirmDialog({
+          title: `Remove ${srv.name}?`,
+          message: 'The server and its stored keys will be permanently removed.',
+          confirmLabel: 'Remove',
+        });
+        if (!ok) return;
+        await apiDelete(`/mcp-servers/${srv.id}`).catch(() => {});
+        refreshMine();
+      }));
+    } catch (err) {
+      mine.innerHTML = `<p class="settings-hint">Could not load your servers: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  }
+
+  async function refreshCatalogue() {
+    try {
+      const data = await mcpJson(apiGet('/mcp-catalogue'));
+      catalogueEl.innerHTML = `<div class="lib-list">${(data.catalogue || []).map((entry) => `
         <div class="lib-row">
           <i class="fa-solid fa-plug lib-row-icon"></i>
           <div class="lib-row-main">
-            <strong>${escapeHtml(s.name)}</strong>
-            <span class="settings-hint">${escapeHtml(s.description || '')}</span>
+            <strong>${escapeHtml(entry.name)}</strong>
+            <span class="settings-hint">${escapeHtml(entry.description)}</span>
+            <span class="settings-hint"><code>${escapeHtml((entry.command || []).join(' '))}</code></span>
           </div>
-          <span class="lib-status ${s.enabled ? 'on' : 'off'}">${s.enabled ? 'Connected' : 'Off'}</span>
-          <button class="btn-secondary btn-sm" data-mcp="${escapeHtml(s.name)}" data-on="${s.enabled ? '0' : '1'}">
-            ${s.enabled ? 'Disconnect' : 'Connect'}
-          </button>
-        </div>`).join('') || '<p class="settings-hint">No MCP servers configured yet — see above for how to add one.</p>'}
-    </div>`;
-  wrap.querySelectorAll('[data-mcp]').forEach((b) => {
-    b.addEventListener('click', () => changeExtension(wrap.closest('[data-library-state]'), b.dataset.mcp, b.dataset.on === '1'));
+          <button class="btn-secondary btn-sm" data-mcp-add="${escapeHtml(entry.id)}">Add</button>
+        </div>
+        <form class="lib-form" data-mcp-add-form="${escapeHtml(entry.id)}" hidden>
+          ${(entry.placeholders || []).map((ph) => `
+            <label>${escapeHtml(ph.label)} <input name="value:${escapeHtml(ph.key)}" required placeholder="${escapeHtml(ph.placeholder || '')}"></label>`).join('')}
+          ${(entry.env_keys || []).map((key) => `
+            <label>${escapeHtml(key)} <input name="env:${escapeHtml(key)}" type="password" autocomplete="off" placeholder="Stored encrypted, never shown back"></label>`).join('')}
+          <button class="btn-primary btn-sm" type="submit">Add ${escapeHtml(entry.name)} (stays off)</button>
+          <span class="settings-hint" role="status"></span>
+        </form>`).join('')}</div>`;
+      catalogueEl.querySelectorAll('[data-mcp-add]').forEach((b) => b.addEventListener('click', () => {
+        const form = catalogueEl.querySelector(`[data-mcp-add-form="${CSS.escape(b.dataset.mcpAdd)}"]`);
+        if (form) form.hidden = !form.hidden;
+      }));
+      catalogueEl.querySelectorAll('[data-mcp-add-form]').forEach((form) => form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const values = {}; const env = {};
+        for (const [k, v] of new FormData(form).entries()) {
+          if (k.startsWith('value:')) values[k.slice(6)] = v;
+          if (k.startsWith('env:') && v) env[k.slice(4)] = v;
+        }
+        const status = form.querySelector('[role="status"]');
+        try {
+          await mcpJson(apiPost('/mcp-servers/from-catalogue', {
+            catalogue_id: form.dataset.mcpAddForm, values, env,
+          }));
+          form.hidden = true;
+          showToast({ type: 'success', title: 'Added — approve it above to connect' });
+          refreshMine();
+        } catch (err) {
+          status.textContent = err?.message || String(err);
+        }
+      }));
+    } catch (err) {
+      catalogueEl.innerHTML = `<p class="settings-hint">Could not load the catalogue: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  }
+
+  const custom = wrap.querySelector('[data-mcp-custom]');
+  custom?.querySelector('[name="transport"]')?.addEventListener('change', (ev) => {
+    const http = ev.target.value === 'http';
+    custom.querySelector('[data-mcp-command-row]').hidden = http;
+    custom.querySelector('[data-mcp-url-row]').hidden = !http;
   });
-  wrap.querySelector('[data-mcp-reference]')?.addEventListener('click', () => {
-    import('../tabs/tabs.js').then((m) => m.openToolTab('library.reference'));
+  custom?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(custom);
+    const status = custom.querySelector('[data-mcp-custom-status]');
+    const transport = fd.get('transport');
+    const body = { name: fd.get('name'), transport, env: {} };
+    if (transport === 'http') body.url = fd.get('url');
+    else body.command = String(fd.get('command') || '').trim().split(/\s+/).filter(Boolean);
+    try {
+      await mcpJson(apiPost('/mcp-servers', body));
+      status.textContent = 'Added — approve it above to connect.';
+      custom.reset();
+      refreshMine();
+    } catch (err) {
+      status.textContent = err?.message || String(err);
+    }
   });
-  syncExtensionControls();
+
+  refreshMine();
+  refreshCatalogue();
 }
 
 // --- Extensions ---

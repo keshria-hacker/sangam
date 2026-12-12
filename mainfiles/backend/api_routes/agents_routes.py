@@ -495,5 +495,163 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
                                    _tokens, _cost)
             await record_run_spend(current_user.id, "global", None,
                                    _tokens, _cost)
+            # P8-BIG-1: egress ledger beyond chat turns.
+            from ..ledgers import record_agent_run_egress
+            await record_agent_run_egress(
+                user_id=current_user.id, run_id=run_id or "",
+                model_id=model_id, task_chars=len(task),
+                tool_names=tool_names)
 
     return StreamingResponse(_stream(), media_type="text/event-stream")
+
+
+# ------------------------------------------------------------- delegate
+# P8-BIG-1: hand a task to a saved agent and walk away. Same loop,
+# budgets, approval policy and run recording as the foreground run —
+# the only difference is nobody has to keep the tab open. A
+# notification lands when it finishes; the full record is in Runs.
+
+_delegated_tasks: set = set()
+
+
+class DelegateIn(BaseModel):
+    task: str = Field(min_length=1, max_length=20000)
+    model: str | None = None
+
+
+async def _run_delegated(*, agent_id: str, user_id: str, task: str,
+                         model_id: str, run_id: str | None) -> None:
+    from ..database import AsyncSessionLocal
+    from ..ledgers import record_agent_run_egress
+    from ..run_guardrails import record_run_spend, tightest_token_cap
+
+    steps: list[dict] = []
+    status, error = "done", None
+    latest_usage: dict = {}
+    agent_name = "Agent"
+    tool_names: list[str] = []
+    try:
+        async with AsyncSessionLocal() as db:
+            agent = await db.get(CustomAgent, agent_id)
+            if agent is None or agent.user_id != user_id:
+                status, error = "error", "Agent no longer exists"
+            else:
+                agent_name = agent.name
+                try:
+                    tool_names = json.loads(agent.tool_names) if agent.tool_names else []
+                except (ValueError, TypeError):
+                    tool_names = []
+                tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
+                knowledge = await agent_knowledge_context(db, agent, user_id)
+                knowledge_block = format_agent_knowledge_context(knowledge)
+                kwargs: dict = {
+                    "require_approval": _policy_to_require_approval(
+                        agent.approval_policy, tool_names),
+                    "max_cost_usd": float(agent.cost_budget or 0.0),
+                    "on_usage_detail": lambda snap: latest_usage.update(snap),
+                    "run_id": run_id,
+                    "max_tokens": await tightest_token_cap(db, user_id, agent_id=agent.id),
+                }
+                system = (agent.system_prompt or "").strip()
+                if knowledge_block:
+                    system = f"{system}\n\n{knowledge_block}" if system else knowledge_block
+                if system:
+                    kwargs["system_prompt"] = system
+                max_steps = max(1, min(int(agent.max_steps or 8), 25))
+                async for step in run_agent(task, model_id, db, user_id=user_id,
+                                            tool_names=tool_names,
+                                            max_iterations=max_steps, **kwargs):
+                    data = step_to_dict(step)
+                    append_step(steps, data)
+                    if step.kind == "error":
+                        status, error = "error", step.content
+    except asyncio.CancelledError:
+        status, error = "cancelled", "Delegated run stopped (server shutting down)"
+    except Exception as exc:  # noqa: BLE001 — terminal record must still land
+        status, error = "error", str(exc)
+    finally:
+        await close_run(run_id, user_id,
+                        RunOutcome(status=status, error=error, steps=steps),
+                        latest_usage)
+        _tokens = int(latest_usage.get("total_tokens") or 0)
+        _cost = float(latest_usage.get("cost_usd") or 0.0)
+        await record_run_spend(user_id, "agent", agent_id, _tokens, _cost)
+        await record_run_spend(user_id, "global", None, _tokens, _cost)
+        await record_agent_run_egress(
+            user_id=user_id, run_id=run_id or "", model_id=model_id,
+            task_chars=len(task), tool_names=tool_names)
+        try:
+            from ..database import AsyncSessionLocal as _ASL
+            from ..notifications import record_notification
+            async with _ASL() as db:
+                await record_notification(
+                    db, user_id=user_id,
+                    dedup_key=f"delegated:{run_id}", kind="delegated_run",
+                    title=(f"{agent_name} finished your task" if status == "done"
+                           else f"{agent_name} could not finish your task"),
+                    body=(error or task)[:200],
+                    source_type="agent_run", source_id=run_id or "",
+                    run_id=run_id)
+                await db.commit()
+        except Exception:  # noqa: BLE001 — notification never breaks the run record
+            pass
+
+
+@router.post("/agents/{agent_id}/delegate", status_code=202)
+async def delegate_task(agent_id: str, payload: DelegateIn,
+                        db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Delegate a task to a saved agent; it runs in the background.
+
+    Budget hard-stops are checked before anything starts (same as
+    the foreground run). Returns the run id to follow in Runs."""
+    agent = await _get_owned(agent_id, current_user.id, db)
+    task = (payload.task or "").strip()
+    if not task:
+        raise HTTPException(status_code=422, detail="Task is required")
+    model_id = payload.model or agent.model_id or await llm.default_model_id(
+        db, user_id=current_user.id)
+    if not model_id:
+        raise HTTPException(status_code=400, detail="No model available")
+    from ..run_guardrails import check_budget, worst_case_estimate
+
+    max_steps = max(1, min(int(agent.max_steps or 8), 25))
+    estimate = worst_case_estimate(
+        "\n".join(p for p in (agent.system_prompt or "", task) if p),
+        steps=max_steps, model_id=model_id)
+    for scope, scope_id in (("agent", agent.id), ("global", None)):
+        verdict = await check_budget(
+            db, current_user.id, scope, scope_id,
+            estimated_tokens=estimate["estimated_tokens"],
+            estimated_cost_usd=estimate["estimated_cost_usd"])
+        if not verdict.allowed:
+            raise HTTPException(status_code=429, detail=verdict.reason)
+    run_id = await begin_run(user_id=current_user.id, kind="delegated",
+                             title=f"Delegated · {agent.name} — {task}",
+                             model=model_id)
+    bg = asyncio.create_task(_run_delegated(
+        agent_id=agent.id, user_id=current_user.id, task=task,
+        model_id=model_id, run_id=run_id))
+    _delegated_tasks.add(bg)
+    bg.add_done_callback(_delegated_tasks.discard)
+    return JSONResponse(status_code=202, content={
+        "run_id": run_id, "status": "running", "agent_id": agent.id,
+        "message": f"{agent.name} is on it. You can close this tab — "
+                   "the result will be in Runs and you'll get a notification."})
+
+
+@router.get("/delegated-runs")
+async def list_delegated_runs(db: AsyncSession = Depends(get_db),
+                              current_user=Depends(get_current_user)):
+    from ..models import AgentRun
+
+    rows = (await db.scalars(select(AgentRun).where(
+        AgentRun.user_id == current_user.id,
+        AgentRun.kind == "delegated").order_by(
+        AgentRun.created_at.desc()).limit(20))).all()
+    return {"runs": [{
+        "id": r.id, "title": r.title, "status": r.status,
+        "model": r.model, "tokens": r.tokens, "cost_usd": r.cost_usd,
+        "error": r.error,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}

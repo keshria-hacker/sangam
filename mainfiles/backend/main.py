@@ -376,6 +376,14 @@ def create_app() -> FastAPI:
                 if configs:
                     connected = await setup_mcp_servers(configs)
                     logger.info(f"MCP servers connected: {connected}")
+                # P8-BIG-1: reconnect catalogue servers the user
+                # approved+enabled in Library › MCP Servers.
+                from .database import AsyncSessionLocal
+                from .mcp_catalogue import reconnect_enabled
+                async with AsyncSessionLocal() as _mcp_db:
+                    _cat = await reconnect_enabled(_mcp_db)
+                if _cat:
+                    logger.info(f"MCP catalogue servers reconnected: {_cat}")
             except Exception as exc:  # noqa: BLE001
                 logger.warning(f"MCP setup skipped: {exc}")
         # Phase 3: workflow scheduler loop (opt-in via env, off in tests).

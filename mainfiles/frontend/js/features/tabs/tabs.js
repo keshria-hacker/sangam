@@ -892,6 +892,46 @@ export function openArtifactWorkspace(artifactId, { revisionId = null } = {}) {
   return openFeatureTab(resolveFeature(DOCUMENTS_FEATURE), instance, artifactId, revisionId);
 }
 
+/** P8-BIG-1 canvas: open a document beside the chat instead of
+ *  replacing it — chat stays on the left, the editable document
+ *  (with version history) on the right. On narrow screens there is
+ *  no room for two panes, so it opens as a normal tab and says so
+ *  via the return value. */
+export function openArtifactBesideChat(artifactId, { revisionId = null } = {}) {
+  if (!validArtifactId(artifactId) || (revisionId !== null && !validArtifactRevisionId(revisionId))) return null;
+  if (!wideWorkspace.matches) {
+    const tabId = openArtifactWorkspace(artifactId, { revisionId });
+    return tabId ? { tabId, beside: false } : null;
+  }
+  let tab = openTabs.find((t) => t.featId === DOCUMENTS_FEATURE
+    && t.artifactId === artifactId && t.revisionId === revisionId);
+  if (!tab) {
+    let instance = revisionId ? 1 : 0;
+    while (instance < MAX_SAVED_TABS
+        && openTabs.some((t) => t.featId === DOCUMENTS_FEATURE && t.instance === instance)) instance += 1;
+    if (instance === MAX_SAVED_TABS) {
+      showToast({ type: 'info', title: 'Close a Documents tab before opening another' });
+      return null;
+    }
+    const feat = resolveFeature(DOCUMENTS_FEATURE);
+    const label = revisionId ? 'Document revision' : feat.title;
+    tab = {
+      id: `feat-${feat.id}${instance ? `--${instance}` : ''}`,
+      featId: feat.id, title: instance ? `${label} (${instance + 1})` : label,
+      icon: feat.icon, mounted: false, isFeature: true, instance, artifactId, revisionId,
+    };
+    openTabs.push(tab);
+  }
+  activeTabId = 'main';
+  besideTabId = tab.id;
+  mountTab(tab);
+  renderToolPanes();
+  renderTabStrip();
+  saveWorkspaceSession();
+  panelFor(tab.id)?.focus();
+  return { tabId: tab.id, beside: true };
+}
+
 export function openChatAttachmentWorkspace(selection) {
   const attachment = validatedAttachment(selection);
   if (!attachment) return null;

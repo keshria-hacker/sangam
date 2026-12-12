@@ -110,6 +110,12 @@ function wireArtifactActions(element, artifact, { source, chart }) {
   original.type = 'button';
   original.className = 'btn-secondary btn-sm';
   original.textContent = 'Open original revision';
+  // P8-BIG-1 canvas: keep chatting on the left, edit on the right.
+  const beside = document.createElement('button');
+  beside.type = 'button';
+  beside.className = 'btn-secondary btn-sm';
+  beside.textContent = 'Open beside chat';
+  beside.title = 'Open this beside the conversation so you can keep chatting while you edit';
   const status = document.createElement('span');
   status.className = 'settings-hint';
   status.setAttribute('role', 'status');
@@ -118,7 +124,7 @@ function wireArtifactActions(element, artifact, { source, chart }) {
     original.hidden = !saved?.revision_id;
   };
   refresh();
-  controls.append(button, original, status);
+  controls.append(button, beside, original, status);
   element.append(controls);
   async function open(revisionId = null) {
     const { openArtifactWorkspace } = await import('../tabs/tabs.js');
@@ -126,6 +132,32 @@ function wireArtifactActions(element, artifact, { source, chart }) {
     const tab = openArtifactWorkspace(saved.id, { revisionId });
     if (tab) document.getElementById(`tab-${tab}`)?.focus();
   }
+  beside.addEventListener('click', async () => {
+    if (beside.disabled) return;
+    beside.disabled = true;
+    try {
+      if (!saved) {
+        // Save first (same path as the Save button), then open beside.
+        status.textContent = `Saving ${type}…`;
+        const path = source ? `/chats/${source.chatId}/messages/${source.messageId}/artifacts/${source.index}` : '/artifacts';
+        const payload = source ? {} : { title: chart.title, type: 'chart', content: artifact.content };
+        const result = await (await apiPost(path, payload)).json();
+        if (!validArtifactId(result.id)) throw new Error('The server did not return the saved artifact.');
+        saved = result;
+        if (source) artifact.saved_artifact = result;
+        refresh();
+      }
+      const { openArtifactBesideChat } = await import('../tabs/tabs.js');
+      const opened = openArtifactBesideChat(saved.id);
+      status.textContent = opened?.beside
+        ? 'Opened beside the chat — edit on the right, keep chatting on the left.'
+        : 'Opened in a tab (the window is too narrow for side-by-side).';
+    } catch (error) {
+      status.textContent = `Could not open beside chat. ${error?.message || String(error)}`;
+    } finally {
+      beside.disabled = false;
+    }
+  });
   original.addEventListener('click', () => {
     void open(saved?.revision_id).catch(() => { status.textContent = 'Could not open the original revision.'; });
   });
