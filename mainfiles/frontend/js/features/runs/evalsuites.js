@@ -86,7 +86,8 @@ export async function renderEvalSuites(container) {
     </form>
     ${suites.length ? `<ul>${suites.map((s) => `<li><strong>${escapeHtml(String(s.name))}</strong> · v${Number(s.version) || 0} · ${Number(s.case_count) || 0} case(s) · ${s.approved ? 'approved for runs' : 'not approved'} · mode ${escapeHtml(String(s.improvement_mode))} <button type="button" class="btn-secondary" data-eval-open="${escapeHtml(s.id)}">Open</button></li>`).join('')}</ul>`
       : '<p class="settings-hint">No suites yet. Import a preset above or create your own.</p>'}
-    <div data-eval-detail role="region" aria-label="Suite detail"></div>`;
+    <div data-eval-detail role="region" aria-label="Suite detail"></div>
+    <div data-eval-depth role="region" aria-label="Calibration, imports, templates and trained models"></div>`;
 
   const rerender = () => renderEvalSuites(container);
   container.querySelector('[data-eval-create]')?.addEventListener('submit', async (event) => {
@@ -114,6 +115,7 @@ export async function renderEvalSuites(container) {
       }
     });
   });
+  renderEvalDepth(container.querySelector('[data-eval-depth]'), suites);
   container.querySelectorAll('[data-eval-open]').forEach((btn) => {
     btn.addEventListener('click', () => renderSuiteDetail(
       container.querySelector('[data-eval-detail]'), btn.dataset.evalOpen, rerender));
@@ -163,6 +165,8 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
     <p class="settings-hint">${calibration && calibration.labelled
       ? `${Number(calibration.labelled)} labelled result(s) · agreement ${pct(calibration.agreement)} · kappa ${calibration.kappa ?? 'n/a'}`
       : 'No human labels yet — label results through the API to measure how well the checks agree with you.'}</p>
+    <p><button type="button" class="btn-secondary" data-eval-tempfit>Fit temperature from labelled results</button>
+    <span class="settings-hint" data-eval-tempfit-status role="status"></span></p>
     <h6>Improvement proposals</h6>
     <p class="settings-hint">Proposals rewrite a saved prompt only after evaluation and your approval. Applying keeps a snapshot so you can roll back exactly.</p>
     ${data.proposals.length ? `<ul>${data.proposals.map(proposalLine).join('')}</ul>` : '<p class="settings-hint">No proposals yet.</p>'}
@@ -212,6 +216,13 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
       return { message: `Pass rate ${pct(result.run.summary?.overall?.pass_rate)}` };
     }, 'Run finished');
   });
+  detail.querySelector('[data-eval-tempfit]')?.addEventListener('click', async () => {
+    const status = detail.querySelector('[data-eval-tempfit-status]');
+    try {
+      const fit = await jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/temperature-fit`, {}));
+      status.textContent = `Temperature ${fit.temperature} from ${fit.samples} labelled result(s); error (ECE) ${fit.before.ece} → ${fit.after.ece}.`;
+    } catch (err) { status.textContent = err.message; }
+  });
   detail.querySelectorAll('[data-eval-baseline]').forEach((btn) => {
     btn.addEventListener('click', () => act(
       async () => jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/baseline`,
@@ -256,4 +267,141 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
   proposalAction('[data-eval-proposal-reject]', 'reject', () => ({}), 'Proposal rejected');
   proposalAction('[data-eval-proposal-apply]', 'apply', () => ({}), 'Proposal applied');
   proposalAction('[data-eval-proposal-rollback]', 'rollback', () => ({}), 'Rolled back');
+}
+
+
+// --- P8-EVAL-2: corpus import, skill gate, visual benchmark, template
+// gallery (generated previews, no image assets), trained-model registry.
+function previewSvg(preview) {
+  const hue = Number(preview?.hue) || 0;
+  const shapes = (preview?.shapes || []).map((s) => {
+    const fill = `hsl(${(hue + (Number(s.hue_offset) || 0) + 360) % 360} 45% 62%)`;
+    const x = Number(s.x) || 0; const y = Number(s.y) || 0; const size = Number(s.size) || 12;
+    if (s.kind === 'circle') return `<circle cx="${x}" cy="${y}" r="${size / 2}" fill="${fill}"/>`;
+    if (s.kind === 'triangle') return `<polygon points="${x},${y} ${x + size},${y + size} ${x - size},${y + size}" fill="${fill}"/>`;
+    return `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="3" fill="${fill}"/>`;
+  }).join('');
+  return `<svg viewBox="0 0 100 75" width="100" height="75" role="img" aria-label="Generated preview"><rect width="100" height="75" fill="hsl(${hue} 40% 88%)"/>${shapes}</svg>`;
+}
+
+async function renderEvalDepth(el, suites) {
+  if (!el) return;
+  let templates = [];
+  let models = [];
+  try {
+    const [tplRes, modelRes] = await Promise.all([
+      apiFetch('/eval-depth/image-templates'), apiFetch('/eval-depth/trained-models'),
+    ]);
+    templates = (await jsonOrThrow(tplRes)).templates || [];
+    models = (await jsonOrThrow(modelRes)).models || [];
+  } catch (err) {
+    el.innerHTML = `<p class="settings-hint">Extra checks unavailable: ${escapeHtml(err?.message || String(err))}</p>`;
+    return;
+  }
+  const suiteOptions = suites.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(String(s.name))}</option>`).join('');
+  el.innerHTML = `
+    <h4>Calibration, imports and trained models</h4>
+    <h5>Import a memory benchmark file</h5>
+    <p class="settings-hint">Paste your own LongMemEval-style, LoCoMo-style, or generic JSON/JSONL. It becomes an unapproved suite — no score is claimed until you approve and run it.</p>
+    <form data-depth-corpus aria-label="Import corpus">
+      <label>Format <select name="format" class="provider-key-input">
+        <option value="longmemeval">LongMemEval-style</option>
+        <option value="locomo">LoCoMo-style</option>
+        <option value="generic">Generic JSON/JSONL</option></select></label>
+      <label>Suite name <input type="text" name="name" class="provider-key-input" maxlength="120"></label>
+      <label>File content <textarea name="content" class="provider-key-input" rows="4" required></textarea></label>
+      <button type="submit" class="btn-secondary">Import as unapproved suite</button>
+      <span class="settings-hint" data-depth-corpus-status role="status"></span>
+    </form>
+    <h5>Skill security + eval gate</h5>
+    <form data-depth-gate aria-label="Skill gate">
+      <label>Skill ID <input type="text" name="skill_id" class="provider-key-input" required placeholder="web-search"></label>
+      <label>Eval suite <select name="suite_id" class="provider-key-input"><option value="">None linked</option>${suiteOptions}</select></label>
+      <button type="submit" class="btn-secondary">Check gate</button>
+      <span class="settings-hint" data-depth-gate-status role="status"></span>
+    </form>
+    <h5>Visual vs text retrieval (own fixtures)</h5>
+    <p><button type="button" class="btn-secondary" data-depth-visual>Run fixture benchmark</button>
+    <span class="settings-hint" data-depth-visual-status role="status"></span></p>
+    <h5>Image prompt templates</h5>
+    <p class="settings-hint">Original templates; previews are generated here, not image files.</p>
+    <div>${templates.map((tpl) => `<figure>${previewSvg(tpl.preview)}<figcaption><strong>${escapeHtml(tpl.title)}</strong><br><span class="settings-hint">${escapeHtml(tpl.category)} · ${escapeHtml(tpl.attribution)}</span><br><button type="button" class="btn-secondary" data-depth-template="${escapeHtml(tpl.id)}">Use template</button></figcaption></figure>`).join('')}</div>
+    <p class="settings-hint" data-depth-template-status role="status"></p>
+    <h5>Trained models and adapters</h5>
+    <p class="settings-hint">Register an adapter you trained elsewhere to version, benchmark, activate, or roll back. Sangam does not train models, and registering alone does not serve one.</p>
+    ${models.length ? `<ul>${models.map((m) => `<li><strong>${escapeHtml(m.name)}</strong> v${escapeHtml(m.version)} · ${escapeHtml(m.kind)} · ${escapeHtml(m.status)}${m.serving_model_id ? ` · serves as ${escapeHtml(m.serving_model_id)}` : ''} <button type="button" class="btn-secondary" data-depth-activate="${escapeHtml(m.id)}">Activate</button></li>`).join('')}</ul>` : '<p class="settings-hint">No trained models registered yet.</p>'}
+    <form data-depth-model aria-label="Register trained model">
+      <label>Name <input type="text" name="name" class="provider-key-input" maxlength="120" required></label>
+      <label>Kind <select name="kind" class="provider-key-input">
+        <option value="lora">LoRA adapter</option><option value="full">Full model</option>
+        <option value="character">Character</option><option value="style">Style</option>
+        <option value="concept">Concept</option><option value="pose">Pose</option></select></label>
+      <label>Base model <input type="text" name="base_model" class="provider-key-input" maxlength="200"></label>
+      <label>Artifact reference <input type="text" name="artifact_ref" class="provider-key-input" maxlength="500" placeholder="folder or file name"></label>
+      <label>Version <input type="text" name="version" class="provider-key-input" maxlength="40" value="1"></label>
+      <label>Serving model ID <input type="text" name="serving_model_id" class="provider-key-input" maxlength="200" placeholder="as your local engine names it"></label>
+      <button type="submit" class="btn-secondary">Register</button>
+      <span class="settings-hint" data-depth-model-status role="status"></span>
+    </form>`;
+  const status = (sel, msg) => { const n = el.querySelector(sel); if (n) n.textContent = msg; };
+  el.querySelector('[data-depth-corpus]')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    try {
+      const out = await jsonOrThrow(await apiPost('/eval-depth/corpus/import', {
+        format: form.elements.format.value, name: form.elements.name.value.trim(),
+        content: form.elements.content.value,
+      }));
+      status('[data-depth-corpus-status]', `Imported ${out.imported} case(s), skipped ${out.skipped}. Suite is unapproved.`);
+    } catch (err) { status('[data-depth-corpus-status]', err.message); }
+  });
+  el.querySelector('[data-depth-gate]')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    try {
+      const out = await jsonOrThrow(await apiPost('/eval-depth/skill-gate', {
+        skill_id: form.elements.skill_id.value.trim(), suite_id: form.elements.suite_id.value,
+      }));
+      status('[data-depth-gate-status]', `Gate: ${out.verdict.toUpperCase()} — ${out.checks.map((c) => `${c.check}: ${c.status}`).join(', ')}`);
+    } catch (err) { status('[data-depth-gate-status]', err.message); }
+  });
+  el.querySelector('[data-depth-visual]')?.addEventListener('click', async () => {
+    try {
+      const out = await jsonOrThrow(await apiPost('/eval-depth/visual-benchmark', { k: 3 }));
+      status('[data-depth-visual-status]',
+        `Fixture recall@3 — text ${pct(out.summary.text.recall_at_3)}, visual ${pct(out.summary.visual.recall_at_3)}, combined ${pct(out.summary.combined.recall_at_3)}. Fixtures only.`);
+    } catch (err) { status('[data-depth-visual-status]', err.message); }
+  });
+  el.querySelectorAll('[data-depth-template]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const out = await jsonOrThrow(await apiPost(
+          `/eval-depth/image-templates/${encodeURIComponent(btn.dataset.depthTemplate)}/render`,
+          { subject: 'your subject' }));
+        status('[data-depth-template-status]', out.prompt);
+      } catch (err) { status('[data-depth-template-status]', err.message); }
+    });
+  });
+  el.querySelector('[data-depth-model]')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    try {
+      await jsonOrThrow(await apiPost('/eval-depth/trained-models', {
+        name: form.elements.name.value.trim(), kind: form.elements.kind.value,
+        base_model: form.elements.base_model.value.trim(),
+        artifact_ref: form.elements.artifact_ref.value.trim(),
+        version: form.elements.version.value.trim(),
+        serving_model_id: form.elements.serving_model_id.value.trim(),
+      }));
+      await renderEvalDepth(el, suites);
+    } catch (err) { status('[data-depth-model-status]', err.message); }
+  });
+  el.querySelectorAll('[data-depth-activate]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await jsonOrThrow(await apiPost(`/eval-depth/trained-models/${btn.dataset.depthActivate}/activate`, {}));
+        await renderEvalDepth(el, suites);
+      } catch (err) { status('[data-depth-model-status]', err.message); }
+    });
+  });
 }
