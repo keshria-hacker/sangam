@@ -27,6 +27,8 @@ from .database import Base
 from .security import decrypt_field, encrypt_field
 
 NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav"}
+MAX_REPORT_BYTES = 5_000_000  # same bound as iCal feeds (P9-STRESS)
+MAX_REPORT_OBJECTS = 2000
 REPORT_BODY = ('<?xml version="1.0" encoding="utf-8"?>'
                '<c:calendar-query xmlns:d="DAV:" '
                'xmlns:c="urn:ietf:params:xml:ns:caldav">'
@@ -116,8 +118,23 @@ def _ics_hash(text: str) -> str:
     return hashlib.sha256(stable.encode()).hexdigest()
 
 
+def _same_origin(url: str, base_url: str) -> bool:
+    a, b = urlparse(url), urlparse(base_url)
+    return (a.scheme, a.hostname, a.port) == (b.scheme, b.hostname, b.port)
+
+
 def parse_report(xml_text: str, base_url: str) -> list[dict]:
-    """[{href (absolute), etag, ics}] from a multistatus REPORT reply."""
+    """[{href (absolute), etag, ics}] from a multistatus REPORT reply.
+
+    P9-STRESS: bounded size/count, and hrefs must stay on the
+    collection's origin — a server (or MITM/proxy) returning an
+    absolute href to another host must never receive the account's
+    credentials on the follow-up PUT/DELETE. Cross-origin objects
+    are returned flagged so the caller reports them honestly.
+    """
+    if len(xml_text.encode("utf-8", "ignore")) > MAX_REPORT_BYTES:
+        raise CalDavError("CalDAV server returned an oversized reply "
+                          "(5 MB limit); nothing was synced.")
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError as exc:
@@ -128,8 +145,14 @@ def parse_report(xml_text: str, base_url: str) -> list[dict]:
         etag = resp.findtext(f".//{{{NS['d']}}}getetag") or ""
         data = resp.findtext(f".//{{{NS['c']}}}calendar-data") or ""
         if href and data.strip():
-            out.append({"href": urljoin(base_url, href.strip()),
-                        "etag": etag.strip(), "ics": data})
+            absolute = urljoin(base_url, href.strip())
+            out.append({"href": absolute, "etag": etag.strip(),
+                        "ics": data,
+                        "cross_origin": not _same_origin(absolute, base_url)})
+            if len(out) > MAX_REPORT_OBJECTS:
+                raise CalDavError(
+                    "CalDAV server returned too many objects "
+                    f"({MAX_REPORT_OBJECTS} limit); nothing was synced.")
     return out
 
 
@@ -151,18 +174,42 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
             if resp.status_code not in (200, 207):
                 raise CalDavError(f"CalDAV REPORT failed with HTTP {resp.status_code}")
             remote = parse_report(resp.text, account.collection_url)
+            usable = []
+            cross_origin_hrefs = set()
+            for obj in remote:
+                if obj.get("cross_origin"):
+                    cross_origin_hrefs.add(obj["href"])
+                    result["errors"].append(
+                        f"{obj['href']}: skipped — not on the CalDAV "
+                        "server's own host, so credentials were not sent")
+                else:
+                    usable.append(obj)
+            remote = usable
             links = {l.href: l for l in (await db.execute(select(CalDavLink).where(
                 CalDavLink.account_id == account.id))).scalars().all()}
-            remote_hrefs = set()
+            remote_hrefs = set(cross_origin_hrefs)
             # ---- pull ----
             for obj in remote:
                 remote_hrefs.add(obj["href"])
                 link = links.get(obj["href"])
-                parsed = parse_ics(obj["ics"])
+                try:
+                    parsed = parse_ics(obj["ics"])
+                except Exception as exc:  # noqa: BLE001 — one bad object
+                    result["errors"].append(
+                        f"{obj['href']}: unreadable event ({exc})")
+                    continue
                 if not parsed["events"]:
                     result["errors"].append(f"{obj['href']}: no readable event")
                     continue
                 payload = parsed["events"][0]
+                try:
+                    normalise_event_payload(
+                        {k: v for k, v in payload.items()
+                         if k != "external_uid"})
+                except Exception as exc:  # noqa: BLE001 — one bad object
+                    result["errors"].append(
+                        f"{obj['href']}: invalid event ({exc})")
+                    continue
                 if link is not None and link.etag == obj["etag"]:
                     continue  # unchanged remotely
                 if link is not None and link.event_id:
@@ -199,6 +246,15 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                 link.local_hash = _ics_hash(export_ics([ev]))
                 result["pulled"] += 1
             # Remote deletions: linked, gone remotely, unchanged locally.
+            # P9-STRESS: an empty REPORT while links exist is far more
+            # likely a server/proxy glitch than "delete everything";
+            # keep local events and say so instead of mass-deleting.
+            if not remote and any(l.event_id for l in links.values()):
+                result["errors"].append(
+                    "CalDAV server returned no events but this account "
+                    "has synced events; keeping local copies and "
+                    "skipping remote-deletion sync this time.")
+                remote_hrefs = set(links)  # nothing counts as deleted
             for href, link in list(links.items()):
                 if href in remote_hrefs or not link.event_id:
                     continue
@@ -237,6 +293,11 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                     headers = {"Content-Type": "text/calendar",
                                "If-Match": link.etag} if link.etag else \
                         {"Content-Type": "text/calendar"}
+                if not _same_origin(href, account.collection_url):
+                    result["errors"].append(
+                        f"push {ev.title}: stored link is not on the "
+                        "CalDAV server's host; not sending credentials")
+                    continue
                 put = await client.put(href, content=ics, headers=headers)
                 if put.status_code == 412:
                     result["conflicts"].append(
@@ -263,6 +324,11 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                     if await db.get(CalendarEvent, link.event_id) is not None:
                         continue
                 elif link.event_id:
+                    continue
+                if not _same_origin(href, account.collection_url):
+                    result["errors"].append(
+                        f"delete {href}: stored link is not on the "
+                        "CalDAV server's host; not sending credentials")
                     continue
                 headers = {"If-Match": link.etag} if link.etag else {}
                 dele = await client.request("DELETE", href, headers=headers)

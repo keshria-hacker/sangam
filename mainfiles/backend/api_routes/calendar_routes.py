@@ -142,7 +142,12 @@ async def add_event_exception(event_id: str, request: Request,
         occurrence = iso_utc(parse_instant(payload.get("occurrence_start")))
     except CalendarError as exc:
         _bad(exc)
-    rule = json.loads(ev.recurrence_json)
+    from ..calendar_events import _safe_recurrence
+
+    rule = _safe_recurrence(ev.recurrence_json)
+    if rule is None:
+        raise HTTPException(status_code=422,
+                            detail="This event's recurrence data is damaged")
     exdates = sorted(set(rule.get("exdates") or []) | {occurrence})
     rule["exdates"] = exdates
     ev.recurrence_json = json.dumps(rule)
@@ -162,7 +167,12 @@ async def remove_event_exception(event_id: str, occurrence_start: str,
         occurrence = iso_utc(parse_instant(occurrence_start))
     except CalendarError as exc:
         _bad(exc)
-    rule = json.loads(ev.recurrence_json)
+    from ..calendar_events import _safe_recurrence
+
+    rule = _safe_recurrence(ev.recurrence_json)
+    if rule is None:
+        raise HTTPException(status_code=422,
+                            detail="This event's recurrence data is damaged")
     rule["exdates"] = [e for e in rule.get("exdates") or [] if e != occurrence]
     if not rule["exdates"]:
         rule.pop("exdates")

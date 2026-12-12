@@ -367,6 +367,24 @@ def _iso(value: datetime | None) -> str | None:
         if value else None
 
 
+def _safe_json_list(raw: Any) -> list:
+    """Stored JSON list column -> list, corrupt degrades to []
+    (P9-STRESS: one corrupt row must not break the whole inbox)."""
+    try:
+        value = json.loads(raw or "[]")
+    except (ValueError, TypeError):
+        return []
+    return value if isinstance(value, list) else []
+
+
+def _safe_json_dict(raw: Any) -> dict:
+    try:
+        value = json.loads(raw or "{}")
+    except (ValueError, TypeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def message_out(msg: EmailMessageRow, *, full: bool = False,
                 attachments: list | None = None) -> dict:
     out = {
@@ -374,8 +392,8 @@ def message_out(msg: EmailMessageRow, *, full: bool = False,
         "uid": msg.uid, "message_id": msg.message_id,
         "subject": msg.subject, "sender": msg.sender,
         "sender_name": msg.sender_name,
-        "recipients": json.loads(msg.recipients_json or "[]"),
-        "cc": json.loads(msg.cc_json or "[]"),
+        "recipients": _safe_json_list(msg.recipients_json),
+        "cc": _safe_json_list(msg.cc_json),
         "date_at": _iso(msg.date_at), "seen": msg.seen,
         "flagged": msg.flagged, "snippet": msg.snippet,
         "triage": {
@@ -400,12 +418,13 @@ def attachment_out(att: EmailAttachment) -> dict:
 
 
 def draft_out(draft: EmailDraft) -> dict:
-    atts = json.loads(draft.attachments_json or "[]")
+    atts = [a for a in _safe_json_list(draft.attachments_json)
+            if isinstance(a, dict)]
     return {
         "id": draft.id, "account_id": draft.account_id,
         "reply_to_message_id": draft.reply_to_message_id,
-        "to": json.loads(draft.to_json or "[]"),
-        "cc": json.loads(draft.cc_json or "[]"),
+        "to": _safe_json_list(draft.to_json),
+        "cc": _safe_json_list(draft.cc_json),
         "subject": draft.subject, "body": draft.body,
         "attachments": [{k: a.get(k) for k in
                          ("filename", "content_type", "size")}
@@ -630,7 +649,10 @@ async def _upsert_messages(db: Any, acct: EmailAccount,
     """Upsert fetched messages by (account, folder, uid)."""
     created = updated = 0
     for item in items:
-        parsed = parse_raw_message(item["raw"])
+        try:
+            parsed = parse_raw_message(item["raw"])
+        except Exception:  # noqa: BLE001 — one malformed message must
+            continue  # not abort the whole sync (P9-STRESS)
         existing = (await db.execute(select(EmailMessageRow).where(
             EmailMessageRow.account_id == acct.id,
             EmailMessageRow.folder == item["folder"],
@@ -689,7 +711,10 @@ async def _reconcile_deletions(db: Any, acct: EmailAccount,
     for folder, uids in folder_uids.items():
         if not isinstance(uids, list) or len(uids) > MAX_RECONCILE_UIDS:
             continue
-        keep = {int(u) for u in uids if isinstance(u, int)}
+        if any(not isinstance(u, int) or isinstance(u, bool)
+               for u in uids):
+            continue  # malformed enumeration proves nothing; delete none
+        keep = set(uids)
         rows = (await db.execute(select(EmailMessageRow).where(
             EmailMessageRow.account_id == acct.id,
             EmailMessageRow.folder == folder))).scalars().all()
@@ -890,11 +915,11 @@ _RULES: list[tuple[str, str, tuple]] = [
 
 
 def rules_triage(msg: EmailMessageRow) -> dict:
-    headers = json.loads(msg.headers_json or "{}")
+    headers = _safe_json_dict(msg.headers_json)
     text = f"{msg.subject}\n{msg.sender}\n{msg.body_text[:2000]}".lower()
     category, priority = "personal", "normal"
     if "list-unsubscribe" in headers or \
-            headers.get("precedence", "").lower() in ("bulk", "list"):
+            str(headers.get("precedence") or "").lower() in ("bulk", "list"):
         category, priority = "newsletter", "low"
     else:
         for cat, pri, needles in _RULES:
@@ -904,8 +929,8 @@ def rules_triage(msg: EmailMessageRow) -> dict:
         else:
             if "noreply" in msg.sender or "no-reply" in msg.sender:
                 category, priority = "other", "low"
-    if headers.get("x-priority", "").strip() in ("1", "2") or \
-            headers.get("importance", "").lower() == "high":
+    if str(headers.get("x-priority") or "").strip() in ("1", "2") or \
+            str(headers.get("importance") or "").lower() == "high":
         priority = "high"
         if category in ("personal", "other"):
             category = "urgent"
@@ -1063,8 +1088,8 @@ def reply_draft_values(msg: EmailMessageRow, *,
         quoted = "\n".join(f"> {line}" for line in
                            (msg.body_text or "").splitlines()[:60])
         body = f"\n\nOn {msg.date_at or ''}, {msg.sender} wrote:\n{quoted}"
-    references = " ".join(x for x in
-                          [json.loads(msg.headers_json or "{}")
+    references = " ".join(str(x) for x in
+                          [_safe_json_dict(msg.headers_json)
                            .get("references", ""), msg.message_id] if x)
     return {"to": [msg.sender] if msg.sender else [], "cc": [],
             "subject": subject[:500], "body": body[:MAX_BODY_CHARS],
@@ -1130,8 +1155,11 @@ def build_mime(acct: EmailAccount, draft: EmailDraft) -> MimeMessage:
     mime = MimeMessage()
     mime["From"] = formataddr((acct.from_name, acct.email_address)) \
         if acct.from_name else acct.email_address
-    mime["To"] = ", ".join(json.loads(draft.to_json or "[]"))
-    cc = json.loads(draft.cc_json or "[]")
+    recipients = [str(r) for r in _safe_json_list(draft.to_json) if r]
+    if not recipients:
+        raise EmailError("Draft has no readable recipients; not sending")
+    mime["To"] = ", ".join(recipients)
+    cc = [str(r) for r in _safe_json_list(draft.cc_json) if r]
     if cc:
         mime["Cc"] = ", ".join(cc)
     mime["Subject"] = draft.subject
@@ -1140,12 +1168,24 @@ def build_mime(acct: EmailAccount, draft: EmailDraft) -> MimeMessage:
     if draft.references:
         mime["References"] = draft.references
     mime.set_content(draft.body or "")
-    for att in json.loads(draft.attachments_json or "[]"):
-        content = base64.b64decode(att["content_b64"])
-        maintype, _, subtype = att["content_type"].partition("/")
-        mime.add_attachment(content, maintype=maintype or "application",
-                            subtype=subtype or "octet-stream",
-                            filename=att["filename"])
+    for att in _safe_json_list(draft.attachments_json):
+        if not isinstance(att, dict) or not att.get("content_b64"):
+            raise EmailError(
+                "A draft attachment is damaged; not sending a partial "
+                "message. Remove it and attach the file again.")
+        try:
+            content = base64.b64decode(att["content_b64"], validate=True)
+        except Exception:  # noqa: BLE001
+            raise EmailError(
+                "A draft attachment is damaged; not sending a partial "
+                "message. Remove it and attach the file again.") from None
+        maintype, _, subtype = str(
+            att.get("content_type") or "application/octet-stream"
+        ).partition("/")
+        mime.add_attachment(
+            content, maintype=maintype or "application",
+            subtype=subtype or "octet-stream",
+            filename=str(att.get("filename") or "attachment"))
     return mime
 
 
@@ -1155,7 +1195,7 @@ async def send_draft(db: Any, acct: EmailAccount,
     confirm flag; there is no other caller and no model send tool."""
     if draft.status == "sent":
         raise EmailError("This draft was already sent")
-    if not json.loads(draft.to_json or "[]"):
+    if not _safe_json_list(draft.to_json):
         raise EmailError("Draft has no recipients")
     if not acct.smtp_configured:
         raise EmailError("SMTP is not configured for this account; "

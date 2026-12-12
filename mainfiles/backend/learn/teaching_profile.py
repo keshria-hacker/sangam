@@ -59,24 +59,23 @@ async def load_teaching_profile(db, user_id: str) -> dict:
 
 
 async def save_teaching_profile(db, user_id: str, data: dict) -> dict:
-    profile = validate_profile(data)
-    pref = await db.get(UserPreference, user_id)
-    settings = {}
-    if pref is not None and pref.settings_json:
-        try:
-            settings = json.loads(pref.settings_json)
-        except (ValueError, TypeError):
-            settings = {}
-    settings[PROFILE_KEY] = profile
-    if pref is None:
-        pref = UserPreference(user_id=user_id, settings_json=json.dumps(settings))
-        db.add(pref)
-    else:
-        pref.settings_json = json.dumps(settings)
-    await db.commit()
-    return profile
+    from ..settings_blob import settings_write_lock
 
+    async with settings_write_lock(user_id):
+        profile = validate_profile(data)
+        pref = await db.get(UserPreference, user_id)
+        from ..settings_blob import parse_settings_blob
 
+        settings = parse_settings_blob(
+            pref.settings_json if pref is not None else None, for_write=True)
+        settings[PROFILE_KEY] = profile
+        if pref is None:
+            pref = UserPreference(user_id=user_id, settings_json=json.dumps(settings))
+            db.add(pref)
+        else:
+            pref.settings_json = json.dumps(settings)
+        await db.commit()
+        return profile
 def profile_prompt_line(profile: dict) -> str:
     """One instruction line for teaching prompts."""
     return (

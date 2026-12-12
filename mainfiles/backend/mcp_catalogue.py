@@ -151,11 +151,25 @@ def render_command(command: list[str]) -> str:
     return " ".join(command)
 
 
+def _safe_command(row: McpServerRow) -> list[str]:
+    """Stored command JSON -> list[str]; corrupt degrades to []
+    (P9-STRESS: one corrupt row must not break listing/startup, and
+    an empty target can never match an approval hash)."""
+    try:
+        value = json.loads(row.command_json or "[]")
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(value, list) or not all(
+            isinstance(p, str) for p in value):
+        return []
+    return value
+
+
 def approval_target(row: McpServerRow) -> str:
     """The exact string the user approves: command line or URL."""
     if row.transport == "http":
-        return row.url
-    return render_command(json.loads(row.command_json or "[]"))
+        return row.url or ""
+    return render_command(_safe_command(row))
 
 
 def _hash_target(target: str) -> str:
@@ -220,21 +234,30 @@ def validate_env(env: Any) -> dict[str, str]:
 
 
 def env_keys_of(row: McpServerRow) -> list[str]:
-    raw = decrypt_field(row.env_encrypted or b"")
+    try:
+        raw = decrypt_field(row.env_encrypted or b"")
+    except Exception:  # noqa: BLE001 — corrupt env degrades, not 500
+        return []
     if not raw:
         return []
     try:
-        return sorted(json.loads(raw).keys())
+        data = json.loads(raw)
+        return sorted(data.keys()) if isinstance(data, dict) else []
     except (ValueError, AttributeError):
         return []
 
 
 def env_of(row: McpServerRow) -> dict[str, str]:
-    raw = decrypt_field(row.env_encrypted or b"")
+    try:
+        raw = decrypt_field(row.env_encrypted or b"")
+    except Exception:  # noqa: BLE001
+        return {}
     if not raw:
         return {}
     try:
         data = json.loads(raw)
+        if not isinstance(data, dict):
+            return {}
         return {k: v for k, v in data.items() if isinstance(v, str)}
     except (ValueError, AttributeError):
         return {}
@@ -249,7 +272,7 @@ def server_out(row: McpServerRow, *, connected: bool) -> dict[str, Any]:
     return {
         "id": row.id, "name": row.name, "catalogue_id": row.catalogue_id,
         "transport": row.transport,
-        "command": json.loads(row.command_json or "[]") if row.transport == "stdio" else [],
+        "command": _safe_command(row) if row.transport == "stdio" else [],
         "url": row.url if row.transport == "http" else "",
         "approval_target": target,
         "env_keys": env_keys_of(row),  # names only — values never leave the server
@@ -312,7 +335,11 @@ def bridge_config(row: McpServerRow):
     if row.transport == "http":
         return MCPServerConfig(name=row.name, url=row.url,
                                env=env_of(row) or None, enabled=True)
-    command = json.loads(row.command_json or "[]")
+    command = _safe_command(row)
+    if not command:
+        raise ValueError(
+            f"MCP server {row.name!r} has a damaged command and "
+            "cannot start. Edit it and approve it again.")
     return MCPServerConfig(name=row.name, command=[command[0]],
                            args=command[1:], env=env_of(row) or None,
                            enabled=True)
@@ -386,7 +413,14 @@ async def reconnect_enabled(db) -> dict[str, int]:
         logger.warning("MCP catalogue reconnect skipped", exc_info=True)
         return results
     for row in rows:
-        if row.approved_hash != _hash_target(approval_target(row)):
+        try:
+            approved = row.approved_hash == _hash_target(
+                approval_target(row)) and bool(approval_target(row))
+        except Exception:  # noqa: BLE001 — one corrupt row, not all
+            logger.warning("MCP server %s has damaged config; not connecting",
+                           getattr(row, "name", "?"), exc_info=True)
+            continue
+        if not approved:
             logger.warning("MCP server %s enabled but approval stale; not connecting", row.name)
             continue
         try:

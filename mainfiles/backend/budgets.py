@@ -235,21 +235,41 @@ def validate_policy(payload: dict[str, Any]) -> dict[str, Any]:
 def policy_to_dict(row: AccountBudget | None) -> dict[str, Any]:
     if row is None:
         return validate_policy({})
-    def _load(raw: str | None) -> dict:
+    def _load(raw: str | None, name: str) -> dict:
+        # P9-STRESS: sanitize entry-by-entry so one corrupt scoped
+        # cap cannot disable every other (valid) cap via the
+        # preflight fail-open path.
         try:
             value = json.loads(raw or "{}")
         except (ValueError, TypeError):
             return {}
-        return value if isinstance(value, dict) else {}
+        if not isinstance(value, dict):
+            return {}
+        out: dict = {}
+        for key, caps in value.items():
+            try:
+                out.update(_scoped_caps({key: caps}, name))
+            except (ValueError, TypeError):
+                continue
+        return out
+
+    def _scalar(value: Any) -> float | None:
+        try:
+            return _cap(value, "cap")
+        except (ValueError, TypeError):
+            return None
+
     return {
-        "daily_soft_usd": row.daily_soft_usd,
-        "daily_hard_usd": row.daily_hard_usd,
-        "monthly_soft_usd": row.monthly_soft_usd,
-        "monthly_hard_usd": row.monthly_hard_usd,
-        "on_hard_cap": row.on_hard_cap or "refuse",
-        "unknown_price": row.unknown_price or "allow",
-        "per_provider": _load(row.per_provider_json),
-        "per_model": _load(row.per_model_json),
+        "daily_soft_usd": _scalar(row.daily_soft_usd),
+        "daily_hard_usd": _scalar(row.daily_hard_usd),
+        "monthly_soft_usd": _scalar(row.monthly_soft_usd),
+        "monthly_hard_usd": _scalar(row.monthly_hard_usd),
+        "on_hard_cap": row.on_hard_cap if row.on_hard_cap in ON_HARD_CAP
+        else "refuse",
+        "unknown_price": row.unknown_price
+        if row.unknown_price in UNKNOWN_PRICE_POLICIES else "allow",
+        "per_provider": _load(row.per_provider_json, "per_provider"),
+        "per_model": _load(row.per_model_json, "per_model"),
     }
 
 

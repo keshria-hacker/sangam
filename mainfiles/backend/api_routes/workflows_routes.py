@@ -314,24 +314,25 @@ class ExternalConfigIn(BaseModel):
 async def external_config(payload: ExternalConfigIn,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
-    """Save (or clear, with an empty URL) the caller's graph server."""
-    base = _checked_external_url(payload.base_url) if payload.base_url.strip() else ""
-    pref = await db.get(UserPreference, user.id)
-    if pref is None:
-        pref = UserPreference(user_id=user.id)
-        db.add(pref)
-    try:
-        stored = json.loads(pref.settings_json) if pref.settings_json else {}
-    except (ValueError, TypeError):
-        stored = {}
-    if not isinstance(stored, dict):
-        stored = {}
-    stored["graphServerBaseUrl"] = base
-    pref.settings_json = json.dumps(stored)
-    await db.commit()
-    return {"configured": bool(base), "base_url": base or None}
+    from ..settings_blob import settings_write_lock
 
+    async with settings_write_lock(user.id):
+        """Save (or clear, with an empty URL) the caller's graph server."""
+        base = _checked_external_url(payload.base_url) if payload.base_url.strip() else ""
+        pref = await db.get(UserPreference, user.id)
+        if pref is None:
+            pref = UserPreference(user_id=user.id)
+            db.add(pref)
+        from ..settings_blob import SettingsBlobCorrupt, parse_settings_blob
 
+        try:
+            stored = parse_settings_blob(pref.settings_json, for_write=True)
+        except SettingsBlobCorrupt as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        stored["graphServerBaseUrl"] = base
+        pref.settings_json = json.dumps(stored)
+        await db.commit()
+        return {"configured": bool(base), "base_url": base or None}
 @router.post("/workflows/external/test")
 async def external_test(payload: ExternalConfigIn, user=Depends(get_current_user)):
     """Probe a candidate graph-server URL without saving it."""

@@ -78,6 +78,32 @@ MAX_OCCURRENCES_PER_QUERY = 1000
 MAX_EXPANSION_STEPS = 20000
 MAX_ICS_BYTES = 5_000_000
 MAX_ICS_EVENTS = 2000
+
+
+def _safe_recurrence(raw: Any) -> dict | None:
+    """Stored recurrence JSON -> validated rule or None (P9-STRESS:
+    one corrupt row must not break listing/export/reminders)."""
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        return None
+    try:
+        return validate_recurrence(value)
+    except Exception:  # noqa: BLE001 — corrupt shape degrades to none
+        return None
+
+
+def _safe_reminders(raw: Any) -> list[int]:
+    try:
+        value = json.loads(raw or "[]") if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        return []
+    try:
+        return validate_reminders(value)
+    except Exception:  # noqa: BLE001
+        return []
 WEEKDAY_CODES = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
 
@@ -301,13 +327,13 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
     if "recurrence" in payload:
         recurrence = validate_recurrence(payload["recurrence"])
     elif existing is not None and existing.recurrence_json:
-        recurrence = json.loads(existing.recurrence_json)
+        recurrence = _safe_recurrence(existing.recurrence_json)
     else:
         recurrence = None
     if "reminder_minutes" in payload:
         reminders = validate_reminders(payload["reminder_minutes"])
     elif existing is not None:
-        reminders = json.loads(existing.reminder_minutes_json or "[]")
+        reminders = _safe_reminders(existing.reminder_minutes_json)
     else:
         reminders = []
     color = str(pick("color", existing.color if existing else "") or "")
@@ -338,8 +364,8 @@ def event_out(ev: CalendarEvent) -> dict:
         "timezone": ev.timezone,
         "all_day": bool(ev.all_day),
         "color": ev.color,
-        "recurrence": json.loads(ev.recurrence_json) if ev.recurrence_json else None,
-        "reminder_minutes": json.loads(ev.reminder_minutes_json or "[]"),
+        "recurrence": _safe_recurrence(ev.recurrence_json),
+        "reminder_minutes": _safe_reminders(ev.reminder_minutes_json),
         "source": ev.source,
         "external_uid": ev.external_uid,
         "subscription_id": ev.subscription_id,
@@ -439,7 +465,7 @@ def expand_event(ev: CalendarEvent, window_start: datetime,
                  window_end: datetime) -> list[dict]:
     """Occurrences overlapping [window_start, window_end) (aware UTC)."""
     duration = ev.ends_at - ev.starts_at
-    rule = json.loads(ev.recurrence_json) if ev.recurrence_json else None
+    rule = _safe_recurrence(ev.recurrence_json)
     out: list[dict] = []
     if not rule:
         start = ev.starts_at.replace(tzinfo=UTC)
@@ -507,7 +533,7 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
     rows = (await db.execute(query)).scalars().all()
     fired = 0
     for ev in rows:
-        offsets = json.loads(ev.reminder_minutes_json or "[]")
+        offsets = _safe_reminders(ev.reminder_minutes_json)
         if not offsets:
             continue
         # Look back over occurrences still in progress and ahead to the
@@ -606,8 +632,12 @@ def _parse_duration(value: str) -> timedelta:
     sign = -1 if match.group(1) == "-" else 1
     weeks, days, hours, minutes, seconds = (
         int(g or 0) for g in match.groups()[1:])
-    return sign * timedelta(weeks=weeks, days=days, hours=hours,
-                            minutes=minutes, seconds=seconds)
+    try:
+        return sign * timedelta(weeks=weeks, days=days, hours=hours,
+                                minutes=minutes, seconds=seconds)
+    except OverflowError:
+        raise CalendarError(
+            f"iCal duration is unreasonably large: {value!r}") from None
 
 
 def _parse_rrule(value: str) -> tuple[dict | None, list[str]]:  # noqa: PLR0912 — one branch per RRULE part
@@ -620,14 +650,25 @@ def _parse_rrule(value: str) -> tuple[dict | None, list[str]]:  # noqa: PLR0912 
     freq = parts.get("FREQ", "").lower()
     if freq not in FREQS:
         return None, [f"FREQ={parts.get('FREQ', '')}"]
-    rule: dict[str, Any] = {"freq": freq,
-                            "interval": int(parts.get("INTERVAL") or 1)}
+    try:
+        interval = int(parts.get("INTERVAL") or 1)
+    except ValueError:
+        return None, ["INTERVAL"]
+    if not 1 <= interval <= 366:
+        return None, [f"INTERVAL={interval}"]
+    rule: dict[str, Any] = {"freq": freq, "interval": interval}
     unsupported = []
     for key in parts:
         if key not in ("FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY"):
             unsupported.append(key)
     if parts.get("COUNT"):
-        rule["count"] = int(parts["COUNT"])
+        try:
+            count = int(parts["COUNT"])
+        except ValueError:
+            return None, ["COUNT"]
+        if not 1 <= count <= 1000:
+            return None, [f"COUNT={count}"]
+        rule["count"] = count
     if parts.get("UNTIL"):
         until = parts["UNTIL"]
         if re.fullmatch(r"\d{8}", until):
@@ -648,6 +689,57 @@ def _parse_rrule(value: str) -> tuple[dict | None, list[str]]:  # noqa: PLR0912 
         if days:
             rule["by_weekday"] = sorted(set(days))
     return rule, unsupported
+
+
+def _parse_ics_property(current: dict, line: str, in_alarm: bool,
+                        unsupported: list[str]) -> None:
+    """One iCal property line into the in-progress event.
+
+    Raises on malformed values; parse_ics marks that one event
+    bad and skips it instead of aborting the whole feed
+    (P9-STRESS)."""
+    name_params, _, value = line.partition(":")
+    bits = name_params.split(";")
+    name = bits[0].strip().upper()
+    params = {}
+    for bit in bits[1:]:
+        if "=" in bit:
+            k, v = bit.split("=", 1)
+            params[k.strip().upper()] = v.strip().strip('"')
+    if in_alarm:
+        if name == "TRIGGER" and value.strip().startswith("-"):
+            try:
+                minutes = int(-_parse_duration(value).total_seconds() // 60)
+                if 0 <= minutes <= MAX_REMINDER_MINUTES:
+                    current["reminder_minutes"].append(minutes)
+            except CalendarError:
+                unsupported.append("TRIGGER")
+        return
+    if name == "UID":
+        current["external_uid"] = value.strip()[:200]
+    elif name == "SUMMARY":
+        current["title"] = _unescape_ics(value)[:200]
+    elif name == "DESCRIPTION":
+        current["description"] = _unescape_ics(value)[:10000]
+    elif name == "LOCATION":
+        current["location"] = _unescape_ics(value)[:200]
+    elif name in ("DTSTART", "DTEND"):
+        dt, tz_name, all_day = _parse_ics_datetime(value, params)
+        current[name.lower()] = dt
+        if name == "DTSTART":
+            current["timezone"] = tz_name
+            current["all_day"] = all_day
+    elif name == "DURATION":
+        current["duration"] = _parse_duration(value)
+    elif name == "RRULE":
+        rule, bad = _parse_rrule(value)
+        current["recurrence"] = rule
+        unsupported.extend(bad)
+    elif name == "EXDATE":
+        for chunk in value.split(","):
+            if chunk.strip():
+                dt, _, _ = _parse_ics_datetime(chunk, params)
+                current["exdates"].append(iso_utc(dt))
 
 
 def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per iCal property
@@ -688,53 +780,18 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
         if line == "END:VALARM":
             in_alarm = False
             continue
-        name_params, _, value = line.partition(":")
-        bits = name_params.split(";")
-        name = bits[0].strip().upper()
-        params = {}
-        for bit in bits[1:]:
-            if "=" in bit:
-                k, v = bit.split("=", 1)
-                params[k.strip().upper()] = v.strip().strip('"')
-        if in_alarm:
-            if name == "TRIGGER" and value.strip().startswith("-"):
-                try:
-                    minutes = int(-_parse_duration(value).total_seconds() // 60)
-                    if 0 <= minutes <= MAX_REMINDER_MINUTES:
-                        current["reminder_minutes"].append(minutes)
-                except CalendarError:
-                    unsupported.append("TRIGGER")
-            continue
-        if name == "UID":
-            current["external_uid"] = value.strip()[:200]
-        elif name == "SUMMARY":
-            current["title"] = _unescape_ics(value)[:200]
-        elif name == "DESCRIPTION":
-            current["description"] = _unescape_ics(value)[:10000]
-        elif name == "LOCATION":
-            current["location"] = _unescape_ics(value)[:200]
-        elif name in ("DTSTART", "DTEND"):
-            dt, tz_name, all_day = _parse_ics_datetime(value, params)
-            current[name.lower()] = dt
-            if name == "DTSTART":
-                current["timezone"] = tz_name
-                current["all_day"] = all_day
-        elif name == "DURATION":
-            current["duration"] = _parse_duration(value)
-        elif name == "RRULE":
-            rule, bad = _parse_rrule(value)
-            current["recurrence"] = rule
-            unsupported.extend(bad)
-        elif name == "EXDATE":
-            for chunk in value.split(","):
-                if chunk.strip():
-                    dt, _, _ = _parse_ics_datetime(chunk, params)
-                    current["exdates"].append(iso_utc(dt))
+        try:
+            _parse_ics_property(current, line, in_alarm, unsupported)
+        except (CalendarError, ValueError, KeyError, OverflowError):
+            current["_bad"] = True
+        continue
     return {"events": events, "skipped": skipped,
             "unsupported": sorted(set(unsupported))}
 
 
 def _finish_ics_event(raw: dict) -> dict:
+    if raw.get("_bad"):
+        raise CalendarError("VEVENT with a malformed property")
     if not raw.get("title") or "dtstart" not in raw:
         raise CalendarError("VEVENT without SUMMARY/DTSTART")
     starts: datetime = raw["dtstart"]
@@ -746,6 +803,7 @@ def _finish_ics_event(raw: dict) -> dict:
         ends = starts + timedelta(days=1 if raw.get("all_day") else 0)
         if ends == starts:
             ends = starts + timedelta(hours=1)
+    # duration may push ends past datetime.max
     recurrence = raw.get("recurrence")
     if recurrence and raw.get("exdates"):
         recurrence = {**recurrence, "exdates": sorted(set(raw["exdates"]))}
@@ -804,7 +862,7 @@ def export_ics(events: list[CalendarEvent]) -> str:
             lines.append(f"DESCRIPTION:{_escape_ics(ev.description)}")
         if ev.location:
             lines.append(f"LOCATION:{_escape_ics(ev.location)}")
-        rule = json.loads(ev.recurrence_json) if ev.recurrence_json else None
+        rule = _safe_recurrence(ev.recurrence_json)
         if rule:
             rrule = f"FREQ={rule['freq'].upper()}"
             if int(rule.get("interval") or 1) != 1:
@@ -821,7 +879,7 @@ def export_ics(events: list[CalendarEvent]) -> str:
                 dt = parse_instant(exdate).replace(tzinfo=None)
                 suffix, value = _ics_dt(dt, ev.timezone, ev.all_day)
                 lines.append(f"EXDATE{suffix}:{value}")
-        for offset in json.loads(ev.reminder_minutes_json or "[]"):
+        for offset in _safe_reminders(ev.reminder_minutes_json):
             lines += ["BEGIN:VALARM", "ACTION:DISPLAY",
                       f"TRIGGER:-PT{int(offset)}M",
                       f"DESCRIPTION:{_escape_ics(ev.title)}", "END:VALARM"]
@@ -887,6 +945,18 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
         else:
             text = await _fetch_ics(url)
         parsed = parse_ics(text)
+        if not parsed["events"]:
+            # P9-STRESS: a 200 HTML error page / empty / truncated
+            # feed parses to zero events; treating that as "delete
+            # everything from this feed" is mass data loss on a
+            # transient glitch. Keep old events, report honestly.
+            existing = (await db.execute(select(CalendarEvent.id).where(
+                CalendarEvent.subscription_id == sub.id).limit(1))
+            ).scalars().first()
+            if existing is not None:
+                raise CalendarError(
+                    "Subscription feed returned no readable events; "
+                    "keeping the previously synced events.")
         result = await upsert_imported_events(
             db, sub.user_id, parsed["events"], source="subscription",
             subscription_id=sub.id)

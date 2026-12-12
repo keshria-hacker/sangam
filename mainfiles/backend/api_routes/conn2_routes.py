@@ -64,29 +64,30 @@ class WordIn(BaseModel):
 @router.post("/writing/wordlist")
 async def add_user_word(payload: WordIn, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    from ..settings_blob import settings_write_lock
 
-    try:
-        entry = lookup(payload.word)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    pref = await db.get(UserPreference, user.id)
-    if pref is None:
-        pref = UserPreference(user_id=user.id)
-        db.add(pref)
-    try:
-        blob = json.loads(pref.settings_json) if pref.settings_json else {}
-    except (ValueError, TypeError):
-        blob = {}
-    if not isinstance(blob, dict):
-        blob = {}
-    words = sorted({str(w).lower() for w in blob.get("userWordlist") or []}
-                   | {entry["word"]})[:2000]
-    blob["userWordlist"] = words
-    pref.settings_json = json.dumps(blob)
-    await db.commit()
-    return {"word": entry["word"], "user_wordlist": words}
+    async with settings_write_lock(user.id):
 
+        try:
+            entry = lookup(payload.word)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        pref = await db.get(UserPreference, user.id)
+        if pref is None:
+            pref = UserPreference(user_id=user.id)
+            db.add(pref)
+        from ..settings_blob import SettingsBlobCorrupt, parse_settings_blob
 
+        try:
+            blob = parse_settings_blob(pref.settings_json, for_write=True)
+        except SettingsBlobCorrupt as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        words = sorted({str(w).lower() for w in blob.get("userWordlist") or []}
+                       | {entry["word"]})[:2000]
+        blob["userWordlist"] = words
+        pref.settings_json = json.dumps(blob)
+        await db.commit()
+        return {"word": entry["word"], "user_wordlist": words}
 class TextIn(BaseModel):
     text: str = Field(max_length=20_000)
 

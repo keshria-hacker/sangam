@@ -64,6 +64,7 @@ from .quota_routing import load_user_combos
 
 EMBEDDING_MODEL_ID = "sangam-embeddings"
 MAX_MESSAGES = 512
+MAX_MESSAGE_CHARS = 2_000_000  # total across the request (P9-STRESS)
 MAX_TOOLS = 128
 MAX_EMBEDDING_INPUTS = 256
 MAX_EMBEDDING_CHARS = 100_000
@@ -167,16 +168,30 @@ async def load_aliases(db: Any, user_id: str) -> dict[str, str]:
 
 
 async def save_aliases(db: Any, user_id: str, aliases: dict[str, str]) -> dict[str, str]:
-    pref = await db.get(UserPreference, user_id)
-    values = await _settings_dict(db, user_id)
-    values["gatewayAliases"] = json.dumps(aliases)
-    if pref is None:
-        pref = UserPreference(user_id=user_id)
-        db.add(pref)
-    pref.settings_json = json.dumps(values)
-    await db.commit()
-    return aliases
+    from .settings_blob import (
+        SettingsBlobCorrupt,
+        parse_settings_blob,
+        settings_write_lock,
+    )
 
+    async with settings_write_lock(user_id):
+        pref = await db.get(UserPreference, user_id)
+        try:
+            values = parse_settings_blob(
+                getattr(pref, "settings_json", None) if pref else None,
+                for_write=True)
+        except SettingsBlobCorrupt as exc:
+            # Never overwrite a corrupt blob with only the aliases â€”
+            # that would destroy every other setting (P9-STRESS).
+            raise GatewayError(409, str(exc),
+                               code="settings_corrupt") from None
+        values["gatewayAliases"] = json.dumps(aliases)
+        if pref is None:
+            pref = UserPreference(user_id=user_id)
+            db.add(pref)
+        pref.settings_json = json.dumps(values)
+        await db.commit()
+        return aliases
 
 # ---------------------------------------------------------------------------
 # Catalogue + resolution
@@ -422,6 +437,7 @@ def normalize_messages(payload: Any) -> list[dict[str, Any]]:  # noqa: PLR0912 â
         raise GatewayError(400, f"At most {MAX_MESSAGES} messages per request",
                            code="invalid_messages", param="messages")
     out: list[dict[str, Any]] = []
+    total_chars = 0
     for index, message in enumerate(payload):
         if not isinstance(message, dict):
             raise GatewayError(400, f"messages[{index}] must be an object",
@@ -466,6 +482,13 @@ def normalize_messages(payload: Any) -> list[dict[str, Any]]:  # noqa: PLR0912 â
         if role == "assistant" and message.get("tool_calls") is not None:
             entry["tool_calls"] = _validate_tool_calls(
                 message["tool_calls"], f"messages[{index}].tool_calls")
+        total_chars += len(entry["content"]) + sum(
+            len(p.get("text", "")) for p in entry.get("content_parts", []))
+        if total_chars > MAX_MESSAGE_CHARS:
+            raise GatewayError(
+                413, f"messages exceed {MAX_MESSAGE_CHARS:,} characters "
+                "in total; send a shorter conversation",
+                code="invalid_messages", param="messages")
         if role == "tool":
             tool_call_id = message.get("tool_call_id")
             if not isinstance(tool_call_id, str) or not tool_call_id:

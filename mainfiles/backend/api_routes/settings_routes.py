@@ -25,7 +25,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import UserPreference
-from ..schema_migration import migrate_settings, validate_settings
+from ..schema_migration import (
+    INTERNAL_SETTINGS_KEYS,
+    migrate_settings,
+    validate_settings,
+)
 from .common import router
 
 
@@ -69,45 +73,60 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
 @router.put("/user/settings")
 async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
-    """Replace the user's settings blob (validated server-side).
+    from ..settings_blob import settings_write_lock
 
-    Known keys with invalid values (wrong type, out-of-range number,
-    unknown select option, bad multiselect) are rejected with 422 and
-    nothing is stored. Unknown keys are dropped as migration and
-    reported; the stored blob is always stamped with the current
-    settings version.
-    """
-    if not isinstance(payload.settings, dict):
-        raise HTTPException(status_code=422, detail="settings must be an object")
-    # Cap size to avoid abuse
-    blob = json.dumps(payload.settings)
-    if len(blob) > 100_000:
-        raise HTTPException(status_code=422, detail="settings too large")
-    errors = validate_settings(payload.settings)
-    if errors:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Invalid settings for: {', '.join(errors)}",
-        )
-    migrated, report = migrate_settings(payload.settings)
-    pref = await db.get(UserPreference, user.id)
-    if pref is None:
-        pref = UserPreference(user_id=user.id)
-        db.add(pref)
-    pref.settings_json = json.dumps(migrated)
-    await db.commit()
-    # P7-2b: LAN toggle takes effect immediately — drop the LanGate
-    # cache and start/stop mDNS (advertising only when bound to LAN).
-    try:
-        from ..lan_pairing import bound_host, lan_flags_from_blob, lan_ipv4_addresses, reset_lan_gate_cache
-        from ..mdns import start_mdns, stop_mdns
+    async with settings_write_lock(user.id):
+        """Replace the user's settings blob (validated server-side).
 
-        reset_lan_gate_cache()
-        lan_on, _require_tls = lan_flags_from_blob(pref.settings_json)
-        if lan_on and bound_host() == "0.0.0.0":
-            start_mdns(8001, enabled=True, ips=lan_ipv4_addresses())
-        elif not lan_on:
-            stop_mdns()
-    except Exception:
-        pass
-    return {"ok": True, "migrated": report["changed"], "migration": report}
+        Known keys with invalid values (wrong type, out-of-range number,
+        unknown select option, bad multiselect) are rejected with 422 and
+        nothing is stored. Unknown keys are dropped as migration and
+        reported; the stored blob is always stamped with the current
+        settings version.
+        """
+        if not isinstance(payload.settings, dict):
+            raise HTTPException(status_code=422, detail="settings must be an object")
+        # Cap size to avoid abuse
+        blob = json.dumps(payload.settings)
+        if len(blob) > 100_000:
+            raise HTTPException(status_code=422, detail="settings too large")
+        errors = validate_settings(payload.settings)
+        if errors:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid settings for: {', '.join(errors)}",
+            )
+        pref = await db.get(UserPreference, user.id)
+        # P9-STRESS: the frontend sends schema keys only; backend-owned
+        # internal keys already stored must survive a settings save.
+        merged = dict(payload.settings)
+        if pref is not None and pref.settings_json:
+            try:
+                stored = json.loads(pref.settings_json)
+            except (ValueError, TypeError):
+                stored = {}
+            if isinstance(stored, dict):
+                for key in INTERNAL_SETTINGS_KEYS:
+                    if key in stored and key not in merged:
+                        merged[key] = stored[key]
+        migrated, report = migrate_settings(merged)
+        if pref is None:
+            pref = UserPreference(user_id=user.id)
+            db.add(pref)
+        pref.settings_json = json.dumps(migrated)
+        await db.commit()
+        # P7-2b: LAN toggle takes effect immediately — drop the LanGate
+        # cache and start/stop mDNS (advertising only when bound to LAN).
+        try:
+            from ..lan_pairing import bound_host, lan_flags_from_blob, lan_ipv4_addresses, reset_lan_gate_cache
+            from ..mdns import start_mdns, stop_mdns
+
+            reset_lan_gate_cache()
+            lan_on, _require_tls = lan_flags_from_blob(pref.settings_json)
+            if lan_on and bound_host() == "0.0.0.0":
+                start_mdns(8001, enabled=True, ips=lan_ipv4_addresses())
+            elif not lan_on:
+                stop_mdns()
+        except Exception:
+            pass
+        return {"ok": True, "migrated": report["changed"], "migration": report}

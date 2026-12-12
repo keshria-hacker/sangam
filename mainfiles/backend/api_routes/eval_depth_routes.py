@@ -87,6 +87,23 @@ async def _owned_suite(db: AsyncSession, suite_id: str, user_id: str) -> EvalSui
 
 # ------------------------------------------------------- temperature fitting
 
+def _summary_pass_rate(summary_json: str | None) -> float | None:
+    """Latest run pass rate; corrupt summary shape degrades to None
+    (P9-STRESS), never AttributeError."""
+    try:
+        summary = json.loads(summary_json or "{}")
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(summary, dict):
+        return None
+    overall = summary.get("overall")
+    if not isinstance(overall, dict):
+        return None
+    rate = overall.get("pass_rate")
+    return float(rate) if isinstance(rate, (int, float)) \
+        and not isinstance(rate, bool) else None
+
+
 @router.post("/eval-suites/{suite_id}/temperature-fit")
 async def temperature_fit(suite_id: str, payload: TemperatureIn,
                           db: AsyncSession = Depends(get_db),
@@ -141,13 +158,8 @@ async def skill_gate(payload: SkillGateIn, db: AsyncSession = Depends(get_db),
                                        EvalSuiteRun.user_id == user.id)
             .order_by(desc(EvalSuiteRun.created_at)).limit(1)
         )).scalars().first()
-        pass_rate = None
-        if latest is not None:
-            try:
-                summary = json.loads(latest.summary_json or "{}")
-                pass_rate = summary.get("overall", {}).get("pass_rate")
-            except ValueError:
-                pass_rate = None
+        pass_rate = (_summary_pass_rate(latest.summary_json)
+                     if latest is not None else None)
         suite_info = {"id": suite.id, "name": suite.name,
                       "approved": bool(suite.approved),
                       "case_count": case_count,

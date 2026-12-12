@@ -73,9 +73,13 @@ def _serialize(a: Automation) -> dict:
         config = json.loads(a.config_json or "{}")
     except (ValueError, TypeError):
         config = {}
+    if not isinstance(config, dict):
+        config = {}
     try:
         check_state = json.loads(a.check_state_json or "{}")
     except (ValueError, TypeError):
+        check_state = {}
+    if not isinstance(check_state, dict):
         check_state = {}
     expires_at = a.expires_at
     if expires_at is not None and expires_at.tzinfo is None:

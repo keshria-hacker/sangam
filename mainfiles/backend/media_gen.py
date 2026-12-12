@@ -33,6 +33,7 @@ saved as a placeholder.
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
@@ -162,6 +163,54 @@ def _client(transport=None):
                         transport=transport)
 
 
+def _send(kind: str, fn):
+    """Run one provider HTTP call; network/timeout failures become
+    honest MediaGenError, never raw httpx exceptions (P9-STRESS —
+    offline provider must fail fast and plainly)."""
+    import httpx  # noqa: PLC0415
+
+    try:
+        return fn()
+    except httpx.TimeoutException:
+        raise MediaGenError(
+            f"The {kind} provider did not answer in time. Check the "
+            "provider address and your network, then try again.") from None
+    except httpx.HTTPError as exc:
+        raise MediaGenError(
+            f"Could not reach the {kind} provider "
+            f"({type(exc).__name__}). Check the provider address and "
+            "your network, then try again.") from None
+
+
+def _json_payload(resp, kind: str) -> dict:
+    try:
+        payload = resp.json()
+    except Exception:  # noqa: BLE001 — non-JSON success body
+        raise MediaGenError(
+            f"The {kind} provider returned an unreadable reply; "
+            "nothing was generated.") from None
+    if not isinstance(payload, dict):
+        raise MediaGenError(
+            f"The {kind} provider returned an unreadable reply; "
+            "nothing was generated.")
+    return payload
+
+
+def _read_capped(resp, kind: str) -> bytes:
+    """Stream a media download with a hard cap enforced while
+    reading, not after the whole body is in memory (P9-STRESS)."""
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in resp.iter_bytes():
+        total += len(chunk)
+        if total > _MAX_MEDIA_BYTES:
+            raise MediaGenError(
+                f"The {kind} provider returned media over the size "
+                "limit; nothing was saved.")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _provider_error(resp, kind: str) -> MediaGenError:
     detail = ""
     try:
@@ -193,11 +242,16 @@ def _job_from_payload(payload: dict, kind: str) -> ProviderJob:
     err = payload.get("error")
     if isinstance(err, dict):
         err = err.get("message")
+    if isinstance(progress, bool) or not isinstance(progress, (int, float)) \
+            or not math.isfinite(progress):
+        progress = None
+    download = payload.get("download_url") or payload.get("url")
     return ProviderJob(
         provider_id=str(payload["id"]), status=status,
-        progress=float(progress) if isinstance(progress, (int, float)) else None,
+        progress=float(progress) if progress is not None else None,
         error=str(err) if err else None,
-        download_url=payload.get("download_url") or payload.get("url"),
+        download_url=download if isinstance(download, str) and download
+        else None,
         raw=payload)
 
 
@@ -213,19 +267,22 @@ def create_video_job(cfg: GenConfig, *, prompt: str, seconds: int | None = None,
         body["seconds"] = str(seconds)
     if size:
         body["size"] = size
-    with _client(transport) as client:
-        if reference_image:
-            resp = client.post(
-                f"{cfg.base_url}/v1/videos", data=body,
-                files={"input_reference": ("reference.png",
-                                           reference_image, "image/png")},
-                headers=_headers(cfg))
-        else:
-            resp = client.post(f"{cfg.base_url}/v1/videos", json=body,
+    def _call():
+        with _client(transport) as client:
+            if reference_image:
+                return client.post(
+                    f"{cfg.base_url}/v1/videos", data=body,
+                    files={"input_reference": ("reference.png",
+                                               reference_image,
+                                               "image/png")},
+                    headers=_headers(cfg))
+            return client.post(f"{cfg.base_url}/v1/videos", json=body,
                                headers=_headers(cfg))
+
+    resp = _send("video", _call)
     if resp.status_code >= 400:
         raise _provider_error(resp, "video")
-    return _job_from_payload(resp.json(), "video")
+    return _job_from_payload(_json_payload(resp, "video"), "video")
 
 
 def create_music_job(cfg: GenConfig, *, prompt: str, lyrics: str | None = None,
@@ -239,15 +296,23 @@ def create_music_job(cfg: GenConfig, *, prompt: str, lyrics: str | None = None,
         body["lyrics"] = lyrics
     if duration_seconds:
         body["duration_seconds"] = duration_seconds
-    with _client(transport) as client:
-        resp = client.post(f"{cfg.base_url}/v1/music/generations",
-                           json=body, headers=_headers(cfg))
-    if resp.status_code >= 400:
-        raise _provider_error(resp, "music")
-    ctype = resp.headers.get("content-type", "").split(";")[0].strip()
-    if ctype.startswith("audio/"):
-        return resp.content, ctype
-    return _job_from_payload(resp.json(), "music")
+    def _call():
+        with _client(transport) as client:
+            with client.stream(
+                    "POST", f"{cfg.base_url}/v1/music/generations",
+                    json=body, headers=_headers(cfg)) as resp:
+                if resp.status_code >= 400:
+                    resp.read()
+                    raise _provider_error(resp, "music")
+                ctype = resp.headers.get(
+                    "content-type", "").split(";")[0].strip()
+                if ctype.startswith("audio/"):
+                    return _read_capped(resp, "music"), ctype
+                resp.read()
+                return _job_from_payload(
+                    _json_payload(resp, "music"), "music")
+
+    return _send("music", _call)
 
 
 def _poll_path(cfg: GenConfig, provider_id: str) -> str:
@@ -257,36 +322,60 @@ def _poll_path(cfg: GenConfig, provider_id: str) -> str:
 
 
 def poll_job(cfg: GenConfig, provider_id: str, transport=None) -> ProviderJob:
-    with _client(transport) as client:
-        resp = client.get(_poll_path(cfg, provider_id), headers=_headers(cfg))
+    def _call():
+        with _client(transport) as client:
+            return client.get(_poll_path(cfg, provider_id),
+                              headers=_headers(cfg))
+
+    resp = _send(cfg.kind, _call)
     if resp.status_code >= 400:
         raise _provider_error(resp, cfg.kind)
-    return _job_from_payload(resp.json(), cfg.kind)
+    return _job_from_payload(_json_payload(resp, cfg.kind), cfg.kind)
 
 
 def fetch_content(cfg: GenConfig, job: ProviderJob,
                   transport=None) -> tuple[bytes, str]:
     """Download the finished media; magic-check before trusting it."""
     url = job.download_url or f"{_poll_path(cfg, job.provider_id)}/content"
-    # A provider-supplied download_url must stay https (or local http):
-    # never let a job payload bounce Sangam at an arbitrary http host.
-    parsed = urlparse(url)
-    if parsed.scheme == "http" and not is_local_url(url):
+    # P9-STRESS: a provider-supplied download_url is untrusted.
+    # Credentials go ONLY to the configured provider origin (exact
+    # scheme/host/port — a startswith check leaked the key to
+    # lookalike hosts like api.example.test.evil.test). Off-origin
+    # downloads must be https and never point at loopback/private
+    # hosts (SSRF via job payload).
+    parsed, base = urlparse(url), urlparse(cfg.base_url)
+    same_origin = (parsed.scheme, parsed.hostname, parsed.port) == \
+        (base.scheme, base.hostname, base.port)
+    if parsed.username or parsed.password:
         raise MediaGenError(
-            f"The {cfg.kind} provider returned a non-https download URL; "
-            "refusing to fetch it.")
-    headers = _headers(cfg) if url.startswith(cfg.base_url) else {}
-    with _client(transport) as client:
-        resp = client.get(url, headers=headers)
-    if resp.status_code >= 400:
-        raise _provider_error(resp, cfg.kind)
-    data = resp.content
-    if not data or len(data) > _MAX_MEDIA_BYTES:
+            f"The {cfg.kind} provider returned a download URL with "
+            "embedded credentials; refusing to fetch it.")
+    if not same_origin:
+        if parsed.scheme != "https":
+            raise MediaGenError(
+                f"The {cfg.kind} provider returned a non-https "
+                "download URL; refusing to fetch it.")
+        if is_local_url(url):
+            raise MediaGenError(
+                f"The {cfg.kind} provider returned a download URL "
+                "pointing at a local/private host; refusing to fetch it.")
+    headers = _headers(cfg) if same_origin else {}
+
+    def _call():
+        with _client(transport) as client:
+            with client.stream("GET", url, headers=headers) as resp:
+                if resp.status_code >= 400:
+                    resp.read()
+                    raise _provider_error(resp, cfg.kind)
+                mime = resp.headers.get(
+                    "content-type", "").split(";")[0].strip()
+                return _read_capped(resp, cfg.kind), mime
+
+    data, mime = _send(cfg.kind, _call)
+    if not data:
         raise MediaGenError(
-            f"The {cfg.kind} provider returned "
-            f"{'no media' if not data else 'media over the size limit'}; "
+            f"The {cfg.kind} provider returned no media; "
             "nothing was saved.")
-    mime = resp.headers.get("content-type", "").split(";")[0].strip()
     if cfg.kind == "video":
         if len(data) < 12 or data[4:8] != b"ftyp":
             raise MediaGenError(

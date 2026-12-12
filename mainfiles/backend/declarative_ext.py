@@ -216,13 +216,25 @@ async def load_filters(db: Any, user_id: str) -> list[dict[str, Any]]:
 async def save_actions_filters(db: Any, user_id: str, *,
                                actions: list[dict[str, Any]],
                                filters: list[dict[str, Any]]) -> dict[str, list]:
-    pref = await db.get(UserPreference, user_id)
-    values = await _settings_dict(db, user_id)
-    values["messageActions"] = json.dumps(actions)
-    values["inletFilters"] = json.dumps(filters)
-    if pref is None:
-        pref = UserPreference(user_id=user_id)
-        db.add(pref)
-    pref.settings_json = json.dumps(values)
-    await db.commit()
-    return {"actions": actions, "filters": filters}
+    from .settings_blob import (
+        SettingsBlobCorrupt,
+        parse_settings_blob,
+        settings_write_lock,
+    )
+
+    async with settings_write_lock(user_id):
+        pref = await db.get(UserPreference, user_id)
+        try:
+            values = parse_settings_blob(
+                getattr(pref, "settings_json", None) if pref else None,
+                for_write=True)
+        except SettingsBlobCorrupt as exc:
+            raise DeclarativeExtError(str(exc)) from None
+        values["messageActions"] = json.dumps(actions)
+        values["inletFilters"] = json.dumps(filters)
+        if pref is None:
+            pref = UserPreference(user_id=user_id)
+            db.add(pref)
+        pref.settings_json = json.dumps(values)
+        await db.commit()
+        return {"actions": actions, "filters": filters}

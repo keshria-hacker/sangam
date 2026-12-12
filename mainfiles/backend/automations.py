@@ -485,6 +485,8 @@ async def _check_value(auto: Any, db: Any, check: dict,
             cfg = json.loads(getattr(auto, "config_json", None) or "{}")
         except (ValueError, TypeError):
             cfg = {}
+        if not isinstance(cfg, dict):
+            cfg = {}
         zone = automation_zone(cfg.get("timezone")) or UTC
         day_start = datetime.now(zone).replace(
             hour=0, minute=0, second=0, microsecond=0)
@@ -509,7 +511,11 @@ def _extract(check: dict, value: str) -> str:
     pattern = check.get("extract_regex")
     if not pattern:
         return value
-    match = re.search(pattern, value, re.DOTALL)
+    try:
+        match = re.search(str(pattern)[:200], value, re.DOTALL)
+    except re.error as exc:
+        raise RuntimeError(
+            f"Check extract pattern is invalid: {exc}") from None
     if match is None:
         raise RuntimeError(
             "Check extract pattern did not match the observed value.")
@@ -608,7 +614,9 @@ async def execute_automation(auto: Any, db: Any) -> dict:
     try:
         config = json.loads(auto.config_json or "{}")
     except (ValueError, TypeError):
-        pass
+        config = {}
+    if not isinstance(config, dict):
+        config = {}  # corrupt shape must not crash the tick (P9-STRESS)
 
     run_id = f"run-{uuid.uuid4().hex[:12]}"
     user_id = getattr(auto, "user_id", None)
@@ -906,7 +914,10 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                       "manifest_findings": len(check["findings"]),
                       "brief": brief["brief"]}
         else:
-            return {"ok": False, "error": "Unknown action"}
+            # P9-STRESS: raise so the failure path records the run,
+            # notifies and advances next_run — returning here left a
+            # poison row due every tick, starving later automations.
+            raise RuntimeError(f"Unknown automation action: {auto_action!r}")
     except Exception as exc:
         detail = str(exc)[:500]
         # The session may be dirty from the failed action; roll it back
@@ -935,8 +946,11 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                     user_id=user_id)
         if auto_action != "briefing":
             target.last_run = datetime.now(UTC)
-            target.next_run = compute_next_run(
-                auto_trigger, expires_at, tz_name=config_timezone(config))
+        # next_run advances even for briefing (P9-STRESS): last_run is
+        # the digest window and stays put, but leaving next_run in the
+        # past re-fires a failing briefing every scheduler tick.
+        target.next_run = compute_next_run(
+            auto_trigger, expires_at, tz_name=config_timezone(config))
         # P7-10 history: the check state is NOT advanced on failure,
         # so a detected change retries instead of being lost.
         if hasattr(target, "total_runs"):

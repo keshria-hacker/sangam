@@ -336,7 +336,9 @@ def make_backend(name: str, access_token: str):
 
 def token_expired(token: dict, *, now: float | None = None) -> bool:
     expires = token.get("expires_at")
-    if not isinstance(expires, (int, float)) or expires <= 0:
+    if isinstance(expires, bool) or not isinstance(expires, (int, float)) \
+            or expires != expires or expires in (float("inf"), float("-inf")) \
+            or expires <= 0:
         return False
     # Legacy rows stored expires_in (a duration, small); only treat a
     # plausible epoch as an expiry.
@@ -367,12 +369,16 @@ def refresh_access_token(definition: Any, token: dict) -> dict | None:
     except Exception:  # noqa: BLE001 — refresh failure = reconnect prompt
         return None
     access = data.get("access_token") if isinstance(data, dict) else None
-    if not access:
+    if not access or not isinstance(access, str):
         return None
     updated = dict(token)
     updated["access_token"] = access
-    if data.get("refresh_token"):
+    if isinstance(data.get("refresh_token"), str) and data["refresh_token"]:
         updated["refresh_token"] = data["refresh_token"]
-    if data.get("expires_in"):
-        updated["expires_at"] = int(time.time()) + int(data["expires_in"])
+    expires_in = data.get("expires_in")
+    if isinstance(expires_in, (int, float)) \
+            and not isinstance(expires_in, bool) and expires_in > 0:
+        # Malformed expires_in (P9-STRESS) must not crash the caller;
+        # the fresh token still counts, expiry just stays unknown.
+        updated["expires_at"] = int(time.time()) + int(expires_in)
     return updated

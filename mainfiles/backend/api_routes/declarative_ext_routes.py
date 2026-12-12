@@ -43,8 +43,11 @@ async def put_actions_filters(payload: dict[str, Any],
         filters = validate_filters(payload.get("filters"))
     except DeclarativeExtError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return await save_actions_filters(db, user.id,
-                                      actions=actions, filters=filters)
+    try:
+        return await save_actions_filters(db, user.id,
+                                          actions=actions, filters=filters)
+    except DeclarativeExtError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @router.post("/ext/filters/preview")

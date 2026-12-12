@@ -373,7 +373,6 @@ async def gateway_chat_completions(  # noqa: PLR0915, PLR0912 — one linear req
         if replay is not None:
             return replay
     headers = await _rate_limit(request, user.id, "chat")
-    session_id, lease_token = _acquire_lease(request, user.id)
     resolved = await resolve_model(db, user.id, str(payload.get("model") or ""))
     resolved, headers = await _apply_affinity(
         request, db, user, str(payload.get("model") or ""), resolved, headers)
@@ -385,14 +384,13 @@ async def gateway_chat_completions(  # noqa: PLR0915, PLR0912 — one linear req
     if system_bits:
         messages = [{"role": "system", "content": "\n\n".join(system_bits)},
                     *messages]
-    try:
-        warnings = await _budget_precheck(db, user.id, resolved.model_id,
-                                          messages, params["max_tokens"])
-    except Exception:
-        _release_lease(user.id, session_id, lease_token)
-        raise
+    warnings = await _budget_precheck(db, user.id, resolved.model_id,
+                                      messages, params["max_tokens"])
     if warnings:
         headers = {**headers, "X-Sangam-Budget-Warning": " | ".join(warnings)[:500]}
+    # Lease last (P9-STRESS): every validation/budget failure above
+    # happens before the lease exists, so it can never leak.
+    session_id, lease_token = _acquire_lease(request, user.id)
 
     completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
     created = int(time.time())
@@ -944,7 +942,6 @@ async def _prepare_translated(request: Request, db: AsyncSession, user,
     """Rate-limit, resolve, budget-check one translated request.
     Returns (resolved, headers, make_stream)."""
     headers = await _rate_limit(request, user.id, bucket)
-    session_id, lease_token = _acquire_lease(request, user.id)
     resolved = await resolve_model(db, user.id, translated["model"])
     resolved, headers = await _apply_affinity(
         request, db, user, translated["model"], resolved, headers)
@@ -953,15 +950,12 @@ async def _prepare_translated(request: Request, db: AsyncSession, user,
         messages = [{"role": "system", "content": resolved.system_prompt},
                     *messages]
     params = translated["params"]
-    try:
-        warnings = await _budget_precheck(
-            db, user.id, resolved.model_id, messages, params["max_tokens"])
-    except Exception:
-        _release_lease(user.id, session_id, lease_token)
-        raise
+    warnings = await _budget_precheck(
+        db, user.id, resolved.model_id, messages, params["max_tokens"])
     if warnings:
         headers = {**headers,
                    "X-Sangam-Budget-Warning": " | ".join(warnings)[:500]}
+    session_id, lease_token = _acquire_lease(request, user.id)
 
     def make_stream():
         async def _leased():

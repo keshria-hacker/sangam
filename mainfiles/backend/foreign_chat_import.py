@@ -192,7 +192,10 @@ def _iso(value) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+        try:
+            parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+        except (OverflowError, ValueError):
+            return None
     return parsed
 
 
@@ -244,9 +247,14 @@ def _parse_chatgpt(data: list) -> ForeignImport:
         ordered.reverse()
         if not ordered:
             nodes = [n for n in mapping.values() if isinstance(n, dict)]
-            nodes.sort(key=lambda n: (
-                (n.get("message") or {}).get("create_time")
-                if isinstance(n.get("message"), dict) else None) or 0)
+            def _sort_key(n):
+                msg = n.get("message")
+                stamp = msg.get("create_time") if isinstance(msg, dict) \
+                    else None
+                return float(stamp) if isinstance(stamp, (int, float)) \
+                    and not isinstance(stamp, bool) else 0.0
+
+            nodes.sort(key=_sort_key)
             ordered = nodes
         messages: list[ImportedMessage] = []
         model = entry.get("default_model_slug") or ""

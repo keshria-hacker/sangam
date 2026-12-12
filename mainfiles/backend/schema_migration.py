@@ -579,6 +579,19 @@ def validate_setting_value(key: str, value) -> bool:
     return False
 
 
+#: Keys owned by backend surfaces, stored in the same blob but not in
+#: the frontend settings schema (P9-STRESS). Migration/PUT must carry
+#: them through verbatim — dropping them silently wiped the user's
+#: wordlist, message actions/filters and teaching profile on the
+#: first settings load/save after they were stored.
+INTERNAL_SETTINGS_KEYS = frozenset({
+    "userWordlist",       # writing dictionary (conn2_routes)
+    "messageActions",     # declarative extensions
+    "inletFilters",       # declarative extensions
+    "teaching_profile",   # learn/teaching_profile
+})
+
+
 def validate_settings(raw: dict) -> list[str]:
     """Names of known keys whose values fail schema validation.
 
@@ -624,7 +637,10 @@ def migrate_settings(raw: dict) -> tuple[dict, dict]:
             continue
         entry = SETTINGS_TABLE.get(key)
         if entry is None:
-            dropped.append(key)
+            if key in INTERNAL_SETTINGS_KEYS:
+                migrated[key] = value  # backend-owned; carry verbatim
+            else:
+                dropped.append(key)
             continue
         if entry["type"] == "multiselect" and isinstance(value, list):
             kept = [item for item in value if item in entry["options"]]

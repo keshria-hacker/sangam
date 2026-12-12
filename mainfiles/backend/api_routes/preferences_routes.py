@@ -38,13 +38,16 @@ from ..preferences import (
 from .common import router, visible_chat_scope
 
 
-async def _settings(db: AsyncSession, user_id: str) -> dict:
+async def _settings(db: AsyncSession, user_id: str,
+                    *, for_write: bool = False) -> dict:
+    from ..settings_blob import SettingsBlobCorrupt, parse_settings_blob
+
     pref = await db.get(UserPreference, user_id)
     try:
-        blob = json.loads(pref.settings_json) if pref and pref.settings_json else {}
-    except (ValueError, TypeError):
-        blob = {}
-    return blob if isinstance(blob, dict) else {}
+        return parse_settings_blob(
+            pref.settings_json if pref else None, for_write=for_write)
+    except SettingsBlobCorrupt as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 async def _save_settings(db: AsyncSession, user_id: str, blob: dict) -> None:
@@ -194,10 +197,13 @@ async def get_profile(db: AsyncSession = Depends(get_db),
 async def put_profile(payload: ProfileIn,
                       db: AsyncSession = Depends(get_db),
                       current_user=Depends(get_current_user)):
-    blob = await _settings(db, current_user.id)
-    blob.update(clean_profile(payload.model_dump()))
-    await _save_settings(db, current_user.id, blob)
-    return {**clean_profile(blob), "username": current_user.username}
+    from ..settings_blob import settings_write_lock
+
+    async with settings_write_lock(current_user.id):
+        blob = await _settings(db, current_user.id, for_write=True)
+        blob.update(clean_profile(payload.model_dump()))
+        await _save_settings(db, current_user.id, blob)
+        return {**clean_profile(blob), "username": current_user.username}
 
 
 # --------------------------------------------------------- retrieval tune
@@ -294,45 +300,46 @@ class PersonalizationIn(BaseModel):
 async def put_personalization(payload: PersonalizationIn,
                               db: AsyncSession = Depends(get_db),
                               current_user=Depends(get_current_user)):
-    """Validated, owner-scoped; CSS is sanitized before it is stored
-    and the response names anything removed — never silently."""
-    blob = await _settings(db, current_user.id)
-    removed: list[str] = []
-    if payload.variables is not None:
-        blob["userVariables"] = json.dumps(parse_user_variables(payload.variables))
-    if payload.label_overrides is not None:
-        blob["labelOverrides"] = json.dumps(parse_label_overrides(payload.label_overrides))
-    if payload.folder_defaults is not None:
-        blob["folderDefaults"] = json.dumps(parse_folder_defaults(payload.folder_defaults))
-    if payload.custom_css is not None:
-        blob["customCss"], removed = sanitize_custom_css(payload.custom_css)
-    for field, key in (("custom_css_enabled", "customCssEnabled"),
-                       ("browser_voice_input", "browserVoiceInput"),
-                       ("browser_voice_output", "browserVoiceOutput"),
-                       ("geolocation_enabled", "geolocationEnabled")):
-        value = getattr(payload, field)
-        if value is not None:
-            blob[key] = bool(value)
-    for field, key in (("follow_up_prompt", "followUpPrompt"),
-                       ("autocomplete_prompt", "autocompletePrompt"),
-                       ("home_location", "homeLocation"),
-                       ("default_image_model", "defaultImageModel")):
-        value = getattr(payload, field)
-        if value is not None:
-            blob[key] = value.strip()
-    if payload.web_search_provider is not None:
-        choice = payload.web_search_provider.strip().lower()
-        if choice not in ("auto", "duckduckgo", "tavily", "brave", "searxng"):
-            raise HTTPException(status_code=422, detail="Unknown search provider")
-        blob["webSearchProvider"] = choice
-    errors = validate_settings(blob)
-    if errors:
-        raise HTTPException(status_code=422,
-                            detail=f"Invalid settings for: {', '.join(errors)}")
-    await _save_settings(db, current_user.id, blob)
-    return {**_personalization_view(blob), "css_removed": removed}
+    from ..settings_blob import settings_write_lock
 
-
+    async with settings_write_lock(current_user.id):
+        """Validated, owner-scoped; CSS is sanitized before it is stored
+        and the response names anything removed — never silently."""
+        blob = await _settings(db, current_user.id, for_write=True)
+        removed: list[str] = []
+        if payload.variables is not None:
+            blob["userVariables"] = json.dumps(parse_user_variables(payload.variables))
+        if payload.label_overrides is not None:
+            blob["labelOverrides"] = json.dumps(parse_label_overrides(payload.label_overrides))
+        if payload.folder_defaults is not None:
+            blob["folderDefaults"] = json.dumps(parse_folder_defaults(payload.folder_defaults))
+        if payload.custom_css is not None:
+            blob["customCss"], removed = sanitize_custom_css(payload.custom_css)
+        for field, key in (("custom_css_enabled", "customCssEnabled"),
+                           ("browser_voice_input", "browserVoiceInput"),
+                           ("browser_voice_output", "browserVoiceOutput"),
+                           ("geolocation_enabled", "geolocationEnabled")):
+            value = getattr(payload, field)
+            if value is not None:
+                blob[key] = bool(value)
+        for field, key in (("follow_up_prompt", "followUpPrompt"),
+                           ("autocomplete_prompt", "autocompletePrompt"),
+                           ("home_location", "homeLocation"),
+                           ("default_image_model", "defaultImageModel")):
+            value = getattr(payload, field)
+            if value is not None:
+                blob[key] = value.strip()
+        if payload.web_search_provider is not None:
+            choice = payload.web_search_provider.strip().lower()
+            if choice not in ("auto", "duckduckgo", "tavily", "brave", "searxng"):
+                raise HTTPException(status_code=422, detail="Unknown search provider")
+            blob["webSearchProvider"] = choice
+        errors = validate_settings(blob)
+        if errors:
+            raise HTTPException(status_code=422,
+                                detail=f"Invalid settings for: {', '.join(errors)}")
+        await _save_settings(db, current_user.id, blob)
+        return {**_personalization_view(blob), "css_removed": removed}
 class PreviewIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
@@ -386,21 +393,24 @@ class DataImportIn(BaseModel):
 async def import_my_data(payload: DataImportIn,
                          db: AsyncSession = Depends(get_db),
                          current_user=Depends(get_current_user)):
-    """Restore allowlisted settings only; anything else is reported,
-    not silently applied. CSS is re-sanitized on the way in."""
-    blob = await _settings(db, current_user.id)
-    applied, skipped = [], []
-    for key, value in payload.settings.items():
-        if key not in IMPORTABLE_SETTING_KEYS:
-            skipped.append(key)
-            continue
-        if key == "customCss" and isinstance(value, str):
-            value, _ = sanitize_custom_css(value)
-        blob[key] = value
-        applied.append(key)
-    errors = validate_settings({k: blob[k] for k in applied})
-    if errors:
-        raise HTTPException(status_code=422,
-                            detail=f"Invalid settings for: {', '.join(errors)}")
-    await _save_settings(db, current_user.id, blob)
-    return {"applied": sorted(applied), "skipped": sorted(skipped)}
+    from ..settings_blob import settings_write_lock
+
+    async with settings_write_lock(current_user.id):
+        """Restore allowlisted settings only; anything else is reported,
+        not silently applied. CSS is re-sanitized on the way in."""
+        blob = await _settings(db, current_user.id, for_write=True)
+        applied, skipped = [], []
+        for key, value in payload.settings.items():
+            if key not in IMPORTABLE_SETTING_KEYS:
+                skipped.append(key)
+                continue
+            if key == "customCss" and isinstance(value, str):
+                value, _ = sanitize_custom_css(value)
+            blob[key] = value
+            applied.append(key)
+        errors = validate_settings({k: blob[k] for k in applied})
+        if errors:
+            raise HTTPException(status_code=422,
+                                detail=f"Invalid settings for: {', '.join(errors)}")
+        await _save_settings(db, current_user.id, blob)
+        return {"applied": sorted(applied), "skipped": sorted(skipped)}

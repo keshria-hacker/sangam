@@ -396,21 +396,24 @@ def _avatar_file(user_id: str):
 
 
 async def _set_avatar_marker(db: AsyncSession, user_id: str, value: str) -> None:
-    pref = await db.get(UserPreference, user_id)
-    if pref is None:
-        pref = UserPreference(user_id=user_id)
-        db.add(pref)
-    try:
-        blob = json.loads(pref.settings_json) if pref.settings_json else {}
-    except (ValueError, TypeError):
-        blob = {}
-    if not isinstance(blob, dict):
-        blob = {}
-    blob["profileAvatar"] = value
-    pref.settings_json = json.dumps(blob)
-    await db.commit()
+    from ..settings_blob import settings_write_lock
 
+    async with settings_write_lock(user_id):
+        pref = await db.get(UserPreference, user_id)
+        if pref is None:
+            pref = UserPreference(user_id=user_id)
+            db.add(pref)
+        from ..settings_blob import SettingsBlobCorrupt, parse_settings_blob
 
+        # Fail closed on a corrupt blob instead of wiping all settings
+        # to set one marker (P9-STRESS).
+        try:
+            blob = parse_settings_blob(pref.settings_json, for_write=True)
+        except SettingsBlobCorrupt as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        blob["profileAvatar"] = value
+        pref.settings_json = json.dumps(blob)
+        await db.commit()
 @router.post("/user/profile/avatar")
 async def upload_avatar(file: UploadFile = File(...),
                         db: AsyncSession = Depends(get_db),
