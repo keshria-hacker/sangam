@@ -5187,3 +5187,8 @@ Evidence `~/workspace/sangam-phase8/evidence/P8-CONN-1.md`. Routes 1243, Alembic
 ## Phase 8 P8-CODE-2 — C11 remainder (2026-12-12; HEAD `d8d7e49c`)
 
 Evidence `~/workspace/sangam-phase8/evidence/P8-CODE-2.md`. Merged 12 passed; routes 1250. Counts 729/4/0.
+
+
+## Phase 8 P8-EVAL-2 — eval/engine remainder (2026-12-12; HEAD `091729d6`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-EVAL-2.md`. Merged 15 passed; routes 1263. Counts 729/4/0.

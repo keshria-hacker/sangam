@@ -1669,6 +1669,19 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/code-agent/depth/machines` | Yes | SSH machine registry (key-path only) (Phase 8 P8-CODE-2) |
 | POST | `/api/code-agent/depth/machines` | Yes | Add SSH machine, passwords refused (Phase 8 P8-CODE-2) |
 | POST | `/api/code-agent/depth/helpers` | Yes | Code-graph/deploy/CI helper shapes (Phase 8 P8-CODE-2) |
+| POST | `/api/eval-suites/{suite_id}/temperature-fit` | Yes | Temperature fitting ECE/Brier/NLL (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/skill-gate` | Yes | Per-skill security+eval CI gate (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/corpus/import` | Yes | External corpus import to unapproved suite (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/visual-benchmark` | Yes | Visual-vs-text retrieval harness (Phase 8 P8-EVAL-2) |
+| GET | `/api/eval-depth/image-templates` | Yes | Image prompt template gallery (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/image-templates/{template_id}/render` | Yes | Render template preview (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/trained-models/train` | Yes | Training request (honest 422, no GPU training) (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/trained-models` | Yes | Register trained model/LoRA (Phase 8 P8-EVAL-2) |
+| GET | `/api/eval-depth/trained-models` | Yes | List trained models (Phase 8 P8-EVAL-2) |
+| PATCH | `/api/eval-depth/trained-models/{model_id}` | Yes | Edit trained model (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/trained-models/{model_id}/activate` | Yes | Activate/rollback trained model (Phase 8 P8-EVAL-2) |
+| DELETE | `/api/eval-depth/trained-models/{model_id}` | Yes | Delete trained model (Phase 8 P8-EVAL-2) |
+| GET | `/api/eval-depth/serving` | Yes | Trained-model serving view (Phase 8 P8-EVAL-2) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -3056,7 +3069,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 177 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 178 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3271,10 +3284,10 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1250 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250, 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **107 route
-modules**, **177 tables**, **59 Alembic revisions** (single head
-`p8conn1a2b3c4`), **383 test files**, **146 frontend JS modules**,
+**1263 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **108 route
+modules**, **178 tables**, **60 Alembic revisions** (single head
+`p8eval2a2b3c4`), **384 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
