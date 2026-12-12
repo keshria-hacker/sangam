@@ -55,6 +55,11 @@ class ConnectorDefinition:
     # routes answer 422 until a backend is wired to it.
     capabilities: list[str] = field(default_factory=list)
     source: str = "custom"  # "builtin" for the shipped definitions
+    # P8-CONN-2: provider quirks — scope parameter name (Slack uses
+    # user_scope) and extra authorize params (Google offline access,
+    # Notion owner=user). Values are fixed strings, never user input.
+    scope_param: str = "scope"
+    extra_authorize_params: dict[str, str] = field(default_factory=dict)
 
     @property
     def client_id(self) -> str:
@@ -73,6 +78,10 @@ _REGISTRY: dict[str, ConnectorDefinition] = {}
 
 
 def _builtins() -> list[ConnectorDefinition]:
+    # P8-CONN-2: every builtin now has a live data backend
+    # (connector_backends.py) behind the user's OWN OAuth app
+    # credentials (env vars below). Unconfigured = honest 422 on
+    # authorize and "Needs client credentials" in the UI.
     return [
         ConnectorDefinition(
             name="github", label="GitHub",
@@ -81,19 +90,56 @@ def _builtins() -> list[ConnectorDefinition]:
             scopes=["repo", "read:user"],
             client_id_env="OAUTH_GITHUB_CLIENT_ID",
             client_secret_env="OAUTH_GITHUB_CLIENT_SECRET",
-            permissions=["read", "write"], capabilities=[], source="builtin",
+            permissions=["read", "write"],
+            capabilities=["search", "read", "action"], source="builtin",
         ),
         ConnectorDefinition(
-            name="google", label="Google",
+            name="google", label="Google Drive & Gmail",
             authorize_url="https://accounts.google.com/o/oauth2/v2/auth",
             token_url="https://oauth2.googleapis.com/token",
-            scopes=["https://www.googleapis.com/auth/drive.readonly"],
+            scopes=["https://www.googleapis.com/auth/drive.readonly",
+                    "https://www.googleapis.com/auth/gmail.readonly",
+                    "https://www.googleapis.com/auth/calendar.readonly"],
             client_id_env="OAUTH_GOOGLE_CLIENT_ID",
             client_secret_env="OAUTH_GOOGLE_CLIENT_SECRET",
-            permissions=["read"], capabilities=[], source="builtin",
+            permissions=["read"], capabilities=["search", "read"],
+            source="builtin",
+            extra_authorize_params={"access_type": "offline",
+                                    "prompt": "consent"},
+        ),
+        ConnectorDefinition(
+            name="slack", label="Slack",
+            authorize_url="https://slack.com/oauth/v2/authorize",
+            token_url="https://slack.com/api/oauth.v2.access",
+            scopes=["search:read", "channels:history", "groups:history"],
+            client_id_env="OAUTH_SLACK_CLIENT_ID",
+            client_secret_env="OAUTH_SLACK_CLIENT_SECRET",
+            permissions=["read"], capabilities=["search", "read"],
+            source="builtin", scope_param="user_scope",
+        ),
+        ConnectorDefinition(
+            name="notion", label="Notion",
+            authorize_url="https://api.notion.com/v1/oauth/authorize",
+            token_url="https://api.notion.com/v1/oauth/token",
+            scopes=[],
+            client_id_env="OAUTH_NOTION_CLIENT_ID",
+            client_secret_env="OAUTH_NOTION_CLIENT_SECRET",
+            permissions=["read", "write"],
+            capabilities=["search", "read", "action"], source="builtin",
+            extra_authorize_params={"owner": "user"},
+        ),
+        ConnectorDefinition(
+            name="microsoft", label="Microsoft 365 (OneDrive & Outlook)",
+            authorize_url="https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+            token_url="https://login.microsoftonline.com/common/oauth2/v2.0/token",
+            scopes=["Files.Read", "Mail.Read", "Calendars.Read",
+                    "offline_access"],
+            client_id_env="OAUTH_MICROSOFT_CLIENT_ID",
+            client_secret_env="OAUTH_MICROSOFT_CLIENT_SECRET",
+            permissions=["read"], capabilities=["search", "read"],
+            source="builtin",
         ),
     ]
-
 
 def get_registry() -> dict[str, ConnectorDefinition]:
     if not _REGISTRY:
@@ -151,10 +197,12 @@ def authorize_url(definition: ConnectorDefinition, redirect_uri: str, state: str
     params = {
         "client_id": definition.client_id,
         "redirect_uri": redirect_uri,
-        "scope": " ".join(definition.scopes),
         "state": state,
         "response_type": "code",
+        **definition.extra_authorize_params,
     }
+    if definition.scopes:
+        params[definition.scope_param] = " ".join(definition.scopes)
     return f"{definition.authorize_url}?{urlencode(params)}"
 
 

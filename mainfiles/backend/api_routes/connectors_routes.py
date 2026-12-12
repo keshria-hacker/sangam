@@ -54,6 +54,7 @@ from ..connectors import (
     validate_manifest,
     verify_state,
 )
+from ..connector_backends import has_live_backend as _has_live_backend
 from ..contracts import redact_error_message
 from ..database import get_db
 from ..models import ProviderKey
@@ -81,7 +82,10 @@ def _connector_out(d, granted: list[str] | None, connected: bool) -> dict:
         "permissions": list(d.permissions or []),
         "granted_permissions": granted,
         "backend": ("mock" if get_mock_backend(d.name) is not None
-                    else "external" if d.source == "builtin" else "none"),
+                    else "live" if _has_live_backend(d.name) else "none"),
+        "setup_hint": (None if d.configured else
+                       f"Register your own {d.label} OAuth app and set "
+                       f"{d.client_id_env} and {d.client_secret_env}"),
     }
 
 
@@ -174,30 +178,52 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     from ..config import http_fetch_timeout
 
     try:
-        async with httpx.AsyncClient(timeout=http_fetch_timeout()) as client:
-            resp = await client.post(
-                definition.token_url,
-                data={
+        async with httpx.AsyncClient(timeout=http_fetch_timeout(),
+                                     follow_redirects=False) as client:
+            if name == "notion":
+                # Notion: HTTP Basic client auth + JSON body.
+                import base64
+
+                basic = base64.b64encode(
+                    f"{definition.client_id}:{definition.client_secret}"
+                    .encode()).decode()
+                resp = await client.post(
+                    definition.token_url,
+                    json={"grant_type": "authorization_code", "code": code,
+                          "redirect_uri": redirect_uri},
+                    headers={"Accept": "application/json",
+                             "Authorization": f"Basic {basic}",
+                             "Notion-Version": "2022-06-28"})
+            else:
+                data = {
                     "client_id": definition.client_id,
                     "client_secret": definition.client_secret,
                     "code": code,
                     "redirect_uri": redirect_uri,
                     "grant_type": "authorization_code",
-                },
-                headers={"Accept": "application/json"},
-            )
+                }
+                if definition.scopes:
+                    data["scope"] = " ".join(definition.scopes)
+                resp = await client.post(
+                    definition.token_url, data=data,
+                    headers={"Accept": "application/json"})
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Token exchange failed") from None
     if resp.status_code != 200:
         raise HTTPException(status_code=502, detail="Token exchange failed")
     token_data = resp.json()
+    # Slack nests the user token; everyone else is top-level.
+    if name == "slack" and isinstance(token_data.get("authed_user"), dict):
+        token_data = {**token_data, **token_data["authed_user"]}
     access = token_data.get("access_token")
     if not access:
         raise HTTPException(status_code=502, detail="Token exchange returned no access token")
     stored = json.dumps({
         "access_token": access,
         "refresh_token": token_data.get("refresh_token"),
-        "expires_at": token_data.get("expires_in"),
+        "expires_at": (int(__import__("time").time())
+                       + int(token_data["expires_in"]))
+                      if token_data.get("expires_in") else None,
         "token_type": token_data.get("token_type", "Bearer"),
         # Granted permissions (D-CONN-5): the full declared set at
         # connect time; narrowed only via PUT .../permissions.
@@ -318,3 +344,43 @@ async def connector_audit_route(name: str, db: AsyncSession = Depends(get_db),
     except ConnectorError as exc:
         raise _translate(exc) from exc
     return {"connector": name, "audit": rows}
+
+
+class ImportIn(BaseModel):
+    item_id: str
+
+
+@router.post("/connectors/{name}/import", status_code=201)
+async def import_connector_item(name: str, payload: ImportIn,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Cloud-picker import (P8-CONN-2): read one connected item and
+    save it as the caller's Knowledge file, indexed for chat Q&A.
+    Goes through connector_read, so permission/audit rules apply."""
+    import re as _re
+    import uuid as _uuid
+
+    try:
+        item = await connector_read(db, user.id, name, payload.item_id)
+    except ConnectorError as exc:
+        raise _translate(exc) from exc
+    from ..models import UploadedFile
+
+    title = _re.sub(r"[^A-Za-z0-9 _.-]+", "", item["title"]).strip()[:80] or "imported"
+    body = item.get("body") or ""
+    record = UploadedFile(
+        id=_uuid.uuid4().hex[:12], owner_id=user.id,
+        filename=f"{title}.txt", stored_path="", extension="txt",
+        size_bytes=len(body.encode()), extracted_text=body)
+    db.add(record)
+    await db.commit()
+    chunks = -1
+    if body.strip():
+        try:
+            from ..rag import index_document
+
+            chunks = index_document(record.id, body, record.filename)
+        except Exception:  # noqa: BLE001 — file saved; index is best-effort
+            chunks = -1
+    return {"file_id": record.id, "filename": record.filename,
+            "source": name, "chars": len(body), "indexed_chunks": chunks}

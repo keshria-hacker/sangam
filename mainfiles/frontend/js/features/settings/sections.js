@@ -327,6 +327,12 @@ export async function renderConnectorsSection(container) {
              role="group" aria-label="${escapeHtml(c.label)}">
           <span class="provider-label">${escapeHtml(c.label)}</span>
           <span class="provider-state ${c.connected ? 'online' : 'offline'}">${c.connected ? 'Connected' : (c.configured ? 'Ready to connect' : 'Needs client credentials')}</span>
+          ${!c.configured && c.setup_hint ? `<span class="settings-hint">${escapeHtml(c.setup_hint)}</span>` : ''}
+          ${c.connected ? `<span class="conn-search"><input class="provider-key-input" type="search"
+              data-conn-q="${escapeHtml(c.name)}" placeholder="Search ${escapeHtml(c.label)}…"
+              aria-label="Search ${escapeHtml(c.label)}">
+            <button type="button" class="btn-secondary conn-search-btn" data-name="${escapeHtml(c.name)}">Search</button></span>
+            <span data-conn-results="${escapeHtml(c.name)}"></span>` : ''}
           ${c.connected
             ? `<button type="button" class="btn-secondary conn-disconnect" data-name="${escapeHtml(c.name)}"
                        aria-label="Disconnect ${escapeHtml(c.label)}">Disconnect</button>`
@@ -352,6 +358,41 @@ export async function renderConnectorsSection(container) {
     if (retry.hidden && status.textContent === 'Loading connected services…') status.textContent = 'Connected services loaded.';
   });
   list.addEventListener('click', async (event) => {
+    const importBtn = event.target.closest('button[data-conn-import]');
+    if (importBtn) {
+      importBtn.disabled = true;
+      try {
+        const data = await (await apiPost(
+          `/connectors/${encodeURIComponent(importBtn.dataset.connImport)}/import`,
+          { item_id: importBtn.dataset.itemId })).json();
+        status.textContent = `Imported ${data.filename} into Knowledge.`;
+      } catch (err) {
+        status.textContent = `Import failed. ${err?.message || String(err)}`;
+        importBtn.disabled = false;
+      }
+      return;
+    }
+    const searchBtn = event.target.closest('button.conn-search-btn');
+    if (searchBtn) {
+      const name = searchBtn.dataset.name;
+      const q = list.querySelector(`[data-conn-q="${CSS.escape(name)}"]`)?.value || '';
+      const box = list.querySelector(`[data-conn-results="${CSS.escape(name)}"]`);
+      searchBtn.disabled = true;
+      try {
+        const data = await (await apiFetch(
+          `/connectors/${encodeURIComponent(name)}/search?q=${encodeURIComponent(q)}`)).json();
+        box.innerHTML = (data.results || []).length
+          ? data.results.map((r) => `<span class="settings-hint">${escapeHtml(r.title)}
+              <button type="button" class="btn-secondary btn-sm" data-conn-import="${escapeHtml(name)}"
+                data-item-id="${escapeHtml(r.id)}">Import</button></span>`).join('')
+          : '<span class="settings-hint">No results.</span>';
+      } catch (err) {
+        box.innerHTML = `<span class="settings-hint">Search failed. ${escapeHtml(err?.message || String(err))}</span>`;
+      } finally {
+        searchBtn.disabled = false;
+      }
+      return;
+    }
     const button = event.target.closest('button[data-name]');
     const name = button?.dataset.name;
     if (!name || pending.has(name)) return;

@@ -213,6 +213,7 @@ from .api_routes import calendar_routes  # noqa: F401 — P7-8 calendar core
 from .api_routes import email_routes  # noqa: F401 — P7-9 email inbox
 from .api_routes import prompts_routes  # noqa: F401 — SG-0722 personal prompt library
 from .api_routes import artifact_kv_routes  # noqa: F401 — P7-11 artifact KV storage
+from .api_routes import conn2_routes  # noqa: F401 — P8-CONN-2 dictionary/seeder/media-history/artifact-MCP
 from .api_routes import tools_routes  # noqa: F401 — P7-12 programmatic + OpenAPI tools
 from .api_routes import chat_depth_routes  # noqa: F401 — P7-13 background turns/fork tree/compact/follow-ups/tool search
 from .api_routes import distribution_routes  # noqa: F401 — P7-14 publish/embed/packages/annotation-eval

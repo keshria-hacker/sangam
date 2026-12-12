@@ -270,7 +270,8 @@ def test_install_lists_and_409_and_422(tmp_path, monkeypatch, mock_oauth_server)
     # Builtins are still listed with their declared permissions.
     github = next(c for c in r.json()["connectors"] if c["name"] == "github")
     assert github["source"] == "builtin" and github["permissions"] == ["read", "write"]
-    assert github["capabilities"] == []
+    # P8-CONN-2: builtins now declare live-backend capabilities.
+    assert github["capabilities"] == ["search", "read", "action"]
     # Re-install is a 409; a bad manifest is a 422 naming the reason.
     r = client.post("/api/connectors", json=_manifest(name, mock_oauth_server), headers=h)
     assert r.status_code == 409, r.text

@@ -288,6 +288,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       findBtn: find('chatFindBtn'),
       modelPicker: find('chatWorkspaceModel'),
       webSearch: find('chatWorkspaceWebSearch'),
+      answerQuery: find('chatAnswerQuery'),
       toolControl: find('chatWorkspaceToolControl'),
       disableTools: find('chatWorkspaceDisableTools'),
       toolSelection: find('chatWorkspaceToolSelection'),
@@ -3370,6 +3371,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(replyMedia ? { reply_media: replyMedia } : {}),
       ...(audioInput ? { audio_input: audioInput } : {}),
       ...(taskMode === 'analyze' ? { task_mode: taskMode } : {}),
+      ...(elements.answerQuery?.checked
+        ? { answer_mode: 'query' } : {}),
       // P7-6 mode dial bias for auto/combo/alias resolution.
       ...(['fast', 'think', 'heavy', 'analyze', 'research'].includes(routingMode)
         ? { routing_mode: routingMode } : {}),

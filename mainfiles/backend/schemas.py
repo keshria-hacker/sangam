@@ -136,6 +136,10 @@ class ChatStreamRequest(BaseModel):
     resume_prefix: str = Field(default="", max_length=100_000)
     output_style: Literal["normal", "concise", "adhd", "no-slop", "verbose", "teacher", "formal"] = "normal"
     task_mode: Literal["chat", "analyze"] = "chat"
+    # P8-CONN-2 query vs conversation: "query" = strict grounding
+    # (answer only from retrieved/attached sources, cite, admit gaps);
+    # "conversation" (default) = ordinary chat.
+    answer_mode: Literal["conversation", "query"] = "conversation"
     # P7-6 composer mode dial: biases auto/combo/alias resolution
     # (fast -> latency, think/heavy -> reasoning capability, research
     # -> citations/documents). Absent = no bias beyond the request.

@@ -441,6 +441,9 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
+          <label class="settings-hint" title="Query mode: answer only from your documents and sources, with citations. Off = normal conversation.">
+            <input type="checkbox" data-chat-field="chatAnswerQuery"> Query mode (sources only)
+          </label>
           <div class="composer-popover-wrap">
             <button class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
               <i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
@@ -535,6 +538,9 @@ if (location.protocol === 'file:') {
               </div>
               <label class="settings-hint">
                 <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
+              </label>
+              <label class="settings-hint" title="Query mode: answer only from your documents and sources, with citations. Off = normal conversation.">
+                <input type="checkbox" data-chat-field="chatAnswerQuery"> Query mode (sources only)
               </label>
               <label class="settings-hint" hidden data-chat-field="chatWorkspaceToolControl">
                 <input type="checkbox" data-chat-field="chatWorkspaceDisableTools"> Skip model tools for next reply

@@ -122,8 +122,33 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
         <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3>
           <button class="btn-secondary btn-sm" type="button" data-mj-refresh-all>Refresh</button>
         </div>
+        <label class="settings-hint">Search history
+          <input class="provider-key-input" type="search" data-media-history-q
+                 placeholder="Prompt, kind, or status…" aria-label="Search media history">
+        </label>
+        <div data-media-history role="status"></div>
         <div id="mjList" class="sg-gallery"></div>
       </section>`;
+  let historyTimer = null;
+  panel.querySelector('[data-media-history-q]')?.addEventListener('input', (event) => {
+    clearTimeout(historyTimer);
+    const q = event.target.value.trim();
+    const box = panel.querySelector('[data-media-history]');
+    if (!q) { box.innerHTML = ''; return; }
+    historyTimer = setTimeout(async () => {
+      try {
+        const data = await (await apiFetch(
+          `/media-history?q=${encodeURIComponent(q)}`)).json();
+        if (!panel.isConnected) return;
+        box.innerHTML = (data.items || []).length
+          ? `<p class="settings-hint">${data.count} matching item(s):</p>`
+            + data.items.map((i) => `<p class="settings-hint">${escapeHtml(i.kind)} · ${escapeHtml(i.status)} · ${escapeHtml(i.title)}</p>`).join('')
+          : '<p class="settings-hint">No history matches that search.</p>';
+      } catch {
+        if (panel.isConnected) box.innerHTML = '<p class="settings-hint">Could not search history.</p>';
+      }
+    }, 300);
+  });
   panel.addEventListener('click', (event) => {
     if (event.target.closest('[data-mj-create]')) goCreate();
     if (event.target.closest('[data-mj-retry]')) loadJobs(bodyEl);

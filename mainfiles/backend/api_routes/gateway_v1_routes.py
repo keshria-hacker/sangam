@@ -177,6 +177,70 @@ async def _budget_precheck(db: AsyncSession, user_id: str, model_id: str,
     return verdict.get("warnings") or []
 
 
+
+# ---------------------------------------------------------------------------
+# P8-CONN-2 session affinity: X-Session-Id pins virtual-model
+# resolution; X-Session-Exclusive: 1 takes an in-flight lease.
+# ---------------------------------------------------------------------------
+
+def _session_of(request: Request) -> str:
+    return (request.headers.get("x-session-id") or "").strip()[:200]
+
+
+def _acquire_lease(request: Request, user_id: str) -> tuple[str, str | None]:
+    from backend.session_affinity import acquire_lease
+
+    session_id = _session_of(request)
+    if not session_id or request.headers.get("x-session-exclusive") != "1":
+        return session_id, None
+    token = acquire_lease(user_id, session_id)
+    if token is None:
+        raise GatewayError(
+            409, "Another request holds the exclusive lease for this "
+            "session. Wait for it to finish or use a different "
+            "X-Session-Id.", code="session_lease_held",
+            type_="invalid_request_error")
+    return session_id, token
+
+
+def _release_lease(user_id: str, session_id: str, token: str | None) -> None:
+    from backend.session_affinity import release_lease
+
+    release_lease(user_id, session_id, token)
+
+
+async def _apply_affinity(request: Request, db: AsyncSession, user,
+                          requested: str, resolved, headers: dict):
+    """Pin/apply sticky resolution. Returns (resolved, headers)."""
+    from dataclasses import replace as _replace
+
+    from backend.session_affinity import clear_pin, get_pin, set_pin
+
+    session_id = _session_of(request)
+    if not session_id:
+        return resolved, headers
+    headers = {**headers, "X-Session-Id": session_id}
+    if resolved.kind == "model" and resolved.model_id == requested:
+        headers["X-Sangam-Session-Affinity"] = "exact"
+        return resolved, headers
+    pin = get_pin(user.id, session_id, requested)
+    if pin and pin != resolved.model_id:
+        try:
+            pinned = await resolve_model(db, user.id, pin)
+        except GatewayError:
+            clear_pin(user.id, session_id, requested)
+            set_pin(user.id, session_id, requested, resolved.model_id)
+            headers["X-Sangam-Session-Affinity"] = "repinned"
+            headers["X-Sangam-Resolved-Model"] = resolved.model_id
+            return resolved, headers
+        resolved = _replace(pinned, requested=requested, kind=resolved.kind)
+        headers["X-Sangam-Session-Affinity"] = "pinned"
+    else:
+        set_pin(user.id, session_id, requested, resolved.model_id)
+        headers["X-Sangam-Session-Affinity"] = "pinned" if pin else "new"
+    headers["X-Sangam-Resolved-Model"] = resolved.model_id
+    return resolved, headers
+
 # ---------------------------------------------------------------------------
 # Models
 # ---------------------------------------------------------------------------
@@ -309,10 +373,10 @@ async def gateway_chat_completions(  # noqa: PLR0915, PLR0912 — one linear req
         if replay is not None:
             return replay
     headers = await _rate_limit(request, user.id, "chat")
-    session_id = (request.headers.get("x-session-id") or "").strip()[:200]
-    if session_id:
-        headers = {**headers, "X-Session-Id": session_id}
+    session_id, lease_token = _acquire_lease(request, user.id)
     resolved = await resolve_model(db, user.id, str(payload.get("model") or ""))
+    resolved, headers = await _apply_affinity(
+        request, db, user, str(payload.get("model") or ""), resolved, headers)
     messages = normalize_messages(payload.get("messages"))
     tools, tool_choice = normalize_tools(payload)
     params = normalize_params(payload)
@@ -321,8 +385,12 @@ async def gateway_chat_completions(  # noqa: PLR0915, PLR0912 — one linear req
     if system_bits:
         messages = [{"role": "system", "content": "\n\n".join(system_bits)},
                     *messages]
-    warnings = await _budget_precheck(db, user.id, resolved.model_id,
-                                      messages, params["max_tokens"])
+    try:
+        warnings = await _budget_precheck(db, user.id, resolved.model_id,
+                                          messages, params["max_tokens"])
+    except Exception:
+        _release_lease(user.id, session_id, lease_token)
+        raise
     if warnings:
         headers = {**headers, "X-Sangam-Budget-Warning": " | ".join(warnings)[:500]}
 
@@ -330,14 +398,21 @@ async def gateway_chat_completions(  # noqa: PLR0915, PLR0912 — one linear req
     created = int(time.time())
 
     def make_stream():
-        return llm.stream_completion(
-            resolved.model_id, messages, db,
-            temperature=params["temperature"],
-            max_tokens=params["max_tokens"],
-            reasoning_effort=params["reasoning_effort"],
-            user_id=user.id, usage_modality="chat",
-            tools=tools, tool_choice=tool_choice,
-            sampling=params["sampling"])
+        async def _leased():
+            try:
+                async for chunk in llm.stream_completion(
+                        resolved.model_id, messages, db,
+                        temperature=params["temperature"],
+                        max_tokens=params["max_tokens"],
+                        reasoning_effort=params["reasoning_effort"],
+                        user_id=user.id, usage_modality="chat",
+                        tools=tools, tool_choice=tool_choice,
+                        sampling=params["sampling"]):
+                    yield chunk
+            finally:
+                _release_lease(user.id, session_id, lease_token)
+
+        return _leased()
 
     if not params["stream"]:
         try:
@@ -869,31 +944,41 @@ async def _prepare_translated(request: Request, db: AsyncSession, user,
     """Rate-limit, resolve, budget-check one translated request.
     Returns (resolved, headers, make_stream)."""
     headers = await _rate_limit(request, user.id, bucket)
-    session_id = (request.headers.get("x-session-id") or "").strip()[:200]
-    if session_id:
-        headers = {**headers, "X-Session-Id": session_id}
+    session_id, lease_token = _acquire_lease(request, user.id)
     resolved = await resolve_model(db, user.id, translated["model"])
+    resolved, headers = await _apply_affinity(
+        request, db, user, translated["model"], resolved, headers)
     messages = translated["messages"]
     if resolved.system_prompt:
         messages = [{"role": "system", "content": resolved.system_prompt},
                     *messages]
     params = translated["params"]
-    warnings = await _budget_precheck(
-        db, user.id, resolved.model_id, messages, params["max_tokens"])
+    try:
+        warnings = await _budget_precheck(
+            db, user.id, resolved.model_id, messages, params["max_tokens"])
+    except Exception:
+        _release_lease(user.id, session_id, lease_token)
+        raise
     if warnings:
         headers = {**headers,
                    "X-Sangam-Budget-Warning": " | ".join(warnings)[:500]}
 
     def make_stream():
-        return llm.stream_completion(
-            resolved.model_id, messages, db,
-            temperature=params["temperature"],
-            max_tokens=params["max_tokens"],
-            reasoning_effort=params["reasoning_effort"],
-            user_id=user.id, usage_modality="chat",
-            tools=translated["tools"],
-            tool_choice=translated["tool_choice"],
-            sampling=params["sampling"])
+        async def _leased():
+            try:
+                async for chunk in llm.stream_completion(
+                        resolved.model_id, messages, db,
+                        temperature=params["temperature"],
+                        max_tokens=params["max_tokens"],
+                        reasoning_effort=params["reasoning_effort"],
+                        user_id=user.id, usage_modality="chat",
+                        tool_choice=translated["tool_choice"],
+                        sampling=params["sampling"]):
+                    yield chunk
+            finally:
+                _release_lease(user.id, session_id, lease_token)
+
+        return _leased()
 
     return resolved, headers, make_stream
 

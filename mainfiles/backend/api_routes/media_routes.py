@@ -175,6 +175,36 @@ def read_media_items(media_json: str | None) -> list[dict]:
     return [item for item in attachments if isinstance(item, dict)] if isinstance(attachments, list) else []
 
 
+_GRID_ASK = None
+
+
+def _wants_grid(text: str) -> bool:
+    """Locate/point asks get the coordinate-grid copy automatically."""
+    global _GRID_ASK
+    if _GRID_ASK is None:
+        import re as _re
+
+        _GRID_ASK = _re.compile(
+            r"\b(where is|where are|locate|point to|point at|find the|"
+            r"which cell|grid|coordinates? of)\b", _re.I)
+    return bool(_GRID_ASK.search(text or ""))
+
+
+def _gridded_png(data: bytes) -> bytes | None:
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        from ..image_overlays import compute_grid, render_grid_png
+
+        with Image.open(BytesIO(data)) as image:
+            grid = compute_grid(image.size[0], image.size[1])
+        return render_grid_png(data, grid)
+    except Exception:  # noqa: BLE001 — original image is the fallback
+        return None
+
+
 def media_content_parts(
     media_json: str | None, text: str, *, byte_limit: int | None = None, image_limit: int = 10,
     vision_provider: str | None = None, allowed_mimes: frozenset[str] | None = None, max_image_edge: int | None = None,
@@ -224,6 +254,14 @@ def media_content_parts(
                         return None
             except (OSError, Image.DecompressionBombError):
                 return None
+        # P8-CONN-2: chat auto-uses the gridded copy when the ask is
+        # to locate/point at something in the image, so the model can
+        # answer with grid cells. Original bytes are never modified;
+        # any grid failure falls back to the original image.
+        if _wants_grid(text) and (allowed_mimes is None or "image/png" in allowed_mimes):
+            gridded = _gridded_png(data)
+            if gridded is not None and len(gridded) <= remaining:
+                data, mime = gridded, "image/png"
         remaining -= len(data)
         encoded = base64.b64encode(data).decode("ascii")
         parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}})

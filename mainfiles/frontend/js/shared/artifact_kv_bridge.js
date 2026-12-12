@@ -19,7 +19,7 @@
  * The page CSP is unchanged; the bridge needs no connect-src from
  * inside the frame.
  */
-import { apiDelete, apiGet, apiPut } from './http.js';
+import { apiDelete, apiGet, apiPost, apiPut } from './http.js';
 
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const MAX_VALUE_BYTES = 16 * 1024;
@@ -64,6 +64,13 @@ function bridgeScript(nonce) {
   };
   window.sangam = window.sangam || {};
   window.sangam.kv = kv;
+  // P8-CONN-2 live data: call an MCP tool the owner bound to this
+  // artifact. The parent/server enforce the binding; unbound = error.
+  window.sangam.mcp = {
+    call: function (server, tool, args) {
+      return call('mcp-call', String(server) + '/' + String(tool), args || {});
+    },
+  };
   window.sangamKV = kv;
 })();<\/script>`;
 }
@@ -114,10 +121,10 @@ export function attachArtifactKV(frame, artifactId, nonce) {
     }
     const { op, key, value } = data;
     try {
-      if (!['get', 'set', 'delete', 'list', 'clear'].includes(op)) {
+      if (!['get', 'set', 'delete', 'list', 'clear', 'mcp-call'].includes(op)) {
         throw new Error(`Unknown storage operation: ${String(op).slice(0, 32)}`);
       }
-      if (op !== 'clear' && op !== 'list' && !KEY_RE.test(key || '')) {
+      if (op !== 'clear' && op !== 'list' && op !== 'mcp-call' && !KEY_RE.test(key || '')) {
         throw new Error('Invalid storage key');
       }
       if (op === 'set') {
@@ -148,6 +155,17 @@ export function attachArtifactKV(frame, artifactId, nonce) {
           const prefix = typeof key === 'string' ? key.slice(0, 128) : '';
           result = await (await apiGet(
             `${base}${prefix ? `?prefix=${encodeURIComponent(prefix)}` : ''}`)).json();
+        } else if (op === 'mcp-call') {
+          const [server, ...rest] = String(key || '').split('/');
+          const tool = rest.join('/');
+          if (!server || !tool) throw new Error('mcp.call needs a server and tool');
+          const encodedArgs = JSON.stringify(value ?? {});
+          if (encodedArgs.length > MAX_VALUE_BYTES) {
+            throw new Error('Tool arguments are too large');
+          }
+          result = await (await apiPost(
+            `/artifacts/${encodeURIComponent(artifactId)}/mcp/call`,
+            { server, tool, arguments: value ?? {} })).json();
         } else {
           result = await (await apiDelete(base)).json();
         }

@@ -1233,6 +1233,17 @@ async def chat_stream(  # noqa: PLR0912
         except Exception as exc:  # noqa: BLE001 — never break chat for guidance errors
             logger.warning("Response intelligence analysis failed: %s", exc)
 
+    # P8-CONN-2 query mode: strict grounding instruction, injected
+    # after response-intelligence guidance so it wins on conflict.
+    if payload.answer_mode == "query":
+        messages.insert(0, {"role": "system", "content": (
+            "QUERY MODE (strict grounding): Answer ONLY from the "
+            "retrieved documents, attached files/notes, and web results "
+            "provided in this conversation. Cite the source for every "
+            "factual claim. If the sources do not contain the answer, "
+            "say exactly that the sources do not cover it — do not fill "
+            "gaps from general knowledge, and do not speculate.")})
+
     async def clear_retried_turn(session: AsyncSession) -> None:
         if payload.retry_attempt_id:
             await session.execute(delete(ChatTurnFailure).where(
