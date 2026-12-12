@@ -72,7 +72,7 @@
 │   │   ├── models.py           # SQLAlchemy ORM tables
 │   │   ├── schemas.py          # Pydantic request/response models
 │   │   ├── api.py              # API facade — mounts handlers from api_routes/
-│   │   ├── api_routes/         # 109 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
+│   │   ├── api_routes/         # 110 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
 │   │   │   ├── chat_stream_routes.py   # /chat/stream SSE pipeline
 │   │   │   ├── code_agent_routes.py    # /agent/*, /code-agent/*
 │   │   │   ├── crew_routes.py          # /crew/* (P3-16)
@@ -298,6 +298,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `devices_routes.py` | LAN pairing + devices (`/devices/*`); Phase 7 P7-2b adds request-bound QR pairing (`POST /devices/pairing/request`, public, secret/code + host approval) and same-origin frontend serving via LanGate |
 | `devqa_routes.py` | Dev & QA helpers (`/devqa/*`: node catalogue, workflow templates, spec checks, cassette replay) |
 | `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) + IR import/export + type catalogue (`/diagrams/types`, `/diagrams/import-ir`, `/diagrams/export-svg`, `/diagrams/export-png`) (Phase 3 P3-10) |
+| `posters_routes.py` | Design-by-hand poster export (`/posters/export-svg`, `/posters/export-png`); posters save/load as `poster` artifacts (Phase 10 P10-DESIGN) |
 | `document_capability_routes.py` | Document capabilities (`/documents/summarize`, extract-structured, compare, report, synthesize, segments) |
 | `engineering_routes.py` | Engineering pipelines (`/engineering/*`) |
 | `eval_routes.py` | Eval tasks + results (`/evals/*`) |
@@ -510,22 +511,22 @@ Settings categories/sections — the same pinning as the feature-tab count).
 |-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
 | **Work** | `work.*` | 10 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Quality & checks. |
-| **Create** | `create.*` | 9 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More): Documents, Image, Voice, Design, Media, Data, Diagrams, Writing, Motion. |
+| **Create** | `create.*` | 10 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More; P10-DESIGN added Poster): Documents, Image, Voice, Design, Poster, Media, Data, Diagrams, Writing, Motion. |
 | **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
 | **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 31 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 33 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
-**Feature tabs — 27** (`features/tabs/features.js`, one registry; a feature tab
+**Feature tabs — 29** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):
 
 | Destination | Feature tabs |
 |-------------|--------------|
-| Work (10) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Quality & checks |
-| Create (8) | Documents, Diagrams, Image, Voice, Design, Media, Multi-step media, Data |
+| Work (11) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Automations, Quality & checks |
+| Create (9) | Documents, Diagrams, Image, Voice, Design, Poster, Media, Multi-step media, Data |
 | Knowledge (3) | Files, Research, Projects |
 | Settings (1) | Models |
 | Library (5) | Skills, Tool servers, Extensions, Prompts, Reference |
@@ -541,7 +542,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 146 modules total (verified by
+feature owns its own DOM, state, and logic. 152 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1930,6 +1931,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/diagrams/export-svg` | Yes | Standalone SVG diagram export — no external refs, no `url()`, tokens resolved to concrete values (Phase 3 P3-10) |
 | POST | `/api/diagrams/export-png` | Yes | Standalone 2x PNG diagram export via Pillow (Phase 3 P3-10) |
 | POST | `/api/diagrams/story` | Yes | Diagram story (Phase D P3-70): dependency-first steps over architecture IR (cycle breaks recorded), narration, markdown, Manim scene code + storyboard passing the motion pipeline validators; honest 1920x1080 engine-required video block, no fake video |
+| POST | `/api/posters/export-svg` | Yes | Standalone SVG poster export — design JSON in, images embedded as data URIs, no external refs (Phase 10 P10-DESIGN) |
+| POST | `/api/posters/export-png` | Yes | PNG poster export at 1x/2x via Pillow from the same design JSON (Phase 10 P10-DESIGN) |
 | GET | `/api/figures/examples` | Yes | List built-in example figures (Phase 3 P3-23) |
 | GET | `/api/figures/examples/{slug}` | Yes | One built-in example figure (Phase 3 P3-23) |
 | POST | `/api/figures/validate` | Yes | Audit a figure model — intersections, readout/model agreement, label fit; returns the report (Phase 3 P3-23) |
@@ -3323,13 +3326,14 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-13 at Phase 9 close (`scripts/count_docs_numbers.py` +
-live-route walk):
-**1294 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289 → 1294, 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
+2026-12-13 at Phase 10 P10-DESIGN (`scripts/count_docs_numbers.py` +
+live-route walk; Phase 9 close was 1294 routes / 109 modules / 397 test
+files / 151 JS / 28 tabs / Create 9):
+**1296 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289 → 1294 → 1296, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **397 test files**, **151 frontend JS modules**,
-28 feature tabs, Work 11 sections, Create 9 sub-views, Knowledge 12,
+`p8agent2a2b3`), **398 test files**, **152 frontend JS modules**,
+29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema settings. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -3456,3 +3460,19 @@ subscription-as-API/stealth/proxies, lossy compression, bundled engines,
 diffusion model zoo, marketplace hosting. Deferred honestly per batch
 evidence (CalDAV, OTEL export, OpenSearch suggestions, quick-notes/
 activity-feed/GitHub-KB-sync follow-ups, podcast music beds).
+
+
+### Phase 10 — existence gaps (2026-12-13; in progress)
+
+- **P10-DESIGN canvas/poster design-by-hand:** Create → Poster
+  (`features/design/poster-canvas.js`) — poster/social/print sizes +
+  custom, text/shape/image layers (own files or bundled chalk
+  artwork; no remote URLs), drag/resize/rotate, layer list + reorder,
+  theme-token colours/fonts stored as concrete values, undo/redo,
+  starter layouts, save/load as owner-scoped versioned `poster`
+  artifacts (design JSON content, validated/canonicalised on
+  create/update/regenerate and in the agent `create_artifact` tool),
+  standalone SVG + Pillow PNG (1×/2×) export via
+  `backend/poster_design.py` + `posters_routes.py`. No AI needed;
+  no new table/migration. Counts stay **729/4/0**; i18n expansion
+  still held (new strings follow the feature-UI English house style).

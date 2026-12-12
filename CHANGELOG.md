@@ -5,6 +5,10 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 10 — existence gaps (2026-12-13; in progress)
+
+- **P10-DESIGN:** Create → Poster — make a poster by hand, no AI needed: poster/social/print sizes + custom, text/shape/picture layers (your files or Sangam chalk artwork), drag/resize/turn, layer list, undo/redo, starter layouts, save/load with version history, download PNG (1×/2×) or SVG. The agent can create posters too, editable by hand afterwards.
+
 ### Phase 9 — Refine more (2026-12-12/13; complete)
 
 - **P9-FUNC (`4cbb8dcc`):** everything-functional sweep — dead controls fixed.

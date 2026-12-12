@@ -83,6 +83,7 @@ from .api_routes.quality_routes import (  # noqa: F401
 # GET /models/hardware is not shadowed by GET /models/{provider}.
 from .api_routes import fit_routes  # noqa: F401
 from .api_routes import diagrams_routes  # noqa: F401
+from .api_routes import posters_routes  # noqa: F401  # P10-DESIGN: poster export
 from .api_routes import figures_routes  # noqa: F401  # P3-23: isometric explainer figures
 from .api_routes.automations_routes import (  # noqa: F401
     create_automation,

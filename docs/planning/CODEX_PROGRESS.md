@@ -5247,3 +5247,15 @@ Welcome-first chalk Krishna, paper theme, scenes default/devotional
 secondary, 22 scheduled languages (expansion held), n8n-class builder
 (A122 ideas only), agent 48 tools any model, non-AI completeness.
 Counts 729/4/0, local only.
+
+## Phase 10 P10-DESIGN — poster design-by-hand (2026-12-13; branch `p10-design`)
+
+Create → Poster canvas: sizes (Instagram square/portrait, story,
+Facebook/link, slide, A4, A5, custom), text/shape/image layers from
+own files or bundled chalk artwork (no remote URLs), drag/resize/
+rotate, layers + reorder/hide, token colours/fonts, undo/redo,
+starter layouts, save/load as `poster` artifacts (owner-scoped,
+versioned, design JSON validated everywhere incl. agent tool),
+SVG + PNG 1×/2× export. No new table/tool; routes 1294→1296,
+feature tabs 28→29, Create sub-views 9→10, JS 151→152.
+Counts 729/4/0, local only, coordinator merges.

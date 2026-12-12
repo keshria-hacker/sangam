@@ -20,7 +20,7 @@ from .document_capability import (
     extract_structured,
 )
 
-ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react", "spec", "figure", "sheet", "slides")
+ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react", "spec", "figure", "sheet", "slides", "poster")
 MAX_ARTIFACT_CONTENT_CHARS = 500_000
 
 _REACT_BANNED = (
@@ -209,6 +209,15 @@ def regenerate_content(artifact_type: str, current_content: str, *,
         from .isometric_figures import validate_figure_content
 
         return validate_figure_content(source)
+    if artifact_type == "poster":
+        # P10-DESIGN: a poster is its design JSON — re-validate and
+        # canonically re-serialize, like the figure model above.
+        from .poster_design import PosterDesignError, canonical_poster_content
+
+        try:
+            return canonical_poster_content(source)
+        except PosterDesignError as exc:
+            raise DocumentCapabilityError(str(exc)) from exc
     if artifact_type in ("code", "html", "design", "sheet", "slides"):
         if not (source or "").strip():
             raise DocumentCapabilityError(f"A {artifact_type} artifact needs non-empty content to regenerate.")

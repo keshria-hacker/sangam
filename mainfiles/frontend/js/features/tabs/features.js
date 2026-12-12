@@ -40,6 +40,7 @@ export const FEATURES = [
   { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              desc: 'Generate images with style presets; vary, upscale, inpaint.', load: async () => (await import('../image/image.js')).renderImageTab },
   { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         desc: 'Text-to-speech and speech-to-text playground.', load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
   { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
+  { id: 'create.poster',    dest: 'create', title: 'Poster',      icon: 'fa-image',              desc: 'Make a poster by hand — words, shapes, pictures; save and download PNG. No AI needed.', keywords: 'poster canvas design flyer social image make', load: async () => (await import('../design/poster-canvas.js')).renderPosterSection },
   { id: 'create.media',     dest: 'create', title: 'Video & audio', icon: 'fa-photo-film',       desc: 'Make video, music, voice-overs and transcripts, and track them here.', keywords: 'media jobs audio video track', load: async () => (await import('../media/media.js')).renderMediaTab },
   { id: 'create.studio',    dest: 'create', title: 'Multi-step media', icon: 'fa-clapperboard', desc: 'Chain image, audio and design steps into one job.', keywords: 'pipeline studio stages workflow', load: async () => (await import('../media/studio.js')).renderStudioSection },
   // REF-10 (D-REF-16-B / OQ-3): Data analysis promoted from a Create
@@ -86,6 +87,7 @@ const LEGACY_MAP = new Map([
   ['image',   'create.image'],
   ['voice',   'create.voice'],
   ['design',  'create.design'],
+  ['poster',  'create.poster'],
   ['skills',  'library.skills'],
   ['diagrams', 'create.diagrams'],
   ['calendar', 'work.calendar'],
