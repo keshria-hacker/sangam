@@ -1693,6 +1693,21 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/artifacts/{artifact_id}/mcp/bindings` | Yes | Bind MCP tool to artifact (consent) (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/mcp/call` | Yes | Artifact MCP call, bound tools only (Phase 8 P8-CONN-2) |
 | POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
+| GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/registry-freshness` | Yes | Local registry freshness (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/registry-freshness/refresh` | Yes | Reload local registry (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/model-skills` | Yes | Per-model skill bindings (Phase 8 P8-AGENT-2) |
+| PUT | `/api/agents/model-skills` | Yes | Save per-model skill binding (Phase 8 P8-AGENT-2) |
+| DELETE | `/api/agents/model-skills/{model_id}` | Yes | Delete per-model skill binding (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/route/dry-run` | Yes | Agent dry-route preview (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/code-review/two-axis` | Yes | Two-axis code review (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/{agent_id}/share` | Yes | Share agent by link / revoke (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/{agent_id}/diary` | Yes | Agent diary (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/{agent_id}/diary` | Yes | Add diary entry (Phase 8 P8-AGENT-2) |
+| DELETE | `/api/agents/{agent_id}/diary/{entry_id}` | Yes | Delete diary entry (Phase 8 P8-AGENT-2) |
+| GET | `/api/teams/council/lenses` | Yes | Council lens library (Phase 8 P8-AGENT-2) |
+| POST | `/api/teams/council/dry-route` | Yes | Council dry-route preview (Phase 8 P8-AGENT-2) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -3080,7 +3095,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 178 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 180 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3295,10 +3310,10 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1274 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274, 0 stale;
+**1289 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
-modules**, **178 tables**, **60 Alembic revisions** (single head
-`p8eval2a2b3c4`), **385 test files**, **146 frontend JS modules**,
+modules**, **180 tables**, **61 Alembic revisions** (single head
+`p8agent2a2b3`), **386 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
