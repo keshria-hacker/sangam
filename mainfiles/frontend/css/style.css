@@ -2255,6 +2255,27 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   padding: var(--space-5) var(--space-6);
 }
 
+/* P9-AGENT-LIVE: result card for a finished live action. */
+.tool-result-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  border-top: 1px solid var(--border-soft);
+  font-size: var(--text-meta);
+}
+.tool-result-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.tool-result-card .btn-secondary {
+  min-height: 36px;
+  flex: none;
+}
+.tool-result-open { margin-left: auto; }
+
 .tool-call-args code {
   font-family: var(--font-mono);
   font-size:var(--text-meta);

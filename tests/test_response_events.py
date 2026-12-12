@@ -355,7 +355,10 @@ class ProviderEventFacadeTests(unittest.IsolatedAsyncioTestCase):
                           capabilities=ModelCapabilities(tools=True))
 
         async def fake_stream(*args, **kwargs):
-            self.assertEqual([tool["function"]["name"] for tool in kwargs["tools"]], [arithmetic_tool.name])
+            # P9-AGENT-LIVE: tool-capable models are offered every
+            # enabled tool (no arithmetic-only carve-out).
+            self.assertIn(arithmetic_tool.name,
+                          [tool["function"]["name"] for tool in kwargs["tools"]])
             yield ProviderStreamChunk(
                 tool_calls=[{"id": "unavailable", "function": {"name": "unlisted_fixture", "arguments": {}}}],
                 finish_reason=FinishReason.TOOL, terminal=True,
@@ -382,7 +385,10 @@ class ProviderEventFacadeTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_stream(*args, **kwargs):
             self.assertEqual(kwargs["messages"][-1]["content"], augmented)
-            self.assertEqual([tool["function"]["name"] for tool in kwargs["tools"]], [arithmetic_tool.name])
+            # P9-AGENT-LIVE: tool-capable models are offered every
+            # enabled tool (no arithmetic-only carve-out).
+            self.assertIn(arithmetic_tool.name,
+                          [tool["function"]["name"] for tool in kwargs["tools"]])
             yield ProviderStreamChunk(text="Summary", finish_reason=FinishReason.STOP, terminal=True)
 
         with (patch.object(providers, "get_catalog_model", return_value=model),

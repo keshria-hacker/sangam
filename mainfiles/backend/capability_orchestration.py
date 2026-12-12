@@ -123,6 +123,86 @@ EXPLICIT_TOOL_KEYWORDS = {
         "write in your diary", "note in your diary",
         "save to your diary", "diary entry",
     ],
+    # P9-AGENT-LIVE feature tools: explicit phrases only, so signalless
+    # prompts offer none of them (tool-necessity stays exact).
+    "memory_save": [
+        "remember that", "remember this", "save to memory",
+        "save this to your memory",
+    ],
+    "memory_recall": [
+        "what do you remember", "what do you know about me",
+        "recall what", "from your memory",
+    ],
+    "knowledge_search": [
+        "search my knowledge", "search my documents",
+        "search my files for", "in my knowledge base",
+    ],
+    "search_chats": [
+        "search my chats", "find in my chats", "past chats about",
+        "search past chats",
+    ],
+    "create_note": [
+        "save a note", "create a note", "make a note", "write a note",
+        "note this down",
+    ],
+    "list_notes": [
+        "show my notes", "list my notes", "my notes",
+    ],
+    "create_artifact": [
+        "create a diagram", "make a diagram", "draw a diagram",
+        "create a document", "save as a document", "create a design",
+        "make a design", "create an artifact",
+    ],
+    "list_artifacts": [
+        "show my saved documents", "my saved documents",
+        "list my artifacts", "show my artifacts", "list my documents",
+    ],
+    "create_automation": [
+        "create an automation", "set up an automation",
+        "make an automation", "automate this",
+    ],
+    "list_automations": [
+        "list my automations", "show my automations", "my automations",
+        "list my workflows", "show my workflows",
+    ],
+    "add_life_entry": [
+        "add a reminder", "remind me to", "add an expense",
+        "log an expense", "add to my shopping list",
+    ],
+    "list_life_entries": [
+        "show my life entries", "my life entries", "list my reminders",
+        "show my reminders", "show my expenses",
+    ],
+    "budget_status": [
+        "budget status", "how much have i spent", "my spending",
+        "what is my budget", "show my budget",
+    ],
+    "list_models_status": [
+        "which models can use tools", "which models can drive",
+        "list my models", "which models do i have",
+    ],
+    "list_connectors_status": [
+        "list my connectors", "show my connectors", "my connectors",
+        "connected services",
+    ],
+    "list_agents_skills": [
+        "list my agents", "show my agents", "list my skills",
+        "my agents and skills",
+    ],
+    "speak_text": [
+        "read this aloud", "read it aloud", "speak this",
+        "say this out loud", "text to speech",
+    ],
+    "publish_artifact": [
+        "publish this artifact", "publish as a page",
+        "publish this document", "share this as a page",
+    ],
+    "create_eval_task": [
+        "create an eval", "make an eval task",
+    ],
+    "list_eval_tasks": [
+        "list my eval", "my eval tasks", "show my evals",
+    ],
 }
 
 # Direct answer triggers - questions that typically have direct answers
@@ -190,7 +270,7 @@ ARTIFACT_NOUNS = [
 # carry the decision; the mode stays a confidence signal, not a gate.
 CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
 
-# The 28 tools registered by tools/builtin.py — the whole vocabulary
+# The 48 tools registered by tools/builtin.py — the whole vocabulary
 # this module's heuristics know. D-AB-1 second amendment: the no-tool
 # branches offer [] for these, but pass through any enabled NON-builtin
 # tool (a custom/skill tool registered into the shared registry). The
@@ -217,6 +297,13 @@ BUILTIN_TOOL_NAMES = frozenset({
     # as "unknown" passthrough tools (Phase 8 milestone group 1).
     "git_status", "git_diff", "git_log", "git_commit",
     "ask_user", "wait_timer", "diary_write",
+    # P9-AGENT-LIVE feature tools — same leak if omitted.
+    "memory_recall", "memory_save", "knowledge_search", "search_chats",
+    "list_notes", "create_note", "list_artifacts", "create_artifact",
+    "list_automations", "create_automation", "list_life_entries",
+    "add_life_entry", "budget_status", "list_models_status",
+    "list_connectors_status", "list_agents_skills", "speak_text",
+    "publish_artifact", "list_eval_tasks", "create_eval_task",
 })
 
 
@@ -540,7 +627,16 @@ def capability_decide(
         r"\b(?:use (?:the )?calculator|verify (?:the |this )?calculation)\b", msg_lower
     )
     arithmetic_question = _contains_arithmetic(msg_lower)
-    if calculator and (explicit_calculation or arithmetic_question):
+    # P9-AGENT-LIVE: an explicit feature request ("add to my calendar
+    # on 2026-12-20") must not be hijacked by the date's arithmetic
+    # shape — the explicit tool branch below wins.
+    explicit_feature = any(
+        signals.get(f"explicit_{name}")
+        for name in EXPLICIT_TOOL_KEYWORDS
+        if name not in {"calculate_arithmetic", "create_bar_chart",
+                        "create_line_chart"})
+    if calculator and (explicit_calculation
+                       or (arithmetic_question and not explicit_feature)):
         return CapabilityDecision(
             capability_required="tool",
             tool_requirement="required",
@@ -597,10 +693,25 @@ def capability_decide(
     for _name in ("calendar_list_events", "calendar_create_event",
                   "email_list_messages", "email_create_draft",
                   "git_status", "git_diff", "git_log", "git_commit",
-                  "ask_user", "wait_timer", "diary_write"):
+                  "ask_user", "wait_timer", "diary_write",
+                  # P9-AGENT-LIVE feature tools.
+                  "memory_recall", "memory_save", "knowledge_search",
+                  "search_chats", "list_notes", "create_note",
+                  "list_artifacts", "create_artifact", "list_automations",
+                  "create_automation", "list_life_entries",
+                  "add_life_entry", "budget_status", "list_models_status",
+                  "list_connectors_status", "list_agents_skills",
+                  "speak_text", "publish_artifact", "list_eval_tasks",
+                  "create_eval_task"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
+
+    # "Read this aloud" is speech, not a file read: the generic
+    # read_file keyword ("read ") must not ride along.
+    if "speak_text" in explicit_tool_names and "read_file" in explicit_tool_names:
+        explicit_tools = [t for t in explicit_tools if t.name != "read_file"]
+        explicit_tool_names.remove("read_file")
 
     if explicit_tools:
         # Determine capability type based on which tool was explicitly requested

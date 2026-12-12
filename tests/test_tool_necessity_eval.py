@@ -36,12 +36,12 @@ def test_eval_clears_all_thresholds():
 
 
 def test_eval_covers_the_whole_set():
-    assert len(EVAL_CASES) == 58
+    assert len(EVAL_CASES) == 78  # 58 + P9-AGENT-LIVE feature x20
     result = evaluate_tool_necessity()
-    assert result["need_total"] == 58
+    assert result["need_total"] == 78
     # 5 code/artifact cases measure need only (selection N/A by design).
-    assert result["selection_total"] == 53
-    assert len(result["rows"]) == 58
+    assert result["selection_total"] == 73  # 53 + 20 feature cases
+    assert len(result["rows"]) == 78
 
 
 def test_no_tool_slice_offers_nothing():
@@ -148,6 +148,7 @@ def test_builtin_tool_names_match_the_registered_builtins():
         write_file_tool,
     )
     from backend.tools.calculator import arithmetic_tool
+    from backend.tools.feature_tools import FEATURE_TOOLS
     from backend.tools.charts import bar_chart_tool, line_chart_tool
 
     assert {t.name for t in (
@@ -160,7 +161,9 @@ def test_builtin_tool_names_match_the_registered_builtins():
         calendar_update_event_tool, calendar_delete_event_tool,
         email_list_messages_tool, email_read_message_tool,
         email_create_draft_tool, programmatic_tools_tool,
-        # P8-CODE-1 git x4 + P8-AGENT-2 x3 (28 total)
+        # P8-CODE-1 git x4 + P8-AGENT-2 x3 (28)
         git_status_tool, git_diff_tool, git_log_tool, git_commit_tool,
         ask_user_tool, wait_timer_tool, diary_write_tool,
+        # P9-AGENT-LIVE feature tools x20 (48 total)
+        *FEATURE_TOOLS,
     )} == set(BUILTIN_TOOL_NAMES)

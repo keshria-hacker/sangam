@@ -152,6 +152,11 @@ Rules:
 2. Don't call tools for things you already know or that don't need them.
 3. After gathering what you need, give a clear, direct answer.
 4. If a tool fails, try a different approach or explain the limitation.
+5. You can perform Sangam features live (calendar, notes, documents,
+   diagrams, automations, memory, life entries, publish, voice...).
+   Writes ask the user first. If you cannot call tools natively,
+   emit a fenced sangam-tool JSON block:
+   {"tool": "<name>", "arguments": {...}} and Sangam will run it.
 """
 
 CODE_AGENT_TOOLS = ["list_files", "read_file", "write_file", "edit_file",
@@ -173,7 +178,17 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "calendar_list_events", "calendar_create_event",
                     "calendar_update_event", "calendar_delete_event",  # P7-8
                     "email_list_messages", "email_read_message",
-                    "email_create_draft"]  # P7-9 (no send tool, by design)
+                    "email_create_draft",  # P7-9 (no send tool, by design)
+                    # P9-AGENT-LIVE: every feature area, live via tools
+                    # (writes ask-tier; see permission_policy).
+                    "memory_recall", "memory_save", "knowledge_search",
+                    "search_chats", "list_notes", "create_note",
+                    "list_artifacts", "create_artifact",
+                    "list_automations", "create_automation",
+                    "list_life_entries", "add_life_entry", "budget_status",
+                    "list_models_status", "list_connectors_status",
+                    "list_agents_skills", "speak_text", "publish_artifact",
+                    "list_eval_tasks", "create_eval_task"]
 
 
 @dataclass
@@ -898,6 +913,28 @@ async def run_agent(task: str, model_id: str, db: Any,
         msg = _field(choice, "message", {}) or {}
         text = _field(msg, "content") or ""
         tool_calls = _field(msg, "tool_calls") or []
+        if not tool_calls and text:
+            # P9-AGENT-LIVE structured fallback: a model without
+            # native tool calling answers with a sangam-tool
+            # directive; run it through the same gates as a native
+            # call. Unoffered/malformed directives never execute.
+            from .tools.structured_fallback import parse_tool_directives
+
+            _offered = {
+                entry.get("function", {}).get("name")
+                for entry in tools or [] if isinstance(entry, dict)}
+            _directives, _cleaned = parse_tool_directives(
+                text, {name for name in _offered if name})
+            if _directives:
+                text = _cleaned
+                tool_calls = [{
+                    "id": f"fallback-{index}",
+                    "type": "function",
+                    "function": {
+                        "name": directive["name"],
+                        "arguments": json.dumps(directive["arguments"]),
+                    },
+                } for index, directive in enumerate(_directives)]
         finish_reason = _field(choice, "finish_reason")
         # Real provider usage — never the old len(text)//4 estimate.
         latest_known = meter.add(extract_usage(resp))

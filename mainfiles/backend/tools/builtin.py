@@ -27,6 +27,7 @@ from backend.motion_explainer import (
 from ..config import settings
 from ..feature_flags import is_enabled
 from .calculator import arithmetic_tool
+from .feature_tools import FEATURE_TOOLS
 from .charts import bar_chart_tool, line_chart_tool
 from .registry import registry
 from .schemas import ToolDefinition
@@ -484,6 +485,9 @@ def register_builtin_tools() -> None:
     registry.register(ask_user_tool)
     registry.register(wait_timer_tool)
     registry.register(diary_write_tool)
+    # P9-AGENT-LIVE: every Sangam feature area, live via tools.
+    for _feature_tool in FEATURE_TOOLS:
+        registry.register(_feature_tool)
 
 
 

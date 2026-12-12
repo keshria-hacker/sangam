@@ -143,6 +143,27 @@ EVAL_CASES: list[EvalCase] = [
     EvalCase(prompt="Help me debug this error in my code", need="possible", selection_applies=False),
     EvalCase(prompt="Write a project status report", need="possible", selection_applies=False),
     EvalCase(prompt="Create a landing page for my bakery", need="possible", selection_applies=False),
+    # --- P9-AGENT-LIVE feature tools: explicit action, exact tool ---
+    _case("Remember that my sister lives in Pune", "likely", {"memory_save"}, {"memory_save"}),
+    _case("What do you remember about my sister?", "likely", {"memory_recall"}, {"memory_recall"}),
+    _case("Search my knowledge for the tax notes", "likely", {"knowledge_search"}, {"knowledge_search"}),
+    _case("Search my chats for the budget discussion", "likely", {"search_chats"}, {"search_chats"}),
+    _case("Save a note about the dentist appointment", "likely", {"create_note"}, {"create_note"}),
+    _case("Show my notes", "likely", {"list_notes"}, {"list_notes"}),
+    _case("Create a diagram of the login flow", "likely", {"create_artifact"}, {"create_artifact"}),
+    _case("Show my saved documents", "likely", {"list_artifacts"}, {"list_artifacts"}),
+    _case("Create an automation that runs every morning", "likely", {"create_automation"}, {"create_automation"}),
+    _case("List my automations", "likely", {"list_automations"}, {"list_automations"}),
+    _case("Add a reminder to buy milk tomorrow", "likely", {"add_life_entry"}, {"add_life_entry"}),
+    _case("Show my life entries", "likely", {"list_life_entries"}, {"list_life_entries"}),
+    _case("What is my budget status?", "likely", {"budget_status"}, {"budget_status"}),
+    _case("Which models can use tools?", "likely", {"list_models_status"}, {"list_models_status"}),
+    _case("List my connectors", "likely", {"list_connectors_status"}, {"list_connectors_status"}),
+    _case("List my agents and skills", "likely", {"list_agents_skills"}, {"list_agents_skills"}),
+    _case("Read this aloud please: hello everyone", "likely", {"speak_text"}, {"speak_text"}),
+    _case("Publish this artifact as a page", "likely", {"publish_artifact"}, {"publish_artifact"}),
+    _case("Create an eval task for summarising", "likely", {"create_eval_task"}, {"create_eval_task"}),
+    _case("List my eval tasks", "likely", {"list_eval_tasks"}, {"list_eval_tasks"}),
 ]
 
 

@@ -46,6 +46,9 @@ def mock_model_info() -> ModelInfo:
         provider_id="mock",
         provider_label="Mock",
         litellm_id="mock/smoke-test",
+        # P9-AGENT-LIVE: the mock can drive tools in chat too
+        # (scripted directives), so probes exercise the live path.
+        supports_tools=True,
     )
 
 
@@ -108,13 +111,39 @@ class MockProvider(BaseProvider):
         last_user = ""
         for m in reversed(messages or []):
             if m.get("role") == "user":
-                last_user = str(m.get("content", ""))[:200]
+                last_user = str(m.get("content", ""))
                 break
-        reply = (
-            "Smoke test reply. You said: "
-            + (last_user or "(no message)")
-            + " This is a canned mock-provider response."
-        )
+        # P9-AGENT-LIVE: scripted chat tool calls. When tools are
+        # offered and the user message carries a JSON directive
+        # ({"tool": ..., "arguments": {...}} or {"tools": [...]}),
+        # emit those calls for offered tools only — the deterministic
+        # probe surface for "agent performs features live". After a
+        # tool result is in the history, answer in plain text.
+        offered = _offered_tool_names(kwargs.get("tools"))
+        already_ran = any(m.get("role") == "tool" for m in messages or [])
+        if offered and not already_ran:
+            directives = _extract_tool_directives(last_user, offered)
+            if directives:
+                from backend.response_events import FinishReason
+
+                yield ProviderStreamChunk(
+                    text="Doing that now.",
+                    tool_calls=[{
+                        "id": f"call-mock-{index + 1}-{uuid.uuid4().hex[:8]}",
+                        "type": "function",
+                        "function": {"name": name,
+                                     "arguments": json.dumps(args)},
+                    } for index, (name, args) in enumerate(directives)],
+                    finish_reason=FinishReason.TOOL, terminal=True)
+                return
+        if already_ran:
+            reply = "Done. I performed the requested actions in Sangam."
+        else:
+            reply = (
+                "Smoke test reply. You said: "
+                + (last_user[:200] or "(no message)")
+                + " This is a canned mock-provider response."
+            )
         # Yield in small chunks to exercise the streaming path.
         for i in range(0, len(reply), 24):
             yield ProviderStreamChunk(text=reply[i : i + 24])
@@ -401,3 +430,55 @@ def get_mock_provider() -> MockProvider:
             litellm_prefix="mock/",
         ))
     return _MOCK_PROVIDER
+
+
+def _extract_tool_directives(task: str, offered: set[str]) -> list[tuple[str, dict]]:
+    """All ``{"tool"/"tools": ...}`` directives naming offered tools.
+
+    Brace-matching respects JSON strings so nested argument objects
+    and escaped newlines survive. Unoffered tools never emit.
+    """
+    directives: list[tuple[str, dict]] = []
+    for start, char in enumerate(task or ""):
+        if char != "{":
+            continue
+        depth = 0
+        in_string = False
+        escaped = False
+        for end in range(start, len(task)):
+            ch = task[end]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_string = False
+                continue
+            if ch == '"':
+                in_string = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        payload = json.loads(task[start:end + 1])
+                    except (ValueError, TypeError):
+                        break
+                    items = []
+                    if isinstance(payload, dict):
+                        if isinstance(payload.get("tools"), list):
+                            items = payload["tools"]
+                        elif payload.get("tool"):
+                            items = [payload]
+                    for item in items:
+                        if (isinstance(item, dict)
+                                and item.get("tool") in offered
+                                and isinstance(item.get("arguments"), dict)):
+                            directives.append(
+                                (str(item["tool"]), item["arguments"]))
+                    if directives:
+                        return directives
+                    break
+    return directives

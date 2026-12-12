@@ -102,7 +102,11 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      "calendar_create_event", "calendar_update_event",
      "calendar_delete_event",  # P7-8: calendar writes ask
      "email_list_messages", "email_read_message",
-     "email_create_draft"}  # P7-9: inbox reads + draft ask; no send tool
+     "email_create_draft",  # P7-9: inbox reads + draft ask; no send tool
+     # P9-AGENT-LIVE: feature writes ask (publish/spend included).
+     "memory_save", "create_note", "create_artifact",
+     "create_automation", "add_life_entry", "speak_text",
+     "publish_artifact", "create_eval_task"}
 )
 
 
@@ -135,6 +139,19 @@ PERMISSION_MATRIX: dict[str, str] = {
     "run_programmatic_tools": "allow",  # P7-10: safe tools only
     "ask_user": "allow",  # P8-AGENT-2: the user answering IS the gate
     "wait_timer": "allow",  # P8-AGENT-2: a bounded pause, no side effects
+    # P9-AGENT-LIVE feature reads — owner-scoped, no side effects.
+    "memory_recall": "allow",
+    "knowledge_search": "allow",
+    "search_chats": "allow",
+    "list_notes": "allow",
+    "list_artifacts": "allow",
+    "list_automations": "allow",
+    "list_life_entries": "allow",
+    "budget_status": "allow",
+    "list_models_status": "allow",
+    "list_connectors_status": "allow",
+    "list_agents_skills": "allow",
+    "list_eval_tasks": "allow",
     # Sensitive / irreversible — ask.
     "write_file": "ask",
     "edit_file": "ask",
@@ -150,6 +167,15 @@ PERMISSION_MATRIX: dict[str, str] = {
     "email_read_message": "ask",
     "email_create_draft": "ask",  # draft only; sending is user-only
     "diary_write": "ask",  # P8-AGENT-2: writes persist across runs
+    # P9-AGENT-LIVE feature writes — persist, publish or spend: ask.
+    "memory_save": "ask",
+    "create_note": "ask",
+    "create_artifact": "ask",
+    "create_automation": "ask",
+    "add_life_entry": "ask",
+    "speak_text": "ask",
+    "publish_artifact": "ask",
+    "create_eval_task": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

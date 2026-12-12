@@ -944,7 +944,7 @@ def test_skill_index_check_passes():
 
 
 def test_tool_surface_minimalism_check():
-    """D-P321-5: pi ships four built-in tools; Sangam ships 28.
+    """D-P321-5: pi ships four built-in tools; Sangam ships 48.
     No tool is stripped — but the loops' offered sets must stay
     subsets of the registry, and the registry count is recorded
     here so the surface cannot grow silently past review."""
@@ -964,8 +964,14 @@ def test_tool_surface_minimalism_check():
     # (agent-in-chat; diary ask-tier). Reviewed Phase 8 FIX-1:
     # result schemas, audit verdicts, capability routing and
     # permission tiers registered for all seven.
+    # P9-AGENT-LIVE: 28 -> 48 — twenty feature tools so any capable
+    # model performs every Sangam area live (memory, knowledge,
+    # notes, artifacts/diagrams/design, automations, life, budgets,
+    # models, connectors, agents/skills, voice, publish, evals);
+    # reads owner-scoped allow-tier, writes ask-tier, schemas/audit/
+    # routing registered for all twenty. Reviewed.
     names = set(default_registry.names())
-    assert len(names) == 28
+    assert len(names) == 48
     assert set(CHAT_AGENT_TOOLS) <= names
     assert set(CODE_AGENT_TOOLS) <= names
     assert set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS) <= names

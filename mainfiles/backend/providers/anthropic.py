@@ -10,7 +10,6 @@ import httpx
 from backend.http_client import async_client
 
 from backend.response_events import FinishReason, ModelCapabilities, normalize_finish_reason, normalize_usage
-from backend.tools.charts import CHART_MIMES
 
 from .base import BaseProvider, ModelInfo, ProviderStreamChunk, iter_json_sse, parse_litellm_stream_chunk
 from .resilience import (
@@ -102,7 +101,9 @@ def anthropic_chat_capabilities(
     if efforts := anthropic_chat_efforts(model_id):
         capabilities.reasoning = True
         capabilities.reasoning_efforts = list(efforts)
-        capabilities.tools = False
+        # P9-AGENT-LIVE: native Claude tool use covers every offered
+        # Sangam tool, not charts only.
+        capabilities.tools = True
         capabilities.chart_tools = True
     capabilities.max_output_tokens = anthropic_chat_output_limit(model_id, capabilities.max_output_tokens)
     capabilities.auto_reply_tokens = anthropic_chat_auto_reply_tokens(model_id)
@@ -137,9 +138,13 @@ def _native_messages(messages: list[dict]) -> list[dict] | None:
 
 
 class _ChartContinuation:
-    """Reassemble content blocks for one server-owned Claude tool round."""
+    """Reassemble content blocks for one server-owned Claude tool round.
 
-    def __init__(self, tool_name: str):
+    P9-AGENT-LIVE: ``tool_name`` is the set of offered tool names
+    (a single string still works for the chart-only callers/tests).
+    """
+
+    def __init__(self, tool_name):
         self.tool_name = tool_name
         self.pending: dict[int, dict] = {}
         self.completed: dict[int, dict] = {}
@@ -197,10 +202,11 @@ class _ChartContinuation:
                         raise ValueError("Claude returned an incomplete redacted thinking block")
                 case "tool_use":
                     name, call_id, arguments = block.get("name"), block.get("id"), block.get("input")
-                    if name != self.tool_name or not isinstance(call_id, str) or not call_id or call_id in ids:
-                        raise ValueError("Claude requested an unavailable chart tool")
+                    offered = {self.tool_name} if isinstance(self.tool_name, str) else set(self.tool_name)
+                    if name not in offered or not isinstance(call_id, str) or not call_id or call_id in ids:
+                        raise ValueError("Claude requested an unavailable tool")
                     if not isinstance(arguments, dict):
-                        raise ValueError("Claude returned invalid chart input")
+                        raise ValueError("Claude returned invalid tool input")
                     ids.add(call_id)
                     tool_calls.append({"index": len(tool_calls), "id": call_id,
                                        "function": {"name": name, "arguments": arguments}})
@@ -209,12 +215,12 @@ class _ChartContinuation:
                 case _:
                     raise ValueError("Claude returned an unsupported tool-round block")
         if not tool_calls:
-            raise ValueError("Claude returned a tool stop without a chart request")
+            raise ValueError("Claude returned a tool stop without a tool request")
         return blocks, tool_calls
 
 
 async def _claude_stream_chunks(
-    response: httpx.Response, *, chart_tool_name: str | None = None,
+    response: httpx.Response, *, chart_tool_name=None,
 ) -> AsyncIterator[ProviderStreamChunk]:
     usage: dict = {}
     stop_reason = None
@@ -278,7 +284,7 @@ async def _claude_stream_chunks(
             )
             if reason == FinishReason.TOOL:
                 if continuation is None:
-                    raise ValueError("Claude requested a tool without a chart request")
+                    raise ValueError("Claude requested a tool that was not offered")
                 blocks, tool_calls = continuation.finish()
             else:
                 blocks, tool_calls = None, None
@@ -356,11 +362,14 @@ class AnthropicProvider(BaseProvider):
         include_metadata = bool(kwargs.get("include_metadata"))
         efforts = anthropic_chat_efforts(litellm_id)
         tools = kwargs.get("tools") or ()
-        chart_function = tools[0].get("function", {}) if len(tools) == 1 else {}
-        chart_name = chart_function.get("name")
-        if chart_name not in CHART_MIMES:
-            chart_name = None
-        native_messages = _native_messages(messages) if efforts and (not tools or chart_name) else None
+        # P9-AGENT-LIVE: every offered tool rides the native Messages
+        # path (signed thinking continuation included), not charts only.
+        offered_functions = [tool.get("function", {}) for tool in tools
+                             if isinstance(tool, dict)
+                             and tool.get("function", {}).get("name")]
+        offered_names = {fn["name"] for fn in offered_functions}
+        native_messages = _native_messages(messages) if efforts and (
+            not tools or offered_names) else None
         if native_messages is not None:
             if not effective_key:
                 raise ValueError("Claude API key required for this request")
@@ -381,11 +390,12 @@ class AnthropicProvider(BaseProvider):
                     if kwargs.get("prompt_cache_system") else system)
             if wire_effort := efforts.get(reasoning_effort):
                 payload["output_config"] = {"effort": wire_effort}
-            if chart_name:
+            if offered_functions:
                 payload["tools"] = [{
-                    "name": chart_name, "description": chart_function["description"],
-                    "input_schema": chart_function["parameters"],
-                }]
+                    "name": fn["name"],
+                    "description": fn.get("description") or "",
+                    "input_schema": fn.get("parameters") or {"type": "object"},
+                } for fn in offered_functions]
             headers = {
                 **self.prepare_headers(effective_key), "x-api-key": effective_key,
                 "anthropic-version": "2026-10-21", "Accept": "text/event-stream",
@@ -406,7 +416,7 @@ class AnthropicProvider(BaseProvider):
                 record_headers_for_attempt("anthropic", response.headers)
                 if not response.is_success:
                     raise _claude_status_error(response, response.status_code)
-                async for chunk in _claude_stream_chunks(response, chart_tool_name=chart_name):
+                async for chunk in _claude_stream_chunks(response, chart_tool_name=offered_names or None):
                     if include_metadata:
                         yield chunk
                     elif chunk.text:

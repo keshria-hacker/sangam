@@ -3523,6 +3523,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           const saved = toolCalls.find(t => t.id === toolId);
           const tc = saved || { id: toolId, name: event.metadata?.name || 'Tool' };
           tc.result = event.content ?? '';
+          tc.data = event.metadata?.data || null;  // P9-AGENT-LIVE result card
           tc.error = Boolean(event.metadata?.is_error || event.metadata?.error);
           tc.status = 'completed';
           // SG-0378 (D-CR-7): the provider layer marks a failed read-only

@@ -7,7 +7,7 @@ artifacts). No streaming or event logic lives here — that is chat.js.
 */
 import { escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
@@ -375,6 +375,160 @@ export function toolHtmlEmbed(result) {
   };
 }
 
+
+/**
+ * P9-AGENT-LIVE live activity: plain language first. The summary says
+ * what Sangam is doing for the user ("Creating your calendar event"),
+ * never the raw tool name; the technical name/args/result stay in the
+ * collapsible details for anyone who wants them. A finished action
+ * gets a small result card linking to the created thing, with Undo
+ * where undoing is safe (delete the thing just created).
+ */
+const TOOL_ACTIVITY = {
+  calendar_list_events: ['Checking your calendar', 'work.calendar'],
+  calendar_create_event: ['Creating your calendar event', 'work.calendar'],
+  calendar_update_event: ['Updating your calendar event', 'work.calendar'],
+  calendar_delete_event: ['Deleting your calendar event', 'work.calendar'],
+  email_list_messages: ['Checking your email', 'work.email'],
+  email_read_message: ['Reading that email', 'work.email'],
+  email_create_draft: ['Drafting your email (not sent)', 'work.email'],
+  memory_recall: ['Remembering what you told me', 'knowledge'],
+  memory_save: ['Saving this to memory', 'knowledge'],
+  knowledge_search: ['Searching your knowledge', 'knowledge.files'],
+  search_chats: ['Searching your past chats', null],
+  list_notes: ['Looking at your notes', 'create.documents'],
+  create_note: ['Saving your note', 'create.documents'],
+  list_artifacts: ['Looking at your saved work', 'work.artifacts'],
+  create_artifact: ['Creating it for you', 'create.documents'],
+  list_automations: ['Checking your automations', 'work.agents'],
+  create_automation: ['Setting up your automation draft', 'work.agents'],
+  list_life_entries: ['Checking your life entries', 'home'],
+  add_life_entry: ['Adding that for you', 'home'],
+  budget_status: ['Checking your budget', 'settings'],
+  list_models_status: ['Checking your models', 'settings.models'],
+  list_connectors_status: ['Checking your connectors', 'library.mcp'],
+  list_agents_skills: ['Checking your agents and skills', 'work.agents'],
+  speak_text: ['Reading it aloud', 'create.voice'],
+  publish_artifact: ['Publishing your page', 'work.artifacts'],
+  list_eval_tasks: ['Checking your eval tasks', 'work.devqa'],
+  create_eval_task: ['Creating your eval task', 'work.devqa'],
+  web_search: ['Searching the web', null],
+  generate_image: ['Creating your image', 'create.image'],
+  render_motion_scene: ['Making your video', 'create.media'],
+  diary_write: ['Writing in the diary', 'work.agents'],
+  ask_user: ['Asking you a question', null],
+  wait_timer: ['Waiting a moment', null],
+};
+
+export function toolActivityLabel(name) {
+  return TOOL_ACTIVITY[name]?.[0] || null;
+}
+
+function parseToolData(toolCall) {
+  if (toolCall.data && typeof toolCall.data === 'object') return toolCall.data;
+  if (typeof toolCall.result !== 'string') return null;
+  try {
+    const parsed = JSON.parse(toolCall.result);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch { return null; }
+}
+
+/** Result card model for a finished action, or null. */
+export function toolResultCard(toolCall) {
+  if (!toolCall || toolCall.error) return null;
+  const data = parseToolData(toolCall);
+  if (!data || data.ok !== true) return null;
+  const feature = TOOL_ACTIVITY[toolCall.name]?.[1] || null;
+  const card = (title, undoPath = null, openFeature = feature) => ({
+    title: String(title || 'Done').slice(0, 160), undoPath, openFeature,
+  });
+  switch (toolCall.name) {
+    case 'calendar_create_event':
+      return card(data.event?.title || 'Calendar event',
+        data.event?.id ? `/calendar/events/${encodeURIComponent(data.event.id)}` : null);
+    case 'create_note':
+      return card(data.note?.title || 'Note',
+        data.note?.id ? `/quick-notes/${encodeURIComponent(data.note.id)}` : null);
+    case 'create_artifact': {
+      const open = data.artifact?.type === 'diagram' ? 'create.diagrams'
+        : data.artifact?.type === 'design' ? 'create.design' : 'create.documents';
+      return card(data.artifact?.title || 'Created',
+        data.artifact?.id ? `/artifacts/${encodeURIComponent(data.artifact.id)}` : null,
+        open);
+    }
+    case 'create_automation':
+      return card(`${data.automation?.name || 'Automation'} (draft, off)`,
+        data.automation?.id ? `/automations/${encodeURIComponent(data.automation.id)}` : null);
+    case 'add_life_entry':
+      return card(data.entry?.title || 'Life entry',
+        data.entry?.id ? `/life/entries/${encodeURIComponent(data.entry.id)}` : null);
+    case 'memory_save':
+      return card(data.content || 'Saved to memory',
+        data.memory_id ? `/memory/${encodeURIComponent(data.memory_id)}` : null);
+    case 'publish_artifact':
+      return card(data.page?.title || 'Published page',
+        data.page?.id ? `/distribution/pages/${encodeURIComponent(data.page.id)}` : null);
+    case 'create_eval_task':
+      return card(`${data.eval_task?.name || 'Eval task'} (not approved yet)`);
+    case 'speak_text':
+      return card('Speech saved to your media');
+    case 'email_create_draft':
+      return card('Email draft saved — review and send it yourself');
+    default:
+      return null;
+  }
+}
+
+function renderToolResultCard(toolEl, toolCall) {
+  const model = toolResultCard(toolCall);
+  let cardEl = toolEl.querySelector('.tool-result-card');
+  if (!model) { cardEl?.remove(); return; }
+  const key = `${toolCall.name}:${model.title}:${model.undoPath || ''}`;
+  if (cardEl?.dataset.cardKey === key) return;
+  cardEl?.remove();
+  cardEl = document.createElement('div');
+  cardEl.className = 'tool-result-card';
+  cardEl.dataset.cardKey = key;
+  const title = document.createElement('span');
+  title.className = 'tool-result-title';
+  title.textContent = toolCall.undone ? `${model.title} — undone` : model.title;
+  cardEl.appendChild(title);
+  if (model.openFeature) {
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'btn-secondary btn-sm tool-result-open';
+    openBtn.textContent = 'Open';
+    openBtn.addEventListener('click', async () => {
+      const { openToolTab } = await import('../tabs/tabs.js');
+      openToolTab(model.openFeature);
+    });
+    cardEl.appendChild(openBtn);
+  }
+  if (model.undoPath && !toolCall.undone) {
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'btn-secondary btn-sm tool-result-undo';
+    undoBtn.textContent = 'Undo';
+    undoBtn.addEventListener('click', async () => {
+      if (undoBtn.disabled) return;
+      undoBtn.disabled = true;
+      try {
+        await apiDelete(model.undoPath);
+        toolCall.undone = true;
+        undoBtn.textContent = 'Undone';
+        title.textContent = `${model.title} — undone`;
+        showToast({ type: 'success', title: 'Undone' });
+      } catch (error) {
+        undoBtn.disabled = false;
+        showToast({ type: 'error', title: 'Could not undo',
+                    message: error?.message || String(error) });
+      }
+    });
+    cardEl.appendChild(undoBtn);
+  }
+  toolEl.appendChild(cardEl);
+}
+
 export function showToolCallInNode(node, toolCall, source = null) {
   let container = node.querySelector(".msg-tool-calls");
   if (!container) {
@@ -399,7 +553,7 @@ export function showToolCallInNode(node, toolCall, source = null) {
     toolEl.dataset.toolId = toolCall.id;
     toolEl.innerHTML = `<details open>
       <summary><i class="fa-solid fa-wrench" aria-hidden="true"></i>
-        <span class="tool-call-name">${escapeHtml(toolCall.name || 'Tool')}</span>
+        <span class="tool-call-name" title="${escapeHtml(toolCall.name || 'Tool')}">${escapeHtml(toolActivityLabel(toolCall.name) || toolCall.name || 'Tool')}</span>
         <span class="tool-call-status" role="status"></span>
       </summary>
       <div class="tool-call-args" hidden><pre tabindex="0" role="region" aria-label="Tool input"><code></code></pre></div>
@@ -447,6 +601,7 @@ export function showToolCallInNode(node, toolCall, source = null) {
   status.classList.toggle('running', label === 'Running…');
   status.classList.toggle('complete', label === 'Completed');
   status.classList.toggle('error', label === 'Failed');
+  renderToolResultCard(toolEl, toolCall);
   // SG-0378 (D-CR-9): a failed call to a known, enabled, read-only tool
   // offers a manual retry that re-runs just that tool and shows the fresh
   // result in place. The button needs a saved message to address, so it

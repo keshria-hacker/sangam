@@ -31,7 +31,7 @@ def test_all_builtin_tools_have_result_schemas():
 
     register_builtin_tools()
     assert set(TOOL_RESULT_SCHEMAS) == set(registry.list_all())
-    assert len(TOOL_RESULT_SCHEMAS) == 28  # 21 + P8-CODE-1 git x4 + P8-AGENT-2 ask_user/wait_timer/diary_write
+    assert len(TOOL_RESULT_SCHEMAS) == 48  # 21 + P8 git x4/agent x3 + P9-AGENT-LIVE feature x20
 
 
 def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():

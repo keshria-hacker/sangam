@@ -117,7 +117,7 @@ def _all_candidates() -> list[dict[str, str]]:
     ]
     cands += [{"name": name, "description": desc}
               for name, desc in _EXTRA_TOOLS]
-    assert len(cands) == 36, f"expected 36 candidates, got {len(cands)}"  # 28 builtin + 8 extra
+    assert len(cands) == 56, f"expected 56 candidates, got {len(cands)}"  # 48 builtin (P9-AGENT-LIVE +20) + 8 extra
     return cands
 
 

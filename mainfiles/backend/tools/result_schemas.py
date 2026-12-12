@@ -18,8 +18,8 @@ validators assume the shape). A shape-valid result proceeds to
 semantic validation unchanged. A validator exception fails open (log
 + proceed as valid) so a validator bug can never crash a turn.
 
-Scope (D-VC-11): the 28 builtin tools (21 + P8-CODE-1 git x4 +
-P8-AGENT-2 ask_user/wait_timer/diary_write) registered by
+Scope (D-VC-11): the 48 builtin tools (21 + P8-CODE-1 git x4 +
+P8-AGENT-2 ask_user/wait_timer/diary_write + P9-AGENT-LIVE feature x20) registered by
 ``register_builtin_tools``. MCP-bridged tools and extension-registered
 tools are out of scope — their result shapes are provider- /
 third-party-defined, not Sangam-defined — and ``validate_tool_result_shape``
@@ -261,6 +261,116 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "tool_calls": {"type": "array"},
         "duration_ms": {"type": "integer"},
     }, ["ok", "output", "tool_calls", "duration_ms"]),
+
+    # P9-AGENT-LIVE feature tools (feature_tools.py return dicts).
+    "memory_recall": _schema({
+        "memories": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "content": {"type": "string"},
+            "kind": {"type": "string"}}, ["id", "content", "kind"])},
+        "count": {"type": "integer"},
+    }, ["memories", "count"]),
+    "memory_save": _schema({
+        "ok": {"const": True}, "memory_id": {"type": "string"},
+        "content": {"type": "string"},
+    }, ["ok", "memory_id", "content"]),
+    "knowledge_search": _schema({
+        "query": {"type": "string"},
+        "results": {"type": "array", "items": _schema({
+            "type": {"type": "string"}, "id": {"type": "string"},
+            "label": {"type": "string"}}, ["type", "id", "label"])},
+        "count": {"type": "integer"},
+    }, ["query", "results", "count"]),
+    "search_chats": _schema({
+        "chats": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}},
+            ["id", "title"])},
+        "count": {"type": "integer"},
+    }, ["chats", "count"]),
+    "list_notes": _schema({
+        "notes": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}},
+            ["id", "title"])},
+        "count": {"type": "integer"},
+    }, ["notes", "count"]),
+    "create_note": _schema({
+        "ok": {"const": True}, "note": _TOOL_RESULT,
+    }, ["ok", "note"]),
+    "list_artifacts": _schema({
+        "artifacts": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"},
+            "type": {"type": "string"}}, ["id", "title", "type"])},
+        "count": {"type": "integer"},
+    }, ["artifacts", "count"]),
+    "create_artifact": _schema({
+        "ok": {"const": True}, "artifact": _TOOL_RESULT,
+        "warnings": {"type": "array", "items": {"type": "string"}},
+    }, ["ok", "artifact", "warnings"]),
+    "list_automations": _schema({
+        "automations": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"},
+            "enabled": {"type": "boolean"}}, ["id", "name", "enabled"])},
+        "workflows": {"type": "array"},
+        "count": {"type": "integer"},
+    }, ["automations", "workflows", "count"]),
+    "create_automation": _schema({
+        "ok": {"const": True}, "automation": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "automation", "note"]),
+    "list_life_entries": _schema({
+        "entries": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "kind": {"type": "string"},
+            "title": {"type": "string"}}, ["id", "kind", "title"])},
+        "count": {"type": "integer"},
+    }, ["entries", "count"]),
+    "add_life_entry": _schema({
+        "ok": {"const": True}, "entry": _TOOL_RESULT,
+    }, ["ok", "entry"]),
+    "budget_status": _schema({
+        "ok": {"const": True}, "spend": _TOOL_RESULT,
+        "policy": _TOOL_RESULT,
+    }, ["ok", "spend", "policy"]),
+    "list_models_status": _schema({
+        "models": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"},
+            "provider": {"type": "string"},
+            "can_drive_tools": {"type": "boolean"},
+            "note": {"type": "string"}},
+            ["id", "name", "provider", "can_drive_tools", "note"])},
+        "count": {"type": "integer"},
+    }, ["models", "count"]),
+    "list_connectors_status": _schema({
+        "connectors": {"type": "array", "items": _schema({
+            "name": {"type": "string"}, "label": {"type": "string"},
+            "connected": {"type": "boolean"}},
+            ["name", "label", "connected"])},
+        "count": {"type": "integer"},
+    }, ["connectors", "count"]),
+    "list_agents_skills": _schema({
+        "agents": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"}},
+            ["id", "name"])},
+        "skills": {"type": "array"},
+        "count": {"type": "integer"},
+    }, ["agents", "skills", "count"]),
+    "speak_text": _schema({
+        "ok": {"const": True}, "audio": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "audio", "note"]),
+    "publish_artifact": _schema({
+        "ok": {"const": True}, "page": _TOOL_RESULT,
+        "url": {"type": "string"}, "note": {"type": "string"},
+    }, ["ok", "page", "url", "note"]),
+    "list_eval_tasks": _schema({
+        "eval_tasks": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"},
+            "approved": {"type": "boolean"}},
+            ["id", "name", "approved"])},
+        "count": {"type": "integer"},
+    }, ["eval_tasks", "count"]),
+    "create_eval_task": _schema({
+        "ok": {"const": True}, "eval_task": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "eval_task", "note"]),
 }
 
 

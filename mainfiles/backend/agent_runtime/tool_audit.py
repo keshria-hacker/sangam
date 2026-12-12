@@ -1,10 +1,10 @@
 """agent_runtime/tool_audit.py — pi "four built-in tools only" design check (P3-59).
 
 pi ships exactly four built-in tools (read / bash / edit / write) in
-``pi-coding-agent``; everything else is an extension. Sangam ships 28
+``pi-coding-agent``; everything else is an extension. Sangam ships 48
 registered built-ins (13 at P3-59; P7-8/9/10 added calendar, email
 and programmatic tools; P8-CODE-1 typed git tools and P8-AGENT-2
-ask_user/wait_timer/diary_write) (P3-21 count pin). This module is the design
+ask_user/wait_timer/diary_write; P9-AGENT-LIVE feature tools x20) (P3-21 count pin). This module is the design
 check, not a deletion spree (D-P59-4): it enumerates the registered
 tools, classifies each against pi's four, and returns a per-tool
 verdict — ``keep`` with the reason, or ``flag`` as a candidate for
@@ -82,6 +82,49 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                    "P8-AGENT-2 bounded pause, no side effects"),
     "diary_write": ("other", "keep",
                     "P8-AGENT-2 agent diary write, ask-tier"),
+
+    # P9-AGENT-LIVE feature tools — every Sangam area live via tools;
+    # reads owner-scoped allow-tier, writes ask-tier.
+    "memory_recall": ("other", "keep",
+                      "P9-AGENT-LIVE memory read, owner-scoped"),
+    "memory_save": ("other", "keep",
+                    "P9-AGENT-LIVE memory write, ask-tier, defense-scanned"),
+    "knowledge_search": ("other", "keep",
+                         "P9-AGENT-LIVE knowledge/RAG search, owner-scoped"),
+    "search_chats": ("other", "keep",
+                     "P9-AGENT-LIVE past-chat search, owner-scoped"),
+    "list_notes": ("other", "keep",
+                   "P9-AGENT-LIVE quick-notes read, owner-scoped"),
+    "create_note": ("other", "keep",
+                    "P9-AGENT-LIVE quick-note write, ask-tier"),
+    "list_artifacts": ("other", "keep",
+                       "P9-AGENT-LIVE documents/diagrams/design list"),
+    "create_artifact": ("other", "keep",
+                        "P9-AGENT-LIVE document/diagram/design create, ask-tier"),
+    "list_automations": ("other", "keep",
+                         "P9-AGENT-LIVE automations/workflows read"),
+    "create_automation": ("other", "keep",
+                          "P9-AGENT-LIVE automation draft (off by default), ask-tier"),
+    "list_life_entries": ("other", "keep",
+                          "P9-AGENT-LIVE life entries read, owner-scoped"),
+    "add_life_entry": ("other", "keep",
+                       "P9-AGENT-LIVE life entry write, ask-tier"),
+    "budget_status": ("other", "keep",
+                      "P9-AGENT-LIVE spend/budget read, no keys"),
+    "list_models_status": ("other", "keep",
+                           "P9-AGENT-LIVE models + can-drive-tools note, no keys"),
+    "list_connectors_status": ("other", "keep",
+                               "P9-AGENT-LIVE connector status read"),
+    "list_agents_skills": ("other", "keep",
+                           "P9-AGENT-LIVE agents/skills list"),
+    "speak_text": ("other", "keep",
+                   "P9-AGENT-LIVE voice TTS to saved audio, ask-tier"),
+    "publish_artifact": ("other", "keep",
+                         "P9-AGENT-LIVE publish-as-page, ask-tier, expiring"),
+    "list_eval_tasks": ("other", "keep",
+                        "P9-AGENT-LIVE eval tasks read"),
+    "create_eval_task": ("other", "keep",
+                         "P9-AGENT-LIVE eval task create, unapproved, ask-tier"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "

@@ -1592,7 +1592,9 @@ async def test_claude_adaptive_catalog_and_real_adapter_stream(auth_client, monk
     assert capabilities["max_output_tokens"] == 128_000
     assert capabilities["reasoning_efforts"] == ["low", "medium", "high", "extra_high", "max"]
     assert capabilities["temperature_adjustable"] is False
-    assert capabilities["tools"] is False
+    # P9-AGENT-LIVE: Claude native drives all offered tools, not
+    # charts only.
+    assert capabilities["tools"] is True
     assert capabilities["chart_tools"] is True
 
     payloads = []
