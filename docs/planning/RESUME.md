@@ -5793,3 +5793,23 @@ flagged items untouched, 4 Partials stay Partial.
   151 frontend JS, 397 test files, 28 tabs, Settings 12×33. Gated: flagged
   decisions (voice cloning/FaceSwap/analytics/OS tweaking), white-box/
   black-box approval, push. i18n expansion held by owner.
+
+## Phase 10 — P10-SHEET spreadsheet grid + formulas (2026-12-13; branch `p10-sheet`)
+
+Named Phase 9 existence gap closed: the sheet artifact type now has a
+real editable grid instead of CSV text + preview. Workbook JSON inside
+the existing owner-scoped, versioned artifact (legacy CSV opens as a
+workbook, upgrades on first edit; no new table). Safe hand-written
+formula engine in `backend/spreadsheet.py`, mirrored in
+`frontend/js/features/create/spreadsheet_core.js` (shared agreement
+test; no dynamic evaluation anywhere): arithmetic/comparison/concat,
+cell/range/cross-sheet refs, 30 functions, error values incl. `#CIRC!`.
+Grid (`spreadsheet.js`): keyboard nav, in-cell + formula-bar editing,
+copy/paste with relative-ref adjustment, fill handle + Ctrl+D/R,
+insert/delete row/column with formula shifting, column widths,
+number/currency (₹ Indian grouping)/percent/date formats, multiple
+sheets + rename, undo, selection sum/average. CSV/XLSX import
+(`POST /api/artifacts/import-sheet`, owner-scoped, 5 MB) + export
+round-trip (XLSX keeps formulas/formats/widths/sheets; CSV computed
+values). Document export never emits raw workbook JSON. No AI needed.
+Counts 729/4/0, local only, no push; coordinator merges.

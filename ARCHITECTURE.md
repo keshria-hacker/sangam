@@ -1704,6 +1704,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/artifacts/{artifact_id}/mcp/bindings` | Yes | Bind MCP tool to artifact (consent) (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/mcp/call` | Yes | Artifact MCP call, bound tools only (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too (Phase 9 P9-EXIST) |
+| POST | `/api/artifacts/import-sheet` | Yes | Import a CSV/Excel file as an owner-scoped spreadsheet — formulas, formats, widths, all sheets (Phase 10 P10-SHEET) |
 | POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
 | GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
 | GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
@@ -3325,10 +3326,10 @@ team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
 2026-12-13 at Phase 9 close (`scripts/count_docs_numbers.py` +
 live-route walk):
-**1294 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289 → 1294, 0 stale;
+**1295 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289 → 1294 → 1295 (P10-SHEET import-sheet), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **397 test files**, **151 frontend JS modules**,
+`p8agent2a2b3`), **398 test files**, **153 frontend JS modules**,
 28 feature tabs, Work 11 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema settings. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
@@ -3456,3 +3457,33 @@ subscription-as-API/stealth/proxies, lossy compression, bundled engines,
 diffusion model zoo, marketplace hosting. Deferred honestly per batch
 evidence (CalDAV, OTEL export, OpenSearch suggestions, quick-notes/
 activity-feed/GitHub-KB-sync follow-ups, podcast music beds).
+
+### Spreadsheet grid + formulas (Phase 10 P10-SHEET)
+
+A `sheet` artifact's content is a JSON workbook (`{"sangam_sheet": 1,
+"sheets": [{name, cells: {A1: {v, fmt}}, col_widths, rows, cols}]}`) or
+legacy Phase 9 CSV text, which opens as a one-sheet workbook and is
+upgraded on first edit. Persistence, versions, drafts and owner scoping
+are the existing artifact flow — no new table. `backend/spreadsheet.py`
+owns the model, a hand-written tokenizer/parser/evaluator (arithmetic,
+comparisons, concatenation, cell/range/cross-sheet refs, SUM/AVERAGE/
+MIN/MAX/COUNT/COUNTA/IF/IFERROR/AND/OR/NOT/ROUND/ABS/SQRT/POWER/MOD/
+INT/LEN/UPPER/LOWER/TRIM/CONCAT/LEFT/RIGHT/MID/DATE/YEAR/MONTH/DAY/
+TODAY; errors are values — `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`,
+`#CIRC!` — and arbitrary code is never evaluated), number/currency (₹,
+Indian digit grouping)/percent/date formatting, structural edits with
+reference shifting (insert/delete row/column, fill with relative-ref
+adjustment), and CSV/XLSX import+export (XLSX keeps real formulas,
+formats, widths and every sheet via openpyxl; CSV writes computed
+values, formula-injection-guarded). The browser grid
+(`frontend/js/features/create/spreadsheet.js` + `spreadsheet_core.js`,
+a mirror of the Python engine kept in agreement by a shared test) is
+the sheet editor in Create › Documents: keyboard navigation, in-cell
+and formula-bar editing, copy/paste (internal copies adjust relative
+refs), fill handle + Ctrl+D/Ctrl+R, row/column insert/delete, column
+width drag, formats, multiple sheets with rename, undo, selection
+sum/average, and CSV/Excel import via `POST /api/artifacts/import-sheet`
+(owner-scoped, 5 MB cap). Document export of a workbook never emits
+raw JSON: XLSX/CSV go through the spreadsheet module, other formats
+render computed values. Works fully with no AI provider. Counts stay
+729/4/0.

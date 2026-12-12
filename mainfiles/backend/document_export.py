@@ -97,7 +97,29 @@ def _blocks(content: str) -> list[tuple[str, object]]:
     return blocks
 
 
+def _sheet_workbook(content: str, artifact_type: str):
+    """P10-SHEET: parsed workbook when a sheet artifact holds one."""
+    if artifact_type != "sheet":
+        return None
+    from .spreadsheet import is_workbook_content, parse_workbook
+    return parse_workbook(content) if is_workbook_content(content) else None
+
+
 def _rows(content: str, artifact_type: str) -> list[list[str]]:
+    wb = _sheet_workbook(content, artifact_type)
+    if wb is not None:
+        # Computed, formatted values of the first sheet — never raw JSON.
+        from .spreadsheet import evaluate_workbook, format_value, parse_ref
+        sheet = wb["sheets"][0]
+        if not sheet["cells"]:
+            return [[""]]
+        values = evaluate_workbook(wb)[0]
+        max_row = max(parse_ref(r)[0] for r in sheet["cells"])
+        max_col = max(parse_ref(r)[1] for r in sheet["cells"])
+        from .spreadsheet import make_ref
+        return [[format_value(values.get(make_ref(r, c)),
+                               sheet["cells"].get(make_ref(r, c), {}).get("fmt", "general"))
+                 for c in range(1, max_col + 1)] for r in range(1, max_row + 1)]
     if artifact_type == "sheet" or ("," in content and "|" not in content):
         try:
             rows = [r for r in csv.reader(io.StringIO(content)) if any(c.strip() for c in r)]
@@ -252,6 +274,10 @@ def _to_docx(title: str, content: str, artifact_type: str) -> bytes:
 
 
 def _to_xlsx(title: str, content: str, artifact_type: str) -> bytes:
+    wb = _sheet_workbook(content, artifact_type)
+    if wb is not None:
+        from .spreadsheet import export_xlsx
+        return export_xlsx(wb)
     from openpyxl import Workbook
     wb = Workbook(); ws = wb.active; ws.title = (title or "Sheet")[:31] or "Sheet"
     for r in _rows(content, artifact_type):
@@ -346,14 +372,29 @@ def export_document(title: str, content: str, artifact_type: str,
     elif fmt == "html":
         data = _to_html(title, content, artifact_type)
     elif fmt == "csv":
-        buf = io.StringIO(); csv.writer(buf).writerows(_rows(content, artifact_type))
-        data = buf.getvalue().encode()
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is not None:
+            from .spreadsheet import export_csv
+            data = export_csv(wb)
+        else:
+            buf = io.StringIO(); csv.writer(buf).writerows(_rows(content, artifact_type))
+            data = buf.getvalue().encode()
     elif fmt == "txt":
-        data = "\n".join(
-            "  ".join(r) if k == "table" else str(p)
-            for k, p in _blocks(content) for r in ([p] if k != "table" else p)  # type: ignore[union-attr]
-        ).encode() if artifact_type not in ("sheet",) else content.encode()
+        if artifact_type == "sheet":
+            data = "\n".join("  ".join(r) for r in _rows(content, artifact_type)).encode()
+        else:
+            data = "\n".join(
+                "  ".join(r) if k == "table" else str(p)
+                for k, p in _blocks(content) for r in ([p] if k != "table" else p)  # type: ignore[union-attr]
+            ).encode()
     else:  # md
-        data = content.encode()
+        if _sheet_workbook(content, artifact_type) is not None:
+            rows = _rows(content, artifact_type)
+            head = "| " + " | ".join(rows[0]) + " |"
+            sep = "|" + "---|" * len(rows[0])
+            body = ["| " + " | ".join(r) + " |" for r in rows[1:]]
+            data = ("\n".join([head, sep] + body) + "\n").encode()
+        else:
+            data = content.encode()
     return ExportResult(data=data, filename=_safe_name(title, fmt),
                         media_type=_MEDIA[fmt], note=note)

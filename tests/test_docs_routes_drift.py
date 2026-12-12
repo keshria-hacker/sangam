@@ -369,7 +369,9 @@ def test_docs_table_matches_live_routes():
     # moves 1289 -> 1294; the 5 §13.2 rows land with the coordinator's
     # ARCHITECTURE.md consolidation (table pin below stays 1289 until
     # then, so the missing-rows assertion reports exactly those 5).
-    assert len(live) == 1294, f"expected 1294 live routes, found {len(live)}"
+    # P10-SHEET (2026-12-13): +1 route — POST /api/artifacts/import-sheet;
+    # pin moves 1294 -> 1295, §13.2 row landed in the same batch.
+    assert len(live) == 1295, f"expected 1295 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -425,7 +427,7 @@ def test_docs_table_matches_live_routes():
     # rows landed in ARCHITECTURE.md, so the table pin moves
     # 904 -> 1057 too.
     # P7-19: the 25 P7-11b/P7-18 rows landed, table pin 1057 -> 1082.
-    assert len(table) == 1294, f"expected 1294 §13.2 rows, found {len(table)}"
+    assert len(table) == 1295, f"expected 1295 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -538,7 +540,8 @@ def test_ia_counts_match_architecture():
         # (i18n/welcome/flow/exist/auto/agent-live modules);
         # ARCHITECTURE.md §4.2 update is the coordinator's consolidation.
         "settings_custom_sections": 33,
-        "frontend_js_files": 151,
+        # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js) 151 -> 153.
+        "frontend_js_files": 153,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

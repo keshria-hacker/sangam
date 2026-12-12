@@ -26,6 +26,8 @@ import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
 import { wireRevisionDiff } from './revision_diff.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
+import { mountSpreadsheet } from './spreadsheet.js';
+import { evaluateWorkbook, formatValue, parseWorkbook } from './spreadsheet_core.js';
 
 console.log('[Module] create/hub.js loaded');
 
@@ -53,7 +55,7 @@ const CODE_LANGUAGES = [
 // REF-13 (M-P31/C11): the editor used to show raw markdown with no guidance.
 // One line per editable type that needs it, shown above the editor.
 const EDITOR_HINTS = {
-  sheet: 'Spreadsheet — one row per line, commas between cells (like a CSV). First row is the heading. Export as Excel or CSV when done.',
+  sheet: 'Spreadsheet — click a cell and type. Start with = for a formula, like =SUM(B2:B5). Export as Excel or CSV when done. No AI needed.',
   slides: 'Slides — # Title for each slide, - for points, and a line with only --- between slides. Export as PowerPoint or PDF when done.',
   doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
@@ -65,7 +67,7 @@ const EDITOR_HINTS = {
   figure: 'Figure model (JSON) — state variables, isometric box parts, readouts from the same model. The preview runs the self-audit: intersecting parts or a mismatched readout fail before saving.',
 };
 const EDITOR_PLACEHOLDERS = {
-  sheet: 'Item,Cost\nTrain,500\nHotel,2000',
+  sheet: 'Item,Cost\nTrain,500\nHotel,2000\nTotal,=SUM(B2:B3)',
   slides: '# My talk\n- First point\n\n---\n\n# Next slide\n- Another point',
   doc: 'Write in Markdown — # Heading, - list item, - [ ] checklist…',
   diagram: 'One line per step — A[Start], A --> B, C{Decision?}…',
@@ -124,7 +126,7 @@ const TEMPLATES = [
   {
     name: 'Monthly budget', icon: 'fa-table-cells', type: 'sheet',
     title: 'Monthly budget',
-    content: `Item,Amount,Notes\nRent,,\nFood,,\nTravel,,\nSavings,,`,
+    content: `Item,Amount,Notes\nRent,,\nFood,,\nTravel,,\nSavings,,\nTotal,=SUM(B2:B5),`,
   },
   {
     name: 'Talk slides', icon: 'fa-person-chalkboard', type: 'slides',
@@ -194,7 +196,12 @@ async function renderSavedRevision(root, artifactId, revisionId) {
     </section>`;
   root.querySelector('h2').textContent = artifact.title || type.placeholder;
   root.querySelector('textarea').value = artifact.content || '';
-  if (!sourceOnly) updatePreview(artifact.type, artifact.content || '', root.querySelector('.create-ed-preview'), artifact.language);
+  if (artifact.type === 'sheet') {
+    // P10-SHEET: a saved revision reads as a grid, not raw workbook JSON.
+    root.querySelector('textarea').hidden = true;
+    mountSpreadsheet(root.querySelector('.create-ed-preview'),
+      { content: artifact.content || '', readOnly: true });
+  } else if (!sourceOnly) updatePreview(artifact.type, artifact.content || '', root.querySelector('.create-ed-preview'), artifact.language);
   wireRevisionDiff(root.querySelector('.revision-diff'), artifact);
   const open = root.querySelector('[data-open-current]');
   open.addEventListener('click', async () => {
@@ -515,6 +522,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <span>Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.</span>
           <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Undo restore</button></div>` : ''}
         ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
+        ${a.type === 'sheet' ? `
+        <div id="ceSheetGrid" class="create-sheet-grid-host"></div>
+        <textarea id="ceContent" hidden spellcheck="false"
+          aria-label="Spreadsheet source">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
+        <div id="cePreview" hidden></div>` : `
         <div class="create-ed-split">
           <textarea id="ceContent" class="create-ed-input" spellcheck="false"
             aria-label="${m.label} source"
@@ -523,7 +535,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
             <div data-tweaks-slot></div>
           </div>
-        </div>
+        </div>`}
       </div>`;
 
     const textarea = wrap.querySelector('#ceContent');
@@ -643,6 +655,46 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       if (!preview.contains(event.relatedTarget)) doPreview();
     });
     refreshPreview();
+
+    if (a.type === 'sheet') {
+      // P10-SHEET: the grid is the editor; it serializes the workbook
+      // into the same content the save/export/draft flow already owns.
+      mountSpreadsheet(wrap.querySelector('#ceSheetGrid'), {
+        content: viewVersion ? viewVersion.content : a.content,
+        readOnly: Boolean(viewVersion),
+        onChange: (serialized) => {
+          if (viewVersion) return;
+          editing.content = serialized;
+          textarea.value = serialized;
+          markDirty();
+        },
+        onImport: async (file) => {
+          if (editing?.dirty) {
+            const approvedDiscard = await showConfirmDialog({
+              title: 'Discard unsaved changes?',
+              message: 'Importing opens the imported spreadsheet as a new document. Your unsaved changes here will be permanently removed.',
+              confirmLabel: 'Discard changes',
+            });
+            if (!approvedDiscard) return;
+          }
+          try {
+            const form = new FormData();
+            form.append('file', file);
+            const res = await apiFetch('/artifacts/import-sheet', { method: 'POST', body: form });
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              throw new Error(err.detail || `Import failed (HTTP ${res.status})`);
+            }
+            const data = await res.json();
+            showToast({ type: 'success', title: `Imported ${data.title}` });
+            discardDocumentDraft(workspace, editing.id);
+            await openEditor(data.id);
+          } catch (err) {
+            showToast({ type: 'error', title: 'Import failed', message: err?.message || String(err) });
+          }
+        },
+      });
+    }
 
     wrap.querySelector('#ceLang')?.addEventListener('change', (e) => {
       editing.language = e.target.value;
@@ -967,11 +1019,38 @@ function updatePreview(type, content, previewEl, language, artifactId = null) {
       previewEl.innerHTML = renderMarkdown(content || '*Nothing to preview*');
       finalizeMarkdownRender(previewEl);
     } else if (type === 'sheet') {
-      const rows = (content || '').split('\n').filter((l) => l.trim())
-        .map((l) => l.split(',').map((c) => c.trim()));
-      previewEl.innerHTML = rows.length
-        ? `<table class="create-sheet-preview">${rows.map((r, i) => `<tr>${r.map((c) => `<${i === 0 ? 'th' : 'td'}>${escapeHtml(c)}</${i === 0 ? 'th' : 'td'}>`).join('')}</tr>`).join('')}</table>`
-        : '<p class="settings-hint">Nothing to preview — add rows like Item,Cost</p>';
+      // P10-SHEET: preview shows computed values (formulas resolved).
+      const wb = parseWorkbook(content || '');
+      const sheet = wb.sheets[wb.active || 0];
+      const values = evaluateWorkbook(wb)[wb.active || 0];
+      const refs = Object.keys(sheet.cells);
+      if (!refs.length) {
+        previewEl.innerHTML = '<p class="settings-hint">Nothing to preview yet — add some values.</p>';
+      } else {
+        const maxRow = Math.max(...refs.map((r) => Number(r.replace(/^[A-Z]+/, ''))));
+        const maxCol = Math.max(...refs.map((r) => {
+          let n = 0;
+          for (const ch of r.replace(/\d+$/, '')) n = n * 26 + (ch.charCodeAt(0) - 64);
+          return n;
+        }));
+        const letters = (col) => {
+          let out = ''; let c = col;
+          while (c > 0) { out = String.fromCharCode(65 + ((c - 1) % 26)) + out; c = Math.floor((c - 1) / 26); }
+          return out;
+        };
+        let table = '<table class="create-sheet-preview">';
+        for (let row = 1; row <= maxRow; row += 1) {
+          table += '<tr>';
+          for (let col = 1; col <= maxCol; col += 1) {
+            const ref = `${letters(col)}${row}`;
+            const cell = sheet.cells[ref];
+            const text = cell ? formatValue(values[ref], cell.fmt || 'general') : '';
+            table += `<${row === 1 ? 'th' : 'td'}>${escapeHtml(text)}</${row === 1 ? 'th' : 'td'}>`;
+          }
+          table += '</tr>';
+        }
+        previewEl.innerHTML = `${table}</table>`;
+      }
     } else if (type === 'slides') {
       const decks = (content || '').split(/^\s*---\s*$/m).filter((s) => s.trim());
       previewEl.innerHTML = decks.length
