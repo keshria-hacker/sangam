@@ -57,18 +57,51 @@ const STRINGS = {
     collapse_sidebar: 'साइडबार छिपाएं',
     expand_sidebar: 'साइडबार दिखाएं',
   },
+  // P8-PREF-1: Urdu core-word pack + RTL direction foundation. Only
+  // these core words are translated; the rest of Sangam stays English
+  // for now (labelled honestly in Settings) — no fake full coverage.
+  ur: {
+    new_chat: 'نئی گفتگو', settings: 'ترتیبات', send: 'پیغام بھیجیں',
+    stop: 'روکیں', close: 'بند کریں', cancel: 'منسوخ کریں',
+    delete: 'حذف کریں', save: 'محفوظ کریں', search: 'تلاش کریں',
+    home: 'ہوم', chat: 'گفتگو', agents: 'ایجنٹ', knowledge: 'علم',
+    create: 'بنائیں', code: 'کوڈ', learn: 'سیکھیں', library: 'لائبریری',
+    insights: 'بصیرت', message_sangam: 'سنگم کو پیغام…',
+    skip_to_conversation: 'گفتگو پر جائیں', toggle_theme: 'تھیم بدلیں',
+    command_palette: 'کمانڈ پیلیٹ', collapse_sidebar: 'سائڈبار چھپائیں',
+    expand_sidebar: 'سائڈبار دکھائیں',
+  },
 };
 
+const RTL_LANGS = new Set(['ur', 'ar', 'fa', 'he']);
 let lang = 'en';
+let labelOverrides = {};
 
 export function setLang(l) {
   if (STRINGS[l]) {
     lang = l;
-    document.documentElement.setAttribute('lang', l === 'hi' ? 'hi' : 'en');
+    document.documentElement.setAttribute('lang', l);
+    document.documentElement.setAttribute('dir', RTL_LANGS.has(l) ? 'rtl' : 'ltr');
   }
 }
 
+export function getLang() { return lang; }
+export function isRtl() { return RTL_LANGS.has(lang); }
+
+/** P8-PREF-1: the person's own words for core buttons win over packs. */
+export function setLabelOverrides(raw) {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
+    labelOverrides = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (k in STRINGS.en && typeof v === 'string' && v.trim()) {
+        labelOverrides[k] = v.trim().slice(0, 40);
+      }
+    }
+  } catch { labelOverrides = {}; }
+}
 
 export function t(key) {
-  return (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.en[key] || key;
+  return labelOverrides[key]
+    || (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.en[key] || key;
 }

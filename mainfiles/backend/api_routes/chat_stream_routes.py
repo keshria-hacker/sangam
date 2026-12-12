@@ -1507,6 +1507,14 @@ async def chat_stream(  # noqa: PLR0912
             if isinstance(_blob2, dict) else ""
         _profile_bio = str(_blob2.get("profileBio") or "").strip() \
             if isinstance(_blob2, dict) else ""
+        # P8-PREF-1: {{variable}} substitution in account prompt/bio.
+        try:
+            from ..personalization import substitute_variables as _sub_vars
+            if isinstance(_blob2, dict):
+                _account_prompt = _sub_vars(_account_prompt, _blob2)[0]
+                _profile_bio = _sub_vars(_profile_bio, _blob2)[0]
+        except Exception:  # noqa: BLE001
+            pass
         _account_parts = [t for t in (_account_prompt,
                                       f"About the user: {_profile_bio}" if _profile_bio else "") if t]
         if _account_parts:

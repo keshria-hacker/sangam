@@ -39,7 +39,7 @@ SETTINGS_VERSION_KEY = "settingsVersion"
 # key -> {"type", "default", "options" (select/multiselect), "min"/"max" (number)}
 # Mirrors SETTINGS_SCHEMA in mainfiles/frontend/js/shared/settings_schema.js.
 SETTINGS_TABLE: dict[str, dict] = {
-    "language": {"type": "select", "default": "en", "options": ["en", "hi"]},
+    "language": {"type": "select", "default": "en", "options": ["en", "hi", "ur"]},
     # SG-0175 (D-EXT-5/D-EXT-7): JSON-string settings whose *content* is
     # validated too (see validate_custom_shortcuts /
     # validate_custom_theme_tokens below, mirroring the frontend modules
@@ -186,6 +186,20 @@ SETTINGS_TABLE: dict[str, dict] = {
     "showInputSelections": {"type": "boolean", "default": True},
     "voiceAutoSend": {"type": "boolean", "default": False},
     "notificationSound": {"type": "boolean", "default": False},
+    # P8-PREF-1 personalization (mirrors settings_schema.js).
+    "userVariables": {"type": "string", "default": "{}"},
+    "labelOverrides": {"type": "string", "default": "{}"},
+    "folderDefaults": {"type": "string", "default": "{}"},
+    "customCss": {"type": "string", "default": ""},
+    "customCssEnabled": {"type": "boolean", "default": False},
+    "followUpPrompt": {"type": "string", "default": ""},
+    "autocompletePrompt": {"type": "string", "default": ""},
+    "webSearchProvider": {"type": "select", "default": "auto", "options": ["auto", "duckduckgo", "tavily", "brave", "searxng"]},
+    "browserVoiceInput": {"type": "boolean", "default": False},
+    "browserVoiceOutput": {"type": "boolean", "default": False},
+    "geolocationEnabled": {"type": "boolean", "default": False},
+    "homeLocation": {"type": "string", "default": ""},
+    "defaultImageModel": {"type": "string", "default": ""},
     "LAN_ENABLED": {"type": "boolean", "default": False},
     "LAN_ALLOW_HTTP": {"type": "boolean", "default": False},
     # P7-2b: enforced by LanGateMiddleware (plain-HTTP LAN rejected).

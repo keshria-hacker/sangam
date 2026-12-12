@@ -571,15 +571,43 @@ async def refresh_provider_models(
         return RefreshModelsOut(provider_id=provider_id, success=False, count=0, models=[])
 
 
+@router.get("/websearch/providers")
+async def get_websearch_providers(db: AsyncSession = Depends(get_db),
+                                  current_user=Depends(get_current_user)):
+    """Provider choices for Settings; keys reported as present/absent."""
+    import json as _json
+
+    from ..models import UserPreference
+    pref = await db.get(UserPreference, current_user.id)
+    try:
+        blob = _json.loads(pref.settings_json) if pref and pref.settings_json else {}
+    except (ValueError, TypeError):
+        blob = {}
+    choice = str(blob.get("webSearchProvider") or "auto") if isinstance(blob, dict) else "auto"
+    effective, note = websearch.resolve_provider(choice)
+    return {**websearch.provider_status(), "choice": choice,
+            "effective": effective, "note": note}
+
+
 @router.get("/websearch")
 async def get_websearch(
     q: str, max_results: int = 5, expected_search_provider: websearch.WebSearchProvider | None = None,
+    db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
 ):
-    """Live web search. Works out of the box via DuckDuckGo (no key); upgrade
-    by setting WEB_SEARCH_PROVIDER + WEB_SEARCH_API_KEY in .env."""
+    """Live web search. Works out of the box via DuckDuckGo (no key); the
+    user's provider choice (Personalization) wins when configured."""
     if not q or not q.strip():
         raise HTTPException(status_code=422, detail="Query (q) is required")
-    provider = websearch.configured_search_provider()
+    import json as _json
+
+    from ..models import UserPreference
+    pref = await db.get(UserPreference, current_user.id)
+    try:
+        blob = _json.loads(pref.settings_json) if pref and pref.settings_json else {}
+    except (ValueError, TypeError):
+        blob = {}
+    choice = str(blob.get("webSearchProvider") or "auto") if isinstance(blob, dict) else "auto"
+    provider, provider_note = websearch.resolve_provider(choice)
     if expected_search_provider is not None and expected_search_provider != provider:
         raise HTTPException(status_code=409, detail="The web search provider changed. Review the new provider and search again.")
     try:
@@ -589,6 +617,7 @@ async def get_websearch(
     return {
         "query": q,
         "provider": provider,
+        "provider_note": provider_note,
         "results": [
             {"title": r.title, "url": r.url, "snippet": r.snippet} for r in results
         ],

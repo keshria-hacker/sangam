@@ -1,0 +1,259 @@
+/**
+ * P8-PREF-1 Personalization — one calm page: your variables, your
+ * words, folder defaults, task wording, search provider, browser
+ * voice, engines, location, your own styling, and your data.
+ * Plain labels first; developer depth behind "Show details".
+ */
+import { apiFetch, apiPost, apiPut } from '../../shared/http.js';
+import { getSetting, setSetting } from '../../shared/settings_store.js';
+import { showToast } from '../../shared/toast.js';
+import { escapeHtml } from '../../shared/utils.js';
+
+console.log('[Module] settings/personalization_section.js loaded');
+
+const LABEL_WORDS = [
+  ['new_chat', 'New chat'], ['settings', 'Settings'], ['send', 'Send'],
+  ['search', 'Search'], ['home', 'Home'], ['chat', 'Chat'],
+  ['knowledge', 'Knowledge'], ['library', 'Library'],
+  ['message_sangam', 'Message Sangam…'],
+];
+
+function rowsToObject(text, splitOn) {
+  const out = {};
+  for (const line of String(text || '').split('\n')) {
+    const idx = line.indexOf(splitOn);
+    if (idx < 1) continue;
+    out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+  }
+  return out;
+}
+
+export async function renderPersonalizationSection(container) {
+  let data = {};
+  let search = { providers: [], choice: 'auto', effective: '', note: '' };
+  try { data = await (await apiFetch('/user/personalization')).json(); } catch { /* defaults */ }
+  try { search = await (await apiFetch('/websearch/providers')).json(); } catch { /* offline */ }
+  const vars = Object.entries(data.variables || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
+  const folders = Object.entries(data.folder_defaults || {})
+    .map(([k, v]) => `${k} | ${v.model || ''} | ${v.instructions || ''}`).join('\n');
+  const sttReady = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const ttsReady = 'speechSynthesis' in window;
+
+  container.innerHTML = `
+    <h3>Make Sangam yours</h3>
+    <p class="settings-note">Everything here is yours alone and can be undone.
+    Nothing is shared, and location is only read when you press its button.</p>
+
+    <h4>About you, in your prompts</h4>
+    <p class="settings-note">One per line, like <code>city = Pune</code>. Use
+    <code>{{city}}</code> in your account prompt or folder instructions.
+    Built in: <code>{{name}}</code>, <code>{{location}}</code>, <code>{{date}}</code>.</p>
+    <label class="settings-field"><span>Your variables</span>
+      <textarea data-p-vars rows="4" placeholder="city = Pune&#10;role = teacher">${escapeHtml(vars)}</textarea></label>
+    <label class="settings-field"><span>Try it</span>
+      <input data-p-preview placeholder="I live in {{city}}"></label>
+    <button type="button" class="btn-secondary" data-p-preview-btn>Preview</button>
+    <p class="settings-note" data-p-preview-out aria-live="polite"></p>
+
+    <h4>Your words for buttons</h4>
+    <p class="settings-note">Rename core buttons. Leave blank to keep the usual word.
+    Language (including Urdu, right-to-left for core words) is in General settings;
+    words outside the core set stay English for now.</p>
+    ${LABEL_WORDS.map(([key, word]) => `<label class="settings-field"><span>${escapeHtml(word)}</span>
+      <input data-p-label="${key}" maxlength="40" placeholder="${escapeHtml(word)}"
+        value="${escapeHtml((data.label_overrides || {})[key] || '')}"></label>`).join('')}
+
+    <h4>Folder defaults</h4>
+    <p class="settings-note">One folder per line: <code>Folder | model | instructions</code>.
+    A new chat in that folder starts with them. Order: your pick for the chat,
+    then the folder, then your default model.</p>
+    <label class="settings-field"><span>Folders</span>
+      <textarea data-p-folders rows="3" placeholder="Work |  | Be brief and concrete.">${escapeHtml(folders)}</textarea></label>
+
+    <h4>How Sangam words small tasks</h4>
+    <label class="settings-field"><span>Follow-up suggestions</span>
+      <textarea data-p-followup rows="2" placeholder="Empty uses the default wording">${escapeHtml(data.follow_up_prompt || '')}</textarea></label>
+    <label class="settings-field"><span>Autocomplete while typing</span>
+      <textarea data-p-autocomplete rows="2" placeholder="Use {{DRAFT}} for what you typed. Empty uses the default.">${escapeHtml(data.autocomplete_prompt || '')}</textarea></label>
+
+    <h4>Web search</h4>
+    <label class="settings-field"><span>Search provider</span>
+      <select data-p-search>
+        <option value="auto" ${search.choice === 'auto' ? 'selected' : ''}>Automatic (${escapeHtml(search.configured || 'duckduckgo')})</option>
+        ${(search.providers || []).map((p) => `<option value="${escapeHtml(p.id)}"
+          ${search.choice === p.id ? 'selected' : ''} ${p.ready ? '' : 'disabled'}>
+          ${escapeHtml(p.label)}${p.ready ? '' : ' — not set up on this Sangam'}</option>`).join('')}
+      </select></label>
+    ${search.note ? `<p class="settings-note">${escapeHtml(search.note)}</p>` : ''}
+
+    <h4>Voice in this browser</h4>
+    <p class="settings-note">Simple speak-and-listen using your browser.
+    This is not a live voice conversation.</p>
+    <label class="settings-check"><input type="checkbox" data-p-stt ${data.browser_voice_input ? 'checked' : ''}>
+      Voice typing ${sttReady ? '' : '(this browser does not offer it)'}</label>
+    <label class="settings-check"><input type="checkbox" data-p-tts ${data.browser_voice_output ? 'checked' : ''}>
+      Read replies aloud ${ttsReady ? '' : '(this browser does not offer it)'}</label>
+    <button type="button" class="btn-secondary" data-p-tts-test ${ttsReady ? '' : 'disabled'}>Hear a test sentence</button>
+    <button type="button" class="btn-secondary" data-p-stt-test ${sttReady ? '' : 'disabled'}>Try voice typing</button>
+    <p class="settings-note" data-p-voice-out aria-live="polite"></p>
+
+    <h4>Engines</h4>
+    <label class="settings-field"><span>Default image model</span>
+      <input data-p-image-model maxlength="200" placeholder="Empty uses the image studio default"
+        value="${escapeHtml(data.default_image_model || '')}"></label>
+    <label class="settings-field"><span>Voice engine address (your own server)</span>
+      <input data-p-voice-engine maxlength="300" placeholder="http://127.0.0.1:…"
+        value="${escapeHtml(getSetting('voiceEngineBaseUrl') || '')}"></label>
+    <p class="settings-note">More voice choices live in Voice settings; image making lives in Create.</p>
+
+    <h4>My location</h4>
+    <label class="settings-field"><span>Location text for {{location}}</span>
+      <input data-p-location maxlength="120" placeholder="e.g. Pune, India"
+        value="${escapeHtml(data.home_location || '')}"></label>
+    <button type="button" class="btn-secondary" data-p-geo>Use this device's location once</button>
+    <button type="button" class="btn-secondary" data-p-geo-clear>Clear location</button>
+    <p class="settings-note" data-p-geo-out aria-live="polite">Stored coarse (about 1 km). Never read in the background.</p>
+
+    <details>
+      <summary>Show details: your own styling (CSS)</summary>
+      <p class="settings-note">For people who like to tinker. Your styling only changes
+      your screen. Anything that loads, sends, or runs is removed before saving,
+      and the page tells you what was removed. Turn it off any time.</p>
+      <label class="settings-check"><input type="checkbox" data-p-css-on ${data.custom_css_enabled ? 'checked' : ''}>
+        Use my styling</label>
+      <label class="settings-field"><span>CSS</span>
+        <textarea data-p-css rows="5" placeholder="body { letter-spacing: .01em; }">${escapeHtml(data.custom_css || '')}</textarea></label>
+      <button type="button" class="btn-secondary" data-p-css-reset>Remove my styling</button>
+      <p class="settings-note" data-p-css-out aria-live="polite"></p>
+    </details>
+
+    <p><button type="button" class="btn-primary" data-p-save>Save personalization</button></p>
+
+    <h4>Your data</h4>
+    <p class="settings-note">Download your settings and your chats as one file.
+    Passwords and provider keys are never included. Importing restores
+    settings and personalization only.</p>
+    <button type="button" class="btn-secondary" data-p-export>Download my data</button>
+    <label class="settings-field"><span>Import a my-data file</span>
+      <input type="file" accept="application/json" data-p-import></label>
+    <p class="settings-note" data-p-data-out aria-live="polite"></p>`;
+
+  const q = (sel) => container.querySelector(sel);
+  q('[data-p-preview-btn]').addEventListener('click', async () => {
+    const out = q('[data-p-preview-out]');
+    try {
+      const res = await apiPost('/user/personalization/preview',
+        { text: q('[data-p-preview]').value || 'Hello {{name}}' });
+      const body = await res.json();
+      out.textContent = body.rendered
+        + (body.missing?.length ? `  (not set yet: ${body.missing.join(', ')})` : '');
+    } catch (err) { out.textContent = `Preview failed: ${err.message}`; }
+  });
+  q('[data-p-tts-test]').addEventListener('click', () => {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello from Sangam. This is your browser reading aloud.'));
+  });
+  q('[data-p-stt-test]').addEventListener('click', () => {
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const out = q('[data-p-voice-out]');
+    if (!Rec) { out.textContent = 'This browser does not offer voice typing.'; return; }
+    const rec = new Rec();
+    rec.lang = getSetting('language') === 'hi' ? 'hi-IN' : 'en-IN';
+    out.textContent = 'Listening… speak now.';
+    rec.onresult = (e) => { out.textContent = `Heard: ${e.results[0][0].transcript}`; };
+    rec.onerror = (e) => { out.textContent = `Voice typing stopped: ${e.error}. Nothing was saved.`; };
+    rec.start();
+  });
+  q('[data-p-geo]').addEventListener('click', () => {
+    const out = q('[data-p-geo-out]');
+    if (!navigator.geolocation) { out.textContent = 'This browser has no location.'; return; }
+    out.textContent = 'Asking your browser…';
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const lat = pos.coords.latitude.toFixed(2);
+      const lon = pos.coords.longitude.toFixed(2);
+      q('[data-p-location]').value = `${lat}, ${lon}`;
+      out.textContent = 'Coarse location filled in. Press Save to keep it.';
+    }, () => { out.textContent = 'Location was not shared. Nothing changed.'; },
+    { timeout: 10000, maximumAge: 600000 });
+  });
+  q('[data-p-geo-clear]').addEventListener('click', () => {
+    q('[data-p-location]').value = '';
+    q('[data-p-geo-out]').textContent = 'Cleared. Press Save to keep it cleared.';
+  });
+  q('[data-p-css-reset]').addEventListener('click', () => {
+    q('[data-p-css]').value = '';
+    q('[data-p-css-on]').checked = false;
+    q('[data-p-css-out]').textContent = 'Styling cleared. Press Save to apply.';
+  });
+  q('[data-p-save]').addEventListener('click', async () => {
+    const labels = {};
+    container.querySelectorAll('[data-p-label]').forEach((input) => {
+      if (input.value.trim()) labels[input.dataset.pLabel] = input.value.trim();
+    });
+    const folderDefaults = {};
+    for (const line of q('[data-p-folders]').value.split('\n')) {
+      const [name, model, ...rest] = line.split('|').map((x) => x.trim());
+      if (name) folderDefaults[name] = { model: model || '', instructions: rest.join('|') };
+    }
+    try {
+      const res = await apiPut('/user/personalization', {
+          variables: rowsToObject(q('[data-p-vars]').value, '='),
+          label_overrides: labels,
+          folder_defaults: folderDefaults,
+          custom_css: q('[data-p-css]').value,
+          custom_css_enabled: q('[data-p-css-on]').checked,
+          follow_up_prompt: q('[data-p-followup]').value,
+          autocomplete_prompt: q('[data-p-autocomplete]').value,
+          web_search_provider: q('[data-p-search]').value,
+          browser_voice_input: q('[data-p-stt]').checked,
+          browser_voice_output: q('[data-p-tts]').checked,
+          geolocation_enabled: Boolean(q('[data-p-location]').value.trim()),
+          home_location: q('[data-p-location]').value,
+          default_image_model: q('[data-p-image-model]').value,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || `Save failed (${res.status})`);
+      // Mirror into the settings store so the app applies it live.
+      setSetting('userVariables', JSON.stringify(body.variables || {}));
+      setSetting('labelOverrides', JSON.stringify(body.label_overrides || {}));
+      setSetting('folderDefaults', JSON.stringify(body.folder_defaults || {}));
+      setSetting('customCss', body.custom_css || '');
+      setSetting('customCssEnabled', Boolean(body.custom_css_enabled));
+      setSetting('webSearchProvider', body.web_search_provider || 'auto');
+      setSetting('homeLocation', body.home_location || '');
+      setSetting('voiceEngineBaseUrl', q('[data-p-voice-engine]').value.trim());
+      if (body.css_removed?.length) {
+        q('[data-p-css-out]').textContent =
+          `Saved. Removed from your CSS (it can load/send/run): ${body.css_removed.join(', ')}`;
+      }
+      showToast({ type: 'success', title: 'Personalization saved' });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Not saved', message: err.message });
+    }
+  });
+  q('[data-p-export]').addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/user/data-export');
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'sangam-my-data.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (err) { q('[data-p-data-out]').textContent = err.message; }
+  });
+  q('[data-p-import]').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    const out = q('[data-p-data-out]');
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await apiPost('/user/data-import', { settings: parsed.settings || {} });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || `Import failed (${res.status})`);
+      out.textContent = `Restored: ${body.applied.join(', ') || 'nothing'}`
+        + (body.skipped?.length ? `. Skipped (not importable): ${body.skipped.join(', ')}` : '');
+    } catch (err) { out.textContent = `Import failed: ${err.message}`; }
+  });
+}

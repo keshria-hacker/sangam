@@ -245,6 +245,31 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
             raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
         model_id = model_id or project.default_model
 
+    # P8-PREF-1 defaults inheritance: chat choice > folder default >
+    # your default > instance default (DEFAULT_MODEL). Folder also
+    # supplies instructions when the chat has none of its own.
+    group_name = body.get("group_name")
+    group_name = group_name.strip()[:80] if isinstance(group_name, str) and group_name.strip() else None
+    folder_instructions = None
+    try:
+        import json as _json
+        import os as _os
+
+        from ..models import UserPreference as _UP
+        from ..personalization import parse_folder_defaults, resolve_chat_defaults
+        _pref = await db.get(_UP, current_user.id)
+        _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+        _blob = _blob if isinstance(_blob, dict) else {}
+        _folder = parse_folder_defaults(_blob.get("folderDefaults")).get(group_name or "")
+        _resolved = resolve_chat_defaults(
+            requested_model=model_id if isinstance(model_id, str) else None,
+            folder=_folder,
+            user_default=str(_blob.get("defaultModel") or ""),
+            instance_default=_os.environ.get("SANGAM_DEFAULT_MODEL", ""))
+        model_id = _resolved["model"] or model_id
+        folder_instructions = _resolved["instructions"] or None
+    except Exception:  # noqa: BLE001 — defaults never break creation
+        pass
     if not isinstance(model_id, str) or not model_id:
         raise HTTPException(status_code=400, detail="Model is required")
 
@@ -256,7 +281,8 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
         db, current_user.id, request
     )
     chat = Chat(title=title[:60], model=model_id, project_id=project_id,
-                owner_id=current_user.id, use_saved_memory=use_saved_memory)
+                owner_id=current_user.id, use_saved_memory=use_saved_memory,
+                group_name=group_name, instructions=folder_instructions)
     db.add(chat)
     await db.flush()
     await db.commit()

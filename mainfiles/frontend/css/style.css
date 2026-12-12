@@ -4891,3 +4891,11 @@ body[data-pref-show-input-selections="false"] .composer .tool-selection-chips,bo
 .lib-form button{align-self:flex-start;}
 .lib-details{margin-top:var(--space-8);}
 .lib-details summary{cursor:pointer; font-size:var(--text-sm); font-weight:600; padding:var(--space-4) 0;}
+/* P8-PREF-1 personalization + profile fields: calm stacked layout,
+   logical properties so RTL mirrors cleanly. */
+.settings-field{display:flex;flex-direction:column;gap:var(--space-2);margin:var(--space-4) 0;max-width:560px;text-align:start;}
+.settings-field>span{font-weight:600;color:var(--text-primary);}
+.settings-field input,.settings-field textarea,.settings-field select{width:100%;box-sizing:border-box;padding:var(--space-3) var(--space-4);border:1px solid var(--border);border-radius:var(--radius-10);background:var(--bg-elevated);color:var(--text-primary);font:inherit;}
+.settings-note{color:var(--text-secondary);max-width:640px;line-height:1.5;}
+.settings-check{display:flex;gap:var(--space-3);align-items:center;margin:var(--space-3) 0;color:var(--text-primary);}
+[dir="rtl"] .settings-field,[dir="rtl"] .settings-note{text-align:right;}

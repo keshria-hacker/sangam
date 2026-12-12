@@ -153,12 +153,15 @@ async def composer_complete(payload: CompleteIn,
     model_id = _system_model(blob, payload.model)
     if model_id:
         try:
+            template = str(blob.get("autocompletePrompt") or "").strip()
+            prompt = (template.replace("{{DRAFT}}", draft[-1500:])
+                      if template else
+                      "Continue this draft message the user is typing. Reply "
+                      "with ONLY the continuation (max 25 words), no quotes, "
+                      f"no preamble:\n\n{draft[-1500:]}")
             text = await _collect_completion(
                 model_id,
-                [{"role": "user", "content":
-                  "Continue this draft message the user is typing. Reply "
-                  "with ONLY the continuation (max 25 words), no quotes, "
-                  f"no preamble:\n\n{draft[-1500:]}"}],
+                [{"role": "user", "content": prompt}],
                 db, current_user.id)
             completion = sanitize_ghost(draft, text)
             if completion:
@@ -225,3 +228,179 @@ async def post_retrieval_preview(payload: RetrievalPreviewIn,
             for d in payload.documents if isinstance(d, dict)]
     return {"tuning": tuning,
             "results": preview_retrieval(payload.query, docs, tuning)}
+
+
+# ------------------------------------------------- P8-PREF-1 personalization
+from datetime import UTC, datetime  # noqa: E402
+
+from fastapi.responses import JSONResponse  # noqa: E402
+
+from ..personalization import (  # noqa: E402
+    IMPORTABLE_SETTING_KEYS,
+    LABEL_KEYS,
+    parse_folder_defaults,
+    parse_label_overrides,
+    parse_user_variables,
+    sanitize_custom_css,
+    scrub_settings_for_export,
+    substitute_variables,
+)
+from ..schema_migration import validate_settings  # noqa: E402
+
+
+def _personalization_view(blob: dict) -> dict:
+    css, removed = sanitize_custom_css(str(blob.get("customCss") or ""))
+    return {
+        "variables": parse_user_variables(blob.get("userVariables")),
+        "label_overrides": parse_label_overrides(blob.get("labelOverrides")),
+        "label_keys": list(LABEL_KEYS),
+        "folder_defaults": parse_folder_defaults(blob.get("folderDefaults")),
+        "custom_css": css, "custom_css_removed": removed,
+        "custom_css_enabled": blob.get("customCssEnabled") is True,
+        "follow_up_prompt": str(blob.get("followUpPrompt") or ""),
+        "autocomplete_prompt": str(blob.get("autocompletePrompt") or ""),
+        "web_search_provider": str(blob.get("webSearchProvider") or "auto"),
+        "browser_voice_input": blob.get("browserVoiceInput") is True,
+        "browser_voice_output": blob.get("browserVoiceOutput") is True,
+        "geolocation_enabled": blob.get("geolocationEnabled") is True,
+        "home_location": str(blob.get("homeLocation") or ""),
+        "default_image_model": str(blob.get("defaultImageModel") or ""),
+    }
+
+
+@router.get("/user/personalization")
+async def get_personalization(db: AsyncSession = Depends(get_db),
+                              current_user=Depends(get_current_user)):
+    return _personalization_view(await _settings(db, current_user.id))
+
+
+class PersonalizationIn(BaseModel):
+    variables: dict | None = None
+    label_overrides: dict | None = None
+    folder_defaults: dict | None = None
+    custom_css: str | None = Field(default=None, max_length=20000)
+    custom_css_enabled: bool | None = None
+    follow_up_prompt: str | None = Field(default=None, max_length=2000)
+    autocomplete_prompt: str | None = Field(default=None, max_length=2000)
+    web_search_provider: str | None = Field(default=None, max_length=32)
+    browser_voice_input: bool | None = None
+    browser_voice_output: bool | None = None
+    geolocation_enabled: bool | None = None
+    home_location: str | None = Field(default=None, max_length=120)
+    default_image_model: str | None = Field(default=None, max_length=200)
+
+
+@router.put("/user/personalization")
+async def put_personalization(payload: PersonalizationIn,
+                              db: AsyncSession = Depends(get_db),
+                              current_user=Depends(get_current_user)):
+    """Validated, owner-scoped; CSS is sanitized before it is stored
+    and the response names anything removed — never silently."""
+    blob = await _settings(db, current_user.id)
+    removed: list[str] = []
+    if payload.variables is not None:
+        blob["userVariables"] = json.dumps(parse_user_variables(payload.variables))
+    if payload.label_overrides is not None:
+        blob["labelOverrides"] = json.dumps(parse_label_overrides(payload.label_overrides))
+    if payload.folder_defaults is not None:
+        blob["folderDefaults"] = json.dumps(parse_folder_defaults(payload.folder_defaults))
+    if payload.custom_css is not None:
+        blob["customCss"], removed = sanitize_custom_css(payload.custom_css)
+    for field, key in (("custom_css_enabled", "customCssEnabled"),
+                       ("browser_voice_input", "browserVoiceInput"),
+                       ("browser_voice_output", "browserVoiceOutput"),
+                       ("geolocation_enabled", "geolocationEnabled")):
+        value = getattr(payload, field)
+        if value is not None:
+            blob[key] = bool(value)
+    for field, key in (("follow_up_prompt", "followUpPrompt"),
+                       ("autocomplete_prompt", "autocompletePrompt"),
+                       ("home_location", "homeLocation"),
+                       ("default_image_model", "defaultImageModel")):
+        value = getattr(payload, field)
+        if value is not None:
+            blob[key] = value.strip()
+    if payload.web_search_provider is not None:
+        choice = payload.web_search_provider.strip().lower()
+        if choice not in ("auto", "duckduckgo", "tavily", "brave", "searxng"):
+            raise HTTPException(status_code=422, detail="Unknown search provider")
+        blob["webSearchProvider"] = choice
+    errors = validate_settings(blob)
+    if errors:
+        raise HTTPException(status_code=422,
+                            detail=f"Invalid settings for: {', '.join(errors)}")
+    await _save_settings(db, current_user.id, blob)
+    return {**_personalization_view(blob), "css_removed": removed}
+
+
+class PreviewIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/user/personalization/preview")
+async def preview_personalization(payload: PreviewIn,
+                                  db: AsyncSession = Depends(get_db),
+                                  current_user=Depends(get_current_user)):
+    blob = await _settings(db, current_user.id)
+    rendered, missing = substitute_variables(payload.text, blob)
+    return {"rendered": rendered, "missing": missing}
+
+
+@router.get("/user/data-export")
+async def export_my_data(db: AsyncSession = Depends(get_db),
+                         current_user=Depends(get_current_user)):
+    """Owner-scoped download: own settings (secret-like keys scrubbed),
+    profile, and own chats+messages. Never the raw database file —
+    that would carry other accounts and encrypted provider keys."""
+    blob = await _settings(db, current_user.id)
+    chats = list(await db.scalars(select(Chat).where(
+        Chat.owner_id == current_user.id).order_by(Chat.created_at)))
+    out_chats = []
+    for chat in chats:
+        messages = list(await db.scalars(select(Message).where(
+            Message.chat_id == chat.id).order_by(Message.created_at, Message.id)))
+        out_chats.append({
+            "id": chat.id, "title": chat.title, "model": chat.model,
+            "group_name": chat.group_name,
+            "messages": [{"role": m.role, "content": m.content,
+                          "created_at": str(m.created_at)} for m in messages]})
+    payload = {
+        "format": "sangam-my-data", "version": 1,
+        "exported_at": datetime.now(UTC).isoformat(),
+        "username": current_user.username,
+        "settings": scrub_settings_for_export(blob),
+        "chats": out_chats,
+        "note": "Provider keys and passwords are never included. "
+                "Import restores settings/personalization; chats import "
+                "through the chat import route.",
+    }
+    return JSONResponse(payload, headers={
+        "Content-Disposition": 'attachment; filename="sangam-my-data.json"'})
+
+
+class DataImportIn(BaseModel):
+    settings: dict
+
+
+@router.post("/user/data-import")
+async def import_my_data(payload: DataImportIn,
+                         db: AsyncSession = Depends(get_db),
+                         current_user=Depends(get_current_user)):
+    """Restore allowlisted settings only; anything else is reported,
+    not silently applied. CSS is re-sanitized on the way in."""
+    blob = await _settings(db, current_user.id)
+    applied, skipped = [], []
+    for key, value in payload.settings.items():
+        if key not in IMPORTABLE_SETTING_KEYS:
+            skipped.append(key)
+            continue
+        if key == "customCss" and isinstance(value, str):
+            value, _ = sanitize_custom_css(value)
+        blob[key] = value
+        applied.append(key)
+    errors = validate_settings({k: blob[k] for k in applied})
+    if errors:
+        raise HTTPException(status_code=422,
+                            detail=f"Invalid settings for: {', '.join(errors)}")
+    await _save_settings(db, current_user.id, blob)
+    return {"applied": sorted(applied), "skipped": sorted(skipped)}

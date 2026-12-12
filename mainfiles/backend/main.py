@@ -564,7 +564,7 @@ def create_app() -> FastAPI:
             response.headers["X-XSS-Protection"] = "1; mode=block"
             response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
             response.headers["Permissions-Policy"] = (
-                "accelerometer=(), camera=(), geolocation=(), gyroscope=(), "
+                "accelerometer=(), camera=(), geolocation=(self), gyroscope=(), "
                 "magnetometer=(), microphone=(), payment=(), usb=()"
             )
 

@@ -90,6 +90,35 @@ def configured_search_provider() -> WebSearchProvider:
     return "duckduckgo"
 
 
+def provider_status() -> dict:
+    """Configured providers; key presence as boolean only, never a key."""
+    return {
+        "configured": configured_search_provider(),
+        "providers": [
+            {"id": "duckduckgo", "label": "DuckDuckGo (no key)", "ready": True},
+            {"id": "tavily", "label": "Tavily",
+             "ready": bool(settings.WEB_SEARCH_API_KEY)},
+            {"id": "brave", "label": "Brave",
+             "ready": bool(settings.WEB_SEARCH_API_KEY)},
+            {"id": "searxng", "label": "SearXNG (self-hosted)",
+             "ready": bool(settings.SEARXNG_BASE_URL)},
+        ],
+    }
+
+
+def resolve_provider(choice: str | None) -> tuple[WebSearchProvider, str]:
+    """User choice honoured when ready; otherwise honest fallback."""
+    wanted = (choice or "auto").strip().lower()
+    if wanted in ("", "auto"):
+        return configured_search_provider(), ""
+    ready = {p["id"]: p["ready"] for p in provider_status()["providers"]}
+    if wanted in ready and ready[wanted]:
+        return wanted, ""  # type: ignore[return-value]
+    fallback = configured_search_provider()
+    return fallback, (f"{wanted} is not configured on this Sangam, "
+                      f"so {fallback} answered instead.")
+
+
 async def web_search(
     query: str, max_results: int | None = None, *, provider: WebSearchProvider | None = None,
     category: str = "general",

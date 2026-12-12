@@ -347,11 +347,26 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
                 "message_id": last_assistant.id, "cached": True}
     last_user = next((m.content for m in reversed(messages)
                       if m.role == "user"), "")
-    model_id = payload.model or chat.model or last_assistant.model or ""
+    # P8-PREF-1: honour the follow-up toggle, system model, and the
+    # user's follow-up wording template.
+    _blob: dict = {}
+    try:
+        from ..models import UserPreference as _UP
+        _pref = await db.get(_UP, current_user.id)
+        _parsed = json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+        _blob = _parsed if isinstance(_parsed, dict) else {}
+    except Exception:  # noqa: BLE001 — preferences never break chips
+        _blob = {}
+    if _blob.get("followUpAutoGeneration") is False and not payload.refresh:
+        return {"suggestions": [], "source": "disabled",
+                "message_id": last_assistant.id, "cached": False}
+    model_id = (str(_blob.get("systemModel") or "").strip()
+                or payload.model or chat.model or last_assistant.model or "")
     suggestions: list[str] = []
     source = "heuristic"
     if model_id and llm._resolve_model(model_id):
-        prompt = (
+        _template = str(_blob.get("followUpPrompt") or "").strip()
+        prompt = (_template + "\n\n" if _template else "") + (
             "Suggest 4 short follow-up messages the user might send next "
             "in this conversation. Each under 12 words, specific to the "
             "reply, varied (deeper, example, trade-offs, next step). "

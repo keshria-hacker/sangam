@@ -45,7 +45,7 @@ export const OUTPUT_STYLE_OPTIONS = [
 export const SETTINGS_SCHEMA = [
   // ---- General ----
   { key: 'language', label: 'Language', description: 'Interface language.', type: 'select',
-    options: [{ v: 'en', l: 'English' }, { v: 'hi', l: 'Hindi' }], default: 'en', category: 'general' },
+    options: [{ v: 'en', l: 'English' }, { v: 'hi', l: 'Hindi' }, { v: 'ur', l: 'Urdu (right-to-left, core words)' }], default: 'en', category: 'general' },
   { key: 'customShortcuts', label: 'Custom shortcuts', description: 'Keyboard shortcut overrides as JSON (action id → binding, e.g. {"toggle-theme": "ctrl+shift+y"}). The Shortcuts section below is the easier way to edit these.', type: 'string',
     default: '{}', category: 'general' },
 
@@ -277,6 +277,21 @@ export const SETTINGS_SCHEMA = [
   { key: 'voiceAutoSend', label: "Auto-send after voice transcription", description: "Send dictated text immediately.", type: 'boolean', default: false, category: 'voice_output' },
   { key: 'notificationSound', label: "Notification sound", description: "Play a sound when a reply finishes while you are away.", type: 'boolean', default: false, category: 'voice_output' },
 
+  // P8-PREF-1 personalization — edited on the Personalization page.
+  { key: 'userVariables', label: "Your variables", description: "Reusable {{name}} values for your prompts, as JSON. Edit them on the Personalization page.", type: 'string', default: '{}', category: 'general' },
+  { key: 'labelOverrides', label: "Your words for buttons", description: "Rename core buttons (New chat, Search…) as JSON. Edit them on the Personalization page.", type: 'string', default: '{}', category: 'general' },
+  { key: 'folderDefaults', label: "Folder defaults", description: "Default model and instructions per chat folder, as JSON. Edit them on the Personalization page.", type: 'string', default: '{}', category: 'chat' },
+  { key: 'customCss', label: "Your own styling (CSS)", description: "Optional styling for your screen only. Anything that loads or sends data is removed. Edit it on the Personalization page.", type: 'string', default: '', category: 'appearance' },
+  { key: 'customCssEnabled', label: "Use my own styling", description: "Apply your CSS above. Off by default; turn off any time to return to normal.", type: 'boolean', default: false, category: 'appearance' },
+  { key: 'followUpPrompt', label: "Follow-up suggestions wording", description: "Custom instruction for follow-up chips. Empty uses the default.", type: 'string', default: '', category: 'chat' },
+  { key: 'autocompletePrompt', label: "Autocomplete wording", description: "Custom instruction for ghost-text completion; {{DRAFT}} is what you typed. Empty uses the default.", type: 'string', default: '', category: 'chat' },
+  { key: 'webSearchProvider', label: "Web search provider", description: "Which service answers web searches. Automatic uses the configured provider, else DuckDuckGo (no key needed).", type: 'select', options: [{ v: 'auto', l: "Automatic" }, { v: 'duckduckgo', l: "DuckDuckGo (no key)" }, { v: 'tavily', l: "Tavily" }, { v: 'brave', l: "Brave" }, { v: 'searxng', l: "SearXNG (self-hosted)" }], default: 'auto', category: 'research' },
+  { key: 'browserVoiceInput', label: "Browser voice typing", description: "Let the browser turn speech into text where it supports it. This is not live voice conversation.", type: 'boolean', default: false, category: 'voice_output' },
+  { key: 'browserVoiceOutput', label: "Browser read-aloud", description: "Let the browser read replies aloud where it supports it.", type: 'boolean', default: false, category: 'voice_output' },
+  { key: 'geolocationEnabled', label: "Use my location", description: "Only when you press the button on the Personalization page; stored coarse, feeds {{location}}.", type: 'boolean', default: false, category: 'privacy' },
+  { key: 'homeLocation', label: "My location (text)", description: "Place text used for {{location}}, e.g. a city. You can type it instead of sharing device location.", type: 'string', default: '', category: 'privacy' },
+  { key: 'defaultImageModel', label: "Default image model", description: "Preferred model for making images. Empty uses the image studio default.", type: 'string', default: '', category: 'models' },
+
   // ---- Devices & LAN (Batch 6) ----
   { key: 'LAN_ENABLED', label: 'Allow devices on my Wi-Fi (LAN mode)',
     description: 'Opt-in, off by default. Lets a phone on the same Wi-Fi pair with this laptop and use the same Sangam. Pairing still needs your approval on this laptop.',
@@ -299,7 +314,7 @@ export const SETTINGS_SCHEMA = [
  */
 export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
-  'surfaceTweaks',
+  'surfaceTweaks', 'userVariables', 'labelOverrides', 'folderDefaults', 'customCss',
 ]);
 
 /** Get the default value for a key. */

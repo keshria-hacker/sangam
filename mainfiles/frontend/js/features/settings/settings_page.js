@@ -38,6 +38,7 @@ import { renderDistributionSection } from './distribution.js';
 import { renderBudgetsSection } from './budgets.js';
 import { renderPrivacySection } from './privacy.js';
 import { renderProfileSection, renderRetrievalTuningSection } from './preferences_section.js';
+import { renderPersonalizationSection } from './personalization_section.js';
 import { renderShortcutsSection } from './shortcuts.js';
 import { renderThemeTokensSection } from './theme_tokens.js';
 import { wireSettingsPortability } from './settings_portability.js';
@@ -61,6 +62,9 @@ const CUSTOM_SECTIONS = [
   { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
     description: 'Display name, avatar, bio, change password, default and pinned models.',
     terms: 'profile display name avatar bio password change default model pinned models account' },
+  { id: 'personalization', category: 'general', label: 'Personalization', render: renderPersonalizationSection,
+    description: 'Your variables, button words, folder defaults, task wording, search provider, browser voice, location, styling and your data.',
+    terms: 'personalization variables labels rename folder defaults custom css rtl urdu language direction location geolocation browser voice stt tts search provider export import my data download' },
   { id: 'retrieval-tuning', category: 'knowledge', label: 'Search tuning', render: renderRetrievalTuningSection,
     description: 'How Sangam finds passages in your files, with a live preview.',
     terms: 'retrieval tuning topk reranker bm25 threshold chunk overlap rag template preview search' },
@@ -162,6 +166,7 @@ const CATEGORY_GROUPS = {
   general: [
     { id: 'basics', label: 'Basics', sections: ['about', 'shortcuts'],
       schemaKeys: ['language', 'customShortcuts'] },
+    { id: 'personalization', label: 'Personalization', sections: ['personalization', 'profile'] },
     { id: 'notifications', label: 'Notifications', sections: ['gotify', 'notify-channels'] },
     { id: 'presets', label: 'Presets', sections: ['presets', 'setup-presets'] },
     { id: 'backups', label: 'Backups', sections: ['backups'] },

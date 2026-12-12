@@ -11,6 +11,7 @@ import { CODE_THEME_URLS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
 import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
+import { setLang, setLabelOverrides } from '../../shared/i18n.js';
 
 console.log('[Module] settings/appearance.js loaded');
 
@@ -91,6 +92,30 @@ export function applyPreferences() {
     document.body.style.setProperty('--chat-bg-image', `url("${img.replace(/"/g, '')}")`);
   } else document.body.style.removeProperty('--chat-bg-image');
   applyAnnouncementBanner();
+  applyPersonalization();
+}
+
+// P8-PREF-1: language/direction, own button words, opt-in own CSS.
+// CSS mirror of backend sanitize_custom_css: nothing that loads,
+// sends, or runs; the server already sanitized before storing.
+const CSS_DANGEROUS = /@import|url\s*\(|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|<\/?\s*style|@font-face|@charset/i;
+export function sanitizeCssClient(css) {
+  return String(css || '').slice(0, 8000).split(/(?<=\})/)
+    .filter((chunk) => chunk.trim() && !CSS_DANGEROUS.test(chunk) && !chunk.includes('<'))
+    .join('').trim();
+}
+export function applyPersonalization() {
+  try { setLang(getSetting('language') || 'en'); } catch {}
+  try { setLabelOverrides(getSetting('labelOverrides') || '{}'); } catch {}
+  let style = document.getElementById('sangam-custom-css');
+  const css = getSetting('customCssEnabled') ? sanitizeCssClient(getSetting('customCss')) : '';
+  if (!css) { style?.remove(); return; }
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'sangam-custom-css';
+    document.head.appendChild(style);
+  }
+  if (style.textContent !== css) style.textContent = css;
 }
 function applyAnnouncementBanner() {
   const text = String(getSetting('announcementBanner') || '').trim();
