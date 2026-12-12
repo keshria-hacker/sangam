@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-CONN-2 (`305b3e54`):** OAuth Drive/Slack/Notion/M365/GitHub backends, session affinity, artifact MCP bindings, dictionary, media history, query mode, URL seeder. Routes 1263→1274; verified merged 8 passed.
 - **P8-EVAL-2 (`091729d6`):** temperature fitting, skill CI gate, corpus import, visual benchmark, template gallery, LoRA registry. Routes 1250→1263; Alembic 60; verified merged 15 passed.
 - **P8-CODE-2 (`d8d7e49c`):** accept-edits/auto modes, browser panes, batch plans, code-graph depth, deploy/SSH shapes, 8 external coding CLIs. Routes 1243→1250; verified merged 12 passed.
 - **P8-CONN-1 (`9866cb24`):** GitHub + feed knowledge sync (failure keeps old mirror), Responses/Ollama/Gemini gateway inbound on the one Sangam key, idempotency replay. Routes 1240→1243; Alembic 59.

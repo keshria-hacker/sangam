@@ -5192,3 +5192,8 @@ Evidence `~/workspace/sangam-phase8/evidence/P8-CODE-2.md`. Merged 12 passed; ro
 ## Phase 8 P8-EVAL-2 — eval/engine remainder (2026-12-12; HEAD `091729d6`)
 
 Evidence `~/workspace/sangam-phase8/evidence/P8-EVAL-2.md`. Merged 15 passed; routes 1263. Counts 729/4/0.
+
+
+## Phase 8 P8-CONN-2 — OAuth backends remainder (2026-12-12; HEAD `305b3e54`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-CONN-2.md`. Merged 8 passed; routes 1274. Counts 729/4/0.

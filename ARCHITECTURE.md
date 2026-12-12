@@ -1682,6 +1682,17 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/eval-depth/trained-models/{model_id}/activate` | Yes | Activate/rollback trained model (Phase 8 P8-EVAL-2) |
 | DELETE | `/api/eval-depth/trained-models/{model_id}` | Yes | Delete trained model (Phase 8 P8-EVAL-2) |
 | GET | `/api/eval-depth/serving` | Yes | Trained-model serving view (Phase 8 P8-EVAL-2) |
+| GET | `/api/writing/dictionary` | Yes | Local dictionary/thesaurus lookup (Phase 8 P8-CONN-2) |
+| POST | `/api/writing/wordlist` | Yes | Own wordlist add (Phase 8 P8-CONN-2) |
+| POST | `/api/writing/tag` | Yes | Rule POS tagger (Phase 8 P8-CONN-2) |
+| POST | `/api/knowledge/entities/classify` | Yes | Entity typing (Phase 8 P8-CONN-2) |
+| POST | `/api/research/prediction-report` | Yes | Prediction report scaffold (Phase 8 P8-CONN-2) |
+| POST | `/api/knowledge/seed` | Yes | URL seeder discovery (Phase 8 P8-CONN-2) |
+| GET | `/api/media-history` | Yes | Unified media history (Phase 8 P8-CONN-2) |
+| GET | `/api/artifacts/{artifact_id}/mcp` | Yes | Artifact MCP bindings (Phase 8 P8-CONN-2) |
+| POST | `/api/artifacts/{artifact_id}/mcp/bindings` | Yes | Bind MCP tool to artifact (consent) (Phase 8 P8-CONN-2) |
+| POST | `/api/artifacts/{artifact_id}/mcp/call` | Yes | Artifact MCP call, bound tools only (Phase 8 P8-CONN-2) |
+| POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -3284,10 +3295,10 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1263 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263, 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **108 route
+**1274 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
 modules**, **178 tables**, **60 Alembic revisions** (single head
-`p8eval2a2b3c4`), **384 test files**, **146 frontend JS modules**,
+`p8eval2a2b3c4`), **385 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
