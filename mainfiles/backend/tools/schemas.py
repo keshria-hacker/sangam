@@ -140,3 +140,97 @@ def tool_definition_to_anthropic_tool(definition: ToolDefinition) -> dict[str, A
         "description": definition.description,
         "input_schema": definition.parameters,
     }
+
+
+# ---------------------------------------------------------------------------
+# P10-AGENT weaker-model argument repair.
+#
+# Small/local models routinely emit almost-right arguments: numbers as
+# strings ("5"), booleans as "true", a single value where a list is
+# expected, enum values with wrong case, and invented extra keys that
+# additionalProperties=False then rejects wholesale. Repair coerces
+# only unambiguous cases and drops unknown keys, reporting every
+# change; anything ambiguous is left untouched for validation to
+# reject honestly (the executor's error then teaches the retry).
+# Repair never invents a missing required argument and never changes
+# a value's meaning.
+# ---------------------------------------------------------------------------
+
+def _coerce_value(  # noqa: PLR0912 — one branch per JSON type
+        schema: dict[str, Any], value: Any) -> tuple[Any, str | None]:
+    """(value, repair-note-or-None) for one argument."""
+    schema_type = schema.get("type")
+    if schema_type == "integer" and isinstance(value, str):
+        try:
+            return int(value.strip()), "string to integer"
+        except ValueError:
+            try:
+                as_float = float(value.strip())
+            except ValueError:
+                return value, None
+            if as_float.is_integer():
+                return int(as_float), "string to integer"
+            return value, None
+    if schema_type == "integer" and isinstance(value, float) \
+            and value.is_integer():
+        return int(value), "number to integer"
+    if schema_type == "number" and isinstance(value, str):
+        try:
+            return float(value.strip()), "string to number"
+        except ValueError:
+            return value, None
+    if schema_type == "boolean" and isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "yes", "1"):
+            return True, "string to boolean"
+        if lowered in ("false", "no", "0"):
+            return False, "string to boolean"
+        return value, None
+    if schema_type == "string" and isinstance(value, (int, float)) \
+            and not isinstance(value, bool):
+        return str(value), "number to string"
+    if schema_type == "string" and isinstance(value, str) \
+            and "enum" in schema and value not in schema["enum"]:
+        match = next((option for option in schema["enum"]
+                      if isinstance(option, str)
+                      and option.lower() == value.strip().lower()), None)
+        if match is not None:
+            return match, "enum case corrected"
+        return value, None
+    if schema_type == "array" and not isinstance(value, list):
+        items = schema.get("items") or {}
+        coerced, _ = _coerce_value(items, value)
+        return [coerced], "single value wrapped in a list"
+    if schema_type == "array" and isinstance(value, list):
+        items = schema.get("items") or {}
+        out, changed = [], False
+        for item in value:
+            coerced, note = _coerce_value(items, item)
+            out.append(coerced)
+            changed = changed or note is not None
+        return out, ("list items coerced" if changed else None)
+    return value, None
+
+
+def repair_tool_arguments(
+        parameters: dict[str, Any],
+        arguments: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Repair unambiguous argument mistakes; return (args, notes)."""
+    if not isinstance(arguments, dict):
+        return {}, ["arguments were not an object"]
+    properties = parameters.get("properties") or {}
+    strict = parameters.get("additionalProperties") is False
+    repaired: dict[str, Any] = {}
+    notes: list[str] = []
+    for key, value in arguments.items():
+        if key not in properties:
+            if strict:
+                notes.append(f"dropped unknown argument {key!r}")
+                continue
+            repaired[key] = value
+            continue
+        coerced, note = _coerce_value(properties[key], value)
+        repaired[key] = coerced
+        if note:
+            notes.append(f"{key}: {note}")
+    return repaired, notes

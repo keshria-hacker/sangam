@@ -18,8 +18,9 @@ validators assume the shape). A shape-valid result proceeds to
 semantic validation unchanged. A validator exception fails open (log
 + proceed as valid) so a validator bug can never crash a turn.
 
-Scope (D-VC-11): the 48 builtin tools (21 + P8-CODE-1 git x4 +
-P8-AGENT-2 ask_user/wait_timer/diary_write + P9-AGENT-LIVE feature x20) registered by
+Scope (D-VC-11): the 62 builtin tools (21 + P8-CODE-1 git x4 +
+P8-AGENT-2 ask_user/wait_timer/diary_write + P9-AGENT-LIVE feature x20
++ P10-AGENT feature x14) registered by
 ``register_builtin_tools``. MCP-bridged tools and extension-registered
 tools are out of scope — their result shapes are provider- /
 third-party-defined, not Sangam-defined — and ``validate_tool_result_shape``
@@ -371,6 +372,64 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "eval_task": _TOOL_RESULT,
         "note": {"type": "string"},
     }, ["ok", "eval_task", "note"]),
+    # P10-AGENT feature tools (feature_tools.py return dicts).
+    "get_artifact": _schema({
+        "ok": {"const": True}, "artifact": _TOOL_RESULT,
+        "content": {"type": "string"},
+        "truncated": {"type": "boolean"},
+    }, ["ok", "artifact", "content", "truncated"]),
+    "update_artifact": _schema({
+        "ok": {"const": True}, "artifact": _TOOL_RESULT,
+        "previous_version": {"type": "integer"},
+        "note": {"type": "string"},
+    }, ["ok", "artifact", "previous_version", "note"]),
+    "delete_artifact": _schema({
+        "ok": {"const": True}, "deleted": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "deleted", "note"]),
+    "update_note": _schema({
+        "ok": {"const": True}, "note": _TOOL_RESULT,
+        "previous": _TOOL_RESULT,
+    }, ["ok", "note", "previous"]),
+    "delete_note": _schema({
+        "ok": {"const": True}, "deleted": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "deleted", "note"]),
+    "set_automation_enabled": _schema({
+        "ok": {"const": True}, "automation": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "automation", "note"]),
+    "delete_automation": _schema({
+        "ok": {"const": True}, "deleted": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "deleted", "note"]),
+    "delete_life_entry": _schema({
+        "ok": {"const": True}, "deleted": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "deleted", "note"]),
+    "list_projects": _schema({
+        "projects": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"}},
+            ["id", "name"])},
+        "count": {"type": "integer"},
+    }, ["projects", "count"]),
+    "create_project": _schema({
+        "ok": {"const": True}, "project": _TOOL_RESULT,
+    }, ["ok", "project"]),
+    "list_goals_tasks": _schema({
+        "goals": {"type": "array"}, "tasks": {"type": "array"},
+        "count": {"type": "integer"},
+    }, ["goals", "tasks", "count"]),
+    "create_goal": _schema({
+        "ok": {"const": True}, "goal": _TOOL_RESULT,
+    }, ["ok", "goal"]),
+    "create_task": _schema({
+        "ok": {"const": True}, "task": _TOOL_RESULT,
+    }, ["ok", "task"]),
+    "update_task_status": _schema({
+        "ok": {"const": True}, "task": _TOOL_RESULT,
+        "previous_status": {"type": "string"},
+    }, ["ok", "task", "previous_status"]),
 }
 
 

@@ -188,7 +188,15 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "list_life_entries", "add_life_entry", "budget_status",
                     "list_models_status", "list_connectors_status",
                     "list_agents_skills", "speak_text", "publish_artifact",
-                    "list_eval_tasks", "create_eval_task"]
+                    "list_eval_tasks", "create_eval_task",
+                    # P10-AGENT: read/update/delete + projects/goals/tasks
+                    # (deletes ask-tier + chat-approval-gated).
+                    "get_artifact", "update_artifact", "delete_artifact",
+                    "update_note", "delete_note",
+                    "set_automation_enabled", "delete_automation",
+                    "delete_life_entry", "list_projects",
+                    "create_project", "list_goals_tasks", "create_goal",
+                    "create_task", "update_task_status"]
 
 
 @dataclass

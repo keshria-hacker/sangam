@@ -150,12 +150,34 @@ class ToolExecutor:
                 is_error=True,
             )
 
+        # P10-AGENT weaker-model repair: coerce unambiguous argument
+        # mistakes (numbers as strings, invented extra keys, enum
+        # case) before validation, and report every repair in the
+        # result. Ambiguous values are left for validation to reject.
+        from .schemas import repair_tool_arguments
+
+        repaired_args, repair_notes = repair_tool_arguments(
+            tool_def.parameters, dict(tool_call.arguments))
+        if repair_notes:
+            tool_call = ToolCall(id=tool_call.id, name=tool_call.name,
+                                 arguments=repaired_args)
         valid, error = self._validate_arguments(tool_def, tool_call.arguments)
         if not valid:
+            # Teach the retry: name the expected arguments so the
+            # model can correct itself next round instead of guessing.
+            properties = tool_def.parameters.get("properties") or {}
+            required = tool_def.parameters.get("required") or []
+            expected = ", ".join(
+                f"{name}{'*' if name in required else ''} "
+                f"({(properties.get(name) or {}).get('type', 'value')})"
+                for name in properties) or "no arguments"
             return ToolResult(
                 tool_call_id=tool_call.id,
                 name=tool_call.name,
-                content=f"Error: Invalid arguments - {error}",
+                content=(f"Error: Invalid arguments - {error}. "
+                         f"Expected arguments for {tool_call.name}: "
+                         f"{expected} (* = required). "
+                         "Retry with corrected arguments."),
                 error=f"Validation error: {error}",
                 is_error=True,
             )
@@ -240,7 +262,23 @@ class ToolExecutor:
                         is_error=True,
                     )
 
+            # P10-AGENT: every successful mutating result carries its
+            # undo descriptor (delete / restore / honest cannot-undo)
+            # and any argument repairs, so the activity card and the
+            # model both see exactly what happened.
+            if isinstance(result, dict) and not is_handler_error:
+                from .undo import undo_descriptor
+
+                descriptor = undo_descriptor(tool_call.name, result)
+                if descriptor is not None:
+                    result = {**result, "undo": descriptor}
+                if repair_notes:
+                    result = {**result,
+                              "repaired_arguments": repair_notes}
             content = str(result)
+            if repair_notes and not is_handler_error:
+                content += ("\n[Arguments repaired: "
+                            + "; ".join(repair_notes) + "]")
             if shape_warning:
                 content = f"{shape_warning}\n{content}"
             if fallback:

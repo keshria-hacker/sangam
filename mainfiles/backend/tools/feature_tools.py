@@ -27,6 +27,14 @@ P7-8 calendar / P7-9 email precedent in ``builtin.py``):
   ask-tier and the link expires.
 - Results carry the created thing's id/title so the chat activity
   card can link to it and offer undo where that is safe.
+
+P10-AGENT deepens the surface: every artifact type the Create hub
+offers (sheet/slides/chart/react/figure included, same validators as
+the HTTP route), reading and updating existing work (a new artifact
+version, never an overwrite), deleting (ask-tier + the chat approval
+gate — delete is never silent), turning an automation on/off, and
+projects/goals/tasks. Deletes return what was deleted; updates name
+the previous state, so undo labelling stays honest (tools/undo.py).
 """
 from __future__ import annotations
 
@@ -255,7 +263,13 @@ create_note_tool = ToolDefinition(
 # Artifacts: documents, diagrams, design, code, html, spec
 # ---------------------------------------------------------------------------
 
-_ARTIFACT_TOOL_TYPES = ("doc", "diagram", "code", "html", "design", "spec")
+# P10-AGENT: every type the Create hub offers (artifact_capability
+# ARTIFACT_TYPES) — sheet/slides were P9 surfaces the agent could not
+# drive. Content formats match the hub hints: sheet is CSV rows,
+# slides is "# Title / - point / ---" markdown, chart is chart JSON.
+_ARTIFACT_TOOL_TYPES = ("doc", "diagram", "chart", "code", "html",
+                        "design", "react", "spec", "figure", "sheet",
+                        "slides")
 
 
 async def list_artifacts_handler(type: str | None = None,
@@ -307,6 +321,23 @@ async def create_artifact_handler(title: str, content: str,
         from ..diagrams import lint_mermaid
 
         warnings = [str(i.get("message") or i) for i in lint_mermaid(content)]
+    # Same validators the HTTP create route runs — an invalid react /
+    # figure / chart artifact is refused, never saved broken.
+    try:
+        if type == "react":
+            from ..artifact_capability import validate_react_source
+
+            validate_react_source(content)
+        elif type == "figure":
+            from ..isometric_figures import validate_figure_content
+
+            validate_figure_content(content)
+        elif type == "chart":
+            from ..artifact_capability import validate_chart_content
+
+            validate_chart_content(content)
+    except Exception as exc:  # DocumentCapabilityError and friends
+        return {"error": str(exc)}
     from ..models import Artifact, ArtifactVersion
 
     now = datetime.now(UTC)
@@ -327,11 +358,11 @@ async def create_artifact_handler(title: str, content: str,
 
 create_artifact_tool = ToolDefinition(
     name="create_artifact",
-    description="Create a saved document, diagram (Mermaid), design (HTML), code file, web page or spec for the user. Requires user approval.",
+    description="Create a saved document, spreadsheet, slides, diagram (Mermaid), design (HTML), chart, code file, web page or spec for the user. Requires user approval.",
     parameters={"type": "object", "properties": {
         "title": {"type": "string"},
         "content": {"type": "string",
-                    "description": "Full content: Markdown for doc/spec, Mermaid for diagram, HTML for design/html"},
+                    "description": "Full content: Markdown for doc/spec, CSV rows for sheet, '# Title' + '- point' + '---' between slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart"},
         "type": {"type": "string", "enum": list(_ARTIFACT_TOOL_TYPES),
                  "default": "doc"},
         "language": {"type": "string"}},
@@ -845,6 +876,534 @@ create_eval_task_tool = ToolDefinition(
     requires_confirmation=True)
 
 
+# ---------------------------------------------------------------------------
+# P10-AGENT: read/update/delete existing work + projects/goals/tasks.
+# Deletes and automation on/off are ask-tier AND chat-approval-gated
+# (providers.CHAT_APPROVAL_TOOLS): delete/publish/spend/schedule never
+# run on the model's word alone. Every handler is owner-scoped; another
+# account's row is "not found", never leaked.
+# ---------------------------------------------------------------------------
+
+async def get_artifact_handler(artifact_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..models import Artifact, ArtifactVersion
+
+    async with AsyncSessionLocal() as db:
+        artifact = await db.get(Artifact, artifact_id)
+        if artifact is None or artifact.user_id != owner_id:
+            return {"error": "Artifact not found"}
+        version = (await db.execute(
+            select(ArtifactVersion)
+            .where(ArtifactVersion.artifact_id == artifact.id)
+            .order_by(desc(ArtifactVersion.version)).limit(1))
+        ).scalar_one_or_none()
+        content = version.content if version else ""
+        return {"ok": True,
+                "artifact": {"id": artifact.id, "title": artifact.title,
+                             "type": artifact.type,
+                             "language": artifact.language,
+                             "version": version.version if version else 0},
+                "content": content[:100_000],
+                "truncated": len(content) > 100_000}
+
+
+get_artifact_tool = ToolDefinition(
+    name="get_artifact",
+    description="Read one of the user's saved documents/spreadsheets/slides/diagrams/designs by id (latest version, content capped). Use list_artifacts first to find the id.",
+    parameters={"type": "object", "properties": {
+        "artifact_id": {"type": "string"}},
+        "required": ["artifact_id"], "additionalProperties": False},
+    handler=get_artifact_handler, capabilities=["artifacts_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def update_artifact_handler(artifact_id: str,
+                                  content: str | None = None,
+                                  title: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if content is None and not (title or "").strip():
+        return {"error": "Give new content and/or a new title."}
+    if content is not None and len(content) > 500_000:
+        return {"error": "content is too large (500k characters max)"}
+    from ..models import Artifact, ArtifactVersion
+
+    async with AsyncSessionLocal() as db:
+        artifact = await db.get(Artifact, artifact_id)
+        if artifact is None or artifact.user_id != owner_id:
+            return {"error": "Artifact not found"}
+        # Same validators as create, against the artifact's own type.
+        if content is not None:
+            try:
+                if artifact.type == "react":
+                    from ..artifact_capability import validate_react_source
+
+                    validate_react_source(content)
+                elif artifact.type == "figure":
+                    from ..isometric_figures import validate_figure_content
+
+                    validate_figure_content(content)
+                elif artifact.type == "chart":
+                    from ..artifact_capability import validate_chart_content
+
+                    validate_chart_content(content)
+            except Exception as exc:
+                return {"error": str(exc)}
+        latest = (await db.execute(
+            select(ArtifactVersion)
+            .where(ArtifactVersion.artifact_id == artifact.id)
+            .order_by(desc(ArtifactVersion.version)).limit(1))
+        ).scalar_one_or_none()
+        previous_version = latest.version if latest else 0
+        now = datetime.now(UTC)
+        if (title or "").strip():
+            artifact.title = title.strip()[:200]
+        artifact.updated_at = now
+        # A new version, never an overwrite: the previous version stays
+        # in history, so this update is undoable by restoring it.
+        db.add(ArtifactVersion(
+            id=f"ver-{uuid.uuid4().hex[:12]}", artifact_id=artifact.id,
+            version=previous_version + 1,
+            content=content if content is not None
+            else (latest.content if latest else ""),
+            created_at=now))
+        await db.commit()
+        return {"ok": True,
+                "artifact": {"id": artifact.id, "title": artifact.title,
+                             "type": artifact.type,
+                             "version": previous_version + 1},
+                "previous_version": previous_version,
+                "note": "Saved as a new version; the previous version "
+                        "is kept in history."}
+
+
+update_artifact_tool = ToolDefinition(
+    name="update_artifact",
+    description="Update one of the user's saved documents/spreadsheets/slides/diagrams/designs: saves a new version (the old one is kept). Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "artifact_id": {"type": "string"},
+        "content": {"type": "string",
+                    "description": "Full new content, same format as create_artifact"},
+        "title": {"type": "string"}},
+        "required": ["artifact_id"], "additionalProperties": False},
+    handler=update_artifact_handler, capabilities=["artifacts_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def delete_artifact_handler(artifact_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..models import Artifact
+
+    async with AsyncSessionLocal() as db:
+        artifact = await db.get(Artifact, artifact_id)
+        if artifact is None or artifact.user_id != owner_id:
+            return {"error": "Artifact not found"}
+        deleted = {"id": artifact.id, "title": artifact.title,
+                   "type": artifact.type}
+        await db.delete(artifact)
+        await db.commit()
+    return {"ok": True, "deleted": deleted,
+            "note": "Deleted. This cannot be undone."}
+
+
+delete_artifact_tool = ToolDefinition(
+    name="delete_artifact",
+    description="Delete one of the user's saved documents/spreadsheets/slides/diagrams/designs permanently. This cannot be undone. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "artifact_id": {"type": "string"}},
+        "required": ["artifact_id"], "additionalProperties": False},
+    handler=delete_artifact_handler, capabilities=["artifacts_write"],
+    category="general", safety_level="destructive", read_only=False,
+    requires_confirmation=True)
+
+
+async def update_note_handler(note_id: str, title: str | None = None,
+                              body: str | None = None,
+                              pinned: bool | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..quick_notes import QuickNote, note_out, validate_note
+
+    async with AsyncSessionLocal() as db:
+        note = await db.get(QuickNote, note_id)
+        if note is None or note.user_id != owner_id:
+            return {"error": "Note not found"}
+        previous = {"title": note.title, "body": note.body,
+                    "pinned": bool(note.pinned)}
+        try:
+            clean_title, clean_body = validate_note(
+                note.title if title is None else title,
+                note.body if body is None else body)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        note.title, note.body = clean_title, clean_body
+        if pinned is not None:
+            note.pinned = bool(pinned)
+        note.updated_at = datetime.now(UTC)
+        await db.commit()
+        await db.refresh(note)
+        return {"ok": True, "note": note_out(note), "previous": previous}
+
+
+update_note_tool = ToolDefinition(
+    name="update_note",
+    description="Update one of the user's quick notes (title, body and/or pinned). Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "note_id": {"type": "string"}, "title": {"type": "string"},
+        "body": {"type": "string"}, "pinned": {"type": "boolean"}},
+        "required": ["note_id"], "additionalProperties": False},
+    handler=update_note_handler, capabilities=["notes_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def delete_note_handler(note_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..quick_notes import QuickNote
+
+    async with AsyncSessionLocal() as db:
+        note = await db.get(QuickNote, note_id)
+        if note is None or note.user_id != owner_id:
+            return {"error": "Note not found"}
+        deleted = {"id": note.id, "title": note.title}
+        await db.delete(note)
+        await db.commit()
+    return {"ok": True, "deleted": deleted,
+            "note": "Deleted. This cannot be undone."}
+
+
+delete_note_tool = ToolDefinition(
+    name="delete_note",
+    description="Delete one of the user's quick notes permanently. This cannot be undone. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "note_id": {"type": "string"}},
+        "required": ["note_id"], "additionalProperties": False},
+    handler=delete_note_handler, capabilities=["notes_write"],
+    category="general", safety_level="destructive", read_only=False,
+    requires_confirmation=True)
+
+
+async def set_automation_enabled_handler(
+        automation_id: str, enabled: bool) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..automations import compute_next_run, config_timezone
+    from ..models import Automation
+
+    async with AsyncSessionLocal() as db:
+        auto = await db.get(Automation, automation_id)
+        if auto is None or auto.user_id != owner_id:
+            return {"error": "Automation not found"}
+        auto.enabled = bool(enabled)
+        if auto.enabled:
+            try:
+                config = json.loads(auto.config_json or "{}")
+            except ValueError:
+                config = {}
+            auto.next_run = compute_next_run(
+                auto.trigger, auto.expires_at,
+                tz_name=config_timezone(config))
+        await db.commit()
+        await db.refresh(auto)
+        return {"ok": True, "automation": _automation_out(auto),
+                "note": ("Automation is on; it will run on its schedule "
+                         "and may spend model budget."
+                         if auto.enabled else "Automation is off.")}
+
+
+set_automation_enabled_tool = ToolDefinition(
+    name="set_automation_enabled",
+    description="Turn one of the user's automations on or off. Turning it on means it runs on schedule and may spend model budget. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "automation_id": {"type": "string"},
+        "enabled": {"type": "boolean"}},
+        "required": ["automation_id", "enabled"],
+        "additionalProperties": False},
+    handler=set_automation_enabled_handler,
+    capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def delete_automation_handler(automation_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..models import Automation
+
+    async with AsyncSessionLocal() as db:
+        auto = await db.get(Automation, automation_id)
+        if auto is None or auto.user_id != owner_id:
+            return {"error": "Automation not found"}
+        deleted = {"id": auto.id, "name": auto.name}
+        await db.delete(auto)
+        await db.commit()
+    return {"ok": True, "deleted": deleted,
+            "note": "Deleted. This cannot be undone."}
+
+
+delete_automation_tool = ToolDefinition(
+    name="delete_automation",
+    description="Delete one of the user's automations permanently. This cannot be undone. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "automation_id": {"type": "string"}},
+        "required": ["automation_id"], "additionalProperties": False},
+    handler=delete_automation_handler, capabilities=["automations_write"],
+    category="general", safety_level="destructive", read_only=False,
+    requires_confirmation=True)
+
+
+async def delete_life_entry_handler(entry_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..life_data import LifeEntry
+
+    async with AsyncSessionLocal() as db:
+        entry = await db.get(LifeEntry, entry_id)
+        if entry is None or entry.user_id != owner_id:
+            return {"error": "Life entry not found"}
+        deleted = {"id": entry.id, "kind": entry.kind,
+                   "title": entry.title}
+        await db.delete(entry)
+        await db.commit()
+    return {"ok": True, "deleted": deleted,
+            "note": "Deleted. This cannot be undone."}
+
+
+delete_life_entry_tool = ToolDefinition(
+    name="delete_life_entry",
+    description="Delete one of the user's life entries (reminder, expense, shopping item...) permanently. This cannot be undone. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "entry_id": {"type": "string"}},
+        "required": ["entry_id"], "additionalProperties": False},
+    handler=delete_life_entry_handler, capabilities=["life_write"],
+    category="general", safety_level="destructive", read_only=False,
+    requires_confirmation=True)
+
+
+# ---------------------------------------------------------------------------
+# Projects, goals, tasks
+# ---------------------------------------------------------------------------
+
+def _project_out(project: Any) -> dict[str, Any]:
+    return {"id": project.id, "name": project.name,
+            "instructions": (project.instructions or "")[:500],
+            "archived": project.archived_at is not None}
+
+
+async def list_projects_handler(limit: int = 20) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..models import Project
+
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(
+            select(Project).where(Project.user_id == owner_id)
+            .order_by(Project.name).limit(_cap(limit)))
+        ).scalars().all()
+    return {"projects": [_project_out(p) for p in rows],
+            "count": len(rows)}
+
+
+list_projects_tool = ToolDefinition(
+    name="list_projects",
+    description="List the user's projects.",
+    parameters={"type": "object", "properties": {
+        "limit": {"type": "integer", "default": 20, "minimum": 1, "maximum": 50}},
+        "required": [], "additionalProperties": False},
+    handler=list_projects_handler, capabilities=["projects_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def create_project_handler(name: str,
+                                 instructions: str = "") -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not (name or "").strip():
+        return {"error": "name is required"}
+    from ..models import Project
+
+    async with AsyncSessionLocal() as db:
+        project = Project(user_id=owner_id, name=name.strip()[:80],
+                          instructions=(instructions or "").strip()[:4000]
+                          or None)
+        db.add(project)
+        await db.commit()
+        await db.refresh(project)
+        return {"ok": True, "project": _project_out(project)}
+
+
+create_project_tool = ToolDefinition(
+    name="create_project",
+    description="Create a project for the user, optionally with standing instructions. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "name": {"type": "string"}, "instructions": {"type": "string"}},
+        "required": ["name"], "additionalProperties": False},
+    handler=create_project_handler, capabilities=["projects_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def list_goals_tasks_handler(limit: int = 20) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..goal_models import Goal, Task, goal_out, task_out
+
+    async with AsyncSessionLocal() as db:
+        goals = (await db.execute(
+            select(Goal).where(Goal.user_id == owner_id)
+            .order_by(desc(Goal.created_at)).limit(_cap(limit)))
+        ).scalars().all()
+        tasks = (await db.execute(
+            select(Task).where(Task.user_id == owner_id)
+            .order_by(desc(Task.created_at)).limit(_cap(limit, 20, 50)))
+        ).scalars().all()
+    return {"goals": [goal_out(g) for g in goals],
+            "tasks": [task_out(t) for t in tasks],
+            "count": len(goals)}
+
+
+list_goals_tasks_tool = ToolDefinition(
+    name="list_goals_tasks",
+    description="List the user's goals and tasks with their status.",
+    parameters={"type": "object", "properties": {
+        "limit": {"type": "integer", "default": 20, "minimum": 1, "maximum": 50}},
+        "required": [], "additionalProperties": False},
+    handler=list_goals_tasks_handler, capabilities=["goals_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def create_goal_handler(title: str,
+                              description: str = "") -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not (title or "").strip():
+        return {"error": "title is required"}
+    from ..goal_models import Goal, goal_out
+
+    async with AsyncSessionLocal() as db:
+        goal = Goal(id=f"goal-{uuid.uuid4().hex[:12]}", user_id=owner_id, title=title.strip()[:200],
+                    description=(description or "").strip()[:4000])
+        db.add(goal)
+        await db.commit()
+        await db.refresh(goal)
+        return {"ok": True, "goal": goal_out(goal)}
+
+
+create_goal_tool = ToolDefinition(
+    name="create_goal",
+    description="Create a goal for the user to track. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "title": {"type": "string"}, "description": {"type": "string"}},
+        "required": ["title"], "additionalProperties": False},
+    handler=create_goal_handler, capabilities=["goals_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def create_task_handler(title: str, description: str = "",
+                              goal_id: str | None = None,
+                              project_id: str | None = None,
+                              priority: str = "medium") -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not (title or "").strip():
+        return {"error": "title is required"}
+    if priority not in ("low", "medium", "high"):
+        return {"error": "priority must be low, medium or high"}
+    from ..goal_models import Goal, Task, task_out
+    from ..models import Project
+
+    async with AsyncSessionLocal() as db:
+        # Attachments must be the caller's own rows — never another
+        # account's goal/project.
+        if goal_id:
+            goal = await db.get(Goal, goal_id)
+            if goal is None or goal.user_id != owner_id:
+                return {"error": "Goal not found"}
+        if project_id:
+            project = await db.get(Project, project_id)
+            if project is None or project.user_id != owner_id:
+                return {"error": "Project not found"}
+        task = Task(id=f"task-{uuid.uuid4().hex[:12]}", user_id=owner_id, title=title.strip()[:200],
+                    description=(description or "").strip()[:4000],
+                    goal_id=goal_id or None,
+                    project_id=project_id or None, priority=priority)
+        db.add(task)
+        await db.commit()
+        await db.refresh(task)
+        return {"ok": True, "task": task_out(task)}
+
+
+create_task_tool = ToolDefinition(
+    name="create_task",
+    description="Create a task for the user, optionally under one of their goals or projects. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "title": {"type": "string"}, "description": {"type": "string"},
+        "goal_id": {"type": "string"}, "project_id": {"type": "string"},
+        "priority": {"type": "string",
+                     "enum": ["low", "medium", "high"],
+                     "default": "medium"}},
+        "required": ["title"], "additionalProperties": False},
+    handler=create_task_handler, capabilities=["goals_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def update_task_status_handler(task_id: str,
+                                     status: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..goal_models import TASK_STATUSES, Task, set_task_status, task_out
+
+    if status not in TASK_STATUSES:
+        return {"error": f"status must be one of {', '.join(TASK_STATUSES)}"}
+    async with AsyncSessionLocal() as db:
+        task = await db.get(Task, task_id)
+        if task is None or task.user_id != owner_id:
+            return {"error": "Task not found"}
+        previous_status = task.status
+        set_task_status(task, status)
+        await db.commit()
+        await db.refresh(task)
+        return {"ok": True, "task": task_out(task),
+                "previous_status": previous_status}
+
+
+update_task_status_tool = ToolDefinition(
+    name="update_task_status",
+    description="Move one of the user's tasks to a new status (backlog, todo, in_progress, in_review, blocked, done, cancelled). Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "task_id": {"type": "string"},
+        "status": {"type": "string",
+                   "enum": ["backlog", "todo", "in_progress", "in_review",
+                            "blocked", "done", "cancelled"]}},
+        "required": ["task_id", "status"], "additionalProperties": False},
+    handler=update_task_status_handler, capabilities=["goals_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
 FEATURE_TOOLS = [
     memory_recall_tool, memory_save_tool, knowledge_search_tool,
     search_chats_tool, list_notes_tool, create_note_tool,
@@ -853,4 +1412,10 @@ FEATURE_TOOLS = [
     budget_status_tool, list_models_status_tool,
     list_connectors_status_tool, list_agents_skills_tool, speak_text_tool,
     publish_artifact_tool, list_eval_tasks_tool, create_eval_task_tool,
+    # P10-AGENT: read/update/delete existing work + projects/goals/tasks.
+    get_artifact_tool, update_artifact_tool, delete_artifact_tool,
+    update_note_tool, delete_note_tool, set_automation_enabled_tool,
+    delete_automation_tool, delete_life_entry_tool, list_projects_tool,
+    create_project_tool, list_goals_tasks_tool, create_goal_tool,
+    create_task_tool, update_task_status_tool,
 ]

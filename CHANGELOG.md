@@ -5,6 +5,10 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 10 — Existence depth (2026-12-13; in progress)
+
+- **P10-AGENT:** agent-live coverage + reliability — 48→62 tools (all artifact types incl. spreadsheet/slides/chart/react/figure, get/update/delete existing work, automation on/off, projects/goals/tasks; +2 routes DELETE goal/task for real Undo, 1,296 routes); approval-gate consistency (every delete + automation on/off waits for Allow, like publish/spend; email still no send tool); weaker-model robustness (malformed directive/argument repair, compact fallback instruction, one bounded repair round, retry-teaching validation errors, id-tools offered with list companion); undo descriptor for every mutating tool (delete/restore/honest cannot-undo) + elapsed progress on long runs; tool-necessity eval +16 cases (94). Mock/fixture evidence only, no live-provider claim. Counts 729/4/0.
+
 ### Phase 9 — Refine more (2026-12-12/13; complete)
 
 - **P9-FUNC (`4cbb8dcc`):** everything-functional sweep — dead controls fixed.

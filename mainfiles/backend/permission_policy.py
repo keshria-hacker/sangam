@@ -106,7 +106,12 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # P9-AGENT-LIVE: feature writes ask (publish/spend included).
      "memory_save", "create_note", "create_artifact",
      "create_automation", "add_life_entry", "speak_text",
-     "publish_artifact", "create_eval_task"}
+     "publish_artifact", "create_eval_task",
+     # P10-AGENT: update/delete existing work + projects/goals/tasks.
+     "update_note", "delete_note", "update_artifact",
+     "delete_artifact", "set_automation_enabled",
+     "delete_automation", "delete_life_entry", "create_project",
+     "create_goal", "create_task", "update_task_status"}
 )
 
 
@@ -152,6 +157,10 @@ PERMISSION_MATRIX: dict[str, str] = {
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",
     "list_eval_tasks": "allow",
+    # P10-AGENT feature reads — owner-scoped, no side effects.
+    "get_artifact": "allow",
+    "list_projects": "allow",
+    "list_goals_tasks": "allow",
     # Sensitive / irreversible — ask.
     "write_file": "ask",
     "edit_file": "ask",
@@ -176,6 +185,18 @@ PERMISSION_MATRIX: dict[str, str] = {
     "speak_text": "ask",
     "publish_artifact": "ask",
     "create_eval_task": "ask",
+    # P10-AGENT writes — update/delete/schedule/create: ask.
+    "update_note": "ask",
+    "delete_note": "ask",
+    "update_artifact": "ask",
+    "delete_artifact": "ask",
+    "set_automation_enabled": "ask",
+    "delete_automation": "ask",
+    "delete_life_entry": "ask",
+    "create_project": "ask",
+    "create_goal": "ask",
+    "create_task": "ask",
+    "update_task_status": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

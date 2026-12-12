@@ -369,7 +369,10 @@ def test_docs_table_matches_live_routes():
     # moves 1289 -> 1294; the 5 §13.2 rows land with the coordinator's
     # ARCHITECTURE.md consolidation (table pin below stays 1289 until
     # then, so the missing-rows assertion reports exactly those 5).
-    assert len(live) == 1294, f"expected 1294 live routes, found {len(live)}"
+    # P10-AGENT (2026-12-13): +2 routes — DELETE /api/goals/{goal_id},
+    # DELETE /api/tasks/{task_id} (agent-created goals/tasks get a
+    # real Undo) — pin moves 1294 -> 1296; §13.2 rows land here too.
+    assert len(live) == 1296, f"expected 1296 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -425,7 +428,7 @@ def test_docs_table_matches_live_routes():
     # rows landed in ARCHITECTURE.md, so the table pin moves
     # 904 -> 1057 too.
     # P7-19: the 25 P7-11b/P7-18 rows landed, table pin 1057 -> 1082.
-    assert len(table) == 1294, f"expected 1294 §13.2 rows, found {len(table)}"
+    assert len(table) == 1296, f"expected 1296 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

@@ -267,3 +267,35 @@ async def update_task(
     await db.commit()
     await db.refresh(row)
     return task_out(row)
+
+
+# P10-AGENT: owner-scoped deletes so agent-created goals/tasks have a
+# real Undo (tools/undo.py) and the user can remove them too. Deleting
+# a goal detaches its tasks (goal_id nulled) rather than deleting work
+# the user may still want; deleting a task removes just that task.
+@router.delete("/goals/{goal_id}")
+async def delete_goal(
+    goal_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    row = await _get_goal(db, user.id, goal_id)
+    tasks = (await db.execute(
+        select(Task).where(Task.user_id == user.id,
+                           Task.goal_id == goal_id)
+    )).scalars().all()
+    for task in tasks:
+        task.goal_id = None
+    await db.delete(row)
+    await db.commit()
+    return {"ok": True, "detached_tasks": len(tasks)}
+
+
+@router.delete("/tasks/{task_id}")
+async def delete_task(
+    task_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    row = await _get_task(db, user.id, task_id)
+    await db.delete(row)
+    await db.commit()
+    return {"ok": True}

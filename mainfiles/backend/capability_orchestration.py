@@ -152,6 +152,65 @@ EXPLICIT_TOOL_KEYWORDS = {
         "create a diagram", "make a diagram", "draw a diagram",
         "create a document", "save as a document", "create a design",
         "make a design", "create an artifact",
+        # P10-AGENT: sheet/slides are create_artifact types now.
+        "create a spreadsheet", "make a spreadsheet",
+        "make slides", "create slides", "make a slide deck",
+    ],
+    # P10-AGENT: read/update/delete existing work + projects/goals/
+    # tasks — explicit phrases only, same tool-necessity discipline.
+    "get_artifact": [
+        "open my saved document", "read my saved document",
+        "show my spreadsheet", "open my spreadsheet",
+        "read my document about",
+    ],
+    "update_note": [
+        "update my note", "edit my note", "change my note",
+    ],
+    "delete_note": [
+        "delete my note", "remove my note",
+    ],
+    "update_artifact": [
+        "update my saved document", "edit my saved document",
+        "update my spreadsheet", "edit my spreadsheet",
+        "update my slides", "edit my slides",
+    ],
+    "delete_artifact": [
+        "delete my saved document", "delete my spreadsheet",
+        "delete my slides", "remove my saved document",
+    ],
+    "set_automation_enabled": [
+        "turn on my", "turn off my", "enable my automation",
+        "disable my automation", "switch on my automation",
+        "switch off my automation",
+    ],
+    "delete_automation": [
+        "delete my automation", "remove my automation",
+    ],
+    "delete_life_entry": [
+        "delete that reminder", "delete my reminder",
+        "remove that reminder", "delete that expense",
+        "delete my life entry",
+    ],
+    "list_projects": [
+        "list my projects", "show my projects", "my projects",
+    ],
+    "create_project": [
+        "create a project", "make a project", "start a project",
+        "new project called",
+    ],
+    "list_goals_tasks": [
+        "show my goals", "list my goals", "my goals and tasks",
+        "show my tasks", "list my tasks",
+    ],
+    "create_goal": [
+        "create a goal", "set a goal", "add a goal",
+    ],
+    "create_task": [
+        "add a task", "create a task", "new task to",
+    ],
+    "update_task_status": [
+        "mark that task", "mark the task", "task as done",
+        "move that task", "complete that task",
     ],
     "list_artifacts": [
         "show my saved documents", "my saved documents",
@@ -270,7 +329,7 @@ ARTIFACT_NOUNS = [
 # carry the decision; the mode stays a confidence signal, not a gate.
 CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
 
-# The 48 tools registered by tools/builtin.py — the whole vocabulary
+# The 62 tools registered by tools/builtin.py — the whole vocabulary
 # this module's heuristics know. D-AB-1 second amendment: the no-tool
 # branches offer [] for these, but pass through any enabled NON-builtin
 # tool (a custom/skill tool registered into the shared registry). The
@@ -304,6 +363,12 @@ BUILTIN_TOOL_NAMES = frozenset({
     "add_life_entry", "budget_status", "list_models_status",
     "list_connectors_status", "list_agents_skills", "speak_text",
     "publish_artifact", "list_eval_tasks", "create_eval_task",
+    # P10-AGENT feature tools — same leak if omitted.
+    "get_artifact", "update_note", "delete_note", "update_artifact",
+    "delete_artifact", "set_automation_enabled", "delete_automation",
+    "delete_life_entry", "list_projects", "create_project",
+    "list_goals_tasks", "create_goal", "create_task",
+    "update_task_status",
 })
 
 
@@ -388,6 +453,32 @@ def detect_capability_signals(
             if kw in msg_lower:
                 signals[f"explicit_{tool}"] = True
                 break
+
+    # P10-AGENT: verb + optional adjective + noun ("delete my morning
+    # automation", "turn off the weekly reminder automation") — fixed
+    # phrases cannot cover the adjective slot.
+    _verb_noun = (
+        (r"\b(?:delete|remove)\b[^.]{0,40}\bautomation\b",
+         "explicit_delete_automation"),
+        (r"\b(?:delete|remove)\b[^.]{0,40}\bnote\b",
+         "explicit_delete_note"),
+        (r"\b(?:delete|remove)\b[^.]{0,40}"
+         r"\b(?:document|spreadsheet|slides|artifact)\b",
+         "explicit_delete_artifact"),
+        (r"\b(?:delete|remove)\b[^.]{0,40}"
+         r"\b(?:reminder|expense|life entry)\b",
+         "explicit_delete_life_entry"),
+        (r"\b(?:turn|switch)\s+(?:on|off)\b[^.]{0,40}\bautomation\b",
+         "explicit_set_automation_enabled"),
+        (r"\b(?:update|edit|change)\b[^.]{0,40}\bnote\b",
+         "explicit_update_note"),
+        (r"\b(?:update|edit|change)\b[^.]{0,40}"
+         r"\b(?:document|spreadsheet|slides|artifact)\b",
+         "explicit_update_artifact"),
+    )
+    for _pattern, _signal in _verb_noun:
+        if re.search(_pattern, msg_lower):
+            signals[_signal] = True
 
     # D-AB-1: "Edit main.py ..." / "Update config.py ..." — an edit
     # verb directly before a filename (see classification helpers).
@@ -702,7 +793,14 @@ def capability_decide(
                   "add_life_entry", "budget_status", "list_models_status",
                   "list_connectors_status", "list_agents_skills",
                   "speak_text", "publish_artifact", "list_eval_tasks",
-                  "create_eval_task"):
+                  "create_eval_task",
+                  # P10-AGENT feature tools.
+                  "get_artifact", "update_note", "delete_note",
+                  "update_artifact", "delete_artifact",
+                  "set_automation_enabled", "delete_automation",
+                  "delete_life_entry", "list_projects",
+                  "create_project", "list_goals_tasks", "create_goal",
+                  "create_task", "update_task_status"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -712,6 +810,36 @@ def capability_decide(
     if "speak_text" in explicit_tool_names and "read_file" in explicit_tool_names:
         explicit_tools = [t for t in explicit_tools if t.name != "read_file"]
         explicit_tool_names.remove("read_file")
+    # P10-AGENT: "open my saved document" is get_artifact, not a
+    # workspace file read — the generic read_file keyword rides along.
+    if "get_artifact" in explicit_tool_names and "read_file" in explicit_tool_names:
+        explicit_tools = [t for t in explicit_tools if t.name != "read_file"]
+        explicit_tool_names.remove("read_file")
+
+    # P10-AGENT: an id-taking tool is useless alone — the model must
+    # first list to find the id. Offer the read companion alongside
+    # (still a tight, explicit set; signalless prompts offer neither).
+    _ID_COMPANIONS = {
+        "get_artifact": "list_artifacts",
+        "update_artifact": "list_artifacts",
+        "delete_artifact": "list_artifacts",
+        "publish_artifact": "list_artifacts",
+        "update_note": "list_notes",
+        "delete_note": "list_notes",
+        "set_automation_enabled": "list_automations",
+        "delete_automation": "list_automations",
+        "delete_life_entry": "list_life_entries",
+        "update_task_status": "list_goals_tasks",
+        "create_task": "list_goals_tasks",
+        "calendar_update_event": "calendar_list_events",
+        "calendar_delete_event": "calendar_list_events",
+    }
+    for _name in list(explicit_tool_names):
+        _companion = _ID_COMPANIONS.get(_name)
+        if _companion and _companion in tools_by_name \
+                and _companion not in explicit_tool_names:
+            explicit_tools.append(tools_by_name[_companion])
+            explicit_tool_names.append(_companion)
 
     if explicit_tools:
         # Determine capability type based on which tool was explicitly requested
