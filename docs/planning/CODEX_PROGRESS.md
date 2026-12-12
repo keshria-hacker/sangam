@@ -5122,3 +5122,8 @@ Typed git tools, Ask/Plan/Bypass, workspace explorer/preview/diff (secret guard)
 ## Phase 8 P8-UI-2 — inside-tab perfection (2026-12-12; HEAD `b5fbd9b3`)
 
 Shared surface layer: one-line prose + Show details, one primary per panel, duplicate titles gone, designed empty/loading, panel system, mobile task-first. Evidence `~/workspace/sangam-phase8/evidence/P8-UI-2.md` (50-surface Chromium before/after, 0 errors). Merged 6+2 passed; frontend 142/142, slop 0 FAIL, test files 370. Counts 729/4/0.
+
+
+## Phase 8 P8-GAP-2 — deferred integrations (2026-12-12; HEAD `6dd0dd22`)
+
+CalDAV two-way, opt-in OTEL/Langfuse, quick notes/share/activity, MCP Apps, text proposals, podcast bed/MP3, folder knowledge, voice/image defaults. Evidence `~/workspace/sangam-phase8/evidence/P8-GAP-2.md`. Merged 6+2 passed; routes 1135, tables 167, Alembic 53. Counts 729/4/0.

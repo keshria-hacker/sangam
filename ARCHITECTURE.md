@@ -532,7 +532,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 142 modules total (verified by
+feature owns its own DOM, state, and logic. 143 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1389,7 +1389,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 142 frontend JS files (1 `app.js` + 3 `core/` + 102 `features/` + 29 `shared/` + 7
+all 143 frontend JS files (1 `app.js` + 3 `core/` + 103 `features/` + 29 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1538,6 +1538,21 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/code-agent/git/commit` | Yes | Explicit-path commit (never `-A`, hooks run, secrets refused) (Phase 8 P8-CODE-1) |
 | GET | `/api/code-agent/git/pr-draft` | Yes | Pull-request draft from branch diff (Phase 8 P8-CODE-1) |
 | POST | `/api/code-agent/git/pr` | Yes | Create PR via `gh` after explicit confirm (pushes branch; gh absent = honest error) (Phase 8 P8-CODE-1) |
+| GET | `/api/quick-notes` | Yes | Owner quick notes, pinned first, search (Phase 8 P8-GAP-2) |
+| POST | `/api/quick-notes` | Yes | Create quick note (Phase 8 P8-GAP-2) |
+| PATCH | `/api/quick-notes/{note_id}` | Yes | Edit/pin own quick note (Phase 8 P8-GAP-2) |
+| DELETE | `/api/quick-notes/{note_id}` | Yes | Delete own quick note (Phase 8 P8-GAP-2) |
+| POST | `/api/quick-notes/{note_id}/share` | Yes | Create hashed-token read-only share link, 1–90d expiry (Phase 8 P8-GAP-2) |
+| DELETE | `/api/quick-notes/{note_id}/share` | Yes | Revoke quick-note share link (Phase 8 P8-GAP-2) |
+| GET | `/api/notes/shared/{token}` | No | Public escaped read-only shared quick-note page, hashed token, expiry/revoke (Phase 8 P8-GAP-2) |
+| GET | `/api/activity` | Yes | Own activity feed: chats/notes/calendar/egress metadata only (Phase 8 P8-GAP-2) |
+| GET | `/api/caldav/accounts` | Yes | CalDAV accounts (password write-only, never returned) (Phase 8 P8-GAP-2) |
+| POST | `/api/caldav/accounts` | Yes | Add CalDAV collection, Fernet-encrypted password, SSRF guard (Phase 8 P8-GAP-2) |
+| DELETE | `/api/caldav/accounts/{account_id}` | Yes | Remove CalDAV account (Phase 8 P8-GAP-2) |
+| POST | `/api/caldav/accounts/{account_id}/sync` | Yes | Two-way CalDAV sync; ETag conflicts reported, never silently overwritten (Phase 8 P8-GAP-2) |
+| GET | `/api/telemetry/config` | Yes | OTEL/Langfuse export config (secret never returned) (Phase 8 P8-GAP-2) |
+| PUT | `/api/telemetry/config` | Yes | Opt-in telemetry export config, default off (Phase 8 P8-GAP-2) |
+| POST | `/api/telemetry/export` | Yes | Manual telemetry export of egress metadata only, no message text (Phase 8 P8-GAP-2) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -2925,7 +2940,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 163 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 167 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3140,14 +3155,14 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1120 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120, 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **103 route
-modules**, **163 tables**, **52 Alembic revisions** (single head
-`p8big1a2b3c4`), **370 test files**, **142 frontend JS modules**,
+**1135 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **104 route
+modules**, **167 tables**, **53 Alembic revisions** (single head
+`p8gap2a1b2c3`), **371 test files**, **143 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 30 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
-frontend 142/142, fresh-DB 30/30, isolated gates/Alembic/drift/
+frontend 143/143, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
 here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
 deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill

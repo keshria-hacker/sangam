@@ -362,7 +362,7 @@ def test_docs_table_matches_live_routes():
     # retrieval/change-password (7), ledgers proof/egress/abstention/
     # improvement (18) — pin moves 1057 -> 1082; rows land in the
     # P7-19 surfaces/docs milestone.
-    assert len(live) == 1120, f"expected 1120 live routes, found {len(live)}"
+    assert len(live) == 1135, f"expected 1135 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -418,7 +418,7 @@ def test_docs_table_matches_live_routes():
     # rows landed in ARCHITECTURE.md, so the table pin moves
     # 904 -> 1057 too.
     # P7-19: the 25 P7-11b/P7-18 rows landed, table pin 1057 -> 1082.
-    assert len(table) == 1120, f"expected 1120 §13.2 rows, found {len(table)}"
+    assert len(table) == 1135, f"expected 1135 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -525,7 +525,7 @@ def test_ia_counts_match_architecture():
         # (Profile & password + Retrieval tuning), frontend_js_files
         # 134 -> 137 (composer triggers/ghost + preferences section).
         "settings_custom_sections": 30,
-        "frontend_js_files": 142,
+        "frontend_js_files": 143,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
