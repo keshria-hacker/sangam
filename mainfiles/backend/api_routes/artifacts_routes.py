@@ -214,6 +214,14 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
             validate_react_source(payload.content)
         except DocumentCapabilityError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # P10-SLIDES: a drag-editor deck is validated before it is stored;
+    # old markdown slides content is untouched by this check.
+    from ..slide_deck import SlideDeckError, validate_deck_content
+
+    try:
+        validate_deck_content(payload.content)
+    except SlideDeckError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.type == "figure":
         # P3-23 (#89 anatomy, SVG-only): a figure artifact is its model,
         # so creation re-runs the geometric self-audit — an intersecting
@@ -551,6 +559,14 @@ async def reproduce_artifact_endpoint(artifact_id: str, db: AsyncSession = Depen
 async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # P10-SLIDES: refuse a broken deck before touching the saved version.
+    if payload.content is not None:
+        from ..slide_deck import SlideDeckError, validate_deck_content
+
+        try:
+            validate_deck_content(payload.content)
+        except SlideDeckError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     now = datetime.now(UTC)
     changes: dict[str, datetime | str] = {"updated_at": now}
     if payload.title:

@@ -25,6 +25,7 @@ import { attachArtifactKV, buildArtifactSrcdoc, newKVNonce } from '../../shared/
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
 import { wireRevisionDiff } from './revision_diff.js';
+import { mountSlideEditor } from './slide_editor.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 
 console.log('[Module] create/hub.js loaded');
@@ -54,7 +55,7 @@ const CODE_LANGUAGES = [
 // One line per editable type that needs it, shown above the editor.
 const EDITOR_HINTS = {
   sheet: 'Spreadsheet — one row per line, commas between cells (like a CSV). First row is the heading. Export as Excel or CSV when done.',
-  slides: 'Slides — # Title for each slide, - for points, and a line with only --- between slides. Export as PowerPoint or PDF when done.',
+  slides: 'Slides — drag slides to reorder, drag blocks to move them, double-click text to type. Present, or export as PowerPoint or PDF. No AI needed.',
   doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
   spec: 'Spec document (Markdown) — constitution, spec, plan, tasks or a convergence report, published by the spec workflow. The preview on the right updates as you type.',
@@ -169,7 +170,7 @@ async function renderSavedRevision(root, artifactId, revisionId) {
   }
   const supported = Object.hasOwn(TYPE_META, artifact.type);
   const type = supported ? TYPE_META[artifact.type] : TYPE_META.doc;
-  const sourceOnly = !supported || artifact.type === 'html';
+  const sourceOnly = !supported || artifact.type === 'html' || artifact.type === 'slides';
   root.innerHTML = `
     <section class="create-editor create-saved-revision">
       <header class="create-ed-bar">
@@ -194,6 +195,11 @@ async function renderSavedRevision(root, artifactId, revisionId) {
     </section>`;
   root.querySelector('h2').textContent = artifact.title || type.placeholder;
   root.querySelector('textarea').value = artifact.content || '';
+  if (artifact.type === 'slides') {
+    const holder = document.createElement('div');
+    root.querySelector('textarea').after(holder);
+    mountSlideEditor(holder, { content: artifact.content || '', readOnly: true });
+  }
   if (!sourceOnly) updatePreview(artifact.type, artifact.content || '', root.querySelector('.create-ed-preview'), artifact.language);
   wireRevisionDiff(root.querySelector('.revision-diff'), artifact);
   const open = root.querySelector('[data-open-current]');
@@ -515,6 +521,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <span>Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.</span>
           <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Undo restore</button></div>` : ''}
         ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
+        ${a.type === 'slides' ? '<div id="ceSlideEditor"></div>' : `
         <div class="create-ed-split">
           <textarea id="ceContent" class="create-ed-input" spellcheck="false"
             aria-label="${m.label} source"
@@ -523,7 +530,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
             <div data-tweaks-slot></div>
           </div>
-        </div>
+        </div>`}
+        ${a.type === 'slides' ? `<textarea id="ceContent" hidden aria-hidden="true">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>` : ''}
       </div>`;
 
     const textarea = wrap.querySelector('#ceContent');
@@ -597,6 +605,23 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       saveBtn.disabled = pendingSaves.has(a.id) || Boolean(a.conflict);
     };
 
+    if (a.type === 'slides') {
+      const editor = mountSlideEditor(wrap.querySelector('#ceSlideEditor'), {
+        content: viewVersion ? viewVersion.content : a.content,
+        readOnly: Boolean(viewVersion),
+        onChange: (content) => {
+          if (viewVersion) return;
+          editing.content = content;
+          textarea.value = content;
+          markDirty();
+        },
+      });
+      if (!viewVersion) {
+        editing.content = editor.getContent();
+        textarea.value = editing.content;
+      }
+    }
+
     wrap.querySelector('#ceBack').addEventListener('click', async () => {
       if (editing.dirty) {
         const approvedDiscard = await showConfirmDialog({
@@ -623,7 +648,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     let renderedContent;
     let renderedLanguage;
     const refreshPreview = () => {
-      if (!preview.isConnected || preview.contains(document.activeElement)
+      if (!preview || !preview.isConnected || preview.contains(document.activeElement)
         || (renderedContent === textarea.value && renderedLanguage === a.language)) return;
       renderedContent = textarea.value;
       renderedLanguage = a.language;
@@ -639,7 +664,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     textarea.addEventListener('keydown', (event) => {
       if (event.key === 'Tab' && !event.shiftKey) refreshPreview();
     });
-    preview.addEventListener('focusout', (event) => {
+    preview?.addEventListener('focusout', (event) => {
       if (!preview.contains(event.relatedTarget)) doPreview();
     });
     refreshPreview();
