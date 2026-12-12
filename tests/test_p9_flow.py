@@ -78,7 +78,7 @@ def test_empty_chalk_scene_and_calm_transition():
     assert "@keyframes authStageEnter" in css
     # Global reduced-motion block stills flame + stage transition
     # (P9-FIX removed the redundant per-component rules).
-    assert "prefers-reduced-motion:reduce){*,*::before,*::after{" \
+    assert "@media(prefers-reduced-motion:reduce){*,*::before,*::after{" \
         in css.replace(" ", "")
     assert "body[data-reduce-motion] .welcome-flame," \
         "body[data-reduce-motion] .auth-stage--enter" in css
