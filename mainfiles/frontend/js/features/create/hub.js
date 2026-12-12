@@ -40,6 +40,8 @@ const TYPE_META = {
   spec:    { label: 'Spec',            icon: 'fa-scroll',         placeholder: 'Untitled spec' },
   // P3-23 (#89 anatomy, SVG-only): an isometric explainer figure — the
   // artifact content is the figure's JSON model.
+  sheet:   { label: 'Spreadsheet', icon: 'fa-table-cells', placeholder: 'Untitled spreadsheet' },
+  slides:  { label: 'Slides', icon: 'fa-person-chalkboard', placeholder: 'Untitled slides' },
   figure:  { label: 'Figure',          icon: 'fa-cube',           placeholder: 'Untitled figure' },
 };
 
@@ -51,6 +53,8 @@ const CODE_LANGUAGES = [
 // REF-13 (M-P31/C11): the editor used to show raw markdown with no guidance.
 // One line per editable type that needs it, shown above the editor.
 const EDITOR_HINTS = {
+  sheet: 'Spreadsheet — one row per line, commas between cells (like a CSV). First row is the heading. Export as Excel or CSV when done.',
+  slides: 'Slides — # Title for each slide, - for points, and a line with only --- between slides. Export as PowerPoint or PDF when done.',
   doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
   spec: 'Spec document (Markdown) — constitution, spec, plan, tasks or a convergence report, published by the spec workflow. The preview on the right updates as you type.',
@@ -61,6 +65,8 @@ const EDITOR_HINTS = {
   figure: 'Figure model (JSON) — state variables, isometric box parts, readouts from the same model. The preview runs the self-audit: intersecting parts or a mismatched readout fail before saving.',
 };
 const EDITOR_PLACEHOLDERS = {
+  sheet: 'Item,Cost\nTrain,500\nHotel,2000',
+  slides: '# My talk\n- First point\n\n---\n\n# Next slide\n- Another point',
   doc: 'Write in Markdown — # Heading, - list item, - [ ] checklist…',
   diagram: 'One line per step — A[Start], A --> B, C{Decision?}…',
   spec: 'Spec Markdown — # Title, ## Principles, - FR-001: …',
@@ -114,6 +120,16 @@ const TEMPLATES = [
     // duplicated here — the click handler fetches it once (loadFrom)
     // and caches the model JSON on the template.
     loadFrom: '/figures/examples/pin-tumbler-lock',
+  },
+  {
+    name: 'Monthly budget', icon: 'fa-table-cells', type: 'sheet',
+    title: 'Monthly budget',
+    content: `Item,Amount,Notes\nRent,,\nFood,,\nTravel,,\nSavings,,`,
+  },
+  {
+    name: 'Talk slides', icon: 'fa-person-chalkboard', type: 'slides',
+    title: 'My talk',
+    content: `# My talk\n- What this is about\n- Why it matters\n\n---\n\n# The main idea\n- Point one\n- Point two\n\n---\n\n# Thank you\n- Questions?`,
   },
   {
     name: 'Spec doc', icon: 'fa-scroll', type: 'doc',
@@ -457,6 +473,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <button type="button" class="btn-danger btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
           ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
           ${a.type === 'html' ? '<button type="button" class="btn-secondary btn-sm" id="ceRenderCheck"><i class="fa-solid fa-eye" aria-hidden="true"></i> Render check</button>' : ''}
+          <div class="create-ver-wrap">
+            <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-expanded="false" aria-haspopup="menu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
+            <div class="create-new-menu hidden" id="ceExportMenu" role="menu" aria-label="Export as">
+              ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)']].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
+            </div>
+          </div>
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
         ${a.reproduce ? `<details class="create-ed-reproduce">
@@ -508,6 +530,48 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const preview = wrap.querySelector('#cePreview');
     const saveBtn = wrap.querySelector('#ceSave');
     saveBtn.disabled = pendingSaves.has(a.id) || !a.dirty || Boolean(viewVersion) || Boolean(a.conflict);
+    // P9-EXIST: Export makes a real file locally (no AI needed), from
+    // the current editor text — unsaved drafts export too.
+    const exportBtn = wrap.querySelector('#ceExport');
+    const exportMenu = wrap.querySelector('#ceExportMenu');
+    exportBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasHidden = exportMenu.classList.contains('hidden');
+      closeAllMenus();
+      if (wasHidden) { exportMenu.classList.remove('hidden'); exportBtn.setAttribute('aria-expanded', 'true'); }
+    });
+    exportMenu?.querySelectorAll('[data-export]').forEach((b) => {
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        exportMenu.classList.add('hidden');
+        exportBtn.setAttribute('aria-expanded', 'false');
+        b.disabled = true;
+        try {
+          const res = await apiFetch(`/artifacts/${a.id}/export`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ format: b.dataset.export,
+              content: textarea.value,
+              title: wrap.querySelector('#ceTitle').value || a.title }),
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || `Export failed (HTTP ${res.status})`);
+          }
+          const blob = await res.blob();
+          const name = (res.headers.get('Content-Disposition') || '')
+            .match(/filename="([^"]+)"/)?.[1] || 'document';
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url; link.download = name; link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          const note = res.headers.get('X-Sangam-Export-Note');
+          showToast({ type: 'success', title: `Exported ${name}`,
+            message: note || undefined });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Export failed', message: err?.message || String(err) });
+        } finally { b.disabled = false; }
+      });
+    });
     wrap.querySelector('#ceLoadLatest')?.addEventListener('click', async () => {
       const approvedLoad = await showConfirmDialog({
         title: 'Discard this draft?',
@@ -902,6 +966,18 @@ function updatePreview(type, content, previewEl, language, artifactId = null) {
       previewEl.classList.add('assistant-response');
       previewEl.innerHTML = renderMarkdown(content || '*Nothing to preview*');
       finalizeMarkdownRender(previewEl);
+    } else if (type === 'sheet') {
+      const rows = (content || '').split('\n').filter((l) => l.trim())
+        .map((l) => l.split(',').map((c) => c.trim()));
+      previewEl.innerHTML = rows.length
+        ? `<table class="create-sheet-preview">${rows.map((r, i) => `<tr>${r.map((c) => `<${i === 0 ? 'th' : 'td'}>${escapeHtml(c)}</${i === 0 ? 'th' : 'td'}>`).join('')}</tr>`).join('')}</table>`
+        : '<p class="settings-hint">Nothing to preview — add rows like Item,Cost</p>';
+    } else if (type === 'slides') {
+      const decks = (content || '').split(/^\s*---\s*$/m).filter((s) => s.trim());
+      previewEl.innerHTML = decks.length
+        ? decks.map((s, i) => `<section class="create-slide-preview"><p class="settings-hint">Slide ${i + 1} of ${decks.length}</p>${renderMarkdown(s)}</section>`).join('')
+        : '<p class="settings-hint">Nothing to preview — start with # Title</p>';
+      finalizeMarkdownRender(previewEl);
     } else if (type === 'diagram') {
       previewEl.innerHTML = renderDiagram(content, { tweaks: tweakValues });
     } else if (type === 'chart') {
@@ -970,7 +1046,7 @@ const CREATE_SUBVIEWS = [
 // so a new user can tell Diagrams from Design from Pipeline from Media jobs
 // from Data without opening each one.
 const CREATE_SUBVIEW_JOBS = {
-  documents: 'Write and edit documents, code, pages and diagrams.',
+  documents: 'Write documents, spreadsheets, slides, code and pages yourself — then export as PDF, Word, Excel or PowerPoint. No AI needed.',
   diagrams: 'Draw flowcharts and system diagrams — pick a type, edit the source, check the lint.',
   image: 'Generate images from a prompt, then edit and keep them in the gallery.',
   voice: 'Turn text into speech, and speech into text.',

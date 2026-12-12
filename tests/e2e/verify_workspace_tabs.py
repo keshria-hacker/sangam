@@ -4364,7 +4364,7 @@ def verify_image_operation_draft(page, url):
           await renderImageTab(document.getElementById('imageTest'));
         }''')
         body = page.locator('#imageTest')
-        body.get_by_text('Advanced: edit an image').click()
+        body.get_by_text('Edit a photo').click()
         body.get_by_label('Source image').set_input_files({'name': 'fixture.png', 'mimeType': 'image/png', 'buffer': b'fixture'})
         prompt = body.get_by_role('textbox', name='Image operation prompt')
         prompt.fill('Describe the colors')

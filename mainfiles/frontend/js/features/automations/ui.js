@@ -90,6 +90,7 @@ export async function renderAutomations(bodyEl) {
     <div class="agent-hub automations">
       <div class="hub-header">
         <h3><i class="fa-solid fa-clock"></i> Automations</h3>
+        <p class="settings-hint">Make Sangam do things on a schedule. Briefings, messages and backups work without AI; agent tasks need a model.</p>
         <button class="btn-primary btn-sm" id="autoNew"><i class="fa-solid fa-plus"></i> New automation</button>
       </div>
       <div id="autoFormWrap"></div>
@@ -529,7 +530,7 @@ async function openForm(bodyEl, auto) {
   const dayParts = /^(daily|weekdays|weekends)(?:@(\d{2}:\d{2}))?$/.exec(trigger);
   const triggerChoice = isCron ? 'custom' : (dayParts ? dayParts[1] : trigger);
   const scheduleTime = dayParts?.[2] || '';
-  const action = auto?.action || 'agent';
+  const action = auto?.action || 'briefing'; // P9-EXIST: new automations start with the no-AI action
   const check = cfg.check || {};
 
   wrap.innerHTML = `
@@ -558,10 +559,10 @@ async function openForm(bodyEl, auto) {
       </label>
       <label>Action
         <select name="action" id="autoAction" class="provider-key-input">
-          <option value="agent"${action === 'agent' ? ' selected' : ''}>Agent (run a task)</option>
-          <option value="chat"${action === 'chat' ? ' selected' : ''}>Chat (send a message)</option>
-          <option value="briefing"${action === 'briefing' ? ' selected' : ''}>Briefing (scheduled summary)</option>
-          <option value="backup"${action === 'backup' ? ' selected' : ''}>Backup (snapshot + verify restore)</option>
+          <option value="agent"${action === 'agent' ? ' selected' : ''}>Agent task (needs a model)</option>
+          <option value="chat"${action === 'chat' ? ' selected' : ''}>Send myself a message (works without AI)</option>
+          <option value="briefing"${action === 'briefing' ? ' selected' : ''}>Daily briefing — calendar, email, tasks (works without AI)</option>
+          <option value="backup"${action === 'backup' ? ' selected' : ''}>Backup my data (works without AI)</option>
         </select>
       </label>
       <div id="autoAgentFields" class="${action === 'agent' ? '' : 'hidden'}">

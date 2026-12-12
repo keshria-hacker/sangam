@@ -122,7 +122,18 @@ export function renderVoiceStudio(bodyEl) {
       ttsStatus.textContent = 'Audio ready.';
       void audioEl.play().catch(() => { /* The audio controls remain available. */ });
     } catch (err) {
-      if (!disposed && !request.signal.aborted) ttsStatus.textContent = `Could not prepare audio. ${err.message}`;
+      // P9-EXIST: no voice engine / no provider must not dead-end —
+      // the browser itself can read aloud, honestly labelled.
+      if (!disposed && !request.signal.aborted && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = Number(bodyEl.querySelector('#vsSpeed')?.value || 1);
+        window.speechSynthesis.speak(utter);
+        completed = submitted; syncDraft();
+        ttsStatus.textContent = 'No voice engine connected, so your browser is reading this aloud. Connect a voice engine in Settings for downloadable audio.';
+      } else if (!disposed && !request.signal.aborted) {
+        ttsStatus.textContent = `Could not prepare audio. ${err.message} Connect a voice engine in Settings, or use a browser with built-in speech.`;
+      }
     } finally {
       synthesis = null;
       speakBtn.disabled = false;
@@ -130,6 +141,7 @@ export function renderVoiceStudio(bodyEl) {
     }
   });
   bodyEl.querySelector('#vsStop').addEventListener('click', () => {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (synthesis) {
       synthesis.abort();
       ttsStatus.textContent = 'Audio request stopped.';

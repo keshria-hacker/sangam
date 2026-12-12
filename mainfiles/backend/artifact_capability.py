@@ -20,7 +20,7 @@ from .document_capability import (
     extract_structured,
 )
 
-ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react", "spec", "figure")
+ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react", "spec", "figure", "sheet", "slides")
 MAX_ARTIFACT_CONTENT_CHARS = 500_000
 
 _REACT_BANNED = (
@@ -209,7 +209,7 @@ def regenerate_content(artifact_type: str, current_content: str, *,
         from .isometric_figures import validate_figure_content
 
         return validate_figure_content(source)
-    if artifact_type in ("code", "html", "design"):
+    if artifact_type in ("code", "html", "design", "sheet", "slides"):
         if not (source or "").strip():
             raise DocumentCapabilityError(f"A {artifact_type} artifact needs non-empty content to regenerate.")
         return source if source_text is not None else (current_content or "")

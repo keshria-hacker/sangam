@@ -62,6 +62,8 @@ _ARTIFACT_DOWNLOAD = {
     "react": ("jsx", "text/plain"),
     "spec": ("md", "text/markdown"),
     "figure": ("json", "application/json"),
+    "sheet": ("csv", "text/csv"),
+    "slides": ("md", "text/markdown"),
 }
 _SVG_ROOT = re.compile(r"(?:<\?xml[^?]*\?>\s*)?<svg(?=\s|/?>)", re.ASCII)
 _VERSION_ORDER = (
@@ -718,6 +720,53 @@ async def download_artifact(token: str, db: AsyncSession = Depends(get_db)):
                  "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
                  "X-Content-Type-Options": "nosniff"},
     )
+
+
+
+# ------------------------------------------------- P9-EXIST document export
+class ExportIn(BaseModel):
+    format: str = "pdf"
+    # Inline current editor content (unsaved draft) — when present it is
+    # exported instead of the last saved version, so Export never forces
+    # a save first. Owner check still applies to the artifact.
+    content: str | None = None
+    title: str | None = None
+
+
+def _export_response(title, content, artifact_type, fmt):
+    from fastapi.responses import Response
+
+    from ..document_export import DocumentExportError, export_document
+    try:
+        result = export_document(title, content or "", artifact_type, fmt)
+    except DocumentExportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    headers = {"Content-Disposition": f'attachment; filename="{result.filename}"',
+               "Cache-Control": "private, no-store",
+               "X-Content-Type-Options": "nosniff"}
+    if result.note:
+        headers["X-Sangam-Export-Note"] = result.note
+    return Response(content=result.data, media_type=result.media_type, headers=headers)
+
+
+@router.post("/artifacts/{artifact_id}/export")
+async def export_artifact(artifact_id: str, payload: ExportIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Export a saved document/spreadsheet/slides as a real file
+    (PDF, Word, Excel, PowerPoint, HTML, Markdown, text, CSV).
+    Local and provider-free — works with no model configured."""
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    if payload.content is not None:
+        content = payload.content
+    else:
+        latest = await db.scalar(_artifact_versions(artifact_id).limit(1))
+        content = latest.content if latest else ""
+    return await run_in_threadpool(
+        _export_response, payload.title or art.title, content, art.type,
+        payload.format)
 
 
 class RetentionPruneIn(BaseModel):

@@ -69,6 +69,11 @@ export async function renderHome(bodyEl) {
         <div id="homeStarts" class="home-cards"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
+        <h3><i class="fa-solid fa-grid-2"></i> Everything in Sangam</h3>
+        <p class="settings-hint">One place for writing, code, images, video, voice, design and documents. Cards marked “Works without AI” are fully useful with no key and no local model.</p>
+        <div class="home-cards" id="homeCapabilities"></div>
+      </section>
+      <section class="home-section">
         <h3><i class="fa-solid fa-compass"></i> Explore Sangam</h3>
         <div class="home-cards">
           <button type="button" class="home-card" data-explore="knowledge">
@@ -115,6 +120,42 @@ export async function renderHome(bodyEl) {
         else showTool(def.tool);
       }
       else import('../chat/chat.js').then((m) => m.startNewChat()).catch(() => {});
+    });
+  });
+
+  // P9-EXIST capability map: every area, plain name, <=1 click from
+  // Overview, honest about whether a model is needed.
+  const CAPABILITIES = [
+    ['Write a document', 'Documents, notes and pages; export PDF or Word.', 'fa-file-lines', 'create.documents', true],
+    ['Spreadsheet', 'Rows and numbers; export Excel or CSV.', 'fa-table-cells', 'create.documents', true],
+    ['Slides', 'Make a talk; export PowerPoint or PDF.', 'fa-person-chalkboard', 'create.documents', true],
+    ['Write code yourself', 'Edit, save and run your own files.', 'fa-code', 'work.code', true],
+    ['Code agent', 'Describe a task; the agent edits and tests.', 'fa-robot', 'work.code', false],
+    ['Image', 'Generate images, or edit a photo on this device.', 'fa-image', 'create.image', false],
+    ['Video & audio', 'Make video, music, voice-overs and transcripts.', 'fa-photo-film', 'create.media', false],
+    ['Voice', 'Read text aloud and turn speech into text.', 'fa-microphone', 'create.voice', true],
+    ['Design a page', 'Describe a page and refine the live preview.', 'fa-palette', 'create.design', false],
+    ['Diagrams', 'Flowcharts and system diagrams you draw.', 'fa-diagram-project', 'create.diagrams', true],
+    ['Data', 'Explore a spreadsheet or CSV and chart it.', 'fa-chart-bar', 'create.data', true],
+    ['Writing help', 'Clean text, citations and an offline check.', 'fa-pen', 'create', true],
+    ['Calendar', 'Events, reminders and calendar feeds.', 'fa-calendar-days', 'work.calendar', true],
+    ['Email', 'Inbox and drafts. Sending always asks first.', 'fa-envelope', 'work.email', true],
+    ['Files & knowledge', 'Your files, notes, projects and research.', 'fa-folder-open', 'knowledge', true],
+    ['Automations', 'Scheduled briefings, messages and backups.', 'fa-diagram-project', 'work.automations', true],
+  ];
+  const capEl = bodyEl.querySelector('#homeCapabilities');
+  capEl.innerHTML = CAPABILITIES.map(([title, desc, icon, tool, noAi], i) => `
+    <button type="button" class="home-card" data-capability="${i}">
+      <i class="fa-solid ${icon}"></i>
+      <span class="home-card-title">${escapeHtml(title)}</span>
+      <span class="home-card-desc">${escapeHtml(desc)}</span>
+      <span class="settings-hint">${noAi ? 'Works without AI' : 'Needs a model or key'}</span>
+    </button>`).join('');
+  capEl.querySelectorAll('[data-capability]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tool = CAPABILITIES[Number(btn.dataset.capability)][3];
+      if (tool === 'create') showToolSub('create', 'data-createsub', 'writing');
+      else showTool(tool);
     });
   });
 
@@ -240,11 +281,13 @@ export async function renderHome(bodyEl) {
         <div class="home-setup-banner">
           <i class="fa-solid fa-plug-circle-exclamation"></i>
           <div>
-            <strong>No provider connected.</strong>
-            <span>Link an API key or start Ollama to begin chatting.</span>
+            <strong>No AI model connected yet.</strong>
+            <span>Chat and generation need a key or a local model — everything else in Sangam still works: write, code, design, documents, calendar, email drafts and your files. On a small laptop, pick a small local model or skip AI entirely.</span>
           </div>
-          <button type="button" class="btn-primary btn-sm" id="homeConnectBtn">Connect a provider</button>
+          <button type="button" class="btn-primary btn-sm" id="homeConnectBtn">Add a key or local model</button>
+          <button type="button" class="btn-secondary btn-sm" id="homeWriteBtn">Start writing — no AI needed</button>
         </div>`;
+      setupEl.querySelector('#homeWriteBtn')?.addEventListener('click', () => showTool('create.documents'));
       setupEl.querySelector('#homeConnectBtn')?.addEventListener('click', () => {
         // Batch 1: #settingsBtn does not exist; open Settings directly.
         import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'models'));

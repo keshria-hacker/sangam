@@ -10,7 +10,10 @@ tree (so the user sees they exist) but never previewed or diffed.
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
+import tempfile
 import shutil
 import subprocess
 from pathlib import Path
@@ -500,3 +503,83 @@ def pr_create(root: Path, title: str, body: str, base: str = "main") -> dict[str
             f"gh pr create failed: {(proc.stdout + proc.stderr).strip()[:500]}")
     return {"created": True, "url": proc.stdout.strip().splitlines()[-1],
             "branch": branch, "base": base}
+
+
+# ------------------------------------------------- P9-EXIST human coding
+# A person writing code by hand in Sangam: create/edit/save a file in
+# their own workspace and run it, with no model involved. Same trust
+# boundary as the code agent's own tools (the signed-in owner running
+# their own code on their own machine), with path containment,
+# secret-file refusal, size/output caps and a hard timeout. Argv only,
+# never a shell; environment is stripped to a minimal set.
+MAX_WRITE_CHARS = 500_000
+MAX_RUN_OUTPUT_CHARS = 20_000
+RUNNABLE = {".py": "python", ".js": "javascript", ".mjs": "javascript"}
+
+
+def write_workspace_file(root: Path, rel: str, content: str) -> dict[str, Any]:
+    """Create or overwrite a text file inside the workspace (atomic)."""
+    target = resolve_contained(root, rel)
+    if target == Path(root).resolve():
+        raise WorkspaceError("give the file a name, e.g. hello.py")
+    if is_secret_name(target.name):
+        raise WorkspaceError("secret-like files cannot be edited here")
+    if any(part in IGNORE_DIRS for part in target.relative_to(Path(root).resolve()).parts):
+        raise WorkspaceError("that folder is not editable here")
+    if len(content or "") > MAX_WRITE_CHARS:
+        raise WorkspaceError("file is too large to save here (500,000 characters max)")
+    if "\x00" in (content or ""):
+        raise WorkspaceError("only text files can be edited here")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".sangam-edit-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content or "")
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return {"path": rel_of(root, target), "size": target.stat().st_size,
+            "lines": (content or "").count("\n") + (1 if content else 0)}
+
+
+def run_workspace_file(root: Path, rel: str, timeout: float = 15.0) -> dict[str, Any]:
+    """Run the owner's own .py/.js file; bounded time and output."""
+    target = resolve_contained(root, rel)
+    if is_secret_name(target.name):
+        raise WorkspaceError("secret-like files cannot be run here")
+    if not target.is_file():
+        raise WorkspaceError(f"not a file: {rel} — save it first")
+    kind = RUNNABLE.get(target.suffix.lower())
+    if kind is None:
+        raise WorkspaceError(
+            "Only Python (.py) and JavaScript (.js) files can be run here. "
+            f"'{target.name}' can be edited and saved, but not run.")
+    if kind == "python":
+        argv = [sys.executable, str(target)]
+    else:
+        node = shutil.which("node")
+        if not node:
+            raise WorkspaceError("Node.js is not installed, so JavaScript files cannot run here yet.")
+        argv = [node, str(target)]
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR")
+           if k in os.environ}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    timeout = max(1.0, min(float(timeout or 15.0), 60.0))
+    try:
+        proc = subprocess.run(argv, cwd=str(target.parent), env=env,
+                              capture_output=True, text=True, timeout=timeout)
+        stdout, stderr, code, timed_out = proc.stdout, proc.stderr, proc.returncode, False
+    except subprocess.TimeoutExpired as exc:
+        stdout = (exc.stdout or b"").decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        stderr = (exc.stderr or b"").decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        code, timed_out = None, True
+    truncated = len(stdout) > MAX_RUN_OUTPUT_CHARS or len(stderr) > MAX_RUN_OUTPUT_CHARS
+    return {"path": rel_of(root, target), "language": kind,
+            "returncode": code, "timed_out": timed_out,
+            "stdout": stdout[:MAX_RUN_OUTPUT_CHARS],
+            "stderr": stderr[:MAX_RUN_OUTPUT_CHARS],
+            "truncated": truncated}

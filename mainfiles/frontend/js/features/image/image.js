@@ -297,9 +297,9 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" id="studioStatusRetry" type="button" hidden>Check again</button>
         </div>
       </div>
-      <details class="advanced-section"><summary>Advanced: edit an image</summary>
+      <details class="advanced-section"><summary>Edit a photo — rotate, flip, resize (works without AI)</summary>
       <div class="image-ops">
-        <h3 class="gallery-title">Image operations</h3>
+        <h3 class="gallery-title">Edit a photo</h3>
         <p class="settings-hint">Pick a source image file, then run an operation. If the configured engine does not support an operation, you get a plain capability message — never a fake image. Upscale without an engine that supports it is a local Pillow resize, not AI upscaling.</p>
         <div class="image-gen-row">
           <label>Source image <input type="file" id="opsSource" accept="image/*" aria-label="Source image"></label>
@@ -330,6 +330,13 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsDescribe">Describe</button>
           <button class="btn-secondary btn-sm" type="button" id="opsRemoveBg">Remove background</button>
           <button class="btn-secondary btn-sm" type="button" id="opsCompare">Compare two photos</button>
+        </div>
+        <p class="settings-hint">These run on this device — no AI or key needed:</p>
+        <div class="image-gen-row">
+          <button class="btn-secondary btn-sm" type="button" id="opsRotate">Rotate 90°</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsFlip">Flip sideways</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsGray">Black and white</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsResize">Resize to 800×600</button>
         </div>
         <div class="image-gen-status hidden" id="opsStatus" role="status"></div>
         <div id="opsDescribeOut"></div>
@@ -493,7 +500,7 @@ export async function renderImageTab(bodyEl) {
       if (Array.from(styleEl.options).some((choice) => choice.value === previousStyle)) styleEl.value = previousStyle;
       if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
       updateDraft();
-      availability.textContent = available ? '' : 'Configure an image engine in Settings to generate images.';
+      availability.textContent = available ? '' : 'No image engine connected — generation needs one (Settings), but “Edit a photo” below works without AI.';
     } catch (error) {
       const previousStyle = styleEl.value;
       styleEl.replaceChildren(new Option('No style', 'none'));
@@ -647,6 +654,11 @@ export async function renderImageTab(bodyEl) {
       return { other_b64: await fileToB64(other) };
     } });
   bindOperation('#opsDescribe', 'describe', { fields: ({ prompt }) => ({ prompt: prompt || null }) });
+  // P9-EXIST local photo edits (Pillow, provider-free).
+  bindOperation('#opsRotate', 'edit', { fields: () => ({ instruction: 'rotate 90 degrees' }) });
+  bindOperation('#opsFlip', 'edit', { fields: () => ({ instruction: 'flip horizontal' }) });
+  bindOperation('#opsGray', 'edit', { fields: () => ({ instruction: 'black and white' }) });
+  bindOperation('#opsResize', 'edit', { fields: () => ({ instruction: 'resize to 800x600' }) });
 
   setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);
 }

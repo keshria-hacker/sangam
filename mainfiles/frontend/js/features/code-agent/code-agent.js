@@ -35,6 +35,20 @@ export async function openCodeAgentWithTask(task) {
 async function renderCodeAgentView(bodyEl) {
   bodyEl.innerHTML = `
     <div class="code-agent">
+      <section class="ca-human" aria-label="Write code yourself">
+        <h3>Write code yourself</h3>
+        <p class="settings-hint">No AI needed. Write a file, save it in your workspace, and run it here. Python (.py) and JavaScript (.js) can run; other files can be edited and saved. Click a file in Workspace below to open it here.</p>
+        <div class="ca-files-controls">
+          <input type="text" id="caHumanPath" class="provider-key-input" value="hello.py" aria-label="File name" placeholder="hello.py">
+          <button class="btn-secondary btn-sm" id="caHumanOpen" type="button">Open file</button>
+          <button class="btn-secondary btn-sm" id="caHumanSave" type="button">Save file</button>
+          <button class="btn-primary btn-sm" id="caHumanRun" type="button"><i class="fa-solid fa-play"></i> Run file</button>
+        </div>
+        <textarea id="caHumanCode" rows="10" spellcheck="false" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
+        <p class="settings-hint" id="caHumanStatus" role="status"></p>
+        <pre class="ca-file-preview hidden" id="caHumanOut" tabindex="0" aria-label="Program output"></pre>
+      </section>
+      <h3>Or ask the code agent</h3>
       <div class="ca-input-row">
         <textarea id="caTask" rows="3" placeholder="Describe the coding task, e.g. add input validation and a test" aria-label="Coding task"></textarea>
         <div class="ca-controls">
@@ -184,6 +198,53 @@ async function renderCodeAgentView(bodyEl) {
   // log — it shows the raw command output behind the agent's steps,
   // with search/filter, copy and error highlighting (terminal.js).
   const terminal = createTerminalViewer(bodyEl.querySelector('#caTerminal'));
+  // P9-EXIST human coding: open/save/run own files, provider-free.
+  const humanPath = bodyEl.querySelector('#caHumanPath');
+  const humanCode = bodyEl.querySelector('#caHumanCode');
+  const humanStatus = bodyEl.querySelector('#caHumanStatus');
+  const humanOut = bodyEl.querySelector('#caHumanOut');
+  const humanJson = async (path, payload) => {
+    const res = payload
+      ? await apiPost(path, payload)
+      : await apiFetch(path);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    return data;
+  };
+  bodyEl.querySelector('#caHumanOpen').addEventListener('click', async () => {
+    try {
+      const data = await humanJson(`/code-agent/workspace/preview?path=${encodeURIComponent(humanPath.value.trim())}`);
+      if (data.binary) throw new Error('That is a binary file — it cannot be edited here.');
+      humanCode.value = data.content || '';
+      humanStatus.textContent = `Opened ${data.path}${data.truncated ? ' (first part only — file is large)' : ''}.`;
+    } catch (err) { humanStatus.textContent = `Could not open: ${err.message}`; }
+  });
+  const humanSave = async () => {
+    const data = await humanJson('/code-agent/workspace/file',
+      { path: humanPath.value.trim(), content: humanCode.value });
+    humanStatus.textContent = `Saved ${data.path} (${data.lines} lines).`;
+    return data;
+  };
+  bodyEl.querySelector('#caHumanSave').addEventListener('click', async () => {
+    try { await humanSave(); } catch (err) { humanStatus.textContent = `Could not save: ${err.message}`; }
+  });
+  bodyEl.querySelector('#caHumanRun').addEventListener('click', async () => {
+    const btn = bodyEl.querySelector('#caHumanRun');
+    btn.disabled = true;
+    try {
+      await humanSave();
+      humanStatus.textContent = 'Running…';
+      const run = await humanJson('/code-agent/workspace/run',
+        { path: humanPath.value.trim() });
+      humanOut.classList.remove('hidden');
+      humanOut.textContent = [run.stdout, run.stderr].filter(Boolean).join('\n')
+        || '(no output)';
+      humanStatus.textContent = run.timed_out
+        ? 'Stopped — the program ran too long.'
+        : `Finished (exit code ${run.returncode})${run.truncated ? ' — output shortened' : ''}.`;
+    } catch (err) { humanStatus.textContent = `Could not run: ${err.message}`; }
+    finally { btn.disabled = false; }
+  });
   // SG-0088 (D-WS2-2): unified file tree — the caller's uploads +
   // code artifacts, owner-scoped by the endpoints themselves. No raw
   // WORKSPACE_ROOT listing: it defaults to the server project root.

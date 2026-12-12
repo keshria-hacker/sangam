@@ -23,7 +23,7 @@
 export const FEATURES = [
   // --- Work ---
   { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              desc: 'Run agents and teams, compare models, schedule automations.', load: async () => (await import('../agents/hub.js')).renderAgentsPage },
-  { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               desc: 'The code agent: describe a task, review the diff.', load: async () => (await import('../code-agent/code-agent.js')).renderCodePage },
+  { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               desc: 'Write code yourself and run it, or ask the code agent.', load: async () => (await import('../code-agent/code-agent.js')).renderCodePage },
   { id: 'work.workflows',   dest: 'work',  title: 'Workflows',   icon: 'fa-diagram-project',    desc: 'Build and run step-by-step workflows; replay and inspect nodes.', load: async () => (await import('../workflows/workflows.js')).renderWorkflowsTab },
   { id: 'work.activity',    dest: 'work',  title: 'Activity', icon: 'fa-wave-square',       desc: 'What is running now, and what finished.', keywords: 'runs run history jobs live', load: async () => (await import('../runs/runs.js')).renderRunsTab },
   { id: 'work.artifacts',   dest: 'work',  title: 'Saved outputs', icon: 'fa-box-archive',   desc: 'Browse, preview and download things Sangam made.', keywords: 'artifacts outputs files download', load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
@@ -31,15 +31,16 @@ export const FEATURES = [
   { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'A guided build process: question, design, plan, build, review.', keywords: 'pipeline spec grill subagent', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
   { id: 'work.calendar',    dest: 'work', title: 'Calendar', icon: 'fa-calendar-days', desc: 'Events, recurrence, reminders; iCal import, subscribe and export.', load: async () => (await import('../calendar/calendar.js')).renderCalendarPage },
   { id: 'work.email',       dest: 'work', title: 'Email',    icon: 'fa-envelope',      desc: 'Inbox with triage and reply drafts; sending always asks first.', load: async () => (await import('../email/email.js')).renderEmailPage },
+  { id: 'work.automations', dest: 'work', title: 'Automations', icon: 'fa-clock', desc: 'Scheduled briefings, messages and backups — works without AI.', keywords: 'automation schedule cron trigger briefing backup', load: async () => (await import('../automations/ui.js')).renderAutomations },
   { id: 'work.devqa',       dest: 'work',  title: 'Quality & checks', icon: 'fa-bug-slash',     desc: 'Starters, writing checks, security review and service health.', keywords: 'dev qa developer testing webhook folders', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
 
   // --- Create ---
-  { id: 'create.documents', dest: 'create', title: 'Documents',  icon: 'fa-file-lines',         desc: 'Paragraphs, notes, specs, code files and HTML pages with version history.', load: async () => (await import('../create/hub.js')).renderDocumentsView },
+  { id: 'create.documents', dest: 'create', title: 'Documents',  icon: 'fa-file-lines',         desc: 'Write documents, spreadsheets and slides; export PDF, Word, Excel, PowerPoint.', load: async () => (await import('../create/hub.js')).renderDocumentsView },
   { id: 'create.diagrams',  dest: 'create', title: 'Diagrams',   icon: 'fa-shapes',             desc: 'Catalogue, lint, brand profiles, import and export.', load: async () => (await import('../create/diagrams.js')).renderDiagramsSection },
   { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              desc: 'Generate images with style presets; vary, upscale, inpaint.', load: async () => (await import('../image/image.js')).renderImageTab },
   { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         desc: 'Text-to-speech and speech-to-text playground.', load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
   { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
-  { id: 'create.media',     dest: 'create', title: 'Media',      icon: 'fa-photo-film',         desc: 'Make audio and video, step by step, and track it here.', keywords: 'media jobs audio video track', load: async () => (await import('../media/media.js')).renderMediaTab },
+  { id: 'create.media',     dest: 'create', title: 'Video & audio', icon: 'fa-photo-film',       desc: 'Make video, music, voice-overs and transcripts, and track them here.', keywords: 'media jobs audio video track', load: async () => (await import('../media/media.js')).renderMediaTab },
   { id: 'create.studio',    dest: 'create', title: 'Multi-step media', icon: 'fa-clapperboard', desc: 'Chain image, audio and design steps into one job.', keywords: 'pipeline studio stages workflow', load: async () => (await import('../media/studio.js')).renderStudioSection },
   // REF-10 (D-REF-16-B / OQ-3): Data analysis promoted from a Create
   // sub-view to a registry tab, so the workbench is palette/slash

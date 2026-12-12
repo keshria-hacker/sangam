@@ -737,6 +737,36 @@ async def workspace_preview_route(path: str, user=Depends(get_current_user)):
     return await run_in_threadpool(_ws_call, file_preview, path)
 
 
+
+class WorkspaceFileIn(BaseModel):
+    path: str
+    content: str = ""
+
+
+@router.post("/code-agent/workspace/file")
+async def workspace_write_route(payload: WorkspaceFileIn,
+                                user=Depends(get_current_user)):
+    """P9-EXIST human coding: save a file you wrote yourself.
+    No model involved; path-contained, secret files refused."""
+    from ..code_workspace import write_workspace_file
+    return await run_in_threadpool(
+        _ws_call, write_workspace_file, payload.path, payload.content)
+
+
+class WorkspaceRunIn(BaseModel):
+    path: str
+    timeout: float = 15.0
+
+
+@router.post("/code-agent/workspace/run")
+async def workspace_run_route(payload: WorkspaceRunIn,
+                              user=Depends(get_current_user)):
+    """P9-EXIST human coding: run your own .py/.js file (bounded)."""
+    from ..code_workspace import run_workspace_file
+    return await run_in_threadpool(
+        _ws_call, run_workspace_file, payload.path, payload.timeout)
+
+
 @router.get("/code-agent/workspace/scopes")
 async def workspace_scopes_route(user=Depends(get_current_user)):
     from ..code_workspace import discover_scopes

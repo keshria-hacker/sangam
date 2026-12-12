@@ -40,7 +40,7 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
       <section class="sg-panel sg-prompt-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title">New media job</h3></div>
         <textarea id="mjText" class="sg-prompt-box" rows="3"
-          placeholder="Describe it — text to voice, an image prompt, or an audio media id to transcribe…"
+          placeholder="Describe it — a video, an image, music, text to voice, or an audio media id to transcribe…"
           aria-label="Media job input"></textarea>
         <div class="sg-prompt-row">
           <select id="mjKind" class="provider-key-input" aria-label="Media job kind">
@@ -48,6 +48,8 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
             <option value="dub">Voice a script</option>
             <option value="transcribe">Transcribe audio</option>
             <option value="image">Generate image</option>
+            <option value="video">Generate video</option>
+            <option value="music">Generate music</option>
           </select>
           <button class="btn-primary" id="mjCreateBtn">Create job</button>
         </div>
@@ -84,7 +86,7 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
     }
     const payload = { kind };
     if (kind === 'transcribe') payload.media_id = text;
-    else if (kind === 'image') payload.prompt = text;
+    else if (kind === 'image' || kind === 'video' || kind === 'music') payload.prompt = text;
     else payload.text = text;
     create.disabled = true;
     bodyEl.setAttribute('data-workspace-pending-action', '');

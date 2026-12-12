@@ -121,7 +121,7 @@ export async function renderDiagramsSection(bodyEl) {
     <div class="diagrams-section">
       <div class="diag-canvas">
         <div class="diag-controls">
-          <p class="diag-start-label">Start with a diagram type, then edit the text. The preview updates as you type.</p>
+          <p class="diag-start-label">Make a diagram yourself — no AI needed. Pick a type, add boxes and arrows below, or edit the text. The preview updates as you type.</p>
           <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
           <div class="diagrams-type-row">
             <label>Diagram type
@@ -133,6 +133,18 @@ export async function renderDiagramsSection(bodyEl) {
           </div>
           <div class="diagrams-editor-row">
             <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="10" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
+          </div>
+          <div class="diagrams-builder" aria-label="Add boxes and arrows">
+            <div class="diagrams-editor-actions">
+              <input type="text" class="provider-key-input" data-diag-box placeholder="New box, e.g. Pay online" aria-label="New box name">
+              <button class="btn-secondary btn-sm" type="button" data-diag-add-box>Add box</button>
+            </div>
+            <div class="diagrams-editor-actions">
+              <input type="text" class="provider-key-input" data-diag-from placeholder="From box" aria-label="Arrow from box">
+              <input type="text" class="provider-key-input" data-diag-to placeholder="To box" aria-label="Arrow to box">
+              <button class="btn-secondary btn-sm" type="button" data-diag-add-arrow>Add arrow</button>
+            </div>
+            <p class="settings-hint">Boxes and arrows are added to the diagram text for you — you never have to learn the text format.</p>
           </div>
           <div class="diagrams-editor-actions">
             <button class="btn-secondary btn-sm" type="button" data-diag-lint>Check diagram</button>
@@ -175,7 +187,8 @@ export async function renderDiagramsSection(bodyEl) {
             <div data-diag-tweaks></div>
           </div>
           <div class="diagrams-editor-actions">
-            <button class="btn-primary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
+            <button class="btn-primary btn-sm" type="button" data-diag-save>Save diagram</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
           </div>
@@ -242,6 +255,48 @@ export async function renderDiagramsSection(bodyEl) {
   }
 
   editor.addEventListener('input', () => sourceChanged(400));
+  // P9-EXIST plain builder: a beginner adds boxes/arrows by name; the
+  // flowchart text is written for them. Save keeps the diagram in
+  // Documents (diagram artifact) so it survives and can be reopened.
+  const nodeId = (label) => {
+    const base = label.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Box';
+    return /^[A-Za-z_]/.test(base) ? base : `N_${base}`;
+  };
+  const ensureFlowchart = () => {
+    if (!/^\s*(%%|flowchart|graph)/m.test(editor.value) || !/flowchart|graph/.test(editor.value)) {
+      editor.value = `flowchart TD\n${editor.value}`.trimEnd();
+    }
+  };
+  const appendLine = (line) => {
+    ensureFlowchart();
+    editor.value = `${editor.value.trimEnd()}\n    ${line}`;
+    sourceChanged();
+  };
+  bodyEl.querySelector('[data-diag-add-box]').addEventListener('click', () => {
+    const input = bodyEl.querySelector('[data-diag-box]');
+    const label = input.value.trim().replace(/[\[\]{}()]/g, '');
+    if (!label) { showToast({ type: 'info', title: 'Type a box name first' }); return; }
+    appendLine(`${nodeId(label)}[${label}]`);
+    input.value = '';
+  });
+  bodyEl.querySelector('[data-diag-add-arrow]').addEventListener('click', () => {
+    const from = bodyEl.querySelector('[data-diag-from]').value.trim().replace(/[\[\]{}()]/g, '');
+    const to = bodyEl.querySelector('[data-diag-to]').value.trim().replace(/[\[\]{}()]/g, '');
+    if (!from || !to) { showToast({ type: 'info', title: 'Type both box names first' }); return; }
+    appendLine(`${nodeId(from)}[${from}] --> ${nodeId(to)}[${to}]`);
+  });
+  bodyEl.querySelector('[data-diag-save]').addEventListener('click', async (e) => {
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); return; }
+    const saveBtn = e.currentTarget;
+    saveBtn.disabled = true;
+    try {
+      await post('/artifacts', { title: 'My diagram', type: 'diagram', content: editor.value });
+      savedSource = editor.value; syncSource();
+      showToast({ type: 'success', title: 'Diagram saved', message: 'Find it in Create → Documents and Work → Saved outputs.' });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not save diagram', message: err?.message || String(err) });
+    } finally { saveBtn.disabled = false; }
+  });
   function replaceSource(value) {
     editor.value = value;
     sourceChanged();
