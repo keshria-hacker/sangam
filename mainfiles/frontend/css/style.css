@@ -4213,6 +4213,68 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 @media (max-width: 900px){
   .create-ed-split{grid-template-columns:minmax(0,1fr);}
 }
+/* P10-SHEET: spreadsheet grid — paper surface, ink selection, calm lines. */
+.create-sheet-grid-host{min-width:0;}
+.sheet-wrap{display:flex; flex-direction:column; gap:var(--space-4);}
+.sheet-toolbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
+.sheet-toolbar .sheet-format{margin-left:var(--space-2);}
+.sheet-import-label{cursor:pointer;}
+.sheet-formula-bar{display:flex; align-items:center; gap:var(--space-4);}
+.sheet-ref{font-family:var(--font-mono); font-size:var(--text-sm); font-weight:600;
+  color:var(--text-secondary); min-width:3.2em; text-align:center;
+  border:1px solid var(--border-soft); border-radius:var(--radius-sm);
+  padding:var(--space-3) var(--space-2); background:var(--bg-elevated);}
+.sheet-formula-label{font-size:var(--text-meta); color:var(--text-tertiary);}
+.sheet-formula{flex:1; font-family:var(--font-mono); font-size:var(--text-sm);}
+.sheet-hint{margin:0;}
+.sheet-scroll{overflow:auto; max-height:62vh; border:1px solid var(--border);
+  border-radius:var(--radius-10); background:var(--surface-raised);}
+.sheet-grid{border-collapse:separate; border-spacing:0; table-layout:fixed; min-width:100%;}
+.sheet-grid th,.sheet-grid td{border-right:1px solid var(--border-soft);
+  border-bottom:1px solid var(--border-soft); padding:0; height:30px;}
+.sheet-corner,.sheet-colhead,.sheet-rowhead{background:var(--bg-elevated);
+  color:var(--text-tertiary); font-size:var(--text-meta); font-weight:600;
+  text-align:center; user-select:none; position:sticky; z-index:var(--z-raised);}
+.sheet-colhead{top:0; position:sticky;}
+.sheet-rowhead{left:0; width:44px; min-width:44px;}
+.sheet-corner{top:0; left:0; width:44px; min-width:44px; z-index:var(--z-raised-2);}
+.sheet-head-active{background:var(--accent-soft); color:var(--text-primary);}
+.sheet-col-resize{position:absolute; right:-3px; top:0; width:7px; height:100%;
+  cursor:col-resize; z-index:var(--z-raised-2);}
+.sheet-colhead{position:sticky;}
+.sheet-cell{position:relative; background:var(--surface-raised); cursor:cell;
+  font-size:var(--text-sm); color:var(--text-primary); outline:none;}
+.sheet-cell-text{display:block; padding:var(--space-2) var(--space-4);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.5;}
+.sheet-num{text-align:right; font-variant-numeric:tabular-nums;}
+.sheet-error{color:var(--danger); font-family:var(--font-mono); font-size:var(--text-meta);}
+.sheet-selected{background:var(--accent-soft);}
+.sheet-active{box-shadow:inset 0 0 0 2px var(--accent);}
+.sheet-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--focus-ring);}
+.sheet-fill-handle{position:absolute; right:-1px; bottom:-1px; width:9px; height:9px;
+  background:var(--accent); border:1px solid var(--surface-raised); cursor:crosshair; z-index:var(--z-raised-2);}
+.sheet-cell-editor{width:100%; height:100%; box-sizing:border-box; border:none; outline:2px solid var(--accent);
+  outline-offset:-2px; padding:var(--space-2) var(--space-4); font:inherit;
+  background:var(--input-bg); color:var(--text-primary);}
+.sheet-foot{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
+.sheet-tabs{display:flex; flex-wrap:wrap; gap:var(--space-2);}
+.sheet-tab{background:var(--bg-elevated); border:1px solid var(--border-soft);
+  border-bottom:none; border-radius:var(--radius-sm) var(--radius-sm) 0 0;
+  padding:var(--space-3) var(--space-6); font-size:var(--text-sm); font-weight:600;
+  color:var(--text-secondary); cursor:pointer;}
+.sheet-tab.active{background:var(--surface-raised); color:var(--text-primary);
+  border-color:var(--border); box-shadow:inset 0 -2px 0 var(--accent);}
+.sheet-tab-rename{font:inherit; width:9em;}
+.sheet-status{margin-left:auto; font-variant-numeric:tabular-nums;}
+.create-sheet-preview{border-collapse:collapse; font-size:var(--text-sm);}
+.create-sheet-preview th,.create-sheet-preview td{border:1px solid var(--border-soft);
+  padding:var(--space-3) var(--space-5); text-align:left;}
+.create-sheet-preview th{background:var(--bg-elevated);}
+@media (max-width: 700px){
+  .sheet-scroll{max-height:52vh;}
+  .sheet-formula-label{display:none;}
+}
+
 
 /* ---------- Learn: scenes + skill importer ---------- */
 .learn-lesson-actions{margin-top:var(--space-6); display:flex; flex-wrap:wrap; gap:var(--space-4);}

@@ -12,7 +12,7 @@ from datetime import datetime, UTC
 from difflib import unified_diff
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
@@ -225,6 +225,13 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
             validate_figure_content(payload.content)
         except DocumentCapabilityError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.type == "sheet" and payload.content.strip():
+        from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
+        if is_workbook_content(payload.content):
+            try:
+                parse_workbook(payload.content)
+            except SpreadsheetError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
     art, ver = stage_artifact(db, user.id, payload)
     await db.commit()
     # P3-48: persist the reproduce manifest only after the row commits.
@@ -551,6 +558,16 @@ async def reproduce_artifact_endpoint(artifact_id: str, db: AsyncSession = Depen
 async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    if payload.content is not None:
+        art_type = await db.scalar(select(Artifact.type).where(
+            Artifact.id == artifact_id, Artifact.user_id == user.id))
+        if art_type == "sheet":
+            from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
+            if is_workbook_content(payload.content):
+                try:
+                    parse_workbook(payload.content)
+                except SpreadsheetError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
     now = datetime.now(UTC)
     changes: dict[str, datetime | str] = {"updated_at": now}
     if payload.title:
@@ -767,6 +784,38 @@ async def export_artifact(artifact_id: str, payload: ExportIn,
     return await run_in_threadpool(
         _export_response, payload.title or art.title, content, art.type,
         payload.format)
+
+
+# ------------------------------------------------- P10-SHEET import
+_SHEET_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+
+
+@router.post("/artifacts/import-sheet", status_code=201)
+async def import_sheet(file: UploadFile = File(...),
+                       db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Import a CSV or Excel file as a spreadsheet the caller owns.
+    Formulas, formats, column widths and every sheet come across from
+    .xlsx; CSV becomes one sheet. Local and provider-free."""
+    from ..spreadsheet import SpreadsheetError, import_sheet_file, serialize_workbook
+
+    data = await file.read(_SHEET_IMPORT_MAX_BYTES + 1)
+    if len(data) > _SHEET_IMPORT_MAX_BYTES:
+        raise HTTPException(status_code=422,
+                            detail="That file is larger than 5 MB — split it and import again.")
+    if not data:
+        raise HTTPException(status_code=422, detail="That file is empty.")
+    try:
+        wb = await run_in_threadpool(import_sheet_file, file.filename or "", data)
+    except SpreadsheetError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    stem = re.sub(r"\.[^.]+$", "", file.filename or "Spreadsheet").strip()
+    art, ver = stage_artifact(db, user.id, ArtifactIn(
+        title=(stem or "Spreadsheet")[:200], type="sheet",
+        content=serialize_workbook(wb)))
+    await db.commit()
+    return {"id": art.id, "version": ver.version, "title": art.title,
+            "sheets": [sheet["name"] for sheet in wb["sheets"]]}
 
 
 class RetentionPruneIn(BaseModel):

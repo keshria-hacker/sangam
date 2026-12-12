@@ -5247,3 +5247,16 @@ Welcome-first chalk Krishna, paper theme, scenes default/devotional
 secondary, 22 scheduled languages (expansion held), n8n-class builder
 (A122 ideas only), agent 48 tools any model, non-AI completeness.
 Counts 729/4/0, local only.
+
+## Phase 10 P10-SHEET (2026-12-13; branch `p10-sheet`)
+
+Spreadsheet grid + formulas: workbook JSON in the existing sheet
+artifact (legacy CSV upgrades on edit), safe parser/evaluator in
+`backend/spreadsheet.py` mirrored by `spreadsheet_core.js`, full grid
+UI in Create › Documents (keyboard, copy/paste, fill, insert/delete
+with ref shifting, widths, formats, multi-sheet, undo), CSV/XLSX
+import (`POST /api/artifacts/import-sheet`) + export round-trip,
+export never dumps raw JSON. Failing-first `tests/test_p10_sheet.py`
+(17 tests: engine, errors, no-eval pin, structural edits, formats,
+CSV/XLSX round-trip, owner-scoped route, JS/Python agreement).
+Counts 729/4/0, local only.

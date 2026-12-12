@@ -209,7 +209,18 @@ def regenerate_content(artifact_type: str, current_content: str, *,
         from .isometric_figures import validate_figure_content
 
         return validate_figure_content(source)
-    if artifact_type in ("code", "html", "design", "sheet", "slides"):
+    if artifact_type == "sheet":
+        # P10-SHEET: a workbook re-validates + canonically re-serializes;
+        # legacy CSV becomes a workbook. A damaged workbook is refused.
+        from .spreadsheet import SpreadsheetError, parse_workbook, serialize_workbook
+
+        if not (source or "").strip():
+            raise DocumentCapabilityError("A sheet artifact needs non-empty content to regenerate.")
+        try:
+            return serialize_workbook(parse_workbook(source))
+        except SpreadsheetError as exc:
+            raise DocumentCapabilityError(str(exc)) from exc
+    if artifact_type in ("code", "html", "design", "slides"):
         if not (source or "").strip():
             raise DocumentCapabilityError(f"A {artifact_type} artifact needs non-empty content to regenerate.")
         return source if source_text is not None else (current_content or "")
