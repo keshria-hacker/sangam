@@ -4466,6 +4466,12 @@ body[data-reduce-motion] .welcome-flame,body[data-reduce-motion] .auth-stage--en
 .wf-list-node { width: 100%; text-align: left; }
 .wf-list-node-selected { outline: 2px solid var(--accent, var(--border)); }
 .wf-playground { margin-top: var(--space-8); border-top: 1px solid var(--border); padding-top: var(--space-6); }
+/* P9-AUTO builder palette: calm groups, comfortable hit areas */
+.wf-palette { display: grid; gap: var(--space-4); margin: var(--space-5) 0; }
+.wf-palette-group { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.wf-palette-group .settings-hint { min-width: 84px; }
+.wf-palette-btn { min-height: 36px; }
+.wf-node-failed_continued { border-color: var(--warning, var(--danger)); border-style: dashed; }
 @media (max-width: 640px) {
   .wf-canvas { min-height: 300px; }
   .wf-template-grid { grid-template-columns: 1fr; }

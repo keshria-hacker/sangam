@@ -49,7 +49,11 @@ from ..database import get_db
 from ..jsonutil import loads_or
 from ..models import UserPreference, Workflow, WorkflowRun, WorkflowRunEvent
 from ..workflows import (
+    NoModelAvailable,
     WorkflowError,
+    ai_assist,
+    test_single_node,
+    validate_workflow_trigger,
     _record_workflow_event,
     create_resumed_run_row,
     execute_workflow_run_background,
@@ -257,6 +261,48 @@ async def playground(payload: PlaygroundIn, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
 
 
+class TestNodeIn(BaseModel):
+    node: dict
+    input: dict = Field(default_factory=dict)
+    node_outputs: dict = Field(default_factory=dict)
+
+
+@router.post("/workflows/test-node")
+async def test_node(payload: TestNodeIn, db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    """Test one step with sample input; persists nothing (P9-AUTO)."""
+    try:
+        return await test_single_node(
+            payload.node, payload.input, payload.node_outputs,
+            db=db, user_id=user.id)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+
+
+class AiAssistIn(BaseModel):
+    mode: str = Field(max_length=16)
+    description: str = Field(min_length=1, max_length=4000)
+    definition: dict | None = None
+
+
+@router.post("/workflows/ai-assist")
+async def ai_assist_route(payload: AiAssistIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Describe-it drafting/editing/explaining (P9-AUTO).
+
+    Returns a draft for the canvas — never saves, never activates.
+    No model connected is an honest 409; hand-building still works.
+    """
+    try:
+        return await ai_assist(payload.mode, payload.description,
+                               payload.definition, db=db, user_id=user.id)
+    except NoModelAvailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+
+
 async def _external_base_url(db: AsyncSession, user_id: str) -> str | None:
     """The caller's own graph-server URL, local hosts only."""
     from ..voice_engine import is_local_url, normalize_base_url
@@ -396,12 +442,9 @@ async def create_workflow(payload: WorkflowIn, db: AsyncSession = Depends(get_db
         validate_definition(payload.definition)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
-    if payload.trigger != "manual":
-        from ..automations import validate_automation
-
-        err = validate_automation(payload.trigger, "agent")
-        if err:
-            raise HTTPException(status_code=422, detail=err)
+    err = validate_workflow_trigger(payload.trigger)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
     wf = Workflow(
         id=f"wf-{uuid.uuid4().hex[:12]}",
         user_id=user.id,
@@ -411,7 +454,9 @@ async def create_workflow(payload: WorkflowIn, db: AsyncSession = Depends(get_db
         webhook_token=secrets.token_urlsafe(24),
         webhook_secret=secrets.token_urlsafe(24),
         enabled=payload.enabled,
-        next_run=parse_schedule(payload.trigger) if payload.trigger != "manual" else None,
+        next_run=(parse_schedule(payload.trigger)
+                  if payload.trigger != "manual"
+                  and not payload.trigger.startswith("event:") else None),
     )
     db.add(wf)
     await db.commit()
@@ -451,6 +496,9 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     # D-STAB6-3: a corrupt stored definition compares as {} — it
     # differs from any valid payload, so the update bumps the version
     # and overwrites it with the valid definition.
+    err = validate_workflow_trigger(payload.trigger)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
     if loads_or(wf.definition_json, {}) != payload.definition:
         await _snapshot_version(db, wf)
         wf.version = (wf.version or 1) + 1
@@ -458,7 +506,9 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     wf.definition_json = json.dumps(payload.definition)
     wf.trigger = payload.trigger
     wf.enabled = payload.enabled
-    wf.next_run = parse_schedule(payload.trigger) if payload.trigger != "manual" else None
+    wf.next_run = (parse_schedule(payload.trigger)
+                   if payload.trigger != "manual"
+                   and not payload.trigger.startswith("event:") else None)
     wf.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(wf)
@@ -489,6 +539,21 @@ async def run_workflow(workflow_id: str, payload: RunIn,
     """
     wf = await _get_owned_workflow(db, user, workflow_id)
     definition = _definition_of(wf)
+    cap = (definition.get("settings") or {}).get("max_runs_per_day")
+    if isinstance(cap, int) and cap > 0:
+        from sqlalchemy import func as _func
+
+        today = datetime.now(UTC).date()
+        count = (await db.execute(
+            select(_func.count()).where(
+                WorkflowRun.workflow_id == wf.id,
+                _func.date(WorkflowRun.started_at) == today.isoformat())
+        )).scalar_one()
+        if count >= cap:
+            raise HTTPException(
+                status_code=429,
+                detail=f"This automation already ran {count} time(s) "
+                       f"today (its daily cap is {cap}).")
     if payload.idempotency_key:
         existing = (await db.execute(
             select(WorkflowRun).where(

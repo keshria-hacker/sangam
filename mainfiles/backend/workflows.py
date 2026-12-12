@@ -108,7 +108,46 @@ NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               # Skills cluster (SG-0103): typed skill execution node.
               "skill",
               # P8-LIFE-1: rationale note node (records text, calls nothing).
-              "note"}
+              "note",
+              # P9-AUTO: n8n-class builder library (ideas only, own code).
+              # Start / Decide / Data / Do / Send steps a beginner can
+              # place on the canvas; every one runs through this same
+              # engine (validation, timeouts, retries, dead letters).
+              "trigger", "switch", "merge", "split", "wait", "set_data",
+              "http_request", "notify", "calendar_create", "note_create",
+              "email", "diagram", "file_read", "file_write",
+              "knowledge_search", "image_generate", "voice_speak"}
+
+# P9-AUTO trigger kinds (the Start step + workflow-level trigger).
+TRIGGER_KINDS = ("manual", "schedule", "webhook", "email", "calendar",
+                 "file", "chat", "form")
+EVENT_TRIGGER_KINDS = ("email", "calendar", "file", "chat")
+NOTIFY_CHANNELS = ("inbox", "gotify", "ntfy", "webhook")
+HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+MAX_NODES = 100
+MAX_WAIT_SECONDS = 60
+
+
+def validate_workflow_trigger(trigger: Any) -> str | None:
+    """Workflow-level trigger: manual | schedule expr | event:<kind>.
+
+    Webhook and form are always available per workflow (token URL /
+    app form), so they need no trigger value of their own.
+    """
+    if not isinstance(trigger, str) or not trigger.strip():
+        return "Trigger must be manual, a schedule, or event:<kind>."
+    value = trigger.strip()
+    if value == "manual":
+        return None
+    if value.startswith("event:"):
+        kind = value[len("event:"):]
+        if kind in EVENT_TRIGGER_KINDS:
+            return None
+        return (f"Unknown event trigger: {kind}. Use one of: "
+                + ", ".join(f"event:{k}" for k in EVENT_TRIGGER_KINDS))
+    from .automations import validate_automation
+
+    return validate_automation(value, "agent")
 
 
 class HumanInputNeeded(Exception):
@@ -224,6 +263,18 @@ def validate_definition(definition: dict) -> list[str]:
     nodes = definition.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise WorkflowError("definition.nodes must be a non-empty list")
+    if len(nodes) > MAX_NODES:
+        raise WorkflowError(f"a workflow may have at most {MAX_NODES} steps")
+    settings_block = definition.get("settings")
+    if settings_block is not None:
+        if not isinstance(settings_block, dict):
+            raise WorkflowError("definition.settings must be an object")
+        cap = settings_block.get("max_runs_per_day")
+        if cap is not None and (not isinstance(cap, int)
+                                or isinstance(cap, bool)
+                                or not 1 <= cap <= 10_000):
+            raise WorkflowError(
+                "settings.max_runs_per_day must be an integer 1..10000")
     edges = definition.get("edges", [])
     if not isinstance(edges, list):
         raise WorkflowError("definition.edges must be a list")
@@ -245,6 +296,10 @@ def validate_definition(definition: dict) -> list[str]:
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
         if not isinstance(timeout, (int, float)) or not 1 <= timeout <= 300:
             raise WorkflowError(f"node {node['id']}: timeout_seconds must be 1..300")
+        # P9-AUTO: what happens when this step fails after retries.
+        if node.get("on_error", "stop") not in ("stop", "continue"):
+            raise WorkflowError(
+                f"node {node['id']}: on_error must be 'stop' or 'continue'")
         if node["type"] == "transform" and (
             not isinstance(config.get("op"), str) or config["op"] not in TRANSFORM_OPS
         ):
@@ -355,6 +410,81 @@ def _validate_new_node(node: dict) -> None:
         if output_type not in SKILL_OUTPUT_TYPES:
             raise WorkflowError(
                 f"node {nid}: skill output_type must be one of {sorted(SKILL_OUTPUT_TYPES)}")
+    # --- P9-AUTO builder library ---
+    if ntype == "trigger" and config.get("kind", "manual") not in TRIGGER_KINDS:
+        raise WorkflowError(
+            f"node {nid}: trigger kind must be one of {list(TRIGGER_KINDS)}")
+    if ntype == "set_data" and not isinstance(config.get("fields"), dict):
+        raise WorkflowError(f"node {nid}: set_data needs config.fields (an object)")
+    if ntype == "switch":
+        if "value" not in config or not isinstance(config.get("cases"), list) \
+                or not config["cases"]:
+            raise WorkflowError(f"node {nid}: switch needs value and a non-empty cases list")
+        for case in config["cases"]:
+            if not isinstance(case, dict) or "equals" not in case \
+                    or not str(case.get("label") or "").strip():
+                raise WorkflowError(
+                    f"node {nid}: each switch case needs equals and a label")
+    if ntype == "split" and not (config.get("source") or config.get("items")):
+        raise WorkflowError(f"node {nid}: split needs source or items")
+    if ntype == "wait":
+        try:
+            seconds = float(config.get("seconds", 0))
+        except (TypeError, ValueError) as exc:
+            raise WorkflowError(f"node {nid}: wait seconds must be a number") from exc
+        if not 0 <= seconds <= MAX_WAIT_SECONDS:
+            raise WorkflowError(
+                f"node {nid}: wait seconds must be 0..{MAX_WAIT_SECONDS}")
+    if ntype == "http_request":
+        if config.get("method", "GET") not in HTTP_METHODS:
+            raise WorkflowError(
+                f"node {nid}: http_request method must be one of {list(HTTP_METHODS)}")
+        if not str(config.get("url") or "").strip():
+            raise WorkflowError(f"node {nid}: http_request needs config.url")
+        if "headers" in config and not isinstance(config["headers"], dict):
+            raise WorkflowError(f"node {nid}: http_request headers must be an object")
+    if ntype == "notify":
+        if config.get("channel", "inbox") not in NOTIFY_CHANNELS:
+            raise WorkflowError(
+                f"node {nid}: notify channel must be one of {list(NOTIFY_CHANNELS)}")
+        if config.get("channel") in ("ntfy", "webhook") \
+                and not str(config.get("url") or "").strip():
+            raise WorkflowError(
+                f"node {nid}: notify channel {config['channel']} needs config.url")
+        if not (config.get("title") or config.get("message")):
+            raise WorkflowError(f"node {nid}: notify needs a title or message")
+    if ntype == "calendar_create" and not (
+            config.get("title") and config.get("starts_at")):
+        raise WorkflowError(
+            f"node {nid}: calendar_create needs title and starts_at")
+    if ntype == "note_create" and not (config.get("title") or config.get("body")):
+        raise WorkflowError(f"node {nid}: note_create needs a title or body")
+    if ntype == "email":
+        if not (config.get("to") and config.get("subject")):
+            raise WorkflowError(f"node {nid}: email needs to and subject")
+        mode = config.get("mode", "draft")
+        if mode not in ("draft", "send"):
+            raise WorkflowError(f"node {nid}: email mode must be draft or send")
+        # Sending is the automation the user built — their instruction —
+        # but it must be an explicit, separate confirmation in the step,
+        # never the accidental default.
+        if mode == "send" and config.get("confirm_send") is not True:
+            raise WorkflowError(
+                f"node {nid}: email mode 'send' needs confirm_send: true "
+                "(or keep mode 'draft' and send it yourself)")
+    if ntype == "diagram" and not str(config.get("source") or "").strip():
+        raise WorkflowError(f"node {nid}: diagram needs config.source")
+    if ntype in ("file_read", "file_write") \
+            and not str(config.get("path") or "").strip():
+        raise WorkflowError(f"node {nid}: {ntype} needs config.path")
+    if ntype == "knowledge_search" and not str(config.get("query") or "").strip():
+        raise WorkflowError(f"node {nid}: knowledge_search needs config.query")
+    if ntype == "image_generate" and not str(config.get("prompt") or "").strip():
+        raise WorkflowError(f"node {nid}: image_generate needs config.prompt")
+    if ntype == "voice_speak" and not str(config.get("text") or "").strip():
+        raise WorkflowError(f"node {nid}: voice_speak needs config.text")
+    if ntype == "llm" and config.get("output_format", "text") not in ("text", "json"):
+        raise WorkflowError(f"node {nid}: llm output_format must be text or json")
 
 
 def _truthy(text: str) -> bool:
@@ -425,7 +555,7 @@ def run_summary(definition: dict, node_results: dict) -> dict:
         status = (node_results or {}).get(nid, {}).get("status")
         if status == "succeeded":
             counts["completed"] += 1
-        elif status == "failed":
+        elif status in ("failed", "failed_continued"):
             counts["failed"] += 1
         elif status == "skipped":
             counts["skipped"] += 1
@@ -542,6 +672,74 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
     return _eval_expr(tree, variables)
 
 
+def _coerce_scalar(value: Any) -> Any:
+    """'7' -> 7, 'true' -> True, JSON text -> parsed; else unchanged."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if text.lower() in ("true", "false"):
+        return text.lower() == "true"
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    if text[:1] in "[{":
+        try:
+            return json.loads(text)
+        except ValueError:
+            pass
+    return value
+
+
+def _render_value(value: Any, run_input: dict, node_outputs: dict) -> Any:
+    if isinstance(value, str):
+        return _coerce_scalar(render_template(value, run_input, node_outputs))
+    if isinstance(value, dict):
+        return {k: _render_value(v, run_input, node_outputs)
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [_render_value(v, run_input, node_outputs) for v in value]
+    return value
+
+
+def _workspace_path(raw: str):
+    """Resolve a step's file path inside the workspace — never outside."""
+    from pathlib import Path
+
+    from .config import settings
+
+    root = Path(settings.WORKSPACE_ROOT).resolve()
+    target = (root / raw).resolve()
+    if target != root and root not in target.parents:
+        raise WorkflowError(
+            "file steps stay inside your Sangam workspace folder")
+    return target
+
+
+async def _integration_secret(db: Any, user_id: str | None,
+                              integration_id: Any) -> str:
+    """Credential reuse (P9-AUTO): a step may name a saved integration;
+    its encrypted secret is used as the bearer token and never appears
+    in the definition, the run record, or any response."""
+    if not integration_id:
+        return ""
+    if db is None or not user_id:
+        raise WorkflowError("this step's saved credential needs your account")
+    from .automation_integrations import AutomationIntegration
+
+    row = await db.get(AutomationIntegration, str(integration_id))
+    if row is None or row.user_id != user_id:
+        raise WorkflowError("saved credential not found for this account")
+    try:
+        return row.get_secret()
+    except Exception as exc:  # noqa: BLE001 — never leak the value
+        raise WorkflowError("saved credential could not be decrypted") from exc
+
+
 async def _run_node(
     node: dict, run_input: dict, node_outputs: dict, db: Any = None, user_id: str | None = None,
 ) -> Any:
@@ -566,7 +764,17 @@ async def _run_node(
         if source:
             text = str(_lookup(source, {"nodes": node_outputs, "input": run_input}) or "")
         elif node_outputs:
-            text = str(list(node_outputs.values())[-1] or "")
+            last = list(node_outputs.values())[-1]
+            if isinstance(last, dict):
+                # A Start step hands over {kind, input}; a data step
+                # hands over named fields. Pick the human text field
+                # instead of stringifying the whole object.
+                inner = last.get("input") if isinstance(last.get("input"), dict) else {}
+                text = str(last.get("text") or last.get("message")
+                           or inner.get("text") or run_input.get("text", "")
+                           or "")
+            else:
+                text = str(last or "")
         else:
             text = str(run_input.get("text", "") or "")
         if op == "upper":
@@ -646,7 +854,25 @@ async def _run_node(
                                              temperature=float(config.get("temperature", 0.7)),
                                              user_id=user_id):
             parts.append(chunk if isinstance(chunk, str) else (getattr(chunk, "text", None) or ""))
-        return "".join(parts)
+        text = "".join(parts)
+        if config.get("output_format") == "json":
+            # Structured output (P9-AUTO): parse, optionally check the
+            # named fields are present; a non-JSON reply fails the step
+            # honestly instead of passing prose downstream as data.
+            cleaned = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+            try:
+                parsed = json.loads(cleaned)
+            except ValueError as exc:
+                raise WorkflowError(
+                    "model did not return JSON for this step") from exc
+            fields = config.get("output_fields") or []
+            if fields and isinstance(parsed, dict):
+                missing = [f for f in fields if f not in parsed]
+                if missing:
+                    raise WorkflowError(
+                        f"model JSON is missing field(s): {', '.join(missing)}")
+            return parsed
+        return text
     if ntype == "agent":
         if db is None:
             raise WorkflowError("agent node needs a database session")
@@ -829,6 +1055,268 @@ async def _run_node(
             raise WorkflowError(f"skill node {node['id']}: skill returned no result")
         return _coerce_skill_output(
             node["id"], result.result, config.get("output_type", "string"))
+    # --- P9-AUTO builder library ---
+    if ntype == "trigger":
+        # The Start step: passes the run input through, tagged with how
+        # the flow was started, so later steps can read {{nodes.start}}.
+        return {"kind": config.get("kind", "manual"), "input": run_input}
+    if ntype == "set_data":
+        return {key: _render_value(value, run_input, node_outputs)
+                for key, value in (config.get("fields") or {}).items()}
+    if ntype == "switch":
+        value = _render_value(config.get("value"), run_input, node_outputs)
+        for case in config.get("cases") or []:
+            if _coerce_scalar(case.get("equals")) == value \
+                    or str(case.get("equals")) == str(value):
+                return {"branch": case["label"], "value": value}
+        return {"branch": config.get("default", "default"), "value": value}
+    if ntype == "merge":
+        # Everything wired into this step, by step id. (Upstream ids are
+        # the outputs present so far; the canvas wires the intent.)
+        wanted = config.get("from") if isinstance(config.get("from"), list) else None
+        return {nid: out for nid, out in node_outputs.items()
+                if wanted is None or nid in wanted}
+    if ntype == "split":
+        if config.get("source"):
+            raw = _lookup(str(config["source"]),
+                          {"nodes": node_outputs, "input": run_input})
+        else:
+            raw = _render_value(config.get("items"), run_input, node_outputs)
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                raw = [p.strip() for p in raw.split(",") if p.strip()]
+        items = raw if isinstance(raw, list) else [raw]
+        return {"items": items, "count": len(items)}
+    if ntype == "wait":
+        seconds = float(config.get("seconds", 0))
+        if seconds:
+            await asyncio.sleep(seconds)
+        return {"waited_seconds": seconds}
+    if ntype == "http_request":
+        from .ingest_url import MAX_BODY_BYTES, read_capped, validate_url
+
+        url = render_template(config.get("url", ""), run_input, node_outputs).strip()
+        validate_url(url)  # SSRF guard, same as fetch/crawl
+        headers = {str(k): render_template(str(v), run_input, node_outputs)
+                   for k, v in (config.get("headers") or {}).items()}
+        secret = await _integration_secret(db, user_id, config.get("integration_id"))
+        if secret and not any(k.lower() == "authorization" for k in headers):
+            headers["Authorization"] = f"Bearer {secret}"
+        body = config.get("body")
+        content = (render_template(str(body), run_input, node_outputs)
+                   if body is not None else None)
+        if content and not any(k.lower() == "content-type" for k in headers):
+            headers["Content-Type"] = "application/json"
+        async with async_client(timeout=30, follow_redirects=False) as client:
+            async with client.stream(
+                    config.get("method", "GET"), url, headers=headers,
+                    content=content) as resp:
+                raw = await read_capped(resp, MAX_BODY_BYTES)
+                status = resp.status_code
+        text = raw.decode("utf-8", errors="replace")
+        try:
+            parsed: Any = json.loads(text)
+        except ValueError:
+            parsed = None
+        if status >= 400 and config.get("fail_on_error", True):
+            raise WorkflowError(f"http_request returned HTTP {status}")
+        return {"status": status, "json": parsed, "text": text[:4000]}
+    if ntype == "notify":
+        channel = config.get("channel", "inbox")
+        title = render_template(config.get("title", "Sangam automation"),
+                                run_input, node_outputs)
+        message = render_template(config.get("message", ""),
+                                  run_input, node_outputs)
+        if channel == "inbox":
+            if db is None or not user_id:
+                raise WorkflowError("notify (inbox) needs your account")
+            from .notifications import record_notification
+
+            row = await record_notification(
+                db, user_id=user_id,
+                dedup_key=f"wf-notify:{uuid.uuid4().hex}",
+                kind="workflow_notify", title=title[:200], body=message,
+                source_type="workflow", source_id=node["id"])
+            await db.commit()
+            return {"channel": "inbox", "delivered": row is not None,
+                    "title": title}
+        if channel == "gotify":
+            if db is None or not user_id:
+                raise WorkflowError("notify (push) needs your account")
+            from .gotify import deliver_event
+
+            attempt = await deliver_event(
+                db, user_id=user_id, event_type="workflow_completed",
+                title=title, body=message)
+            await db.commit()
+            if attempt is None:
+                raise WorkflowError(
+                    "push notifications are not set up or are turned off "
+                    "for this account")
+            return {"channel": "gotify", "status": attempt.get("status"),
+                    "title": title}
+        # ntfy / generic webhook: user-supplied URL, SSRF-guarded.
+        from .ingest_url import validate_url
+
+        url = render_template(config.get("url", ""), run_input, node_outputs).strip()
+        validate_url(url)
+        secret = await _integration_secret(db, user_id, config.get("integration_id"))
+        headers = {"Title": title[:200]}
+        if secret:
+            headers["Authorization"] = f"Bearer {secret}"
+        payload = (message if channel == "ntfy"
+                   else json.dumps({"title": title, "message": message}))
+        if channel == "webhook":
+            headers["Content-Type"] = "application/json"
+        async with async_client(timeout=15, follow_redirects=False) as client:
+            resp = await client.post(url, headers=headers, content=payload)
+        if resp.status_code >= 400:
+            raise WorkflowError(f"notify returned HTTP {resp.status_code}")
+        return {"channel": channel, "status": resp.status_code, "title": title}
+    if ntype == "calendar_create":
+        if db is None or not user_id:
+            raise WorkflowError("calendar step needs your account")
+        from .calendar_events import CalendarEvent, normalise_event_payload
+
+        payload = {
+            "title": render_template(config["title"], run_input, node_outputs),
+            "starts_at": render_template(str(config["starts_at"]),
+                                         run_input, node_outputs),
+            "description": render_template(config.get("description", ""),
+                                           run_input, node_outputs),
+            "location": render_template(config.get("location", ""),
+                                        run_input, node_outputs),
+            "timezone": config.get("timezone", "UTC"),
+        }
+        if config.get("ends_at"):
+            payload["ends_at"] = render_template(
+                str(config["ends_at"]), run_input, node_outputs)
+        try:
+            fields = normalise_event_payload(payload)
+        except ValueError as exc:
+            raise WorkflowError(f"calendar step: {exc}") from exc
+        event = CalendarEvent(user_id=user_id, source="automation", **fields)
+        db.add(event)
+        await db.commit()
+        await db.refresh(event)
+        return {"id": event.id, "title": event.title,
+                "starts_at": event.starts_at.isoformat()}
+    if ntype == "note_create":
+        if db is None or not user_id:
+            raise WorkflowError("note step needs your account")
+        from .quick_notes import QuickNote, note_out, validate_note
+
+        title, body = validate_note(
+            render_template(config.get("title", ""), run_input, node_outputs),
+            render_template(config.get("body", ""), run_input, node_outputs))
+        note = QuickNote(user_id=user_id, title=title, body=body)
+        db.add(note)
+        await db.commit()
+        await db.refresh(note)
+        out = note_out(note)
+        return {"id": out["id"], "title": out["title"]}
+    if ntype == "email":
+        if db is None or not user_id:
+            raise WorkflowError("email step needs your account")
+        from sqlalchemy import select as _select
+
+        from .email_inbox import EmailAccount, EmailDraft
+
+        to = render_template(str(config["to"]), run_input, node_outputs)
+        draft = EmailDraft(
+            user_id=user_id,
+            to_json=json.dumps([a.strip() for a in to.split(",") if a.strip()]),
+            subject=render_template(config["subject"], run_input, node_outputs)[:500],
+            body=render_template(config.get("body", ""), run_input, node_outputs),
+            source="automation", status="draft")
+        account = (await db.execute(
+            _select(EmailAccount).where(EmailAccount.user_id == user_id)
+        )).scalars().first()
+        if account is not None:
+            draft.account_id = account.id
+        db.add(draft)
+        await db.commit()
+        await db.refresh(draft)
+        if config.get("mode", "draft") == "send":
+            # confirm_send was validated at save time: this send IS the
+            # user's own automation instruction, never a model decision.
+            if account is None:
+                raise WorkflowError(
+                    "no email account is set up, so the draft cannot be sent")
+            from .email_inbox import send_draft
+
+            sent = await send_draft(db, account, draft)
+            return {"id": draft.id, "status": sent.get("status", "sent")}
+        return {"id": draft.id, "status": "draft"}
+    if ntype == "diagram":
+        from .diagrams import lint_mermaid
+
+        source = render_template(config["source"], run_input, node_outputs)
+        issues = lint_mermaid(source)
+        return {"ok": not any(i.get("level") == "error" for i in issues),
+                "source": source, "issues": issues}
+    if ntype == "file_read":
+        path = _workspace_path(
+            render_template(config["path"], run_input, node_outputs))
+        if not path.is_file():
+            raise WorkflowError(f"file not found in workspace: {config['path']}")
+        raw = path.read_bytes()[:262_144]
+        return {"path": config["path"],
+                "content": raw.decode("utf-8", errors="replace")}
+    if ntype == "file_write":
+        path = _workspace_path(
+            render_template(config["path"], run_input, node_outputs))
+        content = render_template(config.get("content", ""),
+                                  run_input, node_outputs)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return {"path": config["path"], "bytes": len(content.encode())}
+    if ntype == "knowledge_search":
+        # Search your own saved knowledge/memory; no files chosen means
+        # memory recall, chosen files mean cited retrieval (retrieve).
+        query = render_template(config["query"], run_input, node_outputs)
+        if config.get("file_ids"):
+            if db is None:
+                raise WorkflowError("knowledge search over files needs your account")
+            from .rag import retrieve_hybrid_chunks
+            from .rag_visibility import rag_visible_file_ids
+
+            visible = await rag_visible_file_ids(db, user_id, config["file_ids"])
+            chunks = (retrieve_hybrid_chunks(
+                query, visible, top_k=int(config.get("top_k", 5)))
+                if visible else [])
+            return [c.get("citation", {}) for c in chunks]
+        from .memory import recall
+
+        hits = await recall(query, user_id=user_id or "",
+                            top_k=int(config.get("top_k", 5)))
+        return [{"content": getattr(h, "content", str(h))} for h in hits]
+    if ntype == "image_generate":
+        prompt = render_template(config["prompt"], run_input, node_outputs)
+        try:
+            from .image_gen.service import generate_images
+
+            images = await asyncio.to_thread(
+                generate_images, prompt, owner_id=user_id)
+        except Exception as exc:  # noqa: BLE001 — honest unavailable
+            raise WorkflowError(
+                f"image generation is not available: {exc}") from exc
+        return {"images": [getattr(i, "id", str(i)) for i in images],
+                "prompt": prompt}
+    if ntype == "voice_speak":
+        text = render_template(config["text"], run_input, node_outputs)
+        try:
+            from .voice_engine import LocalSpeechEngine
+
+            engine = LocalSpeechEngine()
+            audio, mime = await asyncio.to_thread(
+                engine.synthesize, text, config.get("voice") or None)
+        except Exception as exc:  # noqa: BLE001 — honest unavailable
+            raise WorkflowError(
+                f"voice is not available: {exc}") from exc
+        return {"mime": mime, "bytes": len(audio), "text": text[:200]}
     raise WorkflowError(f"unknown node type: {ntype}")
 
 
@@ -971,6 +1459,22 @@ async def execute_definition(
     definition = _expanded(definition)
     order = validate_definition(definition)
     by_id = {n["id"]: n for n in definition["nodes"]}
+    # P9-AUTO: per-step input inspection — each result records the run
+    # input plus the outputs wired into it (bounded), so execution
+    # history shows exactly what a step saw.
+    upstream: dict[str, list[str]] = {nid: [] for nid in by_id}
+    for edge in definition.get("edges") or []:
+        if isinstance(edge, dict) and edge.get("to") in upstream \
+                and edge.get("from") in by_id:
+            upstream[edge["to"]].append(edge["from"])
+
+    def _input_snapshot(nid: str) -> dict:
+        snap = {"input": run_input,
+                "nodes": {u: node_outputs.get(u) for u in upstream[nid]}}
+        if len(json.dumps(snap, default=str)) > 8000:
+            snap = {"input": run_input, "nodes": {},
+                    "truncated": True}
+        return snap
     node_outputs: dict[str, Any] = dict(resume_outputs or {})
     node_results: dict[str, dict] = {}
     failed = False
@@ -1009,6 +1513,19 @@ async def execute_definition(
                 await _notify(nid, node_results[nid])
                 continue
         node = by_id[nid]
+        if "pinned_output" in node:
+            # P9-AUTO pin/mock data: the step does not run; downstream
+            # steps see the pinned value. Marked pinned in history so
+            # a mock is never mistaken for a real result.
+            node_outputs[nid] = node["pinned_output"]
+            node_results[nid] = {"status": "succeeded",
+                                 "output": node["pinned_output"],
+                                 "error": None, "attempts": 0,
+                                 "pinned": True,
+                                 "input": _input_snapshot(nid),
+                                 "fingerprint": node_fingerprint(node)}
+            await _notify(nid, node_results[nid])
+            continue
         # Batch 3: run_if gates a node on a rendered condition (e.g. the
         # output of a condition node: {{nodes.check.branch}} == 'true' is
         # expressed as run_if "{{nodes.check.branch}}" — truthy runs).
@@ -1027,8 +1544,12 @@ async def execute_definition(
         for attempt in range(retries + 1):
             attempts = attempt + 1
             try:
+                seen_outputs = (
+                    {u: node_outputs[u] for u in upstream[nid]
+                     if u in node_outputs}
+                    if node["type"] == "merge" else node_outputs)
                 output = await asyncio.wait_for(
-                    _run_node(node, run_input, node_outputs, db=db, user_id=user_id), timeout=timeout
+                    _run_node(node, run_input, seen_outputs, db=db, user_id=user_id), timeout=timeout
                 )
                 last_error = None
                 break
@@ -1049,16 +1570,29 @@ async def execute_definition(
             await _notify(nid, node_results[nid])
             continue
         if last_error is not None:
-            node_results[nid] = {
-                "status": "failed", "output": None,
-                "error": str(last_error)[:500], "attempts": attempts,
-            }
-            failed = True
-            failure_error = str(last_error)[:500]
+            if node.get("on_error") == "continue":
+                # P9-AUTO: record the failure, hand downstream an
+                # {error} value, and keep the flow going.
+                node_outputs[nid] = {"error": str(last_error)[:500]}
+                node_results[nid] = {
+                    "status": "failed_continued",
+                    "output": node_outputs[nid],
+                    "error": str(last_error)[:500], "attempts": attempts,
+                    "input": _input_snapshot(nid),
+                }
+            else:
+                node_results[nid] = {
+                    "status": "failed", "output": None,
+                    "error": str(last_error)[:500], "attempts": attempts,
+                    "input": _input_snapshot(nid),
+                }
+                failed = True
+                failure_error = str(last_error)[:500]
         else:
             node_outputs[nid] = output
             node_results[nid] = {"status": "succeeded", "output": output, "error": None,
                                  "attempts": attempts,
+                                 "input": _input_snapshot(nid),
                                  "fingerprint": node_fingerprint(node)}
         await _notify(nid, node_results[nid])
     return node_outputs, node_results, failure_error
@@ -1102,6 +1636,236 @@ async def playground_step(definition: dict, run_input: dict,
             "error": error, "order": order,
             "done": not pending and not error,
             "next_node": pending[0] if pending else None}
+
+
+# --- P9-AUTO: test one step, AI drafting, event triggers -----------------
+
+async def test_single_node(node: dict, run_input: dict,
+                           node_outputs: dict | None = None, *,
+                           db: Any = None, user_id: str | None = None) -> dict:
+    """Run ONE step with sample input (the canvas 'Test this step').
+
+    Persists nothing. A pinned step returns its pinned value. Errors
+    come back as data, not exceptions, so the canvas can show them
+    next to the step.
+    """
+    if not isinstance(node, dict):
+        raise WorkflowError("node must be an object")
+    validate_definition({"nodes": [node], "edges": []})
+    if "pinned_output" in node:
+        return {"status": "succeeded", "output": node["pinned_output"],
+                "pinned": True, "error": None}
+    try:
+        output = await asyncio.wait_for(
+            _run_node(node, run_input or {}, node_outputs or {},
+                      db=db, user_id=user_id),
+            timeout=node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
+    except HumanInputNeeded as exc:
+        return {"status": "awaiting_input", "output": None,
+                "error": None, "prompt": exc.prompt}
+    except Exception as exc:  # noqa: BLE001 — shown next to the step
+        return {"status": "failed", "output": None,
+                "error": str(exc)[:500]}
+    return {"status": "succeeded", "output": output, "error": None}
+
+
+class NoModelAvailable(WorkflowError):
+    """AI drafting asked for, but no model is connected (honest 409)."""
+
+
+async def ai_assist(mode: str, description: str,
+                    definition: dict | None = None, *,
+                    db: Any = None, user_id: str | None = None) -> dict:
+    """Describe-it drafting / editing / explaining / debugging (P9-AUTO).
+
+    Uses whatever model the user has connected (any provider or a
+    local model, via the existing gateway routing). The result is a
+    DRAFT for the canvas: never saved, never activated — the human
+    reviews, edits, and saves. With no model connected this raises
+    NoModelAvailable; hand-building is unaffected.
+    """
+    if mode not in ("draft", "edit", "explain", "debug"):
+        raise WorkflowError("mode must be draft, edit, explain, or debug")
+    if db is None:
+        raise NoModelAvailable("AI drafting needs a connected model")
+    from .llm import default_model_id, stream_completion
+
+    model = await default_model_id(db, user_id=user_id)
+    if not model:
+        raise NoModelAvailable(
+            "No model is connected yet. Connect any model (or a free "
+            "local one) to draft with AI — building by hand works "
+            "without one.")
+    from .graph_canvas import node_catalog
+
+    catalogue = "; ".join(
+        f"{e['type']} ({e['label']}): {e['description']}"
+        for e in node_catalog())
+    if mode in ("explain", "debug"):
+        system = ("You explain Sangam automations in plain, friendly "
+                  "language. Be brief and concrete.")
+        user = (f"Automation definition (JSON):\n"
+                f"{json.dumps(definition or {}, default=str)[:6000]}\n\n"
+                f"Question: {description}")
+        if mode == "debug":
+            user += ("\nPoint at the most likely broken step and say "
+                     "exactly what to change.")
+    else:
+        system = (
+            "You draft Sangam automations. Reply with ONLY a JSON "
+            "object: {\"name\": str, \"definition\": {\"nodes\": [...], "
+            "\"edges\": [{\"from\": id, \"to\": id}]}}. Each node: "
+            "{\"id\": short_id, \"type\": one of the step types, "
+            "\"config\": {...}, \"x\": number, \"y\": number}. Start "
+            "with a trigger step. Templates use {{input.name}} and "
+            "{{nodes.step_id}}. Step types: " + catalogue)
+        user = description
+        if mode == "edit" and definition:
+            user = (f"Current automation (JSON):\n"
+                    f"{json.dumps(definition, default=str)[:6000]}\n\n"
+                    f"Change it as asked: {description}")
+    parts: list[str] = []
+    async for chunk in stream_completion(
+            model, [{"role": "system", "content": system},
+                    {"role": "user", "content": user}],
+            db, temperature=0.2, user_id=user_id):
+        parts.append(chunk if isinstance(chunk, str)
+                     else (getattr(chunk, "text", None) or ""))
+    text = "".join(parts).strip()
+    if mode in ("explain", "debug"):
+        return {"mode": mode, "explanation": text,
+                "saved": False, "activated": False}
+    cleaned = text.removeprefix("```json").removeprefix("```") \
+        .removesuffix("```").strip()
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise WorkflowError(
+            "The model did not return a usable draft — try describing "
+            "it again, or build it by hand.")
+    try:
+        draft = json.loads(cleaned[start:end + 1])
+    except ValueError as exc:
+        raise WorkflowError(
+            "The model did not return a usable draft — try describing "
+            "it again, or build it by hand.") from exc
+    draft_definition = draft.get("definition") or draft
+    # The draft must pass the same validation as a hand-built flow
+    # before it ever reaches the canvas.
+    validate_definition(draft_definition)
+    return {"mode": mode,
+            "name": str(draft.get("name") or "AI draft")[:200],
+            "definition": draft_definition,
+            "saved": False, "activated": False}
+
+
+async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
+                                    user_id: str) -> tuple[str, dict]:
+    """Cheap 'did something new happen?' fingerprint + run input.
+
+    Mirrors the P7-10 check-first idea: compare a small fingerprint,
+    run the flow only on change. First sight is a baseline (the
+    caller records it without firing), so enabling a trigger never
+    replays history.
+    """
+    from sqlalchemy import func, select
+
+    if kind == "email":
+        from .email_inbox import EmailMessageRow
+
+        row = (await db.execute(
+            select(func.count(), func.max(EmailMessageRow.id)).where(
+                EmailMessageRow.user_id == user_id,
+                EmailMessageRow.seen.is_(False))
+        )).one()
+        newest = (await db.execute(
+            select(EmailMessageRow).where(
+                EmailMessageRow.user_id == user_id)
+            .order_by(EmailMessageRow.date_at.desc().nulls_last())
+            .limit(1))).scalars().first()
+        payload = {"unread": row[0],
+                   "subject": newest.subject if newest else "",
+                   "sender": newest.sender if newest else ""}
+        return f"email:{row[0]}:{row[1] or ''}", payload
+    if kind == "calendar":
+        from .calendar_events import CalendarEvent
+
+        today = datetime.now(UTC).date()
+        rows = (await db.execute(
+            select(CalendarEvent).where(
+                CalendarEvent.user_id == user_id,
+                func.date(CalendarEvent.starts_at) == today.isoformat())
+            .order_by(CalendarEvent.starts_at))).scalars().all()
+        payload = {"events": [{"title": r.title,
+                               "starts_at": r.starts_at.isoformat()}
+                              for r in rows]}
+        return (f"calendar:{today}:{len(rows)}:"
+                + ",".join(r.id for r in rows)), payload
+    if kind == "chat":
+        from .models import Chat, Message
+
+        row = (await db.execute(
+            select(func.count(), func.max(Message.id))
+            .join(Chat, Chat.id == Message.chat_id)
+            .where(Chat.owner_id == user_id, Message.role == "user")
+        )).one()
+        return f"chat:{row[0]}:{row[1] or ''}", {"messages": row[0]}
+    if kind == "file":
+        path = _workspace_path(str(config.get("path") or ""))
+        if path.is_dir():
+            entries = sorted(
+                (p.name, p.stat().st_mtime_ns, p.stat().st_size)
+                for p in path.iterdir() if p.is_file())
+            digest = hashlib.sha256(
+                json.dumps(entries).encode()).hexdigest()[:16]
+            return f"file:{digest}", {"files": [e[0] for e in entries]}
+        if path.is_file():
+            stat = path.stat()
+            return (f"file:{stat.st_mtime_ns}:{stat.st_size}",
+                    {"path": str(config.get("path"))})
+        return "file:missing", {"path": str(config.get("path") or "")}
+    raise WorkflowError(f"unknown event trigger kind: {kind}")
+
+
+async def poll_event_triggers(db: Any) -> int:
+    """Fire enabled event-triggered workflows whose fingerprint moved.
+
+    State lives in definition.settings._trigger_state (internal;
+    version is not bumped for a state write). Returns flows fired.
+    """
+    from sqlalchemy import select
+
+    from .models import Workflow
+
+    rows = (await db.execute(
+        select(Workflow).where(
+            Workflow.enabled.is_(True),
+            Workflow.trigger.like("event:%")))).scalars().all()
+    fired = 0
+    for wf in rows:
+        kind = wf.trigger[len("event:"):]
+        definition = loads_or(wf.definition_json, {})
+        trigger_node = next(
+            (n for n in definition.get("nodes") or []
+             if isinstance(n, dict) and n.get("type") == "trigger"), {})
+        config = trigger_node.get("config") or {}
+        try:
+            fingerprint, payload = await event_trigger_fingerprint(
+                kind, config, db, wf.user_id)
+        except Exception:  # noqa: BLE001 — one bad flow never stops others
+            continue
+        settings_block = definition.setdefault("settings", {})
+        previous = settings_block.get("_trigger_state")
+        if previous == fingerprint:
+            continue
+        settings_block["_trigger_state"] = fingerprint
+        wf.definition_json = json.dumps(definition)
+        await db.commit()
+        if previous is None:
+            continue  # baseline: enabling never replays history
+        await run_workflow_row(
+            wf, db, {"trigger": kind, **payload})
+        fired += 1
+    return fired
 
 
 async def _record_workflow_event(db: Any, run: Any, event: str, detail: str = "") -> None:
@@ -1437,6 +2201,7 @@ async def start_workflow_scheduler(app=None) -> None:
                         Workflow.next_run <= now,
                     )
                 )).scalars().all()
+                await poll_event_triggers(db)
                 for wf in rows:
                     due_at = wf.next_run
                     try:
