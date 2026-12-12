@@ -91,7 +91,7 @@ from ..memory.observations import (
 )
 from ..memory.ops import apply_ops, preview_ops
 from ..memory.store import list_memories
-from ..models import AgentRun, Notebook, NotebookSource
+from ..models import AgentRun, Chat, Notebook, NotebookSource
 from ..pixel_rag import pixel_read_page
 from backend.research.depth_widgets import (
     depth_mode_or_default,
@@ -388,6 +388,8 @@ class ResearchRunIn(BaseModel):
     # run); any pixel failure degrades to text RAG, never a
     # fabricated answer.
     pixel_read: bool = False
+    # P8-RESEARCH-1 (C14): source focus shaping this run's queries.
+    focus: str | None = None
 
 
 @router.get("/research/search-provider")
@@ -559,6 +561,11 @@ async def run_research_job(
         raise HTTPException(
             409, "The web search provider changed. Review the new provider and run research again."
         )
+    from ..research.focus import adaptive_stop, normalize_focus, shape_query
+    try:
+        run_focus = normalize_focus(payload.focus if payload else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     planner_fn = build_llm_planner(db, _uid(user)) if payload and payload.use_llm_planner else None
     pixel_read_fn = None
     if payload and payload.pixel_read:
@@ -568,7 +575,8 @@ async def run_research_job(
     job = await run_job(
         db,
         job,
-        search_fn=partial(_default_search, provider=provider),
+        search_fn=lambda q: _default_search(shape_query(q, run_focus),
+                                            provider=provider),
         fetch_fn=_default_fetch,
         planner_fn=planner_fn,
         mode=mode,
@@ -606,7 +614,12 @@ async def run_research_job(
             )
         )
         await db.commit()
-    return research_job_out(job, ledger)
+    out = research_job_out(job, ledger)
+    out["focus"] = run_focus
+    out["adaptive_stop"] = adaptive_stop(
+        loads_or(job.learnings_json, []), loads_or(job.sources_json, []),
+        loads_or(job.queries_json, []))
+    return out
 
 
 class ReportIn(BaseModel):
@@ -894,3 +907,66 @@ async def search_catalogue_endpoint(q: str = "", category: str = "",
             "curated_on": catalogue_mod.CURATED_ON,
             "note": ("Curated snapshot — verify upstream before installing "
                      "anything. Nothing here installs itself.")}
+
+
+# ------------------------------------------- P8-RESEARCH-1 (C14 depth)
+
+class ClarifyIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/research/clarify")
+async def research_clarify(payload: ClarifyIn, user=Depends(get_current_user)):
+    """Optional clarifying questions before searching; never blocks."""
+    from ..research.focus import clarifying_questions
+
+    return clarifying_questions(payload.question)
+
+
+@router.get("/research/focuses")
+async def research_focuses(user=Depends(get_current_user)):
+    from ..research.focus import FOCUSES, focus_info
+
+    return {"focuses": [focus_info(f) for f in FOCUSES]}
+
+
+class DoubleCheckIn(BaseModel):
+    text: str = Field(min_length=1, max_length=20000)
+    job_id: str | None = None
+    sources: list[dict] = Field(default_factory=list, max_length=50)
+
+
+@router.post("/research/double-check")
+async def research_double_check(payload: DoubleCheckIn,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Check an answer's claims against a job's learnings or supplied
+    sources: supported / contradicted / unsupported, with spans."""
+    from ..research.focus import double_check
+
+    sources = list(payload.sources)
+    if payload.job_id:
+        job = await _get_job(db, _uid(user), payload.job_id)
+        sources = loads_or(job.learnings_json, []) + sources
+    if not sources:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a research job_id or sources to check against.")
+    return double_check(payload.text, sources)
+
+
+@router.get("/research/suggestions")
+async def research_suggestions(q: str = "",
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Search suggestions from your own research + chat titles only."""
+    from ..research.focus import rank_suggestions
+
+    questions = (await db.scalars(select(ResearchJob.question).where(
+        ResearchJob.user_id == _uid(user)).limit(200))).all()
+    titles = (await db.scalars(select(Chat.title).where(
+        Chat.owner_id == _uid(user)).limit(200))).all()
+    return {"suggestions": rank_suggestions(
+        q, [*(questions or []), *(titles or [])]),
+        "note": "From your own history on this account; nothing is "
+                "sent to an external suggest service."}

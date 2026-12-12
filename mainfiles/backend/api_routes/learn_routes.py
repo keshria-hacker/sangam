@@ -12,6 +12,7 @@ from typing import Annotated
 from backend.kb_sync import WatchedFolder
 from backend.learn.classmates import run_roundtable
 from backend.learn.interactive import generate_interactive, validate_interactive
+from backend.learn.progress import LearnerProgress  # noqa: F401 — registers table
 from backend.learn.pbl import (
     create_pbl_session,
     get_pbl_session,
@@ -556,3 +557,47 @@ async def review_pbl_milestone(
     except LearnError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {**pbl_session_out(row), "recipient": recipient_for_model(model_id)}
+
+
+# ------------------------------------------- P8-RESEARCH-1 (C23 depth)
+
+class ProgressIn(BaseModel):
+    kind: str = Field(default="lesson", max_length=30)
+    topic: str = Field(min_length=1, max_length=500)
+    position: float = Field(default=0.0, ge=0)
+    position_label: str = Field(default="", max_length=200)
+    completed: bool = False
+    score: float | None = Field(default=None, ge=0, le=1)
+
+
+@router.post("/learn/progress")
+async def record_learner_progress(payload: ProgressIn,
+                                  db: AsyncSession = Depends(get_db),
+                                  user=Depends(get_current_user)):
+    """Record/sync learner progress (position, completion, score).
+    Idempotent upsert; completion is sticky."""
+    _require_learn()
+    from backend.learn.progress import progress_out, record_progress
+
+    try:
+        row = await record_progress(
+            db, user_id=str(user.id), kind=payload.kind,
+            topic=payload.topic, position=payload.position,
+            position_label=payload.position_label,
+            completed=payload.completed, score=payload.score)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return progress_out(row)
+
+
+@router.get("/learn/progress")
+async def learner_progress(db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Progress list + completion summary + resume candidates."""
+    _require_learn()
+    from backend.learn.progress import (
+        list_progress, progress_out, progress_summary)
+
+    rows = await list_progress(db, user_id=str(user.id))
+    return {"progress": [progress_out(r) for r in rows],
+            "summary": progress_summary(rows)}

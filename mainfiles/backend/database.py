@@ -421,6 +421,7 @@ async def init_db() -> None:
         eval_suites,  # noqa: F401 — P8-EVAL-1: eval_suite_* tables registration
         life_data, workflows,  # noqa: F401 — P8-LIFE-1 life_entries/workflow_versions
     )
+    from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
     from .models import message_history_index
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -457,6 +458,7 @@ async def reset_db() -> None:
         eval_suites,  # noqa: F401 — P8-EVAL-1: same trap as init_db
         life_data, workflows,  # noqa: F401 — P8-LIFE-1: same trap as init_db
     )
+    from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)

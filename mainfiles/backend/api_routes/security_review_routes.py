@@ -96,3 +96,66 @@ async def get_security_taxonomy(user=Depends(get_current_user)):
 async def get_routing_benchmark(user=Depends(get_current_user)):
     """Run the skill-routing regression benchmark and return the result."""
     return run_routing_benchmark()
+
+
+# ------------------------------------------- P8-RESEARCH-1 (C16 depth)
+
+class ExportIn(BaseModel):
+    findings: list[dict] = Field(default_factory=list, max_length=500)
+    format: str = Field(default="sarif", max_length=20)
+
+
+@router.post("/security-review/export")
+async def export_findings(payload: ExportIn, user=Depends(get_current_user)):
+    """SARIF 2.1.0 / GitHub annotations / OWASP coverage for a finding
+    set (e.g. from /scan or /poc-run). Stateless; nothing persisted."""
+    from backend.security_export import (
+        owasp_coverage, to_github_annotations, to_sarif)
+
+    fmt = payload.format.strip().lower()
+    if fmt == "sarif":
+        return {"format": "sarif", "sarif": to_sarif(payload.findings)}
+    if fmt in ("github", "annotations"):
+        return {"format": "github",
+                "annotations": to_github_annotations(payload.findings)}
+    if fmt == "owasp":
+        return {"format": "owasp", "coverage": owasp_coverage(payload.findings)}
+    raise HTTPException(
+        status_code=422, detail="format must be sarif, github or owasp")
+
+
+class ScopeIn(BaseModel):
+    scope_yaml: str = Field(min_length=1, max_length=20000)
+    targets: list[str] = Field(default_factory=list, max_length=100)
+
+
+@router.post("/security-review/scope-check")
+async def scope_check(payload: ScopeIn, user=Depends(get_current_user)):
+    """Parse a scope.yaml (allow/deny host lists only) and check
+    targets against it. Deny wins; a scope file only narrows."""
+    from backend.security_export import parse_scope_yaml, scope_allows
+
+    try:
+        scope = parse_scope_yaml(payload.scope_yaml)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"scope": scope,
+            "results": [scope_allows(t, scope) for t in payload.targets]}
+
+
+class EvidenceIn(BaseModel):
+    validated: list[dict] = Field(default_factory=list, max_length=200)
+    unvalidated: list[dict] = Field(default_factory=list, max_length=200)
+    title: str = Field(default="Security review evidence", max_length=200)
+
+
+@router.post("/security-review/evidence-report")
+async def evidence_report_endpoint(payload: EvidenceIn,
+                                   user=Depends(get_current_user)):
+    """Markdown evidence report drafted strictly from validated
+    findings; unvalidated candidates listed separately."""
+    from backend.security_export import VALIDATION_BAR, evidence_report
+
+    return {"report_markdown": evidence_report(
+                payload.validated, payload.unvalidated, title=payload.title),
+            "validation_bar": VALIDATION_BAR}

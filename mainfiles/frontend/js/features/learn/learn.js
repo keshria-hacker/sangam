@@ -49,6 +49,7 @@ export function renderLearnTab(bodyEl) {
       <div class="learn-mention-list hidden" id="learnMentionList" role="listbox" aria-label="Knowledge scopes"></div>
       <p class="learn-scope-chip hidden" id="learnScopeChip"></p>
       <p class="settings-hint" data-study-status role="status"></p>
+      <p class="settings-hint" data-learner-progress aria-live="polite"></p>
       <div class="learn-outline hidden" id="learnOutlineWrap"></div>
       <div class="learn-lesson hidden" id="learnLesson"></div>
       <div class="learn-classroom hidden" id="learnClassroom">
@@ -101,6 +102,28 @@ export function renderLearnTab(bodyEl) {
   root.querySelector('#learnOutline').addEventListener('click', () => generateOutline(root));
   root.querySelector('#learnQuiz').addEventListener('click', () => generateQuiz(root));
   root.querySelector('#learnImportSkill').addEventListener('click', () => openSkillImporter(bodyEl));
+  loadLearnerProgress(root);
+}
+
+async function loadLearnerProgress(root) {
+  const line = root.querySelector('[data-learner-progress]');
+  if (!line) return;
+  try {
+    const data = await (await apiGet('/learn/progress')).json();
+    const sum = data.summary || {};
+    if (!sum.total) { line.textContent = ''; return; }
+    const resume = sum.resume?.[0];
+    line.textContent = `Your progress: ${sum.completed} of ${sum.total} finished`
+      + (resume ? ` · resume: ${resume.topic}${resume.position_label ? ` (${resume.position_label})` : ''}` : '')
+      + '.';
+  } catch { line.textContent = ''; }
+}
+
+export async function recordLearnerProgress(root, payload) {
+  try {
+    await apiPost('/learn/progress', payload);
+    await loadLearnerProgress(root);
+  } catch { /* progress sync is best-effort; never blocks learning */ }
 }
 
 function outlineSections(root) {
@@ -230,6 +253,8 @@ async function startLesson(root, outline) {
       root.querySelector('#learnScenes').classList.add('hidden');
       root.querySelector('#learnScenes').replaceChildren();
       showLesson(root, state.fullLesson);
+      recordLearnerProgress(root, { kind: 'lesson', topic: state.topic,
+        position: 0, position_label: 'started' });
       return 'Lesson ready.';
     });
   } finally {

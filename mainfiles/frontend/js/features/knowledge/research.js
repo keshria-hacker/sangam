@@ -69,6 +69,14 @@ export async function renderResearchWorkspace(body) {
           <label><input type="radio" name="research-depth" value="deep"> Deep</label>
           <span class="settings-hint" data-depth-hint>Speed: 2 questions, up to 3 results each, 4 pages read, summary report. Balanced: 4 questions, up to 5 results each, 10 pages read, full report. Deep: 6 questions, up to 8 results each, 20 pages read, recursive tree, full report.</span>
         </fieldset>
+        <label>Source focus <select class="provider-key-input" data-focus>
+          <option value="web" selected>All web</option>
+          <option value="discussions">Discussions</option>
+          <option value="academic">Academic</option>
+          <option value="news">News</option>
+          <option value="docs">Docs</option>
+        </select><span class="settings-hint">Biases the search queries toward that kind of source. It is still ordinary web search, not a special index.</span></label>
+        <p class="settings-hint" data-clarify aria-live="polite"></p>
         <label>Limit to domains (optional) <input type="text" class="provider-key-input" data-domains placeholder="example.com, docs.example.com" maxlength="500"><span class="settings-hint">Comma-separated bare domains. Only results from these sites are read; a bad domain is rejected, not ignored. Leave empty to search all web.</span></label>
         <label><input type="checkbox" data-pixel-read> Read thin pages as screenshots <span class="settings-hint">When a source's extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot. Requires Pixel RAG in Research settings.</span></label>
         ${RESEARCH_RECIPIENT_DISCLOSURE}
@@ -94,10 +102,22 @@ export async function renderResearchWorkspace(body) {
   // draft unsaved — the dial is the run, not a label.
   const selectedDepth = () => form.querySelector('input[name="research-depth"]:checked')?.value || 'balanced';
   const readDomains = () => domainsInput.value.split(',').map((d) => d.trim()).filter(Boolean);
+  const selectedFocus = () => form.querySelector('[data-focus]')?.value || 'web';
   const signature = () => JSON.stringify([question.value.trim(), selectedDepth(),
-    readDomains(), form.querySelector('[data-pixel-read]')?.checked ?? false]);
+    readDomains(), form.querySelector('[data-pixel-read]')?.checked ?? false,
+    selectedFocus()]);
   const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(question.value.trim()) && signature() !== lastSaved);
   form.addEventListener('input', syncDraft);
+  question.addEventListener('blur', async () => {
+    const text = question.value.trim();
+    const hint = form.querySelector('[data-clarify]');
+    if (!text || !hint) return;
+    try {
+      const data = await (await apiPost('/research/clarify', { question: text })).json();
+      hint.textContent = data.ready ? ''
+        : `Optional, to sharpen the search: ${data.questions.map((q) => q.question).join(' ')}`;
+    } catch { hint.textContent = ''; }
+  });
   form.addEventListener('change', syncDraft);
 
   function section(title, contents) {
@@ -174,6 +194,32 @@ export async function renderResearchWorkspace(body) {
       ? `Search limited to: ${job.domains.join(', ')}.`
       : 'Search scope: All web.';
     results.append(scopeLine);
+    if (job.adaptive_stop) {
+      const line = document.createElement('p');
+      line.setAttribute('data-adaptive-stop', '');
+      line.textContent = job.adaptive_stop.enough
+        ? `Evidence looks sufficient (${job.adaptive_stop.distinct_domains} domains, ${job.adaptive_stop.learnings} source notes).`
+        : `Evidence is still thin (${job.adaptive_stop.distinct_domains} domains, ${job.adaptive_stop.learnings} source notes) — a deeper run may help.`;
+      results.append(line);
+    }
+    if (job.report) {
+      const check = document.createElement('button');
+      check.type = 'button';
+      check.className = 'btn-secondary btn-sm';
+      check.textContent = 'Double-check report claims';
+      check.addEventListener('click', async () => {
+        check.disabled = true;
+        try {
+          const data = await (await apiPost('/research/double-check',
+            { text: job.report, job_id: job.id })).json();
+          section('Double-check', textList(data.claims.map(
+            (c) => `${c.verdict}: ${c.text} — ${c.reason}`)));
+        } catch (error) {
+          status.textContent = `Double-check failed: ${error.message || error}`;
+        } finally { check.disabled = false; }
+      });
+      results.append(check);
+    }
     if (job.sections?.length) {
       const perQuestion = document.createElement('ol');
       for (const section of job.sections) {
@@ -296,6 +342,7 @@ export async function renderResearchWorkspace(body) {
       const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
         expected_search_provider: expectedProvider,
         ...(pixelRead ? { pixel_read: true } : {}),
+        focus: selectedFocus(),
       })).json();
       if (!body.isConnected || revision !== request) return;
       if (completed.status !== 'failed') retryJob = undefined;
