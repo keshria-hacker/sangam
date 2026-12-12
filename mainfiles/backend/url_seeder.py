@@ -63,17 +63,16 @@ async def _fetch(url: str, fetcher=None) -> bytes | None:
         return await fetcher(url)
     import httpx
 
-    from .config import http_fetch_timeout
+    from .ingest_url import BodyTooLarge, get_capped
 
     try:
-        async with httpx.AsyncClient(timeout=http_fetch_timeout(),
-                                     follow_redirects=False) as client:
-            resp = await client.get(url, headers={"User-Agent": "Sangam/1.0"})
-    except httpx.HTTPError:
+        status, _headers, body = await get_capped(
+            url, max_bytes=MAX_BODY, headers={"User-Agent": "Sangam/1.0"})
+    except (httpx.HTTPError, BodyTooLarge, IngestUrlError):
         return None
-    if resp.status_code != 200 or len(resp.content) > MAX_BODY:
+    if status != 200:
         return None
-    return resp.content
+    return body
 
 
 async def discover_sitemap_urls(seed_url: str, *, limit: int = 200,

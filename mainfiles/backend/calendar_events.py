@@ -986,17 +986,21 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
 
 async def _fetch_ics(url: str) -> str:
     from .http_client import async_client  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
-    async with async_client(timeout=15.0) as client:
-        response = await client.get(
-            url, headers={"Accept": "text/calendar"},
-            follow_redirects=False)
-    if response.status_code != 200:
-        raise CalendarError(
-            f"Subscription fetch failed with HTTP {response.status_code} "
-            "(redirects are not followed)")
-    body = response.content
-    if len(body) > MAX_ICS_BYTES:
-        raise CalendarError("Subscription feed is too large (5 MB limit)")
+    from .ingest_url import BodyTooLarge, read_capped  # noqa: PLC0415
+    async with async_client(timeout=15.0) as client, client.stream(
+            "GET", url, headers={"Accept": "text/calendar"},
+            follow_redirects=False) as response:
+        if response.status_code != 200:
+            raise CalendarError(
+                f"Subscription fetch failed with HTTP {response.status_code} "
+                "(redirects are not followed)")
+        try:
+            # P9-BACKEND: streaming cap — the 5 MB limit now bounds
+            # memory during download, not after it.
+            body = await read_capped(response, MAX_ICS_BYTES)
+        except BodyTooLarge:
+            raise CalendarError(
+                "Subscription feed is too large (5 MB limit)") from None
     return body.decode("utf-8", "replace")
 
 

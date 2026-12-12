@@ -825,9 +825,12 @@ async def media_gen_status_route(user=Depends(get_current_user)):
 
 
 @router.get("/media-jobs")
-async def list_media_jobs(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
     rows = (await db.execute(
-        select(MediaJob).where(MediaJob.user_id == user.id).order_by(desc(MediaJob.created_at))
+        select(MediaJob).where(MediaJob.user_id == user.id)
+        .order_by(desc(MediaJob.created_at))
+        .limit(max(1, min(limit, 500)))
     )).scalars().all()
     return {"jobs": [_job_out(r) for r in rows]}
 

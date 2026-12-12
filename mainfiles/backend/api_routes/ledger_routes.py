@@ -17,7 +17,6 @@ a plain 404. Legacy ownerless chats stay readable exactly as
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from backend.auth import get_current_user
 from backend.database import get_db
@@ -175,27 +174,35 @@ async def egress_events(limit: int = 100, run_ref: str = "",
 @router.get("/ledgers/egress/summary")
 async def egress_summary(db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
-    rows = (await db.scalars(select(EgressEvent).where(
-        EgressEvent.user_id == user.id))).all()
-    by_destination: dict[str, dict[str, Any]] = {}
+    # P9-BACKEND: aggregate in SQL instead of loading every ledger row
+    # (one row per egress event — the fastest-growing table here).
+    # Category counts still need the JSON column, scanned alone.
+    from sqlalchemy import func
+
+    grouped = (await db.execute(
+        select(EgressEvent.destination_label, EgressEvent.locality,
+               func.count(), func.coalesce(func.sum(EgressEvent.bytes_approx), 0))
+        .where(EgressEvent.user_id == user.id)
+        .group_by(EgressEvent.destination_label, EgressEvent.locality))).all()
+    by_destination = [{
+        "destination_label": label, "locality": locality,
+        "events": int(count), "bytes_approx": int(total or 0)}
+        for label, locality, count, total in grouped]
     categories: dict[str, int] = {}
-    for row in rows:
-        key = f"{row.destination_label}|{row.locality}"
-        entry = by_destination.setdefault(key, {
-            "destination_label": row.destination_label,
-            "locality": row.locality, "events": 0, "bytes_approx": 0})
-        entry["events"] += 1
-        entry["bytes_approx"] += row.bytes_approx or 0
-        for name, cat in _loads(row.categories_json, {}).items():
+    for (categories_json,) in (await db.execute(
+            select(EgressEvent.categories_json)
+            .where(EgressEvent.user_id == user.id))).all():
+        for name, cat in _loads(categories_json, {}).items():
             if isinstance(cat, dict):
                 categories[name] = categories.get(name, 0) \
                     + int(cat.get("count") or 0)
     return {
-        "events": len(rows),
+        "events": sum(e["events"] for e in by_destination),
         "leaving_machine_events": sum(
-            1 for r in rows if r.locality in ("remote", "lan")),
-        "bytes_approx_total": sum(r.bytes_approx or 0 for r in rows),
-        "by_destination": sorted(by_destination.values(),
+            e["events"] for e in by_destination
+            if e["locality"] in ("remote", "lan")),
+        "bytes_approx_total": sum(e["bytes_approx"] for e in by_destination),
+        "by_destination": sorted(by_destination,
                                  key=lambda e: -e["events"]),
         "category_counts": categories,
         "note": "Metadata only — categories, counts and byte estimates. "
@@ -243,12 +250,19 @@ async def abstention_decisions(gate: str = "", limit: int = 100,
 @router.get("/ledgers/abstention/calibration")
 async def abstention_calibration(db: AsyncSession = Depends(get_db),
                                  user=Depends(get_current_user)):
-    rows = (await db.scalars(select(AbstentionDecision).where(
+    # P9-BACKEND: calibration reads four fields — don't hydrate every
+    # decision row (detail_json included) to compute it.
+    rows = (await db.execute(select(
+        AbstentionDecision.gate, AbstentionDecision.confidence,
+        AbstentionDecision.acted, AbstentionDecision.outcome).where(
         AbstentionDecision.user_id == user.id))).all()
     thresholds = {gate: await gate_threshold(db, user.id, gate)
                   for gate in GATES}
-    return {**calibration_report([decision_out(r) for r in rows]),
-            "thresholds": thresholds}
+    return {**calibration_report([
+        {"gate": gate, "confidence": confidence, "acted": acted,
+         "outcome": outcome}
+        for gate, confidence, acted, outcome in rows]),
+        "thresholds": thresholds}
 
 
 class VerdictIn(BaseModel):
@@ -312,11 +326,12 @@ async def _proposal_for(db, user, proposal_id: str) -> ImprovementProposal:
 
 
 @router.get("/ledgers/improvement/proposals")
-async def list_proposals(db: AsyncSession = Depends(get_db),
+async def list_proposals(limit: int = 100, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     rows = (await db.scalars(select(ImprovementProposal).where(
         ImprovementProposal.user_id == user.id)
-        .order_by(desc(ImprovementProposal.created_at)))).all()
+        .order_by(desc(ImprovementProposal.created_at))
+        .limit(max(1, min(limit, 500))))).all()
     return {"proposals": [proposal_out(r) for r in rows]}
 
 

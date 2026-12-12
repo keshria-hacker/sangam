@@ -8,12 +8,14 @@ linked events DELETE remotely. An ETag mismatch is a reported
 conflict — the remote copy is never silently overwritten, and a
 locally-changed event is never silently overwritten by a pull.
 SSRF guard: public hosts only (ingest_url.validate_url), https only
-except loopback http for a local test server the owner runs.
+except loopback http for a local test server the owner runs. Server-
+supplied hrefs are pinned to the collection origin (P9-BACKEND): a
+REPORT reply naming another host must not receive the owner's Basic
+credentials, event ICS (PUT), or a DELETE.
 """
 from __future__ import annotations
 
 import hashlib
-import json
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
@@ -24,7 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .calendar_events import CalendarEvent, export_ics, normalise_event_payload, parse_ics
 from .database import Base
-from .security import decrypt_field, encrypt_field
+from .security import decrypt_field
 
 NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav"}
 MAX_REPORT_BYTES = 5_000_000  # same bound as iCal feeds (P9-STRESS)
@@ -119,8 +121,20 @@ def _ics_hash(text: str) -> str:
 
 
 def _same_origin(url: str, base_url: str) -> bool:
-    a, b = urlparse(url), urlparse(base_url)
-    return (a.scheme, a.hostname, a.port) == (b.scheme, b.hostname, b.port)
+    """True only for the same scheme/host/port (default ports normalise,
+    https == :443) and no embedded credentials on either side.
+    P9-STRESS + P9-BACKEND unified at merge; argument order symmetric."""
+    try:
+        a, b = urlparse(url), urlparse(base_url)
+        a_port = a.port or (443 if a.scheme == "https" else 80)
+        b_port = b.port or (443 if b.scheme == "https" else 80)
+    except ValueError:
+        return False
+    return (a.scheme == b.scheme
+            and (a.hostname or "").lower() == (b.hostname or "").lower()
+            and a_port == b_port
+            and not a.username and not a.password
+            and not b.username and not b.password)
 
 
 def parse_report(xml_text: str, base_url: str) -> list[dict]:

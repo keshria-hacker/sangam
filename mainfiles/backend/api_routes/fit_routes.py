@@ -66,6 +66,19 @@ OLLAMA_UNREACHABLE = (
 
 _PULLS: dict[str, dict] = {}
 _PULL_LOCK = threading.Lock()
+_MAX_JOB_RECORDS = 512
+
+
+def _prune_job_records(store: dict, active_status: str) -> None:
+    """Bound a job-record store (P9-BACKEND): evict oldest finished
+    records past the cap; never evict an active job. Caller holds
+    the store's lock."""
+    while len(store) > _MAX_JOB_RECORDS:
+        victim = next((jid for jid, rec in store.items()
+                       if rec.get("status") != active_status), None)
+        if victim is None:
+            break
+        del store[victim]
 
 # P3-19: hardware is detected once per 120 s, not once per click —
 # spawning GPU tools on every recommend call is waste, and hardware
@@ -400,6 +413,7 @@ async def ollama_pull(payload: OllamaPullIn, user=Depends(get_current_user)):
         pull_id = uuid.uuid4().hex[:12]
         _PULLS[pull_id] = {"id": pull_id, "model": model, "status": "pulling", "detail": "",
                           "user_id": user.id}
+        _prune_job_records(_PULLS, "pulling")
     thread = threading.Thread(target=_pull_worker, args=(pull_id, model), daemon=True)
     try:
         thread.start()
@@ -778,6 +792,7 @@ async def hf_download(payload: HfDownloadIn, user=Depends(get_current_user)):
             "status": "downloading", "detail": "", "bytes_done": 0,
             "bytes_total": size, "fit": chosen["fit"],
             "user_id": user.id, "cancel_requested": False}
+        _prune_job_records(_HF_DOWNLOADS, "downloading")
     thread = threading.Thread(
         target=_hf_worker,
         args=(job_id, inspected["repo"], filename, size, chosen["sha256"]),

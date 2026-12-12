@@ -172,7 +172,8 @@ async def delete_automation(automation_id: str, db: AsyncSession = Depends(get_d
 
 
 @router.get("/automations/{automation_id}/briefings")
-async def list_briefings(automation_id: str, db: AsyncSession = Depends(get_db),
+async def list_briefings(automation_id: str, limit: int = 50,
+                         db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """List the delivered briefings for the caller's automation (SG-0724)."""
     auto = await db.get(Automation, automation_id)
@@ -183,6 +184,7 @@ async def list_briefings(automation_id: str, db: AsyncSession = Depends(get_db),
             BriefingDelivery.automation_id == automation_id,
             BriefingDelivery.user_id == user.id)
         .order_by(desc(BriefingDelivery.created_at))
+        .limit(max(1, min(limit, 200)))
     )).scalars().all()
     return {"briefings": [
         {"id": b.id, "automation_id": b.automation_id, "title": b.title,

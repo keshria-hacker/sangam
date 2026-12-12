@@ -618,11 +618,17 @@ async def _run_node(
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
         validate_url(url)  # raises IngestUrlError (a ValueError) on rejection
-        async with httpx.AsyncClient(timeout=http_fetch_timeout(), follow_redirects=False) as client:
-            resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
-        if resp.status_code != 200:
-            raise WorkflowError(f"http_fetch returned HTTP {resp.status_code}")
-        return html_to_text(resp.content.decode("utf-8", errors="replace"))[:4000]
+        from .ingest_url import MAX_BODY_BYTES, BodyTooLarge, get_capped
+
+        try:
+            status, _headers, body = await get_capped(
+                url, max_bytes=MAX_BODY_BYTES,
+                headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+        except BodyTooLarge:
+            raise WorkflowError("http_fetch page exceeds 2 MB limit") from None
+        if status != 200:
+            raise WorkflowError(f"http_fetch returned HTTP {status}")
+        return html_to_text(body.decode("utf-8", errors="replace"))[:4000]
     if ntype == "llm":
         if db is None:
             raise WorkflowError("llm node needs a database session (provider keys)")
@@ -750,10 +756,15 @@ async def _run_node(
                 seen.add(url)
                 try:
                     validate_url(url)
-                    resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
-                    if resp.status_code != 200:
-                        continue
-                    html = resp.content.decode("utf-8", errors="replace")
+                    from .ingest_url import MAX_BODY_BYTES, read_capped
+
+                    async with client.stream(
+                            "GET", url,
+                            headers={"User-Agent": "Sangam/1.0 (+local-first)"}) as resp:
+                        if resp.status_code != 200:
+                            continue
+                        html = (await read_capped(resp, MAX_BODY_BYTES)).decode(
+                            "utf-8", errors="replace")
                 except Exception:
                     continue
                 parser = _Links()

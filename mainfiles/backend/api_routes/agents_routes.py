@@ -884,13 +884,15 @@ async def export_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/agents/{agent_id}/versions")
-async def list_agent_versions(agent_id: str, db: AsyncSession = Depends(get_db),
+async def list_agent_versions(agent_id: str, limit: int = 100,
+                              db: AsyncSession = Depends(get_db),
                               current_user=Depends(get_current_user)):
     agent = await _get_owned(agent_id, current_user.id, db)
     rows = (await db.scalars(select(CustomAgentVersion).where(
         CustomAgentVersion.agent_id == agent.id,
         CustomAgentVersion.user_id == current_user.id)
-        .order_by(CustomAgentVersion.version.desc()))).all()
+        .order_by(CustomAgentVersion.version.desc())
+        .limit(max(1, min(limit, 500))))).all()
     out = []
     for r in rows:
         try:
@@ -919,7 +921,7 @@ async def restore_agent_version(agent_id: str, version: int,
     try:
         snap = json.loads(row.snapshot_json)
     except (ValueError, TypeError):
-        raise HTTPException(status_code=422, detail="Version snapshot is unreadable")
+        raise HTTPException(status_code=422, detail="Version snapshot is unreadable") from None
     clean, _report = validate_bundle({"agent": snap}, set(ALL_TOOLS))
     if clean is None:
         raise HTTPException(status_code=422, detail="Version snapshot is invalid")

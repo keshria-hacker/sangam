@@ -567,7 +567,6 @@ async def ingest_url(
     from fastapi import HTTPException
 
     from ..document import truncate_preview
-    from ..config import http_fetch_timeout
     from ..ingest_url import (
         MAX_BODY_BYTES,
         IngestUrlError,
@@ -597,24 +596,27 @@ async def ingest_url(
         validate_url(url)
     except IngestUrlError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # P9-BACKEND: shared streaming capped fetch (was a duplicated
+    # download-then-slice copy of ingest_url.fetch_page_text).
+    from ..ingest_url import BodyTooLarge, get_capped
+
     try:
-        async with httpx.AsyncClient(
-            timeout=http_fetch_timeout(),
-            follow_redirects=False,
-        ) as client:
-            resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+        status, headers, body = await get_capped(
+            url, max_bytes=MAX_BODY_BYTES,
+            headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+    except BodyTooLarge:
+        raise HTTPException(status_code=413, detail="Page exceeds 2 MB ingestion limit") from None
+    except IngestUrlError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Could not fetch URL") from None
-    if resp.status_code in (301, 302, 303, 307, 308):
+    if status in (301, 302, 303, 307, 308):
         raise HTTPException(status_code=422, detail="Redirects are not followed for ingestion")
-    if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"URL returned HTTP {resp.status_code}")
-    content_type = (resp.headers.get("content-type") or "").lower()
+    if status != 200:
+        raise HTTPException(status_code=502, detail=f"URL returned HTTP {status}")
+    content_type = (headers.get("content-type") or "").lower()
     if "text/html" not in content_type and "text/plain" not in content_type:
         raise HTTPException(status_code=415, detail=f"Unsupported content type: {content_type or 'unknown'}")
-    body = resp.content[: MAX_BODY_BYTES + 1]
-    if len(body) > MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="Page exceeds 2 MB ingestion limit")
     text = html_to_text(body.decode("utf-8", errors="replace")) if "text/html" in content_type else body.decode("utf-8", errors="replace").strip()
     if not text:
         raise HTTPException(status_code=422, detail="No readable text found on the page")

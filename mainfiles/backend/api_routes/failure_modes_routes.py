@@ -51,6 +51,15 @@ from .common import router
 
 _GRILL_SESSIONS: dict[str, dict] = {}
 _DIAGNOSE_SESSIONS: dict[str, dict] = {}
+_MAX_SESSIONS = 512
+
+
+def _remember_session(store: dict, session_id: str, entry: dict) -> None:
+    """Register an in-memory session, evicting oldest past the cap
+    (P9-BACKEND: these stores previously grew for the process life)."""
+    store[session_id] = entry
+    while len(store) > _MAX_SESSIONS:
+        store.pop(next(iter(store)), None)
 
 
 async def _owned_project(db: AsyncSession, user_id: str, project_id: str) -> Project:
@@ -94,8 +103,8 @@ async def start_grill(project_id: str, payload: GrillStartIn,
     and the hard round cap (10, D-P54-1)."""
     await _owned_project(db, user.id, project_id)
     session = GrillSession(topic=payload.topic.strip())
-    _GRILL_SESSIONS[session.id] = {
-        "user_id": user.id, "project_id": project_id, "session": session}
+    _remember_session(_GRILL_SESSIONS, session.id, {
+        "user_id": user.id, "project_id": project_id, "session": session})
     return session.to_dict()
 
 
@@ -228,8 +237,8 @@ async def start_diagnose(project_id: str, payload: DiagnoseStartIn,
     regression-test (D-P54-3)."""
     await _owned_project(db, user.id, project_id)
     session = DiagnosingBugsSession(bug=payload.bug.strip())
-    _DIAGNOSE_SESSIONS[session.id] = {
-        "user_id": user.id, "project_id": project_id, "session": session}
+    _remember_session(_DIAGNOSE_SESSIONS, session.id, {
+        "user_id": user.id, "project_id": project_id, "session": session})
     return session.to_dict()
 
 

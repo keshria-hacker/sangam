@@ -54,7 +54,6 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 
 from backend.research.deep_research import load_ledger, upsert_ledger
@@ -473,7 +472,9 @@ async def _default_search(query: str, *, provider: websearch.WebSearchProvider) 
 async def _default_fetch(url: str) -> str:
     from ..ingest_url import fetch_page_text
 
-    _title, text = await fetch_page_text(url)
+    # fetch_page_text returns (text, content_type) — P9-BACKEND: this
+    # used to return the content type as if it were the page text.
+    text, _content_type = await fetch_page_text(url)
     return text
 
 

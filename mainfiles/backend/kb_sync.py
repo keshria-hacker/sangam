@@ -894,10 +894,22 @@ async def _github_get(path: str, token: str, *, accept: str):
                "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    async with httpx.AsyncClient(timeout=http_fetch_timeout(),
-                                 follow_redirects=False) as client:
-        resp = await client.get(f"{GITHUB_API_BASE}{path}", headers=headers)
-    return resp.status_code, resp.content
+    from .ingest_url import BodyTooLarge, read_capped  # noqa: PLC0415
+
+    try:
+        async with httpx.AsyncClient(timeout=http_fetch_timeout(),
+                                     follow_redirects=False) as client, \
+                client.stream("GET", f"{GITHUB_API_BASE}{path}",
+                              headers=headers) as resp:
+            if resp.status_code != 200:
+                return resp.status_code, b""
+            # P9-BACKEND: streaming cap at the per-file sync limit —
+            # a tree/content reply larger than that can never mirror.
+            return resp.status_code, await read_capped(resp, MAX_FILE_BYTES)
+    except BodyTooLarge:
+        raise WatchedFolderError(
+            "GitHub reply exceeds the per-file sync cap; "
+            "previous mirror kept") from None
 
 
 def _github_error(status: int, what: str) -> WatchedFolderError:

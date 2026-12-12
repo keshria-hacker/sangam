@@ -124,6 +124,9 @@ async def test_crawl_same_host_only(monkeypatch):
             self.status_code = 200
             self.content = body.encode()
 
+        async def aiter_bytes(self):
+            yield self.content
+
     class FakeClient:
         def __init__(self, *a, **k):
             pass
@@ -136,6 +139,19 @@ async def test_crawl_same_host_only(monkeypatch):
 
         async def get(self, url, **_k):
             return FakeResp(pages[url])
+
+        # P9-BACKEND: capped fetches stream (client.stream + aiter_bytes).
+        def stream(self, method, url, headers=None):
+            resp = FakeResp(pages[url])
+
+            class _Stream:
+                async def __aenter__(self):
+                    return resp
+
+                async def __aexit__(self, *a):
+                    return False
+
+            return _Stream()
 
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
     outputs, results, error = await execute_definition(_def([

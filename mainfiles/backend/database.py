@@ -117,10 +117,6 @@ async def _add_missing_columns(conn: Any) -> None:
             # P8-CHAT-2 locked chat.
             "locked": "ALTER TABLE chats ADD COLUMN locked BOOLEAN NOT NULL DEFAULT 0",
         },
-        "gotify_channels": {
-            # P8-CHAT-2 per-event priority overrides (JSON object).
-            "priority_overrides_json": "ALTER TABLE gotify_channels ADD COLUMN priority_overrides_json TEXT NOT NULL DEFAULT '{}'",
-        },
         "custom_agents": {
             "approval_policy":
                 "ALTER TABLE custom_agents ADD COLUMN approval_policy VARCHAR(20) DEFAULT 'default'",
@@ -214,7 +210,12 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE research_jobs ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '[]'",
         },
         # P3-74 (#55): Gotify event matrix + failure hygiene columns.
+        # P9-BACKEND: P8-CHAT-2 priority_overrides_json lives in THIS
+        # block — a second "gotify_channels" key earlier in the dict
+        # silently overwrote it, so upgraded DBs never gained the
+        # priority column.
         "gotify_channels": {
+            "priority_overrides_json": "ALTER TABLE gotify_channels ADD COLUMN priority_overrides_json TEXT NOT NULL DEFAULT '{}'",
             "notify_backup_succeeded": "ALTER TABLE gotify_channels ADD COLUMN notify_backup_succeeded BOOLEAN NOT NULL DEFAULT 0",
             "notify_backup_failed": "ALTER TABLE gotify_channels ADD COLUMN notify_backup_failed BOOLEAN NOT NULL DEFAULT 0",
             "notify_system_alert": "ALTER TABLE gotify_channels ADD COLUMN notify_system_alert BOOLEAN NOT NULL DEFAULT 0",

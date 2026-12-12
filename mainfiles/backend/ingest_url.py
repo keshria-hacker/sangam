@@ -45,6 +45,50 @@ class IngestUrlError(ValueError):
     """Rejected URL or failed fetch; the message is safe to return."""
 
 
+class BodyTooLarge(ValueError):
+    """A streamed response body exceeded its byte cap (P9-BACKEND).
+
+    Raised mid-stream, as soon as the cap is crossed — the previous
+    ``resp.content[:cap + 1]`` pattern downloaded the whole body into
+    memory first, so the cap bounded nothing against a hostile or
+    broken server streaming gigabytes.
+    """
+
+
+async def read_capped(resp, max_bytes: int) -> bytes:
+    """Read a streaming httpx response, aborting past ``max_bytes``."""
+    body = bytearray()
+    async for chunk in resp.aiter_bytes():
+        body += chunk
+        if len(body) > max_bytes:
+            raise BodyTooLarge(
+                f"Response body exceeds {max_bytes} byte limit")
+    return bytes(body)
+
+
+async def get_capped(url: str, *, max_bytes: int,
+                     headers: dict | None = None,
+                     timeout: float | None = None):
+    """SSRF-validated, no-redirect GET with a streaming body cap.
+
+    Returns ``(status_code, headers, body)``; ``body`` is read only
+    for a 200 (other statuses return ``b""`` — callers map the status
+    themselves). Raises IngestUrlError for a rejected URL,
+    BodyTooLarge past the cap, and httpx errors for transport
+    failures, so each caller keeps its own error mapping.
+    """
+    import httpx
+
+    validate_url(url)
+    async with httpx.AsyncClient(
+            timeout=timeout if timeout is not None else http_fetch_timeout(),
+            follow_redirects=False) as client, client.stream(
+            "GET", url, headers=headers or {}) as resp:
+        if resp.status_code != 200:
+            return resp.status_code, resp.headers, b""
+        return resp.status_code, resp.headers, await read_capped(resp, max_bytes)
+
+
 def _is_public_ip(ip_str: str) -> bool:
     try:
         ip = ipaddress.ip_address(ip_str)
@@ -155,27 +199,23 @@ async def fetch_page_text(url: str) -> tuple[str, str]:
     subclasses on fetch/extraction failure; callers translate those
     into HTTP statuses (or, for notebook add, a failed-ingest note
     that never blocks creating the source row)."""
-    import httpx
-
-    validate_url(url)
     try:
-        async with httpx.AsyncClient(
-            timeout=http_fetch_timeout(),
-            follow_redirects=False,
-        ) as client:
-            resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+        status, headers, body = await get_capped(
+            url, max_bytes=MAX_BODY_BYTES,
+            headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+    except BodyTooLarge:
+        raise IngestUrlError("Page exceeds 2 MB ingestion limit") from None
+    except IngestUrlError:
+        raise
     except Exception as exc:  # noqa: BLE001 — network failure is a fetch failure
         raise RuntimeError(f"Could not fetch URL ({exc})") from exc
-    if resp.status_code in (301, 302, 303, 307, 308):
+    if status in (301, 302, 303, 307, 308):
         raise IngestUrlError("Redirects are not followed for ingestion")
-    if resp.status_code != 200:
-        raise RuntimeError(f"URL returned HTTP {resp.status_code}")
-    content_type = (resp.headers.get("content-type") or "").lower()
+    if status != 200:
+        raise RuntimeError(f"URL returned HTTP {status}")
+    content_type = (headers.get("content-type") or "").lower()
     if "text/html" not in content_type and "text/plain" not in content_type:
         raise IngestUrlError(f"Unsupported content type: {content_type or 'unknown'}")
-    body = resp.content[: MAX_BODY_BYTES + 1]
-    if len(body) > MAX_BODY_BYTES:
-        raise IngestUrlError("Page exceeds 2 MB ingestion limit")
     if "text/html" in content_type:
         text = html_to_text(body.decode("utf-8", errors="replace"))
     else:
@@ -189,28 +229,24 @@ async def fetch_raw_bytes(url: str) -> bytes:
     """SSRF-guarded raw fetch for feed sync (P8-CONN-1): same guard,
     no-redirect and size-cap rules as fetch_page_text, but returns the
     body bytes for XML parsing. Only feed-ish content types accepted."""
-    import httpx
-
-    validate_url(url)
     try:
-        async with httpx.AsyncClient(
-            timeout=http_fetch_timeout(), follow_redirects=False,
-        ) as client:
-            resp = await client.get(
-                url, headers={"User-Agent": "Sangam/1.0 (+local-first)",
-                              "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"})
+        status, headers, body = await get_capped(
+            url, max_bytes=MAX_BODY_BYTES,
+            headers={"User-Agent": "Sangam/1.0 (+local-first)",
+                     "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"})
+    except BodyTooLarge:
+        raise IngestUrlError("Feed exceeds 2 MB sync limit") from None
+    except IngestUrlError:
+        raise
     except Exception as exc:  # noqa: BLE001 — network failure is a fetch failure
         raise RuntimeError(f"Could not fetch feed ({exc})") from exc
-    if resp.status_code in (301, 302, 303, 307, 308):
+    if status in (301, 302, 303, 307, 308):
         raise IngestUrlError("Redirects are not followed for feed sync")
-    if resp.status_code != 200:
-        raise RuntimeError(f"Feed returned HTTP {resp.status_code}")
-    content_type = (resp.headers.get("content-type") or "").lower()
+    if status != 200:
+        raise RuntimeError(f"Feed returned HTTP {status}")
+    content_type = (headers.get("content-type") or "").lower()
     if not any(kind in content_type for kind in
                ("xml", "rss", "atom", "text/plain")):
         raise IngestUrlError(
             f"Unsupported feed content type: {content_type or 'unknown'}")
-    body = resp.content[: MAX_BODY_BYTES + 1]
-    if len(body) > MAX_BODY_BYTES:
-        raise IngestUrlError("Feed exceeds 2 MB sync limit")
     return body

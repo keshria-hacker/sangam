@@ -31,6 +31,7 @@ from .common import router
 # in-memory like fit_routes._PULLS (single-process app).
 _BLIND_RUN_TTL_S = 30 * 60
 _BLIND_RUNS: dict[str, dict] = {}
+_MAX_BLIND_RUNS = 512
 _BLIND_LETTERS = ["A", "B", "C", "D"]
 
 
@@ -101,6 +102,9 @@ def _new_blind_run(payload, user) -> tuple[str, dict, list, dict]:
            "created_monotonic": time.monotonic()}
     run_id = uuid.uuid4().hex[:16]
     _prune_blind_runs()
+    # P9-BACKEND: TTL alone does not bound a burst inside the window.
+    while len(_BLIND_RUNS) >= _MAX_BLIND_RUNS:
+        _BLIND_RUNS.pop(next(iter(_BLIND_RUNS)), None)
     _BLIND_RUNS[run_id] = run
     return run_id, run, order, {m: letter for letter, m in mapping.items()}
 

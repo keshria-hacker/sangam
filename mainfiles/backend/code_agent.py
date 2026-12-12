@@ -1084,10 +1084,10 @@ async def run_agent(task: str, model_id: str, db: Any,
                 import asyncio as _asyncio
                 import uuid as _uuid
 
-                def _tool_reply(payload: dict) -> None:
+                def _tool_reply(payload: dict, _tc=tc, _fname=fname) -> None:
                     messages.append({
-                        "role": "tool", "tool_call_id": _field(tc, "id", ""),
-                        "name": fname, "content": json.dumps(payload)})
+                        "role": "tool", "tool_call_id": _field(_tc, "id", ""),
+                        "name": _fname, "content": json.dumps(payload)})
 
                 if fname == "wait_timer":
                     from .agent_depth2 import clean_timer_seconds

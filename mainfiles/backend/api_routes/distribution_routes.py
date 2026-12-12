@@ -540,6 +540,42 @@ async def _embed_gate(db: AsyncSession, widget_id: str, origin_header: str | Non
     return widget, origin
 
 
+async def _reserve_embed_usage(db: AsyncSession, widget, today: str,
+                               est_cost: float | None) -> bool:
+    """Atomically reserve one embed message against the daily caps.
+
+    P9-BACKEND: the previous read-check-write let concurrent public
+    requests all read the same usage, all pass the cap, and overwrite
+    each other's increment — the daily bound was advisory under
+    parallel load. One conditional UPDATE is the reservation: it
+    applies only while both caps still have room, so the stored
+    count can never pass the limit. Returns False at the cap.
+    """
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    cost = float(est_cost or 0.0)
+    # Ensure today's row exists (unique widget+day index arbitrates).
+    await db.execute(
+        sqlite_insert(EmbedUsage)
+        .values(id=uuid.uuid4().hex[:12], widget_id=widget.id, day=today,
+                messages=0, est_cost_usd=0.0)
+        .on_conflict_do_nothing(index_elements=["widget_id", "day"]))
+    conditions = [
+        EmbedUsage.widget_id == widget.id,
+        EmbedUsage.day == today,
+        EmbedUsage.messages < widget.daily_message_limit,
+    ]
+    if widget.daily_usd_cap > 0:
+        conditions.append(
+            EmbedUsage.est_cost_usd + cost <= widget.daily_usd_cap)
+    result = await db.execute(
+        update(EmbedUsage).where(*conditions).values(
+            messages=EmbedUsage.messages + 1,
+            est_cost_usd=EmbedUsage.est_cost_usd + cost))
+    await db.commit()
+    return bool(result.rowcount)
+
+
 @public_router.options("/public/embed/{widget_id}/chat")
 async def embed_chat_preflight(widget_id: str, request: Request,
                                db: AsyncSession = Depends(get_db)):
@@ -603,20 +639,9 @@ async def embed_chat(widget_id: str, payload: EmbedChatIn, request: Request,  # 
             {"detail": "This widget's budget cannot be checked for that model."},
             status_code=429, headers={**_PRIVATE_HEADERS, **cors})
     today = _now().date().isoformat()
-    usage = (await db.execute(select(EmbedUsage).where(
-        EmbedUsage.widget_id == widget.id, EmbedUsage.day == today))).scalar_one_or_none()
-    used_messages = int(usage.messages) if usage else 0
-    used_cost = float(usage.est_cost_usd) if usage else 0.0
-    if used_messages + 1 > widget.daily_message_limit or (
-            widget.daily_usd_cap > 0 and used_cost + (est_cost or 0.0) > widget.daily_usd_cap):
+    if not await _reserve_embed_usage(db, widget, today, est_cost):
         return JSONResponse({"detail": "This chat has reached its daily limit."},
                             status_code=429, headers={**_PRIVATE_HEADERS, **cors})
-    if usage is None:
-        usage = EmbedUsage(widget_id=widget.id, day=today, messages=0, est_cost_usd=0.0)
-        db.add(usage)
-    usage.messages = used_messages + 1
-    usage.est_cost_usd = round(used_cost + (est_cost or 0.0), 10)
-    await db.commit()
 
     from .. import llm
     parts: list[str] = []
@@ -1168,12 +1193,16 @@ async def list_datasets(db: AsyncSession = Depends(get_db),
     rows = (await db.execute(
         select(EvalDataset).where(EvalDataset.user_id == user.id)
         .order_by(desc(EvalDataset.created_at)).limit(100))).scalars().all()
-    out = []
-    for dataset in rows:
-        count = len((await db.execute(select(EvalCase.id).where(
-            EvalCase.dataset_id == dataset.id))).all())
-        out.append(_dataset_out(dataset, count))
-    return {"datasets": out}
+    # P9-BACKEND: one GROUP BY count, not a query (loading every case
+    # id) per dataset.
+    from sqlalchemy import func
+
+    counts = dict((await db.execute(
+        select(EvalCase.dataset_id, func.count())
+        .where(EvalCase.dataset_id.in_([d.id for d in rows]))
+        .group_by(EvalCase.dataset_id))).all()) if rows else {}
+    return {"datasets": [_dataset_out(d, int(counts.get(d.id, 0)))
+                         for d in rows]}
 
 
 @router.get("/distribution/eval-loop/datasets/{dataset_id}")

@@ -506,13 +506,16 @@ async def run_workflow(workflow_id: str, payload: RunIn,
 
 
 @router.get("/workflows/{workflow_id}/runs")
-async def list_runs(workflow_id: str, db: AsyncSession = Depends(get_db),
+async def list_runs(workflow_id: str, limit: int = 100,
+                    db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     wf = await _get_owned_workflow(db, user, workflow_id)
     definition = _definition_of(wf)
+    # P9-BACKEND: bounded (newest first) — runs accumulate per execution.
     rows = (await db.execute(
         select(WorkflowRun).where(WorkflowRun.workflow_id == workflow_id)
         .order_by(desc(WorkflowRun.started_at))
+        .limit(max(1, min(limit, 500)))
     )).scalars().all()
     return {"runs": [_run_out(r, definition) for r in rows]}
 

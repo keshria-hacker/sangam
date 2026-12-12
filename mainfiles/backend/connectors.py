@@ -160,16 +160,26 @@ def _master_key_bytes() -> bytes:
     return hashlib.sha256(raw.encode()).digest()
 
 
+_MAX_STATE_NONCES = 1024
+_STATE_NONCES: dict[str, tuple[str, str, float]] = {}
+
+
 def make_state(connector: str, user_id: str) -> str:
     """Create a state token: nonce + HMAC(nonce, connector, user)."""
     nonce = secrets.token_urlsafe(16)
     sig = hmac.new(_master_key_bytes(), f"{nonce}:{connector}:{user_id}".encode(),
                    hashlib.sha256).hexdigest()
-    _STATE_NONCES[nonce] = (connector, user_id, time.time() + 600)
+    # P9-BACKEND: bound the store — unverified states used to
+    # accumulate for the process lifetime. Prune expired, then
+    # evict oldest past the cap.
+    now = time.time()
+    for stale in [n for n, (_c, _u, exp) in _STATE_NONCES.items()
+                  if exp <= now]:
+        _STATE_NONCES.pop(stale, None)
+    while len(_STATE_NONCES) >= _MAX_STATE_NONCES:
+        _STATE_NONCES.pop(next(iter(_STATE_NONCES)), None)
+    _STATE_NONCES[nonce] = (connector, user_id, now + 600)
     return f"{nonce}.{sig}"
-
-
-_STATE_NONCES: dict[str, tuple[str, str, float]] = {}
 
 
 def verify_state(state: str) -> tuple[str, str] | None:

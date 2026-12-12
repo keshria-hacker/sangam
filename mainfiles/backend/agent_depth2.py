@@ -75,8 +75,8 @@ def diary_context(entries: list, *, cap_chars: int = 3000) -> str:
         return ""
     lines, used = [], 0
     for e in entries:
-        get = (lambda k: e.get(k)) if isinstance(e, dict) else (
-            lambda k: getattr(e, k, None))
+        get = (lambda k, e=e: e.get(k)) if isinstance(e, dict) else (
+            lambda k, e=e: getattr(e, k, None))
         when = get("created_at")
         stamp = when.date().isoformat() if hasattr(when, "date") else ""
         line = f"- [{get('kind') or 'note'}{(' ' + stamp) if stamp else ''}] " \

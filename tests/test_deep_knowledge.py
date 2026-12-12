@@ -588,6 +588,9 @@ def test_ingest_url_dedupe(client, monkeypatch):
         def __init__(self):
             self.content = b"<html><body>DEDUP-PAGE-TEXT</body></html>"
 
+        async def aiter_bytes(self):
+            yield self.content
+
     class FakeClient:
         def __init__(self, *args, **kwargs):
             pass
@@ -600,6 +603,20 @@ def test_ingest_url_dedupe(client, monkeypatch):
 
         async def get(self, url, headers=None):  # noqa: ARG002 — FakeClient.get: fake httpx client; backend calls client.get(url, headers=...) with headers as keyword
             return FakeResp()
+
+        # P9-BACKEND: capped fetches stream (client.stream + aiter_bytes).
+        def stream(self, method, url, headers=None):
+            resp = FakeResp()
+            client = self
+
+            class _Stream:
+                async def __aenter__(self):
+                    return resp
+
+                async def __aexit__(self, *args):
+                    return False
+
+            return _Stream()
 
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
     monkeypatch.setattr("backend.ingest_url.validate_url", lambda _url: "example.com")

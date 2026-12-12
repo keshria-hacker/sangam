@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import uuid
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -22,7 +21,7 @@ from sqlalchemy import Boolean, DateTime, LargeBinary, String, Text, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
-from .security import decrypt_field, encrypt_field
+from .security import decrypt_field
 
 KINDS = ("otlp", "langfuse")
 MAX_EVENTS = 500

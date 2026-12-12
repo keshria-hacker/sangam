@@ -133,7 +133,7 @@ async def _execute_ws(base, kernel_id, token, code, timeout_s, started):
                     ws.recv(), timeout=max(0.1, deadline - time.monotonic()))
             except asyncio.TimeoutError:
                 raise JupyterError(
-                    f"Jupyter execution timed out after {timeout_s}s.")
+                    f"Jupyter execution timed out after {timeout_s}s.") from None
             try:
                 msg = json.loads(raw)
             except ValueError:

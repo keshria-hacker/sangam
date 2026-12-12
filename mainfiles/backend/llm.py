@@ -599,7 +599,7 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
     """
     from . import providers
     from .providers.fallback_chain import get_fallback_chain
-    from .quota_routing import MAX_FALLBACK_ATTEMPTS, is_fallback_eligible, is_quota_error
+    from .quota_routing import MAX_FALLBACK_ATTEMPTS, is_fallback_eligible
     from .response_events import normalize_error
 
     chain = get_fallback_chain()
@@ -896,7 +896,6 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
     from .quota_routing import (
         MAX_FALLBACK_ATTEMPTS,
         is_fallback_eligible,
-        is_quota_error,
         split_model_id,
     )
     from .response_events import ResponseEventType, normalize_error

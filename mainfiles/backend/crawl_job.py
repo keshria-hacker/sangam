@@ -376,35 +376,43 @@ async def fetch_page_http(
     if netloc not in robots_cache:
         robots_txt = None
         try:
+            from .ingest_url import BodyTooLarge, read_capped
+
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(8.0, connect=5.0),
                 follow_redirects=False,
-            ) as client:
-                resp = await client.get(
-                    f"{parsed.scheme}://{netloc}/robots.txt", headers={"User-Agent": USER_AGENT}
-                )
+            ) as client, client.stream(
+                    "GET", f"{parsed.scheme}://{netloc}/robots.txt",
+                    headers={"User-Agent": USER_AGENT}) as resp:
                 if resp.status_code == 200:
-                    robots_txt = resp.text
+                    try:
+                        robots_txt = (await read_capped(resp, 512_000)).decode(
+                            "utf-8", errors="replace")
+                    except BodyTooLarge:
+                        robots_txt = None
         except Exception:  # noqa: BLE001 — robots fetch failure = allowed
             robots_txt = None
         robots_cache[netloc] = robots_txt
     if not robots_allowed(robots_cache.get(netloc), parsed.path or "/"):
         return None
+    from .ingest_url import BodyTooLarge, read_capped
+
     try:
         async with httpx.AsyncClient(
             timeout=http_fetch_timeout(),
             follow_redirects=False,
-        ) as client:
-            resp = await client.get(url, headers={"User-Agent": USER_AGENT})
+        ) as client, client.stream(
+                "GET", url, headers={"User-Agent": USER_AGENT}) as resp:
+            if resp.status_code != 200:
+                return None
+            content_type = (resp.headers.get("content-type") or "").lower()
+            if "text/html" not in content_type and "text/plain" not in content_type:
+                return None
+            try:
+                body = await read_capped(resp, MAX_BODY_BYTES)
+            except BodyTooLarge:
+                return None
     except Exception:  # noqa: BLE001 — one bad page never kills the crawl
-        return None
-    if resp.status_code != 200:
-        return None
-    content_type = (resp.headers.get("content-type") or "").lower()
-    if "text/html" not in content_type and "text/plain" not in content_type:
-        return None
-    body = resp.content[: MAX_BODY_BYTES + 1]
-    if len(body) > MAX_BODY_BYTES:
         return None
     if "text/html" in content_type:
         raw = body.decode("utf-8", errors="replace")

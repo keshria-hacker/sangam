@@ -331,6 +331,24 @@ async def debate_estimate(payload: DebateEstimateIn, user: Any = Depends(get_cur
 
 
 _DEBATE_JOBS: dict[str, dict[str, Any]] = {}
+_MAX_DEBATE_JOBS = 256
+
+
+def _remember_debate_job(job_id: str, job: dict) -> None:
+    """Register a debate job, bounding the in-memory store (P9-BACKEND).
+
+    Finished jobs are evicted oldest-first past the cap; a running job
+    is never evicted (its stop control / poll must keep working), so a
+    burst of concurrent debates may briefly exceed the cap rather than
+    lose a live job.
+    """
+    _DEBATE_JOBS[job_id] = job
+    while len(_DEBATE_JOBS) > _MAX_DEBATE_JOBS:
+        victim = next((jid for jid, j in _DEBATE_JOBS.items()
+                       if j.get("status") != "running"), None)
+        if victim is None:
+            break
+        del _DEBATE_JOBS[victim]
 
 
 class DebateRunIn(BaseModel):
@@ -407,8 +425,9 @@ async def debate_run(payload: DebateRunIn, db: Any = Depends(get_db), user: Any 
     # SG-0010 (D-UIP2-1): the job records its owner at creation; both
     # GET endpoints 404 for any other account (no-leak discipline, the
     # same as the crawl endpoints) instead of serving the transcript.
-    _DEBATE_JOBS[job_id] = {"status": "running", "result": None, "error": None, "_stop": stop,
-                           "user_id": user.id, "recipient": recipient}
+    _remember_debate_job(job_id, {"status": "running", "result": None, "error": None,
+                                  "_stop": stop, "user_id": user.id,
+                                  "recipient": recipient})
     asyncio.create_task(_run_debate_job(job_id, payload, stop, user_id=user.id))
     return {"job_id": job_id, "status": "running", "recipient": recipient,
             "estimate": estimate_debate_cost(len(payload.persona_ids), payload.rounds,
@@ -464,7 +483,9 @@ async def debate_scenarios(payload: DebateScenarioIn, user: Any = Depends(get_cu
 @router.post("/teams/debate/jobs/{job_id}/stop")
 async def debate_job_stop(job_id: str, user: Any = Depends(get_current_user)):
     job = _DEBATE_JOBS.get(job_id)
-    if job is None:
+    # P9-BACKEND: same owner gate as both GETs — another account must
+    # not stop (or learn the status of) someone else's debate.
+    if job is None or job.get("user_id") != user.id:
         raise HTTPException(404, "Unknown debate job.")
     job["_stop"].set()
     return {"job_id": job_id, "status": job["status"], "stopped": True}

@@ -172,8 +172,8 @@ async def opensearch_suggestions(request: Request, q: str = "",
             Chat.title.ilike(f"%{query}%"),
         ).order_by(desc(Chat.updated_at)).limit(8))).all()
     seen: list[str] = []
-    for title in rows:
-        title = (title or "").strip()
+    for raw_title in rows:
+        title = (raw_title or "").strip()
         if title and title not in seen:
             seen.append(title[:120])
     return JSONResponse([query, seen])

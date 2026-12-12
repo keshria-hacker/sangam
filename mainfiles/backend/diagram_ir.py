@@ -539,13 +539,13 @@ def _validate_typed(doc: dict) -> list[dict]:
                 keys = col.get("keys", [])
                 if not isinstance(keys, list) or any(k not in ("pk", "fk") for k in keys):
                     errs.append(_err("bad-keys",
-                                     f"column keys must be a subset of ['pk', 'fk']",
+                                     "column keys must be a subset of ['pk', 'fk']",
                                      f"{cpath}/keys", "Use keys: [] or ['pk'] or ['fk'] or ['pk','fk']."))
                 refs = col.get("references")
                 if refs is not None:
                     if not isinstance(refs, str) or "." not in refs:
                         errs.append(_err("bad-reference",
-                                         f"references must be 'table.column'",
+                                         "references must be 'table.column'",
                                          f"{cpath}/references",
                                          "Set references to e.g. 'orders.id'."))
                     elif "fk" not in (col.get("keys") or []):

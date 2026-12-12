@@ -267,8 +267,16 @@ class RateLimiter:
         if len(bucket) >= self.limit:
             return False
         bucket.append(moment)
-        if len(self._hits) > 4096:  # bound memory: drop empty buckets
-            self._hits = {k: v for k, v in self._hits.items() if v}
+        if len(self._hits) > 4096:
+            # P9-BACKEND: bound memory by expiry, not emptiness — a
+            # bucket only empties when its own key returns after the
+            # window, so one-hit keys (many IPs/widgets) accumulated
+            # forever. Drop buckets whose newest hit has expired,
+            # then oldest-first if still over the cap.
+            self._hits = {k: v for k, v in self._hits.items()
+                          if v and v[-1] > cutoff}
+            while len(self._hits) > 4096:
+                self._hits.pop(next(iter(self._hits)), None)
         return True
 
 

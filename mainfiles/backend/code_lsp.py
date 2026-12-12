@@ -315,7 +315,6 @@ def inlay_hints(root: Path, rel: str) -> dict:
     for path in _iter_code_files(root):
         if path.suffix != ".py":
             continue
-        frel = str(path.relative_to(root))
         for sym in _py_symbols(path.read_text(encoding="utf-8",
                                               errors="replace")):
             if sym["params"]:

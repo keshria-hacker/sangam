@@ -354,12 +354,18 @@ async def export_folder(group_name: str = Query(min_length=1, max_length=80),
         .order_by(Chat.updated_at.desc()).limit(500)))
     if not chats:
         raise HTTPException(status_code=404, detail="No chats in that folder.")
+    # P9-BACKEND: one messages query for the whole folder (was one
+    # per chat, up to 500).
+    by_chat: dict[str, list] = {}
+    for message in await db.scalars(
+            select(Message).where(
+                Message.chat_id.in_([c.id for c in chats]))
+            .order_by(Message.created_at, Message.id)):
+        by_chat.setdefault(message.chat_id, []).append(message)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for chat in chats:
-            messages = list(await db.scalars(
-                select(Message).where(Message.chat_id == chat.id)
-                .order_by(Message.created_at, Message.id)))
+            messages = by_chat.get(chat.id, [])
             pairs = [(m.role, m.content or "") for m in messages
                      if m.role in ("user", "assistant")]
             safe = "".join(c if c.isalnum() or c in "-_" else "-"

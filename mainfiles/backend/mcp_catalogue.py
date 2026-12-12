@@ -40,7 +40,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
-from sqlalchemy import Boolean, DateTime, LargeBinary, Text, select
+from sqlalchemy import Boolean, LargeBinary, Text, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base

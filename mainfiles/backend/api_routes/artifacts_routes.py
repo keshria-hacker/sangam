@@ -356,7 +356,7 @@ def _fetch_external(url: str) -> tuple[str, str, bytes]:
     except urllib.error.URLError as exc:
         raise ValueError(f"Could not fetch {url!r}: {exc.reason if hasattr(exc, 'reason') else exc}") from exc
     if len(body) > _EXTERNAL_MAX_BYTES:
-        raise ValueError(f"External file exceeds the 5 MB import limit.")
+        raise ValueError("External file exceeds the 5 MB import limit.")
     name = urllib.parse.unquote(Path(parsed.path).name) or f"external.{_EXTERNAL_TYPES[content_type]}"
     name = re.sub(r"[^a-zA-Z0-9._-]", "_", name) or f"external.{_EXTERNAL_TYPES[content_type]}"
     return content_type, name, body
