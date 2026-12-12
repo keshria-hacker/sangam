@@ -246,6 +246,8 @@ class OpenAICompatibleProvider(BaseProvider):
                     completion_kwargs["temperature"] = temperature
                 sampling = kwargs.get("sampling") or {}
                 completion_kwargs.update({name: sampling[name] for name in profile.sampling if name in sampling})
+                if "seed" in sampling:
+                    completion_kwargs["seed"] = sampling["seed"]
             if max_tokens:
                 if max_tokens > profile.max_output_tokens:
                     raise ValueError(f"This model supports at most {profile.max_output_tokens} output tokens")
@@ -299,6 +301,12 @@ class OpenAICompatibleProvider(BaseProvider):
             completion_kwargs["reasoning_effort"] = reasoning_effort
         if kwargs.get("tools"):
             completion_kwargs["tools"] = kwargs["tools"]
+        # P8-MISC-1 deterministic seed: forwarded where the wire
+        # supports it (OpenAI-compatible + OpenRouter). Anthropic/
+        # Gemini have their own drivers and no seed here — the
+        # deterministic preset names them instead of pretending.
+        if (sampling := kwargs.get("sampling")) and "seed" in sampling:
+            completion_kwargs["seed"] = sampling["seed"]
         if self.config.provider_id == "openrouter" and (sampling := kwargs.get("sampling")):
             for field in ("top_p", "frequency_penalty", "presence_penalty"):
                 if field in sampling:
@@ -457,6 +465,8 @@ class MistralProvider(OpenAICompatibleProvider):
             payload["reasoning_effort"] = effort
         sampling = kwargs.get("sampling") or {}
         payload.update({key: sampling[key] for key in MISTRAL_SAMPLING_PARAMETERS if key in sampling})
+        if "seed" in sampling:  # Mistral spells it random_seed
+            payload["random_seed"] = sampling["seed"]
         if temperature == 0 and payload.get("top_p", 1) != 1:
             raise ValueError("Mistral requires Top-p to be 1 or Auto at temperature 0")
 

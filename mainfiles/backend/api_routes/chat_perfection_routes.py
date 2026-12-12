@@ -258,27 +258,77 @@ async def append_exchange(chat_id: str, payload: AppendExchangeIn,
 class CodeRunIn(BaseModel):
     language: str = Field(default="python", max_length=32)
     code: str = Field(min_length=1, max_length=20000)
+    engine: str | None = Field(default=None, max_length=20)
+
+
+@router.get("/chat/code-execution/admin")
+async def code_execution_admin(current_user=Depends(get_current_user)):
+    """Code-execution admin (P8-MISC-1 C28): Run enable, engine
+    (sandbox|jupyter), timeout, Jupyter auth state. Operator
+    settings; the Jupyter token is never returned. Pyodide is not
+    bundled — the sandbox covers in-app Python."""
+    return {
+        "enabled": bool(settings.CODE_EXECUTION_ENABLED),
+        "engine": settings.CODE_EXECUTION_ENGINE,
+        "engines": [
+            {"id": "sandbox", "label": "Sangam sandbox",
+             "available": True,
+             "note": "Isolated Python, no filesystem/network/tools."},
+            {"id": "jupyter", "label": "Jupyter server (yours)",
+             "available": bool(settings.JUPYTER_BASE_URL),
+             "note": ("Runs with your Jupyter server's full "
+                      "privileges — not Sangam's sandbox."
+                      if settings.JUPYTER_BASE_URL else
+                      "Set JUPYTER_BASE_URL + JUPYTER_TOKEN to enable.")},
+            {"id": "pyodide", "label": "Pyodide (in-browser)",
+             "available": False,
+             "note": "Not bundled; the sandbox engine covers Python."},
+        ],
+        "timeout_s": settings.CODE_EXECUTION_TIMEOUT_S,
+        "jupyter_configured": bool(settings.JUPYTER_BASE_URL),
+        "jupyter_token_set": bool(settings.JUPYTER_TOKEN),
+    }
 
 
 @router.post("/chat/code-run")
 async def run_code_block(payload: CodeRunIn,
                          current_user=Depends(get_current_user)):
-    """Run a Python code block in the existing programmatic sandbox with
-    zero approved tools (no filesystem, network or tool access). Other
-    languages are refused plainly — HTML/SVG already have previews."""
+    """Run a Python code block. Engine: admin setting, overridable
+    per request (sandbox|jupyter). Sandbox = programmatic sandbox,
+    zero approved tools. Jupyter = the user's configured server
+    (full privileges there, stated in admin). Disabled = 404."""
+    if not settings.CODE_EXECUTION_ENABLED:
+        raise HTTPException(
+            status_code=404,
+            detail="Code execution is disabled by the operator "
+                   "(CODE_EXECUTION_ENABLED=false).")
     if payload.language.strip().lower() not in ("python", "py", ""):
         raise HTTPException(
             status_code=422,
             detail=f"Only Python blocks can run here (not {payload.language}).")
+    engine = (payload.engine or settings.CODE_EXECUTION_ENGINE or "sandbox").lower()
+    timeout = max(1, min(int(settings.CODE_EXECUTION_TIMEOUT_S or 10), 120))
+    if engine == "jupyter":
+        from ..jupyter_engine import JupyterError, run_jupyter
+        try:
+            result = await run_jupyter(payload.code, timeout_s=timeout)
+        except JupyterError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {**result, "engine": "jupyter"}
+    if engine != "sandbox":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown code engine {engine!r}. Use sandbox or jupyter.")
     from ..programmatic_tools import ProgrammaticError, run_programmatic
     try:
         result = await run_programmatic(payload.code, [],
-                                        owner_id=current_user.id, timeout=10)
+                                        owner_id=current_user.id,
+                                        timeout=timeout)
     except ProgrammaticError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"ok": bool(result.get("ok")), "output": result.get("output") or "",
             "result": result.get("result"), "error": result.get("error"),
-            "duration_ms": result.get("duration_ms")}
+            "duration_ms": result.get("duration_ms"), "engine": "sandbox"}
 
 
 # ------------------------------------------------------------ folder export

@@ -821,3 +821,191 @@ async def pr_create_route(payload: PrCreateIn, user=Depends(get_current_user)):
             "confirm=true is required — creating a PR pushes the branch"))
     return await run_in_threadpool(
         _ws_call, pr_create, payload.title, payload.body, payload.base)
+
+
+# ------------------------------------------- P8-MISC-1 LSP/ghost/next-edit
+class LspIn(BaseModel):
+    method: str = Field(max_length=40)
+    path: str = Field(default="", max_length=500)
+    line: int = Field(default=0, ge=0)
+    character: int = Field(default=0, ge=0)
+    symbol: str = Field(default="", max_length=200)
+    prefix: str = Field(default="", max_length=200)
+    text: str | None = Field(default=None, max_length=512_000)
+
+
+@router.post("/code-agent/lsp")
+async def code_agent_lsp(payload: LspIn, user=Depends(get_current_user)):
+    """LSP-lite dispatch: definition/references/hover/completion/
+    document-symbols/diagnostics/inlay-hints/format over the code
+    workspace (contained, secret-safe, bounded scans)."""
+    from fastapi import HTTPException
+
+    from .. import code_lsp
+    from ..code_workspace import WorkspaceError
+    root = _get_workspace_root()
+    method = payload.method.strip().lower()
+    try:
+        if method == "definition":
+            fn = lambda: code_lsp.definitions(  # noqa: E731
+                root, payload.path, payload.line, payload.character,
+                payload.symbol)
+        elif method == "references":
+            fn = lambda: code_lsp.references(  # noqa: E731
+                root, payload.path, payload.line, payload.character,
+                payload.symbol)
+        elif method == "hover":
+            fn = lambda: code_lsp.hover(  # noqa: E731
+                root, payload.path, payload.line, payload.character,
+                payload.symbol)
+        elif method == "completion":
+            fn = lambda: code_lsp.completion(  # noqa: E731
+                root, payload.path, payload.line, payload.character,
+                payload.prefix)
+        elif method == "document-symbols":
+            fn = lambda: code_lsp.document_symbols(root, payload.path)  # noqa: E731
+        elif method == "diagnostics":
+            fn = lambda: code_lsp.diagnostics(  # noqa: E731
+                root, payload.path, payload.text)
+        elif method == "inlay-hints":
+            fn = lambda: code_lsp.inlay_hints(root, payload.path)  # noqa: E731
+        elif method == "format":
+            if payload.text is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="format needs the current text")
+            fn = lambda: code_lsp.format_text(payload.path, payload.text)  # noqa: E731
+        else:
+            raise HTTPException(status_code=422, detail=(
+                f"Unknown LSP method {payload.method!r}. Use definition, "
+                "references, hover, completion, document-symbols, "
+                "diagnostics, inlay-hints or format."))
+        return await run_in_threadpool(fn)
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+async def _code_model_text(db, user_id: str, model: str | None,
+                           system: str, prompt: str,
+                           max_tokens: int) -> tuple[str, str]:
+    """One bounded model completion for ghost/next-edit. No model =
+    honest 503; fences stripped; never a fabricated suggestion."""
+    from fastapi import HTTPException
+    model_id = model
+    if not model_id:
+        try:
+            model_id = await llm.default_model_id(db, user_id=user_id)
+        except Exception:
+            model_id = None
+    if not model_id:
+        raise HTTPException(status_code=503, detail=(
+            "No model is configured, so no suggestion can be made. "
+            "Add a provider key or start a local model."))
+    parts = []
+    try:
+        async for chunk in llm.stream_completion(
+                model_id,
+                [{"role": "system", "content": system},
+                 {"role": "user", "content": prompt}],
+                db, temperature=0.0, max_tokens=max_tokens,
+                user_id=user_id, routing_rules=False):
+            parts.append(chunk if isinstance(chunk, str)
+                         else str(getattr(chunk, "text", "") or ""))
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=f"Model did not answer: {str(exc)[:200]}") from exc
+    text = "".join(parts).strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        lines = lines[1:-1] if len(lines) > 2 and \
+            lines[-1].strip().startswith("```") else lines[1:]
+        text = "\n".join(lines)
+    return model_id, text
+
+
+class GhostTextIn(BaseModel):
+    path: str = Field(default="", max_length=500)
+    prefix: str = Field(min_length=1, max_length=20000)
+    suffix: str = Field(default="", max_length=20000)
+    model: str | None = Field(default=None, max_length=300)
+    max_tokens: int = Field(default=128, ge=1, le=1024)
+
+
+@router.post("/code-agent/ghost-text")
+async def code_agent_ghost_text(payload: GhostTextIn,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Inline code completion (ghost text): model continues the
+    prefix, aware of the suffix. Returns insertion text only —
+    applying it is the editor's/user's explicit action."""
+    system = ("You are an inline code completion engine. Output ONLY "
+              "the code that should be inserted at the cursor, no "
+              "explanation, no markdown fences, no repetition of the "
+              "prefix or suffix.")
+    prompt = (f"File: {payload.path or 'untitled'}\n"
+              f"<prefix>\n{payload.prefix}\n</prefix>\n"
+              f"<suffix>\n{payload.suffix}\n</suffix>\n"
+              "Insert at the cursor (between prefix and suffix):")
+    model_id, text = await _code_model_text(
+        db, user.id, payload.model, system, prompt, payload.max_tokens)
+    return {"model": model_id, "insertion": text,
+            "note": "Suggestion only — nothing was written."}
+
+
+class NextEditIn(BaseModel):
+    path: str = Field(max_length=500)
+    content: str = Field(min_length=1, max_length=100000)
+    recent_edits: str = Field(default="", max_length=20000)
+    model: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/code-agent/next-edit")
+async def code_agent_next_edit(payload: NextEditIn,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Next-edit suggestion: predict the next edit location/content
+    from recent edits. Model output is JSON, range-validated against
+    the file; anything invalid abstains (suggestion=null) instead of
+    pointing at a wrong place."""
+    system = ("You predict the single most likely next edit in a file "
+              "after the recent edits shown. Reply with ONLY JSON: "
+              '{"line": <1-based line>, "old": "<exact current text '
+              'of that line>", "new": "<replacement line>", "reason": '
+              '"<short why>"}. If no confident next edit exists, reply '
+              '{"line": null}.')
+    numbered = "\n".join(
+        f"{i + 1}: {row}" for i, row in
+        enumerate(payload.content.splitlines()[:2000]))
+    prompt = (f"File: {payload.path}\nRecent edits:\n"
+              f"{payload.recent_edits or '(none given)'}\n\n"
+              f"Current file:\n{numbered}")
+    model_id, text = await _code_model_text(
+        db, user.id, payload.model, system, prompt, 512)
+    lines = payload.content.splitlines()
+    suggestion = None
+    abstain = "Model gave no confident, verifiable next edit."
+    try:
+        data = json.loads(text[text.find("{"):text.rfind("}") + 1])
+    except (ValueError, IndexError):
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("line"), int):
+        line_no = data["line"]
+        if 1 <= line_no <= len(lines) \
+                and str(data.get("old") or "") == lines[line_no - 1] \
+                and isinstance(data.get("new"), str) \
+                and data["new"] != lines[line_no - 1]:
+            suggestion = {
+                "path": payload.path, "line": line_no,
+                "old": lines[line_no - 1], "new": data["new"][:2000],
+                "reason": str(data.get("reason") or "")[:300]}
+            abstain = ""
+        else:
+            abstain = ("Model suggestion did not match the file's "
+                       "current text at that line — abstaining rather "
+                       "than pointing at the wrong place.")
+    return {"model": model_id, "suggestion": suggestion,
+            "abstain_reason": abstain,
+            "note": "Suggestion only — nothing was written."}

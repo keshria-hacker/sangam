@@ -83,3 +83,95 @@ async def agent_mcp_endpoint(agent_id: str, request: Request,
         # Notification only — Streamable HTTP answers 202, empty.
         return Response(status_code=202)
     return JSONResponse(response)
+
+
+# ------------------------------------------- P8-MISC-1 MCP analytics server
+_ANALYTICS_TOOLS = [
+    {"name": "usage_summary",
+     "description": "Your model usage analytics for the last N days "
+                    "(calls, tokens, cost, latency) — owner-scoped, read-only.",
+     "inputSchema": {"type": "object", "properties": {
+         "days": {"type": "integer", "minimum": 1, "maximum": 365,
+                  "default": 30}}}},
+    {"name": "budget_status",
+     "description": "Your spend caps and current spend against them.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "telemetry_totals",
+     "description": "Provider telemetry totals (opt-in ledger): calls, "
+                    "failures, tokens, cost, average latency.",
+     "inputSchema": {"type": "object", "properties": {
+         "provider": {"type": "string"}}}},
+]
+
+
+async def _analytics_tool(db, user_id: str, name: str, args: dict) -> dict:
+    if name == "usage_summary":
+        from ..budgets import usage_analytics
+        days = args.get("days") or 30
+        days = max(1, min(int(days), 365)) if isinstance(days, int) else 30
+        return await usage_analytics(db, user_id, days=days)
+    if name == "budget_status":
+        from ..budgets import load_policy, spend_status
+        return {"policy": await load_policy(db, user_id),
+                "spend": await spend_status(db, user_id)}
+    if name == "telemetry_totals":
+        from ..contracts import telemetry_ledger
+        provider = args.get("provider")
+        return telemetry_ledger.totals(
+            provider if isinstance(provider, str) and provider else None)
+    raise ValueError(f"Unknown analytics tool {name!r}")
+
+
+@mcp_router.post("/mcp/analytics")
+async def analytics_mcp_endpoint(request: Request,
+                                 db: AsyncSession = Depends(get_db),
+                                 current_user=Depends(get_current_user)):
+    """MCP server over analytics (C22): initialize + tools/list/call,
+    read-only, owner-scoped. Same auth as the per-agent MCP server;
+    a PAT with read scope can call it, nothing here writes."""
+    raw = await request.body()
+    try:
+        payload = json.loads(raw or b"null")
+    except ValueError:
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None,
+             "error": {"code": PARSE_ERROR, "message": "Parse error"}})
+    if not isinstance(payload, dict):
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None,
+             "error": {"code": PARSE_ERROR,
+                       "message": "MCP request must be a JSON object"}})
+    msg_id = payload.get("id")
+    method = payload.get("method")
+    if msg_id is None:
+        return Response(status_code=202)
+    if method == "initialize":
+        result = {"protocolVersion": "2024-11-05",
+                  "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "sangam-analytics",
+                                 "version": "1.0"}}
+    elif method == "tools/list":
+        result = {"tools": _ANALYTICS_TOOLS}
+    elif method == "tools/call":
+        params = payload.get("params") or {}
+        name = params.get("name") or ""
+        args = params.get("arguments") or {}
+        if name not in {t["name"] for t in _ANALYTICS_TOOLS}:
+            return JSONResponse({"jsonrpc": "2.0", "id": msg_id, "error": {
+                "code": -32602, "message": f"Unknown tool {name!r}"}})
+        try:
+            data = await _analytics_tool(db, current_user.id, name, args)
+        except Exception as exc:  # noqa: BLE001 — tool error shape
+            result = {"content": [{"type": "text",
+                                   "text": f"Error: {str(exc)[:300]}"}],
+                      "isError": True}
+        else:
+            result = {"content": [{"type": "text",
+                                   "text": json.dumps(data, default=str)}],
+                      "isError": False}
+    elif method == "ping":
+        result = {}
+    else:
+        return JSONResponse({"jsonrpc": "2.0", "id": msg_id, "error": {
+            "code": -32601, "message": f"Method not found: {method}"}})
+    return JSONResponse({"jsonrpc": "2.0", "id": msg_id, "result": result})

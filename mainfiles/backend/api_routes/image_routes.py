@@ -129,6 +129,15 @@ async def _generate_hosted_image(payload: ImageGenIn, key: str | None, owner_id:
     return [attachment], sidecar
 
 
+@router.get("/image/admin")
+async def get_image_admin(current_user=Depends(get_current_user)):
+    """Images-admin: enable/engine/model/size/steps/edit engine/
+    prompt generation (operator settings, keys never returned)."""
+    _require_image_gen()
+    from ..image_gen.service import image_admin
+    return image_admin()
+
+
 @router.post("/image/generate")
 async def generate_image_endpoint(
     payload: ImageGenIn,

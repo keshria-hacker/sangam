@@ -20,7 +20,7 @@ from .resilience import provider_stream_connect_timeout, provider_stream_timeout
 # Global process tracking
 _ollama_process: subprocess.Popen | None = None
 _ollama_start_attempted = False
-OLLAMA_SAMPLING_PARAMETERS = ("top_p", "top_k", "repeat_penalty")
+OLLAMA_SAMPLING_PARAMETERS = ("top_p", "top_k", "repeat_penalty", "seed")  # P8-MISC-1 deterministic seed
 
 
 async def read_model_details(client: httpx.AsyncClient, base_url: str, model: str) -> dict:

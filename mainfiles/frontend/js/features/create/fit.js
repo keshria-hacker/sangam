@@ -23,6 +23,9 @@ function renderRows(recs) {
       <span>speed: ${escapeHtml(r.speed_class)} · quality: ${escapeHtml(r.quality_class)} · context: ${escapeHtml(String(r.context))}</span>
       ${r.bottleneck && r.bottleneck !== 'none' ? `<span>bottleneck: ${escapeHtml(r.bottleneck)}</span>` : ''}
       ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>' : ''}
+      ${r.license ? `<span>Licence: ${escapeHtml(r.license)}</span>` : ''}
+      ${r.recommended_quant ? `<span>Best quant that fits: ${escapeHtml(r.recommended_quant)} · fastest: ${escapeHtml(r.fastest_quant || '')}</span>` : ''}
+      ${r.fits_multi_gpu ? '<span>Fits split across multiple GPUs.</span>' : ''}
     </div>`).join('')}</div>`;
 }
 
@@ -66,7 +69,7 @@ function renderCookbookRows(recs) {
 function fitMarkLabel(fit) {
   if (!fit) return '';
   const marks = {
-    fits_gpu: 'Fits in VRAM', fits_unified: 'Fits in unified memory',
+    fits_gpu: 'Fits in VRAM', fits_unified: 'Fits in unified memory', fits_multi_gpu: 'Fits split across GPUs',
     cpu_offload: 'Runs partly on CPU', fits_ram_cpu: 'Fits in RAM (CPU)',
     too_big: 'Too big for this machine', unknown: 'Fit unknown',
   };
@@ -96,7 +99,10 @@ function renderLinkedRows(linked) {
 }
 
 function renderHfRows(data) {
-  return `<div class="fit-ranked">${(data.files || []).map((f) => `
+  const licence = data.license
+    ? `<p class="settings-hint">Licence: ${escapeHtml(data.license)} — ${escapeHtml(data.license_note || '')}</p>`
+    : `<p class="settings-hint">${escapeHtml(data.license_note || '')}</p>`;
+  return licence + `<div class="fit-ranked">${(data.files || []).map((f) => `
     <div class="fit-row" data-hf-row="${escapeHtml(f.filename)}">
       <strong>${escapeHtml(f.filename)}</strong>
       ${f.size_bytes ? `<span>${escapeHtml((f.size_bytes / 1e9).toFixed(2))} GB</span>` : '<span>size unknown</span>'}
@@ -149,6 +155,25 @@ export function renderModelFitSection(container) {
       <p role="status" data-fit-engines-status></p>
       <div data-fit-engines-out></div>
       <div data-fit-linked-out></div>
+      <details>
+        <summary>Plan a purchase (what-if) and storage</summary>
+        <p class="settings-hint">Simulate hardware you do not own yet — estimates for planning, clearly labelled simulated. Storage shows what local models hold and what duplicates waste.</p>
+        <form class="fit-form" data-fit-whatif-form>
+          <label>RAM (GB)
+            <input class="provider-key-input" type="number" data-fit-whatif-ram value="32" min="1" max="4096">
+          </label>
+          <label>VRAM per GPU (GB, 0 = none)
+            <input class="provider-key-input" type="number" data-fit-whatif-vram value="16" min="0" max="1024">
+          </label>
+          <label>GPUs
+            <input class="provider-key-input" type="number" data-fit-whatif-gpus value="1" min="0" max="16">
+          </label>
+          <button class="btn-secondary btn-sm" type="submit">Simulate</button>
+          <button class="btn-secondary btn-sm" type="button" data-fit-storage>Storage plan</button>
+        </form>
+        <p role="status" data-fit-whatif-status></p>
+        <div data-fit-whatif-out></div>
+      </details>
       <form class="fit-form" data-fit-hf-form>
         <label>Hugging Face GGUF repo (owner/name)
           <input class="provider-key-input" type="text" data-fit-hf-repo placeholder="bartowski/Llama-3.1-8B-Instruct-GGUF" maxlength="300">
@@ -761,5 +786,44 @@ export function renderModelFitSection(container) {
   pull.addEventListener('click', () => changeLocalModel(false));
   remove.addEventListener('click', () => changeLocalModel(true));
   pullRetry.addEventListener('click', () => pollDownload(modelAction));
+
+  // P8-MISC-1 what-if + storage planner (plain, labelled simulated).
+  const whatifForm = wrap.querySelector('[data-fit-whatif-form]');
+  const whatifStatus = wrap.querySelector('[data-fit-whatif-status]');
+  const whatifOut = wrap.querySelector('[data-fit-whatif-out]');
+  whatifForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const ram = wrap.querySelector('[data-fit-whatif-ram]').valueAsNumber || null;
+    const vram = wrap.querySelector('[data-fit-whatif-vram]').valueAsNumber || 0;
+    const gpuCount = wrap.querySelector('[data-fit-whatif-gpus]').valueAsNumber || 0;
+    const gpus = Array.from({ length: gpuCount }, (_, i) => (
+      { name: `Simulated GPU ${i + 1}`, vram_gb: vram, backend: 'cuda' }));
+    whatifStatus.textContent = 'Simulating…';
+    try {
+      const data = await (await apiPost('/models/what-if',
+        { ram_gb: ram, gpus })).json();
+      const rows = data.recommendations || [];
+      whatifStatus.textContent =
+        `Simulated hardware: ${rows.filter((r) => r.fits).length} of ${rows.length} models fit. Estimates only.`;
+      whatifOut.innerHTML = rows.length ? renderRows(rows.slice(0, 8)) : '';
+    } catch (error) {
+      whatifStatus.textContent = `Could not simulate. ${error.message}`;
+    }
+  });
+  wrap.querySelector('[data-fit-storage]').addEventListener('click', async () => {
+    whatifStatus.textContent = 'Checking storage…';
+    try {
+      const data = await (await apiGet('/models/storage-plan')).json();
+      const gb = (bytes) => `${((bytes || 0) / 1e9).toFixed(2)} GB`;
+      whatifStatus.textContent =
+        `Local models hold ${gb(data.total_known_bytes)} known`
+        + (data.duplicate_bytes ? `, duplicates waste ${gb(data.duplicate_bytes)}` : '')
+        + (data.free_disk_bytes != null ? `, free disk ${gb(data.free_disk_bytes)}` : '')
+        + `. ${data.note || ''}`;
+      whatifOut.innerHTML = '';
+    } catch (error) {
+      whatifStatus.textContent = `Could not check storage. ${error.message}`;
+    }
+  });
   syncActions();
 }

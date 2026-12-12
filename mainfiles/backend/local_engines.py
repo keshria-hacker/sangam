@@ -98,6 +98,9 @@ ENGINE_SPECS: list[dict] = [
      "kind": "openai", "fingerprint": ("/health", ("status",)),
      "require_fingerprint": True,
      "hint": "On Apple Silicon run `mlx_lm.server` (port 8080) or set MLX_BASE_URL."},
+    {"id": "docker-model-runner", "label": "Docker Model Runner",
+     "setting": "DOCKER_MODEL_RUNNER_BASE_URL", "kind": "openai",
+     "hint": "Enable Docker Model Runner in Docker Desktop and pull a model (`docker model pull`); it serves an OpenAI-compatible API on port 12434."},
 ]
 
 SPECS_BY_ID = {s["id"]: s for s in ENGINE_SPECS}
@@ -227,6 +230,16 @@ def fit_mark(name: str, size_bytes: int | None, hardware: dict) -> dict:
     if vram:
         if est <= vram:
             out.update(mark="fits_gpu", notice=f"Fits in VRAM ({vram} GB).")
+        elif (hardware.get("gpu_count", 0) > 1
+              and hardware.get("total_vram_gb")
+              and est <= hardware["total_vram_gb"]):
+            out.update(
+                mark="fits_multi_gpu",
+                notice=(f"Needs ~{est} GB — more than one GPU's {vram} GB, "
+                        f"but fits split across {hardware['gpu_count']} GPUs "
+                        f"({hardware['total_vram_gb']} GB total). The engine "
+                        "must support multi-GPU split (tensor/pipeline "
+                        "parallel); a single-GPU engine cannot run it."))
         elif ram and est <= ram:
             pct = round(100 * (est - vram) / est)
             out.update(
@@ -475,7 +488,8 @@ def recommend_hf_file(files: list[dict]) -> dict | None:
     """Largest quant that fits the GPU/unified memory; else largest
     that fits RAM with CPU offload; else None (nothing fits — the
     caller must say so, not silently pick the smallest)."""
-    for marks in (("fits_gpu", "fits_unified"), ("cpu_offload", "fits_ram_cpu")):
+    for marks in (("fits_gpu", "fits_unified", "fits_multi_gpu"),
+                  ("cpu_offload", "fits_ram_cpu")):
         fitting = [f for f in files if f["fit"]["mark"] in marks]
         if fitting:
             return max(fitting, key=lambda f: f["size_bytes"] or 0)
@@ -494,8 +508,23 @@ async def inspect_hf_repo(repo: str, hardware: dict) -> dict:
         payload = resp.json()
     files = parse_hf_files(payload, hardware)
     recommended = recommend_hf_file(files)
+    # P8-MISC-1 per-model licence: from the repo's own cardData/tags,
+    # never invented — absent licence says so plainly.
+    card = payload.get("cardData") if isinstance(payload.get("cardData"), dict) else {}
+    licence = card.get("license") or payload.get("license")
+    if isinstance(licence, list):
+        licence = ", ".join(str(x) for x in licence)
+    if not licence:
+        tag_lic = [t.split(":", 1)[1] for t in (payload.get("tags") or [])
+                   if isinstance(t, str) and t.startswith("license:")]
+        licence = ", ".join(tag_lic) or None
     return {
         "repo": repo,
+        "license": licence,
+        "license_note": ("Licence as published in the repo card — verify "
+                         "before commercial use." if licence else
+                         "No licence published in this repo card — check "
+                         "the model card before using or sharing it."),
         "files": files,
         "recommended_filename": recommended["filename"] if recommended else None,
         "note": ("Fit marks use published file sizes + runtime overhead. "
@@ -755,3 +784,52 @@ class LlamaServerManager:
 
 
 LLAMA_SERVER = LlamaServerManager()
+
+
+def storage_plan(engines: dict, local_files: list[dict],
+                 free_bytes: int | None = None) -> dict:
+    """Storage planner (P8-MISC-1): what local models hold on disk,
+    what duplicates waste, and whether a planned download fits.
+
+    Sizes are only counted when an engine/file reported them —
+    unknown-size models are counted and named, never estimated into
+    the total. Read-only: nothing is deleted or moved."""
+    per_engine = []
+    total_known = 0
+    unknown = 0
+    for engine_id, info in (engines or {}).items():
+        models = info.get("models") or []
+        known = sum(m["size_bytes"] for m in models if m.get("size_bytes"))
+        unknown += sum(1 for m in models if not m.get("size_bytes"))
+        total_known += known
+        per_engine.append({
+            "engine": engine_id, "label": info.get("label", engine_id),
+            "reachable": bool(info.get("reachable")),
+            "model_count": len(models), "known_bytes": known,
+            "unknown_size_count": sum(1 for m in models
+                                      if not m.get("size_bytes")),
+        })
+    local_bytes = sum(f.get("size_bytes") or 0 for f in local_files or [])
+    linked = link_models(engines or {})
+    duplicate_bytes = sum(g["duplicate_bytes"] or 0 for g in linked)
+    if free_bytes is None:
+        try:
+            free_bytes = shutil.disk_usage(local_models_dir()).free
+        except OSError:
+            free_bytes = None
+    return {
+        "per_engine": per_engine,
+        "engine_known_bytes": total_known,
+        "local_files_bytes": local_bytes,
+        "local_file_count": len(local_files or []),
+        "total_known_bytes": total_known + local_bytes,
+        "unknown_size_models": unknown,
+        "duplicate_bytes": duplicate_bytes,
+        "linked_models": linked,
+        "free_disk_bytes": free_bytes,
+        "note": ("Totals count only sizes engines/files reported; "
+                 f"{unknown} model(s) reported no size and are excluded, "
+                 "not estimated. Duplicate bytes are copies beyond the "
+                 "smallest known copy of a linked model — removing one "
+                 "is your call in that engine."),
+    }

@@ -107,6 +107,10 @@ class Settings(BaseSettings):
     TEXT_GEN_WEBUI_BASE_URL: str = "http://localhost:5000/v1"
     LOCALAI_BASE_URL: str = "http://localhost:8080/v1"
     MLX_BASE_URL: str | None = None
+    # P8-MISC-1: Docker Model Runner (OpenAI-compatible, host port
+    # 12434 under /engines/v1). Detection only; Sangam never starts
+    # Docker or pulls a model through it silently.
+    DOCKER_MODEL_RUNNER_BASE_URL: str = "http://localhost:12434/engines/v1"
     # P7-16: llama.cpp serve lifecycle + fit-checked HF GGUF downloads.
     LLAMA_CPP_BINARY: str | None = None  # else llama-server on PATH
     LOCAL_MODELS_DIR: Path = BASE_DIR / "models"
@@ -196,6 +200,23 @@ class Settings(BaseSettings):
     )
     IMAGE_MAX_IMAGES: int = 2                   # per-request cap
     IMAGE_DEFAULT_SIZE: str = "1024x1024"
+    # P8-MISC-1: local image servers the user already runs. Empty =
+    # not configured (honest unavailable, never probed-and-claimed).
+    # IMAGE_GEN_ENGINE may also be "comfyui" or "a1111".
+    IMAGE_COMFYUI_URL: str | None = None        # e.g. http://127.0.0.1:8188
+    IMAGE_COMFYUI_CHECKPOINT: str | None = None  # else first listed checkpoint
+    IMAGE_A1111_URL: str | None = None          # e.g. http://127.0.0.1:7860
+    IMAGE_DEFAULT_STEPS: int = 20
+    IMAGE_EDIT_ENGINE: str | None = None        # defaults to IMAGE_GEN_ENGINE
+    # P8-MISC-1 code-execution admin (C28): Run button enable +
+    # timeout + engine. "sandbox" is Sangam's own Python sandbox;
+    # "jupyter" only drives a Jupyter server the user configured
+    # (URL + token); unset Jupyter = honest unavailable.
+    CODE_EXECUTION_ENABLED: bool = True
+    CODE_EXECUTION_ENGINE: str = "sandbox"      # sandbox | jupyter
+    CODE_EXECUTION_TIMEOUT_S: int = 10
+    JUPYTER_BASE_URL: str | None = None
+    JUPYTER_TOKEN: str | None = None            # never returned
 
     # --- Video / music generation (P8-MEDIA-1 provider adapters) ---
     # Sangam bundles no video/music model. Video speaks the

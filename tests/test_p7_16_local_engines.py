@@ -250,10 +250,10 @@ def test_detect_ten_engines_linking_fit_and_unidentified(tmp_path, monkeypatch):
         assert r.status_code == 200, r.text
         data = r.json()
         engines = data["engines"]
-        assert data["probed_count"] == 10
+        assert data["probed_count"] == 11  # P8-MISC-1: Docker Model Runner is the 11th engine
         assert set(engines) == {"ollama", "lm-studio", "llama-cpp", "vllm", "jan",
                                 "gpt4all", "koboldcpp", "text-gen-webui",
-                                "localai", "mlx"}
+                                "localai", "mlx", "docker-model-runner"}
         for eid in ("ollama", "lm-studio", "jan", "llama-cpp", "localai"):
             assert engines[eid]["reachable"] is True, engines[eid]
         for eid in ("vllm", "gpt4all", "koboldcpp", "text-gen-webui"):

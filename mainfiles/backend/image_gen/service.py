@@ -248,6 +248,39 @@ def image_status() -> dict:
         "styles": list_styles(),
         "max_images": settings.IMAGE_MAX_IMAGES,
         "prompt_controls": describe_prompt_controls(),
+        "admin": image_admin(),
+    }
+
+
+def image_admin() -> dict:
+    """Images-admin surface (P8-MISC-1): generation enable/engine/
+    model/size/steps defaults, edit engine, prompt generation.
+    Values are operator settings (env), reported honestly — changing
+    them is a settings/env action, not a silent runtime mutation.
+    Keys are never returned, only whether one is set."""
+    engine = _get_engine()
+    return {
+        "enabled": is_enabled("image_gen"),
+        "engine_setting": settings.IMAGE_GEN_ENGINE,
+        "engine_resolved": getattr(engine, "name", None),
+        "engines": describe_image_engines(),
+        "model": settings.IMAGE_OPENAI_MODEL,
+        "comfyui_checkpoint": settings.IMAGE_COMFYUI_CHECKPOINT,
+        "default_size": settings.IMAGE_DEFAULT_SIZE,
+        "default_steps": settings.IMAGE_DEFAULT_STEPS,
+        "max_images": settings.IMAGE_MAX_IMAGES,
+        "edit_engine": settings.IMAGE_EDIT_ENGINE or settings.IMAGE_GEN_ENGINE,
+        "prompt_generation": {
+            "expand_prompt": True,
+            "styles": len(list_styles()),
+            "note": "expand_prompt + style presets rewrite the prompt "
+                    "before generation; original is kept in the sidecar.",
+        },
+        "openai_key_set": bool(settings.IMAGE_OPENAI_API_KEY),
+        "note": ("Engines: openai (OpenAI/Gemini-compatible endpoint), "
+                 "comfyui, a1111, local-diffusion (experimental), "
+                 "openrouter hosted per-request. Local servers are "
+                 "user-run; Sangam installs none."),
     }
 
 

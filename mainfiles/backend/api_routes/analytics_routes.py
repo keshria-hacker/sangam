@@ -152,3 +152,33 @@ async def analytics_summary(
     since = datetime.now(UTC) - timedelta(days=days)
     usage = await get_chat_usage(db, current_user.id, since)
     return {"days": days, "summary": usage["summary"]}
+
+
+# ------------------------------------------- P8-MISC-1 telemetry contract
+@router.get("/telemetry/contract")
+async def telemetry_contract(current_user=Depends(get_current_user)):
+    """Vendor-neutral telemetry contract v1: JSON schema + declared
+    fields + what is never collected."""
+    from ..contracts import (TELEMETRY_CONTRACT_VERSION,
+                             telemetry_json_schema)
+    return {
+        "contract_version": TELEMETRY_CONTRACT_VERSION,
+        "schema": telemetry_json_schema(),
+        "never_collected": ["prompt/message content", "provider keys",
+                            "user identifiers", "file contents"],
+        "note": ("Recording stays opt-in (analyticsOptIn); this "
+                 "endpoint only publishes the contract shape."),
+    }
+
+
+class TelemetryConformanceIn(BaseModel):
+    payload: dict
+
+
+@router.post("/telemetry/conformance")
+async def telemetry_conformance(payload: TelemetryConformanceIn,
+                                current_user=Depends(get_current_user)):
+    """Check an external telemetry payload against contract v1.
+    Violations are named; nothing is stored."""
+    from ..contracts import validate_telemetry_conformance
+    return validate_telemetry_conformance(payload.payload)

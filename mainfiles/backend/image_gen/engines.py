@@ -390,9 +390,243 @@ class LocalDiffusionEngine:
         )
 
 
+# --- P8-MISC-1: ComfyUI + AUTOMATIC1111 local image servers -----------------
+# Both drive a server the user already runs (configured URL only;
+# Sangam installs/starts neither). Controls each engine cannot honour
+# raise UnsupportedImageControl (422) — never silently ignored.
+# Real servers are unexercised in this environment; drivers are
+# verified against fake servers speaking the documented HTTP shapes.
+
+def _parse_size(size: str) -> tuple[int, int]:
+    try:
+        w, h = (size or "1024x1024").lower().split("x", 1)
+        return max(64, min(int(w), 4096)), max(64, min(int(h), 4096))
+    except (ValueError, AttributeError):
+        return 1024, 1024
+
+
+def _check_controls(engine: str, controls, supported: frozenset) -> None:
+    if controls is None:
+        return
+    controls.validate()
+    bad = [f for f in controls.requested_fields() if f not in supported]
+    if bad:
+        raise UnsupportedImageControl(
+            f"The {engine} engine does not support {', '.join(bad)}; "
+            f"supported controls: {', '.join(sorted(supported)) or 'none'}.")
+
+
+class A1111Engine:
+    """AUTOMATIC1111 /sdapi/v1 txt2img (+ img2img edits with mask)."""
+
+    name = "a1111"
+    supported_controls = frozenset(("sampler", "steps", "cfg", "seed"))
+
+    def _base(self) -> str | None:
+        from ..config import settings
+        url = getattr(settings, "IMAGE_A1111_URL", None)
+        return url.rstrip("/") if url else None
+
+    def is_available(self) -> bool:
+        return bool(self._base())
+
+    def _post(self, path: str, body: dict) -> list[GeneratedImage]:
+        import httpx
+        base = self._base()
+        if not base:
+            raise RuntimeError(
+                "AUTOMATIC1111 is not configured (set IMAGE_A1111_URL "
+                "to your running server, e.g. http://127.0.0.1:7860).")
+        try:
+            resp = httpx.post(f"{base}{path}", json=body, timeout=600)
+            resp.raise_for_status()
+        except Exception as exc:
+            raise RuntimeError(
+                f"AUTOMATIC1111 at {base} did not answer ({exc}). "
+                "Start it with --api first.") from exc
+        images = []
+        for item in (resp.json() or {}).get("images") or []:
+            raw = item.split(",", 1)[-1] if isinstance(item, str) else ""
+            if raw:
+                images.append(GeneratedImage(base64.b64decode(raw), "image/png"))
+        if not images:
+            raise RuntimeError("AUTOMATIC1111 returned no images")
+        return images
+
+    def generate(self, prompt, negative_prompt="", size="1024x1024", n=1,
+                 controls=None):
+        _check_controls(self.name, controls, self.supported_controls)
+        from ..config import settings
+        width, height = _parse_size(size)
+        body = {"prompt": prompt, "negative_prompt": negative_prompt,
+                "width": width, "height": height,
+                "steps": (controls.steps if controls and controls.steps
+                          else settings.IMAGE_DEFAULT_STEPS),
+                "cfg_scale": (controls.cfg if controls and controls.cfg is not None
+                              else 7.0),
+                "seed": (controls.seed if controls and controls.seed is not None
+                         else -1),
+                "batch_size": max(1, min(n, 4))}
+        if controls and controls.sampler:
+            body["sampler_name"] = controls.sampler
+        return self._post("/sdapi/v1/txt2img", body)
+
+    def edits(self, image_bytes, prompt, mask_bytes=None, size="1024x1024"):
+        width, height = _parse_size(size)
+        body = {"init_images": [base64.b64encode(image_bytes).decode()],
+                "prompt": prompt, "width": width, "height": height,
+                "denoising_strength": 0.75}
+        if mask_bytes:
+            body["mask"] = base64.b64encode(mask_bytes).decode()
+            body["inpainting_fill"] = 1
+        return self._post("/sdapi/v1/img2img", body)
+
+
+class ComfyUIEngine:
+    """ComfyUI /prompt workflow graph + /history poll + /view fetch."""
+
+    name = "comfyui"
+    supported_controls = frozenset(
+        ("sampler", "scheduler", "steps", "cfg", "seed", "loras"))
+
+    def _base(self) -> str | None:
+        from ..config import settings
+        url = getattr(settings, "IMAGE_COMFYUI_URL", None)
+        return url.rstrip("/") if url else None
+
+    def is_available(self) -> bool:
+        return bool(self._base())
+
+    def _checkpoint(self, client, base: str) -> str:
+        from ..config import settings
+        if settings.IMAGE_COMFYUI_CHECKPOINT:
+            return settings.IMAGE_COMFYUI_CHECKPOINT
+        resp = client.get(f"{base}/object_info/CheckpointLoaderSimple",
+                          timeout=30)
+        resp.raise_for_status()
+        info = (resp.json() or {}).get("CheckpointLoaderSimple") or {}
+        names = (((info.get("input") or {}).get("required") or {})
+                 .get("ckpt_name") or [[]])[0]
+        if not names:
+            raise RuntimeError(
+                "ComfyUI has no checkpoints installed; add one or set "
+                "IMAGE_COMFYUI_CHECKPOINT.")
+        return str(names[0])
+
+    def workflow(self, checkpoint, prompt, negative_prompt, width, height,
+                 controls) -> dict:
+        """Default txt2img graph; LoRAs chain LoraLoader nodes."""
+        from ..config import settings
+        graph = {
+            "1": {"class_type": "CheckpointLoaderSimple",
+                  "inputs": {"ckpt_name": checkpoint}},
+            "2": {"class_type": "CLIPTextEncode",
+                  "inputs": {"text": prompt, "clip": ["1", 1]}},
+            "3": {"class_type": "CLIPTextEncode",
+                  "inputs": {"text": negative_prompt, "clip": ["1", 1]}},
+            "4": {"class_type": "EmptyLatentImage",
+                  "inputs": {"width": width, "height": height,
+                             "batch_size": 1}},
+            "5": {"class_type": "KSampler",
+                  "inputs": {"model": ["1", 0], "positive": ["2", 0],
+                             "negative": ["3", 0], "latent_image": ["4", 0],
+                             "seed": (controls.seed if controls
+                                      and controls.seed is not None else 0),
+                             "steps": (controls.steps if controls
+                                       and controls.steps
+                                       else settings.IMAGE_DEFAULT_STEPS),
+                             "cfg": (controls.cfg if controls
+                                     and controls.cfg is not None else 7.0),
+                             "sampler_name": (controls.sampler if controls
+                                              and controls.sampler
+                                              else "euler"),
+                             "scheduler": (controls.scheduler if controls
+                                           and controls.scheduler
+                                           else "normal"),
+                             "denoise": 1.0}},
+            "6": {"class_type": "VAEDecode",
+                  "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+            "7": {"class_type": "SaveImage",
+                  "inputs": {"images": ["6", 0],
+                             "filename_prefix": "sangam"}},
+        }
+        if controls and controls.loras:
+            model_ref, clip_ref = ["1", 0], ["1", 1]
+            for i, lora in enumerate(controls.loras):
+                node = str(10 + i)
+                graph[node] = {
+                    "class_type": "LoraLoader",
+                    "inputs": {"model": model_ref, "clip": clip_ref,
+                               "lora_name": lora.name,
+                               "strength_model": lora.weight,
+                               "strength_clip": lora.weight}}
+                model_ref, clip_ref = [node, 0], [node, 1]
+            graph["5"]["inputs"]["model"] = model_ref
+            graph["2"]["inputs"]["clip"] = clip_ref
+            graph["3"]["inputs"]["clip"] = clip_ref
+        return graph
+
+    def generate(self, prompt, negative_prompt="", size="1024x1024", n=1,
+                 controls=None):
+        _check_controls(self.name, controls, self.supported_controls)
+        base = self._base()
+        if not base:
+            raise RuntimeError(
+                "ComfyUI is not configured (set IMAGE_COMFYUI_URL to "
+                "your running server, e.g. http://127.0.0.1:8188).")
+        import time as _time
+        import uuid as _uuid
+
+        import httpx
+        width, height = _parse_size(size)
+        images: list[GeneratedImage] = []
+        with httpx.Client(timeout=60) as client:
+            try:
+                checkpoint = self._checkpoint(client, base)
+            except RuntimeError:
+                raise
+            except Exception as exc:
+                raise RuntimeError(
+                    f"ComfyUI at {base} did not answer ({exc}). "
+                    "Start ComfyUI first.") from exc
+            for _ in range(max(1, min(n, 4))):
+                graph = self.workflow(checkpoint, prompt, negative_prompt,
+                                      width, height, controls)
+                resp = client.post(f"{base}/prompt", json={
+                    "prompt": graph, "client_id": _uuid.uuid4().hex})
+                resp.raise_for_status()
+                prompt_id = (resp.json() or {}).get("prompt_id")
+                if not prompt_id:
+                    raise RuntimeError("ComfyUI did not accept the workflow")
+                deadline = _time.monotonic() + 600
+                entry = None
+                while _time.monotonic() < deadline:
+                    hist = client.get(f"{base}/history/{prompt_id}")
+                    hist.raise_for_status()
+                    entry = (hist.json() or {}).get(prompt_id)
+                    if entry:
+                        break
+                    _time.sleep(1.0)
+                if not entry:
+                    raise RuntimeError(
+                        "ComfyUI generation timed out after 600s")
+                for node_out in (entry.get("outputs") or {}).values():
+                    for img in node_out.get("images") or []:
+                        view = client.get(f"{base}/view", params={
+                            "filename": img.get("filename", ""),
+                            "subfolder": img.get("subfolder", ""),
+                            "type": img.get("type", "output")})
+                        view.raise_for_status()
+                        images.append(GeneratedImage(view.content, "image/png"))
+        if not images:
+            raise RuntimeError("ComfyUI returned no images")
+        return images
+
+
+
 # --- registry --------------------------------------------------------------------
 
-_ENGINE_PREFERENCE = ("openai", "local-diffusion")
+_ENGINE_PREFERENCE = ("openai", "comfyui", "a1111", "local-diffusion")
 
 
 def _build(name: str) -> ImageEngine | None:
@@ -400,6 +634,10 @@ def _build(name: str) -> ImageEngine | None:
         return OpenAIImagesEngine()
     if name == "local-diffusion":
         return LocalDiffusionEngine()
+    if name == "comfyui":
+        return ComfyUIEngine()
+    if name == "a1111":
+        return A1111Engine()
     return None
 
 
@@ -415,10 +653,13 @@ def resolve_image_engine(configured: str) -> ImageEngine | None:
 
 def describe_image_engines() -> list[dict]:
     out = []
-    for name in ("openai", "local-diffusion"):
+    for name in ("openai", "comfyui", "a1111", "local-diffusion"):
         engine = _build(name)
         available = engine.is_available() if engine else False
         detail = ""
+        if name in ("comfyui", "a1111"):
+            detail = ("configured local server" if available
+                      else f"not configured (set IMAGE_{name.upper()}_URL)")
         if name == "local-diffusion":
             detail = "experimental Gradio driver"
             if isinstance(engine, LocalDiffusionEngine) and engine._load_error:

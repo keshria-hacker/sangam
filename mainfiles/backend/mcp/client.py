@@ -69,6 +69,7 @@ class MCPClient:
         env: dict[str, str] | None = None,
         timeout: float = 30.0,
         headers: dict[str, str] | None = None,
+        forward_identity: str | None = None,
     ):
         if (command is None) == (url is None):
             raise ValueError("Exactly one of 'command' or 'url' is required")
@@ -78,6 +79,14 @@ class MCPClient:
         self.env = env
         self.timeout = timeout
         self.headers = headers or {}
+        # P8-MISC-1 identity forwarding (opt-in): a caller-chosen
+        # label the MCP server may see (header + env + clientInfo).
+        # Never a credential, user id or email — the label is the
+        # whole identity, and only when explicitly configured.
+        self.forward_identity = (forward_identity or "").strip()[:80] or None
+        if self.forward_identity:
+            self.headers = {**self.headers,
+                            "X-Sangam-Client": self.forward_identity}
         self._proc: Process | None = None
         self._http: Any = None
         self._reader_task: asyncio.Task | None = None
@@ -103,7 +112,9 @@ class MCPClient:
             {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": CLIENT_NAME, "version": CLIENT_VERSION},
+                "clientInfo": {"name": CLIENT_NAME, "version": CLIENT_VERSION,
+                               **({"title": self.forward_identity}
+                                  if self.forward_identity else {})},
             },
         )
         logger.info(
@@ -118,6 +129,8 @@ class MCPClient:
         env = dict(os.environ)
         if self.env:
             env.update(self.env)
+        if self.forward_identity:
+            env["SANGAM_CLIENT"] = self.forward_identity
         self._proc = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.PIPE,

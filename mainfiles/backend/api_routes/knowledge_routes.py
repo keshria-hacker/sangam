@@ -19,6 +19,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1104,47 +1105,133 @@ async def search_knowledge(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
     limit: int = Query(default=20, ge=1, le=50),
-    types: list[Literal["memory", "document", "chat"]] | None = Query(default=None),
+    types: list[Literal["memory", "document", "chat", "note"]] | None = Query(default=None),
+    fuzzy: bool = Query(default=False),
+    note_type: str = Query(default="", max_length=40),
+    tag: str = Query(default="", max_length=80),
+    linked_to: str = Query(default="", max_length=200),
 ):
-    """Full-text search across memories, documents, and chats."""
+    """Find across memories, documents, chats and markdown notes.
+
+    P8-MISC-1 (C28): documents match full text (extracted_text), not
+    just filename; fuzzy=true adds subsequence/ratio matching on
+    labels (exact/substring always outranks fuzzy); note_type/tag
+    filter notes by frontmatter; linked_to keeps only results with
+    a knowledge-graph edge to that node id. Default behaviour is the
+    previous substring search, widened to document full text."""
+    from sqlalchemy import or_ as _or
+
+    from ..search_depth import (frontmatter_matches, fuzzy_matches,
+                                fuzzy_score, linked_ids,
+                                parse_frontmatter)
     q = q.strip()
     if not q:
         return {"query": q, "results": []}
     selected = set(types or ("memory", "document", "chat"))
+    if note_type or tag:
+        selected.add("note")
+
+    def score(label: str) -> float:
+        base = label_match_score(label, q)
+        return max(float(base), fuzzy_score(label, q)) if fuzzy else float(base)
+
     memories = []
     documents = []
     conversations = []
+    notes = []
     if "memory" in selected:
+        records = await _visible_memories(db, user.id, limit, q)
+        if fuzzy and not records:
+            records = [r for r in await _visible_memories(db, user.id, 200)
+                       if fuzzy_matches(r.content[:200], q)][:limit]
         memories = [
             {"type": "memory", "id": record.id, "label": record.content[:120],
-             "score": label_match_score(record.content[:120], q)}
-            for record in await _visible_memories(db, user.id, limit, q)
+             "score": score(record.content[:120])}
+            for record in records
         ]
     if "document" in selected:
-        files = await db.scalars(
-            select(UserFile).where(UserFile.visible_to(user.id), UserFile.filename.icontains(q, autoescape=True))
+        files = list(await db.scalars(
+            select(UserFile).where(
+                UserFile.visible_to(user.id),
+                _or(UserFile.filename.icontains(q, autoescape=True),
+                    UserFile.extracted_text.icontains(q, autoescape=True)))
             .order_by(UserFile.filename, UserFile.id).limit(limit)
-        )
-        documents = [{"type": "document", "id": file.id, "label": file.filename,
-                      "score": label_match_score(file.filename, q)} for file in files]
+        ))
+        if fuzzy and not files:
+            pool = list(await db.scalars(
+                select(UserFile).where(UserFile.visible_to(user.id))
+                .order_by(UserFile.filename, UserFile.id).limit(500)))
+            files = [f for f in pool if fuzzy_matches(f.filename, q)][:limit]
+        documents = []
+        for file in files:
+            fields, _body = parse_frontmatter(file.extracted_text or "")
+            if (note_type or tag) and not frontmatter_matches(
+                    fields, note_type=note_type, tag=tag):
+                continue
+            in_name = q.lower() in file.filename.lower()
+            documents.append({
+                "type": "document", "id": file.id, "label": file.filename,
+                "score": score(file.filename),
+                "match": "filename" if in_name else "full-text",
+                "frontmatter": fields})
     if "chat" in selected:
-        chats = await db.scalars(
+        chats = list(await db.scalars(
             select(Chat).where(visible_chat_scope(user.id), chat_text_matches(q))
             .order_by(Chat.updated_at.desc(), Chat.id).limit(limit)
-        )
+        ))
+        if fuzzy and not chats:
+            pool = list(await db.scalars(
+                select(Chat).where(visible_chat_scope(user.id))
+                .order_by(Chat.updated_at.desc(), Chat.id).limit(500)))
+            chats = [c for c in pool
+                     if fuzzy_matches(c.title or "", q)][:limit]
         conversations = [{"type": "chat", "id": chat.id, "label": chat.title,
-                          "score": label_match_score(chat.title, q)} for chat in chats]
-    # FIN-5 (M-P19): one ranking, not three. The old code gave every result
-    # a hardcoded score by type (memory 1.0 / document 0.8 / chat 0.6), so a
-    # memory always outranked a document that matched better. Scores are now
-    # the label match quality above, and the list is stable-sorted by score
-    # over the round-robin (zip_longest) base order — so within a score band
-    # each type keeps its representation, and across bands the better match
-    # wins regardless of type. Python's sort is stable, so equal scores keep
-    # the round-robin order.
-    results = [item for group in zip_longest(memories, documents, conversations) for item in group if item]
+                          "score": score(chat.title or "")} for chat in chats]
+    if "note" in selected:
+        from ..memory.markdown_notes import list_memory_notes, read_memory_note
+        for note in list_memory_notes():
+            fields = {"type": note.get("type", ""), "title": note.get("title", ""),
+                      "created": note.get("created", ""),
+                      "source": note.get("source", "")}
+            full = read_memory_note(note["filename"]) or {}
+            parsed, _b = parse_frontmatter(
+                "---\n" + "\n".join(
+                    f"{k}: {v}" for k, v in fields.items() if v) + "\n---\n")
+            fields = {**parsed, **{k: v for k, v in fields.items() if v}}
+            # Tags live only in the file frontmatter; re-read raw.
+            from ..memory.markdown_notes import notes_dir as _notes_dir
+            try:
+                raw = (_notes_dir() / note["filename"]).read_text(
+                    encoding="utf-8", errors="replace")
+                raw_fields, _rb = parse_frontmatter(raw)
+                fields.update(raw_fields)
+            except OSError:
+                pass
+            if not frontmatter_matches(fields, note_type=note_type, tag=tag):
+                continue
+            haystack = f"{note.get('title', '')} {full.get('content', '')}"
+            if q.lower() in haystack.lower() or (
+                    fuzzy and fuzzy_matches(note.get("title", ""), q)):
+                notes.append({
+                    "type": "note", "id": note["filename"],
+                    "label": note.get("title") or note["filename"],
+                    "score": score(note.get("title") or ""),
+                    "frontmatter": fields})
+            if len(notes) >= limit:
+                break
+    # FIN-5 ranking preserved: stable sort by score over round-robin.
+    results = [item for group in zip_longest(
+        memories, documents, conversations, notes) for item in group if item]
+    if linked_to:
+        graph = await _load_knowledge_graph(db, user)
+        keep = linked_ids(graph, linked_to)
+        results = [r for r in results if str(r["id"]) in keep]
     results.sort(key=lambda item: item["score"], reverse=True)
-    return JSONResponse({"query": q, "results": results[:limit]}, headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        {"query": q, "results": results[:limit], "fuzzy": fuzzy,
+         "filters": {"note_type": note_type or None, "tag": tag or None,
+                     "linked_to": linked_to or None}},
+        headers={"Cache-Control": "no-store"})
 
 
 @router.get("/knowledge/memory/{memory_id}")
@@ -1229,3 +1316,98 @@ async def reindex_knowledge(
             "indexed": sum(1 for o in outcomes if o["status"] == "indexed"),
             "failed": sum(1 for o in outcomes if o["status"] == "failed"),
             "outcomes": outcomes}
+
+
+# ------------------------------------------- P8-MISC-1 source-grounded only
+class GroundedAnswerIn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    file_ids: list[str] = Field(default_factory=list, max_length=50)
+    top_k: int = Field(default=5, ge=1, le=20)
+    model: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/knowledge/grounded-answer")
+async def grounded_answer(payload: GroundedAnswerIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Source-grounded-only answers (C22): reply ONLY from added
+    sources, with clickable citations to the exact passage (quote +
+    offsets from P8-MEM-1). Weak evidence abstains; an answer citing
+    a source that was not retrieved is rejected, not shown."""
+    import re as _re
+
+    from .. import llm as _llm
+    retrieved = await retrieve_knowledge(
+        q=payload.question, file_ids=",".join(payload.file_ids),
+        top_k=payload.top_k, grade_threshold=0.35, web_fallback=False,
+        llm_grade=False, mode="hybrid", exclude_file_ids="",
+        db=db, user=user)
+    results = retrieved.get("results") or []
+    citations = []
+    for i, r in enumerate(results):
+        citation = r.get("citation") or {}
+        citations.append({
+            "n": i + 1,
+            "file_id": citation.get("file_id") or r.get("file_id"),
+            "filename": citation.get("filename") or r.get("filename"),
+            "chunk_index": citation.get("chunk_index"),
+            "quote": citation.get("quote") or citation.get("excerpt") or "",
+            "char_start": citation.get("char_start"),
+            "char_end": citation.get("char_end"),
+            "section_title": citation.get("section_title"),
+        })
+    if not results or retrieved.get("grade") == "weak":
+        return {"answer": None, "abstained": True,
+                "reason": ("Your sources do not contain a strong enough "
+                           "passage to answer this — grounded mode "
+                           "abstains instead of guessing."),
+                "grade": retrieved.get("grade"), "citations": citations}
+    model_id = payload.model
+    if not model_id:
+        try:
+            model_id = await _llm.default_model_id(db, user_id=user.id)
+        except Exception:
+            model_id = None
+    if not model_id:
+        raise HTTPException(status_code=503, detail=(
+            "No model is configured to compose the grounded answer."))
+    sources = "\n\n".join(
+        f"[{c['n']}] {c['filename']}: {c['quote']}" for c in citations)
+    parts = []
+    try:
+        async for chunk in _llm.stream_completion(
+                model_id,
+                [{"role": "system", "content": (
+                    "Answer ONLY from the numbered sources. Every claim "
+                    "must carry a citation like [1]. If the sources do "
+                    "not answer the question, say exactly: "
+                    "NOT IN SOURCES")},
+                 {"role": "user", "content": (
+                     f"Sources:\n{sources}\n\nQuestion: {payload.question}")}],
+                db, temperature=0.0, max_tokens=1024, user_id=user.id,
+                routing_rules=False):
+            parts.append(chunk if isinstance(chunk, str)
+                         else str(getattr(chunk, "text", "") or ""))
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=f"Model did not answer: {str(exc)[:200]}") from exc
+    answer = "".join(parts).strip()
+    if not answer or answer.upper().startswith("NOT IN SOURCES"):
+        return {"answer": None, "abstained": True,
+                "reason": "The model found no answer in your sources.",
+                "grade": retrieved.get("grade"), "citations": citations}
+    cited = {int(n) for n in _re.findall(r"\[(\d+)\]", answer)}
+    valid = {c["n"] for c in citations}
+    if not cited or not cited <= valid:
+        return {"answer": None, "abstained": True,
+                "reason": ("The draft answer cited sources that were "
+                           "not retrieved (or none at all), so it was "
+                           "rejected instead of shown."),
+                "grade": retrieved.get("grade"), "citations": citations}
+    return {"answer": answer, "abstained": False,
+            "grade": retrieved.get("grade"),
+            "citations": [c for c in citations if c["n"] in cited],
+            "model": model_id}

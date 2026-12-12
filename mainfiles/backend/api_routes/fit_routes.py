@@ -489,6 +489,10 @@ class OllamaCreateIn(BaseModel):
     from_model: str = Field(max_length=200)
     system: str = Field(default="", max_length=20_000)
     parameters: dict = Field(default_factory=dict)
+    # P8-MISC-1 Modelfile surface, structured: template/license are
+    # JSON fields to Ollama's create API, never raw Modelfile text.
+    template: str = Field(default="", max_length=20_000)
+    license: str = Field(default="", max_length=20_000)
 
 
 @router.post("/models/ollama/create")
@@ -528,6 +532,10 @@ async def ollama_create(payload: OllamaCreateIn,
     body: dict = {"model": model, "from": from_model, "stream": False}
     if payload.system.strip():
         body["system"] = payload.system
+    if payload.template.strip():
+        body["template"] = payload.template
+    if payload.license.strip():
+        body["license"] = payload.license
     if parameters:
         body["parameters"] = parameters
     try:
@@ -875,3 +883,213 @@ async def llama_cpp_stop(user=Depends(get_current_user)):
 @router.get("/models/llama-cpp/logs")
 async def llama_cpp_logs(lines: int = 100, user=Depends(get_current_user)):
     return {"logs": _le.LLAMA_SERVER.logs(lines)}
+
+
+# ------------------------------------------------- P8-MISC-1 fit depth
+class WhatIfIn(BaseModel):
+    ram_gb: float | None = Field(default=None, gt=0, le=4096)
+    vram_gb: float | None = Field(default=None, gt=0, le=1024)
+    gpus: list[dict] = Field(default_factory=list, max_length=16)
+    unified: bool = False
+    use_case: str | None = None
+    max_context: int | None = Field(default=None, ge=512, le=1_048_576)
+
+
+@router.post("/models/what-if")
+async def models_what_if(payload: WhatIfIn, user=Depends(get_current_user)):
+    """Hardware simulation: plan before buying. Same recommend()
+    maths on simulated hardware, labelled simulated throughout —
+    never mixed with this machine's detected hardware."""
+    from ..model_fit import simulated_hardware
+    hardware = simulated_hardware(ram_gb=payload.ram_gb,
+                                  vram_gb=payload.vram_gb,
+                                  gpus=payload.gpus,
+                                  unified=payload.unified)
+    rows = recommend(hardware, use_case=payload.use_case,
+                     max_context=payload.max_context)
+    return {"simulated": True, "hardware": hardware,
+            "recommendations": rows,
+            "note": ("Simulated hardware — estimates for planning a "
+                     "purchase, not measurements of this machine.")}
+
+
+class ClusterFitIn(BaseModel):
+    model_id: str = Field(max_length=100)
+    quant: str = Field(default="Q4_K", max_length=32)
+    machines: list[dict] = Field(max_length=32)
+    context: int = Field(default=8192, ge=512, le=1_048_576)
+
+
+@router.post("/models/cluster-fit")
+async def models_cluster_fit(payload: ClusterFitIn,
+                             user=Depends(get_current_user)):
+    """Cluster fit across machines (estimate only; no Ray/vLLM
+    control). Unknown catalogue model/quant is a plain 422."""
+    from ..model_fit import BYTES_PER_PARAM, cluster_fit
+    entry = next((e for e in CATALOGUE if e["id"] == payload.model_id), None)
+    if entry is None:
+        raise HTTPException(status_code=422, detail=(
+            f"Unknown catalogue model {payload.model_id!r}. "
+            f"Use one of: {', '.join(e['id'] for e in CATALOGUE)}"))
+    if payload.quant not in BYTES_PER_PARAM:
+        raise HTTPException(status_code=422, detail=(
+            f"Unknown quant {payload.quant!r}. "
+            f"Use one of: {', '.join(sorted(BYTES_PER_PARAM))}"))
+    return cluster_fit(entry, payload.quant, payload.machines,
+                       context=payload.context)
+
+
+@router.get("/models/storage-plan")
+async def models_storage_plan(user=Depends(get_current_user)):
+    """Storage planner: per-engine known bytes, local GGUF files,
+    linked-duplicate waste, free disk. Read-only."""
+    hardware = await _cached_hardware()
+    detected = await _le.detect_local_engines(hardware)
+    plan = _le.storage_plan(detected["engines"],
+                            _le.list_local_files(hardware))
+    return {"hardware": hardware, **plan}
+
+
+class BatchInferenceIn(BaseModel):
+    model_id: str | None = Field(default=None, max_length=300)
+    prompts: list[str] = Field(min_length=1, max_length=50)
+    system: str = Field(default="", max_length=8000)
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=256, ge=1, le=8192)
+    seed: int | None = None
+    allow_remote: bool = False
+
+
+@router.post("/models/batch-inference")
+async def models_batch_inference(payload: BatchInferenceIn,  # noqa: PLR0915
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    """Batch dataset inference: run one model over up to 50 prompts,
+    per-row ok/error, JSONL-shaped results. Local (Ollama) by
+    default; remote needs allow_remote=true (benchmark precedent —
+    never spend silently). Deterministic default: temperature 0,
+    seed forwarded in sampling when given."""
+    model_id = payload.model_id
+    if not model_id:
+        try:
+            model_id = await llm.default_model_id(db, user_id=user.id)
+        except Exception:
+            model_id = None
+    if not model_id:
+        raise HTTPException(status_code=503, detail=(
+            "No model is configured. Add a provider key or start "
+            "Ollama, then try again."))
+    provider_id, separator, model_name = model_id.partition("::")
+    if not separator and model_id.startswith("ollama:"):
+        provider_id, model_name = "ollama", model_id.removeprefix("ollama:")
+    is_local = provider_id == "ollama" and bool(model_name.strip())
+    if not is_local and not payload.allow_remote:
+        raise HTTPException(status_code=422, detail=(
+            "Batch inference is for local models unless "
+            "allow_remote=true is passed explicitly."))
+    stream_model_id = f"ollama::{model_name}" if is_local else model_id
+    sampling = {"seed": payload.seed} if payload.seed is not None else None
+    results = []
+    for index, prompt in enumerate(payload.prompts):
+        if not isinstance(prompt, str) or not prompt.strip() \
+                or len(prompt) > 32000:
+            results.append({"index": index, "ok": False,
+                            "error": "Prompt must be 1-32000 characters."})
+            continue
+        messages = ([{"role": "system", "content": payload.system}]
+                    if payload.system.strip() else []) + [
+            {"role": "user", "content": prompt}]
+        started = time.monotonic()
+        try:
+            parts = []
+            async for chunk in llm.stream_completion(
+                    stream_model_id, messages, db,
+                    temperature=payload.temperature,
+                    max_tokens=payload.max_tokens, user_id=user.id,
+                    routing_rules=False, sampling=sampling):
+                text = chunk if isinstance(chunk, str) else str(
+                    getattr(chunk, "text", "") or "")
+                parts.append(text)
+            results.append({
+                "index": index, "ok": True,
+                "output": "".join(parts),
+                "elapsed_s": round(time.monotonic() - started, 3)})
+        except Exception as exc:  # noqa: BLE001 — per-row error, batch continues
+            results.append({"index": index, "ok": False,
+                            "error": str(exc)[:300],
+                            "elapsed_s": round(time.monotonic() - started, 3)})
+    return {
+        "model_id": model_id, "rows": len(results),
+        "succeeded": sum(1 for r in results if r["ok"]),
+        "results": results,
+        "jsonl": "\n".join(json.dumps(r) for r in results),
+        "note": ("Temperature 0 + seed is deterministic only where the "
+                 "provider honours seed; Sangam forwards it and says so."),
+    }
+
+
+@router.get("/models/ollama/{model:path}/modelfile")
+async def ollama_modelfile(model: str, user=Depends(get_current_user)):
+    """Ollama Modelfile surface (read): /api/show's modelfile,
+    template, parameters and license for one installed model."""
+    model = _ollama_name(model, "Model")
+    try:
+        resp = await run_in_threadpool(
+            httpx.post, f"{_ollama_base()}/api/show",
+            json={"model": model, "name": model}, timeout=30)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=OLLAMA_UNREACHABLE) from exc
+    if resp.status_code == 404:
+        raise HTTPException(status_code=404,
+                            detail=f"Ollama model not found: {model}")
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail=(
+            f"Ollama show failed: {resp.text[:200]}"))
+    data = resp.json() if resp.headers.get("content-type", "").startswith(
+        "application/json") else {}
+    return {
+        "model": model,
+        "modelfile": data.get("modelfile") or "",
+        "template": data.get("template") or "",
+        "parameters": data.get("parameters") or "",
+        "license": data.get("license") or "",
+        "details": data.get("details") or {},
+        "note": ("Edit via create with structured system/template/"
+                 "parameters/license fields — raw Modelfile text is "
+                 "never sent to Ollama."),
+    }
+
+
+# ------------------------------------------- P8-MISC-1 subscription CLIs
+@router.get("/system/subscription-clis")
+async def subscription_clis(user=Depends(get_current_user)):
+    """Detect signed-in subscription CLIs (claude/codex/gemini).
+    Presence only — Sangam stores no subscription credentials."""
+    from ..subscription_clis import detect_subscription_clis
+    return {"clis": detect_subscription_clis(),
+            "note": ("One-shot asks spend your subscription quota and "
+                     "need confirm=true. No API key is used.")}
+
+
+class SubscriptionAskIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=32000)
+    confirm: bool = False
+    timeout_s: int = Field(default=300, ge=5, le=900)
+
+
+@router.post("/system/subscription-clis/{cli_id}/ask")
+async def subscription_cli_ask(cli_id: str, payload: SubscriptionAskIn,
+                               user=Depends(get_current_user)):
+    if not payload.confirm:
+        raise HTTPException(status_code=422, detail=(
+            "confirm=true is required — this spends your subscription "
+            "quota through the CLI you signed into."))
+    from ..subscription_clis import (SubscriptionCliError,
+                                     ask_subscription_cli)
+    from ..tools.builtin import _get_workspace_root
+    try:
+        return await run_in_threadpool(
+            ask_subscription_cli, cli_id, payload.prompt,
+            _get_workspace_root(), payload.timeout_s)
+    except SubscriptionCliError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

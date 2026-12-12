@@ -130,6 +130,19 @@ async function renderCodeAgentView(bodyEl) {
           </div>
         </div>
         <div id="caGitOut"></div>
+        <details>
+          <summary>Code help for the previewed file</summary>
+          <p class="settings-hint">Definition, references and hover for a symbol; ghost-text and next-edit suggestions from your model. Suggestions are shown only — nothing is written.</p>
+          <div class="ca-files-controls">
+            <input type="text" id="caLspSymbol" class="provider-key-input" placeholder="Symbol name" aria-label="Symbol name">
+            <button class="btn-secondary btn-sm" id="caLspDefinition" type="button">Definition</button>
+            <button class="btn-secondary btn-sm" id="caLspReferences" type="button">References</button>
+            <button class="btn-secondary btn-sm" id="caGhost" type="button">Ghost-text</button>
+            <button class="btn-secondary btn-sm" id="caNextEdit" type="button">Next edit</button>
+          </div>
+          <p class="settings-hint" id="caLspStatus" role="status"></p>
+          <pre class="ca-file-preview hidden" id="caLspOut" tabindex="0" aria-label="Code help result"></pre>
+        </details>
       </section>
       <section class="ca-files" aria-label="Workspace files">
         <h3>Files</h3>
@@ -543,6 +556,7 @@ async function renderCodeAgentView(bodyEl) {
             wsDiff.textContent = '';
             try {
               const preview = await wsJson(`/code-agent/workspace/preview?path=${encodeURIComponent(entry.path)}`);
+              wsPreview.dataset.path = entry.path;
               wsPreview.textContent = preview.binary ? 'Binary file — no text preview.' : (preview.content || '(empty file)');
               const diff = await wsJson(`/code-agent/git/diff?path=${encodeURIComponent(entry.path)}`);
               wsDiff.textContent = diff.empty ? 'No git diff for this file.' : diff.diff;
@@ -557,6 +571,76 @@ async function renderCodeAgentView(bodyEl) {
       wsTree.append(list);
     } catch (err) {
       wsStatus.textContent = `Could not load workspace: ${err?.message || err}`;
+    }
+  });
+
+  // P8-MISC-1 LSP-lite + ghost-text + next-edit (suggestions only).
+  const lspStatus = bodyEl.querySelector('#caLspStatus');
+  const lspOut = bodyEl.querySelector('#caLspOut');
+  function showLsp(text) {
+    lspOut.classList.remove('hidden');
+    lspOut.textContent = text;
+  }
+  async function lspCall(method) {
+    const symbol = bodyEl.querySelector('#caLspSymbol')?.value.trim() || '';
+    if (!symbol) { lspStatus.textContent = 'Type a symbol name first.'; return; }
+    lspStatus.textContent = 'Looking…';
+    try {
+      const data = await wsJson('/code-agent/lsp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method, symbol, path: wsPreview.dataset.path || '' }),
+      });
+      const rows = data.definitions || data.references || [];
+      lspStatus.textContent = data.note || `${rows.length} result(s).`;
+      showLsp(rows.length ? rows.map((r) => (
+        `${r.path}:${(r.range.start.line + 1)} ${r.signature || r.preview || ''}`)).join('\n')
+        : 'Nothing found in this workspace.');
+    } catch (err) {
+      lspStatus.textContent = `Could not look up: ${err?.message || err}`;
+    }
+  }
+  bodyEl.querySelector('#caLspDefinition')?.addEventListener('click', () => lspCall('definition'));
+  bodyEl.querySelector('#caLspReferences')?.addEventListener('click', () => lspCall('references'));
+  bodyEl.querySelector('#caGhost')?.addEventListener('click', async () => {
+    const content = wsPreview.textContent || '';
+    if (!wsPreview.dataset.path || !content) {
+      lspStatus.textContent = 'Preview a file first.';
+      return;
+    }
+    lspStatus.textContent = 'Asking your model…';
+    try {
+      const data = await wsJson('/code-agent/ghost-text', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: wsPreview.dataset.path,
+          prefix: content.slice(-8000), suffix: '' }),
+      });
+      lspStatus.textContent = data.note || '';
+      showLsp(data.insertion || '(no suggestion)');
+    } catch (err) {
+      lspStatus.textContent = `Ghost-text unavailable: ${err?.message || err}`;
+    }
+  });
+  bodyEl.querySelector('#caNextEdit')?.addEventListener('click', async () => {
+    const content = wsPreview.textContent || '';
+    if (!wsPreview.dataset.path || !content) {
+      lspStatus.textContent = 'Preview a file first.';
+      return;
+    }
+    lspStatus.textContent = 'Asking your model…';
+    try {
+      const data = await wsJson('/code-agent/next-edit', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: wsPreview.dataset.path, content }),
+      });
+      if (data.suggestion) {
+        lspStatus.textContent = `Suggested next edit at line ${data.suggestion.line}: ${data.suggestion.reason}`;
+        showLsp(`- ${data.suggestion.old}\n+ ${data.suggestion.new}`);
+      } else {
+        lspStatus.textContent = data.abstain_reason || 'No suggestion.';
+        showLsp('(abstained — nothing suggested)');
+      }
+    } catch (err) {
+      lspStatus.textContent = `Next edit unavailable: ${err?.message || err}`;
     }
   });
   function showGitText(text) {

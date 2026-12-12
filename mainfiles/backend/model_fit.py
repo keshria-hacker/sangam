@@ -264,12 +264,18 @@ def detect_hardware(runner=subprocess.run) -> dict:
     else:
         vram_status, vram = "unknown", None
     backends = sorted({g["backend"] for g in gpus if g.get("backend")})
+    # P8-MISC-1 multi-GPU: vram_gb stays the largest single GPU (the
+    # no-split budget); total is the split-across-GPUs budget, only
+    # meaningful with 2+ GPUs of one backend.
+    total_vram = round(sum(g["vram_gb"] for g in known), 2) if known else None
     return {
         "cpu_count": os.cpu_count(),
         "cpu_model": _cpu_model(),
         "ram_gb": ram,
         "vram_status": vram_status,
         "vram_gb": vram,
+        "total_vram_gb": total_vram,
+        "gpu_count": len(gpus),
         "gpus": gpus,
         "backends": backends,
         "platform": platform.system(),
@@ -291,59 +297,59 @@ def available_memory_gb(hardware: dict) -> float | None:
 # Each entry: public model-card sizes (estimates). layers/hidden are the
 # published architecture figures used only for the KV-cache estimate.
 CATALOGUE: list[dict] = [
-    {"id": "llama-3.2-1b", "name": "Llama 3.2 1B", "params_b": 1.24, "layers": 16, "hidden": 2048,
+    {"id": "llama-3.2-1b", "license": "Llama Community License", "name": "Llama 3.2 1B", "params_b": 1.24, "layers": 16, "hidden": 2048,
      "quants": ["Q4_K", "Q8_0", "FP16"], "context": 131072, "use_cases": ["chat"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "llama-3.2-3b", "name": "Llama 3.2 3B", "params_b": 3.21, "layers": 28, "hidden": 3072,
+    {"id": "llama-3.2-3b", "license": "Llama Community License", "name": "Llama 3.2 3B", "params_b": 3.21, "layers": 28, "hidden": 3072,
      "quants": ["Q4_K", "Q5_K", "Q8_0", "FP16"], "context": 131072, "use_cases": ["chat"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "llama-3.1-8b", "name": "Llama 3.1 8B", "params_b": 8.03, "layers": 32, "hidden": 4096,
+    {"id": "llama-3.1-8b", "license": "Llama Community License", "name": "Llama 3.1 8B", "params_b": 8.03, "layers": 32, "hidden": 4096,
      "quants": ["Q4_K", "Q5_K", "Q6_K", "Q8_0", "FP16"], "context": 131072, "use_cases": ["chat", "code"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "mistral-7b", "name": "Mistral 7B", "params_b": 7.25, "layers": 32, "hidden": 4096,
+    {"id": "mistral-7b", "license": "Apache-2.0", "name": "Mistral 7B", "params_b": 7.25, "layers": 32, "hidden": 4096,
      "quants": ["Q4_K", "Q5_K", "Q6_K", "Q8_0", "FP16"], "context": 32768, "use_cases": ["chat"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "qwen2.5-7b", "name": "Qwen 2.5 7B", "params_b": 7.62, "layers": 28, "hidden": 3584,
+    {"id": "qwen2.5-7b", "license": "Apache-2.0", "name": "Qwen 2.5 7B", "params_b": 7.62, "layers": 28, "hidden": 3584,
      "quants": ["Q4_K", "Q5_K", "Q6_K", "Q8_0", "FP16"], "context": 131072, "use_cases": ["chat", "code"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "qwen2.5-coder-7b", "name": "Qwen 2.5 Coder 7B", "params_b": 7.62, "layers": 28, "hidden": 3584,
+    {"id": "qwen2.5-coder-7b", "license": "Apache-2.0", "name": "Qwen 2.5 Coder 7B", "params_b": 7.62, "layers": 28, "hidden": 3584,
      "quants": ["Q4_K", "Q5_K", "Q8_0", "FP16"], "context": 32768, "use_cases": ["code"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "starcoder2-7b", "name": "StarCoder2 7B", "params_b": 7.0, "layers": 30, "hidden": 3840,
+    {"id": "starcoder2-7b", "license": "BigCode Open RAIL-M v1", "name": "StarCoder2 7B", "params_b": 7.0, "layers": 30, "hidden": 3840,
      "quants": ["Q4_K", "Q5_K", "Q8_0"], "context": 16384, "use_cases": ["code"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "gemma-2-9b", "name": "Gemma 2 9B", "params_b": 9.24, "layers": 42, "hidden": 3584,
+    {"id": "gemma-2-9b", "license": "Gemma Terms of Use", "name": "Gemma 2 9B", "params_b": 9.24, "layers": 42, "hidden": 3584,
      "quants": ["Q4_K", "Q5_K", "Q8_0", "FP16"], "context": 8192, "use_cases": ["chat"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "mistral-nemo-12b", "name": "Mistral Nemo 12B", "params_b": 12.2, "layers": 40, "hidden": 5120,
+    {"id": "mistral-nemo-12b", "license": "Apache-2.0", "name": "Mistral Nemo 12B", "params_b": 12.2, "layers": 40, "hidden": 5120,
      "quants": ["Q4_K", "Q5_K", "Q8_0", "FP16"], "context": 131072, "use_cases": ["chat"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "phi-4-14b", "name": "Phi-4 14B", "params_b": 14.66, "layers": 40, "hidden": 5120,
+    {"id": "phi-4-14b", "license": "MIT", "name": "Phi-4 14B", "params_b": 14.66, "layers": 40, "hidden": 5120,
      "quants": ["Q4_K", "Q5_K", "Q8_0", "FP16"], "context": 16384, "use_cases": ["chat", "reasoning"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "qwen2.5-14b", "name": "Qwen 2.5 14B", "params_b": 14.77, "layers": 48, "hidden": 5120,
+    {"id": "qwen2.5-14b", "license": "Apache-2.0", "name": "Qwen 2.5 14B", "params_b": 14.77, "layers": 48, "hidden": 5120,
      "quants": ["Q4_K", "Q5_K", "Q8_0", "FP16"], "context": 131072, "use_cases": ["chat", "code"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "gemma-2-27b", "name": "Gemma 2 27B", "params_b": 27.23, "layers": 46, "hidden": 4608,
+    {"id": "gemma-2-27b", "license": "Gemma Terms of Use", "name": "Gemma 2 27B", "params_b": 27.23, "layers": 46, "hidden": 4608,
      "quants": ["Q4_K", "Q5_K", "Q8_0"], "context": 8192, "use_cases": ["chat", "reasoning"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "qwen2.5-32b", "name": "Qwen 2.5 32B", "params_b": 32.5, "layers": 64, "hidden": 5120,
+    {"id": "qwen2.5-32b", "license": "Apache-2.0", "name": "Qwen 2.5 32B", "params_b": 32.5, "layers": 64, "hidden": 5120,
      "quants": ["Q4_K", "Q5_K", "Q8_0"], "context": 131072, "use_cases": ["chat", "code", "reasoning"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "mixtral-8x7b", "name": "Mixtral 8x7B (MoE)", "params_b": 46.7, "layers": 32, "hidden": 4096,
+    {"id": "mixtral-8x7b", "license": "Apache-2.0", "name": "Mixtral 8x7B (MoE)", "params_b": 46.7, "active_params_b": 12.9, "layers": 32, "hidden": 4096,
      "quants": ["Q4_K", "Q5_K", "Q8_0"], "context": 32768, "use_cases": ["chat", "code"],
      "runnable": True, "source_note": "public model card sizes; MoE total params, active params per token are lower"},
-    {"id": "llama-3.1-70b", "name": "Llama 3.1 70B", "params_b": 70.6, "layers": 80, "hidden": 8192,
+    {"id": "llama-3.1-70b", "license": "Llama Community License", "name": "Llama 3.1 70B", "params_b": 70.6, "layers": 80, "hidden": 8192,
      "quants": ["Q4_K", "Q5_K", "Q8_0", "FP16"], "context": 131072, "use_cases": ["chat", "reasoning"],
      "runnable": True, "source_note": "public model card sizes"},
-    {"id": "deepseek-r1-distill-qwen-7b", "name": "DeepSeek R1 Distill Qwen 7B", "params_b": 7.62,
+    {"id": "deepseek-r1-distill-qwen-7b", "license": "MIT (base model terms also apply)", "name": "DeepSeek R1 Distill Qwen 7B", "params_b": 7.62,
      "layers": 28, "hidden": 3584, "quants": ["Q4_K", "Q5_K", "Q8_0"],
      "context": 131072, "use_cases": ["reasoning"], "runnable": True,
      "source_note": "public model card sizes"},
-    {"id": "nomic-embed-text", "name": "Nomic Embed Text", "params_b": 0.137, "layers": 12, "hidden": 768,
+    {"id": "nomic-embed-text", "license": "Apache-2.0", "name": "Nomic Embed Text", "params_b": 0.137, "layers": 12, "hidden": 768,
      "quants": ["FP16"], "context": 8192, "use_cases": ["embeddings"],
      "runnable": False, "source_note": "public model card sizes; embeddings-only, NOT runnable as a chat model"},
-    {"id": "bge-large-en", "name": "BGE Large EN", "params_b": 0.335, "layers": 24, "hidden": 1024,
+    {"id": "bge-large-en", "license": "MIT", "name": "BGE Large EN", "params_b": 0.335, "layers": 24, "hidden": 1024,
      "quants": ["FP16"], "context": 512, "use_cases": ["embeddings"],
      "runnable": False, "source_note": "public model card sizes; embeddings-only, NOT runnable as a chat model"},
 ]
@@ -514,6 +520,192 @@ def weighted_score(entry: dict, fit: dict, weights: dict,
             "speed_source": speed_source, "speed_note": speed_note}
 
 
+# ------------------------------------------------- P8-MISC-1 fit depth
+# Backend compatibility per quant family. AWQ/GPTQ/EXL2 kernels are
+# CUDA-shaped; MLX quants run only on Apple Silicon; GGUF runs
+# anywhere llama.cpp/Ollama runs. An incompatible quant is shown
+# non-runnable with the reason — never silently recommended.
+QUANT_BACKENDS: dict[str, tuple[str, ...] | None] = {
+    "AWQ-4bit": ("cuda",), "GPTQ-4bit": ("cuda",),
+    "EXL2-4bpw": ("cuda",), "EXL2-3bpw": ("cuda",), "EXL2-2bpw": ("cuda",),
+    "MLX-4bit": ("unified",), "MLX-8bit": ("unified",),
+}
+ALL_QUANTS = ["Q3_K", "Q4_K", "Q5_K", "Q6_K", "Q8_0", "FP16",
+              "AWQ-4bit", "GPTQ-4bit", "EXL2-4bpw", "EXL2-3bpw"]
+
+
+def quant_backend_ok(quant: str, hardware: dict) -> tuple[bool, str]:
+    """(runnable on this hardware's backends, reason when not).
+    Unknown backends (no GPU tool answered) never block GGUF and
+    never claim CUDA: CUDA-only quants are non-runnable until a
+    CUDA GPU is actually detected."""
+    required = QUANT_BACKENDS.get(quant)
+    if required is None:
+        return True, ""
+    backends = set(hardware.get("backends") or [])
+    if hardware.get("vram_status") == "unified":
+        backends.add("unified")
+    if backends & set(required):
+        return True, ""
+    need = "an NVIDIA (CUDA) GPU" if required == ("cuda",) else "Apple Silicon"
+    return False, (f"{quant} needs {need}; this machine reports "
+                   f"{', '.join(sorted(backends)) or 'no GPU backend'} — "
+                   "shown non-runnable, not recommended.")
+
+
+def quant_options(entry: dict, hardware: dict, context: int) -> list[dict]:
+    """Dynamic quant pick surface: every quant format for one model
+    with memory estimate, fit, and backend compatibility. Catalogue
+    quants are the published ones; AWQ/GPTQ/EXL2 rows are format
+    estimates (a repo must actually publish that quant)."""
+    budget = available_memory_gb(hardware)
+    total = hardware.get("total_vram_gb")
+    options = []
+    for quant in ALL_QUANTS:
+        est = estimate_memory_gb(entry["params_b"], quant,
+                                 entry["layers"], entry["hidden"], context)
+        ok, reason = quant_backend_ok(quant, hardware)
+        options.append({
+            "quant": quant,
+            "est_memory_gb": round(est, 2),
+            "fits": bool(ok and budget is not None and est <= budget),
+            "fits_multi_gpu": bool(
+                ok and total and hardware.get("gpu_count", 0) > 1
+                and est <= total),
+            "backend_ok": ok,
+            "backend_note": reason,
+            "published": quant in entry.get("quants", []),
+        })
+    return options
+
+
+def offload_plan(entry: dict, quant: str, hardware: dict,
+                 context: int = 8192) -> dict:
+    """VRAM/RAM offload estimate: how many layers to put on GPU so
+    weights+KV fit VRAM, the rest on CPU. Pure maths over the same
+    documented estimates; KV-quant options show the saving. This is
+    a plan, not a measurement — engines decide the real split."""
+    weights = weights_gb(entry["params_b"], quant)
+    kv = kv_cache_gb(entry["layers"], entry["hidden"], context)
+    vram = hardware.get("vram_gb")
+    total_vram = hardware.get("total_vram_gb")
+    plan: dict = {
+        "quant": quant, "weights_gb": round(weights, 2),
+        "kv_cache_gb": round(kv, 2), "context": context,
+        "kv_quant_options": [
+            {"kv_dtype": name, "kv_cache_gb": round(
+                kv_cache_gb(entry["layers"], entry["hidden"], context,
+                            kv_bytes=b), 2)}
+            for name, b in (("FP16", 2.0), ("Q8", 1.0), ("Q4", 0.5))],
+        "gpu_layers": None, "total_layers": entry["layers"],
+        "cpu_offload_percent": None, "note": "",
+    }
+    budget = total_vram if (total_vram and hardware.get("gpu_count", 0) > 1) else vram
+    if not budget:
+        plan["note"] = ("VRAM unknown on this machine — offload split "
+                        "cannot be planned; the model would run on CPU/RAM.")
+        return plan
+    usable = max(0.0, budget - kv - OVERHEAD_GB)
+    frac = min(1.0, usable / weights) if weights else 1.0
+    plan["gpu_layers"] = int(entry["layers"] * frac)
+    plan["cpu_offload_percent"] = round(100 * (1 - frac))
+    plan["note"] = (
+        f"Estimate: ~{plan['gpu_layers']}/{entry['layers']} layers on GPU "
+        f"({budget} GB VRAM budget incl. KV+overhead), "
+        f"~{plan['cpu_offload_percent']}% of weights on CPU. "
+        "Pass gpu_layers to the engine; real split is the engine's call.")
+    return plan
+
+
+def simulated_hardware(ram_gb=None, vram_gb=None, gpus=None,
+                       unified=False) -> dict:
+    """What-if hardware in detect_hardware's shape, labelled
+    simulated. gpus: [{name, vram_gb, backend}]."""
+    gpu_rows = []
+    for g in gpus or []:
+        if isinstance(g, dict) and g.get("vram_gb"):
+            gpu_rows.append({"name": str(g.get("name") or "Simulated GPU"),
+                             "vram_gb": float(g["vram_gb"]),
+                             "backend": str(g.get("backend") or "cuda")})
+    if unified:
+        return {"cpu_count": None, "cpu_model": "simulated",
+                "ram_gb": ram_gb, "vram_status": "unified",
+                "vram_gb": ram_gb, "total_vram_gb": ram_gb,
+                "gpu_count": 1,
+                "gpus": [{"name": "Simulated unified memory",
+                          "vram_gb": ram_gb, "backend": "unified"}],
+                "backends": ["unified"], "platform": "simulated",
+                "machine": "simulated", "simulated": True}
+    known = [g["vram_gb"] for g in gpu_rows]
+    vram = max(known) if known else vram_gb
+    if vram and not gpu_rows:
+        gpu_rows = [{"name": "Simulated GPU", "vram_gb": float(vram),
+                     "backend": "cuda"}]
+        known = [float(vram)]
+    return {"cpu_count": None, "cpu_model": "simulated",
+            "ram_gb": ram_gb,
+            "vram_status": "cuda" if vram else "unknown",
+            "vram_gb": vram,
+            "total_vram_gb": round(sum(known), 2) if known else None,
+            "gpu_count": len(gpu_rows), "gpus": gpu_rows,
+            "backends": sorted({g["backend"] for g in gpu_rows}),
+            "platform": "simulated", "machine": "simulated",
+            "simulated": True}
+
+
+def cluster_fit(entry: dict, quant: str, machines: list[dict],
+                context: int = 8192) -> dict:
+    """Cluster fit across machines (estimate only): can the model
+    split across these machines, what is each shard, what bottlenecks.
+    No Ray/vLLM control — Sangam does not run other machines."""
+    est = estimate_memory_gb(entry["params_b"], quant, entry["layers"],
+                             entry["hidden"], context)
+    rows = []
+    for m in machines or []:
+        if not isinstance(m, dict):
+            continue
+        vram = m.get("vram_gb") or 0
+        ram = m.get("ram_gb") or 0
+        rows.append({"name": str(m.get("name") or f"machine-{len(rows)+1}"),
+                     "vram_gb": float(vram) if vram else None,
+                     "ram_gb": float(ram) if ram else None,
+                     "budget_gb": float(vram or ram or 0)})
+    total = sum(r["budget_gb"] for r in rows)
+    n = len(rows)
+    shard = est / n if n else est
+    warnings = []
+    if n == 0:
+        warnings.append("No machines given.")
+    if n > 1 and entry["layers"] % n:
+        warnings.append(
+            f"{entry['layers']} layers do not divide evenly across {n} "
+            "machines — pipeline split would be uneven (slowest stage "
+            "sets the speed).")
+    if n > 1:
+        warnings.append(
+            "Tensor-parallel split also needs the attention-head count "
+            "to divide by the machine count; Sangam does not know it "
+            "for this model, so validity is pipeline-split only.")
+        warnings.append(
+            "Interconnect speed (NVLink vs Ethernet) dominates real "
+            "cluster speed and is not estimated here.")
+    bottleneck = min(rows, key=lambda r: r["budget_gb"]) if rows else None
+    fits = bool(rows) and total >= est and all(
+        shard <= r["budget_gb"] for r in rows)
+    return {
+        "model": entry["id"], "quant": quant,
+        "est_memory_gb": round(est, 2), "machines": rows,
+        "total_budget_gb": round(total, 2),
+        "shard_gb_each": round(shard, 2) if n else None,
+        "fits": fits,
+        "bottleneck_machine": bottleneck["name"] if bottleneck else None,
+        "warnings": warnings,
+        "note": ("Estimate only — Sangam does not start Ray/vLLM or "
+                 "control other machines; this checks whether a split "
+                 "could fit before you set one up."),
+    }
+
+
 def recommend(
     hardware: dict, use_case: str | None = None, max_context: int | None = None,
     benchmarks: dict[str, float] | None = None,
@@ -567,8 +759,13 @@ def recommend(
         measured = benchmarks.get(entry["id"])
         wscore = weighted_score(entry, chosen_score, weights, context,
                                 measured_tok_s=measured)
-        speed_est = estimate_speed_tok_s(entry["params_b"], chosen)
+        # P8-MISC-1 MoE: speed uses active params when known (memory
+        # above stays total params — all experts must be resident).
+        speed_est = estimate_speed_tok_s(
+            entry.get("active_params_b") or entry["params_b"], chosen)
         is_moe = "MoE" in entry["name"]
+        options = quant_options(entry, hardware, context)
+        fitting = [o for o in options if o["fits"]]
         rows.append({
             "id": entry["id"],
             "name": entry["name"],
@@ -609,6 +806,20 @@ def recommend(
                             "fallback kernel — the scorer penalises this; Sangam "
                             "flags it instead of inventing a penalty.")
             if chosen in ("AWQ-4bit", "GPTQ-4bit") else "",
+            # P8-MISC-1: licence (public model card — verify before
+            # commercial use), dynamic quant options across formats,
+            # largest-fitting (quality) and smallest-fitting (fastest)
+            # picks, multi-GPU fit, and the offload plan for `chosen`.
+            "license": entry.get("license", "See model card"),
+            "license_note": "Public model-card licence; verify before commercial use.",
+            "active_params_b": entry.get("active_params_b"),
+            "quant_options": options,
+            "recommended_quant": (max(fitting, key=lambda o: o["est_memory_gb"])["quant"]
+                                  if fitting else None),
+            "fastest_quant": (min(fitting, key=lambda o: o["est_memory_gb"])["quant"]
+                              if fitting else None),
+            "fits_multi_gpu": any(o["fits_multi_gpu"] for o in options),
+            "offload_plan": offload_plan(entry, chosen, hardware, context),
         })
     rows.sort(key=lambda r: (not r["fits"], -r["weighted_score"], -r["params_b"]))
     return rows
