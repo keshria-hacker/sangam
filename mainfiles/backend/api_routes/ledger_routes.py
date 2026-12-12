@@ -24,6 +24,8 @@ from backend.database import get_db
 from backend.ledgers import (
     GATES,
     IMPROVABLE_KEYS,
+    IMPROVABLE_TEXT_KEYS,
+    MAX_PROPOSAL_TEXT,
     NETWORK_USES,
     OUTCOMES,
     AbstentionDecision,
@@ -349,7 +351,8 @@ async def mine(db: AsyncSession = Depends(get_db),
 class ProposalIn(BaseModel):
     title: str
     key: str
-    to: float
+    to: float | None = None
+    to_text: str | None = None  # P8-GAP-2 prompt/skill text proposals
     eval_cases: list[dict] = []
 
 
@@ -357,17 +360,30 @@ class ProposalIn(BaseModel):
 async def create_proposal(payload: ProposalIn,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
-    if payload.key not in IMPROVABLE_KEYS:
+    if payload.key in IMPROVABLE_TEXT_KEYS:
+        text = (payload.to_text or "").strip()[:MAX_PROPOSAL_TEXT]
+        if not text:
+            raise HTTPException(status_code=422,
+                                detail="to_text is required for text proposals")
+        state = await db.scalar(select(LedgerState).where(
+            LedgerState.user_id == user.id, LedgerState.key == payload.key))
+        current_text = _loads(state.value_json, "") if state else ""
+        change = {"key": payload.key,
+                  "from": current_text if isinstance(current_text, str) else "",
+                  "to": text}
+    elif payload.key in IMPROVABLE_KEYS:
+        lo, hi = IMPROVABLE_KEYS[payload.key]
+        if payload.to is None or not lo <= payload.to <= hi:
+            raise HTTPException(status_code=422,
+                                detail=f"to must be between {lo} and {hi}")
+        gate = "rag" if payload.key == "rag_threshold" else "memory_write"
+        current = await gate_threshold(db, user.id, gate)
+        change = {"key": payload.key, "from": current, "to": payload.to}
+    else:
         raise HTTPException(
             status_code=422,
-            detail=f"key must be one of {sorted(IMPROVABLE_KEYS)}")
-    lo, hi = IMPROVABLE_KEYS[payload.key]
-    if not lo <= payload.to <= hi:
-        raise HTTPException(status_code=422,
-                            detail=f"to must be between {lo} and {hi}")
-    gate = "rag" if payload.key == "rag_threshold" else "memory_write"
-    current = await gate_threshold(db, user.id, gate)
-    change = {"key": payload.key, "from": current, "to": payload.to}
+            detail="key must be one of "
+                   f"{sorted(IMPROVABLE_KEYS) + list(IMPROVABLE_TEXT_KEYS)}")
     row = ImprovementProposal(
         id=_new_id(), user_id=user.id, title=payload.title[:200],
         source="manual", change_json=json.dumps(change),
@@ -423,7 +439,7 @@ async def apply_proposal(proposal_id: str,
         await db.commit()
         raise HTTPException(
             status_code=422,
-            detail="pinned eval does not pass — the new threshold must "
+            detail="pinned eval does not pass — the new value must "
                    "beat the old one on the pinned cases before applying")
     state = await db.scalar(select(LedgerState).where(
         LedgerState.user_id == user.id, LedgerState.key == change["key"]))

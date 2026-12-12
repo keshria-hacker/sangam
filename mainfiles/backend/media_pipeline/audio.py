@@ -335,3 +335,76 @@ def join_wav_bytes(parts: list[bytes], gap_ms: int = 250) -> bytes:
         out.setparams(first)
         out.writeframes(frames)
     return buf.getvalue()
+
+
+# ------------------------------------------------------- P8-GAP-2 music bed
+MUSIC_BEDS = {"calm": (261.63, 329.63, 392.00),   # C major pad
+              "bright": (293.66, 369.99, 440.00)}  # D major pad
+
+
+def mix_music_bed(wav_bytes: bytes, style: str = "calm",
+                  intro_ms: int = 1200, outro_ms: int = 1200) -> bytes:
+    """Mix a gentle synthesized chord pad under 16-bit PCM WAV speech.
+
+    Stdlib synthesis only (no sampled music, no external files): the
+    pad plays alone for the intro/outro and quietly under speech.
+    Raises ValueError for non-16-bit/non-WAV input — never fakes it.
+    """
+    import math
+    if style not in MUSIC_BEDS:
+        raise ValueError(f"Unknown music bed: {style}. Use: {', '.join(MUSIC_BEDS)}")
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+            params = wav.getparams()
+            raw = wav.readframes(wav.getnframes())
+    except Exception as exc:
+        raise ValueError(f"music bed needs readable WAV audio: {exc}") from exc
+    if params.sampwidth != 2:
+        raise ValueError("music bed needs 16-bit PCM WAV audio")
+    channels, rate = params.nchannels, params.framerate
+    speech_frames = len(raw) // (2 * channels)
+    intro = int(rate * intro_ms / 1000)
+    outro = int(rate * outro_ms / 1000)
+    total = intro + speech_frames + outro
+    freqs = MUSIC_BEDS[style]
+    out = bytearray()
+    for i in range(total):
+        t = i / rate
+        # Pad envelope: full in intro/outro, ducked under speech.
+        if i < intro:
+            gain = 0.16 * min(1.0, i / max(1, intro // 2))
+        elif i >= intro + speech_frames:
+            gain = 0.16 * max(0.0, 1.0 - (i - intro - speech_frames) / max(1, outro))
+        else:
+            gain = 0.035
+        pad = gain * sum(math.sin(2 * math.pi * f * t) for f in freqs) / len(freqs)
+        for ch in range(channels):
+            sample = 0
+            if intro <= i < intro + speech_frames:
+                idx = ((i - intro) * channels + ch) * 2
+                sample = struct.unpack_from("<h", raw, idx)[0]
+            mixed = int(max(-32767, min(32767, sample + pad * 32767)))
+            out += struct.pack("<h", mixed)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav_out:
+        wav_out.setparams(params)
+        wav_out.writeframes(bytes(out))
+    return buf.getvalue()
+
+
+def wav_to_mp3(wav_bytes: bytes) -> bytes:
+    """Real MP3 via the system ffmpeg when present; honest error else."""
+    import shutil
+    import subprocess
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise ValueError(
+            "MP3 needs ffmpeg on this machine and it is not installed; "
+            "the WAV render is unchanged. Install ffmpeg or use WAV.")
+    proc = subprocess.run(
+        [ffmpeg, "-v", "error", "-i", "pipe:0", "-codec:a", "libmp3lame",
+         "-q:a", "4", "-f", "mp3", "pipe:1"],
+        input=wav_bytes, capture_output=True, timeout=120, check=False)
+    if proc.returncode != 0 or not proc.stdout:
+        raise ValueError("ffmpeg could not encode MP3 from this audio")
+    return proc.stdout

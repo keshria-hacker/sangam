@@ -8,7 +8,7 @@
 
 import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
-import { getSettingsAccount } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { attachStudioImage } from '../chat/chat.js';
@@ -444,6 +444,14 @@ export async function renderImageTab(bodyEl) {
       });
       modelEl.replaceChildren(new Option('Choose an image model', ''), ...options);
       if (entries.some(({ id }) => id === selectedModel)) modelEl.value = selectedModel;
+      // P8-GAP-2: preselect the saved default image model when the
+      // loaded catalogue offers it (never invent an unavailable one).
+      if (!modelEl.value) {
+        const preferred = getSetting('defaultImageModel');
+        if (preferred && entries.some(({ id }) => id === preferred)) {
+          modelEl.value = preferred;
+        }
+      }
       catalogBase = entries.length ? base : null;
       catalogKey = entries.length ? key : null;
       hostedStatus.textContent = modelEl.value ? 'OpenRouter image models refreshed.'

@@ -86,7 +86,10 @@ def parse_label_overrides(raw) -> dict[str, str]:
 
 
 def parse_folder_defaults(raw) -> dict[str, dict]:
-    """{folder name: {model, instructions}} — chat-group defaults."""
+    """{folder name: {model, instructions, knowledge_notebook_id}}.
+
+    P8-GAP-2: a folder may also name a default knowledge notebook;
+    chats in the folder attach it when the turn picks no notebook."""
     out: dict[str, dict] = {}
     for name, entry in list(_load(raw).items())[:MAX_FOLDERS * 2]:
         folder = " ".join(str(name).split())[:80]
@@ -94,8 +97,10 @@ def parse_folder_defaults(raw) -> dict[str, dict]:
             continue
         model = str(entry.get("model") or "").strip()[:200]
         instructions = str(entry.get("instructions") or "").strip()[:4000]
-        if model or instructions:
-            out[folder] = {"model": model, "instructions": instructions}
+        notebook = str(entry.get("knowledge_notebook_id") or "").strip()[:64]
+        if model or instructions or notebook:
+            out[folder] = {"model": model, "instructions": instructions,
+                           "knowledge_notebook_id": notebook}
         if len(out) >= MAX_FOLDERS:
             break
     return out
@@ -110,9 +115,13 @@ def resolve_chat_defaults(*, requested_model: str | None, folder: dict | None,
                           ("instance", instance_default)):
         if model and str(model).strip():
             return {"model": str(model).strip(), "source": source,
-                    "instructions": (folder or {}).get("instructions", "")}
+                    "instructions": (folder or {}).get("instructions", ""),
+                    "knowledge_notebook_id":
+                        (folder or {}).get("knowledge_notebook_id", "")}
     return {"model": "", "source": "none",
-            "instructions": (folder or {}).get("instructions", "")}
+            "instructions": (folder or {}).get("instructions", ""),
+            "knowledge_notebook_id":
+                (folder or {}).get("knowledge_notebook_id", "")}
 
 
 _CSS_DANGEROUS = re.compile(

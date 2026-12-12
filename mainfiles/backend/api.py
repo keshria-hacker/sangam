@@ -219,6 +219,7 @@ from .api_routes import preferences_routes  # noqa: F401 — P7-11b title/tags, 
 from .api_routes import chat_perfection_routes  # noqa: F401 — P8-CHAT-1 edit/versions, side/multi ask, code-run, folder export, avatar photo (before chats_routes so /chats/export-folder wins over /chats/{id})
 from .api_routes import ledger_routes  # noqa: F401 — P7-18 proof/egress ledgers, abstention, improvement
 from .api_routes import mcp_catalogue_routes  # noqa: F401 — P8-BIG-1 MCP catalogue
+from .api_routes import deferred_routes  # noqa: F401 — P8-GAP-2 notes/activity/CalDAV/telemetry
 # P3-45: importing the module registers the setup-preset endpoints
 # (GET /presets, POST /presets/{name}/preview|apply|undo).
 from .api_routes import setup_presets_routes  # noqa: F401

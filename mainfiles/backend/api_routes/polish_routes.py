@@ -497,8 +497,14 @@ def _render_lines(script: list[dict], speakers: list[dict],
             "one at a time instead.") from exc
 
 
+class PodcastRenderIn(BaseModel):
+    music_bed: str = "none"  # none|calm|bright (P8-GAP-2)
+    format: str = "wav"      # wav|mp3 (mp3 needs system ffmpeg)
+
+
 @router.post("/podcasts/{episode_id}/render")
-async def render_podcast(episode_id: str, db: AsyncSession = Depends(get_db),
+async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None,
+                         db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """Render the whole episode to one audio file via the TTS lane."""
 
@@ -510,16 +516,35 @@ async def render_podcast(episode_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=422,
                             detail="Generate or write a script before rendering.")
     speakers = json.loads(ep.speakers_json or "[]")
+    payload = payload or PodcastRenderIn()
+    if payload.music_bed not in ("none", "calm", "bright"):
+        raise HTTPException(status_code=422,
+                            detail="music_bed must be none, calm or bright")
+    if payload.format not in ("wav", "mp3"):
+        raise HTTPException(status_code=422, detail="format must be wav or mp3")
     try:
         audio, mime = await asyncio.to_thread(_render_lines, script, speakers)
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    ext = "wav"
+    try:
+        if payload.music_bed != "none":
+            from backend.media_pipeline.audio import mix_music_bed  # noqa: PLC0415
+            audio = await asyncio.to_thread(mix_music_bed, audio, payload.music_bed)
+            mime = "audio/wav"
+        if payload.format == "mp3":
+            from backend.media_pipeline.audio import wav_to_mp3  # noqa: PLC0415
+            audio = await asyncio.to_thread(wav_to_mp3, audio)
+            mime, ext = "audio/mpeg", "mp3"
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     ep.status = "rendered"
     await db.commit()
     return Response(content=audio, media_type=mime, headers={
         "X-Podcast-Lines": str(len(script)),
         "X-Podcast-Speakers": str(len(speakers)),
-        "Content-Disposition": f'attachment; filename="{ep.id}.wav"',
+        "X-Podcast-Music-Bed": payload.music_bed,
+        "Content-Disposition": f'attachment; filename="{ep.id}.{ext}"',
     })
 
 

@@ -72,6 +72,7 @@ logger = logging.getLogger("sangam.ledgers")
 EGRESS_KINDS = (
     "provider", "web_search", "tool", "notify", "email", "calendar",
     "model_download", "mcp", "openapi_tool", "connector", "media",
+    "caldav", "telemetry",  # P8-GAP-2
     "other",
 )
 LOCALITIES = ("local", "lan", "remote", "unknown")
@@ -85,6 +86,12 @@ IMPROVABLE_KEYS = {
     "memory_write_threshold": (0.30, 0.95),
     "rag_threshold": (0.05, 0.90),
 }
+# P8-GAP-2: prompt/skill text proposals. Applied values live in
+# LedgerState and are read into chat guidance; eval cases are
+# {"must_include": "..."} / {"must_exclude": "..."} checks the new
+# text must pass (and the old text must not already pass all of).
+IMPROVABLE_TEXT_KEYS = ("prompt_addendum", "skill_guidance")
+MAX_PROPOSAL_TEXT = 4000
 DEFAULT_THRESHOLDS = {"rag": 0.35, "memory_write": 0.55, "routing": 0.90}
 _GATE_STATE_KEY = {"rag": "rag_threshold",
                    "memory_write": "memory_write_threshold"}
@@ -476,6 +483,24 @@ async def gate_threshold(db, user_id: str, gate: str) -> float:
     return default
 
 
+async def applied_text_guidance(db, user_id: str) -> list[str]:
+    """Applied prompt/skill proposal texts, for chat guidance."""
+    try:
+        rows = (await db.execute(select(LedgerState).where(
+            LedgerState.user_id == user_id,
+            LedgerState.key.in_(IMPROVABLE_TEXT_KEYS)))).scalars().all()
+        out = []
+        for row in rows:
+            value = _loads(row.value_json, "")
+            if isinstance(value, str) and value.strip():
+                label = ("Prompt guidance" if row.key == "prompt_addendum"
+                         else "Skill guidance")
+                out.append(f"{label}: {value.strip()[:MAX_PROPOSAL_TEXT]}")
+        return out
+    except Exception:  # noqa: BLE001 — guidance never breaks chat
+        return []
+
+
 async def record_decision(db, *, user_id: str, decision: dict,  # noqa: PLR0913 — one ledger record contract; splitting scatters it
                           subject_ref: str = "", detail: dict | None = None,
                           commit: bool = True) -> AbstentionDecision:
@@ -777,7 +802,32 @@ def score_eval_cases(cases: list[dict], threshold: float) -> dict:
             "score": round(passed / len(cases), 4)}
 
 
+def evaluate_text_proposal(change: dict, cases: list[dict]) -> dict:
+    def check(text: str) -> dict:
+        passed = failed = 0
+        for case in cases or []:
+            if not isinstance(case, dict):
+                continue
+            inc, exc = case.get("must_include"), case.get("must_exclude")
+            if inc:
+                passed, failed = passed + (inc.lower() in text.lower()), \
+                    failed + (inc.lower() not in text.lower())
+            if exc:
+                passed, failed = passed + (exc.lower() not in text.lower()), \
+                    failed + (exc.lower() in text.lower())
+        return {"passed": passed, "failed": failed}
+    before = check(str(change.get("from") or ""))
+    after = check(str(change.get("to") or ""))
+    passes = bool(cases) and after["failed"] == 0 and after["passed"] > 0 \
+        and after["passed"] > before["passed"]
+    return {"before": before, "after": after, "passes": passes,
+            "note": "Pinned eval = must_include/must_exclude checks; the "
+                    "new text must pass all and beat the old text."}
+
+
 def evaluate_proposal(change: dict, cases: list[dict]) -> dict:
+    if change.get("key") in IMPROVABLE_TEXT_KEYS:
+        return evaluate_text_proposal(change, cases)
     before = score_eval_cases(cases, float(change.get("from") or 0.0))
     after = score_eval_cases(cases, float(change.get("to") or 0.0))
     passes = bool(cases) and after["score"] is not None \

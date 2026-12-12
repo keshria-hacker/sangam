@@ -35,7 +35,7 @@ export async function renderPersonalizationSection(container) {
   try { search = await (await apiFetch('/websearch/providers')).json(); } catch { /* offline */ }
   const vars = Object.entries(data.variables || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
   const folders = Object.entries(data.folder_defaults || {})
-    .map(([k, v]) => `${k} | ${v.model || ''} | ${v.instructions || ''}`).join('\n');
+    .map(([k, v]) => `${k} | ${v.model || ''} | ${v.knowledge_notebook_id ? `notebook:${v.knowledge_notebook_id} | ` : ''}${v.instructions || ''}`).join('\n');
   const sttReady = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   const ttsReady = 'speechSynthesis' in window;
 
@@ -64,9 +64,10 @@ export async function renderPersonalizationSection(container) {
         value="${escapeHtml((data.label_overrides || {})[key] || '')}"></label>`).join('')}
 
     <h4>Folder defaults</h4>
-    <p class="settings-note">One folder per line: <code>Folder | model | instructions</code>.
-    A new chat in that folder starts with them. Order: your pick for the chat,
-    then the folder, then your default model.</p>
+    <p class="settings-note">One folder per line: <code>Folder | model | instructions</code>,
+    optionally <code>Folder | model | notebook:&lt;id&gt; | instructions</code> to attach
+    that knowledge notebook to chats in the folder. A new chat in that folder
+    starts with them. Order: your pick for the chat, then the folder, then your default model.</p>
     <label class="settings-field"><span>Folders</span>
       <textarea data-p-folders rows="3" placeholder="Work |  | Be brief and concrete.">${escapeHtml(folders)}</textarea></label>
 
@@ -193,7 +194,10 @@ export async function renderPersonalizationSection(container) {
     const folderDefaults = {};
     for (const line of q('[data-p-folders]').value.split('\n')) {
       const [name, model, ...rest] = line.split('|').map((x) => x.trim());
-      if (name) folderDefaults[name] = { model: model || '', instructions: rest.join('|') };
+      let notebook = '';
+      if (rest[0]?.startsWith('notebook:')) notebook = rest.shift().slice(9).trim();
+      if (name) folderDefaults[name] = { model: model || '', instructions: rest.join('|'),
+        ...(notebook ? { knowledge_notebook_id: notebook } : {}) };
     }
     try {
       const res = await apiPut('/user/personalization', {

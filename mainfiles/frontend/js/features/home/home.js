@@ -55,6 +55,7 @@ export async function renderHome(bodyEl) {
         <p class="home-sub">Pick up where you left off, or start something new.</p>
       </div>
       <div id="homeSetup" class="home-setup"></div>
+      <div id="homeEveryday"></div>
       <section class="home-section">
         <h3><i class="fa-solid fa-clock-rotate-left"></i> Continue where you left off</h3>
         <div id="homeRecent" class="home-recent"><div class="loading">Loading…</div></div>
@@ -89,6 +90,10 @@ export async function renderHome(bodyEl) {
       </section>
     </div>`;
 
+  // P8-GAP-2: quick notes / activity / sync & export.
+  import('./everyday.js').then((m) =>
+    m.renderEverydaySection(bodyEl.querySelector('#homeEveryday')))
+    .catch(() => {});
   // --- Suggested starts (feature-gated) ---
   // OPT-8: shared getter — one /features request for the whole startup.
   const features = await getFeatures();

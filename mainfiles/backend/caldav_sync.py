@@ -1,0 +1,287 @@
+"""caldav_sync.py — P8-GAP-2 CalDAV two-way sync (RFC 4791 shape, ideas only).
+
+The owner supplies a calendar *collection* URL + username/password
+(password Fernet-encrypted, never returned/logged). Sync is manual:
+REPORT calendar-query pulls remote objects (href+ETag+ICS), local
+events push with PUT (If-None-Match / If-Match), locally deleted
+linked events DELETE remotely. An ETag mismatch is a reported
+conflict — the remote copy is never silently overwritten, and a
+locally-changed event is never silently overwritten by a pull.
+SSRF guard: public hosts only (ingest_url.validate_url), https only
+except loopback http for a local test server the owner runs.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
+from urllib.parse import urljoin, urlparse
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, LargeBinary, String, Text, UniqueConstraint, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .calendar_events import CalendarEvent, export_ics, normalise_event_payload, parse_ics
+from .database import Base
+from .security import decrypt_field, encrypt_field
+
+NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav"}
+REPORT_BODY = ('<?xml version="1.0" encoding="utf-8"?>'
+               '<c:calendar-query xmlns:d="DAV:" '
+               'xmlns:c="urn:ietf:params:xml:ns:caldav">'
+               '<d:prop><d:getetag/><c:calendar-data/></d:prop>'
+               '<c:filter><c:comp-filter name="VCALENDAR">'
+               '<c:comp-filter name="VEVENT"/></c:comp-filter></c:filter>'
+               '</c:calendar-query>')
+
+
+class CalDavError(ValueError):
+    pass
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+class CalDavAccount(Base):
+    __tablename__ = "caldav_accounts"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(120), default="CalDAV")
+    collection_url: Mapped[str] = mapped_column(String(500))
+    username: Mapped[str] = mapped_column(String(200))
+    password_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+    def password(self) -> str:
+        return decrypt_field(self.password_encrypted)
+
+
+class CalDavLink(Base):
+    """Mapping local event <-> remote object; survives local delete as
+    a tombstone (event_id NULL) so the next sync DELETEs remotely."""
+    __tablename__ = "caldav_links"
+    __table_args__ = (UniqueConstraint("account_id", "href",
+                                       name="uq_caldav_links_account_href"),)
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("caldav_accounts.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    event_id: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)
+    href: Mapped[str] = mapped_column(String(1000))
+    etag: Mapped[str] = mapped_column(String(300), default="")
+    # Hash of the local ICS last synced; detects local edits.
+    local_hash: Mapped[str] = mapped_column(String(64), default="")
+
+
+def validate_collection_url(url: str) -> str:
+    url = (url or "").strip()
+    parsed = urlparse(url)
+    if parsed.username or parsed.password:
+        raise CalDavError("Put the username/password in their own fields, not the URL.")
+    if parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1"):
+        return url if url.endswith("/") else url + "/"
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise CalDavError("CalDAV collection URL must be https:// (http only for localhost).")
+    from .ingest_url import IngestUrlError, validate_url  # noqa: PLC0415
+    try:
+        validate_url(url)
+    except IngestUrlError as exc:
+        raise CalDavError(str(exc)) from None
+    return url if url.endswith("/") else url + "/"
+
+
+def account_out(a: CalDavAccount) -> dict:
+    return {"id": a.id, "name": a.name, "collection_url": a.collection_url,
+            "username": a.username, "enabled": bool(a.enabled),
+            "password_set": bool(a.password_encrypted),
+            "last_synced_at": a.last_synced_at.isoformat() + "Z" if a.last_synced_at else None,
+            "last_error": a.last_error}
+
+
+def _ics_hash(text: str) -> str:
+    # DTSTAMP changes every export; exclude it from change detection.
+    stable = "\n".join(l for l in text.splitlines()
+                       if not l.startswith("DTSTAMP"))
+    return hashlib.sha256(stable.encode()).hexdigest()
+
+
+def parse_report(xml_text: str, base_url: str) -> list[dict]:
+    """[{href (absolute), etag, ics}] from a multistatus REPORT reply."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as exc:
+        raise CalDavError(f"CalDAV server returned unreadable XML: {exc}") from None
+    out = []
+    for resp in root.iter(f"{{{NS['d']}}}response"):
+        href = resp.findtext(f"{{{NS['d']}}}href") or ""
+        etag = resp.findtext(f".//{{{NS['d']}}}getetag") or ""
+        data = resp.findtext(f".//{{{NS['c']}}}calendar-data") or ""
+        if href and data.strip():
+            out.append({"href": urljoin(base_url, href.strip()),
+                        "etag": etag.strip(), "ics": data})
+    return out
+
+
+async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
+    """One manual two-way sync. Caller commits. Never raises for
+    remote failures — recorded on the account and returned."""
+    from .http_client import async_client  # noqa: PLC0415
+    result = {"pulled": 0, "pushed": 0, "deleted_remote": 0,
+              "deleted_local": 0, "conflicts": [], "errors": []}
+    auth = (account.username, account.password())
+    kwargs = {"timeout": 30.0, "auth": auth, "follow_redirects": False}
+    if transport is not None:
+        kwargs["transport"] = transport
+    try:
+        async with async_client(**kwargs) as client:
+            resp = await client.request(
+                "REPORT", account.collection_url, content=REPORT_BODY,
+                headers={"Depth": "1", "Content-Type": "application/xml"})
+            if resp.status_code not in (200, 207):
+                raise CalDavError(f"CalDAV REPORT failed with HTTP {resp.status_code}")
+            remote = parse_report(resp.text, account.collection_url)
+            links = {l.href: l for l in (await db.execute(select(CalDavLink).where(
+                CalDavLink.account_id == account.id))).scalars().all()}
+            remote_hrefs = set()
+            # ---- pull ----
+            for obj in remote:
+                remote_hrefs.add(obj["href"])
+                link = links.get(obj["href"])
+                parsed = parse_ics(obj["ics"])
+                if not parsed["events"]:
+                    result["errors"].append(f"{obj['href']}: no readable event")
+                    continue
+                payload = parsed["events"][0]
+                if link is not None and link.etag == obj["etag"]:
+                    continue  # unchanged remotely
+                if link is not None and link.event_id:
+                    ev = await db.get(CalendarEvent, link.event_id)
+                    if ev is not None and _ics_hash(export_ics([ev])) != link.local_hash:
+                        result["conflicts"].append(
+                            {"href": obj["href"], "title": ev.title,
+                             "reason": "changed both here and on the server"})
+                        continue
+                    if ev is not None:
+                        values = normalise_event_payload(
+                            {k: v for k, v in payload.items()
+                             if k != "external_uid"})
+                        for k, v in values.items():
+                            setattr(ev, k, v)
+                        link.etag = obj["etag"]
+                        link.local_hash = _ics_hash(export_ics([ev]))
+                        result["pulled"] += 1
+                        continue
+                # New remote object -> new local event.
+                values = normalise_event_payload(
+                    {k: v for k, v in payload.items() if k != "external_uid"})
+                ev = CalendarEvent(user_id=account.user_id, source="caldav",
+                                   external_uid=payload.get("external_uid"),
+                                   **values)
+                db.add(ev)
+                await db.flush()
+                if link is None:
+                    link = CalDavLink(account_id=account.id,
+                                      user_id=account.user_id, href=obj["href"])
+                    db.add(link)
+                    links[obj["href"]] = link
+                link.event_id, link.etag = ev.id, obj["etag"]
+                link.local_hash = _ics_hash(export_ics([ev]))
+                result["pulled"] += 1
+            # Remote deletions: linked, gone remotely, unchanged locally.
+            for href, link in list(links.items()):
+                if href in remote_hrefs or not link.event_id:
+                    continue
+                ev = await db.get(CalendarEvent, link.event_id)
+                if ev is not None and _ics_hash(export_ics([ev])) != link.local_hash:
+                    result["conflicts"].append(
+                        {"href": href, "title": ev.title,
+                         "reason": "deleted on the server but changed here"})
+                    continue
+                if ev is not None:
+                    await db.delete(ev)
+                    result["deleted_local"] += 1
+                await db.delete(link)
+                del links[href]
+            await db.flush()
+            # ---- push ----
+            linked_event_ids = {l.event_id for l in links.values() if l.event_id}
+            events = (await db.execute(select(CalendarEvent).where(
+                CalendarEvent.user_id == account.user_id))).scalars().all()
+            for ev in events:
+                if ev.source == "subscription":
+                    continue  # read-only feeds never push
+                ics = export_ics([ev])
+                digest = _ics_hash(ics)
+                link = next((l for l in links.values()
+                             if l.event_id == ev.id), None)
+                if link is not None and link.local_hash == digest:
+                    continue
+                if link is None:
+                    href = urljoin(account.collection_url,
+                                   f"sangam-{ev.id}.ics")
+                    headers = {"Content-Type": "text/calendar",
+                               "If-None-Match": "*"}
+                else:
+                    href = link.href
+                    headers = {"Content-Type": "text/calendar",
+                               "If-Match": link.etag} if link.etag else \
+                        {"Content-Type": "text/calendar"}
+                put = await client.put(href, content=ics, headers=headers)
+                if put.status_code == 412:
+                    result["conflicts"].append(
+                        {"href": href, "title": ev.title,
+                         "reason": "server copy changed since last sync"})
+                    continue
+                if put.status_code not in (200, 201, 204):
+                    result["errors"].append(
+                        f"push {ev.title}: HTTP {put.status_code}")
+                    continue
+                if link is None:
+                    link = CalDavLink(account_id=account.id,
+                                      user_id=account.user_id, href=href)
+                    db.add(link)
+                    links[href] = link
+                link.event_id = ev.id
+                link.etag = put.headers.get("etag", link.etag or "")
+                link.local_hash = digest
+                result["pushed"] += 1
+            # Tombstones: locally deleted linked events.
+            for href, link in list(links.items()):
+                if link.event_id and link.event_id in linked_event_ids:
+                    # event may have been deleted locally since linking
+                    if await db.get(CalendarEvent, link.event_id) is not None:
+                        continue
+                elif link.event_id:
+                    continue
+                headers = {"If-Match": link.etag} if link.etag else {}
+                dele = await client.request("DELETE", href, headers=headers)
+                if dele.status_code in (200, 204, 404):
+                    await db.delete(link)
+                    result["deleted_remote"] += 1
+                elif dele.status_code == 412:
+                    result["conflicts"].append(
+                        {"href": href, "title": "",
+                         "reason": "deleted here but changed on the server"})
+                else:
+                    result["errors"].append(
+                        f"delete {href}: HTTP {dele.status_code}")
+        account.last_synced_at = _now()
+        account.last_error = None
+        result["ok"] = True
+    except Exception as exc:  # noqa: BLE001 — recorded, not raised
+        message = str(exc)[:500] or exc.__class__.__name__
+        account.last_error = message
+        result.update({"ok": False, "error": message})
+    await db.flush()
+    return result

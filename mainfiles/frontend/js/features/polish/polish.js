@@ -296,6 +296,12 @@ export async function renderPodcastSection(container) {
     <label>Script (one line per turn: Name: text — edit freely, then save)
       <textarea class="provider-key-input" rows="10" data-pod-script></textarea></label>
     <button class="btn-secondary btn-sm" type="button" data-pod-save-script>Save script</button>
+    <label>Music bed <select class="provider-key-input" data-pod-bed>
+      <option value="none">None</option><option value="calm">Calm pad</option>
+      <option value="bright">Bright pad</option></select></label>
+    <label>Format <select class="provider-key-input" data-pod-format>
+      <option value="wav">WAV</option><option value="mp3">MP3 (needs ffmpeg)</option>
+      </select></label>
     <button class="btn-primary btn-sm" type="button" data-pod-render>Render episode audio</button>
     <div data-pod-audio></div>
     <p role="status" data-pod-status></p>`;
@@ -379,7 +385,9 @@ export async function renderPodcastSection(container) {
     if (!current) { status.textContent = 'Create or pick an episode first.'; return; }
     status.textContent = 'Rendering audio…';
     try {
-      const response = await apiFetch(`/podcasts/${current.id}/render`, { method: 'POST' });
+      const response = await apiFetch(`/podcasts/${current.id}/render`, { method: 'POST',
+        body: JSON.stringify({ music_bed: wrap.querySelector('[data-pod-bed]').value,
+          format: wrap.querySelector('[data-pod-format]').value }) });
       const blob = await response.blob();
       const audio = document.createElement('audio');
       audio.controls = true;

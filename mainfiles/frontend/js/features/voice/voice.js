@@ -33,13 +33,21 @@ export async function initVoice() {
   // OPT-8: shared getter — one /features request for the whole startup.
   voiceEnabled = !!(await getFeatures()).voice;
   if (!voiceEnabled) return false;
-  window.__sangamVoice = true;
   try {
     voiceStatus = await (await apiFetch('/voice/status')).json();
   } catch {
     voiceStatus = null;
   }
-  micBtn?.classList.remove('hidden');
+  // P8-GAP-2: browser-voice toggles gate the composer mic and
+  // read-aloud. A real server engine also enables each lane, so
+  // turning the browser toggle off never hides a working server lane.
+  const browserIn = !!getSetting('browserVoiceInput');
+  const browserOut = !!getSetting('browserVoiceOutput');
+  const serverIn = !!(voiceStatus && voiceStatus.stt_engine);
+  const serverOut = !!(voiceStatus && voiceStatus.tts_engine);
+  window.__sangamVoice = browserOut || serverOut;
+  if (browserIn || serverIn) micBtn?.classList.remove('hidden');
+  else micBtn?.classList.add('hidden');
 
   // Cancel button discards the recording
   const cancelBtn = document.getElementById('dictCancelBtn');

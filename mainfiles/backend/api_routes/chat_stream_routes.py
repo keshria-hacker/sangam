@@ -838,7 +838,20 @@ async def chat_stream(  # noqa: PLR0912
             file_id for ids in saved_attachments for file_id in ids.split(",")
             if len(file_id) == 12 and all(character in "0123456789abcdef" for character in file_id)
         ))[:10]
-    if audio_input is None and (payload.notebook_id or payload.excluded_source_ids):
+    # P8-GAP-2 folder-default knowledge: a chat in a folder whose
+    # defaults name a notebook attaches it when the turn picks none.
+    _effective_notebook_id = payload.notebook_id
+    if audio_input is None and not _effective_notebook_id and getattr(chat, "group_name", None):
+        try:
+            from ..models import UserPreference as _UP2  # noqa: PLC0415
+            from ..personalization import parse_folder_defaults as _pfd  # noqa: PLC0415
+            _pref3 = await db.get(_UP2, current_user.id)
+            _blob3 = json.loads(_pref3.settings_json) if _pref3 and _pref3.settings_json else {}
+            _folder3 = _pfd(_blob3.get("folderDefaults") if isinstance(_blob3, dict) else None).get(chat.group_name or "")
+            _effective_notebook_id = (_folder3 or {}).get("knowledge_notebook_id") or None
+        except Exception:  # noqa: BLE001 — defaults never break chat
+            _effective_notebook_id = None
+    if audio_input is None and (_effective_notebook_id or payload.excluded_source_ids):
         # P3-28 (#31 open-notebook, ADAPT): notebook source picker.
         # With no files attached, a notebook_id fills the turn's RAG
         # from the notebook's non-excluded file sources; then every
@@ -850,7 +863,7 @@ async def chat_stream(  # noqa: PLR0912
         # notebook fill (the fill only runs when the list is empty).
         try:
             included_ids, excluded_ids = await notebook_chat_file_filter(
-                db, current_user.id, payload.notebook_id or "",
+                db, current_user.id, _effective_notebook_id or "",
                 payload.excluded_source_ids)
         except Exception:  # noqa: BLE001 — a filter failure must not break chat
             included_ids, excluded_ids = [], []
@@ -1527,7 +1540,12 @@ async def chat_stream(  # noqa: PLR0912
                 _profile_bio = _sub_vars(_profile_bio, _blob2)[0]
         except Exception:  # noqa: BLE001
             pass
-        _account_parts = [t for t in (_account_prompt,
+        try:
+            from ..ledgers import applied_text_guidance as _atg  # noqa: PLC0415
+            _guidance = await _atg(db, current_user.id)
+        except Exception:  # noqa: BLE001
+            _guidance = []
+        _account_parts = _guidance + [t for t in (_account_prompt,
                                       f"About the user: {_profile_bio}" if _profile_bio else "") if t]
         if _account_parts:
             messages.insert(0, {"role": "system", "content": (

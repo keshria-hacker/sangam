@@ -36,6 +36,7 @@ model and calls the tools it chooses.
 """
 from __future__ import annotations
 
+import html as _html
 import json
 import logging
 import uuid
@@ -98,8 +99,31 @@ def mcp_tools_for_agent(agent: Any) -> list[dict]:
             "description": schema.get("description") or f"Sangam tool {name}",
             "inputSchema": schema.get("parameters") or {
                 "type": "object", "properties": {}},
+            # P8-GAP-2 MCP Apps shape: hosts that support apps render
+            # the agent's ui:// resource; others ignore _meta.
+            "_meta": {"ui": {"resourceUri": app_resource_uri(agent)}},
         })
     return tools
+
+
+def app_resource_uri(agent: Any) -> str:
+    return f"ui://sangam/agent/{getattr(agent, 'id', 'agent')}/app.html"
+
+
+def app_resource_html(agent: Any) -> str:
+    """Self-contained MCP Apps page: lists the agent's tools, no
+    external requests, everything escaped."""
+    name = _html.escape(str(getattr(agent, "name", "Sangam agent")))
+    items = "".join(
+        f"<li><strong>{_html.escape(t['name'])}</strong> — "
+        f"{_html.escape(t['description'])}</li>"
+        for t in mcp_tools_for_agent(agent))
+    return ("<!doctype html><html><head><meta charset='utf-8'>"
+            f"<title>{name}</title></head><body style='font-family:system-ui;"
+            "margin:1rem;line-height:1.5'>"
+            f"<h1>{name}</h1><p>Tools this agent offers:</p>"
+            f"<ul>{items or '<li>No tools enabled.</li>'}</ul>"
+            "</body></html>")
 
 
 def _error_response(msg_id: Any, code: int, message: str) -> dict:
@@ -235,11 +259,24 @@ async def handle_mcp_message(db: Any, agent: Any, user_id: str,  # noqa: PLR0912
                       else MCP_PROTOCOL_VERSION)
         return _result_response(msg_id, {
             "protocolVersion": negotiated,
-            "capabilities": {"tools": {}},
+            "capabilities": {"tools": {}, "resources": {}},
             "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
         })
     if method == "ping":
         return _result_response(msg_id, {})
+    if method == "resources/list":
+        return _result_response(msg_id, {"resources": [{
+            "uri": app_resource_uri(agent),
+            "name": f"{getattr(agent, 'name', 'Agent')} app",
+            "mimeType": "text/html;profile=mcp-app"}]})
+    if method == "resources/read":
+        uri = params.get("uri")
+        if uri != app_resource_uri(agent):
+            return _error_response(msg_id, INVALID_PARAMS,
+                                   "Unknown resource URI")
+        return _result_response(msg_id, {"contents": [{
+            "uri": uri, "mimeType": "text/html;profile=mcp-app",
+            "text": app_resource_html(agent)}]})
     if method == "tools/list":
         return _result_response(msg_id, {"tools": mcp_tools_for_agent(agent)})
     if method == "tools/call":
