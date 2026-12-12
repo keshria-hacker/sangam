@@ -5247,3 +5247,21 @@ Welcome-first chalk Krishna, paper theme, scenes default/devotional
 secondary, 22 scheduled languages (expansion held), n8n-class builder
 (A122 ideas only), agent 48 tools any model, non-AI completeness.
 Counts 729/4/0, local only.
+
+## Phase 10 P10-SLIDES — drag slide editor (2026-12-13, branch p10-slides)
+
+`c2ffc0d5` on Phase 9 base `93237838`. Deck = validated JSON in the
+existing owner-scoped slides artifact (`backend/slide_deck.py`, no new
+table/route); old markdown decks convert on open. Editor
+(`slide_editor.js`): slide list add/duplicate/delete/drag-reorder,
+16:9 canvas, draggable/resizable text/picture/shape blocks, 6 layouts,
+paper/chalkboard/plain looks, speaker notes, Present (keyboard +
+fullscreen), picture upload resized in-browser. Export: positioned
+PowerPoint + landscape PDF with notes via existing exporters (remote
+pictures never fetched); other formats via deck markdown. Save path
+422s a broken deck before touching the saved version. Verified:
+failing-first tests 7/7 new + P9-EXIST neighbours 14 passed together;
+phase1+slop+document-capability 51 passed / 1 split-run artifact
+(passes standalone on base and branch); frontend parse/link OK; slop
+0 FAIL / 1 pre-existing WARN; headless Chromium probe 14/14.
+Counts 729/4/0, local only, not merged (coordinator merges).

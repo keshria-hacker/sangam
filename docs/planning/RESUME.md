@@ -5793,3 +5793,13 @@ flagged items untouched, 4 Partials stay Partial.
   151 frontend JS, 397 test files, 28 tabs, Settings 12×33. Gated: flagged
   decisions (voice cloning/FaceSwap/analytics/OS tweaking), white-box/
   black-box approval, push. i18n expansion held by owner.
+
+- **Phase 10 P10-SLIDES (`c2ffc0d5`, branch `p10-slides`, 2026-12-13)**:
+  drag slide editor closes the named Phase 9 existence gap. Deck JSON
+  in the existing owner-scoped slides artifact (validated on save,
+  markdown decks convert on open); slide list drag-reorder, canvas
+  drag/resize text/picture/shape, layouts, paper/chalk/plain looks,
+  speaker notes, Present mode; positioned PowerPoint/PDF export with
+  notes. Tests 7/7 new, neighbours green (1 proven split-run
+  artifact), probe 14/14, slop 0 FAIL. Counts 729/4/0. Not merged —
+  coordinator merges; i18n held, flagged items untouched.

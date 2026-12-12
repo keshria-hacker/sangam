@@ -1703,7 +1703,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/artifacts/{artifact_id}/mcp` | Yes | Artifact MCP bindings (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/mcp/bindings` | Yes | Bind MCP tool to artifact (consent) (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/mcp/call` | Yes | Artifact MCP call, bound tools only (Phase 8 P8-CONN-2) |
-| POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too (Phase 9 P9-EXIST) |
+| POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too; drag-editor decks export positioned PowerPoint/PDF with speaker notes (Phase 9 P9-EXIST, Phase 10 P10-SLIDES) |
 | POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
 | GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
 | GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
@@ -3201,6 +3201,11 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ## 15. Recent Additions (Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
+
+### Drag Slide Editor (Phase 10 P10-SLIDES, `c2ffc0d5`)
+- `backend/slide_deck.py`: deck model — validated JSON (`sangam_slides: 1`) stored in the existing owner-scoped `slides` artifact (no new table/route); percent-positioned text/picture/shape blocks, layouts, paper/chalk/plain themes, speaker notes; markdown decks convert in and back out. Save path refuses a broken deck (422) before touching the saved version.
+- `backend/document_export.py`: deck PowerPoint (positioned boxes/shapes/pictures/notes, theme background) and landscape PDF (one 960x540 page per slide; JPEG embeds directly, 8-bit PNG decoded stdlib-only; remote pictures never fetched, skipped with a note). Other formats use the deck's markdown form.
+- `frontend/js/features/create/slide_editor.js`: slide list with drag reorder (+ arrow buttons), draggable/resizable blocks, double-click text editing, picture upload resized in-browser, Present mode (keyboard/fullscreen). No AI needed.
 
 ### Teams Streaming
 - `backend/teams/streaming.py`: `stream_team_run()` yields SSE events per specialist
