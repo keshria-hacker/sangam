@@ -1,117 +1,188 @@
 /**
- * Minimal i18n — t() with en/hi dictionaries (Sangam-native, Phase 5).
+ * Sangam i18n foundation (P9-I18N) — every Indian language, honestly.
  *
- * Usage: t('new_chat') → "New chat" (or Hindi if lang is 'hi').
- * Wire: setLang(getSetting('language')) on app start.
+ * All 22 scheduled languages of India are present in the picker with
+ * their native name. Twelve of them (Hindi, Bengali, Tamil, Telugu,
+ * Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese,
+ * Urdu) plus English translate the full core catalogue; the other ten
+ * (Sanskrit, Nepali, Sindhi, Konkani, Maithili, Dogri, Santali,
+ * Kashmiri, Manipuri, Bodo) carry a core pack — greeting, welcome and
+ * navigation essentials — and fall back to English for the rest.
+ * Arabic and Spanish stay as legacy core packs. Coverage is always
+ * computed from the catalogue and shown in the picker; Sangam never
+ * claims a language is finished when it is not.
+ *
+ * Contract kept from the earlier core-word packs: t(key), setLang(),
+ * getLang(), isRtl(), applyI18n(), packCoverage(), setLabelOverrides()
+ * (the person's own words for core buttons still win over every pack).
+ *
+ * Fonts are offline-first system stacks per script (see style.css
+ * html[data-script=...]); no CDN font is ever fetched for a language.
+ * If a device lacks a script font, the browser's own fallback chain
+ * renders it — the words are still correct Unicode.
  */
-const STRINGS = {
-  en: {
-    new_chat: 'New chat',
-    settings: 'Settings',
-    send: 'Send message',
-    stop: 'Stop generating',
-    close: 'Close',
-    cancel: 'Cancel',
-    delete: 'Delete',
-    save: 'Save',
-    search: 'Search',
-    home: 'Home',
-    chat: 'Chat',
-    agents: 'Agents',
-    knowledge: 'Knowledge',
-    create: 'Create',
-    code: 'Code',
-    learn: 'Learn',
-    library: 'Library',
-    insights: 'Insights',
-    message_sangam: 'Message Sangam…',
-    skip_to_conversation: 'Skip to conversation',
-    toggle_theme: 'Toggle theme',
-    command_palette: 'Command palette',
-    collapse_sidebar: 'Collapse sidebar',
-    expand_sidebar: 'Expand sidebar',
-  },
-  hi: {
-    new_chat: 'नई चैट',
-    settings: 'सेटिंग्स',
-    send: 'संदेश भेजें',
-    stop: 'रोकें',
-    close: 'बंद करें',
-    cancel: 'रद्द करें',
-    delete: 'हटाएं',
-    save: 'सहेजें',
-    search: 'खोजें',
-    home: 'होम',
-    chat: 'चैट',
-    agents: 'एजेंट',
-    knowledge: 'ज्ञान',
-    create: 'बनाएं',
-    code: 'कोड',
-    learn: 'सीखें',
-    library: 'लाइब्रेरी',
-    insights: 'इनसाइट्स',
-    message_sangam: 'संगम को संदेश…',
-    skip_to_conversation: 'वार्तालाप पर जाएं',
-    toggle_theme: 'थीम बदलें',
-    command_palette: 'कमांड पैलेट',
-    collapse_sidebar: 'साइडबार छिपाएं',
-    expand_sidebar: 'साइडबार दिखाएं',
-  },
-  // P8-PREF-1: Urdu core-word pack + RTL direction foundation. Only
-  // these core words are translated; the rest of Sangam stays English
-  // for now (labelled honestly in Settings) — no fake full coverage.
-  ur: {
-    new_chat: 'نئی گفتگو', settings: 'ترتیبات', send: 'پیغام بھیجیں',
-    stop: 'روکیں', close: 'بند کریں', cancel: 'منسوخ کریں',
-    delete: 'حذف کریں', save: 'محفوظ کریں', search: 'تلاش کریں',
-    home: 'ہوم', chat: 'گفتگو', agents: 'ایجنٹ', knowledge: 'علم',
-    create: 'بنائیں', code: 'کوڈ', learn: 'سیکھیں', library: 'لائبریری',
-    insights: 'بصیرت', message_sangam: 'سنگم کو پیغام…',
-    skip_to_conversation: 'گفتگو پر جائیں', toggle_theme: 'تھیم بدلیں',
-    command_palette: 'کمانڈ پیلیٹ', collapse_sidebar: 'سائڈبار چھپائیں',
-    expand_sidebar: 'سائڈبار دکھائیں',
-  },
-};
+import { STRINGS, CATALOGUE_KEYS } from './i18n_catalogue.js';
 
-// P8-LIFE-1: wider core-word set + Arabic (RTL) and Spanish packs.
-// Still core words only — the rest of Sangam stays English, labelled
-// honestly in Settings. No fake full-string coverage claim.
-const EXTRA = {
-  en: { work: "Work", overview: "Overview", calendar: "Calendar", email: "Email", workflows: "Workflows", reminders: "Reminders", money: "Money", shopping: "Shopping", places: "Places", health: "Health", add: "Add", edit: "Edit", done: "Done", today: "Today", overdue: "Overdue", export: "Export", import: "Import", publish: "Publish", share: "Share", revoke: "Revoke", history: "History", run: "Run", search_chats: "Search chats…", account: "Account", notifications: "Notifications" },
-  hi: { work: "काम", overview: "अवलोकन", calendar: "कैलेंडर", email: "ईमेल", workflows: "वर्कफ़्लो", reminders: "रिमाइंडर", money: "पैसा", shopping: "ख़रीदारी", places: "जगहें", health: "स्वास्थ्य", add: "जोड़ें", edit: "बदलें", done: "हो गया", today: "आज", overdue: "समय बीत गया", export: "निर्यात", import: "आयात", publish: "प्रकाशित करें", share: "साझा करें", revoke: "रद्द करें", history: "इतिहास", run: "चलाएं", search_chats: "चैट खोजें…", account: "खाता", notifications: "सूचनाएं" },
-  ur: { work: "کام", overview: "جائزہ", calendar: "کیلنڈر", email: "ای میل", workflows: "ورک فلو", reminders: "یاد دہانیاں", money: "رقم", shopping: "خریداری", places: "مقامات", health: "صحت", add: "شامل کریں", edit: "ترمیم", done: "مکمل", today: "آج", overdue: "تاخیر شدہ", export: "برآمد", import: "درآمد", publish: "شائع کریں", share: "بانٹیں", revoke: "منسوخ کریں", history: "تاریخ", run: "چلائیں", search_chats: "گفتگو تلاش کریں…", account: "کھاتا", notifications: "اطلاعات" },
-  ar: { work: "العمل", overview: "نظرة عامة", calendar: "التقويم", email: "البريد", workflows: "سير العمل", reminders: "التذكيرات", money: "المال", shopping: "التسوق", places: "الأماكن", health: "الصحة", add: "إضافة", edit: "تعديل", done: "تم", today: "اليوم", overdue: "متأخر", export: "تصدير", import: "استيراد", publish: "نشر", share: "مشاركة", revoke: "إلغاء", history: "السجل", run: "تشغيل", search_chats: "ابحث في المحادثات…", account: "الحساب", notifications: "الإشعارات" },
-  es: { work: "Trabajo", overview: "Resumen", calendar: "Calendario", email: "Correo", workflows: "Flujos", reminders: "Recordatorios", money: "Dinero", shopping: "Compras", places: "Lugares", health: "Salud", add: "Añadir", edit: "Editar", done: "Hecho", today: "Hoy", overdue: "Vencido", export: "Exportar", import: "Importar", publish: "Publicar", share: "Compartir", revoke: "Revocar", history: "Historial", run: "Ejecutar", search_chats: "Buscar chats…", account: "Cuenta", notifications: "Notificaciones" },
-};
-for (const [code, words] of Object.entries(EXTRA)) {
-  STRINGS[code] = { ...(STRINGS[code] || {}), ...words };
-}
-STRINGS.ar = { new_chat: "محادثة جديدة", settings: "الإعدادات", send: "إرسال", stop: "إيقاف", close: "إغلاق", cancel: "إلغاء", delete: "حذف", save: "حفظ", search: "بحث", home: "الرئيسية", chat: "محادثة", agents: "الوكلاء", knowledge: "المعرفة", create: "إنشاء", code: "الكود", learn: "تعلّم", library: "المكتبة", insights: "رؤى", message_sangam: "راسل Sangam…", skip_to_conversation: "تخطَّ إلى المحادثة", toggle_theme: "تبديل المظهر", command_palette: "لوحة الأوامر", collapse_sidebar: "طي الشريط الجانبي", expand_sidebar: "توسيع الشريط الجانبي", ...STRINGS.ar };
-STRINGS.es = { new_chat: "Nuevo chat", settings: "Ajustes", send: "Enviar", stop: "Detener", close: "Cerrar", cancel: "Cancelar", delete: "Eliminar", save: "Guardar", search: "Buscar", home: "Inicio", chat: "Chat", agents: "Agentes", knowledge: "Conocimiento", create: "Crear", code: "Código", learn: "Aprender", library: "Biblioteca", insights: "Ideas", message_sangam: "Escribe a Sangam…", skip_to_conversation: "Ir a la conversación", toggle_theme: "Cambiar tema", command_palette: "Paleta de comandos", collapse_sidebar: "Contraer barra lateral", expand_sidebar: "Expandir barra lateral", ...STRINGS.es };
+export { STRINGS, CATALOGUE_KEYS };
 
-const RTL_LANGS = new Set(['ur', 'ar', 'fa', 'he']);
+/** Language registry. `scheduled` = Eighth Schedule of the Constitution
+ * of India. Manipuri core strings use Bengali script (long used for
+ * Manipuri alongside Meetei Mayek, shown as its native name); Sindhi
+ * and Kashmiri use Arabic script and therefore right-to-left layout. */
+export const LANGUAGES = [
+  { code: 'en', native: 'English', english: 'English', script: 'latin', dir: 'ltr', locale: 'en-IN', scheduled: false },
+  { code: 'hi', native: 'हिन्दी', english: 'Hindi', script: 'devanagari', dir: 'ltr', locale: 'hi-IN', scheduled: true },
+  { code: 'bn', native: 'বাংলা', english: 'Bengali (Bangla)', script: 'bengali', dir: 'ltr', locale: 'bn-IN', scheduled: true },
+  { code: 'ta', native: 'தமிழ்', english: 'Tamil', script: 'tamil', dir: 'ltr', locale: 'ta-IN', scheduled: true },
+  { code: 'te', native: 'తెలుగు', english: 'Telugu', script: 'telugu', dir: 'ltr', locale: 'te-IN', scheduled: true },
+  { code: 'mr', native: 'मराठी', english: 'Marathi', script: 'devanagari', dir: 'ltr', locale: 'mr-IN', scheduled: true },
+  { code: 'gu', native: 'ગુજરાતી', english: 'Gujarati', script: 'gujarati', dir: 'ltr', locale: 'gu-IN', scheduled: true },
+  { code: 'kn', native: 'ಕನ್ನಡ', english: 'Kannada', script: 'kannada', dir: 'ltr', locale: 'kn-IN', scheduled: true },
+  { code: 'ml', native: 'മലയാളം', english: 'Malayalam', script: 'malayalam', dir: 'ltr', locale: 'ml-IN', scheduled: true },
+  { code: 'pa', native: 'ਪੰਜਾਬੀ', english: 'Punjabi', script: 'gurmukhi', dir: 'ltr', locale: 'pa-IN', scheduled: true },
+  { code: 'or', native: 'ଓଡ଼ିଆ', english: 'Odia', script: 'odia', dir: 'ltr', locale: 'or-IN', scheduled: true },
+  { code: 'as', native: 'অসমীয়া', english: 'Assamese', script: 'bengali', dir: 'ltr', locale: 'as-IN', scheduled: true },
+  { code: 'ur', native: 'اردو', english: 'Urdu', script: 'nastaliq', dir: 'rtl', locale: 'ur-IN', scheduled: true },
+  { code: 'sa', native: 'संस्कृतम्', english: 'Sanskrit', script: 'devanagari', dir: 'ltr', locale: 'sa-IN', scheduled: true },
+  { code: 'ne', native: 'नेपाली', english: 'Nepali', script: 'devanagari', dir: 'ltr', locale: 'ne-IN', scheduled: true },
+  { code: 'sd', native: 'سنڌي', english: 'Sindhi', script: 'arabic', dir: 'rtl', locale: 'sd-IN', scheduled: true },
+  { code: 'kok', native: 'कोंकणी', english: 'Konkani', script: 'devanagari', dir: 'ltr', locale: 'kok-IN', scheduled: true },
+  { code: 'mai', native: 'मैथिली', english: 'Maithili', script: 'devanagari', dir: 'ltr', locale: 'mai-IN', scheduled: true },
+  { code: 'doi', native: 'डोगरी', english: 'Dogri', script: 'devanagari', dir: 'ltr', locale: 'doi-IN', scheduled: true },
+  { code: 'sat', native: 'ᱥᱟᱱᱛᱟᱲᱤ', english: 'Santali', script: 'olchiki', dir: 'ltr', locale: 'sat-IN', scheduled: true },
+  { code: 'ks', native: 'کٔشیر', english: 'Kashmiri', script: 'arabic', dir: 'rtl', locale: 'ks-IN', scheduled: true },
+  { code: 'mni', native: 'ꯃꯩꯇꯩꯂꯣꯟ', english: 'Manipuri (Meitei)', script: 'bengali', dir: 'ltr', locale: 'mni-IN', scheduled: true },
+  { code: 'brx', native: 'बड़ो', english: 'Bodo', script: 'devanagari', dir: 'ltr', locale: 'brx-IN', scheduled: true },
+  { code: 'ar', native: 'العربية', english: 'Arabic', script: 'arabic', dir: 'rtl', locale: 'ar-SA', scheduled: false },
+  { code: 'es', native: 'Español', english: 'Spanish', script: 'latin', dir: 'ltr', locale: 'es-ES', scheduled: false },
+];
+const BY_CODE = Object.fromEntries(LANGUAGES.map((l) => [l.code, l]));
+const RTL_LANGS = new Set(LANGUAGES.filter((l) => l.dir === 'rtl').map((l) => l.code));
+export const LANGUAGE_CODES = LANGUAGES.map((l) => l.code);
+export const LOCAL_LANG_KEY = 'sangam:language';
+
 let lang = 'en';
 let labelOverrides = {};
+const listeners = new Set();
 
-export function setLang(l) {
-  if (STRINGS[l]) {
-    lang = l;
-    document.documentElement.setAttribute('lang', l);
-    document.documentElement.setAttribute('dir', RTL_LANGS.has(l) ? 'rtl' : 'ltr');
-    applyI18n();
+export function getLanguageMeta(code = lang) { return BY_CODE[code] || BY_CODE.en; }
+export function getLang() { return lang; }
+export function isRtl(code = lang) { return RTL_LANGS.has(code); }
+export function onLangChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+/** Pre-login / device choice. The account setting wins once loaded;
+ * this local copy is what the welcome screen can set before sign-in. */
+export function getStoredLang() {
+  try {
+    const v = localStorage.getItem(LOCAL_LANG_KEY);
+    return v && BY_CODE[v] ? v : null;
+  } catch { return null; }
+}
+
+/** Which language to show first: a deliberate non-English account
+ * choice wins, then the device choice made before sign-in, then the
+ * account value (English), then a scheduled browser language. */
+export function resolveInitialLang(accountLang, browserLangs) {
+  if (accountLang && accountLang !== 'en' && BY_CODE[accountLang]) return accountLang;
+  const stored = getStoredLang();
+  if (stored) return stored;
+  // First run (account still at its English default, no device choice):
+  // greet the person in their browser's scheduled language if we have it.
+  // An explicit English pick writes the device choice, so it still wins.
+  for (const tag of browserLangs || []) {
+    const code = String(tag).toLowerCase().split('-')[0];
+    if (BY_CODE[code] && code !== 'en') return code;
   }
+  if (accountLang && BY_CODE[accountLang]) return accountLang;
+  return 'en';
 }
 
-/** Honest coverage: core words translated vs English core words. */
+export function setLang(code) {
+  if (!BY_CODE[code] || !STRINGS[code]) return lang;
+  lang = code;
+  const meta = BY_CODE[code];
+  if (typeof document !== 'undefined' && document.documentElement) {
+    const root = document.documentElement;
+    root.setAttribute('lang', meta.locale);
+    root.setAttribute('dir', meta.dir === 'rtl' ? 'rtl' : 'ltr');
+    root.setAttribute('data-script', meta.script);
+    root.setAttribute('data-language', code);
+  }
+  try { localStorage.setItem(LOCAL_LANG_KEY, code); } catch { /* private mode */ }
+  applyI18n();
+  for (const fn of listeners) { try { fn(code); } catch { /* listener's problem */ } }
+  if (typeof document !== 'undefined' && document.dispatchEvent) {
+    document.dispatchEvent(new CustomEvent('sangam:language-changed', { detail: { language: code } }));
+  }
+  return lang;
+}
+
+/** Honest coverage: catalogue keys translated vs the English source. */
 export function packCoverage() {
-  const total = Object.keys(STRINGS.en).length;
-  return Object.fromEntries(Object.entries(STRINGS).map(
-    ([code, words]) => [code, { translated: Object.keys(words).length, total }]));
+  const total = CATALOGUE_KEYS.length;
+  return Object.fromEntries(LANGUAGES.map(({ code }) => {
+    const translated = CATALOGUE_KEYS.filter((k) => STRINGS[code]?.[k]).length;
+    return [code, { translated, total, percent: Math.round((translated / total) * 100) }];
+  }));
 }
 
-/** P8-LIFE-1: actually label the DOM. Elements opt in with
- * data-i18n (text), data-i18n-aria, data-i18n-placeholder. */
-export function applyI18n(root = document) {
+function interpolate(template, params) {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (m, name) => {
+    if (!(name in params)) return m;
+    const v = params[name];
+    return typeof v === 'number' ? formatNumber(v) : String(v);
+  });
+}
+
+/**
+ * Translate a catalogue key. Fallback chain: the person's own label
+ * override → chosen language → English → the key itself (visible in
+ * development, never a blank). With {count}, plural forms resolve via
+ * Intl.PluralRules: t('chats_count', {count: 2}) reads chats_count.other.
+ */
+export function t(key, params) {
+  let lookup = key;
+  if (params && typeof params.count === 'number'
+      && (STRINGS[lang]?.[`${key}.other`] || STRINGS.en[`${key}.other`])) {
+    let category = 'other';
+    try { category = new Intl.PluralRules(getLanguageMeta().locale).select(params.count); } catch { /* keep other */ }
+    lookup = STRINGS[lang]?.[`${key}.${category}`] || STRINGS.en[`${key}.${category}`]
+      ? `${key}.${category}` : `${key}.other`;
+  }
+  const raw = labelOverrides[lookup] || labelOverrides[key]
+    || STRINGS[lang]?.[lookup] || STRINGS.en[lookup] || key;
+  return interpolate(raw, params);
+}
+
+export function formatNumber(value, options) {
+  try { return new Intl.NumberFormat(getLanguageMeta().locale, options).format(value); }
+  catch { return String(value); }
+}
+export function formatDate(value, options = { dateStyle: 'medium' }) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  try { return new Intl.DateTimeFormat(getLanguageMeta().locale, options).format(d); }
+  catch { return d.toLocaleDateString(); }
+}
+export function formatRelative(value, unit = 'day') {
+  try { return new Intl.RelativeTimeFormat(getLanguageMeta().locale, { numeric: 'auto' }).format(value, unit); }
+  catch { return String(value); }
+}
+
+/** BCP-47 tag for browser speech recognition / synthesis. */
+export function speechLocale(code = lang) { return getLanguageMeta(code).locale; }
+
+/** Reply language: 'follow' tracks the interface language live;
+ * 'auto' still matches the language the person writes in. */
+export function effectiveReplyLanguage(setting, uiLang = lang) {
+  if (setting === 'follow') return uiLang;
+  return setting || 'auto';
+}
+
+/** Label the DOM. Elements opt in with data-i18n (text),
+ * data-i18n-aria, data-i18n-placeholder, data-i18n-title. */
+export function applyI18n(root = typeof document !== 'undefined' ? document : null) {
   if (!root || !root.querySelectorAll) return 0;
   let applied = 0;
   root.querySelectorAll('[data-i18n]').forEach((el) => {
@@ -123,13 +194,13 @@ export function applyI18n(root = document) {
   root.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
     el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder'))); applied += 1;
   });
+  root.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    el.setAttribute('title', t(el.getAttribute('data-i18n-title'))); applied += 1;
+  });
   return applied;
 }
 
-export function getLang() { return lang; }
-export function isRtl() { return RTL_LANGS.has(lang); }
-
-/** P8-PREF-1: the person's own words for core buttons win over packs. */
+/** The person's own words for core buttons win over packs. */
 export function setLabelOverrides(raw) {
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
@@ -142,7 +213,80 @@ export function setLabelOverrides(raw) {
   } catch { labelOverrides = {}; }
 }
 
-export function t(key) {
-  return labelOverrides[key]
-    || (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.en[key] || key;
+/**
+ * Reusable language picker — Settings embeds it, and the welcome
+ * screen can embed the same component before sign-in (onPick then
+ * only needs setLang, which persists locally; after sign-in the
+ * account setting takes over). Native-script name first, English
+ * name beside it, greeting in that language, honest coverage.
+ * Search matches native name, English name and code.
+ */
+export function renderLanguagePicker(container, { value = lang, onPick } = {}) {
+  if (!container) return null;
+  const coverage = packCoverage();
+  container.textContent = '';
+  container.classList.add('lang-picker');
+
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'lang-picker-search';
+  search.placeholder = t('search_languages');
+  search.setAttribute('aria-label', t('search_languages'));
+  search.dataset.langSearch = '';
+
+  const list = document.createElement('div');
+  list.className = 'lang-picker-list';
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', t('choose_language'));
+
+  const buttons = new Map();
+  for (const meta of LANGUAGES) {
+    const cov = coverage[meta.code];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lang-picker-item';
+    btn.dataset.langCode = meta.code;
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', String(meta.code === value));
+    if (meta.code === value) btn.classList.add('is-current');
+    btn.lang = meta.locale;
+    btn.dir = meta.dir;
+
+    const native = document.createElement('span');
+    native.className = 'lang-picker-native';
+    native.textContent = meta.native;
+    const english = document.createElement('span');
+    english.className = 'lang-picker-english';
+    english.textContent = meta.english;
+    const greeting = document.createElement('span');
+    greeting.className = 'lang-picker-greeting';
+    greeting.textContent = STRINGS[meta.code]?.greeting || '';
+    const covEl = document.createElement('span');
+    covEl.className = 'lang-picker-coverage';
+    covEl.textContent = cov.percent >= 100
+      ? t('fully_translated')
+      : t('partly_translated', { percent: cov.percent });
+    btn.append(native, english, greeting, covEl);
+    btn.addEventListener('click', () => {
+      for (const [code, b] of buttons) {
+        b.classList.toggle('is-current', code === meta.code);
+        b.setAttribute('aria-selected', String(code === meta.code));
+      }
+      if (onPick) onPick(meta.code);
+    });
+    buttons.set(meta.code, btn);
+    list.appendChild(btn);
+  }
+
+  search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    for (const meta of LANGUAGES) {
+      const hit = !q || meta.native.toLowerCase().includes(q)
+        || meta.english.toLowerCase().includes(q) || meta.code === q;
+      buttons.get(meta.code).hidden = !hit;
+    }
+  });
+
+  container.append(search, list);
+  return { search, list, buttons };
 }

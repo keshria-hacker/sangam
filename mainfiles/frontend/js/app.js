@@ -11,7 +11,7 @@ import { applyAppearance, initAppearance } from './features/settings/appearance.
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth, logout } from './features/auth/auth.js';
 import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
 import { trapFocus } from './shared/focus_trap.js';
-import { setLang } from './shared/i18n.js';
+import { resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
 import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from './shared/shortcuts.js';
 // SG-0175 (D-EXT-6): registers the built-in palette contributions
@@ -532,7 +532,7 @@ export async function startApplication() {
   } catch { /* landing preference is best-effort */ }
 
   // i18n: apply the language setting
-  try { setLang(getSetting('language') || 'en'); } catch {}
+  try { setLang(resolveInitialLang(getSetting('language'), navigator.languages)); } catch {}
 
   // PWA: register the service worker. Failure is recorded (Devices
   // diagnostics reads it) instead of swallowed — over LAN HTTP there

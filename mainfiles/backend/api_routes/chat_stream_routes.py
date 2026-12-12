@@ -1573,12 +1573,30 @@ async def chat_stream(  # noqa: PLR0912
             _guidance = await _atg(db, current_user.id)
         except Exception:  # noqa: BLE001
             _guidance = []
-        # P8-LIFE-1: reply language (auto = match the user's script).
+        # P8-LIFE-1 + P9-I18N: reply language. auto = match the user's
+        # script; follow = track the interface language live.
         _reply_lang = str(_blob2.get("replyLanguage") or "auto") \
             if isinstance(_blob2, dict) else "auto"
-        _lang_names = {"en": "English", "hi": "Hindi (Devanagari script)",
-                       "ur": "Urdu (Nastaliq script)", "ar": "Arabic",
-                       "es": "Spanish"}
+        if _reply_lang == "follow" and isinstance(_blob2, dict):
+            _reply_lang = str(_blob2.get("language") or "en")
+        _lang_names = {
+            "en": "English", "hi": "Hindi (Devanagari script)",
+            "bn": "Bengali (Bangla script)", "ta": "Tamil script",
+            "te": "Telugu script", "mr": "Marathi (Devanagari script)",
+            "gu": "Gujarati script", "kn": "Kannada script",
+            "ml": "Malayalam script", "pa": "Punjabi (Gurmukhi script)",
+            "or": "Odia script", "as": "Assamese script",
+            "ur": "Urdu (Nastaliq script)",
+            "sa": "Sanskrit (Devanagari script)",
+            "ne": "Nepali (Devanagari script)",
+            "sd": "Sindhi (Arabic script)",
+            "kok": "Konkani (Devanagari script)",
+            "mai": "Maithili (Devanagari script)",
+            "doi": "Dogri (Devanagari script)",
+            "sat": "Santali (Ol Chiki script)",
+            "ks": "Kashmiri (Arabic script)",
+            "mni": "Manipuri (Meitei)", "brx": "Bodo (Devanagari script)",
+            "ar": "Arabic", "es": "Spanish"}
         if _reply_lang in _lang_names:
             _guidance = _guidance + [
                 f"Reply in {_lang_names[_reply_lang]}, keeping code, "

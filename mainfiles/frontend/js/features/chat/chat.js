@@ -20,6 +20,7 @@ import {
 import { startJob, finishJob } from '../../core/jobs.js';
 import { FILE_ICON_MAP } from '../../shared/constants.js';
 import { getSetting } from '../../shared/settings_store.js';
+import { applyI18n } from '../../shared/i18n.js';
 import {
   CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getMode, getModelToolSelection, getModelToolsSkipped,
   getPinnedSampling, getSearchDepth, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
@@ -4990,6 +4991,7 @@ export function mountChatWorkspace(container, {
   const template = document.getElementById('chatWorkspaceTemplate');
   container.append(template.content.cloneNode(true));
   const root = container.querySelector('.chat-view');
+  applyI18n(root);
   const state = createChatWorkspaceState();
   const workspace = createChatWorkspace(state, () => root, tabId, {
     canRecover, initialModelId: modelId, onModelChange, initialTune: tune, onTuneChange,

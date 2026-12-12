@@ -39,7 +39,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body data-code-theme="github-dark">
-<a href="#messages" class="skip-link">Skip to conversation</a>
+<a href="#messages" class="skip-link" data-i18n="skip_to_conversation">Skip to conversation</a>
 
 <!-- ============ FILE:// PROTOCOL DETECTION ============ -->
 <script>
@@ -66,7 +66,7 @@ if (location.protocol === 'file:') {
 
 <!-- ============ MOBILE TOPBAR ============ -->
 <header class="mobile-topbar">
-  <button class="icon-btn" id="mobileSidebarToggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
+  <button class="icon-btn" id="mobileSidebarToggle" aria-label="Open menu" data-i18n-aria="open_menu" aria-controls="sidebar" aria-expanded="false">
     <i class="fa-solid fa-bars" aria-hidden="true"></i>
   </button>
   <div class="mobile-brand">
@@ -79,16 +79,16 @@ if (location.protocol === 'file:') {
     <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
   </button>
   <!-- OPT-7 (D-OPT7-5/D-OPT7-6): theme toggle + notifications bell, mobile header parity with the sidebar footer. -->
-  <button type="button" class="icon-btn" data-theme-toggle title="Toggle theme (Ctrl+Shift+T)" aria-label="Toggle theme">
+  <button type="button" class="icon-btn" data-theme-toggle title="Toggle theme (Ctrl+Shift+T)" aria-label="Toggle theme" data-i18n-aria="toggle_theme">
     <i class="fa-solid fa-moon" aria-hidden="true"></i>
   </button>
-  <button type="button" class="icon-btn" data-notifications-bell title="Notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notificationsPanel">
+  <button type="button" class="icon-btn" data-notifications-bell title="Notifications" aria-label="Notifications" data-i18n-aria="notifications" data-i18n-title="notifications" aria-expanded="false" aria-controls="notificationsPanel">
     <i class="fa-solid fa-bell" aria-hidden="true"></i>
     <span class="notif-badge" data-notifications-badge hidden>0</span>
   </button>
 </header>
 
-<div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
+<div id="offlineBanner" class="offline-banner" role="status" hidden data-i18n="offline_banner">You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
 
 <div class="app-shell">
 
@@ -111,7 +111,7 @@ if (location.protocol === 'file:') {
           </span>
           <span class="brand-name">Sangam</span>
         </div>
-        <button type="button" class="icon-btn sidebar-drawer-close" id="sidebarDrawerClose" title="Close menu" aria-label="Close menu">
+        <button type="button" class="icon-btn sidebar-drawer-close" id="sidebarDrawerClose" title="Close menu" aria-label="Close menu" data-i18n-aria="close_menu" data-i18n-title="close_menu">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
@@ -123,13 +123,13 @@ if (location.protocol === 'file:') {
 
       <div class="sidebar-search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-        <input type="search" id="searchChats" placeholder="Search chats…" data-i18n-placeholder="search_chats" maxlength="200" autocomplete="off" aria-label="Search chat history">
+        <input type="search" id="searchChats" placeholder="Search chats…" data-i18n-placeholder="search_chats" maxlength="200" autocomplete="off" aria-label="Search chats…" data-i18n-aria="search_chats">
         <!-- D-SB-5: Filters is a single funnel icon-button docked in the
              search field (was a full-width pill row shared with Archived).
              The (n) count rides in the badge + aria-label; the FIN-5
              zero-chat gate still disables it (sidebar.js syncFilterButton).
              Archived lives in the dialog now (D-SB-4). -->
-        <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
+        <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" data-i18n-aria="filters" title="Filter chat history">
           <i class="fa-solid fa-filter" aria-hidden="true"></i>
           <span class="sidebar-search-filter-count" hidden>0</span>
         </button>
@@ -138,7 +138,7 @@ if (location.protocol === 'file:') {
       <!-- D-SB-12: the rail nav (#railNav, Overview/Work/Create/
            Knowledge/Library) is gone — the destinations live in the
            command palette (Ctrl+P) and the top-bar workspace tabs. -->
-      <nav class="chat-history" id="chatHistory" aria-label="Chat history">
+      <nav class="chat-history" id="chatHistory" aria-label="Chat history" data-i18n-aria="chat_history">
         <!-- Populated by JS -->
       </nav>
 
@@ -151,7 +151,7 @@ if (location.protocol === 'file:') {
           <span class="profile-avatar" id="profileAvatar">N</span>
           <span class="profile-meta">
             <span class="profile-name" id="profileName">Local account</span>
-            <span class="profile-plan">Personal workspace</span>
+            <span class="profile-plan" data-i18n="personal_workspace">Personal workspace</span>
           </span>
           <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
         </button>
@@ -165,7 +165,7 @@ if (location.protocol === 'file:') {
   <div class="sidebar-scrim" id="sidebarScrim"></div>
 
   <!-- ============ PROFILE POPUP (positioned near sidebar profile) ============ -->
-  <div class="profile-popup" id="profilePopup" role="dialog" aria-modal="true" aria-label="Account">
+  <div class="profile-popup" id="profilePopup" role="dialog" aria-modal="true" aria-label="Account" data-i18n-aria="account">
     <div class="profile-popup-card">
       <div class="profile-popup-header">
         <div class="profile-avatar" id="profilePopupAvatar">N</div>
@@ -175,24 +175,24 @@ if (location.protocol === 'file:') {
         </div>
       </div>
       <button class="profile-popup-item" id="accountSettingsBtn">
-        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Privacy &amp; data
+        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> <span data-i18n="privacy_data">Privacy &amp; data</span>
       </button>
       <button class="profile-popup-item" id="preferencesBtn">
-        <i class="fa-solid fa-gear" aria-hidden="true"></i> Settings
+        <i class="fa-solid fa-gear" aria-hidden="true"></i> <span data-i18n="settings">Settings</span>
       </button>
       <!-- D-SB-19 (research idea 3): the profile popup is the single
            drawer for secondary things — Usage and Keyboard shortcuts
            join Settings/Logout here, on the same paths the palette
            already offers. -->
       <button class="profile-popup-item" id="usageBtn">
-        <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Usage
+        <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> <span data-i18n="usage">Usage</span>
       </button>
       <button class="profile-popup-item" id="shortcutsBtn">
-        <i class="fa-solid fa-keyboard" aria-hidden="true"></i> Keyboard shortcuts
+        <i class="fa-solid fa-keyboard" aria-hidden="true"></i> <span data-i18n="keyboard_shortcuts">Keyboard shortcuts</span>
       </button>
       <div class="profile-popup-divider"></div>
       <button class="profile-popup-item logout-btn" id="logoutBtn">
-        <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Sign out
+        <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> <span data-i18n="sign_out">Sign out</span>
       </button>
     </div>
   </div>
@@ -203,10 +203,10 @@ if (location.protocol === 'file:') {
        behind it). A dialog role would require aria-modal="true" (D-A11Y-1
        audit) and modal behaviour; claiming it would mislead screen
        readers. The bell exposes it via aria-expanded + aria-controls. -->
-  <div class="notifications-panel" id="notificationsPanel" role="region" aria-label="Notifications" hidden>
+  <div class="notifications-panel" id="notificationsPanel" role="region" aria-label="Notifications" data-i18n-aria="notifications" hidden>
     <div class="notifications-panel-card">
       <div class="notifications-panel-header">
-        <strong>Notifications</strong>
+        <strong data-i18n="notifications">Notifications</strong>
         <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile title="Re-check every notification against its source and clear ones that no longer apply" aria-label="Check notifications again against their source">Check again</button>
         <button type="button" class="icon-btn" data-notifications-close aria-label="Close notifications">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
@@ -240,10 +240,10 @@ if (location.protocol === 'file:') {
     <!-- ============ TAB STRIP (browser-like) ============ -->
     <div class="tab-strip" id="tabStrip" role="tablist" aria-label="Open tabs">
       <div class="tab tab-pinned tab-active" id="mainTab" role="tab" aria-selected="true" data-tab-id="main">
-        <i class="fa-solid fa-message" aria-hidden="true"></i><span>Chat</span>
+        <i class="fa-solid fa-message" aria-hidden="true"></i><span data-i18n="chat">Chat</span>
       </div>
       <div class="tab-list" id="toolTabList"></div>
-      <button class="tab-add" id="tabAdd" type="button" title="Open a new tab" aria-label="Open a new tab" aria-expanded="false">
+      <button class="tab-add" id="tabAdd" type="button" title="Open a new tab" aria-label="Open a new tab" data-i18n-aria="open_new_tab" data-i18n-title="open_new_tab" aria-expanded="false">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
       </button>
     </div>
@@ -263,8 +263,8 @@ if (location.protocol === 'file:') {
     <!-- Chat view (main tab) -->
     <div class="chat-view" id="chatView" role="tabpanel" aria-labelledby="mainTab" tabindex="-1">
     <div class="chat-compare-bar" id="chatCompareBar" hidden>
-      <button type="button" class="btn-secondary btn-sm" id="chatFindBtn" aria-haspopup="dialog">Find in chat</button>
-      <button type="button" class="btn-secondary btn-sm" id="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory">Chat instructions</button>
+      <button type="button" class="btn-secondary btn-sm" id="chatFindBtn" aria-haspopup="dialog" data-i18n="find_in_chat">Find in chat</button>
+      <button type="button" class="btn-secondary btn-sm" id="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory" data-i18n="chat_instructions">Chat instructions</button>
       <button type="button" class="btn-secondary btn-sm" id="chatBranchesBtn" aria-haspopup="dialog" title="Conversation branches — forks of this chat and where they came from"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branches</button>
       <button type="button" class="btn-secondary btn-sm" id="chatCompareBtn">
         <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
@@ -282,16 +282,16 @@ if (location.protocol === 'file:') {
               <img src="assets/logo.png" alt="" class="app-logo">
             </span>
           </div>
-          <h1>Where should we start?</h1>
-          <p class="welcome-sub">Ask anything. Switch models mid-conversation without losing context.</p>
+          <h1 data-i18n="welcome_title">Where should we start?</h1>
+          <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. Switch models mid-conversation without losing context.</p>
 
           <div class="onboarding-hint hidden" id="onboardingHint">
             <div class="onboarding-card">
               <i class="fa-solid fa-key" aria-hidden="true"></i>
               <div>
-                <strong>Link a provider to get started</strong>
-                <p>Add an API key in Settings or start Ollama with a downloaded model to begin chatting.</p>
-                <button class="btn-secondary" id="onboardingOpenSettings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Open Settings</button>
+                <strong data-i18n="link_provider">Link a provider to get started</strong>
+                <p data-i18n="link_provider_hint">Add an API key in Settings or start a local model to begin chatting.</p>
+                <button class="btn-secondary" id="onboardingOpenSettings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> <span data-i18n="open_settings">Open Settings</span></button>
               </div>
             </div>
           </div>
@@ -299,19 +299,19 @@ if (location.protocol === 'file:') {
           <div class="suggestion-grid">
             <button class="suggestion-card" data-prompt="Help me choose the right AI model for what I want to do. Ask me what I need it for first.">
               <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
-              <span>Help me choose the right AI model</span>
+              <span data-i18n="suggestion_model">Help me choose the right AI model</span>
             </button>
             <button class="suggestion-card" data-prompt="Help me write some code. Ask me what I am building and which language I use.">
               <i class="fa-solid fa-code" aria-hidden="true"></i>
-              <span>Help me write some code</span>
+              <span data-i18n="suggestion_code">Help me write some code</span>
             </button>
             <button class="suggestion-card" data-needs-file="true" data-prompt="Summarize the attached document and pull out any action items.">
               <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
-              <span>Summarize a document for me</span>
+              <span data-i18n="suggestion_summarize">Summarize a document for me</span>
             </button>
             <button class="suggestion-card" data-prompt="Explain a tricky topic simply, with an everyday example. Ask me which topic.">
               <i class="fa-solid fa-sliders" aria-hidden="true"></i>
-              <span>Explain a tricky topic simply</span>
+              <span data-i18n="suggestion_explain">Explain a tricky topic simply</span>
             </button>
           </div>
           <p class="welcome-keyhints"><span class="keyhint"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint"><kbd>Ctrl+Shift+C</kbd> Copy</span><span class="keyhint"><kbd>Ctrl+Shift+R</kbd> Regenerate</span><span class="keyhint"><kbd>Alt+W</kbd> Web search</span></p>
@@ -336,15 +336,15 @@ if (location.protocol === 'file:') {
         <div class="error-state hidden" id="errorState" role="alert">
           <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
           <div>
-            <strong>The connection to this provider dropped.</strong>
-            <p>Your message wasn't sent. Check the provider's status or try again.</p>
+            <strong data-i18n="error_dropped">The connection dropped.</strong>
+            <p data-i18n="error_not_sent">Your message wasn't sent. Check the connection or try again.</p>
             <span class="error-detail" id="errorDetailContent"></span>
             <button class="btn-secondary error-detail-toggle" id="errorDetailToggle" aria-expanded="false" aria-controls="errorDetailContent">
               <i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Show details
             </button>
           </div>
           <div class="error-btns">
-            <button class="btn-secondary" id="retryBtn"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Retry</button>
+            <button class="btn-secondary" id="retryBtn"><i class="fa-solid fa-rotate" aria-hidden="true"></i> <span data-i18n="retry">Retry</span></button>
           </div>
         </div>
 
@@ -358,7 +358,7 @@ if (location.protocol === 'file:') {
     </div>
 
     <!-- Scroll to bottom -->
-    <button class="scroll-bottom-btn hidden" id="scrollBottomBtn" aria-label="Scroll to latest">
+    <button class="scroll-bottom-btn hidden" id="scrollBottomBtn" aria-label="Scroll to latest" data-i18n-aria="scroll_latest">
       <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
     </button>
 
@@ -367,26 +367,26 @@ if (location.protocol === 'file:') {
       <div class="composer" id="composer">
 
         <div class="file-chips" id="fileChips"><!-- Populated by JS --></div>
-        <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden>Temporary chat — nothing in this conversation is saved, and it is not used for memory.</p>
+        <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden data-i18n="temporary_banner">Temporary chat — nothing in this conversation is saved.</p>
         <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
         <div class="chat-background-bar" data-chat-field="chatBackgroundBar" hidden></div>
         <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
 
         <div class="composer-row">
-          <button class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files">
+          <button class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files" data-i18n-aria="attach_files" data-i18n-title="attach_files">
             <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
           </button>
-          <button class="icon-btn" id="sourcesBtn" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" aria-expanded="false">
+          <button class="icon-btn" id="sourcesBtn" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
             <i class="fa-solid fa-book-open" aria-hidden="true"></i>
           </button>
-          <button class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message">
+          <button class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
             <i class="fa-solid fa-microphone" aria-hidden="true"></i>
           </button>
           <span class="dict-timer hidden" id="dictTimer" aria-label="Recording time">0s</span>
           <button class="icon-btn hidden dict-cancel" id="dictCancelBtn" title="Cancel dictation (discard)" aria-label="Cancel dictation">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
           </button>
-          <button class="icon-btn hidden" id="imageBtn" title="Generate image" aria-label="Generate image">
+          <button class="icon-btn hidden" id="imageBtn" title="Generate image" aria-label="Generate image" data-i18n-aria="generate_image" data-i18n-title="generate_image">
             <i class="fa-solid fa-image" aria-hidden="true"></i>
           </button>
           <input type="file" id="fileInput" multiple hidden
@@ -395,16 +395,16 @@ if (location.protocol === 'file:') {
           <textarea
             id="messageInput"
             class="composer-textarea"
-            aria-label="Message Sangam"
-            placeholder="Message Sangam…"
+            aria-label="Message Sangam" data-i18n-aria="message_sangam"
+            placeholder="Message Sangam…" data-i18n-placeholder="message_sangam"
             title="Ctrl+Enter or Command+Enter to send"
             rows="1"
           ></textarea>
 
-          <button class="send-btn" id="sendBtn" title="Send message" aria-label="Send message">
+          <button class="send-btn" id="sendBtn" title="Send message" aria-label="Send message" data-i18n-aria="send" data-i18n-title="send">
             <i class="fa-solid fa-arrow-up" id="sendBtnIcon" aria-hidden="true"></i>
           </button>
-          <button class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
+          <button class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating" data-i18n-aria="stop" data-i18n-title="stop"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
         </div>
 
         <!-- P4-G1 (G-17): offline boundary line. Hidden unless a
@@ -425,7 +425,7 @@ if (location.protocol === 'file:') {
             <div class="model-dropdown" id="modelDropdown" role="group" aria-label="Choose a model">
               <div class="model-dropdown-search">
                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                <input type="text" id="modelSearch" placeholder="Search models or providers…" aria-label="Search models or providers">
+                <input type="text" id="modelSearch" placeholder="Search models or providers…" data-i18n-placeholder="search_models" aria-label="Search models or providers" data-i18n-aria="search_models">
                 <button class="search-clear hidden" id="modelSearchClear" aria-label="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
               </div>
               <div class="model-connection-status" id="connPulse" role="status">Checking providers…</div>
@@ -436,16 +436,16 @@ if (location.protocol === 'file:') {
 
           <div class="composer-popover-wrap">
             <button type="button" class="pill-control" id="modeBtn" title="Mode — how the next reply is made: plain chat, reasoning, tools, research, or open another workspace" aria-expanded="false" aria-controls="modePopover">
-              <i class="fa-solid fa-comment" aria-hidden="true"></i><span>Chat</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+              <i class="fa-solid fa-comment" aria-hidden="true"></i><span data-i18n="chat">Chat</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
           <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
-            <input type="checkbox" data-chat-field="chatAnswerQuery"> My sources only
+            <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
           </label>
           <div class="composer-popover-wrap">
             <button class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
-              <i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+              <i class="fa-solid fa-wrench" aria-hidden="true"></i><span data-i18n="tools">Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="toolsPopover" role="group" aria-label="Tools for this message"></div>
           </div>
@@ -455,13 +455,13 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
-          <button type="button" class="pill-control" data-chat-field="chatBackgroundBtn" title="Background — send this message as a detached reply that keeps running if you close the tab; you are notified when it lands"><i class="fa-solid fa-moon" aria-hidden="true"></i><span>Background</span></button>
+          <button type="button" class="pill-control" data-chat-field="chatBackgroundBtn" title="Background — send this message as a detached reply that keeps running if you close the tab; you are notified when it lands"><i class="fa-solid fa-moon" aria-hidden="true"></i><span data-i18n="background">Background</span></button>
           <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
-            <i class="fa-solid fa-ghost" aria-hidden="true"></i><span>Temporary</span>
+            <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
           </button>
           <div class="composer-popover-wrap">
             <button class="pill-control" id="runsBtn" title="Activity — see what is running and what finished" aria-label="Open Activity">
-              <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Activity</span>
+              <i class="fa-solid fa-list-check" aria-hidden="true"></i><span data-i18n="activity">Activity</span>
             </button>
           </div>
 
@@ -493,8 +493,8 @@ if (location.protocol === 'file:') {
         <div class="chat-scroll" data-chat-field="chatScroll">
           <div class="chat-column" data-chat-field="chatColumn">
             <div class="welcome-screen" data-chat-field="welcomeScreen">
-              <h1>Start a conversation</h1>
-              <p class="welcome-sub">Choose a model and send a message in this tab.</p>
+              <h1 data-i18n="welcome_title">Where should we start?</h1>
+              <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. Switch models mid-conversation without losing context.</p>
             </div>
             <div class="messages" data-chat-field="messages" aria-live="polite" aria-relevant="additions"></div>
             <p class="settings-hint hidden" data-chat-field="skeletonWrap" role="status">Loading conversation…</p>
@@ -505,28 +505,28 @@ if (location.protocol === 'file:') {
             <button type="button" class="btn-secondary btn-sm chat-failed-turn" data-chat-field="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden>Inspect last failed attempt</button>
           </div>
         </div>
-        <button type="button" class="scroll-bottom-btn hidden" data-chat-field="scrollBottomBtn" aria-label="Scroll to latest">
+        <button type="button" class="scroll-bottom-btn hidden" data-chat-field="scrollBottomBtn" aria-label="Scroll to latest" data-i18n-aria="scroll_latest">
           <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
         </button>
         <div class="composer-wrap">
           <div class="composer" data-chat-field="composer">
             <div class="file-chips" data-chat-field="fileChips"></div>
-            <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden>Temporary chat — nothing in this conversation is saved, and it is not used for memory.</p>
+            <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden data-i18n="temporary_banner">Temporary chat — nothing in this conversation is saved.</p>
             <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
             <div class="chat-background-bar" data-chat-field="chatBackgroundBar" hidden></div>
         <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
             <div class="composer-row">
-              <button type="button" class="icon-btn composer-attach" data-chat-field="attachBtn" aria-label="Attach files">
+              <button type="button" class="icon-btn composer-attach" data-chat-field="attachBtn" aria-label="Attach files" data-i18n-aria="attach_files">
                 <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
               </button>
               <input type="file" data-chat-field="fileInput" multiple hidden>
               <textarea class="composer-textarea" data-chat-field="messageInput" rows="1"
-                        aria-label="Message Sangam" placeholder="Message Sangam…"></textarea>
-              <button type="button" class="send-btn" data-chat-field="sendBtn" aria-label="Send message">
+                        aria-label="Message Sangam" data-i18n-aria="message_sangam" placeholder="Message Sangam…" data-i18n-placeholder="message_sangam"></textarea>
+              <button type="button" class="send-btn" data-chat-field="sendBtn" aria-label="Send message" data-i18n-aria="send">
                 <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
               </button>
               <button type="button" class="send-btn chat-stop-btn hidden" data-chat-field="stopBtn"
-                      aria-label="Stop generating">
+                      aria-label="Stop generating" data-i18n-aria="stop">
                 <i class="fa-solid fa-stop" aria-hidden="true"></i>
               </button>
             </div>
@@ -539,7 +539,7 @@ if (location.protocol === 'file:') {
                 <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
               </label>
               <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
-                <input type="checkbox" data-chat-field="chatAnswerQuery"> My sources only
+                <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
               </label>
               <label class="settings-hint" hidden data-chat-field="chatWorkspaceToolControl">
                 <input type="checkbox" data-chat-field="chatWorkspaceDisableTools"> Skip model tools for next reply
@@ -565,9 +565,9 @@ if (location.protocol === 'file:') {
                 </select>
               </label>
               <button type="button" class="pill-control chat-project-source" data-chat-field="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
-              <button type="button" class="pill-control" data-chat-field="chatBackgroundBtn" title="Background — send this message as a detached reply that keeps running if you close the tab; you are notified when it lands"><i class="fa-solid fa-moon" aria-hidden="true"></i><span>Background</span></button>
+              <button type="button" class="pill-control" data-chat-field="chatBackgroundBtn" title="Background — send this message as a detached reply that keeps running if you close the tab; you are notified when it lands"><i class="fa-solid fa-moon" aria-hidden="true"></i><span data-i18n="background">Background</span></button>
           <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
-                <i class="fa-solid fa-ghost" aria-hidden="true"></i><span>Temporary</span>
+                <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
               </button>
               <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
               <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog"></button>
@@ -616,7 +616,7 @@ if (location.protocol === 'file:') {
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
       <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
     </span>
-    <p class="auth-loading-text" id="authLoadingText" role="status">Connecting to backend</p>
+    <p class="auth-loading-text" id="authLoadingText" role="status" data-i18n="connecting">Connecting to Sangam…</p>
     <p class="auth-loading-sub" id="authLoadingSub">Establishing secure connection&hellip;</p>
     <!-- Error + retry — shown when all auto-retries are exhausted -->
     <div class="auth-loading-retry hidden" id="authLoadingRetry">
@@ -632,12 +632,12 @@ if (location.protocol === 'file:') {
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
       <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
     </span>
-    <p class="auth-kicker">Your private AI workspace</p>
+    <p class="auth-kicker" data-i18n="private_workspace">Your private AI workspace</p>
     <h1 id="authTitle">Sign in to Sangam</h1>
     <p id="authDescription">Sign in with your account on this device to pick up your chats.</p>
-    <label for="authUsername">Username</label>
+    <label for="authUsername" data-i18n="username">Username</label>
     <input id="authUsername" name="username" autocomplete="username" minlength="3" required>
-    <label for="authPassword">Password</label>
+    <label for="authPassword" data-i18n="password">Password</label>
     <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" required>
     <p class="auth-note hidden" id="authPasswordRules">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
     <label class="auth-confirm hidden" id="authConfirmWrap" for="authConfirmPassword">Confirm password
@@ -648,8 +648,8 @@ if (location.protocol === 'file:') {
     </label>
     <p class="auth-error hidden" id="authError" role="alert"></p>
     <button class="auth-submit" id="authSubmit" type="submit">Sign in</button>
-    <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn">Forgot password?</button></p>
-    <p class="auth-note" id="authNote">Your session stays on this device.</p>
+    <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn" data-i18n="forgot_password">Forgot password?</button></p>
+    <p class="auth-note" id="authNote" data-i18n="session_on_device">Your session stays on this device.</p>
     <p class="auth-forgot-link hidden" id="authPairLink"><a class="auth-link-btn" href="/pair">Pair this device instead — no password</a></p>
   </form>
 

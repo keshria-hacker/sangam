@@ -193,7 +193,9 @@ def test_frontend_personalization_surface():
     for needle in ("Make Sangam yours", "Show details", "Download my data",
                    "not a live voice conversation", "Use this device"):
         assert needle in js
+    # P9-I18N split the packs into i18n_catalogue.js; foundation stays in i18n.js.
     i18n = (_ROOT / "mainfiles/frontend/js/shared/i18n.js").read_text()
-    assert "ur:" in i18n and "'rtl'" in i18n and "setLabelOverrides" in i18n
+    catalogue = (_ROOT / "mainfiles/frontend/js/shared/i18n_catalogue.js").read_text()
+    assert "ur:" in catalogue and "'rtl'" in i18n and "setLabelOverrides" in i18n
     page = (_ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text()
     assert "personalization" in page

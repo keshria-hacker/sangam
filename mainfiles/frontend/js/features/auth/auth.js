@@ -13,6 +13,7 @@ import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
 import { initDocumentDraftRecovery, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
+import { t } from '../../shared/i18n.js';
 
 console.log('[Module] auth.js loaded');
 
@@ -499,7 +500,7 @@ export async function initializeAuth() {
   elements.authLoadingRetry.classList.add('hidden');
   elements.authOverlay.setAttribute('aria-labelledby', 'authTitle');
   const registering = status.registration_open;
-  elements.authTitle.textContent = registering ? 'Create your Sangam account' : 'Sign in to Sangam';
+  elements.authTitle.textContent = registering ? t('create_account') : t('sign_in');
   elements.authDescription.textContent = registering
     ? 'Create the local account that protects your providers and conversations.'
     : 'Use your local account to access your providers and conversations.';
@@ -513,7 +514,7 @@ export async function initializeAuth() {
   // submit, not discovered from the first failed submit.
   elements.authPasswordRules?.classList.toggle('hidden', !registering);
   elements.authPassword.autocomplete = registering ? 'new-password' : 'current-password';
-  elements.authSubmit.textContent = registering ? 'Create account' : 'Sign in';
+  elements.authSubmit.textContent = registering ? t('create_account') : t('sign_in');
   elements.authForm.dataset.mode = registering ? 'register' : 'login';
   elements.authForgotLink.classList.toggle('hidden', registering);
   // P7-2b: on a LAN address, pairing is the no-password path in.
@@ -619,7 +620,7 @@ async function submitAuthForm(event) {
       [elements.authUsername, elements.authPassword], err.message);
   } finally {
     elements.authSubmit.disabled = false;
-    elements.authSubmit.textContent = registering ? 'Create account' : 'Sign in';
+    elements.authSubmit.textContent = registering ? t('create_account') : t('sign_in');
   }
 }
 

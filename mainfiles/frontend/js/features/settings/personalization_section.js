@@ -8,6 +8,7 @@ import { apiFetch, apiPost, apiPut } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { speechLocale } from '../../shared/i18n.js';
 
 console.log('[Module] settings/personalization_section.js loaded');
 
@@ -57,8 +58,8 @@ export async function renderPersonalizationSection(container) {
 
     <h4>Your words for buttons</h4>
     <p class="settings-note">Rename core buttons. Leave blank to keep the usual word.
-    Language (Hindi, Urdu and Arabic right-to-left, Spanish — core words) and reply language are in General settings;
-    words outside the core set stay English for now.</p>
+    Language — all 22 scheduled languages of India, with honest coverage — is in Settings › Language;
+    anything not translated yet stays English.</p>
     ${LABEL_WORDS.map(([key, word]) => `<label class="settings-field"><span>${escapeHtml(word)}</span>
       <input data-p-label="${key}" maxlength="40" placeholder="${escapeHtml(word)}"
         value="${escapeHtml((data.label_overrides || {})[key] || '')}"></label>`).join('')}
@@ -159,7 +160,7 @@ export async function renderPersonalizationSection(container) {
     const out = q('[data-p-voice-out]');
     if (!Rec) { out.textContent = 'This browser does not offer voice typing.'; return; }
     const rec = new Rec();
-    rec.lang = ({ hi: 'hi-IN', ur: 'ur-PK', ar: 'ar-SA', es: 'es-ES' })[getSetting('language')] || 'en-IN';
+    rec.lang = speechLocale(getSetting('language') || 'en');
     out.textContent = 'Listening… speak now.';
     rec.onresult = (e) => { out.textContent = `Heard: ${e.results[0][0].transcript}`; };
     rec.onerror = (e) => { out.textContent = `Voice typing stopped: ${e.error}. Nothing was saved.`; };

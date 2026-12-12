@@ -6,6 +6,7 @@
  * - Tools: web search, memory recall, image gen, voice reply, documents, MCP, code tools
  * - Tune: reasoning effort, token cap, temperature, output style, streaming, context %
  */
+import { t } from '../../shared/i18n.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { OUTPUT_STYLE_OPTIONS } from '../../shared/settings_schema.js';
 import { getApiBaseUrl } from '../../shared/http.js';
@@ -918,7 +919,7 @@ export function initPopovers() {
       const levels = getModelReasoningEfforts(getSelectedModel());
       const effort = levels.includes(getReasoningEffort()) ? REASONING_EFFORT_LABELS.get(getReasoningEffort()) : 'automatic';
       const limit = hasLimit ? `${tokens.toLocaleString()} tokens` : 'automatic reply limit';
-      tuneSummary.textContent = `Tune · ${hasLimit ? compact.format(tokens) : 'Auto'}`;
+      tuneSummary.textContent = `${t('tune')} · ${hasLimit ? compact.format(tokens) : 'Auto'}`;
       tuneBtn.title = `Tune generation. ${limit}, temperature ${temperature}${levels.length ? `, reasoning ${effort.toLowerCase()}` : ''}.`;
     };
     updateSummary();

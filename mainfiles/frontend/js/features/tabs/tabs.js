@@ -32,6 +32,7 @@ import {
 } from '../create/document_drafts.js';
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
 import { observeSurface } from '../../shared/surface.js';
+import { t as tr } from '../../shared/i18n.js';
 
 /**
  * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
@@ -42,12 +43,12 @@ import { observeSurface } from '../../shared/surface.js';
  * the wizard's "Look around first" landing target.
  */
 const TOOL_DEFS = {
-  home:      { title: 'Overview',  icon: 'fa-house', desc: 'Continue where you left off, and see what is ready.' },
-  work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did.' },
-  create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio and web pages.' },
-  knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
-  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Reusable tools — skills, tool servers, extensions and prompts.' },
-  settings:  { title: 'Settings',  icon: 'fa-gear',               desc: 'How Sangam looks and works, your models and devices.' },
+  home:      { title: 'Overview', i18nKey: 'overview',  icon: 'fa-house', desc: 'Continue where you left off, and see what is ready.' },
+  work:      { title: 'Work', i18nKey: 'work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did.' },
+  create:    { title: 'Create', i18nKey: 'create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio and web pages.' },
+  knowledge: { title: 'Knowledge', i18nKey: 'knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
+  library:   { title: 'Library', i18nKey: 'library',   icon: 'fa-book',               desc: 'Reusable tools — skills, tool servers, extensions and prompts.' },
+  settings:  { title: 'Settings', i18nKey: 'settings',  icon: 'fa-gear',               desc: 'How Sangam looks and works, your models and devices.' },
 };
 
 /** Old tab ids that are NOT feature ids: destination + section deep links. */
@@ -396,7 +397,7 @@ function openTabPicker(fromEnd = false) {
       ${Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
         <button type="button" data-tab-page="${tool}" title="${esc(def.desc)}"
           data-picker-search="${esc(`${def.title} ${def.desc}`.toLowerCase())}">
-          <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${esc(def.title)}</span>
+          <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${esc(def.i18nKey ? tr(def.i18nKey) : def.title)}</span>
         </button>`).join('')}
       ${current ? groupHtml(current, `In ${GROUP_LABELS[current.dest] || current.dest}`) : ''}
       <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false">
@@ -1006,7 +1007,7 @@ export function openToolTab(tool) {
   // Destination renderers own singleton state, just like feature renderers.
   let tab = openTabs.find((t) => t.tool === dest);
   if (!tab) {
-    tab = { id: `tool-${dest}`, tool: dest, title: def.title, icon: def.icon, mounted: false };
+    tab = { id: `tool-${dest}`, tool: dest, title: def.i18nKey ? tr(def.i18nKey) : def.title, icon: def.icon, mounted: false };
     openTabs.push(tab);
   }
   switchTab(tab.id);

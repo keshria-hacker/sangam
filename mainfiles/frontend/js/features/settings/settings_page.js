@@ -40,6 +40,8 @@ import { renderBudgetsSection } from './budgets.js';
 import { renderPrivacySection } from './privacy.js';
 import { renderProfileSection, renderRetrievalTuningSection } from './preferences_section.js';
 import { renderPersonalizationSection } from './personalization_section.js';
+import { renderLanguageSection } from './language_section.js';
+import { t } from '../../shared/i18n.js';
 import { renderShortcutsSection } from './shortcuts.js';
 import { renderThemeTokensSection } from './theme_tokens.js';
 import { wireSettingsPortability } from './settings_portability.js';
@@ -63,6 +65,9 @@ const CUSTOM_SECTIONS = [
   { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
     description: 'Display name, avatar, bio, change password, default and pinned models.',
     terms: 'profile display name avatar bio password change default model pinned models account' },
+  { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
+    description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
+    terms: 'language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction' },
   { id: 'personalization', category: 'general', label: 'Personalization', render: renderPersonalizationSection,
     description: 'Your variables, button words, folder defaults, task wording, search provider, browser voice, location, styling and your data.',
     terms: 'personalization variables labels rename folder defaults custom css rtl urdu language direction location geolocation browser voice stt tts search provider export import my data download' },
@@ -169,8 +174,8 @@ const CATEGORY_GROUPS = {
   ],
   general: [
     { id: 'basics', label: 'Basics', sections: ['about', 'shortcuts'],
-      schemaKeys: ['language', 'customShortcuts'] },
-    { id: 'personalization', label: 'Personalization', sections: ['personalization', 'profile'] },
+      schemaKeys: ['customShortcuts'] },
+    { id: 'personalization', label: 'Personalization', sections: ['language', 'personalization', 'profile'] },
     { id: 'notifications', label: 'Notifications', sections: ['gotify', 'notify-channels'] },
     { id: 'presets', label: 'Presets', sections: ['presets', 'setup-presets'] },
     { id: 'backups', label: 'Backups', sections: ['backups'] },
@@ -264,7 +269,7 @@ function isChanged(def) {
 
 function catLabel(id) {
   const c = SETTING_CATEGORIES.find((x) => x.id === id);
-  return c ? c.label : id;
+  return c ? t(`cat_${c.id}`) === `cat_${c.id}` ? c.label : t(`cat_${c.id}`) : id;
 }
 
 /** Build the control element for one setting definition. */
@@ -576,7 +581,7 @@ export function renderSettingsPage(bodyEl) {
       // D-P4-A3 (F-P2-05): the count is settings changed from their
       // defaults in this category (e.g. 1 after switching theme) — say
       // so in the tooltip and the button's accessible name, not just "1".
-      b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}"></i><span>${escapeHtml(c.label)}</span>`
+      b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}"></i><span>${escapeHtml(catLabel(c.id))}</span>`
         + (n ? `<span class="sp-cat-count" title="${n} setting${n === 1 ? '' : 's'} changed from default">${n}</span>` : '');
       if (n) b.setAttribute('aria-label', `${c.label} — ${n} setting${n === 1 ? '' : 's'} changed from default`);
       b.addEventListener('click', () => showCategory(c.id));
@@ -864,6 +869,12 @@ export function renderSettingsPage(bodyEl) {
     bodyEl.dataset.spWired = '1';
     document.addEventListener('sangam:settings-changed', () => {
       if (bodyEl.isConnected) renderCats();
+    });
+    // P9-I18N: category names + page title follow the interface language.
+    document.addEventListener('sangam:language-changed', () => {
+      if (!bodyEl.isConnected) return;
+      renderCats();
+      if (!query) titleEl.textContent = catLabel(activeCategory);
     });
   }
 
