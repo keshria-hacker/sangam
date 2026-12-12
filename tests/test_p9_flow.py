@@ -79,7 +79,7 @@ def test_empty_chalk_scene_and_calm_transition():
     # Global reduced-motion block stills flame + stage transition
     # (P9-FIX removed the redundant per-component rules).
     assert "@media(prefers-reduced-motion:reduce){*,*::before,*::after{" \
-        in css.replace(" ", "")
+        in "".join(css.split())
     assert "body[data-reduce-motion] .welcome-flame," \
         "body[data-reduce-motion] .auth-stage--enter" in css
     assert "prefers-reduced-motion: reduce" in welcome  # JS agrees
