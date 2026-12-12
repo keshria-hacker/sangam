@@ -200,6 +200,7 @@ from .api_routes import motion_routes  # noqa: F401
 # Batch 12: importing the module registers all /devqa/* endpoints.
 from .api_routes import devqa_routes  # noqa: F401
 from .api_routes import eval_routes  # noqa: F401 — SG-0718 eval tasks
+from .api_routes import eval_suites_routes  # noqa: F401 — P8-EVAL-1 eval suites/gates/proposals
 from .api_routes import quality_loop_routes  # noqa: F401 — P3-63 agent quality loop
 from .api_routes import output_validation_routes  # noqa: F401 — SG-0475 output validation
 from .api_routes import gotify_routes  # noqa: F401 — P3-66 Gotify push channel

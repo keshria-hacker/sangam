@@ -411,4 +411,12 @@ export async function renderQualityPanel(container) {
       if (resultEl) resultEl.innerHTML = `<p class="settings-hint">Compare failed: ${escapeHtml(err?.message || String(err))}</p>`;
     }
   });
+  // P8-EVAL-1: eval suites panel (suites/runs/gates/proposals) lives
+  // in its own module, rendered below the quality loop.
+  const evalEl = document.createElement('div');
+  evalEl.setAttribute('data-eval-suites', '');
+  container.appendChild(evalEl);
+  import('./evalsuites.js').then((m) => m.renderEvalSuites(evalEl)).catch(() => {
+    evalEl.innerHTML = '<p class="settings-hint">Test suites unavailable.</p>';
+  });
 }
