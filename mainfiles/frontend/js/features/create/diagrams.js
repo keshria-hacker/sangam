@@ -119,58 +119,77 @@ function renderBrandOptions(root, brands) {
 export async function renderDiagramsSection(bodyEl) {
   bodyEl.innerHTML = `
     <div class="diagrams-section">
-      <div class="settings-hint diagrams-onboarding">
-        <strong>Style guide:</strong> one accent color for the one or two things that matter,
-        1px hairlines, no shadows, coordinates on a 4px grid.
-        Import Mermaid, PlantUML, draw.io or Excalidraw below — an import is
-        checked (grid, overlap, clipping, contrast) before it renders, and
-        unparseable lines are reported with line numbers instead of dropped.
+      <div class="diag-canvas">
+        <div class="diag-controls">
+          <p class="diag-start-label">Start with a diagram type, then edit the text. The preview updates as you type.</p>
+          <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
+          <div class="diagrams-type-row">
+            <label>Diagram type
+              <select class="provider-key-input" data-diag-type-chooser aria-label="Diagram type">
+                <option value="">Choose a type…</option>
+              </select>
+            </label>
+            <span class="settings-hint" data-diag-type-use></span>
+          </div>
+          <div class="diagrams-editor-row">
+            <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="10" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
+          </div>
+          <div class="diagrams-editor-actions">
+            <button class="btn-secondary btn-sm" type="button" data-diag-lint>Check diagram</button>
+            <span class="settings-hint">Checks labels and layout rules (lint).</span>
+          </div>
+          <div data-diag-lint-out role="status"></div>
+          <div data-diag-import-out role="status"></div>
+          <details class="diag-group">
+            <summary>Import a diagram</summary>
+            <div class="diagrams-editor-actions">
+              <select class="provider-key-input" data-diag-import-format aria-label="Import format">
+                <option value="mermaid">Mermaid</option>
+                <option value="plantuml">PlantUML</option>
+                <option value="drawio">draw.io</option>
+                <option value="excalidraw">Excalidraw</option>
+              </select>
+              <button class="btn-secondary btn-sm" type="button" data-diag-import-paste>Import pasted source</button>
+              <button class="btn-secondary btn-sm" type="button" data-diag-open-import>Import file</button>
+              <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json,.puml,.plantuml,.txt">
+            </div>
+            <p class="settings-hint">An import is checked (grid, overlap, clipping, contrast) before it renders, and unparseable lines are reported with line numbers instead of dropped.</p>
+          </details>
+          <details class="diag-group">
+            <summary>Brand style</summary>
+            <div class="diagrams-editor-actions">
+              <select class="provider-key-input" data-diag-brand aria-label="Brand"><option value="">Default style</option></select>
+              <button class="btn-secondary btn-sm" type="button" data-diag-apply-brand>Apply brand</button>
+            </div>
+            <div class="diagrams-brand-row">
+              <input type="text" class="provider-key-input" data-diag-brand-name placeholder="Brand name" aria-label="Brand name">
+              <input type="text" class="provider-key-input" data-diag-brand-accent placeholder="#3A7BD5" aria-label="Brand accent color">
+              <button class="btn-secondary btn-sm" type="button" data-diag-brand-create>Create your brand</button>
+            </div>
+            <p class="settings-hint">Style guide: one accent color for the one or two things that matter, 1px hairlines, no shadows, coordinates on a 4px grid.</p>
+          </details>
+        </div>
+        <div class="diag-stage">
+          <div class="diagrams-preview-row">
+            <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
+            <div data-diag-tweaks></div>
+          </div>
+          <div class="diagrams-editor-actions">
+            <button class="btn-primary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
+          </div>
+          <details class="diag-group">
+            <summary>More export options</summary>
+            <div class="diagrams-editor-actions">
+              <button class="btn-secondary btn-sm" type="button" data-diag-export-svg2>Export SVG (standalone)</button>
+              <button class="btn-secondary btn-sm" type="button" data-diag-export-png2>Export PNG (2×)</button>
+            </div>
+            <p class="settings-hint">Standalone exports are rendered by Sangam itself, with style tokens resolved.</p>
+          </details>
+          <div data-diag-text></div>
+        </div>
       </div>
-      <details class="advanced-section"><summary>Advanced: brand style</summary>
-      <div class="diagrams-brand-row">
-        <input type="text" class="provider-key-input" data-diag-brand-name placeholder="Brand name" aria-label="Brand name">
-        <input type="text" class="provider-key-input" data-diag-brand-accent placeholder="#3A7BD5" aria-label="Brand accent color">
-        <button class="btn-secondary btn-sm" type="button" data-diag-brand-create>Create your brand</button>
-      </div>
-      </details>
-      <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
-      <div class="diagrams-type-row">
-        <label>Diagram type
-          <select class="provider-key-input" data-diag-type-chooser aria-label="Diagram type">
-            <option value="">Choose a type…</option>
-          </select>
-        </label>
-        <span class="settings-hint" data-diag-type-use></span>
-      </div>
-      <div class="diagrams-editor-row">
-        <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="6" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
-      </div>
-      <div class="diagrams-editor-actions">
-        <select class="provider-key-input" data-diag-brand aria-label="Brand"><option value="">Default style</option></select>
-        <button class="btn-secondary btn-sm" type="button" data-diag-apply-brand>Apply brand</button>
-        <button class="btn-primary btn-sm" type="button" data-diag-lint>Run lint</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-export-svg2>Export SVG (standalone)</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-export-png2>Export PNG (2×)</button>
-        <select class="provider-key-input" data-diag-import-format aria-label="Import format">
-          <option value="mermaid">Mermaid</option>
-          <option value="plantuml">PlantUML</option>
-          <option value="drawio">draw.io</option>
-          <option value="excalidraw">Excalidraw</option>
-        </select>
-        <button class="btn-secondary btn-sm" type="button" data-diag-import-paste>Import pasted source</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-open-import>Import file</button>
-        <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json,.puml,.plantuml,.txt">
-      </div>
-      <div data-diag-lint-out role="status"></div>
-      <div data-diag-import-out role="status"></div>
-      <div class="diagrams-preview-row">
-        <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
-        <div data-diag-tweaks></div>
-      </div>
-      <div data-diag-text></div>
     </div>`;
 
   const picker = bodyEl.querySelector('[data-diag-picker]');

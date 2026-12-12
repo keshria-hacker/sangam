@@ -159,6 +159,12 @@ export async function renderWritingStudio(bodyEl) {
           few agreement errors, and flags confusion candidates for you to judge.</p>
         <textarea class="provider-key-input writing-textarea" data-ws-polish-input rows="6"
           placeholder="Paste a draft here…" aria-label="Draft to polish"></textarea>
+        <div class="writing-count-row">
+          <span class="settings-hint" data-ws-word-count role="status">0 words · 0 characters</span>
+          <label>Word target (optional)
+            <input type="number" class="provider-key-input" data-ws-word-target min="1" placeholder="500" aria-label="Word target">
+          </label>
+        </div>
         <div class="writing-actions">
           <button class="btn-primary btn-sm" type="button" data-ws-polish-run>Check writing</button>
           <button class="btn-secondary btn-sm" type="button" data-ws-polish-accept-all hidden>Accept all fixes</button>
@@ -315,12 +321,33 @@ export async function renderWritingStudio(bodyEl) {
   // stay fresh. Reject remembers (rule, quote) for this panel session so
   // a re-check after an accept does not resurrect it; an explicit
   // "Check writing" click starts a fresh check and clears the set.
+  // P8-DESIGN-1 word-count control: live, deterministic, no model.
+  // Reading time assumes ~200 words a minute and says so.
+  function updateWordCount() {
+    const text = $('[data-ws-polish-input]').value;
+    const words = (text.match(/\S+/g) || []).length;
+    const target = Number($('[data-ws-word-target]').value) || 0;
+    const mins = words ? Math.max(1, Math.round(words / 200)) : 0;
+    let label = `${words} word${words === 1 ? '' : 's'} · ${text.length} characters`;
+    if (words) label += ` · about ${mins} min to read`;
+    if (target > 0) {
+      label += words >= target
+        ? ` · target reached (${words} of ${target} words)`
+        : ` · ${words} of ${target} words (${target - words} to go)`;
+    }
+    $('[data-ws-word-count]').textContent = label;
+  }
+  $('[data-ws-polish-input]').addEventListener('input', updateWordCount);
+  $('[data-ws-word-target]').addEventListener('input', updateWordCount);
+  updateWordCount();
+
   let polishSuggestions = [];
   let polishDismissed = new Set();
   const polishKey = (s) => `${s.rule}|${s.quote}`;
   const polishVisible = () => polishSuggestions.filter((s) => !polishDismissed.has(polishKey(s)));
 
   function polishRender() {
+    updateWordCount();
     const preview = $('[data-ws-polish-preview]');
     const list = $('[data-ws-polish-list]');
     const acceptAll = $('[data-ws-polish-accept-all]');

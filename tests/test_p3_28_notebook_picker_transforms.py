@@ -305,12 +305,14 @@ async def test_transform_library_seed_idempotent_and_lists_builtins(auth_client)
     resp = await auth_client.get(f"/api/notebooks/{nb}/transform-library")
     assert resp.status_code == 200, resp.text
     items = resp.json()["transforms"]
-    assert [t["key"] for t in items] == ["summarise", "timeline", "faq", "key-claims"]
+    assert [t["key"] for t in items] == ["summarise", "timeline", "faq", "key-claims",
+                                         "study-guide", "flashcards", "quiz",
+                                         "briefing", "mind-map", "data-table"]
     assert all(t["saved"] is False for t in items)
 
     resp = await auth_client.post(f"/api/notebooks/{nb}/transform-library/seed")
     assert resp.status_code == 201, resp.text
-    assert len(resp.json()["created"]) == 4
+    assert len(resp.json()["created"]) == 10
 
     resp = await auth_client.get(f"/api/notebooks/{nb}/transform-library")
     assert all(t["saved"] is True for t in resp.json()["transforms"])

@@ -46,6 +46,13 @@ async function renderCodeAgentView(bodyEl) {
             </select>
           </label>
           <label class="ca-tdd"><input type="checkbox" id="caTdd"> Write the test first <span class="settings-hint">TDD</span></label>
+          <button class="btn-secondary" id="caEstimate" type="button">Estimate cost</button>
+          <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play"></i> Run agent</button>
+          <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
+        </div>
+        <details class="ca-run-options">
+          <summary>Run options</summary>
+          <div class="ca-controls">
           <label class="ca-mode">Mode
             <select id="caMode" class="provider-key-input" aria-label="Run mode">
               <option value="build" selected>Build</option>
@@ -86,10 +93,8 @@ async function renderCodeAgentView(bodyEl) {
             <label><input type="checkbox" data-gate-stage="review"> Review</label>
             <label><input type="checkbox" data-gate-stage="finish"> Finish</label>
           </fieldset>
-          <button class="btn-secondary" id="caEstimate" type="button">Estimate cost</button>
-          <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play"></i> Run agent</button>
-          <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
-        </div>
+          </div>
+        </details>
         <div id="caEstimateOut" class="settings-hint" role="status"></div>
       </div>
       <div class="ca-log" id="caLog">
@@ -117,9 +122,13 @@ async function renderCodeAgentView(bodyEl) {
           <button class="btn-secondary btn-sm" id="caPrDraft" type="button">Draft pull request</button>
         </div>
         <p class="settings-hint" id="caWsStatus" role="status"></p>
-        <div id="caWsTree"></div>
-        <pre class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
-        <pre class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
+        <div class="ca-explorer-grid">
+          <div id="caWsTree"></div>
+          <div>
+            <pre class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
+            <pre class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
+          </div>
+        </div>
         <div id="caGitOut"></div>
       </section>
       <section class="ca-files" aria-label="Workspace files">
@@ -130,8 +139,10 @@ async function renderCodeAgentView(bodyEl) {
           <button class="btn-secondary btn-sm" id="caFilesRefresh" type="button">Refresh files</button>
         </div>
         <p class="settings-hint" id="caFilesStatus" role="status"></p>
-        <div id="caFileTree"></div>
-        <pre class="ca-file-preview hidden" id="caFilePreview" tabindex="0" aria-label="File preview"></pre>
+        <div class="ca-explorer-grid">
+          <div id="caFileTree"></div>
+          <pre class="ca-file-preview hidden" id="caFilePreview" tabindex="0" aria-label="File preview"></pre>
+        </div>
       </section>
       <details class="ca-explore">
         <summary><i class="fa-solid fa-diagram-project"></i> Find code</summary>

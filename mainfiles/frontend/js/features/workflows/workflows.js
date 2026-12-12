@@ -94,25 +94,8 @@ async function openAppForm(bodyEl, workflow) {
 
 export async function renderWorkflowsTab(bodyEl) {
   bodyEl.innerHTML = `
-    <div class="library">
-      <p class="settings-hint">Build step-by-step automations from typed nodes. The code node runs restricted expressions only — no arbitrary code execution. Runs execute in the background; pause, resume, cancel, or redirect them from the runs list below.</p>
-      <section data-workflow-create>
-        <h3>Create workflow</h3>
-        <div class="kn-mem-controls">
-          <input type="text" id="wfName" class="provider-key-input flex-1" placeholder="Workflow name" aria-label="Workflow name">
-          <button class="btn-secondary" id="wfCreateBtn">Create</button>
-          <button class="btn-secondary" id="wfPreviewBtn" type="button">Preview execution order</button>
-          <label class="btn-secondary">Import bundle
-            <input type="file" accept="application/json,.json" id="wfBundleImport" hidden></label>
-        </div>
-        <textarea id="wfDefinition" class="provider-key-input w-full font-mono" rows="12" style="margin-top:var(--space-4)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
-        <div id="wfCreateStatus" class="settings-hint" role="status"></div>
-        <div id="wfPreviewStatus" role="status"></div>
-      </section>
-      <section aria-labelledby="wfTemplatesTitle">
-        <h3 id="wfTemplatesTitle">Templates</h3>
-        <div id="wfTemplates" class="wf-template-grid"><p class="settings-hint">Loading templates…</p></div>
-      </section>
+    <div class="library workflows-canvas-first">
+      <p class="settings-hint">Build step-by-step automations from typed nodes. Open a workflow's canvas to drag nodes and connect them. Runs execute in the background; pause, resume, cancel, or redirect them from the runs list below.</p>
       <section>
         <h3>Your workflows</h3>
         <div id="wfList" class="kn-mem-list"></div>
@@ -124,10 +107,33 @@ export async function renderWorkflowsTab(bodyEl) {
         <h3 id="wfCanvasTitle">How workflows work</h3>
         <div id="wfCanvas"><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result. Nodes (17): text, transform, retrieve, memory_save, http_fetch, llm, agent, tool, code, condition, loop, crawl, extract, prompt_transform, human_input, skill, note (why this step exists). Every edit keeps the previous version — History restores it. Bundle shares a workflow as a file with no keys inside. Runs are idempotent by key; resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p></div>
       </section>
-      <section aria-labelledby="wfExternalTitle">
-        <h3 id="wfExternalTitle">Your graph server</h3>
-        <div id="wfExternal"><p class="settings-hint">Checking…</p></div>
+      <section aria-labelledby="wfTemplatesTitle">
+        <h3 id="wfTemplatesTitle">Start from a template</h3>
+        <div id="wfTemplates" class="wf-template-grid"><p class="settings-hint">Loading templates…</p></div>
       </section>
+      <details class="diag-group" data-workflow-create-details>
+        <summary>Create from JSON (advanced)</summary>
+        <section data-workflow-create>
+          <h3>Create workflow</h3>
+          <div class="kn-mem-controls">
+            <input type="text" id="wfName" class="provider-key-input flex-1" placeholder="Workflow name" aria-label="Workflow name">
+            <button class="btn-secondary" id="wfCreateBtn">Create</button>
+            <button class="btn-secondary" id="wfPreviewBtn" type="button">Preview execution order</button>
+            <label class="btn-secondary">Import bundle
+              <input type="file" accept="application/json,.json" id="wfBundleImport" hidden></label>
+          </div>
+          <textarea id="wfDefinition" class="provider-key-input w-full font-mono" rows="12" style="margin-top:var(--space-4)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
+          <div id="wfCreateStatus" class="settings-hint" role="status"></div>
+          <div id="wfPreviewStatus" role="status"></div>
+        </section>
+      </details>
+      <details class="diag-group">
+        <summary>Your graph server</summary>
+        <section aria-labelledby="wfExternalTitle">
+          <h3 id="wfExternalTitle">Your graph server</h3>
+          <div id="wfExternal"><p class="settings-hint">Checking…</p></div>
+        </section>
+      </details>
       <section aria-labelledby="wfRunsTitle">
         <h3 id="wfRunsTitle">Workflow runs</h3>
         <div id="wfRuns" class="kn-mem-list"><p class="settings-hint">Loading recent runs…</p></div>
@@ -382,7 +388,7 @@ async function loadWorkflows(bodyEl) {
     if (!box.isConnected || state.listRequest !== request) return;
     const items = data.workflows || [];
     if (!items.length) {
-      box.innerHTML = '<p class="settings-hint">No workflows yet. Start from a ready-made template, or create one above.</p><button class="btn-primary btn-sm" id="wfStartTemplate" type="button">Start from a template</button>';
+      box.innerHTML = '<p class="settings-hint">No workflows yet. Start from a ready-made template below, or create one from JSON.</p><button class="btn-primary btn-sm" id="wfStartTemplate" type="button">Start from a template</button>';
       box.querySelector('#wfStartTemplate')?.addEventListener('click', () => {
         bodyEl.querySelector('#wfTemplates')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });

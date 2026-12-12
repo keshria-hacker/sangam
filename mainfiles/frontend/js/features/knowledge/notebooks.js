@@ -288,7 +288,7 @@ async function openNotebook(bodyEl, nbId) {
         </div>
         <div class="kn-mem-controls">
           <strong>Built-in transforms</strong>
-          <span class="settings-hint">Summarise, timeline, FAQ, key claims — one click runs one and saves the result as a note.</span>
+          <span class="settings-hint">Summarise, timeline, FAQ, key claims, study guide, flashcards, quiz, briefing, mind map, data table — one click runs one and saves the result as a note.</span>
           <button class="btn-secondary btn-sm" id="nbSeedLibraryBtn">Seed built-ins</button>
         </div>
         <div id="nbTransformLibrary" class="kn-mem-list"></div>

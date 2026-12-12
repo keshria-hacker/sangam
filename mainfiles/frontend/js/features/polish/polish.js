@@ -30,7 +30,7 @@ async function openSearchOverlay(query, focus) {
   overlay.dataset.searchOverlay = '';
   overlay.innerHTML = `
     <div class="auth-card search-overlay-card" role="dialog" aria-modal="true" aria-label="Search results">
-      <div style="display:flex;gap:.5rem;align-items:center">
+      <div style="display:flex;gap:var(--space-4);align-items:center">
       <div class="search-overlay-row">
         <input class="provider-key-input" data-search-q value="${escapeHtml(query)}"
                aria-label="Search query">

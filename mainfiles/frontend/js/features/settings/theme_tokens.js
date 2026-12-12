@@ -98,26 +98,26 @@ function slugify(name) {
 // pure #000 surfaces, not a new theme mode, so saved themes, import/
 // export and the contrast guard all keep working unchanged.
 const THEME_PRESETS = [
-  { id: 'sangam-dark', label: 'Sangam Dark', theme: 'dark', accent: 'amber',
+  { id: 'sangam-dark', description: 'Warm dark, the everyday default.', label: 'Sangam Dark', theme: 'dark', accent: 'amber',
     tokens: {}, swatches: ['#171512', '#221E19', '#D99A62', '#F2EAD9'] },
-  { id: 'paper-light', label: 'Paper Light', theme: 'light', accent: 'amber',
+  { id: 'paper-light', description: 'Warm paper white for bright rooms.', label: 'Paper Light', theme: 'light', accent: 'amber',
     tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#96501A', '#2B2118'] },
-  { id: 'oled-black', label: 'OLED true black', theme: 'dark', accent: 'teal',
+  { id: 'oled-black', description: 'True black surfaces, easy on OLED screens.', label: 'OLED true black', theme: 'dark', accent: 'teal',
     tokens: { '--bg-base': '#000000', '--bg-surface': '#000000',
       '--bg-elevated': '#0A0A0A', '--bg-elevated-2': '#111111',
       '--bg-elevated-3': '#161616', '--bg-hover': '#1A1A1A',
       '--bg-active': '#222222', '--code-block-bg': '#000000',
       '--border-soft': '#262626', '--border': '#333333' },
     swatches: ['#000000', '#0A0A0A', '#72DEC8', '#FFFFFF'] },
-  { id: 'midnight', label: 'Midnight', theme: 'dark', accent: 'blue',
+  { id: 'midnight', description: 'Deep blue dark for late work.', label: 'Midnight', theme: 'dark', accent: 'blue',
     tokens: { '--bg-base': '#0B1220', '--bg-surface': '#101A2E',
       '--bg-elevated': '#16233C', '--bg-elevated-2': '#1C2C4A' },
     swatches: ['#0B1220', '#16233C', '#8EC0FF', '#E8EEF7'] },
-  { id: 'warm-sepia', label: 'Warm Sepia', theme: 'light', accent: 'amber',
+  { id: 'warm-sepia', description: 'Soft cream light, gentle on the eyes.', label: 'Warm Sepia', theme: 'light', accent: 'amber',
     tokens: { '--bg-base': '#F7EFE3', '--bg-surface': '#FDF8EF',
       '--bg-elevated': '#FFFFFF', '--bg-elevated-2': '#F1E4D0' },
     swatches: ['#F7EFE3', '#FFFFFF', '#96501A', '#3A2A1A'] },
-  { id: 'high-contrast', label: 'High contrast', theme: 'contrast', accent: 'blue',
+  { id: 'high-contrast', description: 'Strongest contrast for readability.', label: 'High contrast', theme: 'contrast', accent: 'blue',
     tokens: {}, swatches: ['#000000', '#1A1A1A', '#8EC0FF', '#FFFFFF'] },
 ];
 const QUICK_CORNERS = [
@@ -164,6 +164,7 @@ export function renderThemeTokensSection(container) {
       <div class="studio-row">
         <button type="button" class="btn-secondary btn-sm" data-export-current-download>Download current theme</button>
         <button type="button" class="btn-secondary btn-sm" data-export-current-copy>Copy current theme</button>
+        <button type="button" class="btn-secondary btn-sm" data-export-dtcg>Download design tokens (DTCG)</button>
         <button type="button" class="btn-secondary btn-sm" data-import-file-btn>Import from file…</button>
         <input type="file" accept=".json,application/json" data-import-file hidden>
       </div>
@@ -691,10 +692,15 @@ export function renderThemeTokensSection(container) {
         ${THEME_PRESETS.map((preset) => `
           <button type="button" class="sg-preset-card" data-theme-preset="${preset.id}"
             aria-pressed="${presetIsCurrent(preset)}">
-            <span class="sg-preset-swatches" aria-hidden="true">
-              ${preset.swatches.map((c) => `<span style="background:${c}"></span>`).join('')}
+            <span class="sg-preset-preview" aria-hidden="true" style="background:${preset.swatches[0]}">
+              <span class="sg-preset-preview-panel" style="background:${preset.swatches[1]}">
+                <span class="sg-preset-preview-line" style="background:${preset.swatches[3]}"></span>
+                <span class="sg-preset-preview-line sg-preset-preview-line-short" style="background:${preset.swatches[3]}"></span>
+                <span class="sg-preset-preview-btn" style="background:${preset.swatches[2]};color:${preset.swatches[0]}">Button</span>
+              </span>
             </span>
             <span class="sg-preset-label">${escapeHtml(preset.label)}</span>
+            <span class="sg-preset-desc">${escapeHtml(preset.description || '')}</span>
             ${presetIsCurrent(preset) ? '<span class="kn-chip">Current</span>' : ''}
           </button>`).join('')}
       </div>
@@ -767,6 +773,24 @@ export function renderThemeTokensSection(container) {
     } catch {
       showImportStatus('Could not copy — your browser blocked clipboard access.', true);
     }
+  });
+  wrap.querySelector('[data-export-dtcg]').addEventListener('click', () => {
+    // P8-DESIGN-1: DTCG-format design tokens ($value/$type, grouped)
+    // from the effective values, for use in other design tools.
+    const groups = {};
+    for (const token of THEME_TOKENS) {
+      const value = effectiveValue(token.name);
+      if (!value) continue;
+      const group = groups[token.group] || (groups[token.group] = {});
+      group[token.name.replace(/^--/, '')] = {
+        $value: value,
+        $type: token.kind === 'color' ? 'color' : 'dimension',
+        $description: token.description || token.label,
+      };
+    }
+    downloadText(JSON.stringify({ sangam: groups }, null, 2),
+      'sangam-design-tokens.json', 'application/json');
+    showToast({ type: 'success', title: 'Design tokens downloaded' });
   });
   const importFile = wrap.querySelector('[data-import-file]');
   wrap.querySelector('[data-import-file-btn]').addEventListener('click', () => importFile.click());

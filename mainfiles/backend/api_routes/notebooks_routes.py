@@ -1422,7 +1422,9 @@ async def list_notebook_transforms(
 
 # ------------------------------------------------- built-in transform library
 # P3-28 (#31 open-notebook, ADAPT): named, reusable content
-# transformations (summarise, extract timeline, FAQ, key claims) as
+# transformations (summarise, timeline, FAQ, key claims, plus the
+# P8-DESIGN-1 studio outputs: study guide, flashcards, quiz, briefing,
+# mind-map outline, data table) as
 # prompt templates. Seeded into the notebook's own saved transforms
 # on demand — the library itself stores no rows, so a notebook that
 # never seeds it gains nothing, and seeding twice is a no-op.
@@ -1447,6 +1449,40 @@ BUILTIN_TRANSFORMS: tuple[dict[str, str], ...] = (
      "prompt": "List the key claims made in the sources below, one per "
                "line, each followed by the evidence the source gives for "
                "it. Flag any claim the sources do not support."},
+    {"key": "study-guide",
+     "name": "Study guide",
+     "prompt": "Write a study guide from the sources below: the main "
+               "topics in order, the key points under each, and the terms "
+               "a learner must know with a one-line meaning each. Use "
+               "only facts from the sources."},
+    {"key": "flashcards",
+     "name": "Flashcards",
+     "prompt": "Make flashcards from the sources below. One card per "
+               "block, formatted exactly as 'Q: <question>' then "
+               "'A: <short answer>'. Cover the important facts only; "
+               "do not invent facts."},
+    {"key": "quiz",
+     "name": "Quiz",
+     "prompt": "Write a short quiz from the sources below: numbered "
+               "questions first, then an 'Answers' section at the end. "
+               "Every answer must be supported by the sources."},
+    {"key": "briefing",
+     "name": "Briefing",
+     "prompt": "Write a briefing document from the sources below: "
+               "purpose in one sentence, what matters most, risks or "
+               "open questions, and suggested next steps. Ground every "
+               "claim in the sources and flag anything unsupported."},
+    {"key": "mind-map",
+     "name": "Mind map outline",
+     "prompt": "Turn the sources below into a mind-map outline: one "
+               "central topic line, then indented branches and "
+               "sub-branches as a markdown list. Keep labels short and "
+               "use only concepts from the sources."},
+    {"key": "data-table",
+     "name": "Data table",
+     "prompt": "Extract the structured facts from the sources below "
+               "into a markdown table with clear column headings. Leave "
+               "a cell empty rather than guessing a value."},
 )
 
 
