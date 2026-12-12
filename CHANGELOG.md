@@ -5,7 +5,7 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
-### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
+### Phase 8 — Close the gaps + UI perfection (2026-12-12; complete)
 
 - **P8-FIX-3 (`adf0c700`):** design/CSS drift, /api/version dedup, smoke 154 + tabs 368 restored.
 - **P8-FIX-2 (`70de3f02`):** recall ladder, project-memory boundary, export/websearch/upload fixes.

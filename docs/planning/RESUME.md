@@ -5662,7 +5662,7 @@ pick, push (fresh explicit instruction only; last push `f07edee4`).
 The 4 Partials stay Partial.
 
 
-## Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
+## Phase 8 — Close the gaps + UI perfection (2026-12-12; COMPLETE)
 
 Abhishek chose keep building gaps + UI perfection in real Sangam; no packaging; demo rejected as direction only. Everything analyzed overnight is in scope (93 projects, big products, big-four inventories, Open WebUI checklist, UI audit): each row ends BUILT / ALREADY PERFECT / CLOSED with reason / FLAGGED / BLOCKED. Queue: `~/workspace/sangam-phase8/QUEUE.md`; plan: `~/workspace/sangam-phase8/plan.md`.
 
@@ -5715,3 +5715,5 @@ Abhishek chose keep building gaps + UI perfection in real Sangam; no packaging; 
 - **P8-FIX-2 (`70de3f02`)**: recall ladder scope-arg TypeError fixed, SG-0363 project boundary restored (automatic project recall/extraction removed; scoped records via API/explicit recall), memory export/websearch/upload regressions fixed. Merged 111 passed + 1 timeout artifact proven standalone; worker clarification 95 + behaviour 26 passed. Counts 729/4/0, local only.
 
 - **P8-FIX-3 (`adf0c700`)**: CSS/design drift fixed (reduced-motion 1 block, duplicate rules removed, gzip tripwire justified 65k, note node catalogue), tab-picker search bug fixed, duplicate /api/version removed (Ollama superset payload), ARCH §3.4 complete, smoke 154 PASS + tabs 368 PASS restored. Merged 18 passed, frontend 146/146. Counts 729/4/0, local only.
+
+- **Phase 8 COMPLETE (2026-12-12)**: 18 batches + 3 milestone-fix batches landed locally, HEAD `9a4f98fe` before this record, 674 ahead, counts 729/4/0. Queue final: 2,136 analyzed rows = 808 BUILT / 777 ALREADY PERFECT / 504 CLOSED with reason / 0 REMAINING / 27 FLAGGED (voice cloning, FaceSwap, own-app analytics, OS tweaking — Abhishek decisions) / 20 BLOCKED (SG-0676 realtime voice, device legs). Milestone at `239e3172`: suite reconciled 5,944 passed-equivalent / 47 genuine / 112 skipped; all 47 fixed in FIX-1/2/3 and delta-verified (185 passed wave-3+formerly-failing, smoke 154, tabs 368, fresh-DB 30/30, frontend 146/146, slop 0 FAIL/1 WARN, Chromium data-filled 20/20). Routes 1289, modules 109, tables 180, Alembic 61, frontend 146, test files 386, Settings 12×31. Local only, no push; packaging off; white-box/black-box still gated on approval.
