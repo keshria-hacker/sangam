@@ -368,6 +368,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `email_routes.py` | Email (Phase 7 P7-9): IMAP accounts/sync, folders/messages/attachments, triage, reply drafts, explicit confirmed send (`/email/*`) |
 | `gateway_v1_routes.py` | ONE SANGAM KEY gateway (Phase 7 P7-4): OpenAI-compatible `/v1/models`, `/v1/models/{id}`, `/v1/chat/completions`, `/v1/embeddings` at app root (outside `/api`, so no §13.2 rows for `/v1/*`), PAT-auth + budget-checked; `/gateway/info` + `PUT /gateway/aliases` are the §13.2 rows |
 | `polish_routes.py` | Polish cluster (Phase 7 P7-17): notify ingress (`/notify`), public OpenSearch description (`/opensearch.xml`), focus search (`/search`, `/search/focus-presets`), group chats (`/group-chats/*`), podcast studio (`/podcasts/*`) |
+| `mcp_catalogue_routes.py` | Tool-server catalogue (Phase 8 P8-BIG-1): local curated catalogue, disabled-by-default adds, hash-pinned exact command/URL approval, launcher allowlist, encrypted env secrets never returned |
 | `tools_routes.py` | Programmatic + OpenAPI tools (Phase 7 P7-12): sandboxed programmatic tool calling (`/tools/programmatic/*`), OpenAPI tool-server import/test/call (`/tools/openapi/servers/*`) |
 | `preferences_routes.py` | Settings/theme/chat perfection (Phase 7 P7-11b): auto title/tags, ghost completion, profile, retrieval tuning/preview (`/chats/{id}/auto-title-tags`, `/composer/complete`, `/user/profile`, `/knowledge/retrieval-*`) |
 | `ledger_routes.py` | New-idea ledgers (Phase 7 P7-18): proof ledger + audit export, egress catalogue/events/preflight, calibrated abstention, self-improvement proposals (`/ledgers/*`) |
@@ -1684,6 +1685,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/workflows/{workflow_id}/app/run` | Yes | Run a workflow from its App Mode form (202) (Phase F P3-76) |
 | POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-changed` | Yes | Partial re-execution: re-run only nodes whose fingerprint changed since the given run (202) (Phase F P3-76) |
 | POST | `/api/workflows/{id}/webhook` | Yes | Webhook trigger, token-authenticated (Phase 3) |
+| GET | `/api/mcp-catalogue` | Yes | Local curated tool-server catalogue (no remote registry) (Phase 8 P8-BIG-1) |
+| GET | `/api/mcp-servers` | Yes | List caller's tool servers; secrets never returned (Phase 8 P8-BIG-1) |
+| POST | `/api/mcp-servers/from-catalogue` | Yes | Add catalogue tool server disabled pending exact-command approval (Phase 8 P8-BIG-1) |
+| POST | `/api/mcp-servers` | Yes | Add custom tool server disabled pending approval (Phase 8 P8-BIG-1) |
+| PUT | `/api/mcp-servers/{server_id}` | Yes | Edit tool server; command/URL change disables and disconnects (Phase 8 P8-BIG-1) |
+| POST | `/api/mcp-servers/{server_id}/enable` | Yes | Approve exact hash-pinned command/URL and enable/connect (Phase 8 P8-BIG-1) |
+| POST | `/api/mcp-servers/{server_id}/disable` | Yes | Disable and disconnect tool server (Phase 8 P8-BIG-1) |
+| DELETE | `/api/mcp-servers/{server_id}` | Yes | Delete tool server (Phase 8 P8-BIG-1) |
 | POST | `/api/media-jobs` | Yes | Create a media worker job, runs in background (Phase 4); the job result records the engine recipient (`recipient`, per-stage `recipient` + top-level `recipients` for pipelines) on every terminal path (SG-0139); video kinds (P1 vision cluster, SG-0696/0697): `video_frames` (ffprobe probe + timestamped frame inventory, frames saved as image media attachments) and `video_summary` (frames + audio-track transcript via staged STT + deterministic extractive summary; frames are merged into the result before transcription, so a no-engine failure still preserves them) |
 | GET | `/api/media-jobs` | Yes | List media jobs (Phase 4) |
 | GET | `/api/media-jobs/{id}` | Yes | Poll one media job (Phase 4) |
@@ -1790,6 +1799,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/agents/{id}/knowledge-sources` | Yes | List a custom agent's attached knowledge sources (P1 workspace-features, SG-0720) |
 | POST | `/api/agents/{id}/knowledge-sources` | Yes | Attach a caller-owned file, project, or notebook to a custom agent (P1 workspace-features, SG-0720); idempotent re-attach returns the existing row |
 | DELETE | `/api/agents/{id}/knowledge-sources/{source_id}` | Yes | Detach a knowledge source from a custom agent (P1 workspace-features, SG-0720) |
+| POST | `/api/agents/{id}/delegate` | Yes | Delegate a task to a saved agent in the background (202; same loop/budgets/approvals, notification on finish) (Phase 8 P8-BIG-1) |
+| GET | `/api/delegated-runs` | Yes | List delegated background agent runs for the caller (Phase 8 P8-BIG-1) |
 | GET | `/api/agent-templates` | Yes | List curated agent templates, optionally filtered by division (Phase 3 P3-13) |
 | GET | `/api/agent-templates/{slug}` | Yes | One agent template with its composed system prompt (Phase 3 P3-13) |
 | POST | `/api/agent-templates/{slug}/instantiate` | Yes | Create a custom agent from a template; idempotent by agent name (Phase 3 P3-13) |
@@ -2514,6 +2525,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | GET | `/api/notify` | Yes | The caller's externally-posted notifications, newest first. (Phase 7 P7-17) |
 | POST | `/api/notify` | Yes | Post one notification into the caller's inbox. (Phase 7 P7-17) |
 | GET | `/api/opensearch.xml` | **No** (public/token-gated) | Opensearch description (Phase 7 P7-17) |
+| GET | `/api/opensearch-suggest` | Session cookie if present | Browser search suggestions from caller chat titles only; anonymous empty (Phase 8 P8-BIG-1) |
 | GET | `/api/podcasts` | Yes | List podcasts (Phase 7 P7-17) |
 | POST | `/api/podcasts` | Yes | Create podcast (Phase 7 P7-17) |
 | GET | `/api/podcasts/profiles` | Yes | Podcast profiles (Phase 7 P7-17) |
@@ -2794,6 +2806,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `improvement_proposals` | `mainfiles/backend/ledgers.py` |
 | `integration_post_attempts` | `mainfiles/backend/automation_integrations.py` |
 | `ledger_state` | `mainfiles/backend/ledgers.py` |
+| `mcp_servers` | `mainfiles/backend/mcp_catalogue.py` |
 | `media_jobs` | `mainfiles/backend/models.py` |
 | `memory_entities` | `mainfiles/backend/memory/graph.py` |
 | `memory_entity_aliases` | `mainfiles/backend/memory/graph.py` |
@@ -2884,7 +2897,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_runs` | `mainfiles/backend/models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 162 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 163 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3099,14 +3112,14 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1082 `/api` routes** (§13.2 rows, 904 → 1057 → 1082, 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **101 route
-modules**, **162 tables**, **51 Alembic revisions** (single head
-`p718a1b2c3d4`), **364 test files**, **137 frontend JS modules**,
+**1093 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **102 route
+modules**, **163 tables**, **52 Alembic revisions** (single head
+`p8big1a2b3c4`), **366 test files**, **138 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 29 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
-frontend 137/137, fresh-DB 30/30, isolated gates/Alembic/drift/
+frontend 138/138, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
 here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
 deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill

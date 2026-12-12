@@ -5097,3 +5097,8 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
 ## Phase 8 P8-UI-1 — plain-language shell (2026-12-12; HEAD `97722915`)
 
 Plain labels across shell/nav/palette/settings section labels with internal ids preserved and old terms as search keywords; Work grouped 6 primary + More; picker current-workspace-first with All features expander + search; palette All features/Search everything modes; shared `shared/disclosure.js` Show-details primitive; comfort hit areas. Evidence `~/workspace/sangam-phase8/evidence/P8-UI-1.md`. Merged: isolated 16 passed, frontend 138/138, slop 0 FAIL/1 WARN; worker Chromium probe 18/18. Counts 729/4/0, local only.
+
+
+## Phase 8 P8-BIG-1 — big-product surfaces (2026-12-12; HEAD `3e13c6b3`)
+
+MCP catalogue (local curated, approval/hash/launcher/security model), canvas beside chat, delegate surface, code-agent guarantee strengthening, OpenSearch suggestions, agent egress. Evidence `~/workspace/sangam-phase8/evidence/P8-BIG-1.md`. Merged focused+gate+drift 26 passed; routes 1093, modules 102, tables 163, Alembic 52 (`p8big1a2b3c4`), frontend 138. Counts 729/4/0.

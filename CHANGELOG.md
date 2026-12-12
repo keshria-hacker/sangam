@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-BIG-1 (`3e13c6b3`):** tool-server catalogue with exact-command approval and encrypted secrets, canvas beside chat, delegate-a-task background agents, stronger code-agent test guarantee, browser search suggestions from own chats, agent-run egress recording. Routes 1082→1093; Alembic 52. Verified merged 26 passed + Chromium probe 7/7.
 - **P8-UI-1 (`97722915`):** plain-language shell (Activity, Quality & checks, Appearance, Saved outputs, Tool servers; old terms remain searchable), grouped Work navigation (6 + More), current-workspace-first feature picker with All features search/expander, palette workspace hints, shared Show-details progressive disclosure, comfortable 40/44px navigation targets. No destination removed; ids/deep links preserved. Verified: isolated 16 passed, frontend 138/138, slop 0 FAIL, Chromium probe 18/18. Counts unchanged **729/4/0**, local only, no packaging/push.
 
 ### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-18 + P7-11b + P7-UI-1/2 landed, P7-19 surfaces verified)
