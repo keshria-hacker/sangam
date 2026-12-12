@@ -362,7 +362,14 @@ def test_docs_table_matches_live_routes():
     # retrieval/change-password (7), ledgers proof/egress/abstention/
     # improvement (18) — pin moves 1057 -> 1082; rows land in the
     # P7-19 surfaces/docs milestone.
-    assert len(live) == 1289, f"expected 1289 live routes, found {len(live)}"
+    # P9-FIX delta (2026-12-13): +5 routes post-milestone — P9-EXIST
+    # POST /api/artifacts/{}/export, POST /api/code-agent/workspace/file,
+    # POST /api/code-agent/workspace/run; P9-AUTO POST
+    # /api/workflows/test-node, POST /api/workflows/ai-assist — pin
+    # moves 1289 -> 1294; the 5 §13.2 rows land with the coordinator's
+    # ARCHITECTURE.md consolidation (table pin below stays 1289 until
+    # then, so the missing-rows assertion reports exactly those 5).
+    assert len(live) == 1294, f"expected 1294 live routes, found {len(live)}"
     # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
@@ -488,8 +495,8 @@ def test_ia_counts_match_architecture():
     # arrangement — the doc update is the coordinator's.
     expected = {
         "top_level_destinations": 5,
-        "feature_tabs": 27,
-        "work_sections": 10,
+        "feature_tabs": 28,
+        "work_sections": 11,
         "create_subviews": 9,
         "knowledge_sections": 12,
         "library_tabs": 5,
@@ -524,8 +531,14 @@ def test_ia_counts_match_architecture():
         # NOTE (P7-11b/P7-19): settings custom sections 27 -> 29
         # (Profile & password + Retrieval tuning), frontend_js_files
         # 134 -> 137 (composer triggers/ghost + preferences section).
-        "settings_custom_sections": 31,
-        "frontend_js_files": 146,
+        # NOTE (P9-FIX delta, 2026-12-13): feature_tabs 27 -> 28 and
+        # work_sections 10 -> 11 (P9-EXIST Automations section/tab),
+        # settings custom sections 31 -> 33 (P9-I18N Language +
+        # P9-WELCOME Background artwork), frontend_js_files 146 -> 151
+        # (i18n/welcome/flow/exist/auto/agent-live modules);
+        # ARCHITECTURE.md §4.2 update is the coordinator's consolidation.
+        "settings_custom_sections": 33,
+        "frontend_js_files": 151,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

@@ -65,8 +65,7 @@ def test_every_data_pref_css_gate_targets_existing_markup():
             continue
         selector = line.split("{")[0]
         for cls in re.findall(r"\.([a-zA-Z][\w-]*)", selector):
+            # class defined only in CSS but never rendered = dead gate
             if cls not in frontend and cls not in css.split(selector)[0][-2000:]:
-                # class defined only in CSS but never rendered = dead gate
-                if cls not in frontend:
-                    dead.append((cls, line.strip()[:110]))
+                dead.append((cls, line.strip()[:110]))
     assert not dead, f"data-pref gates target unrendered classes: {dead}"

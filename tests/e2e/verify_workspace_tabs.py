@@ -6055,9 +6055,15 @@ def verify_model_fit_recovery(page, url):
 
 def verify_writing_preview_ordering(page, url):
     page.goto(url)
+    # Shell mirrors index.html (tab-strip/tab/tab-list): without the
+    # classes the tool tab stretches to its 180px max-width while its
+    # content ends ~125px, so a centre click lands in the close
+    # button's enlarged hit area (P9-UI floor) and opens the close
+    # dialog instead of switching tabs — a harness geometry artifact,
+    # not the real flex tab-list layout.
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
-        <div id="tabStrip" role="tablist"><div id="mainTab" role="tab" data-tab-id="main">Chat</div>
-        <div id="toolTabList"></div><button id="tabAdd">+</button></div><div id="chatView"></div>
+        <div id="tabStrip" class="tab-strip" role="tablist"><div id="mainTab" class="tab" role="tab" data-tab-id="main">Chat</div>
+        <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div><div id="chatView"></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
         <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
     page.evaluate('''async () => {

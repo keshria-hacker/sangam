@@ -318,7 +318,7 @@ def test_event_trigger_create_and_bad_trigger_refused(client):
 
 
 def _mock_model(monkeypatch, reply):
-    import backend.llm as llm
+    from backend import llm
 
     async def fake_default(db, user_id=None):
         return "mock-model"
@@ -358,7 +358,7 @@ def test_ai_explain_and_no_model_honest(client, monkeypatch):
     assert r.status_code == 200, r.text
     assert "shouts" in r.json()["explanation"]
 
-    import backend.llm as llm
+    from backend import llm
 
     async def no_model(db, user_id=None):
         return None

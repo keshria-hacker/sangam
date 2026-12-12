@@ -199,9 +199,8 @@ def _fake_http(monkeypatch, body=b"<html><body>DEDUP-PAGE-TEXT</body></html>"):
             return FakeResp()
 
         # P9-BACKEND: capped fetches stream (client.stream + aiter_bytes).
-        def stream(self, method, url, headers=None):
+        def stream(self, *_args, **_kwargs):
             resp = FakeResp()
-            client = self
 
             class _Stream:
                 async def __aenter__(self):

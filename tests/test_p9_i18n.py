@@ -115,7 +115,7 @@ def test_picker_and_surfaces_are_wired():
     html = (_ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
     assert html.count("data-i18n") >= 70
     for key in ("welcome_title", "message_sangam", "new_chat", "sign_out", "username"):
-        assert f'data-i18n' in html and key in html, key
+        assert 'data-i18n' in html and key in html, key
     css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     for script in ("devanagari", "bengali", "tamil", "telugu", "kannada",
                    "malayalam", "gujarati", "gurmukhi", "odia", "nastaliq", "olchiki"):
@@ -193,6 +193,6 @@ assert(m.formatDate(new Date('2026-12-12T00:00:00Z')).length > 4, 'date format')
 assert(m.speechLocale('pa') === 'pa-IN', 'speech locale');
 console.log('i18n runtime OK');
 """, encoding="utf-8")
-    out = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60)
+    out = subprocess.run([node, str(script)], check=False, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert "i18n runtime OK" in out.stdout

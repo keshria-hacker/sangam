@@ -50,14 +50,14 @@ def test_surface_layer_names_unnamed_controls():
 def test_one_name_per_thing_in_shell_copy():
     index = _read("index.html")
     # Sign in pairs with Sign out (was Sign in / Logout / Log out).
-    assert "> Sign out" in index
+    assert '<span data-i18n="sign_out">Sign out</span>' in index
     assert "> Logout" not in index
     auth = _read("js/features/auth/auth.js")
     assert "title: 'Sign out?'" in auth
     assert "confirmLabel: 'Sign out'" in auth
     # Profile menu entries name their actual destinations.
     assert "Privacy &amp; data" in index
-    assert "> Settings" in index
+    assert '<span data-i18n="settings">Settings</span>' in index
     assert "Account Settings" not in index
     # The rail is gone; no copy may send users to it.
     for rel in ("index.html", "js/features/tabs/tabs.js"):

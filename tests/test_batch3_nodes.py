@@ -141,7 +141,7 @@ async def test_crawl_same_host_only(monkeypatch):
             return FakeResp(pages[url])
 
         # P9-BACKEND: capped fetches stream (client.stream + aiter_bytes).
-        def stream(self, method, url, headers=None):
+        def stream(self, _method, url, **_k):
             resp = FakeResp(pages[url])
 
             class _Stream:

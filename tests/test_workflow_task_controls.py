@@ -126,6 +126,19 @@ _SLOW_DEF = {
 }
 
 
+class _StreamResp:
+    """Streaming httpx response stand-in (P9-BACKEND capped fetch:
+    ``client.stream(...)`` + ``resp.aiter_bytes()``)."""
+
+    def __init__(self, content: bytes):
+        self.status_code = 200
+        self.headers: dict = {}
+        self.content = content
+
+    async def aiter_bytes(self):
+        yield self.content
+
+
 class _SlowClient:
     """httpx stand-in: one slow GET, counted, then a 200 page."""
 
@@ -145,6 +158,22 @@ class _SlowClient:
         await asyncio.sleep(4)
         return MagicMock(status_code=200, content=b"slow page")
 
+    def stream(self, *_a, **_k):
+        # The delay lives in __aenter__ so the run stays mid-flight
+        # (pause/cancel land during the fetch, as with .get() before).
+        client = self
+
+        class _Stream:
+            async def __aenter__(self):
+                type(client).calls += 1
+                await asyncio.sleep(4)
+                return _StreamResp(b"slow page")
+
+            async def __aexit__(self, *a):
+                return False
+
+        return _Stream()
+
 
 class _OkClient:
     """httpx stand-in: immediate 200 page, counted."""
@@ -163,6 +192,19 @@ class _OkClient:
     async def get(self, *_a, **_k):
         type(self).calls += 1
         return MagicMock(status_code=200, content=b"fetched page")
+
+    def stream(self, *_a, **_k):
+        client = self
+
+        class _Stream:
+            async def __aenter__(self):
+                type(client).calls += 1
+                return _StreamResp(b"fetched page")
+
+            async def __aexit__(self, *a):
+                return False
+
+        return _Stream()
 
 
 def _patch_fetch(monkeypatch, client_cls):

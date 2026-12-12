@@ -54,7 +54,9 @@ def test_sheet_and_slides_are_artifact_types():
 
 def test_human_coding_write_run_and_guards(tmp_path):
     from backend.code_workspace import (
-        WorkspaceError, run_workspace_file, write_workspace_file,
+        WorkspaceError,
+        run_workspace_file,
+        write_workspace_file,
     )
 
     out = write_workspace_file(tmp_path, "hello.py", "print('namaste')\n")

@@ -3566,8 +3566,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-card--plain .auth-stage--welcome{display:none}
 @keyframes welcomeFlame{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.06)}}
 .welcome-flame{transform-origin:100px 64px;animation:welcomeFlame 3.2s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.welcome-flame,.auth-stage--enter{animation:none}}
-body[data-reduce-motion] .welcome-flame,body[data-reduce-motion] .auth-stage--enter{animation:none}
 .artwork-group-title{margin:var(--space-10) 0 var(--space-4);font-size:var(--text-body);color:var(--text-primary)}
 .artwork-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--space-5)}
 .artwork-choice{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--text-secondary);font-size:var(--text-meta);cursor:pointer;text-align:left}

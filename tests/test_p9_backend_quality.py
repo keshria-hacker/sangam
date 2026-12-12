@@ -123,10 +123,9 @@ def test_caldav_same_origin_helper():
 def test_add_missing_columns_merges_gotify_channels(tmp_path):
     """Both gotify_channels blocks must apply: the P8 priority overrides
     AND the P3-74 event-matrix columns (duplicate dict key dropped one)."""
+    from backend.database import _add_missing_columns
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
-
-    from backend.database import _add_missing_columns
 
     async def run():
         engine = create_async_engine(
@@ -161,14 +160,13 @@ def test_default_fetch_returns_page_text_not_content_type(monkeypatch):
 # ----------------------------------------------------- streaming body cap
 def test_read_capped_aborts_past_cap_without_buffering_all():
     import httpx
-
     from backend.ingest_url import BodyTooLarge, read_capped
 
     chunks = [b"x" * 1000] * 100  # 100 kB offered, cap 5 kB
 
     async def run():
         transport = httpx.MockTransport(
-            lambda req: httpx.Response(200, content=b"".join(chunks),
+            lambda _req: httpx.Response(200, content=b"".join(chunks),
                                        headers={"content-type": "text/plain"}))
         async with httpx.AsyncClient(transport=transport) as client, \
                 client.stream("GET", "https://example.com/") as resp:
@@ -180,12 +178,11 @@ def test_read_capped_aborts_past_cap_without_buffering_all():
 
 def test_read_capped_returns_body_under_cap():
     import httpx
-
     from backend.ingest_url import read_capped
 
     async def run():
         transport = httpx.MockTransport(
-            lambda req: httpx.Response(200, content=b"hello"))
+            lambda _req: httpx.Response(200, content=b"hello"))
         async with httpx.AsyncClient(transport=transport) as client, \
                 client.stream("GET", "https://example.com/") as resp:
             return await read_capped(resp, 5000)
@@ -249,12 +246,11 @@ def test_blind_runs_capped():
 def test_embed_usage_reservation_is_atomic_under_cap(tmp_path):
     """Reserve-or-refuse in one UPDATE: at the cap, further reservations
     refuse and the stored count never exceeds the limit."""
-    from sqlalchemy import select
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
     from backend.api_routes.distribution_routes import _reserve_embed_usage
     from backend.database import Base
-    from backend.distribution import EmbedUsage, EmbedWidget
+    from backend.distribution import EmbedUsage
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     async def run():
         engine = create_async_engine(

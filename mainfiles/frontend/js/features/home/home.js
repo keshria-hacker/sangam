@@ -69,7 +69,7 @@ export async function renderHome(bodyEl) {
         <div id="homeStarts" class="home-cards"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
-        <h3><i class="fa-solid fa-grid-2"></i> Everything in Sangam</h3>
+        <h3><i class="fa-solid fa-table-cells-large"></i> Everything in Sangam</h3>
         <p class="settings-hint">One place for writing, code, images, video, voice, design and documents. Cards marked “Works without AI” are fully useful with no key and no local model.</p>
         <div class="home-cards" id="homeCapabilities"></div>
       </section>

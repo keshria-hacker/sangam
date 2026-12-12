@@ -148,8 +148,8 @@ def test_builtin_tool_names_match_the_registered_builtins():
         write_file_tool,
     )
     from backend.tools.calculator import arithmetic_tool
-    from backend.tools.feature_tools import FEATURE_TOOLS
     from backend.tools.charts import bar_chart_tool, line_chart_tool
+    from backend.tools.feature_tools import FEATURE_TOOLS
 
     assert {t.name for t in (
         web_search_tool, arithmetic_tool, bar_chart_tool, line_chart_tool,

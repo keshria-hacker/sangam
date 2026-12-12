@@ -104,9 +104,20 @@ def test_ingest_url_endpoint_mocked_fetch_and_stored(tmp_path, monkeypatch):
     mock_resp.status_code = 200
     mock_resp.headers = {"content-type": "text/html; charset=utf-8"}
     mock_resp.content = b"<html><body><h1>Test Page</h1><p>Photosynthesis sunlight.</p></body></html>"
+    async def _aiter_bytes():
+        yield mock_resp.content
+
+    mock_resp.aiter_bytes = _aiter_bytes
     mock_client = AsyncMock()
     mock_client.__aenter__.return_value = mock_client
     mock_client.get.return_value = mock_resp
+    # P9-BACKEND capped fetch streams: client.stream(...) is a sync
+    # call returning an async context manager (an AsyncMock attribute
+    # would return a coroutine, which `async with` cannot enter).
+    mock_stream = MagicMock()
+    mock_stream.__aenter__ = AsyncMock(return_value=mock_resp)
+    mock_stream.__aexit__ = AsyncMock(return_value=False)
+    mock_client.stream = MagicMock(return_value=mock_stream)
     with patch("httpx.AsyncClient", return_value=mock_client), \
          patch("backend.ingest_url.socket.getaddrinfo",
                return_value=[(2, None, None, None, ("93.184.216.34", 0))]):

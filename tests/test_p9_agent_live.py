@@ -95,10 +95,9 @@ def _owner_id(client, headers):
     username = resp.json()["username"]
 
     async def _lookup():
-        from sqlalchemy import select
-
         from backend.database import AsyncSessionLocal
         from backend.models import User
+        from sqlalchemy import select
 
         async with AsyncSessionLocal() as db:
             user = await db.scalar(
@@ -138,13 +137,13 @@ def test_feature_tools_registered_everywhere():
     from backend.tools.result_schemas import TOOL_RESULT_SCHEMAS
 
     names = set(registry.list_all())
-    assert NEW_TOOLS <= names
+    assert names >= NEW_TOOLS
     assert len(names) == 48  # 28 + P9-AGENT-LIVE 20
     # Every surface knows every tool — no passthrough leak, no missing tier.
-    assert BUILTIN_TOOL_NAMES == frozenset(names)
+    assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
     assert set(TOOL_RESULT_SCHEMAS) == names
-    assert NEW_TOOLS <= set(CHAT_AGENT_TOOLS)
+    assert set(CHAT_AGENT_TOOLS) >= NEW_TOOLS
     for tool in NEW_READ_TOOLS:
         assert PERMISSION_MATRIX[tool] == "allow", tool
         assert registry.get(tool).read_only is True, tool
@@ -389,7 +388,7 @@ def _collect(provider_id, fake_stream, prompt, model_tools=True, **options):
         def api_key(self):
             return self._api_key
 
-        async def list_models(self, api_key=None):
+        async def list_models(self, _api_key=None):
             return [ModelInfo(f"{provider_id}::{provider_id}/model", "Fake",
                               provider_id, provider_id,
                               capabilities=ModelCapabilities(tools=model_tools))]
@@ -465,11 +464,11 @@ def test_any_model_openai_compatible_and_ollama_and_gemini_shapes():
     for provider_id in ("openrouter", "ollama", "gemini", "mistral"):
         calls = {"n": 0}
 
-        async def fake_stream(*args, _pid=provider_id, **kwargs):
-            calls["n"] += 1
+        async def fake_stream(*args, _pid=provider_id, _calls=calls, **kwargs):
+            _calls["n"] += 1
             offered = [t["function"]["name"] for t in kwargs.get("tools") or []]
             assert offered == ["create_note"], (_pid, offered)
-            if calls["n"] == 1:
+            if _calls["n"] == 1:
                 # Ollama sends arguments as a dict; others as JSON text.
                 arguments = ({"title": "Hi", "body": "Yo"}
                              if _pid == "ollama" else

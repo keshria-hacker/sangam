@@ -132,12 +132,13 @@ def test_ia_counts_after_the_move():
     # P3-41 (2026-12-10): Create sub-views 9 -> 10 (Motion studio added).
     # P7-8: feature tabs 25 -> 26, Work sections 8 -> 9 (Calendar).
     # P7-9: feature tabs 26 -> 27, Work sections 9 -> 10 (Email).
+    # P9-EXIST: feature tabs 27 -> 28, Work sections 10 -> 11 (Automations).
     import count_docs_numbers
     numbers = count_docs_numbers.count()
-    assert numbers["feature_tabs"] == 27, numbers["feature_tabs"]
+    assert numbers["feature_tabs"] == 28, numbers["feature_tabs"]
     assert numbers["knowledge_sections"] == 12, numbers["knowledge_sections"]
     assert numbers["library_tabs"] == 5, numbers["library_tabs"]
     assert numbers["top_level_destinations"] == 5
-    assert numbers["work_sections"] == 10
+    assert numbers["work_sections"] == 11
     # P7-UI-2: Media jobs + Pipeline merged into one Media lane.
     assert numbers["create_subviews"] == 9

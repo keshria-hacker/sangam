@@ -433,22 +433,22 @@ def _auth_other(client, username="wf_opt6_other"):
 def test_intro_copy_lists_real_node_types():
     from backend.workflows import NODE_TYPES
 
-    assert len(NODE_TYPES) == 17, sorted(NODE_TYPES)  # + P8-LIFE-1 note
+    assert len(NODE_TYPES) == 34, sorted(NODE_TYPES)  # + P9-AUTO library
     js = (_ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text()
-    # The intro was restructured in the tabs-refine round: the top
-    # paragraph describes the code node ("restricted expressions only")
-    # and the node-type list lives in the Canvas "How workflows work"
-    # explainer as "Nodes (17): ...". Both halves still pin the same
-    # honesty contract — every listed type is real, no invented type.
-    intro = re.search(r"Build step-by-step automations.*?</p>", js, re.DOTALL).group(0)
-    assert "restricted expressions" in intro
+    # P9-AUTO restructured the intro: plain-language step-by-step copy
+    # (no AI needed) and the node library lives in the canvas palette
+    # instead of a "Nodes (17): ..." list. Same honesty contract —
+    # every real type is placeable, no invented type in the palette
+    # (subgraph is the one palette-only composite, not an engine type).
+    intro = re.search(r"Build automations step by step.*?</p>", js, re.DOTALL).group(0)
+    assert "no AI" in intro
     assert "No arbitrary code nodes" not in intro
-    node_list = re.search(r"Nodes \(17\): .*?</p>", js, re.DOTALL).group(0)
-    for node_type in sorted(NODE_TYPES):
-        assert node_type in node_list, f"{node_type} missing from intro copy"
     palette = re.search(r"const CANVAS_NODE_TYPES = \{(.*?)\n\};", js, re.DOTALL).group(1)
-    for node_type in ("human_input", "skill", "note"):
-        assert f"{node_type}:" in palette, f"{node_type} missing from canvas palette"
+    palette_types = set(re.findall(r"^  (\w+):", palette, re.MULTILINE))
+    assert palette_types >= NODE_TYPES, (
+        f"missing from canvas palette: {sorted(NODE_TYPES - palette_types)}")
+    assert palette_types - NODE_TYPES == {"subgraph"}, (
+        f"invented palette types: {sorted(palette_types - NODE_TYPES)}")
 
 
 # --- async mid-flight harness ----------------------------------------------
@@ -548,6 +548,30 @@ class _SlowClient:
         type(self).calls += 1
         await asyncio.sleep(4)
         return MagicMock(status_code=200, content=b"slow page")
+
+    def stream(self, *_a, **_k):
+        # P9-BACKEND capped fetch streams (client.stream + aiter_bytes);
+        # the delay lives in __aenter__ so the run stays mid-flight.
+        client = self
+
+        class _StreamResp:
+            status_code = 200
+            headers: dict = {}
+            content = b"slow page"
+
+            async def aiter_bytes(self):
+                yield self.content
+
+        class _Stream:
+            async def __aenter__(self):
+                type(client).calls += 1
+                await asyncio.sleep(4)
+                return _StreamResp()
+
+            async def __aexit__(self, *a):
+                return False
+
+        return _Stream()
 
 
 def _patch_fetch(monkeypatch, client_cls):
