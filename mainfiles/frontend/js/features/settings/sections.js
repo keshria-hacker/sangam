@@ -839,11 +839,11 @@ export function renderAboutSection(container) {
         <details class="about-changelog-entry">
           <summary>${escapeHtml(entry.title || 'Untitled')}</summary>
           <p class="settings-hint" style="white-space:pre-wrap">${escapeHtml(entry.body || '')}</p>
-        </details>`).join('') : `<p class="settings-hint">${data?.changelog_available === false ? 'Changelog not available — CHANGELOG.md was not found on this server.' : 'No changelog entries available.'}</p>`}</div>
+        </details>`).join('') : `<p class="settings-hint">${data?.changelog_available === false ? 'No changelog is included in this copy of Sangam.' : 'No changelog entries available.'}</p>`}</div>
       <h4>Documentation</h4>
       <ul data-about-docs>${docs.map((doc) => `
         <li><button type="button" class="btn-secondary btn-sm" data-about-doc="${escapeHtml(doc.id)}">${escapeHtml(doc.title || doc.id)}</button>
-        <span class="settings-hint">${escapeHtml(doc.path || '')}</span></li>`).join('')}</ul>
+        </li>`).join('')}</ul>
       <details class="about-doc-view" data-about-doc-view hidden>
         <summary data-about-doc-title>Document</summary>
         <pre data-about-doc-text style="white-space:pre-wrap"></pre>

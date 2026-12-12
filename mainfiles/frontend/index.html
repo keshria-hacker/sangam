@@ -175,10 +175,10 @@ if (location.protocol === 'file:') {
         </div>
       </div>
       <button class="profile-popup-item" id="accountSettingsBtn">
-        <i class="fa-solid fa-user" aria-hidden="true"></i> Account Settings
+        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Privacy &amp; data
       </button>
       <button class="profile-popup-item" id="preferencesBtn">
-        <i class="fa-solid fa-paint-brush" aria-hidden="true"></i> Preferences
+        <i class="fa-solid fa-gear" aria-hidden="true"></i> Settings
       </button>
       <!-- D-SB-19 (research idea 3): the profile popup is the single
            drawer for secondary things — Usage and Keyboard shortcuts
@@ -192,7 +192,7 @@ if (location.protocol === 'file:') {
       </button>
       <div class="profile-popup-divider"></div>
       <button class="profile-popup-item logout-btn" id="logoutBtn">
-        <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Logout
+        <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Sign out
       </button>
     </div>
   </div>
@@ -207,7 +207,7 @@ if (location.protocol === 'file:') {
     <div class="notifications-panel-card">
       <div class="notifications-panel-header">
         <strong>Notifications</strong>
-        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile title="Re-check every notification against its source and clear ones that no longer apply" aria-label="Reconcile notifications — re-check each one against its source">Reconcile</button>
+        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile title="Re-check every notification against its source and clear ones that no longer apply" aria-label="Check notifications again against their source">Check again</button>
         <button type="button" class="icon-btn" data-notifications-close aria-label="Close notifications">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
@@ -215,7 +215,6 @@ if (location.protocol === 'file:') {
       <!-- P4-A4 (F-P2-21): the three buttons each carry a visible one-line
            description — the hover-only title attributes they had before
            were invisible until hover and absent on touch. -->
-      <p class="settings-hint notif-action-hint">Reconcile re-checks every notification against its source and clears ones that no longer apply.</p>
       <p role="status" data-notifications-status>Loading…</p>
       <ul data-notifications-list></ul>
       <!-- FIN-5 (M-P53): cross-link to briefing deliveries — briefings live
@@ -284,7 +283,7 @@ if (location.protocol === 'file:') {
             </span>
           </div>
           <h1>Where should we start?</h1>
-          <p class="welcome-sub">One box, every model. Switch providers mid-conversation without losing context.</p>
+          <p class="welcome-sub">Ask anything. Switch models mid-conversation without losing context.</p>
 
           <div class="onboarding-hint hidden" id="onboardingHint">
             <div class="onboarding-card">
@@ -298,21 +297,21 @@ if (location.protocol === 'file:') {
           </div>
 
           <div class="suggestion-grid">
-            <button class="suggestion-card" data-prompt="Compare the tradeoffs between OpenAI, Anthropic and open-weight models for a document-heavy RAG pipeline.">
+            <button class="suggestion-card" data-prompt="Help me choose the right AI model for what I want to do. Ask me what I need it for first.">
               <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
-              <span>Compare providers for a RAG pipeline</span>
+              <span>Help me choose the right AI model</span>
             </button>
-            <button class="suggestion-card" data-prompt="Write a FastAPI streaming endpoint that proxies chat completions using LiteLLM.">
+            <button class="suggestion-card" data-prompt="Help me write some code. Ask me what I am building and which language I use.">
               <i class="fa-solid fa-code" aria-hidden="true"></i>
-              <span>Draft a FastAPI streaming endpoint</span>
+              <span>Help me write some code</span>
             </button>
             <button class="suggestion-card" data-needs-file="true" data-prompt="Summarize the attached document and pull out any action items.">
               <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
-              <span>Summarize an uploaded document</span>
+              <span>Summarize a document for me</span>
             </button>
-            <button class="suggestion-card" data-prompt="Explain how token limits and temperature interact when tuning a model for structured output.">
+            <button class="suggestion-card" data-prompt="Explain a tricky topic simply, with an everyday example. Ask me which topic.">
               <i class="fa-solid fa-sliders" aria-hidden="true"></i>
-              <span>Explain temperature vs. token limit</span>
+              <span>Explain a tricky topic simply</span>
             </button>
           </div>
           <p class="welcome-keyhints"><span class="keyhint"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint"><kbd>Ctrl+Shift+C</kbd> Copy</span><span class="keyhint"><kbd>Ctrl+Shift+R</kbd> Regenerate</span><span class="keyhint"><kbd>Alt+W</kbd> Web search</span></p>
@@ -375,7 +374,7 @@ if (location.protocol === 'file:') {
 
         <div class="composer-row">
           <button class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files">
-            <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
+            <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
           </button>
           <button class="icon-btn" id="sourcesBtn" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" aria-expanded="false">
             <i class="fa-solid fa-book-open" aria-hidden="true"></i>
@@ -403,7 +402,7 @@ if (location.protocol === 'file:') {
           ></textarea>
 
           <button class="send-btn" id="sendBtn" title="Send message" aria-label="Send message">
-            <i class="fa-solid fa-arrow-up" id="sendBtnIcon"></i>
+            <i class="fa-solid fa-arrow-up" id="sendBtnIcon" aria-hidden="true"></i>
           </button>
           <button class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
         </div>
@@ -441,8 +440,8 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
-          <label class="settings-hint query-mode-toggle" title="Query mode: answer only from your documents and sources, with citations. Off = normal conversation.">
-            <input type="checkbox" data-chat-field="chatAnswerQuery"> Query mode (sources only)
+          <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
+            <input type="checkbox" data-chat-field="chatAnswerQuery"> My sources only
           </label>
           <div class="composer-popover-wrap">
             <button class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
@@ -518,7 +517,7 @@ if (location.protocol === 'file:') {
         <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
             <div class="composer-row">
               <button type="button" class="icon-btn composer-attach" data-chat-field="attachBtn" aria-label="Attach files">
-                <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
+                <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
               </button>
               <input type="file" data-chat-field="fileInput" multiple hidden>
               <textarea class="composer-textarea" data-chat-field="messageInput" rows="1"
@@ -539,8 +538,8 @@ if (location.protocol === 'file:') {
               <label class="settings-hint">
                 <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
               </label>
-              <label class="settings-hint query-mode-toggle" title="Query mode: answer only from your documents and sources, with citations. Off = normal conversation.">
-                <input type="checkbox" data-chat-field="chatAnswerQuery"> Query mode (sources only)
+              <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
+                <input type="checkbox" data-chat-field="chatAnswerQuery"> My sources only
               </label>
               <label class="settings-hint" hidden data-chat-field="chatWorkspaceToolControl">
                 <input type="checkbox" data-chat-field="chatWorkspaceDisableTools"> Skip model tools for next reply
@@ -587,7 +586,7 @@ if (location.protocol === 'file:') {
         </div>
         <div class="tool-view-actions">
           <button type="button" class="btn-secondary btn-sm hidden" id="toolViewSplitClose">Close split</button>
-          <button class="icon-btn ghost" id="toolViewClose" title="Close tab — closes this view; reopen it from the rail, the + menu, or the palette" aria-label="Close tab">
+          <button class="icon-btn ghost" id="toolViewClose" title="Close tab — reopen it from the + menu or press Ctrl+P" aria-label="Close tab">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
           </button>
         </div>
@@ -633,9 +632,9 @@ if (location.protocol === 'file:') {
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
       <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
     </span>
-    <p class="auth-kicker">PRIVATE AI WORKSPACE</p>
+    <p class="auth-kicker">Your private AI workspace</p>
     <h1 id="authTitle">Sign in to Sangam</h1>
-    <p id="authDescription">Use your local account to access your providers and conversations.</p>
+    <p id="authDescription">Sign in with your account on this device to pick up your chats.</p>
     <label for="authUsername">Username</label>
     <input id="authUsername" name="username" autocomplete="username" minlength="3" required>
     <label for="authPassword">Password</label>

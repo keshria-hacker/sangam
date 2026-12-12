@@ -140,10 +140,10 @@ export async function logout() {
       // Reload the page to show the auth screen
       window.location.reload();
     } else {
-      throw new Error('Logout failed');
+      throw new Error('Sign out failed');
     }
   } catch (err) {
-    showToast({ type: 'error', title: 'Logout failed', message: err.message });
+    showToast({ type: 'error', title: 'Sign out failed', message: err.message });
   }
 }
 
@@ -230,9 +230,9 @@ export function initProfilePopup() {
   elements.logoutBtn?.addEventListener('click', async () => {
     hideProfilePopup();
     const approvedLogout = await showConfirmDialog({
-      title: 'Log out?',
-      message: 'Are you sure you want to log out?',
-      confirmLabel: 'Log out',
+      title: 'Sign out?',
+      message: 'You will need to sign in again to use Sangam on this device.',
+      confirmLabel: 'Sign out',
       danger: false,
     });
     if (approvedLogout) {

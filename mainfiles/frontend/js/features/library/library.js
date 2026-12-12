@@ -340,9 +340,9 @@ function renderSkills(wrap, state) {
       <summary>New skill</summary>
       <div class="field-stack">
         <p class="settings-hint">Drafts a SKILL.md (name + description). Nothing installs until you install it.</p>
-        <label>Skill name (lowercase slug) <input class="provider-key-input" id="libScaffoldName" placeholder="my-skill" aria-label="New skill name"></label>
+        <label>Skill name (lowercase, hyphens instead of spaces) <input class="provider-key-input" id="libScaffoldName" placeholder="my-skill" aria-label="New skill name"></label>
         <label>Description <input class="provider-key-input" id="libScaffoldDesc" placeholder="What this skill does and when to use it" aria-label="New skill description"></label>
-        <button class="btn-primary btn-sm" id="libScaffoldBtn" type="button">Scaffold skill</button>
+        <button class="btn-primary btn-sm" id="libScaffoldBtn" type="button">Create skill draft</button>
         <p class="settings-hint" role="status" id="libScaffoldStatus"></p>
         <pre class="lib-skill-md hidden" id="libScaffoldPreview"></pre>
       </div>
@@ -443,7 +443,7 @@ function wireScaffold(wrap) {
     const desc = wrap.querySelector('#libScaffoldDesc').value.trim();
     const status = wrap.querySelector('#libScaffoldStatus');
     const preview = wrap.querySelector('#libScaffoldPreview');
-    status.textContent = 'Scaffolding…';
+    status.textContent = 'Creating draft…';
     preview.classList.add('hidden');
     try {
       const data = await (await apiPost('/skills/scaffold', { name, description: desc })).json();

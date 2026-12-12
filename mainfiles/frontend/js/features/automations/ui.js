@@ -155,10 +155,10 @@ async function loadTriggers(bodyEl) {
         </div>
         <div class="auto-runs">
           <span title="Last fired"><i class="fa-solid fa-history"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
-          <span title="Next fire"><i class="fa-solid fa-calendar-clock"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
+          <span title="Next fire"><i class="fa-solid fa-clock"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-primary btn-sm" data-act="fire"><i class="fa-solid fa-play"></i> Fire now</button>
+          <button class="btn-primary btn-sm" data-act="fire"><i class="fa-solid fa-play"></i> Run now</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash"></i></button>
         </div>
@@ -352,7 +352,7 @@ async function loadAutomations(bodyEl) {
         ${a.check_state?.excerpt ? `<div class="auto-runs"><span title="Last checked value">Last check: ${escapeHtml(String(a.check_state.excerpt).slice(0, 80))}</span></div>` : ''}
         <div class="auto-runs">
           <span title="Last run"><i class="fa-solid fa-history"></i> ${escapeHtml(humanizeLast(a.last_run))}</span>
-          <span title="Next run"><i class="fa-solid fa-calendar-clock"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
+          <span title="Next run"><i class="fa-solid fa-clock"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
         </div>
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="run"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play"></i> Run now</button>

@@ -41,8 +41,54 @@ function isMainCandidate(btn) {
   if (isHidden(btn) || btn.disabled) return false;
   if (btn.getAttribute('role') === 'tab' || btn.closest('[role="tablist"], .library-tabs, dialog')) return false;
   if (btn.hasAttribute('aria-haspopup') || btn.dataset.sgEmptyAction) return false;
+  // P9-UI: a page-header action bar (Export / Import / Reset all
+  // settings) is chrome, not the surface's main task — promoting
+  // "Import" there made a data-transfer action shout beside Reset.
+  if (btn.closest('.sp-actions, .tool-view-actions, .sp-header')) return false;
   const label = buttonLabel(btn);
   return MAIN_VERB.test(label) && !NEVER_MAIN.test(label);
+}
+
+/**
+ * Every control has a name (P9-UI). Icon-only buttons whose only name
+ * was a hover title, placeholder-only fields, and switches whose
+ * label carried only a title were unnamed for screen readers and
+ * voice control. Derive the accessible name from what the sighted
+ * user already sees — title, then placeholder, then the card/row
+ * heading for a switch — without changing anything visually.
+ * Controls that already have a name are never touched.
+ */
+function fixLabels(root) {
+  for (const btn of root.querySelectorAll('button')) {
+    if (btn.getAttribute('aria-label') || btn.getAttribute('aria-labelledby')) continue;
+    if (buttonLabel(btn)) continue;
+    const title = (btn.getAttribute('title') || '').trim();
+    if (title) btn.setAttribute('aria-label', title);
+  }
+  for (const field of root.querySelectorAll('input, select, textarea')) {
+    if (field.getAttribute('aria-label') || field.getAttribute('aria-labelledby')) continue;
+    if (field.id && root.ownerDocument.querySelector(`label[for="${CSS.escape(field.id)}"]`)) continue;
+    const wrapping = field.closest('label');
+    const labelText = wrapping ? buttonLabel(wrapping) : '';
+    if (labelText) continue; // the wrapping label already names it
+    const placeholder = (field.getAttribute('placeholder') || '').replace(/[….\s]+$/, '').trim();
+    if (placeholder) { field.setAttribute('aria-label', placeholder); continue; }
+    const title = (wrapping?.getAttribute('title') || field.getAttribute('title') || '').trim();
+    // A switch title says Enable/Disable; add what it switches. With
+    // no title at all, the nearest card/panel heading still beats an
+    // unnamed field ("Instructions text" over silence).
+    const heading = field.closest('.lib-card, .sg-card, .hub-card, li, tr')
+      ?.querySelector('strong, h3, h4, h5')
+      || field.closest('.sg-panel, .lib-section, .kn-section, .sp-custom-section, section')
+        ?.querySelector('h2, h3, h4, .sg-panel-title, .sp-section-title');
+    const name = heading ? buttonLabel(heading) : '';
+    if (title) {
+      field.setAttribute('aria-label', name && !title.includes(name) ? `${title} ${name}` : title);
+    } else if (name && (field.tagName !== 'INPUT'
+      || ['text', 'search', 'url', 'email', 'number', ''].includes(field.type))) {
+      field.setAttribute('aria-label', field.tagName === 'SELECT' ? name : `${name} text`);
+    }
+  }
 }
 
 function promote(btn) {
@@ -235,6 +281,7 @@ function fixRawJson(root) {
 
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
+  fixLabels(root);
   fixLoading(root);
   fixProse(root);
   fixDuplicateTitle(root);

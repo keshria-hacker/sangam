@@ -5836,7 +5836,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # styled overlay.
             page.locator('#logoutBtn').click()
             expect(overlay).to_be_visible()
-            overlay.get_by_role('button', name='Log out').click()
+            overlay.get_by_role('button', name='Sign out').click()
             expect(page.locator('#authUsername')).to_be_visible(timeout=30000)
             assert page.evaluate("Object.keys(localStorage).filter(key => key.startsWith('sangam:chat-drafts:') && !key.endsWith(':preference')).length") == 0
             print('PASS: successful sign-out removes recoverable Chat text from the browser', flush=True)

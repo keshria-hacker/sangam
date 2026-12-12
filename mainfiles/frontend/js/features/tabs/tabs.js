@@ -675,7 +675,7 @@ function renderTabStrip() {
     el.draggable = true;
     el.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.title}</span>
       ${t.pinned ? '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>'
-        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1" title="Close ${t.title} tab — closes this view; reopen it from the rail, the + menu, or the palette"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
+        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1" title="Close ${t.title} tab — closes this view; reopen it from the + menu or press Ctrl+P"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
     el.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       openTabActions(t, el, event.clientX, event.clientY);
@@ -724,7 +724,7 @@ function renderTabStrip() {
     const visible = splitTab(visibleToolTabId());
     closeButton.disabled = !visible || Boolean(visible.pinned);
     if (visible && visible !== DEFAULT_CHAT) {
-      closeButton.title = `Close ${visible.title} tab — closes this view; reopen it from the rail, the + menu, or the palette`;
+      closeButton.title = `Close ${visible.title} tab — closes this view; reopen it from the + menu or press Ctrl+P`;
       closeButton.setAttribute('aria-label', `Close ${visible.title} tab`);
     } else {
       closeButton.title = 'The pinned Chat tab cannot be closed';
@@ -944,7 +944,7 @@ export function openChatAttachmentWorkspace(selection) {
       return null;
     }
     const title = kind === 'image' ? 'Image attachment' : kind === 'audio' ? 'Audio attachment' : 'File attachment';
-    openTabs.push({ id, tool: CHAT_ATTACHMENT_WORKSPACE, attachment, title, icon: 'fa-paperclip', mounted: false });
+    openTabs.push({ id, tool: CHAT_ATTACHMENT_WORKSPACE, attachment, title, icon: 'fa-file-arrow-up', mounted: false });
   }
   switchTab(id);
   return id;
@@ -1115,7 +1115,7 @@ async function closeTabs(requested, keep = 'main') {
     title: closedNames.length === 1
       ? `Closed ${closedNames[0]}.`
       : `Closed ${closedNames.length} tabs.`,
-    message: 'Reopen from the rail, the + menu, or the command palette.',
+    message: 'Reopen it from the + menu or press Ctrl+P.',
   });
   saveWorkspaceSession();
 }

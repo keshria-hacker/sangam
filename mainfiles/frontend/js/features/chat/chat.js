@@ -3295,10 +3295,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     typingNode.setAttribute('aria-label', `Response from ${escapeHtml(model.name)}, generating`);
     typingNode.style.setProperty('--provider-color', info.color);
     typingNode.innerHTML = `
-      <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
+      <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span>${model.name.toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}</div>
-        <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"><div class="typing-indicator">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
+        <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"><div class="typing-indicator" aria-hidden="true"><span></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
     scrollToBottom(true);
@@ -4335,7 +4335,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const draftTokens = estimateTextTokens(draft);
     // REF-13 (M-P26/C5): an empty draft reads "~0 tokens" with no explanation,
     // so the counter says so in place instead of leaving the user to guess.
-    const details = [draftTokens === 0 ? '~0 tokens — nothing typed yet' : `~${draftTokens.toLocaleString()} tokens`];
+    const details = [draftTokens === 0 ? '~0 tokens' : `~${draftTokens.toLocaleString()} tokens`];
     const notes = ['Estimated draft tokens, including any transcribed audio. The model’s tokenizer determines actual usage.'];
     if (draftTokens === 0) notes.push('Nothing typed yet — type a message to see an estimate of its size.');
     tokenCounter.classList.remove('warning', 'danger');

@@ -480,7 +480,7 @@ export async function renderAgentHub(bodyEl) {
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h4 class="sg-panel-title">Agent templates</h4></div>
-        <p class="settings-hint">Starter personas. Instantiate one to create an agent you can edit and run.</p>
+        <p class="settings-hint">Starter personas. Use one to create an agent you can edit and run.</p>
       <div class="lib-prompt-controls">
         <label>Division
           <select id="hubTemplateDivision" class="provider-key-input" aria-label="Template division">
@@ -635,7 +635,7 @@ async function loadTemplates(bodyEl) {
         <p>${escapeHtml(t.tagline || '')}</p>
         <div class="settings-hint">${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-template-instantiate><i class="fa-solid fa-plus"></i> Instantiate</button>
+          <button class="btn-secondary btn-sm" data-template-instantiate><i class="fa-solid fa-plus"></i> Use template</button>
         </div>
       </div>`).join('');
     wrap.querySelectorAll('[data-template-instantiate]').forEach((btn) => {
@@ -672,7 +672,7 @@ async function loadRepoTemplates(bodyEl) {
         <p>${escapeHtml(t.tagline || '')}</p>
         <div class="settings-hint">Output waits for your click · asks before every tool call</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-repo-instantiate><i class="fa-solid fa-plus"></i> Instantiate</button>
+          <button class="btn-secondary btn-sm" data-repo-instantiate><i class="fa-solid fa-plus"></i> Use template</button>
         </div>
       </div>`).join('');
     wrap.querySelectorAll('[data-repo-instantiate]').forEach((btn) => {

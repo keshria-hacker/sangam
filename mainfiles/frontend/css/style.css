@@ -5185,3 +5185,69 @@ body[data-pref-show-input-selections="false"] .composer .tool-selection-chips,bo
   .ds-preview{position:static;}
   .wf-canvas{min-height:18rem;}
 }
+
+/* ---------- P9-UI round 2: comfort, one pattern, plain labels ----------
+   Fresh-eyes audit (desktop/mobile/zoom/keyboard): the smallest
+   controls were the ones people touch most — chat row menu 22px,
+   sidebar search 28px, tab + 32px, small buttons ~28px, composer
+   pills ~26px — and category labels shouted in 10px capitals.
+   One comfortable floor everywhere; nothing moves or disappears. */
+.btn-sm{min-height:36px;}
+.btn-primary,.btn-secondary,.btn-danger{min-height:40px;}
+.btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm{min-height:36px;}
+.icon-btn{width:40px; height:40px;}
+.composer-attach{width:40px; height:40px;}
+.tab-add{width:40px; height:40px;}
+.tab .tab-close{width:28px; height:28px;}
+.tab .tab-close::after{inset:-6px;}
+.chat-item-menu-btn{width:32px; height:32px;}
+.sidebar-search{padding-top:var(--space-3); padding-bottom:var(--space-3);}
+.sidebar-search input{min-height:36px;}
+.sidebar-search-filter{min-width:36px; height:36px;}
+.sidebar-empty-hint-link{min-height:36px; padding:var(--space-4) var(--space-3);}
+.pill-control{min-height:36px;}
+.composer-controls .model-selector-btn{height:36px;}
+.token-counter{min-height:36px;}
+.sp-cat{min-height:40px;}
+/* The sources-only toggle joins the pill family instead of a raw
+   checkbox floating beside pills; the box itself takes the accent. */
+.query-mode-toggle{
+  display:inline-flex; align-items:center; gap:var(--space-3); min-height:36px;
+  background:var(--bg-elevated); border:1px solid var(--border-soft);
+  border-radius:var(--radius-pill); padding:var(--space-3) var(--space-6);
+  font-size:var(--text-meta); color:var(--text-secondary); cursor:pointer;
+}
+.query-mode-toggle input{accent-color:var(--accent); width:18px; height:18px; margin:0; flex:0 0 auto;}
+.query-mode-toggle:has(input:checked){border-color:var(--accent); color:var(--text-primary);}
+.query-mode-toggle:has(input:focus-visible){outline:3px solid var(--focus-ring); outline-offset:2px;}
+/* Category labels read as words, not shouts: sentence case at a
+   readable size (was 10px uppercase). */
+.lib-kind,.sp-quick-label,.auth-kicker{
+  font-size:var(--text-xs); text-transform:none; letter-spacing:0;
+}
+.auth-kicker{font-family:inherit; font-weight:600;}
+/* Keyboard hints are for keyboards: on a narrow touch screen they
+   only push the suggestions away from the composer. */
+@media (max-width:640px){
+  .welcome-keyhints{display:none;}
+  .composer-controls{gap:var(--space-2);}
+  .pill-control{padding-left:var(--space-5); padding-right:var(--space-5);}
+}
+@media (pointer:coarse){
+  .btn-sm,.pill-control,.token-counter,.query-mode-toggle{min-height:44px;}
+  .chat-item-menu-btn{width:40px; height:40px; opacity:1;}
+  .tab .tab-close{width:32px; height:32px;}
+}
+.send-btn{width:40px; height:40px; flex:0 0 auto;}
+.toast-close{width:32px; height:32px; min-width:32px;}
+.composer-controls{gap:var(--space-3);}
+.pill-control,.query-mode-toggle{padding-left:var(--space-5); padding-right:var(--space-5);}
+.query-mode-toggle input{
+  appearance:none; -webkit-appearance:none; border:1.5px solid var(--border-strong);
+  border-radius:var(--radius-4); background:transparent; cursor:pointer; position:relative;
+}
+.query-mode-toggle input:checked{background:var(--accent); border-color:var(--accent);}
+.query-mode-toggle input:checked::after{
+  content:""; position:absolute; inset:2px 5px 5px 2px;
+  border:solid var(--on-accent); border-width:0 2px 2px 0; transform:rotate(45deg);
+}
