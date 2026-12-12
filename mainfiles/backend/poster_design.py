@@ -89,6 +89,12 @@ MAX_LAYERS = 100
 MAX_TEXT_CHARS = 1000
 MAX_DATA_URL_CHARS = 350_000
 MAX_EXPORT_PIXELS = 24_000_000
+# P10-STRESS: total inline-image payload in one design, and the total
+# layer-overlay pixels one PNG export may draw (each layer is drawn on
+# its own overlay first, so 100 huge layers must not multiply the
+# canvas cap by 100).
+MAX_INLINE_IMAGE_CHARS = 8_000_000
+MAX_LAYER_PIXELS = 96_000_000
 
 _HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -232,6 +238,13 @@ def validate_poster_design(raw) -> dict:
     if not isinstance(raw_layers, list) or len(raw_layers) > MAX_LAYERS:
         raise PosterDesignError(f"A poster holds at most {MAX_LAYERS} layers.")
     layers = [_validate_layer(layer, width, height) for layer in raw_layers]
+    inline_chars = sum(
+        len(layer["source"]["data_url"]) for layer in layers
+        if layer["type"] == "image" and layer["source"]["kind"] == "data")
+    if inline_chars > MAX_INLINE_IMAGE_CHARS:
+        raise PosterDesignError(
+            "This poster carries too much inline image data; upload "
+            "large pictures as files and place those instead.")
     ids = [layer["id"] for layer in layers]
     if len(set(ids)) != len(ids):
         raise PosterDesignError("Layer ids must be unique.")
@@ -245,7 +258,7 @@ def parse_poster_content(content: str) -> dict:
         raise PosterDesignError("This poster is empty.")
     try:
         raw = json.loads(content)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise PosterDesignError("This poster is not valid design data.") from exc
     return validate_poster_design(raw)
 
@@ -530,6 +543,19 @@ def render_poster_png(design: dict, scale: int = 1, resolve_image=None) -> bytes
         raise PosterDesignError(
             "That poster is too large to export at this scale; "
             "try 1x or a smaller size.")
+    # Layer-overlay budget first (P10-STRESS): refuse before any
+    # large allocation, not after drawing the first huge layer.
+    drawn_pixels = 0
+    for layer in design["layers"]:
+        if layer["hidden"] or layer["opacity"] == 0:
+            continue
+        layer_pixels = round(layer["w"] * scale) * round(layer["h"] * scale)
+        drawn_pixels += layer_pixels
+        if layer_pixels > MAX_EXPORT_PIXELS \
+                or drawn_pixels > MAX_LAYER_PIXELS:
+            raise PosterDesignError(
+                "A layer in this poster is too large to export at "
+                "this scale; shrink the layer or export at 1x.")
     from PIL import Image  # noqa: PLC0415 — lazy: test OCR stub (see module doc)
 
     background = (_hex_rgb(design["background"]) + (255,)

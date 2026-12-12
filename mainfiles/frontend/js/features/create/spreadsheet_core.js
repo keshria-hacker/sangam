@@ -12,6 +12,13 @@ export const SHEET_FORMATS = ['general', 'number', 'currency', 'percent', 'date'
 export const MAX_ROWS = 5000;
 export const MAX_COLS = 200;
 const MAX_RANGE_CELLS = 10000;
+// P10-STRESS abuse caps, mirroring backend/spreadsheet.py.
+const MAX_RESULT_CHARS = 100000;
+function guard(value) {
+  if (typeof value === 'number' && !Number.isFinite(value)) throw new CellError('#VALUE!');
+  if (typeof value === 'string' && value.length > MAX_RESULT_CHARS) throw new CellError('#VALUE!');
+  return value;
+}
 const REF_RE = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const NUM_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
@@ -58,7 +65,11 @@ export function normalizeWorkbook(data) {
   const seen = new Set();
   const sheets = data.sheets.slice(0, 20).map((raw, i) => {
     let name = cleanName(raw?.name, `Sheet${i + 1}`);
-    if (seen.has(name.toLowerCase())) name = cleanName(`${name} ${i + 1}`, `Sheet${i + 1}`);
+    let suffix = i + 1;
+    while (seen.has(name.toLowerCase())) {
+      name = cleanName(`${name} ${suffix}`, `Sheet${i + 1}`);
+      suffix += 1;
+    }
     seen.add(name.toLowerCase());
     const cells = {};
     let maxRow = 0; let maxCol = 0;
@@ -361,7 +372,7 @@ class Evaluator {
   }
   node(node, sheetIdx) {
     switch (node.k) {
-      case 'num': case 'str': case 'bool': return node.v;
+      case 'num': case 'str': case 'bool': return guard(node.v);
       case 'ref': return this.cellValue(this.sheetIndex(node.sheet, sheetIdx), node.ref);
       case 'range': {
         const idx = this.sheetIndex(node.sheet, sheetIdx);
@@ -388,7 +399,7 @@ class Evaluator {
     const left = this.scalar(node.l, sheetIdx);
     const right = this.scalar(node.r, sheetIdx);
     const { op } = node;
-    if (op === '&') return valueToText(left) + valueToText(right);
+    if (op === '&') return guard(valueToText(left) + valueToText(right));
     if (['=', '<>', '<', '<=', '>', '>='].includes(op)) {
       let a; let b;
       if (typeof left === 'string' && typeof right === 'string') {
@@ -411,12 +422,12 @@ class Evaluator {
       return Math.round((left.getTime() - right.getTime()) / day);
     }
     const a = toNumber(left); const b = toNumber(right);
-    if (op === '+') return a + b;
-    if (op === '-') return a - b;
-    if (op === '*') return a * b;
+    if (op === '+') return guard(a + b);
+    if (op === '-') return guard(a - b);
+    if (op === '*') return guard(a * b);
     if (op === '/') {
       if (b === 0) throw new CellError('#DIV/0!');
-      return a / b;
+      return guard(a / b);
     }
     if (op === '^') {
       const result = a ** b;
@@ -454,10 +465,10 @@ class Evaluator {
         return this.flat(args, sheetIdx).filter((v) => v !== null && v !== '').length;
       }
       const nums = this.flat(args, sheetIdx).filter((v) => typeof v === 'number');
-      if (name === 'SUM') return nums.reduce((a, b) => a + b, 0);
+      if (name === 'SUM') return guard(nums.reduce((a, b) => a + b, 0));
       if (name === 'COUNT') return nums.length;
       if (!nums.length) throw new CellError(name === 'AVERAGE' ? '#DIV/0!' : '#VALUE!');
-      if (name === 'AVERAGE') return nums.reduce((a, b) => a + b, 0) / nums.length;
+      if (name === 'AVERAGE') return guard(nums.reduce((a, b) => a + b, 0) / nums.length);
       return name === 'MIN' ? Math.min(...nums) : Math.max(...nums);
     }
     if (name === 'AND' || name === 'OR') {
@@ -491,15 +502,18 @@ class Evaluator {
       if (name === 'LOWER') return text.toLowerCase();
       return text.split(/\s+/).filter(Boolean).join(' ');
     }
-    if (name === 'CONCAT') return this.flat(args, sheetIdx).map(valueToText).join('');
+    if (name === 'CONCAT') return guard(this.flat(args, sheetIdx).map(valueToText).join(''));
     if ((name === 'LEFT' || name === 'RIGHT') && args.length >= 1 && args.length <= 2) {
       const text = valueToText(scalar(0));
       const n = args.length === 2 ? Math.trunc(num(1)) : 1;
+      if (n < 0) throw new CellError('#VALUE!');
       return name === 'LEFT' ? text.slice(0, n) : (n ? text.slice(-n) : '');
     }
     if (name === 'MID' && args.length === 3) {
-      const start = Math.max(0, Math.trunc(num(1)) - 1);
-      return valueToText(scalar(0)).slice(start, start + Math.trunc(num(2)));
+      const start = Math.trunc(num(1));
+      const count = Math.trunc(num(2));
+      if (start < 1 || count < 0) throw new CellError('#VALUE!');
+      return valueToText(scalar(0)).slice(start - 1, start - 1 + count);
     }
     if (name === 'DATE' && args.length === 3) {
       const d = new Date(Date.UTC(Math.trunc(num(0)), Math.trunc(num(1)) - 1, Math.trunc(num(2))));

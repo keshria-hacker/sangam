@@ -48,7 +48,7 @@ def _loads_tolerant(text: str) -> Any:  # noqa: PLR0912 — tolerant-parse ladde
     for candidate in (text, _TRAILING_COMMA.sub(r"\1", text)):
         try:
             return json.loads(candidate)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             pass
     # First balanced {...} / [...] span, ignoring trailing prose.
     start = next((i for i, ch in enumerate(text) if ch in "{["), None)
@@ -188,10 +188,15 @@ def parse_tool_directives(
     """
     calls: list[dict[str, Any]] = []
     cleaned = text or ""
+    # P10-STRESS: one model reply must not queue thousands of tool
+    # executions; extra directives stay unexecuted text.
+    max_calls = 16
 
     def _take(match: re.Match) -> str:
-        calls.extend(_directive_calls(
-            _loads_tolerant(match.group("body")), offered_names))
+        if len(calls) < max_calls:
+            calls.extend(_directive_calls(
+                _loads_tolerant(match.group("body")), offered_names)
+                [:max_calls - len(calls)])
         return ""
 
     cleaned = _DIRECTIVE.sub(_take, cleaned)
@@ -215,7 +220,7 @@ def parse_tool_directives(
 
             cleaned = pattern.sub(_take_maybe, cleaned)
             if found:
-                calls = found
+                calls = found[:max_calls]
                 break
     return calls, cleaned.strip()
 

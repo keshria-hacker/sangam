@@ -60,6 +60,14 @@ async def _file_resolver(db: AsyncSession, user_id: str, design: dict):
                 detail=f"The picture in layer '{layer['name']}' could not "
                        "be found. It may have been deleted or belong to "
                        "another account.")
+        # P10-STRESS: never read an unbounded uploaded file into
+        # memory for one poster layer.
+        if await run_in_threadpool(lambda p=path: p.stat().st_size) \
+                > 20 * 1024 * 1024:
+            raise HTTPException(
+                status_code=422,
+                detail=f"The picture in layer '{layer['name']}' is "
+                       "larger than 20 MB — use a smaller picture.")
         resolved[file_id] = (await run_in_threadpool(path.read_bytes), mime)
     return lambda layer: resolved.get(layer["source"]["file_id"])
 

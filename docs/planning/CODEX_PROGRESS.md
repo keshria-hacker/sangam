@@ -5370,3 +5370,16 @@ Interleaved A/B (5 pairs): import CPU 5.35→4.32 s (−19%), RSS
 off/on, routes 1,294 unchanged. Tests: new 8, neighbours 28, auth
 88, smoke 154/0/1, tabs 368/0. Deferred registration not done (moves cost to
 first request). Counts 729/4/0, local only.
+## Phase 10 P10-STRESS — stress/edge + everything-functional (2026-12-13; branch `p10-stress`, base `13fd0ac4`)
+
+Formula/import/poster/slides/automation/agent abuse fixed
+failing-first: power-tower + concat-doubling hangs, recursion
+crashes, XLSX zip bomb, CSV silent truncation/crash, poster layer
+pixel bomb, markdown-deck PPTX hang, PDF zlib bomb, workflow bundle
+credential leaks (URL/header-list/bare-token/JSON-body), agent
+artifact validation gaps + update version race, unenforced tool
+schema bounds, directive flood. Two-account owner probes +
+expected-version concurrency verified. Headless sweep: 154 controls
+clicked, 0 page errors. Tests: new 26; neighbours 258 passed / 2
+failed (both pre-existing on base in identical set, 232/same 2).
+Counts 729/4/0, local only, coordinator merges.

@@ -3525,7 +3525,14 @@ sum/average, and CSV/Excel import via `POST /api/artifacts/import-sheet`
 (owner-scoped, 5 MB cap). Document export of a workbook never emits
 raw JSON: XLSX/CSV go through the spreadsheet module, other formats
 render computed values. Works fully with no AI provider. Counts stay
-729/4/0.
+729/4/0. P10-STRESS abuse bounds: computed strings/integers and cell
+text are capped (power-tower and concat-doubling formulas are
+`#VALUE!`, never hangs, in both engines), XLSX imports check declared
+uncompressed size before expansion, CSV imports refuse over-cap files
+instead of truncating, poster PNG export budgets layer-overlay
+pixels, deck/markdown/PPTX/PDF-image exports are size-bounded, and
+workflow bundle scrubbing covers credentials inside URLs, header
+lines and JSON bodies.
 
 ### Phase 10 — existence gaps (2026-12-13; in progress)
 

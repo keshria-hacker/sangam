@@ -299,10 +299,18 @@ def _num(value: str):
 
 
 def _to_pptx(title: str, content: str, artifact_type: str) -> bytes:
+    slides = _slides(content, title)
+    if len(slides) > 200:
+        # python-pptx slows superlinearly; a 5,000-slide markdown
+        # deck must refuse honestly instead of hanging the export.
+        raise DocumentExportError(
+            "A presentation export holds at most 200 slides — "
+            "split this deck and export again.")
     from pptx import Presentation
+
     prs = Presentation()
     layout = prs.slide_layouts[1]
-    for head, bullets in _slides(content, title):
+    for head, bullets in slides:
         slide = prs.slides.add_slide(layout)
         slide.shapes.title.text = head
         body = slide.placeholders[1].text_frame
@@ -488,11 +496,17 @@ def _pdf_image(src: str):
         return None
     width, height, depth, colour, _comp, _filt, interlace = header
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
-    if depth != 8 or interlace or channels is None or width * height > 40_000_000:
+    if depth != 8 or interlace or channels is None or width * height > 16_000_000:
         return None
+    # Bounded decompression (P10-STRESS): the IDAT must expand to
+    # exactly the scanlines the header declares, never gigabytes.
+    expected = height * (width * channels + 1)
     try:
-        scan = zlib.decompress(idat)
+        inflater = zlib.decompressobj()
+        scan = inflater.decompress(idat, expected + 1)
     except zlib.error:
+        return None
+    if len(scan) > expected or inflater.unconsumed_tail:
         return None
     stride = width * channels
     if len(scan) < height * (stride + 1):

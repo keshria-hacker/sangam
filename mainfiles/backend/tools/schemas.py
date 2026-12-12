@@ -1,6 +1,7 @@
 """Tool schema definitions and validation."""
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -77,6 +78,17 @@ def validate_tool_arguments(definition: ToolDefinition, arguments: dict[str, Any
         return False, str(e)
 
 
+def _validate_numeric_bounds(instance: float, schema: dict[str, Any]) -> None:
+    """P10-STRESS: minimum/maximum/finiteness were declared in tool
+    schemas but never enforced — limit=10**9 and NaN sailed through."""
+    if isinstance(instance, float) and not math.isfinite(instance):
+        raise ValueError("Expected a finite number")
+    if "minimum" in schema and instance < schema["minimum"]:
+        raise ValueError(f"Value below minimum {schema['minimum']}")
+    if "maximum" in schema and instance > schema["maximum"]:
+        raise ValueError(f"Value above maximum {schema['maximum']}")
+
+
 def _validate_json_schema(instance: dict[str, Any], schema: dict[str, Any]) -> None:
     schema_type = schema.get("type")
     if schema_type == "object":
@@ -101,18 +113,29 @@ def _validate_json_schema(instance: dict[str, Any], schema: dict[str, Any]) -> N
             raise ValueError(f"Expected string, got {type(instance).__name__}")
         if "enum" in schema and instance not in schema["enum"]:
             raise ValueError(f"Value '{instance}' not in enum: {schema['enum']}")
+        if "maxLength" in schema and len(instance) > schema["maxLength"]:
+            raise ValueError(
+                f"String longer than maxLength {schema['maxLength']}")
+        if "minLength" in schema and len(instance) < schema["minLength"]:
+            raise ValueError(
+                f"String shorter than minLength {schema['minLength']}")
     elif schema_type == "number":
-        if not isinstance(instance, (int, float)):
+        if not isinstance(instance, (int, float)) \
+                or isinstance(instance, bool):
             raise ValueError(f"Expected number, got {type(instance).__name__}")
+        _validate_numeric_bounds(instance, schema)
     elif schema_type == "integer":
-        if not isinstance(instance, int):
+        if not isinstance(instance, int) or isinstance(instance, bool):
             raise ValueError(f"Expected integer, got {type(instance).__name__}")
+        _validate_numeric_bounds(instance, schema)
     elif schema_type == "boolean":
         if not isinstance(instance, bool):
             raise ValueError(f"Expected boolean, got {type(instance).__name__}")
     elif schema_type == "array":
         if not isinstance(instance, list):
             raise ValueError(f"Expected array, got {type(instance).__name__}")
+        if "maxItems" in schema and len(instance) > schema["maxItems"]:
+            raise ValueError(f"Array longer than maxItems {schema['maxItems']}")
         items_schema = schema.get("items")
         if items_schema:
             for item in instance:

@@ -5991,3 +5991,71 @@ the breadth itself (110 route modules, 590 pydantic models, 180
 tables, ~1,300 routes ×2 mounts); further cuts need deferred
 registration (architecture change, first-request cost) or fewer
 routes/models, neither disguised as perf here.
+
+## Phase 10 — P10-STRESS stress/edge + everything-functional (2026-12-13; branch `p10-stress`, base `13fd0ac4`)
+
+Abuse sweep over Phase 10's new surfaces (poster/sheet/slides/
+automation depth/agent tools) + cross-cutting edges. Genuine findings
+fixed failing-first (`tests/test_p10_stress.py`, 26 tests; 18 failed
++ 7 hang-class probes timed out on base, concurrency already correct):
+
+- **Spreadsheet bombs (P0):** `=9^9^9` integer power tower and
+  concat-doubling chains hung evaluation (export/editor); deep
+  nesting/long ref chains crashed with RecursionError; non-finite
+  results, huge digit strings, date overflow, negative LEFT/RIGHT/MID
+  now honest `#VALUE!`/text. Caps: cell text 32,767 chars, computed
+  string 100k, integer 4,096 bits (power size estimated before
+  computing). Browser engine mirrors the caps. Malformed workbook
+  shapes (col_widths list) 422 not 500; duplicate sheet names can no
+  longer collide (`X`, `X 3`, `X`); fill/structural edits bounded.
+- **Import bombs (P0/P1):** XLSX zip bomb rejected by declared
+  uncompressed size (>50 MB) before openpyxl expands it (196 KB →
+  200 MB shared-strings probe); sparse-sheet import iterates existing
+  cells, not the declared rectangle. CSV streamed with honest caps —
+  over-row/column/cell files refused, never silently truncated;
+  oversized fields are a readable error, not a csv crash.
+- **Poster/slides/export (P1):** PNG layer-overlay pixel budget
+  (per-layer + total) refused before allocation; inline-image total
+  capped (8M chars); poster file layers read-capped at 20 MB. Deck
+  geometry bool/NaN/Infinity defaults (strict JSON stored), total
+  picture chars capped, markdown decks over 200 slides / oversized
+  blocks refused honestly, 5,000-slide PPTX export refused fast
+  instead of hanging, PDF PNG decoder decompression bounded to the
+  declared scanlines. Corrupt/deeply-nested stored JSON degrades to
+  each surface's honest error, never RecursionError/500.
+- **Automation (P1 credential leak):** bundle secret scrubbing now
+  covers URL query secrets, header lines in lists, bare
+  `token`/`auth` keys, and JSON-body passwords (template refs
+  survive). Edge count capped, bool timeout rejected, corrupt
+  rerun history re-runs instead of crashing, data_transform capped
+  at 100k items, file_list scan capped with honest `truncated`.
+- **Agent tools (P1):** create/update artifact validate
+  sheet/slides/poster exactly like HTTP (agent could previously save
+  a broken deck/workbook and corrupt a poster); update takes the
+  write lock before reading the latest version (no duplicate version
+  numbers under concurrency). Tool-schema minimum/maximum/maxLength/
+  maxItems/finiteness now enforced (bool is not an integer);
+  structured fallback survives deep JSON and caps directives at 16
+  per reply. Deck validation scoped to slides artifacts (a doc
+  quoting deck JSON saves as text).
+- **Owner/concurrency probes:** two-account 404s on get/update/
+  export/delete of new-surface artifacts; malformed content 422;
+  stale `expected_version` 409 with the newer content intact.
+- **Everything-functional:** headless Chromium sweep
+  (`tests/e2e/probe_p10_stress_sweep.py`) clicked 154 visible
+  controls across Poster/Documents/Workflows, 0 page errors;
+  in-browser formula abuse returns `#VALUE!` in ~13 ms.
+
+Evidence: new 26 passed; neighbour set (p10 sheet/slides/poster/
+auto/agent + phase3 workflows + tool validation + document +
+export/import cluster) 258 passed / 2 failed, both proven
+pre-existing on base `13fd0ac4` in the identical set (232 passed /
+same 2 failed: OCR split-run artifact + settings-table drift).
+Counts 729/4/0, 4 Partials stay, no i18n, flagged items untouched,
+email never sends. Honest leftovers: retrying a non-idempotent
+automation step (file_append/email_draft/task_create) after a
+post-commit failure can duplicate its effect (inherent to retries;
+bounded by MAX_RETRIES); artifact content has no global size cap
+(per-surface caps now bound poster/sheet/slides); a deck at the
+200×100-block maximum exports slowly but bounded. Local only,
+coordinator merges.

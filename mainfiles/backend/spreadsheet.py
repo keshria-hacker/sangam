@@ -34,6 +34,15 @@ MAX_ROWS = 5_000
 MAX_COLS = 200
 MAX_FORMULA_CHARS = 1_000
 MAX_RANGE_CELLS = 10_000
+# P10-STRESS abuse caps: a cell's text (Excel's own limit), a computed
+# string (concat-doubling chains), and a computed integer's size
+# (power towers) are all bounded; past the cap the cell shows #VALUE!
+# instead of hanging the export/editor or eating memory.
+MAX_CELL_CHARS = 32_767
+MAX_RESULT_CHARS = 100_000
+MAX_INT_BITS = 4_096
+MAX_IMPORT_BYTES = 5 * 1024 * 1024
+MAX_XLSX_UNCOMPRESSED = 50 * 1024 * 1024
 DEFAULT_ROWS = 50
 DEFAULT_COLS = 12
 DEFAULT_COL_WIDTH = 120
@@ -92,7 +101,7 @@ def _clean_sheet_name(name: object, fallback: str) -> str:
     return text or fallback
 
 
-def normalize_workbook(data: object) -> dict:  # noqa: PLR0912 — one branch per malformed shape; validation reads top-down
+def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one branch per malformed shape; validation reads top-down
     if not isinstance(data, dict) or data.get("sangam_sheet") != 1:
         raise SpreadsheetError("This is not a Sangam spreadsheet workbook.")
     sheets_in = data.get("sheets")
@@ -105,8 +114,10 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912 — one branch pe
         if not isinstance(raw, dict):
             raise SpreadsheetError("A sheet in this workbook is malformed.")
         name = _clean_sheet_name(raw.get("name"), f"Sheet{i + 1}")
-        if name.lower() in seen:
-            name = _clean_sheet_name(f"{name} {i + 1}", f"Sheet{i + 1}")
+        suffix = i + 1
+        while name.lower() in seen:
+            name = _clean_sheet_name(f"{name} {suffix}", f"Sheet{i + 1}")
+            suffix += 1
         seen.add(name.lower())
         cells_in = raw.get("cells") or {}
         if not isinstance(cells_in, dict) or len(cells_in) > MAX_CELLS_PER_SHEET:
@@ -124,6 +135,10 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912 — one branch pe
             value = "" if value is None else str(value)
             if len(value) > MAX_FORMULA_CHARS and value.startswith("="):
                 raise SpreadsheetError("A formula in this sheet is too long.")
+            if len(value) > MAX_CELL_CHARS:
+                raise SpreadsheetError(
+                    f"A cell in this sheet holds more than "
+                    f"{MAX_CELL_CHARS:,} characters.")
             if value == "" and not fmt:
                 continue
             entry: dict = {"v": value}
@@ -131,19 +146,25 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912 — one branch pe
                 entry["fmt"] = fmt
             cells[make_ref(row, col)] = entry
             max_row, max_col = max(max_row, row), max(max_col, col)
+        widths_in = raw.get("col_widths") or {}
+        if not isinstance(widths_in, dict):
+            raise SpreadsheetError("A sheet in this workbook is malformed.")
         widths = {}
-        for letters, px in (raw.get("col_widths") or {}).items():
+        for letters, px in widths_in.items():
             if re.fullmatch(r"[A-Za-z]{1,3}", str(letters)):
                 with contextlib.suppress(TypeError, ValueError):
                     widths[str(letters).upper()] = max(48, min(480, int(px)))
-        rows = raw.get("rows") if isinstance(raw.get("rows"), int) else DEFAULT_ROWS
-        cols = raw.get("cols") if isinstance(raw.get("cols"), int) else DEFAULT_COLS
+        rows = raw.get("rows") if isinstance(raw.get("rows"), int) \
+            and not isinstance(raw.get("rows"), bool) else DEFAULT_ROWS
+        cols = raw.get("cols") if isinstance(raw.get("cols"), int) \
+            and not isinstance(raw.get("cols"), bool) else DEFAULT_COLS
         sheets.append({
             "name": name, "cells": cells, "col_widths": widths,
             "rows": max(DEFAULT_ROWS, min(MAX_ROWS, rows, ), max_row),
             "cols": max(DEFAULT_COLS, min(MAX_COLS, cols), max_col),
         })
-    active = data.get("active") if isinstance(data.get("active"), int) else 0
+    active = data.get("active") if isinstance(data.get("active"), int) \
+        and not isinstance(data.get("active"), bool) else 0
     return {"sangam_sheet": 1, "active": max(0, min(active, len(sheets) - 1)),
             "sheets": sheets}
 
@@ -164,7 +185,7 @@ def parse_workbook(content: str) -> dict:
     if is_workbook_content(text):
         try:
             return normalize_workbook(json.loads(text))
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, RecursionError) as exc:
             raise SpreadsheetError("This spreadsheet file is damaged.") from exc
     if not text.strip():
         return normalize_workbook({"sangam_sheet": 1, "sheets": [_empty_sheet()]})
@@ -326,7 +347,10 @@ class _Parser:
 
 
 def _parse_formula(formula: str):
-    return _Parser(_tokenize(formula[1:])).parse()
+    try:
+        return _Parser(_tokenize(formula[1:])).parse()
+    except RecursionError:
+        raise _CellError("#VALUE!") from None  # nested past any real formula
 
 
 # ---------------------------------------------------------------- evaluator
@@ -335,7 +359,12 @@ def _literal(raw: str):
     if text == "":
         return None
     if _NUM_RE.match(text):
-        return float(text) if any(c in text for c in ".eE") else int(text)
+        if any(c in text for c in ".eE"):
+            number = float(text)
+            return number if math.isfinite(number) else raw
+        # A digit string longer than any real quantity stays text, so
+        # int conversion limits and giant-int arithmetic never bite.
+        return int(text) if len(text.lstrip("+-")) <= 1_000 else raw
     if text.upper() in ("TRUE", "FALSE"):
         return text.upper() == "TRUE"
     if _DATE_RE.match(text):
@@ -346,7 +375,7 @@ def _literal(raw: str):
     return raw
 
 
-def _to_number(value):
+def _to_number(value):  # noqa: PLR0911 — one return per accepted shape
     if isinstance(value, bool):
         return 1 if value else 0
     if isinstance(value, (int, float)):
@@ -355,7 +384,14 @@ def _to_number(value):
         return 0
     if isinstance(value, str) and _NUM_RE.match(value.strip()):
         text = value.strip()
-        return float(text) if any(c in text for c in ".eE") else int(text)
+        if any(c in text for c in ".eE"):
+            number = float(text)
+            if not math.isfinite(number):
+                raise _CellError("#VALUE!")
+            return number
+        if len(text.lstrip("+-")) > 1_000:
+            raise _CellError("#VALUE!")
+        return int(text)
     raise _CellError("#VALUE!")
 
 
@@ -379,6 +415,20 @@ def _to_bool(value) -> bool:
     if isinstance(value, str) and value.strip().upper() in ("TRUE", "FALSE"):
         return value.strip().upper() == "TRUE"
     raise _CellError("#VALUE!")
+
+
+def _guard(value):
+    """Bound a computed value (P10-STRESS): finite numbers, bounded
+    integers, bounded strings — anything past is a #VALUE! cell."""
+    if isinstance(value, bool) or value is None or isinstance(value, date):
+        return value
+    if isinstance(value, int) and value.bit_length() > MAX_INT_BITS:
+        raise _CellError("#VALUE!")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise _CellError("#VALUE!")
+    if isinstance(value, str) and len(value) > MAX_RESULT_CHARS:
+        raise _CellError("#VALUE!")
+    return value
 
 
 class _Evaluator:
@@ -410,7 +460,7 @@ class _Evaluator:
             return value
         self.visiting.add(key)
         try:
-            value = self.node(_parse_formula(raw), sheet_idx)
+            value = _guard(self.node(_parse_formula(raw), sheet_idx))
             if isinstance(value, list):  # a bare range in a cell
                 if len(value) == 1:
                     value = value[0]
@@ -419,6 +469,12 @@ class _Evaluator:
         except _CellError as exc:
             self.cache[key] = exc
             raise
+        except RecursionError:
+            # A reference chain longer than the interpreter stack is an
+            # honest error value, never a crashed export.
+            exc = _CellError("#VALUE!")
+            self.cache[key] = exc
+            raise exc from None
         finally:
             self.visiting.discard(key)
         self.cache[key] = value
@@ -435,7 +491,7 @@ class _Evaluator:
     def node(self, node, sheet_idx: int):
         kind = node[0]
         if kind in ("num", "str", "bool"):
-            return node[1]
+            return _guard(node[1])
         if kind == "ref":
             return self.cell_value(self.sheet_index(node[1], sheet_idx), node[2])
         if kind == "range":
@@ -450,7 +506,8 @@ class _Evaluator:
                     for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
         if kind == "unary":
             value = _to_number(self.scalar(node[2], sheet_idx))
-            return -value if node[1] == "-" else value / 100 if node[1] == "%" else value
+            return _guard(-value if node[1] == "-"
+                          else value / 100 if node[1] == "%" else value)
         if kind == "bin":
             return self.binary(node[1], node[2], node[3], sheet_idx)
         if kind == "call":
@@ -469,36 +526,48 @@ class _Evaluator:
         left = self.scalar(left_node, sheet_idx)
         right = self.scalar(right_node, sheet_idx)
         if op == "&":
-            return _to_text(left) + _to_text(right)
+            return _guard(_to_text(left) + _to_text(right))
         if op in ("=", "<>", "<", "<=", ">", ">="):
             return self.compare(op, left, right)
         if isinstance(left, date) and op in ("+", "-") and not isinstance(right, date):
             days = _to_number(right)
-            return left + timedelta(days=days) if op == "+" else left - timedelta(days=days)
+            try:
+                return left + timedelta(days=days) if op == "+" \
+                    else left - timedelta(days=days)
+            except OverflowError:
+                raise _CellError("#VALUE!") from None
         if isinstance(right, date) and op == "+" and not isinstance(left, date):
-            return right + timedelta(days=_to_number(left))
+            try:
+                return right + timedelta(days=_to_number(left))
+            except OverflowError:
+                raise _CellError("#VALUE!") from None
         if isinstance(left, date) and isinstance(right, date) and op == "-":
             return (left - right).days
         a, b = _to_number(left), _to_number(right)
         if op == "+":
-            return a + b
+            return _guard(a + b)
         if op == "-":
-            return a - b
+            return _guard(a - b)
         if op == "*":
-            return a * b
+            return _guard(a * b)
         if op == "/":
             if b == 0:
                 raise _CellError("#DIV/0!")
-            return a / b
+            return _guard(a / b)
         if op == "^":
+            # Estimate the result size first: 9^9^9 as integers would
+            # otherwise compute a number with hundreds of millions of
+            # digits and hang the process.
+            if isinstance(a, int) and isinstance(b, int) and b > 0 \
+                    and abs(a) > 1 and b * abs(a).bit_length() > MAX_INT_BITS:
+                raise _CellError("#VALUE!")
             try:
                 result = a ** b
             except (OverflowError, ZeroDivisionError):
                 raise _CellError("#VALUE!") from None
-            if isinstance(result, complex) or (isinstance(result, float)
-                                               and not math.isfinite(result)):
+            if isinstance(result, complex):
                 raise _CellError("#VALUE!")
-            return result
+            return _guard(result)
         raise _CellError("#VALUE!")
 
     @staticmethod
@@ -547,13 +616,13 @@ class _Evaluator:
                            if v is not None and v != "")
             nums = self.numbers(args, sheet_idx)
             if name == "SUM":
-                return sum(nums)
+                return _guard(sum(nums))
             if name == "COUNT":
                 return len(nums)
             if not nums:
                 raise _CellError("#DIV/0!") if name == "AVERAGE" else _CellError("#VALUE!")
             if name == "AVERAGE":
-                return sum(nums) / len(nums)
+                return _guard(sum(nums) / len(nums))
             return min(nums) if name == "MIN" else max(nums)
         if name in ("AND", "OR"):
             vals = [_to_bool(v) for v in self.flat(args, sheet_idx) if v is not None]
@@ -588,13 +657,18 @@ class _Evaluator:
             return {"UPPER": text.upper, "LOWER": text.lower,
                     "TRIM": lambda: " ".join(text.split())}[name]()
         if name == "CONCAT":
-            return "".join(_to_text(v) for v in self.flat(args, sheet_idx))
+            return _guard("".join(
+                _to_text(v) for v in self.flat(args, sheet_idx)))
         if name in ("LEFT", "RIGHT") and len(args) in (1, 2):
             text, n = _to_text(scalar(0)), int(num(1)) if len(args) == 2 else 1
+            if n < 0:
+                raise _CellError("#VALUE!")
             return text[:n] if name == "LEFT" else (text[-n:] if n else "")
         if name == "MID" and len(args) == 3:
             text, start, n = _to_text(scalar(0)), int(num(1)), int(num(2))
-            return text[max(0, start - 1):max(0, start - 1) + n]
+            if start < 1 or n < 0:
+                raise _CellError("#VALUE!")
+            return text[start - 1:start - 1 + n]
         if name == "DATE" and len(args) == 3:
             try:
                 return date(int(num(0)), int(num(1)), int(num(2)))
@@ -625,6 +699,8 @@ def evaluate_workbook(wb: dict) -> list[dict]:
                 values[ref] = ev.cell_value(idx, ref)
             except _CellError as exc:
                 values[ref] = exc.code
+            except RecursionError:
+                values[ref] = "#VALUE!"
         out.append(values)
     return out
 
@@ -728,10 +804,23 @@ def _shift_ref(ref: str, d_row: int, d_col: int,  # noqa: PLR0913,PLR0917 — th
     return f"{col_abs}{col_to_letters(col)}{row_abs}{row}"
 
 
+def _sheet_at(wb: dict, sheet_idx: int) -> dict:
+    if not isinstance(sheet_idx, int) or isinstance(sheet_idx, bool) \
+            or not 0 <= sheet_idx < len(wb["sheets"]):
+        raise SpreadsheetError("That sheet does not exist.")
+    return wb["sheets"][sheet_idx]
+
+
 def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR0913 — keyword-only structural options
                 insert_col_at=None, delete_row_at=None, delete_col_at=None) -> dict:
     wb = normalize_workbook(copy.deepcopy(wb))
-    sheet = wb["sheets"][sheet_idx]
+    sheet = _sheet_at(wb, sheet_idx)
+    for at, cap, what in ((insert_row_at, MAX_ROWS, "row"),
+                          (delete_row_at, MAX_ROWS, "row"),
+                          (insert_col_at, MAX_COLS, "column"),
+                          (delete_col_at, MAX_COLS, "column")):
+        if at is not None and not 1 <= at <= cap:
+            raise SpreadsheetError(f"That {what} is outside the sheet.")
 
     def moved(row: int, col: int):
         if delete_row_at is not None:
@@ -803,31 +892,37 @@ def _rewrite_qualified(formula: str, sheet_name: str, rewrite) -> str:
 
 
 def insert_row(wb: dict, sheet_idx: int, at_row: int) -> dict:
-    return _structural(wb, sheet_idx, insert_row_at=max(1, at_row))
+    return _structural(wb, sheet_idx, insert_row_at=at_row)
 
 
 def delete_row(wb: dict, sheet_idx: int, at_row: int) -> dict:
-    return _structural(wb, sheet_idx, delete_row_at=max(1, at_row))
+    return _structural(wb, sheet_idx, delete_row_at=at_row)
 
 
 def insert_col(wb: dict, sheet_idx: int, at_col: int) -> dict:
-    return _structural(wb, sheet_idx, insert_col_at=max(1, at_col))
+    return _structural(wb, sheet_idx, insert_col_at=at_col)
 
 
 def delete_col(wb: dict, sheet_idx: int, at_col: int) -> dict:
-    return _structural(wb, sheet_idx, delete_col_at=max(1, at_col))
+    return _structural(wb, sheet_idx, delete_col_at=at_col)
 
 
 def fill_range(wb: dict, sheet_idx: int, source_ref: str, target_range: str) -> dict:
     """Copy one cell over a range, adjusting relative references (fill
     down / fill right / drag-fill all reduce to this)."""
     wb = normalize_workbook(copy.deepcopy(wb))
-    sheet = wb["sheets"][sheet_idx]
+    sheet = _sheet_at(wb, sheet_idx)
     src_row, src_col = parse_ref(source_ref)
     source = sheet["cells"].get(make_ref(src_row, src_col), {"v": ""})
     start, _, end = target_range.partition(":")
     r1, c1 = parse_ref(start)
     r2, c2 = parse_ref(end or start)
+    if max(r1, r2) > MAX_ROWS or max(c1, c2) > MAX_COLS \
+            or min(r1, r2) < 1 or min(c1, c2) < 1:
+        raise SpreadsheetError("That fill range is outside the sheet.")
+    if (abs(r2 - r1) + 1) * (abs(c2 - c1) + 1) > MAX_CELLS_PER_SHEET:
+        raise SpreadsheetError(
+            f"A fill can cover at most {MAX_CELLS_PER_SHEET:,} cells.")
     for row in range(min(r1, r2), max(r1, r2) + 1):
         for col in range(min(c1, c2), max(c1, c2) + 1):
             if (row, col) == (src_row, src_col):
@@ -847,6 +942,9 @@ def fill_range(wb: dict, sheet_idx: int, source_ref: str, target_range: str) -> 
 
 # ------------------------------------------------------------- import/export
 def import_csv(data: bytes, sheet_name: str = "Sheet1") -> dict:
+    if len(data) > MAX_IMPORT_BYTES:
+        raise SpreadsheetError(
+            "That file is larger than 5 MB — split it and import again.")
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -856,18 +954,39 @@ def import_csv(data: bytes, sheet_name: str = "Sheet1") -> dict:
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
     except csv.Error:
         dialect = csv.excel
-    rows = list(csv.reader(io.StringIO(text), dialect))
+    # Streamed, with honest caps (P10-STRESS): a file past the sheet
+    # limits is refused, never silently truncated, and a field past
+    # the csv module's own limit is a readable error, not a crash.
     cells = {}
-    for r, row in enumerate(rows[:MAX_ROWS], 1):
-        for c, value in enumerate(row[:MAX_COLS], 1):
-            if value != "":
-                cells[make_ref(r, c)] = {"v": value}
-    if len(cells) > MAX_CELLS_PER_SHEET:
-        raise SpreadsheetError("This file has too many filled cells to import.")
+    row_count = col_count = 0
+    try:
+        for r, row in enumerate(csv.reader(io.StringIO(text), dialect), 1):
+            if r > MAX_ROWS:
+                if any(value != "" for value in row):
+                    raise SpreadsheetError(
+                        f"This file has more than {MAX_ROWS:,} rows — "
+                        "split it and import again.")
+                continue
+            if len(row) > MAX_COLS and any(
+                    value != "" for value in row[MAX_COLS:]):
+                raise SpreadsheetError(
+                    f"This file has more than {MAX_COLS} columns.")
+            row_count = r
+            col_count = max(col_count, len(row))
+            for c, value in enumerate(row[:MAX_COLS], 1):
+                if value != "":
+                    cells[make_ref(r, c)] = {"v": value}
+                    if len(cells) > MAX_CELLS_PER_SHEET:
+                        raise SpreadsheetError(
+                            "This file has too many filled cells to import.")
+    except csv.Error as exc:
+        raise SpreadsheetError(
+            "That CSV file could not be read (a field may be too "
+            "long). Split very long text and import again.") from exc
     sheet = _empty_sheet(_clean_sheet_name(sheet_name, "Sheet1"))
     sheet["cells"] = cells
-    sheet["rows"] = max(DEFAULT_ROWS, len(rows))
-    sheet["cols"] = max(DEFAULT_COLS, max((len(r) for r in rows), default=0))
+    sheet["rows"] = max(DEFAULT_ROWS, row_count)
+    sheet["cols"] = max(DEFAULT_COLS, col_count)
     return normalize_workbook({"sangam_sheet": 1, "sheets": [sheet]})
 
 
@@ -952,6 +1071,24 @@ def _fmt_from_xlsx(number_format: str) -> str | None:
 def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912 — one branch per Excel cell type
     from openpyxl import load_workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
 
+    if len(data) > MAX_IMPORT_BYTES:
+        raise SpreadsheetError(
+            "That file is larger than 5 MB — split it and import again.")
+    # Zip-bomb guard (P10-STRESS): check the archive's declared
+    # uncompressed size before openpyxl expands anything — a 200 KB
+    # file must not become a 200 MB shared-strings table in memory.
+    import zipfile  # noqa: PLC0415 — lazy, same reason
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            infos = archive.infolist()
+            if len(infos) > 1_000 or sum(
+                    info.file_size for info in infos) \
+                    > MAX_XLSX_UNCOMPRESSED:
+                raise SpreadsheetError(
+                    "That Excel file expands to too much data to "
+                    "import safely.")
+    except zipfile.BadZipFile as exc:
+        raise SpreadsheetError("That Excel file could not be read.") from exc
     try:
         book = load_workbook(io.BytesIO(data), data_only=False, read_only=False)
     except Exception as exc:
@@ -959,7 +1096,13 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912 — one branch per Excel 
     sheets = []
     for ws in book.worksheets[:MAX_SHEETS]:
         cells = {}
-        for row in ws.iter_rows():
+        # Iterate the cells that exist, not the declared rectangle:
+        # a sparse sheet claiming ZZ1000000 must not make the import
+        # walk a billion empty positions.
+        existing = getattr(ws, "_cells", None)
+        rows = ([list(existing.values())] if isinstance(existing, dict)
+                else ws.iter_rows())
+        for row in rows:
             for cell in row:
                 if cell.value is None or cell.value == "":
                     continue
