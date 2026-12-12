@@ -1887,6 +1887,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/workflows/{workflow_id}/app` | Yes | App Mode form definition for a workflow — inputs as a fillable form (Phase F P3-76) |
 | POST | `/api/workflows/{workflow_id}/app/run` | Yes | Run a workflow from its App Mode form (202) (Phase F P3-76) |
 | POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-changed` | Yes | Partial re-execution: re-run only nodes whose fingerprint changed since the given run (202) (Phase F P3-76) |
+| POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-from-step` | Yes | Re-run one step and everything downstream; succeeded upstream steps reused from checkpoint (202) (Phase 10 P10-AUTO) |
 | POST | `/api/workflows/{id}/webhook` | Yes | Webhook trigger, token-authenticated (Phase 3) |
 | GET | `/api/mcp-catalogue` | Yes | Local curated tool-server catalogue (no remote registry) (Phase 8 P8-BIG-1) |
 | GET | `/api/mcp-servers` | Yes | List caller's tool servers; secrets never returned (Phase 8 P8-BIG-1) |
@@ -3328,10 +3329,10 @@ team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
 2026-12-13 at Phase 9 close (`scripts/count_docs_numbers.py` +
 live-route walk):
-**1297 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289 → 1294 → 1297 (P10-SHEET import-sheet +1, P10-AGENT goals/tasks delete +2), 0 stale;
+**1298 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1298 (P10-SHEET +1, P10-AGENT +2, P10-AUTO rerun-from-step +1), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **399 test files**, **153 frontend JS modules**,
+`p8agent2a2b3`), **400 test files**, **153 frontend JS modules**,
 28 feature tabs, Work 11 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema settings. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
@@ -3363,6 +3364,17 @@ tool carries a server undo descriptor (delete / restore / honest
 cannot-undo, `tools/undo.py`) and long runs show elapsed progress.
 White-box/black-box verification and push remain gated on the owner's
 explicit instruction.
+Phase 10 P10-AUTO (automation builder depth, branch `p10-auto`):
+44 engine step types (+10: data_transform, date_time, file_list/
+file_append, calendar_list, note_search, email_list, email_draft
+draft-never-send, task_create/task_list — all owner-scoped),
+per-step retry with exponential backoff (attempt errors + delays in
+history), continue-on-error and error-branch wires
+(`on: "error"|"success"`), run-history step inspection
+(input/output/attempts/duration) + re-run-from-step, 16-template
+plain-language gallery (category + needs-AI flag; templates and
+imports start paused/manual), bundle export scrubbing literal
+credentials + plain-JSON import. n8n mechanisms ideas only (A122).
 Counts stay **729/4/0**; local only, no push. Measured at consolidation
 (base `6ede22c9`, `scripts/count_docs_numbers.py` + live-route walk):
 **1082 `/api` routes** (§13.2 rows, pin 1057 → 1082 at P7-19 milestone, 25 added, 0 stale;

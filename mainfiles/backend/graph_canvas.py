@@ -209,6 +209,60 @@ NODE_CATALOG: list[dict] = [
     {"type": "voice_speak", "label": "Speak (voice)", "category": "Send",
      "description": "Turn text into speech with your local voice engine. Says so honestly when none is set up.",
      "fields": [_f("text", "Say this", "textarea", "{{input.text}}")]},
+    # --- P10-AUTO depth steps (plain language first) ---
+    {"type": "data_transform", "label": "Clean up a list", "category": "Data",
+     "description": "Filter, sort, remove duplicates, keep fields, or add up a list from an earlier step.",
+     "fields": [_f("source", "List (e.g. nodes.rows.items)", "text", "input.items"),
+                _f("op", "Do what", "select", "filter",
+                   ["filter", "sort", "dedupe", "pick", "pluck",
+                    "aggregate", "limit", "reverse"]),
+                _f("field", "Field (if needed)", "text", ""),
+                _f("compare", "Keep when field is", "select", "==",
+                   ["==", "!=", ">", "<", ">=", "<=", "contains"]),
+                _f("value", "Compare with", "text", ""),
+                _f("fn", "Add up how (aggregate)", "select", "sum",
+                   ["sum", "avg", "min", "max", "count"])]},
+    {"type": "date_time", "label": "Date and time", "category": "Data",
+     "description": "Today's date, or a date moved by days/hours — for titles, files and reminders.",
+     "fields": [_f("op", "Do what", "select", "now", ["now", "add", "format"]),
+                _f("value", "Date (blank = now)", "text", ""),
+                _f("days", "Add days", "number", 0),
+                _f("hours", "Add hours", "number", 0)]},
+    {"type": "file_list", "label": "List files", "category": "Data",
+     "description": "List files in a folder of your Sangam workspace.",
+     "fields": [_f("path", "Folder in workspace", "text", "."),
+                _f("pattern", "Name pattern", "text", "*")]},
+    {"type": "file_append", "label": "Add to a file", "category": "Do",
+     "description": "Add a line to the end of a text file in your workspace (a running log).",
+     "fields": [_f("path", "File path in workspace", "text", "log.txt"),
+                _f("content", "Add this", "textarea", "{{input.text}}\n")]},
+    {"type": "calendar_list", "label": "My calendar", "category": "Data",
+     "description": "Your upcoming calendar events, soonest first.",
+     "fields": [_f("days_ahead", "Look ahead (days)", "number", 7),
+                _f("limit", "At most", "number", 20)]},
+    {"type": "note_search", "label": "Find my notes", "category": "Data",
+     "description": "Search your own notes by word; blank means your latest notes.",
+     "fields": [_f("query", "Search for", "text", ""),
+                _f("limit", "At most", "number", 20)]},
+    {"type": "email_list", "label": "My inbox", "category": "Data",
+     "description": "Recent email subjects and senders from your inbox. Bodies stay in your inbox.",
+     "fields": [_f("query", "Search subject/sender", "text", ""),
+                _f("limit", "At most", "number", 20)]},
+    {"type": "email_draft", "label": "Write an email draft", "category": "Send",
+     "description": "Writes a draft in your inbox and never sends it — you review and send it yourself.",
+     "fields": [_f("to", "To", "text", ""),
+                _f("subject", "Subject", "text", "{{input.subject}}"),
+                _f("body", "Message", "textarea", "{{input.text}}")]},
+    {"type": "task_create", "label": "Add a task", "category": "Do",
+     "description": "Add a task to your task list.",
+     "fields": [_f("title", "Task", "text", "{{input.title}}"),
+                _f("description", "Details (optional)", "textarea", ""),
+                _f("priority", "Priority", "select", "medium",
+                   ["low", "medium", "high"])]},
+    {"type": "task_list", "label": "My tasks", "category": "Data",
+     "description": "Your tasks, latest first. Optionally only one status.",
+     "fields": [_f("status", "Only this status (optional)", "text", ""),
+                _f("limit", "At most", "number", 20)]},
     {"type": "subgraph", "label": "Subgraph", "category": "Decide",
      "description": "Reuse a named group of nodes as one step.",
      "fields": [_f("subgraph", "Subgraph name", "text", "")]},
@@ -338,17 +392,146 @@ TEMPLATES: list[dict] = [
                    320, 90)],
          "edges": [{"from": "first", "to": "report"},
                    {"from": "second", "to": "report"}]}},
+    # --- P10-AUTO plain-language starters (no AI unless said) ---
+    {"id": "morning-brief-no-ai", "name": "Morning brief (no AI)",
+     "category": "Every day", "needs_ai": False,
+     "description": "Your calendar and open tasks, told to you. Works with no model at all — set a morning schedule after saving.",
+     "definition": {"nodes": [
+         _node("start", "trigger", {"kind": "schedule"}, 20, 20),
+         _node("events", "calendar_list", {"days_ahead": 1, "limit": 10}, 300, 20),
+         _node("tasks", "task_list", {"status": "todo", "limit": 10}, 300, 160),
+         _node("tell", "notify",
+               {"channel": "inbox", "title": "Good morning",
+                "message": "Today: {{nodes.events.count}} event(s). "
+                           "Open tasks: {{nodes.tasks.count}}."}, 580, 90)],
+         "edges": [{"from": "start", "to": "events"},
+                   {"from": "start", "to": "tasks"},
+                   {"from": "events", "to": "tell"},
+                   {"from": "tasks", "to": "tell"}]}},
+    {"id": "unread-email-draft", "name": "Unread email becomes a draft reply",
+     "category": "Email", "needs_ai": False,
+     "description": "Lists your unread email and writes a draft reply you review. It never sends anything.",
+     "definition": {"nodes": [
+         _node("start", "trigger", {"kind": "email"}, 20, 20),
+         _node("inbox", "email_list",
+               {"unread_only": True, "limit": 5}, 300, 20),
+         _node("draft", "email_draft",
+               {"to": "{{input.reply_to}}",
+                "subject": "Re: {{input.subject}}",
+                "body": "Thanks for your email — I will reply properly soon."},
+               580, 20)],
+         "edges": [{"from": "start", "to": "inbox"},
+                   {"from": "inbox", "to": "draft"}],
+         "app": {"title": "Draft a reply", "inputs": [
+             {"name": "reply_to", "label": "Reply to", "type": "text",
+              "required": True},
+             {"name": "subject", "label": "Subject", "type": "text",
+              "required": True}]}}},
+    {"id": "website-check-rescue", "name": "Check a website, rescue on failure",
+     "category": "Watch", "needs_ai": False,
+     "description": "Calls a website with retries. If it keeps failing, the rescue path tells you instead of the flow just stopping.",
+     "definition": {"nodes": [
+         _node("start", "trigger", {"kind": "schedule"}, 20, 90),
+         {"id": "check", "type": "http_request", "x": 300, "y": 90,
+          "config": {"method": "GET", "url": "{{input.url}}"},
+          "retries": 3, "retry_delay_seconds": 5, "on_error": "branch"},
+         _node("ok", "notify",
+               {"channel": "inbox", "title": "Website is up",
+                "message": "{{input.url}} answered "
+                           "{{nodes.check.status}}."}, 580, 20),
+         _node("rescue", "notify",
+               {"channel": "inbox", "title": "Website check failed",
+                "message": "{{input.url}} did not answer after retries: "
+                           "{{nodes.check.error}}"}, 580, 180)],
+         "edges": [{"from": "start", "to": "check"},
+                   {"from": "check", "to": "ok", "on": "success"},
+                   {"from": "check", "to": "rescue", "on": "error"}],
+         "app": {"title": "Check a website", "inputs": [
+             {"name": "url", "label": "Website URL", "type": "text",
+              "required": True}]}}},
+    {"id": "weekly-review-note", "name": "Weekly review note",
+     "category": "Every week", "needs_ai": False,
+     "description": "Your tasks and latest notes gathered into one review note. No model needed.",
+     "definition": {"nodes": [
+         _node("start", "trigger", {"kind": "schedule"}, 20, 90),
+         _node("today", "date_time", {"op": "now"}, 300, 20),
+         _node("tasks", "task_list", {"limit": 20}, 300, 160),
+         _node("note", "note_create",
+               {"title": "Weekly review {{nodes.today.date}}",
+                "body": "Tasks on the list: {{nodes.tasks.count}}.\n"
+                        "Look back, then plan the week."}, 580, 90)],
+         "edges": [{"from": "start", "to": "today"},
+                   {"from": "start", "to": "tasks"},
+                   {"from": "today", "to": "note"},
+                   {"from": "tasks", "to": "note"}]}},
+    {"id": "file-list-to-note", "name": "Folder list becomes a note",
+     "category": "Files", "needs_ai": False,
+     "description": "Lists the files in a workspace folder and saves the list as a note.",
+     "definition": {"nodes": [
+         _node("start", "trigger", {"kind": "manual"}, 20, 20),
+         _node("files", "file_list",
+               {"path": "{{input.folder}}", "pattern": "*"}, 300, 20),
+         _node("note", "note_create",
+               {"title": "Files in {{input.folder}}",
+                "body": "{{nodes.files.count}} file(s):\n"
+                        "{{nodes.files.files}}"}, 580, 20)],
+         "edges": [{"from": "start", "to": "files"},
+                   {"from": "files", "to": "note"}],
+         "app": {"title": "List a folder", "inputs": [
+             {"name": "folder", "label": "Folder in workspace",
+              "type": "text", "required": True}]}}},
+    {"id": "form-to-task", "name": "Form becomes a task",
+     "category": "Every day", "needs_ai": False,
+     "description": "Fill a small form; Sangam adds it to your task list.",
+     "definition": {"nodes": [
+         _node("start", "trigger", {"kind": "form"}, 20, 20),
+         _node("task", "task_create",
+               {"title": "{{input.title}}",
+                "description": "{{input.details}}",
+                "priority": "medium"}, 300, 20)],
+         "edges": [{"from": "start", "to": "task"}],
+         "app": {"title": "Add a task", "inputs": [
+             {"name": "title", "label": "Task", "type": "text",
+              "required": True},
+             {"name": "details", "label": "Details", "type": "text",
+              "required": False}]}}},
 ]
 
 
+# P10-AUTO gallery metadata for the older starters: a plain category
+# and an honest "needs a model" flag, so a beginner can pick a
+# no-AI starter first. Newer templates carry these fields directly.
+_TEMPLATE_META = {
+    "greet-and-shout": ("Start here", False),
+    "summarise-page": ("Web", True),
+    "research-brief": ("Web", True),
+    "approve-then-save": ("Start here", False),
+    "branch-on-size": ("Start here", False),
+    "daily-reminder": ("Every day", False),
+    "webhook-to-notify": ("Watch", False),
+    "form-to-note": ("Every day", False),
+    "new-email-summary": ("Email", True),
+    "reuse-a-subgraph": ("Advanced", False),
+}
+
+
+def _with_gallery_meta(item: dict) -> dict:
+    category, needs_ai = _TEMPLATE_META.get(
+        item["id"], ("Starters", False))
+    item.setdefault("category", category)
+    item.setdefault("needs_ai", needs_ai)
+    return item
+
+
 def templates() -> list[dict]:
-    return copy.deepcopy(TEMPLATES)
+    return [_with_gallery_meta(item)
+            for item in copy.deepcopy(TEMPLATES)]
 
 
 def template_by_id(template_id: str) -> dict | None:
     for item in TEMPLATES:
         if item["id"] == template_id:
-            return copy.deepcopy(item)
+            return _with_gallery_meta(copy.deepcopy(item))
     return None
 
 

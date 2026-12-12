@@ -371,12 +371,12 @@ def test_docs_table_matches_live_routes():
     # then, so the missing-rows assertion reports exactly those 5).
     # P10-SHEET (2026-12-13): +1 route — POST /api/artifacts/import-sheet;
     # pin moves 1294 -> 1295, §13.2 row landed in the same batch.
-    assert len(live) == 1297, f"expected 1297 live routes, found {len(live)}"
-    # P10-AGENT (2026-12-13): +2 routes — DELETE /api/goals/{goal_id},
+        # P10-AGENT (2026-12-13): +2 routes — DELETE /api/goals/{goal_id},
     # DELETE /api/tasks/{task_id} (agent-created goals/tasks get a
     # real Undo) — pin moves 1294 -> 1296; §13.2 rows land here too.
     
-    # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
+    # P10-AUTO (2026-12-13): +1 route POST /api/workflows/{}/runs/{}/rerun-from-step; pin 1294 -> 1295, §13.2 row landed same batch.
+        # Coordinator (2026-12-10): the 4 P3-19/20 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 665 -> 669 too.
     # Coordinator (2026-12-10): the 8 P3-21/22 §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 669 -> 677 too.
@@ -431,8 +431,8 @@ def test_docs_table_matches_live_routes():
     # rows landed in ARCHITECTURE.md, so the table pin moves
     # 904 -> 1057 too.
     # P7-19: the 25 P7-11b/P7-18 rows landed, table pin 1057 -> 1082.
-    assert len(table) == 1297, f"expected 1297 §13.2 rows, found {len(table)}"
-    
+    assert len(live) == 1298, f"expected 1298 live routes, found {len(live)}"
+    assert len(table) == 1298, f"expected 1298 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

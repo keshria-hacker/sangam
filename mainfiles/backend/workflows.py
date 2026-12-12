@@ -77,6 +77,17 @@ Guarantees, all unit-tested:
 * Audit trail (D-WF-6, SG-0640): every lifecycle transition and
   human decision is recorded as a ``WorkflowRunEvent`` row (actor +
   timestamp); per-node outcomes live in ``node_results_json``.
+* P10-AUTO depth: ten more steps over Sangam's own surfaces
+  (data_transform, date_time, file_list/file_append, calendar_list,
+  note_search, email_list, email_draft — draft only, never sends —
+  task_create/task_list); per-step retry with exponential backoff
+  (``retry_delay_seconds`` base, delays + attempt errors recorded),
+  continue-on-error, and error branches (an edge may carry
+  ``on: "error"`` / ``on: "success"``; a failed step with an error
+  edge hands the rescue path ``{error, branch: "error"}`` and the
+  flow continues instead of dead-lettering). Node results carry
+  started/finished/duration for history inspection, and
+  ``plan_rerun_from_step`` re-runs one step plus its downstream.
 * Summary (D-WF-8, SG-0645): ``run_summary`` derives
   completed/failed/skipped/awaiting_input/pending counts from the
   node results + definition, never stored separately.
@@ -116,7 +127,11 @@ NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               "trigger", "switch", "merge", "split", "wait", "set_data",
               "http_request", "notify", "calendar_create", "note_create",
               "email", "diagram", "file_read", "file_write",
-              "knowledge_search", "image_generate", "voice_speak"}
+              "knowledge_search", "image_generate", "voice_speak",
+              # P10-AUTO: depth over Sangam's own surfaces.
+              "data_transform", "date_time", "file_list", "file_append",
+              "calendar_list", "note_search", "email_list", "email_draft",
+              "task_create", "task_list"}
 
 # P9-AUTO trigger kinds (the Start step + workflow-level trigger).
 TRIGGER_KINDS = ("manual", "schedule", "webhook", "email", "calendar",
@@ -126,6 +141,13 @@ NOTIFY_CHANNELS = ("inbox", "gotify", "ntfy", "webhook")
 HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 MAX_NODES = 100
 MAX_WAIT_SECONDS = 60
+# P10-AUTO step vocabularies (plain names, validated at save time).
+DATA_TRANSFORM_OPS = ("filter", "sort", "dedupe", "pick", "pluck",
+                      "aggregate", "limit", "reverse")
+AGGREGATE_FNS = ("sum", "avg", "min", "max", "count")
+DATE_TIME_OPS = ("now", "add", "format")
+TASK_PRIORITIES = ("low", "medium", "high")
+EDGE_ON = ("success", "error")
 
 
 def validate_workflow_trigger(trigger: Any) -> str | None:
@@ -221,11 +243,13 @@ def _coerce_skill_output(node_id: str, value: Any, output_type: str) -> Any:
 # excluded from workflows by design — a non-interactive run must never
 # silently write files or run shell commands.
 TOOL_NODE_TOOLS = {"web_search", "code_map"}
-CONDITION_OPS = {"==", "!=", ">", "<", ">=", "<=", "contains"}
+CONDITION_OPS = {"==", "!=", ">", "<", ">=", "<=", "contains",
+                 "not_contains", "starts_with", "ends_with",
+                 "is_empty", "is_not_empty"}
 SAFE_BUILTINS = {"len": len, "str": str, "int": int, "float": float,
                  "abs": abs, "min": min, "max": max, "sorted": sorted}
 DEFAULT_TIMEOUT_SECONDS = 30
-MAX_RETRIES = 2
+MAX_RETRIES = 5  # P10-AUTO: was 2; backoff keeps this bounded
 
 _TEMPLATE_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}")
 
@@ -291,15 +315,26 @@ def validate_definition(definition: dict) -> list[str]:
         if not isinstance(config, dict):
             raise WorkflowError(f"node {node['id']}: config must be an object")
         retries = node.get("retries", 0)
-        if not isinstance(retries, int) or not 0 <= retries <= MAX_RETRIES:
+        if not isinstance(retries, int) or isinstance(retries, bool) \
+                or not 0 <= retries <= MAX_RETRIES:
             raise WorkflowError(f"node {node['id']}: retries must be 0..{MAX_RETRIES}")
+        retry_delay = node.get("retry_delay_seconds")
+        if retry_delay is not None and (
+                not isinstance(retry_delay, (int, float))
+                or isinstance(retry_delay, bool)
+                or not 0 <= retry_delay <= 60):
+            raise WorkflowError(
+                f"node {node['id']}: retry_delay_seconds must be 0..60 "
+                "(the first wait; each retry waits twice as long)")
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
         if not isinstance(timeout, (int, float)) or not 1 <= timeout <= 300:
             raise WorkflowError(f"node {node['id']}: timeout_seconds must be 1..300")
         # P9-AUTO: what happens when this step fails after retries.
-        if node.get("on_error", "stop") not in ("stop", "continue"):
+        if node.get("on_error", "stop") not in ("stop", "continue", "branch"):
             raise WorkflowError(
-                f"node {node['id']}: on_error must be 'stop' or 'continue'")
+                f"node {node['id']}: on_error must be 'stop', 'continue' "
+                "or 'branch' (branch: run the steps wired with "
+                "on='error' and keep the flow going)")
         if node["type"] == "transform" and (
             not isinstance(config.get("op"), str) or config["op"] not in TRANSFORM_OPS
         ):
@@ -316,6 +351,10 @@ def validate_definition(definition: dict) -> list[str]:
             raise WorkflowError(f"edge references unknown node: {edge}")
         if edge["from"] == edge["to"]:
             raise WorkflowError(f"self-edge on node {edge['from']}")
+        if edge.get("on") is not None and edge["on"] not in EDGE_ON:
+            raise WorkflowError(
+                "edge 'on' must be 'success' or 'error' "
+                "(leave it out for a normal wire)")
         outgoing[edge["from"]].append(edge["to"])
         indegree[edge["to"]] += 1
     # Kahn's algorithm; leftover indegree > 0 means a cycle.
@@ -376,8 +415,17 @@ def _validate_new_node(node: dict) -> None:
             raise WorkflowError(f"node {nid}: condition op must be one of {sorted(CONDITION_OPS)}")
         if "left" not in config or "right" not in config:
             raise WorkflowError(f"node {nid}: condition needs left and right")
-    if ntype == "loop" and (not config.get("items") or not config.get("item_template")):
-        raise WorkflowError(f"node {nid}: loop needs items and item_template")
+    if ntype == "loop":
+        if not config.get("items") or not config.get("item_template"):
+            raise WorkflowError(f"node {nid}: loop needs items and item_template")
+        # Default stays generous: long loops are an established shape
+        # (they yield to the event loop); max_items is the author's
+        # own tighter guard when they want one.
+        max_items = config.get("max_items", 2_000_000)
+        if not isinstance(max_items, int) or isinstance(max_items, bool) \
+                or not 1 <= max_items <= 5_000_000:
+            raise WorkflowError(
+                f"node {nid}: loop max_items must be 1..5000000")
     if ntype == "crawl":
         if not config.get("url"):
             raise WorkflowError(f"node {nid}: crawl needs config.url")
@@ -483,6 +531,84 @@ def _validate_new_node(node: dict) -> None:
         raise WorkflowError(f"node {nid}: image_generate needs config.prompt")
     if ntype == "voice_speak" and not str(config.get("text") or "").strip():
         raise WorkflowError(f"node {nid}: voice_speak needs config.text")
+    # --- P10-AUTO depth steps ---
+    if ntype == "data_transform":
+        if config.get("op") not in DATA_TRANSFORM_OPS:
+            raise WorkflowError(
+                f"node {nid}: data_transform op must be one of "
+                f"{list(DATA_TRANSFORM_OPS)}")
+        if config["op"] in ("filter", "sort", "pluck") \
+                and not str(config.get("field") or "").strip() \
+                and config["op"] != "sort":
+            raise WorkflowError(
+                f"node {nid}: data_transform {config['op']} needs a field")
+        if config["op"] == "filter" and config.get("compare", "==") \
+                not in CONDITION_OPS:
+            raise WorkflowError(
+                f"node {nid}: data_transform compare must be one of "
+                f"{sorted(CONDITION_OPS)}")
+        if config["op"] == "pick" and not (
+                isinstance(config.get("fields"), list) and config["fields"]):
+            raise WorkflowError(
+                f"node {nid}: data_transform pick needs fields (a list)")
+        if config["op"] == "aggregate" and config.get("fn", "count") \
+                not in AGGREGATE_FNS:
+            raise WorkflowError(
+                f"node {nid}: data_transform fn must be one of "
+                f"{list(AGGREGATE_FNS)}")
+        if config["op"] == "limit":
+            limit = config.get("limit", 10)
+            if not isinstance(limit, int) or isinstance(limit, bool) \
+                    or not 0 <= limit <= 10_000:
+                raise WorkflowError(
+                    f"node {nid}: data_transform limit must be 0..10000")
+    if ntype == "date_time":
+        if config.get("op", "now") not in DATE_TIME_OPS:
+            raise WorkflowError(
+                f"node {nid}: date_time op must be one of {list(DATE_TIME_OPS)}")
+        for key in ("days", "hours", "minutes"):
+            value = config.get(key, 0)
+            if not isinstance(value, (int, float)) \
+                    or isinstance(value, bool) or not -3660 <= value <= 3660:
+                raise WorkflowError(
+                    f"node {nid}: date_time {key} must be a number "
+                    "between -3660 and 3660")
+    if ntype == "file_list":
+        limit = config.get("limit", 100)
+        if not isinstance(limit, int) or isinstance(limit, bool) \
+                or not 1 <= limit <= 500:
+            raise WorkflowError(f"node {nid}: file_list limit must be 1..500")
+    if ntype == "file_append" and not str(config.get("path") or "").strip():
+        raise WorkflowError(f"node {nid}: file_append needs config.path")
+    if ntype == "calendar_list":
+        days = config.get("days_ahead", 7)
+        limit = config.get("limit", 20)
+        if not isinstance(days, int) or isinstance(days, bool) \
+                or not 0 <= days <= 3650:
+            raise WorkflowError(
+                f"node {nid}: calendar_list days_ahead must be 0..3650")
+        if not isinstance(limit, int) or isinstance(limit, bool) \
+                or not 1 <= limit <= 100:
+            raise WorkflowError(f"node {nid}: calendar_list limit must be 1..100")
+    if ntype in ("note_search", "email_list", "task_list"):
+        limit = config.get("limit", 20)
+        if not isinstance(limit, int) or isinstance(limit, bool) \
+                or not 1 <= limit <= 100:
+            raise WorkflowError(f"node {nid}: {ntype} limit must be 1..100")
+    if ntype == "email_draft":
+        if not (config.get("to") and config.get("subject")):
+            raise WorkflowError(f"node {nid}: email_draft needs to and subject")
+        if config.get("mode") not in (None, "draft"):
+            raise WorkflowError(
+                f"node {nid}: email_draft never sends — it only writes "
+                "a draft you review and send yourself")
+    if ntype == "task_create":
+        if not str(config.get("title") or "").strip():
+            raise WorkflowError(f"node {nid}: task_create needs a title")
+        if config.get("priority", "medium") not in TASK_PRIORITIES:
+            raise WorkflowError(
+                f"node {nid}: task_create priority must be one of "
+                f"{list(TASK_PRIORITIES)}")
     if ntype == "llm" and config.get("output_format", "text") not in ("text", "json"):
         raise WorkflowError(f"node {nid}: llm output_format must be text or json")
 
@@ -555,7 +681,7 @@ def run_summary(definition: dict, node_results: dict) -> dict:
         status = (node_results or {}).get(nid, {}).get("status")
         if status == "succeeded":
             counts["completed"] += 1
-        elif status in ("failed", "failed_continued"):
+        elif status in ("failed", "failed_continued", "failed_branched"):
             counts["failed"] += 1
         elif status == "skipped":
             counts["skipped"] += 1
@@ -740,6 +866,62 @@ async def _integration_secret(db: Any, user_id: str | None,
         raise WorkflowError("saved credential could not be decrypted") from exc
 
 
+def _source_items(config: dict, run_input: dict,
+                  node_outputs: dict) -> list:
+    """The list a data step works on: config.source path, config.items,
+    or the previous step's items/list output."""
+    if config.get("source"):
+        raw = _lookup(str(config["source"]),
+                      {"nodes": node_outputs, "input": run_input})
+    elif "items" in config:
+        raw = _render_value(config.get("items"), run_input, node_outputs)
+    elif node_outputs:
+        raw = list(node_outputs.values())[-1]
+    else:
+        raw = run_input.get("items", [])
+    if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+        raw = raw["items"]
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = [part.strip() for part in raw.split(",") if part.strip()]
+    return raw if isinstance(raw, list) else [raw]
+
+
+def _field_of(item: Any, field: str | None) -> Any:
+    if not field:
+        return item
+    return _lookup(field, item) if isinstance(item, dict) else ""
+
+
+def _compare_values(left: Any, op: str, right: Any) -> bool:
+    left, right = _coerce_scalar(left), _coerce_scalar(right)
+    if op == "==":
+        return left == right or str(left) == str(right)
+    if op == "!=":
+        return not _compare_values(left, "==", right)
+    if op == "contains":
+        return str(right) in str(left)
+    if op == "not_contains":
+        return str(right) not in str(left)
+    if op == "starts_with":
+        return str(left).startswith(str(right))
+    if op == "ends_with":
+        return str(left).endswith(str(right))
+    if op == "is_empty":
+        return left in ("", None, [], {})
+    if op == "is_not_empty":
+        return left not in ("", None, [], {})
+    try:
+        return {">": left > right, "<": left < right,
+                ">=": left >= right, "<=": left <= right}[op]
+    except TypeError:
+        return {">": str(left) > str(right), "<": str(left) < str(right),
+                ">=": str(left) >= str(right),
+                "<=": str(left) <= str(right)}[op]
+
+
 async def _run_node(
     node: dict, run_input: dict, node_outputs: dict, db: Any = None, user_id: str | None = None,
 ) -> Any:
@@ -920,6 +1102,16 @@ async def _run_node(
             value = left_v != right_v
         elif op == "contains":
             value = str(right) in str(left)
+        elif op == "not_contains":
+            value = str(right) not in str(left)
+        elif op == "starts_with":
+            value = str(left).startswith(str(right))
+        elif op == "ends_with":
+            value = str(left).endswith(str(right))
+        elif op == "is_empty":
+            value = not str(left).strip()
+        elif op == "is_not_empty":
+            value = bool(str(left).strip())
         else:
             try:
                 value = {"<": left_v < right_v, ">": left_v > right_v,
@@ -935,6 +1127,11 @@ async def _run_node(
             items = [p.strip() for p in raw_items.split(",") if p.strip()]
         if not isinstance(items, list):
             items = [items]
+        max_items = int(config.get("max_items", 2_000_000))
+        if len(items) > max_items:
+            raise WorkflowError(
+                f"loop has {len(items)} items, over its max_items "
+                f"({max_items}) — raise max_items or split the list first")
         out = []
         for i, item in enumerate(items):
             out.append(render_template(config["item_template"], run_input, node_outputs,
@@ -1317,6 +1514,275 @@ async def _run_node(
             raise WorkflowError(
                 f"voice is not available: {exc}") from exc
         return {"mime": mime, "bytes": len(audio), "text": text[:200]}
+    # --- P10-AUTO depth steps ---
+    if ntype == "data_transform":
+        items = _source_items(config, run_input, node_outputs)
+        op = config["op"]
+        field = str(config.get("field") or "") or None
+        if op == "aggregate":
+            fn = config.get("fn", "count")
+            numbers = []
+            for item in items:
+                value = _coerce_scalar(_field_of(item, field))
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    numbers.append(value)
+            if fn == "count":
+                value = len(items)
+            elif not numbers:
+                value = 0 if fn == "sum" else None
+            elif fn == "sum":
+                value = sum(numbers)
+            elif fn == "avg":
+                value = sum(numbers) / len(numbers)
+            elif fn == "min":
+                value = min(numbers)
+            else:
+                value = max(numbers)
+            return {"value": value, "count": len(items), "fn": fn}
+        if op == "filter":
+            wanted = _render_value(config.get("value"), run_input,
+                                   node_outputs)
+            items = [item for item in items if _compare_values(
+                _field_of(item, field), config.get("compare", "=="), wanted)]
+        elif op == "sort":
+            def _sort_key(item: Any) -> tuple:
+                value = _coerce_scalar(_field_of(item, field))
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    return (0, float(value), "")
+                return (1, 0.0, str(value))
+            items = sorted(items, key=_sort_key,
+                           reverse=bool(config.get("reverse")))
+        elif op == "dedupe":
+            seen_keys: set[str] = set()
+            unique = []
+            for item in items:
+                key = json.dumps(_field_of(item, field), sort_keys=True,
+                                 default=str)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    unique.append(item)
+            items = unique
+        elif op == "pick":
+            fields = [str(f) for f in config.get("fields") or []]
+            items = [{f: _field_of(item, f) for f in fields}
+                     if isinstance(item, dict) else item
+                     for item in items]
+        elif op == "pluck":
+            items = [_field_of(item, field) for item in items]
+        elif op == "limit":
+            items = items[:int(config.get("limit", 10))]
+        elif op == "reverse":
+            items = list(reversed(items))
+        return {"items": items, "count": len(items)}
+    if ntype == "date_time":
+        from datetime import timedelta
+
+        op = config.get("op", "now")
+        raw = render_template(str(config.get("value") or ""),
+                              run_input, node_outputs).strip()
+        if op == "now" or not raw:
+            moment = datetime.now(UTC)
+        else:
+            try:
+                moment = datetime.fromisoformat(
+                    raw.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise WorkflowError(
+                    f"date_time could not read {raw[:60]!r} as a date "
+                    "(use e.g. 2030-01-01T09:00:00Z)") from exc
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=UTC)
+        if op == "add":
+            moment = moment + timedelta(
+                days=float(config.get("days", 0)),
+                hours=float(config.get("hours", 0)),
+                minutes=float(config.get("minutes", 0)))
+        fmt = str(config.get("format") or "%Y-%m-%d %H:%M")
+        return {"iso": moment.astimezone(UTC).isoformat(),
+                "date": moment.date().isoformat(),
+                "time": moment.strftime("%H:%M"),
+                "formatted": moment.strftime(fmt)}
+    if ntype == "file_list":
+        from pathlib import Path
+
+        from .config import settings as _settings
+
+        root = Path(_settings.WORKSPACE_ROOT).resolve()
+        folder = _workspace_path(render_template(
+            str(config.get("path") or "."), run_input, node_outputs))
+        if not folder.is_dir():
+            raise WorkflowError(
+                f"folder not found in workspace: {config.get('path')}")
+        pattern = str(config.get("pattern") or "*")
+        found = (folder.rglob(pattern) if config.get("recursive")
+                 else folder.glob(pattern))
+        files = []
+        for path in sorted(found):
+            resolved = path.resolve()
+            if not path.is_file() or (
+                    resolved != root and root not in resolved.parents):
+                continue  # never list through a link out of the workspace
+            files.append(resolved.relative_to(root).as_posix())
+            if len(files) >= int(config.get("limit", 100)):
+                break
+        return {"files": files, "count": len(files)}
+    if ntype == "file_append":
+        path = _workspace_path(
+            render_template(config["path"], run_input, node_outputs))
+        content = render_template(config.get("content", ""),
+                                  run_input, node_outputs)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(content)
+        return {"path": config["path"], "bytes": len(content.encode()),
+                "size": path.stat().st_size}
+    if ntype == "calendar_list":
+        if db is None or not user_id:
+            raise WorkflowError("calendar step needs your account")
+        from datetime import timedelta
+
+        from sqlalchemy import select as _select
+
+        from .calendar_events import CalendarEvent
+
+        now = datetime.now(UTC).replace(tzinfo=None)
+        horizon = now + timedelta(days=int(config.get("days_ahead", 7)))
+        rows = (await db.execute(
+            _select(CalendarEvent).where(
+                CalendarEvent.user_id == user_id,
+                CalendarEvent.starts_at >= now.replace(
+                    hour=0, minute=0, second=0, microsecond=0),
+                CalendarEvent.starts_at <= horizon)
+            .order_by(CalendarEvent.starts_at)
+            .limit(int(config.get("limit", 20))))).scalars().all()
+        events = [{"id": r.id, "title": r.title,
+                   "starts_at": r.starts_at.isoformat(),
+                   "ends_at": r.ends_at.isoformat() if r.ends_at else None,
+                   "location": r.location or ""} for r in rows]
+        return {"events": events, "count": len(events)}
+    if ntype == "note_search":
+        if db is None or not user_id:
+            raise WorkflowError("note step needs your account")
+        from sqlalchemy import desc as _desc
+        from sqlalchemy import or_ as _or
+        from sqlalchemy import select as _select
+
+        from .quick_notes import QuickNote
+
+        query = render_template(str(config.get("query") or ""),
+                                run_input, node_outputs).strip()
+        stmt = _select(QuickNote).where(QuickNote.user_id == user_id)
+        if query:
+            pattern = "%" + query.replace("\\", "\\\\") \
+                .replace("%", "\\%").replace("_", "\\_") + "%"
+            stmt = stmt.where(_or(
+                QuickNote.title.ilike(pattern, escape="\\"),
+                QuickNote.body.ilike(pattern, escape="\\")))
+        rows = (await db.execute(
+            stmt.order_by(_desc(QuickNote.updated_at))
+            .limit(int(config.get("limit", 20))))).scalars().all()
+        notes = [{"id": r.id, "title": r.title,
+                  "body": (r.body or "")[:500],
+                  "pinned": bool(r.pinned)} for r in rows]
+        return {"notes": notes, "count": len(notes)}
+    if ntype == "email_list":
+        if db is None or not user_id:
+            raise WorkflowError("email step needs your account")
+        from sqlalchemy import or_ as _or
+        from sqlalchemy import select as _select
+
+        from .email_inbox import EmailMessageRow
+
+        stmt = _select(EmailMessageRow).where(
+            EmailMessageRow.user_id == user_id)
+        if config.get("unread_only"):
+            stmt = stmt.where(EmailMessageRow.seen.is_(False))
+        query = render_template(str(config.get("query") or ""),
+                                run_input, node_outputs).strip()
+        if query:
+            pattern = "%" + query.replace("\\", "\\\\") \
+                .replace("%", "\\%").replace("_", "\\_") + "%"
+            stmt = stmt.where(_or(
+                EmailMessageRow.subject.ilike(pattern, escape="\\"),
+                EmailMessageRow.sender.ilike(pattern, escape="\\")))
+        rows = (await db.execute(
+            stmt.order_by(EmailMessageRow.date_at.desc().nulls_last())
+            .limit(int(config.get("limit", 20))))).scalars().all()
+        # Subjects/senders/snippets only — bodies stay in the inbox
+        # surface; a flow that needs one asks the human.
+        emails = [{"id": r.id, "subject": r.subject, "sender": r.sender,
+                   "snippet": r.snippet, "seen": bool(r.seen),
+                   "date_at": r.date_at.isoformat() if r.date_at else None}
+                  for r in rows]
+        return {"emails": emails, "count": len(emails)}
+    if ntype == "email_draft":
+        # Draft only, by construction: there is no send path in this
+        # step at all. The human reviews and sends from the inbox.
+        if db is None or not user_id:
+            raise WorkflowError("email step needs your account")
+        from sqlalchemy import select as _select
+
+        from .email_inbox import EmailAccount, EmailDraft
+
+        to = render_template(str(config["to"]), run_input, node_outputs)
+        draft = EmailDraft(
+            user_id=user_id,
+            to_json=json.dumps([a.strip() for a in to.split(",") if a.strip()]),
+            subject=render_template(config["subject"], run_input,
+                                    node_outputs)[:500],
+            body=render_template(config.get("body", ""), run_input,
+                                 node_outputs),
+            source="automation", status="draft")
+        account = (await db.execute(
+            _select(EmailAccount).where(EmailAccount.user_id == user_id)
+        )).scalars().first()
+        if account is not None:
+            draft.account_id = account.id
+        db.add(draft)
+        await db.commit()
+        await db.refresh(draft)
+        return {"id": draft.id, "status": "draft", "sent": False,
+                "note": "Draft saved — review and send it yourself."}
+    if ntype == "task_create":
+        if db is None or not user_id:
+            raise WorkflowError("task step needs your account")
+        from .goal_models import Task
+
+        task = Task(
+            id=f"task-{uuid.uuid4().hex[:12]}", user_id=user_id,
+            title=render_template(config["title"], run_input,
+                                  node_outputs)[:200],
+            description=render_template(config.get("description", ""),
+                                        run_input, node_outputs),
+            status="todo", priority=config.get("priority", "medium"))
+        db.add(task)
+        await db.commit()
+        await db.refresh(task)
+        return {"id": task.id, "title": task.title,
+                "status": task.status, "priority": task.priority}
+    if ntype == "task_list":
+        if db is None or not user_id:
+            raise WorkflowError("task step needs your account")
+        from sqlalchemy import desc as _desc
+        from sqlalchemy import select as _select
+
+        from .goal_models import TASK_STATUSES, Task
+
+        stmt = _select(Task).where(Task.user_id == user_id)
+        status = str(config.get("status") or "").strip()
+        if status:
+            if status not in TASK_STATUSES:
+                raise WorkflowError(
+                    f"task_list status must be one of {list(TASK_STATUSES)}")
+            stmt = stmt.where(Task.status == status)
+        rows = (await db.execute(
+            stmt.order_by(_desc(Task.updated_at))
+            .limit(int(config.get("limit", 20))))).scalars().all()
+        tasks = [{"id": r.id, "title": r.title, "status": r.status,
+                  "priority": r.priority} for r in rows]
+        return {"tasks": tasks, "count": len(tasks)}
     raise WorkflowError(f"unknown node type: {ntype}")
 
 
@@ -1378,6 +1844,51 @@ def plan_partial_rerun(definition: dict, old_results: dict) -> dict:
             reuse.append(nid)
     return {"rerun": rerun, "reuse": reuse,
             "fingerprints_missing": fingerprints_missing}
+
+
+def _upstream_map(definition: dict, order: list[str]) -> dict[str, set[str]]:
+    """Dependencies per node: wires plus ``{{nodes.x}}`` template refs."""
+    by_id = {n["id"]: n for n in definition["nodes"]}
+    upstream: dict[str, set[str]] = {nid: set() for nid in order}
+    for edge in definition.get("edges") or []:
+        if isinstance(edge, dict) and edge.get("from") in upstream \
+                and edge.get("to") in upstream:
+            upstream[edge["to"]].add(edge["from"])
+    for nid, node in by_id.items():
+        text = str(node.get("config") or {}) + str(node.get("run_if") or "")
+        for ref in re.findall(r"nodes\.([A-Za-z0-9_-]+)", text):
+            if ref in upstream and ref != nid:
+                upstream[nid].add(ref)
+    return upstream
+
+
+def plan_rerun_from_step(definition: dict, old_results: dict,
+                         from_node: str) -> dict:
+    """Re-run from one step (P10-AUTO): that step and everything
+    downstream of it (wires + template refs) run again; steps that
+    succeeded before and are not downstream are reused from the
+    checkpoint. A step that never succeeded cannot be reused, so it
+    re-runs too — the plan says exactly what will happen."""
+    definition = _expanded(definition)
+    order = validate_definition(definition)
+    if from_node not in order:
+        raise WorkflowError(f"no step named {from_node!r} in this automation")
+    upstream = _upstream_map(definition, order)
+    old_results = old_results or {}
+    rerun: list[str] = []
+    reuse: list[str] = []
+    rerun_set: set[str] = set()
+    for nid in order:
+        old = old_results.get(nid) or {}
+        must = (nid == from_node
+                or bool(upstream[nid] & rerun_set)
+                or old.get("status") != "succeeded")
+        if must:
+            rerun.append(nid)
+            rerun_set.add(nid)
+        else:
+            reuse.append(nid)
+    return {"from_node": from_node, "rerun": rerun, "reuse": reuse}
 
 
 def app_form_schema(definition: dict, workflow_name: str = "") -> dict:
@@ -1448,6 +1959,7 @@ async def execute_definition(
     ``paused:<node_id>`` / ``cancelled:<node_id>`` as the error.
     """
     import inspect as _inspect
+    import time as _time
 
     async def _notify(nid: str, result: dict) -> None:
         if not on_node_done:
@@ -1463,10 +1975,27 @@ async def execute_definition(
     # input plus the outputs wired into it (bounded), so execution
     # history shows exactly what a step saw.
     upstream: dict[str, list[str]] = {nid: [] for nid in by_id}
+    # P10-AUTO error branches: an edge may carry on="error"/"success".
+    # Only explicitly gated wires gate — a normal wire keeps the
+    # long-standing behaviour (the step runs in topo order), so every
+    # pre-P10 definition behaves exactly as before.
+    gated_in: dict[str, list[tuple[str, str]]] = {nid: [] for nid in by_id}
+    error_out: set[str] = set()
     for edge in definition.get("edges") or []:
         if isinstance(edge, dict) and edge.get("to") in upstream \
                 and edge.get("from") in by_id:
             upstream[edge["to"]].append(edge["from"])
+            if edge.get("on") in EDGE_ON:
+                gated_in[edge["to"]].append((edge["from"], edge["on"]))
+                if edge["on"] == "error":
+                    error_out.add(edge["from"])
+    outcomes: dict[str, str] = {}  # nid -> success | error | skipped
+
+    def _timing(started_mono: float, started_iso: str) -> dict:
+        return {"started_at": started_iso,
+                "finished_at": datetime.now(UTC).isoformat(),
+                "duration_ms": round(
+                    (_time.monotonic() - started_mono) * 1000, 3)}
 
     def _input_snapshot(nid: str) -> dict:
         snap = {"input": run_input,
@@ -1489,6 +2018,7 @@ async def execute_definition(
             # must not run twice for one logical run.
             node_results[nid] = dict(resume_results[nid])
             node_outputs[nid] = (resume_outputs or {}).get(nid)
+            outcomes[nid] = "success"
             await _notify(nid, node_results[nid])
             continue
         if stopped is not None:
@@ -1518,12 +2048,16 @@ async def execute_definition(
             # steps see the pinned value. Marked pinned in history so
             # a mock is never mistaken for a real result.
             node_outputs[nid] = node["pinned_output"]
+            _now = datetime.now(UTC).isoformat()
             node_results[nid] = {"status": "succeeded",
                                  "output": node["pinned_output"],
                                  "error": None, "attempts": 0,
                                  "pinned": True,
                                  "input": _input_snapshot(nid),
+                                 "started_at": _now, "finished_at": _now,
+                                 "duration_ms": 0,
                                  "fingerprint": node_fingerprint(node)}
+            outcomes[nid] = "success"
             await _notify(nid, node_results[nid])
             continue
         # Batch 3: run_if gates a node on a rendered condition (e.g. the
@@ -1533,14 +2067,33 @@ async def execute_definition(
             rendered = render_template(str(node["run_if"]), run_input, node_outputs)
             if not _truthy(rendered):
                 node_results[nid] = {"status": "skipped", "output": None,
-                                     "error": None, "attempts": 0, "reason": "run_if false"}
+                                     "error": None, "attempts": 0,
+                                     "reason": "run_if false",
+                                     "input": _input_snapshot(nid),
+                                     "duration_ms": 0}
+                outcomes[nid] = "skipped"
                 await _notify(nid, node_results[nid])
                 continue
+        if gated_in[nid] and not any(
+                outcomes.get(src) == want for src, want in gated_in[nid]):
+            wants = "/".join(sorted({want for _src, want in gated_in[nid]}))
+            node_results[nid] = {
+                "status": "skipped", "output": None, "error": None,
+                "attempts": 0, "duration_ms": 0,
+                "reason": f"{wants} branch not taken",
+                "input": _input_snapshot(nid)}
+            outcomes[nid] = "skipped"
+            await _notify(nid, node_results[nid])
+            continue
         retries = node.get("retries", 0)
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
         attempts = 0
         last_error: Exception | None = None
         output: Any = None
+        attempt_errors: list[str] = []
+        retry_delays: list[float] = []
+        started_mono = _time.monotonic()
+        started_iso = datetime.now(UTC).isoformat()
         for attempt in range(retries + 1):
             attempts = attempt + 1
             try:
@@ -1564,35 +2117,59 @@ async def execute_definition(
                 break
             except Exception as exc:  # noqa: BLE001 — recorded, then retried/failed
                 last_error = exc
+                attempt_errors.append(str(exc)[:500])
                 if attempt < retries:
-                    await asyncio.sleep(0.05 * (attempt + 1))
+                    # P10-AUTO exponential backoff: retry_delay_seconds
+                    # is the first wait, doubling each retry (capped).
+                    # Unset keeps the old short linear pause.
+                    base = node.get("retry_delay_seconds")
+                    delay = (min(float(base) * (2 ** attempt), 60.0)
+                             if base is not None
+                             else 0.05 * (attempt + 1))
+                    retry_delays.append(delay)
+                    if delay:
+                        await asyncio.sleep(delay)
         if awaiting_node is not None:
+            node_results[nid].update(_timing(started_mono, started_iso))
+            outcomes[nid] = "skipped"
             await _notify(nid, node_results[nid])
             continue
+        history = {"attempt_errors": attempt_errors,
+                   "retry_delays": retry_delays,
+                   **_timing(started_mono, started_iso)}
         if last_error is not None:
-            if node.get("on_error") == "continue":
-                # P9-AUTO: record the failure, hand downstream an
-                # {error} value, and keep the flow going.
-                node_outputs[nid] = {"error": str(last_error)[:500]}
+            outcomes[nid] = "error"
+            branched = node.get("on_error") == "branch" or nid in error_out
+            if branched or node.get("on_error") == "continue":
+                # Continue-on-error (P9) / error branch (P10): record
+                # the failure, hand downstream an {error} value, and
+                # keep the flow going. Explicit on="error" wiring is
+                # itself the instruction to branch, even when the
+                # step's own on_error still says stop.
+                node_outputs[nid] = {
+                    "error": str(last_error)[:500],
+                    "branch": "error", "step": nid, "attempts": attempts}
                 node_results[nid] = {
-                    "status": "failed_continued",
+                    "status": ("failed_branched" if branched
+                               else "failed_continued"),
                     "output": node_outputs[nid],
                     "error": str(last_error)[:500], "attempts": attempts,
-                    "input": _input_snapshot(nid),
+                    "input": _input_snapshot(nid), **history,
                 }
             else:
                 node_results[nid] = {
                     "status": "failed", "output": None,
                     "error": str(last_error)[:500], "attempts": attempts,
-                    "input": _input_snapshot(nid),
+                    "input": _input_snapshot(nid), **history,
                 }
                 failed = True
                 failure_error = str(last_error)[:500]
         else:
+            outcomes[nid] = "success"
             node_outputs[nid] = output
             node_results[nid] = {"status": "succeeded", "output": output, "error": None,
                                  "attempts": attempts,
-                                 "input": _input_snapshot(nid),
+                                 "input": _input_snapshot(nid), **history,
                                  "fingerprint": node_fingerprint(node)}
         await _notify(nid, node_results[nid])
     return node_outputs, node_results, failure_error
@@ -2328,27 +2905,79 @@ def definition_diff(old: dict, new: dict) -> dict:
 
 BUNDLE_FORMAT = "sangam-workflow-bundle"
 
+# P10-AUTO: literal credentials typed into a step (an Authorization
+# header, an api_key field) must never ride along in an exported
+# bundle. Saved credentials are referenced by integration_id — an
+# opaque id, not a secret — and stay; the importer re-links their own.
+_SECRET_KEY_RE = re.compile(
+    r"(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
+    r"password|passwd|secret|cookie|bearer)", re.IGNORECASE)
+
+
+def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            child = f"{path}.{key}" if path else str(key)
+            if _SECRET_KEY_RE.search(str(key)) and isinstance(item, str) \
+                    and item.strip() and "{{" not in item:
+                out[key] = ""
+                scrubbed.append(child)
+            else:
+                out[key] = _scrub_secrets(item, child, scrubbed)
+        return out
+    if isinstance(value, list):
+        return [_scrub_secrets(item, f"{path}[{i}]", scrubbed)
+                for i, item in enumerate(value)]
+    return value
+
 
 def workflow_bundle(name: str, definition: dict) -> dict:
-    """Shareable bundle; owner/webhook secrets never ride along."""
-    core = {"name": name, "definition": definition}
+    """Shareable bundle; owner/webhook secrets never ride along.
+
+    P10-AUTO: literal credential values inside step configs are
+    blanked and named in ``scrubbed`` so the sharer knows what the
+    importer must fill in again. The checksum covers the scrubbed
+    core, so a tampered bundle still fails import.
+    """
+    scrubbed: list[str] = []
+    clean = _scrub_secrets(definition, "definition", scrubbed)
+    core = {"name": name, "definition": clean}
     checksum = hashlib.sha256(
         json.dumps(core, sort_keys=True).encode()).hexdigest()
     return {"format": BUNDLE_FORMAT, "version": 1, **core,
-            "checksum": checksum,
+            "checksum": checksum, "scrubbed": scrubbed,
             "readme": "Import in Sangam: Workflows -> Import bundle. "
-                      "Runs manually; no keys or secrets are included."}
+                      "Runs manually and starts paused; no keys or "
+                      "secrets are included."}
 
 
 def parse_workflow_bundle(bundle: object) -> tuple[str, dict]:
-    if not isinstance(bundle, dict) or bundle.get("format") != BUNDLE_FORMAT:
+    """Parse an exported bundle OR plain automation JSON (P10-AUTO).
+
+    Accepted shapes: a Sangam bundle (checksum verified when
+    present), ``{"name": ..., "definition": {...}}``, or a raw
+    definition ``{"nodes": [...], "edges": [...]}`` — the JSON a
+    person hand-wrote or copied from the canvas. Every shape goes
+    through the same validation as a hand-built flow, and the route
+    creates it paused/manual: importing never activates anything.
+    """
+    if not isinstance(bundle, dict):
+        raise WorkflowError("import needs a JSON object")
+    if bundle.get("format") not in (None, BUNDLE_FORMAT):
         raise WorkflowError("not a Sangam workflow bundle")
-    name = " ".join(str(bundle.get("name") or "").split())[:200]
-    definition = bundle.get("definition")
-    if not name or not isinstance(definition, dict):
+    if isinstance(bundle.get("nodes"), list):
+        definition = bundle
+        name = "Imported automation"
+    else:
+        definition = bundle.get("definition")
+        name = " ".join(str(bundle.get("name") or "").split())[:200]
+    if not isinstance(definition, dict):
         raise WorkflowError("bundle needs a name and a definition")
+    if not name:
+        name = "Imported automation"
     checksum = bundle.get("checksum")
-    if checksum:
+    if checksum and bundle.get("format") == BUNDLE_FORMAT:
         core = {"name": bundle.get("name"), "definition": definition}
         actual = hashlib.sha256(
             json.dumps(core, sort_keys=True).encode()).hexdigest()

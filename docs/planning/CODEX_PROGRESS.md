@@ -5320,3 +5320,13 @@ write_file/edit_file/run_bash/execute_code undo stays honest-none
 (no file-restore snapshot in the tool path); restore-kind undo is
 labelled, not one-click (previous state kept/named). Coordinator
 merges; nothing pushed.
+## Phase 10 P10-AUTO (2026-12-13, branch `p10-auto`)
+
+Automation builder depth: +10 step types (44 engine types) over
+Sangam surfaces (data transforms, dates, files, calendar, notes,
+inbox list, draft-never-send email, tasks), retry with exponential
+backoff + attempt history, error-branch wires, run-history step
+inspection + re-run-from-step (routes 1294→1295), 16-template
+plain-language gallery (paused on instantiate/import), credential-
+scrubbing bundle export + plain-JSON import. Failing-first
+tests/test_p10_auto.py. Counts 729/4/0, local only, no push.
