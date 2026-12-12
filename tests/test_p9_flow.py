@@ -76,7 +76,9 @@ def test_empty_chalk_scene_and_calm_transition():
     assert "welcome && greetingOn" in welcome  # plain never fetches it
     # Gentle fade/rise, stilled by both reduced-motion mechanisms.
     assert "@keyframes authStageEnter" in css
-    assert "prefers-reduced-motion:reduce){.welcome-flame,.auth-stage--enter" \
+    # Global reduced-motion block stills flame + stage transition
+    # (P9-FIX removed the redundant per-component rules).
+    assert "prefers-reduced-motion:reduce){*,*::before,*::after{" \
         in css.replace(" ", "")
     assert "body[data-reduce-motion] .welcome-flame," \
         "body[data-reduce-motion] .auth-stage--enter" in css
