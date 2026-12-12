@@ -433,21 +433,21 @@ def _auth_other(client, username="wf_opt6_other"):
 def test_intro_copy_lists_real_node_types():
     from backend.workflows import NODE_TYPES
 
-    assert len(NODE_TYPES) == 16, sorted(NODE_TYPES)
+    assert len(NODE_TYPES) == 17, sorted(NODE_TYPES)  # + P8-LIFE-1 note
     js = (_ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text()
     # The intro was restructured in the tabs-refine round: the top
     # paragraph describes the code node ("restricted expressions only")
     # and the node-type list lives in the Canvas "How workflows work"
-    # explainer as "Nodes (16): ...". Both halves still pin the same
+    # explainer as "Nodes (17): ...". Both halves still pin the same
     # honesty contract — every listed type is real, no invented type.
     intro = re.search(r"Build step-by-step automations.*?</p>", js, re.DOTALL).group(0)
     assert "restricted expressions" in intro
     assert "No arbitrary code nodes" not in intro
-    node_list = re.search(r"Nodes \(16\): .*?</p>", js, re.DOTALL).group(0)
+    node_list = re.search(r"Nodes \(17\): .*?</p>", js, re.DOTALL).group(0)
     for node_type in sorted(NODE_TYPES):
         assert node_type in node_list, f"{node_type} missing from intro copy"
     palette = re.search(r"const CANVAS_NODE_TYPES = \{(.*?)\n\};", js, re.DOTALL).group(1)
-    for node_type in ("human_input", "skill"):
+    for node_type in ("human_input", "skill", "note"):
         assert f"{node_type}:" in palette, f"{node_type} missing from canvas palette"
 
 

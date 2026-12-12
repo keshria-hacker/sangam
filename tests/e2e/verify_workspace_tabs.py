@@ -1100,7 +1100,7 @@ def verify_ref8_one_search(page, url):
         await palette.openPalette({searchContent: true});
     }''')
     search = page.get_by_role('combobox', name='Search everything')
-    expect(page.get_by_role('button', name='Everything', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='Search everything', exact=True)).to_have_attribute('aria-pressed', 'true')
     search.fill('Ref8 Test Doc')
     page.wait_for_function("pendingSearch.has('/api/knowledge/search:Ref8 Test Doc')")
     page.evaluate('''() => {
@@ -2542,7 +2542,7 @@ def verify_ref9_canonical_lists(page, url):
         expect(body.get_by_role('button', name=label, exact=True)).to_be_visible()
     # The links land in the canonical home showing the same state.
     body.get_by_role('button', name='See saved outputs', exact=True).click()
-    expect(body.get_by_role('tab', name='Saved outputs')).to_have_attribute('aria-selected', 'true')
+    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('REF-9 probe document')
     page.evaluate("tabs.openToolTab('work.activity')")
     body.get_by_role('button', name='See media jobs', exact=True).click()
@@ -2555,7 +2555,7 @@ def verify_ref9_canonical_lists(page, url):
     expect(body).to_contain_text('REF-9 probe workflow')
     # Artifacts: each probe artifact listed exactly once, with prune here.
     page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.get_by_role('tab', name='Saved outputs')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
     assert body.inner_text().count('REF-9 probe document') == 1
     assert body.inner_text().count('REF-9 probe diagram') == 1
@@ -2600,7 +2600,7 @@ def verify_ref9_empty_states(page, url):
     expect(body.get_by_role('button', name='Run your first agent')).to_be_visible()
     expect(body.get_by_role('button', name='Create your first workflow')).to_be_visible()
     page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.get_by_role('tab', name='Saved outputs')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
     assert 'No artifacts yet. Create one from the Create hub or an agent run.' in body.inner_text()
     page.evaluate("tabs.openToolTab('create.media')")
@@ -2612,7 +2612,7 @@ def verify_ref9_empty_states(page, url):
     page.evaluate("tabs.openToolTab('work.workflows')")
     expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No workflows yet. Start from a ready-made template, or create one above.' in body.inner_text()
+    assert 'No workflows yet. Start from a ready-made template below, or create one from JSON.' in body.inner_text()
     page.evaluate("tabs.openToolTab('work.agents')")
     expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
     page.wait_for_timeout(600)
@@ -2668,7 +2668,7 @@ def verify_ref9_one_confirmation(page, url):
             overlay.get_by_role('button', name='Cancel').click()
 
         page.evaluate("tabs.openToolTab('work.artifacts')")
-        expect(body.get_by_role('tab', name='Saved outputs')).to_have_attribute('aria-selected', 'true', timeout=10000)
+        expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
         dismiss_overlay(['REF-9 probe document', 'permanently removed'])
@@ -3369,7 +3369,7 @@ def verify_research_workspace(page, url):
         with page.expect_request(run_route):
             run.click()
         page.wait_for_function("document.body.dataset.researchPending === '1'")
-        assert pending[0].request.post_data_json == {'expected_search_provider': 'duckduckgo'}
+        assert pending[0].request.post_data_json == {'expected_search_provider': 'duckduckgo', 'focus': 'web'}
         expect(form).to_have_attribute('data-workspace-pending-action', '')
         question.fill('Keep this newer question')
         search_setup['provider'] = 'brave'
@@ -3383,7 +3383,7 @@ def verify_research_workspace(page, url):
         with page.expect_request(run_route):
             run.click()
         page.wait_for_function("document.body.dataset.researchPending === '2'")
-        assert pending[1].request.post_data_json == {'expected_search_provider': 'brave'}
+        assert pending[1].request.post_data_json == {'expected_search_provider': 'brave', 'focus': 'web'}
         pending[1].fulfill(json={**created[0], 'status': 'done'})
         expect(page.get_by_role('status')).to_contain_text('done')
         expect(form).to_have_attribute('data-workspace-draft', 'false')
@@ -3590,6 +3590,8 @@ def verify_workflow_drafts(page, url):
           await renderWorkflowsTab(document.getElementById('workflowTest'));
         }''')
         creator = page.locator('[data-workflow-create]')
+        # P8: JSON creation is an advanced disclosure, closed by default.
+        page.get_by_text('Create from JSON (advanced)', exact=True).click()
         page.get_by_role('textbox', name='Workflow name').fill('Keep this draft')
         expect(creator).to_have_attribute('data-workspace-draft', 'true')
         first = page.locator('[data-id="wf-one"]').get_by_role('button', name='Canvas')
@@ -4286,6 +4288,7 @@ def verify_diagram_drafts(page, url):
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
         expect(source).to_have_value('flowchart TD\n  Draft --> Preview')
+        body.get_by_text('Brand style', exact=True).click()  # P8: brand controls are a disclosure
         body.get_by_role('combobox', name='Brand').select_option('blue')
         with page.expect_request('**/diagrams/brands/apply'):
             body.get_by_role('button', name='Apply brand').click()
@@ -4325,7 +4328,7 @@ def verify_diagram_drafts(page, url):
         expect(text_view).to_contain_text('From Application (App) to User: Response, reply')
         expect(text_view).not_to_contain_text('Approve?')
         print('PASS: The Diagrams workspace lists sequence participants and messages, and the text view follows the edited source')
-        body.get_by_text('Advanced: brand style').click()
+        # Brand disclosure already open from the apply-brand step above.
         brand = body.get_by_role('textbox', name='Brand name')
         brand.fill('First brand')
         with page.expect_request(lambda req: req.url.endswith('/diagrams/brands') and req.method == 'POST'):
@@ -4411,7 +4414,7 @@ def verify_media_job_draft(page, url):
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         create.click()
-        expect(body.get_by_role('status')).to_have_text('Enter text or a prompt.')
+        expect(body.locator('#mjCreateStatus')).to_have_text('Enter text or a prompt.')
         assert requests == []
         input_field.fill('First media script')
         with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/media-jobs')):
@@ -8853,7 +8856,9 @@ def verify_media_job_completion_announced(page, url):
             "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # P7-UI-2: composer + gallery on one surface; status visible.
-        status = body.get_by_role('status')
+        # Media history has its own status region, so scope to the
+        # create-status live region by id.
+        status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('succeeded')
         toast = page.locator('#toastContainer [data-test-id="toast"].success', has_text='succeeded')
@@ -8914,7 +8919,9 @@ def verify_media_job_failure_announced(page, url):
             "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # P7-UI-2: composer + gallery on one surface; status visible.
-        status = body.get_by_role('status')
+        # Media history has its own status region, so scope to the
+        # create-status live region by id.
+        status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('failed')
         expect(status).to_contain_text('Fixture transcription failed')
@@ -8974,7 +8981,9 @@ def verify_media_job_awaiting_approval_announced(page, url):
             "() => document.querySelector('[data-media-host=\"single\"] #mjCreateStatus')?.textContent.includes('awaiting approval')",
             timeout=15000)
         # P7-UI-2: composer + gallery on one surface; status visible.
-        status = body.get_by_role('status')
+        # Media history has its own status region, so scope to the
+        # create-status live region by id.
+        status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('awaiting approval')
         expect(body.locator('#mjList')).to_contain_text('awaiting_approval')
@@ -10365,9 +10374,17 @@ def verify_study_drafts(page, url):
     page.evaluate('''async () => {
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
         window.studyCalls = [];
-        window.fetch = (url, options) => new Promise(resolve => {
-            studyCalls.push({path:new URL(url, window.location.href).pathname, payload:JSON.parse(options.body), resolve});
-        });
+        window.fetch = (url, options) => {
+            const path = new URL(url, window.location.href).pathname;
+            // Learner-progress sync is best-effort background traffic;
+            // resolve it at once so studyCalls stays the lesson flow.
+            if (path.endsWith('/learn/progress')) {
+                return Promise.resolve(Response.json({summary: {total: 0, completed: 0}}));
+            }
+            return new Promise(resolve => {
+                studyCalls.push({path, payload:JSON.parse(options.body), resolve});
+            });
+        };
         window.finishStudy = (index, data, status=200) => {
             studyCalls[index].resolve(new Response(JSON.stringify(data), {status}));
         };
@@ -10400,9 +10417,10 @@ def verify_study_drafts(page, url):
     a_answer.fill('Submitted Alpha answer')
     a.get_by_role('button', name='Check my answer').click()
     a_answer.fill('A newer answer draft')
-    assert page.evaluate('studyCalls[2].payload') == {
+    payload = page.evaluate('studyCalls[2].payload')
+    assert payload == {
         'topic': 'Alpha lesson', 'lesson': alpha_lesson, 'answer': 'Submitted Alpha answer',
-    }
+    }, payload
     page.evaluate("finishStudy(2, {feedback:'Alpha feedback'})")
     expect(a.locator('#learnFeedback')).to_contain_text('Alpha feedback')
     expect(a_answer).to_have_value('A newer answer draft')
@@ -10475,7 +10493,8 @@ def verify_skill_import_drafts(page, url):
     dialog.get_by_role('button', name='Fetch').click()
     expect(dialog.get_by_role('status')).to_have_text('Reading skill…')
     content.fill('# Keep draft\nThese are my newer notes.')
-    page.evaluate("skillReads[0].resolve(new Response('# Older response'))")
+    # Background progress/scope reads may precede the skill fetch.
+    page.evaluate("skillReads.find(r => r.url.includes('skill.md')).resolve(new Response('# Older response'))")
     expect(dialog.get_by_role('status')).to_have_text('Your newer input was kept.')
     expect(content).to_have_value('# Keep draft\nThese are my newer notes.')
     expect(dialog.locator('xpath=..')).to_have_attribute('data-workspace-draft', 'true')
@@ -10821,6 +10840,12 @@ def verify_library_isolation(page, url):
                     {name:'Server gamma',kind:'mcp_server',enabled:false}
                 ]}));
             }
+            if (String(url).endsWith('/mcp-servers')) {
+                return new Response(JSON.stringify({servers: []}));
+            }
+            if (String(url).endsWith('/mcp-catalogue')) {
+                return new Response(JSON.stringify({catalogue: []}));
+            }
             if (options.method === 'POST' && String(url).includes('/extensions/')) {
                 window.libraryToggleCalls = (window.libraryToggleCalls || 0) + 1;
                 await new Promise(resolve => { window.finishLibraryToggle = resolve; });
@@ -10848,11 +10873,15 @@ def verify_library_isolation(page, url):
         window.libraryLoadPromise = library.renderLibrarySection(document.querySelector('#library-c'), 'extensions');
     }''')
     page.wait_for_function('typeof window.finishLibraryLoad === "function"')
+    # P8-BIG-1: the MCP section is the server catalogue; env-configured
+    # servers show as status rows there, and their on/off toggle lives
+    # in Extensions. Toggling in one mount syncs the other mounts and
+    # the MCP status row; a late completion keeps the selected section.
     a.locator('[data-libtab="mcp"]').click()
-    a.locator('[data-mcp]').click()
+    expect(a.locator('.lib-row', has_text='Server gamma')).to_contain_text('Off')
+    b.locator('[data-toggle-ext="Server gamma"]').check()
     page.wait_for_function('typeof window.finishLibraryToggle === "function"')
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_disabled()
-    expect(a.locator('[data-mcp]')).to_be_disabled()
     a.locator('[data-libtab="templates"]').click()
     page.evaluate('''async () => {
         finishLibraryToggle();
@@ -10860,7 +10889,6 @@ def verify_library_isolation(page, url):
         await new Promise(requestAnimationFrame);
     }''')
     expect(a).to_contain_text('Prompt templates')
-    expect(a.locator('[data-mcp]')).to_have_count(0)
     expect(b.get_by_role('combobox', name='Filter by kind')).to_have_value('mcp_server')
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_checked()
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_enabled()
@@ -10871,15 +10899,15 @@ def verify_library_isolation(page, url):
     }''')
     expect(page.locator('#library-c [data-toggle-ext="Server gamma"]')).to_be_checked()
     a.locator('[data-libtab="mcp"]').click()
-    expect(a.locator('[data-mcp]')).to_have_text('Disconnect')
+    expect(a.locator('.lib-row', has_text='Server gamma')).to_contain_text('Connected')
     page.evaluate('window.failLibraryToggle = true; window.finishLibraryToggle = null')
     b.locator('[data-toggle-ext="Server gamma"]').uncheck()
     page.wait_for_function('typeof window.finishLibraryToggle === "function"')
-    expect(a.locator('[data-mcp]')).to_be_disabled()
+    expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_disabled()
     page.evaluate('finishLibraryToggle()')
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_enabled()
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_checked()
-    expect(a.locator('[data-mcp]')).to_have_text('Disconnect')
+    expect(a.locator('.lib-row', has_text='Server gamma')).to_contain_text('Connected')
     assert page.evaluate('libraryToggleCalls') == 2
     print('PASS: Library filters are independent and late MCP toggle keeps the selected section')
     print('PASS: extension state and pending controls synchronize across mounts; failures roll back')
@@ -11305,7 +11333,7 @@ def verify_export_download_surfaces(page, url):
                                 'expires_in': 900})
         elif path == '/chats/chat-1/export?format=json':
             route.fulfill(content_type='application/json', body=json.dumps(chat_json))
-        elif path == '/chats/chat-1/export':
+        elif path == '/chats/chat-1/export?format=markdown':
             route.fulfill(content_type='text/markdown', body='# Export chat\n\nhello export\n')
         elif path == '/files/file-1/download':
             route.fulfill(content_type='text/plain', body='original file bytes')
@@ -14157,10 +14185,10 @@ def verify_custom_shortcuts(page, url):
             renderShortcutsSection(document.querySelector('#shortcutsTest'));
         }''')
         root = page.locator('#shortcutsTest')
-        expect(root.locator('[data-shortcut-capture]')).to_have_count(11)
+        expect(root.locator('[data-shortcut-capture]')).to_have_count(35)
         expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('Ctrl')
         expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('T')
-        print('PASS: Shortcuts section lists all 11 rebindable actions with defaults')
+        print('PASS: Shortcuts section lists all 35 rebindable actions with defaults')
 
         # Rebind toggle-theme to Ctrl+Shift+Y via capture.
         root.locator('[data-shortcut-capture="toggle-theme"]').click()
@@ -14654,6 +14682,8 @@ def verify_scheduled_briefings(page, url):
         form.locator('[name="action"]').select_option('briefing')
         # P7-10 check-first select also carries these option labels;
         # assert the briefing include checkboxes by role.
+        expect(form.get_by_role('checkbox', name='Today on your calendar')).to_be_visible()
+        expect(form.get_by_role('checkbox', name='Unread email')).to_be_visible()
         expect(form.get_by_role('checkbox', name='Open tasks')).to_be_visible()
         expect(form.get_by_role('checkbox', name='Workflow runs needing attention')).to_be_visible()
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations')):
@@ -14661,7 +14691,7 @@ def verify_scheduled_briefings(page, url):
         expect(root.locator('.hub-card', has_text='Evening brief')).to_have_count(1)
         assert calls[-1][0] == 'create'
         assert calls[-1][1]['action'] == 'briefing'
-        assert calls[-1][1]['config']['include'] == ['tasks', 'workflows', 'files', 'chats'], calls
+        assert calls[-1][1]['config']['include'] == ['calendar', 'email', 'tasks', 'workflows', 'files', 'chats'], calls
         print('PASS: the automation form creates a briefing with all digest sections included')
     finally:
         page.unroute('**/api/**', route_automations)
@@ -15731,8 +15761,13 @@ def verify_accessibility_audit(page, url):
         // presentation, and widening its hit strip would steal pointer
         // hits from the chat list / main content at the boundary. It is
         // fully keyboard-operable instead (arrows/Home/End, see below).
-        if (el.getAttribute('role') !== 'separator' && r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
-          out.smallTargets.push(`${el.tagName}#${el.id || ''} ${Math.round(r.width)}x${Math.round(r.height)}`);
+        // A checkbox/radio inside its label: the label is the hit
+        // target (clicking the text toggles it), so measure that.
+        const label = (el.type === 'checkbox' || el.type === 'radio') ? el.closest('label') : null;
+        const lr = label ? label.getBoundingClientRect() : null;
+        const labelTargetOk = lr && lr.width >= 24 && lr.height >= 24;
+        if (!labelTargetOk && el.getAttribute('role') !== 'separator' && r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
+          out.smallTargets.push(`${el.tagName}#${el.id || ''} type=${el.type || ''} name=${name} class=${String(el.className).split(' ')[0]} ${Math.round(r.width)}x${Math.round(r.height)}`);
         }
       });
       document.querySelectorAll('[role="dialog"], [role="alertdialog"]').forEach(el => {
@@ -16105,36 +16140,52 @@ def main():
             }''')
             add_tab = page.locator('#tabAdd')
             add_tab.press('ArrowDown')
-            picker = page.get_by_role('menu', name='Open a new tab')
-            first_item = picker.get_by_role('menuitem', name='New Chat tab')
-            expect(first_item).to_be_focused()
+            # P8-UI-1 grouped picker: a dialog with a search box first,
+            # then buttons (New Chat, Pages, current-workspace features,
+            # an "All features" expander for the rest) — not a menu.
+            picker = page.get_by_role('dialog', name='Open a new tab')
+            search = picker.get_by_role('searchbox', name='Search all features')
+            expect(search).to_be_focused()
             expect(add_tab).to_have_attribute('aria-expanded', 'true')
+            expect(add_tab).to_have_attribute('aria-haspopup', 'dialog')
             page.keyboard.press('ArrowDown')
-            # REF-10 (D-REF-16-G): the picker is new-chat, pages, features —
-            # the second item is now the Overview page, not Agents.
-            expect(picker.get_by_role('menuitem', name='Overview', exact=True)).to_be_focused()
+            first_item = picker.get_by_role('button', name='New Chat tab')
+            expect(first_item).to_be_focused()
+            page.keyboard.press('ArrowDown')
+            # The picker is new-chat, then Pages — the second button is
+            # the Overview page.
+            expect(picker.get_by_role('button', name='Overview', exact=True)).to_be_focused()
             page.keyboard.press('End')
-            # REF-10 (D-REF-16-G): the last item is now the last feature
-            # (Reference), not the last page (Settings).
-            # D-TAB-4: library.reference is the last registry entry now.
-            expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
+            # With no current workspace, other features sit behind the
+            # expander, so the last visible button is "All features".
+            expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
             page.keyboard.press('Home')
             expect(first_item).to_be_focused()
             page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
             expect(add_tab).to_be_focused()
             add_tab.press('ArrowUp')
-            expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
+            expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
+            # Tab is trapped inside the dialog (search first, then rows):
+            # Shift+Tab from the last row stays in the picker.
             page.keyboard.press('Shift+Tab')
+            expect(picker.get_by_role('button', name='Settings', exact=True)).to_be_focused()
+            page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
+            expect(add_tab).to_be_focused()
+            # Search reaches every feature, including ones behind the
+            # expander; Enter in the search box opens the first match.
             add_tab.press('Enter')
-            picker.get_by_role('menuitem', name='Prompts', exact=True).press('Enter')
+            expect(search).to_be_focused()
+            search.fill('Starter templates')  # Prompts desc; 'Prompts' alone also matches the Library page row
+            expect(picker.get_by_role('button', name='Prompts', exact=True)).to_be_visible()
+            search.press('Enter')
             expect(page.get_by_role('tab', name='Library')).to_be_focused()
             expect(picker).to_have_count(0)
             print('PASS: the new-tab picker supports keyboard navigation and deliberate focus transfer')
             # D-P4-A2-2 (F-P1-17): one tab per destination — the five Library
             # sections switch inside the single Library tab, never five tabs.
-            for section, text in [('templates', 'Prompt templates'), ('mcp', 'No MCP servers configured yet'),
+            for section, text in [('templates', 'Prompt templates'), ('mcp', 'No servers added yet.'),
                                   ('extensions', 'No extensions match.'), ('skills', 'No skills registered.'),
                                   ('reference', 'MCP servers and AI patterns')]:
                 page.evaluate('(section) => tabs.openToolTab(`library.${section}`)', section)
@@ -16199,9 +16250,14 @@ def main():
                     await Promise.race([second, timeout(30000, 'templates section load')]);
                     resolveOne('/extensions', {extensions: []});
                     await Promise.race([first, timeout(30000, 'mcp section load')]);
+                    // P8-BIG-1: the MCP section then loads its own servers
+                    // + catalogue; resolve those too or it stays "Loading".
+                    resolveOne('/mcp-servers', {servers: []});
+                    resolveOne('/mcp-catalogue', {catalogue: []});
+                    await new Promise(resolve => setTimeout(resolve, 50));
                 } finally { window.fetch = original; }
             }''')
-            expect(page.locator('#race-a')).to_contain_text('No MCP servers configured yet')
+            expect(page.locator('#race-a')).to_contain_text('No servers added yet.')
             expect(page.locator('#race-b')).to_contain_text('Prompt templates')
             page.locator('#race-a').evaluate('(el) => el.remove()')
             page.locator('#race-b').evaluate('(el) => el.remove()')

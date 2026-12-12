@@ -97,7 +97,13 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # rgba 93->94. Waived literals/scrims verified identical at their
 # new lines.
 # P7-19 re-baseline: + teal swatch line, accent token blocks, OLED theme line.
-TOKEN_RANGES = [(15, 108), (111, 178), (181, 252), (353, 359), (1655, 1663), (1813, 1830), (1835, 1846), (4805, 4805)]
+# P8-FIX-3 re-baseline (2026-12-12): Phase 8 token growth expanded the
+# :root/light/dark blocks and moved every later block (ranges below are
+# the exact brace spans, verified by scanning: hex total still 138,
+# rgba total still 94, and the only hex/rgba outside these ranges are
+# the waived literals/scrims below — no new hardcoded value). The
+# accent-swatch lines are token definitions (--swatch-color), as before.
+TOKEN_RANGES = [(15, 135), (138, 205), (208, 279), (380, 385), (1682, 1690), (1861, 1878), (4854, 4854)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -169,18 +175,21 @@ def _contrast(a, b):
 # 1703->1705), preview frames +6 (3994->4000, 3995->4001), QR +7
 # (4319->4326); every literal verified identical at its new line,
 # hex total still 123.
+# P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
+# (verified by scan; preview/QR lines also -1 for a duplicate-rule
+# deletion in the same fix).
 WAIVED_HEX = [
-    (688, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1699, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1699, "#222"),   # D-FIN-4-1 diagram text
-    (1707, "#222"),   # D-FIN-4-1 diagram text fill
-    (1708, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1708, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1709, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1710, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4028, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4029, "#fff"),   # D-FIN-4-2 React preview frame
-    (4399, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (714, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1725, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1725, "#222"),   # D-FIN-4-1 diagram text
+    (1733, "#222"),   # D-FIN-4-1 diagram text fill
+    (1734, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1734, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1735, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1736, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (4072, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4073, "#fff"),   # D-FIN-4-2 React preview frame
+    (4443, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -238,15 +247,16 @@ def test_no_hex_outside_token_blocks_except_waived():
 # P5-D re-baseline: P5-A CSS insertions moved scrims 680->682,
 # 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
+# P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
 WAIVED_SCRIMS = [
-    (684, "rgba(0,0,0,.6)"),    # gallery gradient
-    (688, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1004, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1125, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2690, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2870, "rgba(10,10,12,.6)"),  # modal overlay
-    (3008, "rgba(10,10,12,.6)"),  # confirm overlay
-    (3018, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (710, "rgba(0,0,0,.6)"),    # gallery gradient
+    (714, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1030, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1151, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2724, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2904, "rgba(10,10,12,.6)"),  # modal overlay
+    (3045, "rgba(10,10,12,.6)"),  # confirm overlay
+    (3055, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 
@@ -280,7 +290,7 @@ def _file_icon_colours():
 
 def _light_text_primary():
     lines = _lines()
-    for i in range(111, 179):  # light theme block
+    for i in range(138, 206):  # light theme block (P8-FIX-3 span)
         m = re.search(r"--text-primary:(#[0-9A-Fa-f]{6})", lines[i - 1])
         if m:
             return m.group(1)
@@ -324,5 +334,5 @@ def test_card_radius_split_distribution_is_pinned():
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
     text = CSS.read_text()
-    assert text.count("var(--radius-10)") == 18  # P7-19: +4 tokenised P7 surfaces
+    assert text.count("var(--radius-10)") == 19  # P7-19: +4; P8: +1 settings-field inputs (token, not a literal)
     assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces

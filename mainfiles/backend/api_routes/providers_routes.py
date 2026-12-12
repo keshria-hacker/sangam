@@ -651,7 +651,12 @@ async def health():
 
 @router.get("/version")
 async def app_version():
-    """Report the running version and the optional operator-configured release."""
+    """Report the running version and the optional operator-configured release.
+
+    Also the Ollama-inbound version endpoint: Ollama clients GET
+    /api/version and read {"version": ...}; the extra keys are ignored
+    by them (P8-FIX-3 — one handler, no duplicate route).
+    """
     return _version_payload()
 
 

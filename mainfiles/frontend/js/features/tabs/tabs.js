@@ -1412,7 +1412,7 @@ export function initTabs() {
   if (mainTab && !mainTab.hasAttribute('tabindex')) mainTab.setAttribute('tabindex', '0');
   initTabKeyboard();
   const addButton = $('#tabAdd');
-  addButton?.setAttribute('aria-haspopup', 'menu');
+  addButton?.setAttribute('aria-haspopup', 'dialog');  // P8 picker is a dialog with search + buttons
   addButton?.addEventListener('click', (e) => {
     e.stopPropagation();
     openTabPicker();

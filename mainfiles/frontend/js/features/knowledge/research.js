@@ -335,8 +335,9 @@ export async function renderResearchWorkspace(body) {
       retryJob = { job, signature: submitted };
       lastSaved = submitted;
       syncDraft();
-      // P3-40: the run body stays exactly {expected_search_provider}
-      // (+ pixel_read when on) — the job already carries the depth
+      // P3-40/P8-RESEARCH-1: the run body stays exactly
+      // {expected_search_provider, focus} (+ pixel_read when on) —
+      // the job already carries the depth
       // dial and the domain scope, and the run resolves its mode
       // from the dial. No mode key is sent.
       const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {

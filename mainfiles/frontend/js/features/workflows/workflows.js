@@ -95,7 +95,7 @@ async function openAppForm(bodyEl, workflow) {
 export async function renderWorkflowsTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library workflows-canvas-first">
-      <p class="settings-hint">Build step-by-step automations from typed nodes. Open a workflow's canvas to drag nodes and connect them. Runs execute in the background; pause, resume, cancel, or redirect them from the runs list below.</p>
+      <p class="settings-hint">Build step-by-step automations from typed nodes. Code nodes run restricted expressions only. Open a workflow's canvas to drag nodes and connect them. Runs execute in the background; pause, resume, cancel, or redirect them from the runs list below.</p>
       <section>
         <h3>Your workflows</h3>
         <div id="wfList" class="kn-mem-list"></div>
@@ -890,6 +890,7 @@ const CANVAS_NODE_TYPES = {
   prompt_transform: { system: 'You are helpful.', user: '{{input.q}}' },
   human_input: { prompt: 'Provide a value' },
   skill: { skill: '', params: {} },
+  note: { text: 'Why this step exists' },
   subgraph: { subgraph: '', params: {} },
 };
 

@@ -2245,7 +2245,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert shared_content['status'] == 200
             assert shared_content['shared'] == shared_content['content']
             share_artifact.get_by_role('button', name='Close').click()
-            page.locator('[role="tab"][aria-selected="true"]').filter(has_text='Artifacts').press('Delete')
+            # P8 plain labels: the work.artifacts section tab reads
+            # "Saved outputs" now (features.js/work.js), not "Artifacts".
+            page.locator('[role="tab"][aria-selected="true"]').filter(has_text='Saved outputs').press('Delete')
             print('PASS: Artifact share links serve their pinned revision without an authenticated session', flush=True)
             page.locator('[data-tab-id="tool-knowledge"]').click()
             expect(projects.get_by_role('button', name=re.compile(r'Remove .*Follow up without a project source in smoke'))).to_be_visible()
@@ -2521,9 +2523,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 page.unroute(studio_voice)
             print('PASS: Settings protects a submitted preset and exposes its failure without changing the selection', flush=True)
             print('PASS: Settings search focuses actual custom controls and ignores a late section response', flush=True)
-            settings_search.fill('Model Fit')
-            settings.get_by_role('button', name='Model Fit', exact=True).press('Enter')
-            fit = settings.get_by_role('region', name='Model Fit', exact=True)
+            settings_search.fill('Models for this computer')
+            settings.get_by_role('button', name='Models for this computer', exact=True).press('Enter')
+            fit = settings.get_by_role('region', name='Models for this computer', exact=True)
             expect(fit.locator('[data-fit-hardware]')).to_contain_text('Hardware:', timeout=15000)
             fit.get_by_role('combobox', name='Use case').select_option('code')
             with page.expect_request('**/api/models/recommend') as recommendation:
@@ -2763,9 +2765,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                     updateFeaturesCache((await res.json()).features);
                 }""")
             settings_search.fill('routing rules')
-            routes_result = settings.get_by_role('button', name='Routing rules and model combinations', exact=True)
+            routes_result = settings.get_by_role('button', name='Automatic model choice', exact=True)
             routes_result.press('Enter')
-            routes_section = settings.get_by_role('region', name='Routing rules and model combinations')
+            routes_section = settings.get_by_role('region', name='Automatic model choice')
             models_url = '**/api/models'
             page.route(models_url, lambda route: route.fulfill(status=503, json={'detail': 'Fixture unavailable'}))
             try:
@@ -3247,6 +3249,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             cap.select_option('3839')
             expect(cap.locator('option:checked')).to_have_text('3,839 (maximum)')
             sampling.get_by_role('button', name='Reset to defaults').click()
+            page.keyboard.press('Escape')  # close Tune; it overlaps the model selector
             page.locator('#modelSelectorBtn').click()
             page.locator('.model-option').filter(has_text='Mock (smoke test)').click()
             expect(page.locator('#modeBtn')).to_contain_text('Chat')
@@ -3550,7 +3553,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#newChatBtn').click()
             expect(page.locator('#modeBtn')).to_contain_text('Analyze')
             page.locator('#tabAdd').click()
-            page.get_by_role('menuitem', name='New Chat tab').click()
+            page.get_by_role('button', name='New Chat tab').click()
             new_mode_tab = page.locator('[data-tab-id="chat-workspace-1"]')
             new_mode_pane = page.locator('#tabbody-chat-workspace-1')
             expect(new_mode_pane.get_by_role('combobox', name='Task mode')).to_have_value('analyze')
@@ -4354,7 +4357,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: editing an unsaved failed follow-up resends once in the same conversation', flush=True)
             for _ in range(2):
                 page.locator('#tabAdd').click()
-                page.get_by_role('menuitem', name='New Chat tab').click()
+                page.get_by_role('button', name='New Chat tab').click()
             alpha = page.locator('#tabbody-chat-workspace-1')
             beta = page.locator('#tabbody-chat-workspace-2')
             alpha_tab = page.locator('[data-tab-id="chat-workspace-1"]')
@@ -4480,7 +4483,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             _set_workspace_memory(page, True)
             _set_chat_draft_recovery(page, True)
             page.locator('#tabAdd').click()
-            page.get_by_role('menuitem', name='New Chat tab').click()
+            page.get_by_role('button', name='New Chat tab').click()
             unavailable_model = 'mock::unavailable-after-reload'
             page.evaluate('''async id => {
                 const {getModels, setModels, getProviders, setProviders} = await import('/js/core/state.js');
@@ -4608,7 +4611,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             _set_chat_draft_recovery(page, False)
             _set_workspace_memory(page, False)
             page.locator('#tabAdd').click()
-            page.get_by_role('menuitem', name='New Chat tab').click()
+            page.get_by_role('button', name='New Chat tab').click()
             expect(alpha_prompt).to_have_value('')
             alpha_tab.press('Delete')
             beta_tab.press('Delete')
@@ -4957,8 +4960,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.get_by_role('combobox', name='Search everything')).to_be_focused()
             page.locator('#paletteInput').fill('Smoke test hello')
             expect(page.locator('#paletteList').get_by_role('option').first).to_contain_text('Conversation')
-            page.get_by_role('button', name='Commands', exact=True).click()
-            expect(page.get_by_role('combobox', name='Command search')).to_be_focused()
+            page.get_by_role('button', name='All features', exact=True).click()
+            expect(page.get_by_role('combobox', name='Search features and commands')).to_be_focused()
             expect(page.locator('#paletteList').get_by_role('option', name=re.compile('New chat'))).to_be_visible()
             page.locator('#paletteInput').press('Escape')
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
@@ -5120,6 +5123,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # never updated when that wording changed (2026-12-05).
             expect(tuning).to_contain_text(
                 'Agent mode uses provider-default temperature and reply limit.')
+            page.keyboard.press('Escape')  # close Tune; it overlaps Mode
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="chat"]').click()
             tune.click()
@@ -6068,18 +6072,17 @@ def verify_workspace_browser_zoom(page):
         expect(page.get_by_role('button', name='Open menu')).to_be_focused()
         add_tab = page.get_by_role('button', name='Open a new tab')
         add_tab.press('ArrowDown')
-        picker = page.get_by_role('menu', name='Open a new tab')
-        expect(picker.get_by_role('menuitem', name='New Chat tab')).to_be_focused()
+        picker = page.get_by_role('dialog', name='Open a new tab')
+        expect(picker.get_by_role('searchbox', name='Search all features')).to_be_focused()
+        page.keyboard.press('ArrowDown')
+        expect(picker.get_by_role('button', name='New Chat tab')).to_be_focused()
         picker_bounds = picker.bounding_box()
         assert picker_bounds['x'] + picker_bounds['width'] <= page.evaluate('innerWidth')
         assert picker_bounds['y'] + picker_bounds['height'] <= page.evaluate('innerHeight')
         page.keyboard.press('End')
-        # REF-10 (D-REF-16-G): End jumps to the last picker item, which is
-        # now the last feature (Reference — D-TAB-4 moved the catalogue into
-        # Library as feature tab 25, after Prompts) — pages come before
-        # features, and the draft-recovery checkboxes REF-4 removed from the
-        # picker are long gone (they live in Settings → Privacy & Data).
-        expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
+        # P8 grouped picker: other workspaces sit behind the expander,
+        # so End lands on "All features", the last visible button.
+        expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
         expect(add_tab).to_be_focused()
         project_name = page.get_by_role('tabpanel', name='Projects').get_by_role('textbox', name='Name', exact=True)

@@ -88,10 +88,13 @@ def test_serve_frontend_gzips_text_assets():
         # measured 2026-12-11 after the Phase 4 CSS growth; 53,117 B
         # measured 2026-12-11 after the Phase 5 P5-A CSS growth; 58,928 B
         # measured 2026-12-12 after Phase 7 CSS growth (calendar/email/
-        # preferences/polish surfaces) — the
-        # bound is a tripwire against a second stylesheet, not a contract
+        # preferences/polish surfaces); 63,239 B measured 2026-12-12
+        # after Phase 8 CSS growth (inside-tab surfaces, grouped nav,
+        # chat panel) and P8-FIX-3's duplicate-rule/reduced-motion
+        # trim — the bound moves with the measured size, as before: it
+        # is a tripwire against a second stylesheet, not a contract
         # on the exact byte count).
-        assert len(body) < 60_000, f"style.css gzipped to {len(body)} B"
+        assert len(body) < 65_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():

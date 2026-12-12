@@ -1118,10 +1118,13 @@ async def gateway_responses(request: Request,  # noqa: PLR0915 — one linear re
 # user's provider keys from anywhere on the LAN)
 # ---------------------------------------------------------------------------
 
-@ollama_router.get("/version")
-async def ollama_version(user=Depends(gateway_user)):
-    return {"version": "sangam-gateway-1"}
-
+# No GET /api/version here (P8-FIX-3): that path is the app version
+# endpoint (providers_routes.app_version, mounted first), whose payload
+# {"version", "latest_version", "update_available"} is a superset of the
+# Ollama shape {"version": ...} — Ollama clients read .version and
+# ignore the rest, and both handlers required the same authenticated
+# user (PAT scope: GET is a safe method). A second handler on the same
+# (method, path) was unreachable dead code and a live-route duplicate.
 
 @ollama_router.get("/tags")
 async def ollama_tags(db: AsyncSession = Depends(get_db),

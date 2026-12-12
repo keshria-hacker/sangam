@@ -441,7 +441,7 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
-          <label class="settings-hint" title="Query mode: answer only from your documents and sources, with citations. Off = normal conversation.">
+          <label class="settings-hint query-mode-toggle" title="Query mode: answer only from your documents and sources, with citations. Off = normal conversation.">
             <input type="checkbox" data-chat-field="chatAnswerQuery"> Query mode (sources only)
           </label>
           <div class="composer-popover-wrap">
@@ -539,7 +539,7 @@ if (location.protocol === 'file:') {
               <label class="settings-hint">
                 <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
               </label>
-              <label class="settings-hint" title="Query mode: answer only from your documents and sources, with citations. Off = normal conversation.">
+              <label class="settings-hint query-mode-toggle" title="Query mode: answer only from your documents and sources, with citations. Off = normal conversation.">
                 <input type="checkbox" data-chat-field="chatAnswerQuery"> Query mode (sources only)
               </label>
               <label class="settings-hint" hidden data-chat-field="chatWorkspaceToolControl">

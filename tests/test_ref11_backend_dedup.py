@@ -76,7 +76,15 @@ def test_route_table_no_exact_duplicates_and_alias_symmetric(tmp_path, monkeypat
     paths = spec["paths"]
     api = sorted(p[4:] for p in paths if p.startswith("/api/") and not p.startswith("/api/v1"))
     v1 = sorted(p[7:] for p in paths if p.startswith("/api/v1/"))
-    assert api == v1, "every /api path must have an identical /api/v1 twin"
+    # P8-CONN-1 Ollama inbound is a wire protocol with fixed paths
+    # (/api/tags, /api/chat, /api/generate) mounted at the app root —
+    # it has no /api/v1 twin by design, like /v1 and /mcp. Everything
+    # else must mirror exactly. (/api/version is the app endpoint and
+    # does have its twin; P8-FIX-3 removed the duplicate Ollama one.)
+    ollama_protocol = ["/tags", "/chat", "/generate"]
+    assert [p for p in api if p not in ollama_protocol] == v1, \
+        "every /api path must have an identical /api/v1 twin"
+    assert all(f"/api{p}" in paths for p in ollama_protocol)
     # OpenAPI counts unique paths (methods collapsed, schema-excluded
     # routes omitted): 519 live here vs the 565 decorator count in the
     # survey — different counting rules, not a shrinkage. The guard is

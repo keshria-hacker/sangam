@@ -265,7 +265,7 @@ export function renderRunsTab(bodyEl) {
            destination is named once. -->
       <div class="runs-links">
         <span class="settings-hint">Also in:</span>
-        <button type="button" class="btn-secondary" data-runs-link="artifacts">See all artifacts</button>
+        <button type="button" class="btn-secondary" data-runs-link="artifacts">See saved outputs</button>
         <button type="button" class="btn-secondary" data-runs-link="media">See media jobs</button>
         <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs</button>
       </div>
