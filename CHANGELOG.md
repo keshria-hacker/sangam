@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-CHAT-1 (`31dcf378`):** chat perfection — formatting toolbar, reply versions/edit/restore, side chat, multi-model tabs, txt/PDF/folder export, URL params, citation paragraphs, run-code-block, shortcuts, sampling defaults, avatar photo. Routes 1099→1109; verified merged 20 passed.
 - **P8-PREF-1 (`9416748b`):** Personalization page — variables, task wording, folder defaults, button words, sanitized custom CSS, Urdu RTL foundation, browser voice settings, search provider choice, engine homes, my-data export/import, opt-in coarse location. Routes 1093→1099; verified merged 12 passed.
 - **P8-BIG-1 (`3e13c6b3`):** tool-server catalogue with exact-command approval and encrypted secrets, canvas beside chat, delegate-a-task background agents, stronger code-agent test guarantee, browser search suggestions from own chats, agent-run egress recording. Routes 1082→1093; Alembic 52. Verified merged 26 passed + Chromium probe 7/7.
 - **P8-UI-1 (`97722915`):** plain-language shell (Activity, Quality & checks, Appearance, Saved outputs, Tool servers; old terms remain searchable), grouped Work navigation (6 + More), current-workspace-first feature picker with All features search/expander, palette workspace hints, shared Show-details progressive disclosure, comfortable 40/44px navigation targets. No destination removed; ids/deep links preserved. Verified: isolated 16 passed, frontend 138/138, slop 0 FAIL, Chromium probe 18/18. Counts unchanged **729/4/0**, local only, no packaging/push.

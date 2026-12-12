@@ -369,6 +369,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `gateway_v1_routes.py` | ONE SANGAM KEY gateway (Phase 7 P7-4): OpenAI-compatible `/v1/models`, `/v1/models/{id}`, `/v1/chat/completions`, `/v1/embeddings` at app root (outside `/api`, so no §13.2 rows for `/v1/*`), PAT-auth + budget-checked; `/gateway/info` + `PUT /gateway/aliases` are the §13.2 rows |
 | `polish_routes.py` | Polish cluster (Phase 7 P7-17): notify ingress (`/notify`), public OpenSearch description (`/opensearch.xml`), focus search (`/search`, `/search/focus-presets`), group chats (`/group-chats/*`), podcast studio (`/podcasts/*`) |
 | `mcp_catalogue_routes.py` | Tool-server catalogue (Phase 8 P8-BIG-1): local curated catalogue, disabled-by-default adds, hash-pinned exact command/URL approval, launcher allowlist, encrypted env secrets never returned |
+| `chat_perfection_routes.py` | Chat perfection (Phase 8 P8-CHAT-1): version-preserving edit/restore, side/multi ask, append exchange, sandboxed code-run, folder export, avatar photo |
 | `tools_routes.py` | Programmatic + OpenAPI tools (Phase 7 P7-12): sandboxed programmatic tool calling (`/tools/programmatic/*`), OpenAPI tool-server import/test/call (`/tools/openapi/servers/*`) |
 | `preferences_routes.py` | Settings/theme/chat perfection (Phase 7 P7-11b): auto title/tags, ghost completion, profile, retrieval tuning/preview (`/chats/{id}/auto-title-tags`, `/composer/complete`, `/user/profile`, `/knowledge/retrieval-*`) |
 | `ledger_routes.py` | New-idea ledgers (Phase 7 P7-18): proof ledger + audit export, egress catalogue/events/preflight, calibrated abstention, self-improvement proposals (`/ledgers/*`) |
@@ -531,7 +532,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 139 modules total (verified by
+feature owns its own DOM, state, and logic. 141 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1388,7 +1389,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 139 frontend JS files (1 `app.js` + 3 `core/` + 100 `features/` + 28 `shared/` + 7
+all 141 frontend JS files (1 `app.js` + 3 `core/` + 102 `features/` + 28 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1512,6 +1513,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/chat/stream` | Yes | Stream chat response (SSE) |
 | POST | `/api/chat/repair-structured-output` | Yes | One bounded repair attempt for a reply that failed structured-output validation (P1 validation + compute, SG-0348): re-runs the model once with the exact mismatches quoted, validates the new reply (format + optional arbitrary `json_schema`, invalid schema is 422), and returns 200 with the validation even when the repair still fails; a transport failure (provider error or empty reply) is a 502 envelope instead (stabilisation batch 7, D-STAB7-3). A previous reply that already validates returns as-is with attempts 0 |
 | GET | `/api/chat/last-failed-turn` | Yes | Read private generation details for the last failed first turn or follow-up in a visible conversation |
+| PATCH | `/api/chats/{chat_id}/messages/{message_id}` | Yes | Edit assistant/code-block message preserving prior version (Phase 8 P8-CHAT-1) |
+| POST | `/api/chats/{chat_id}/messages/{message_id}/restore` | Yes | Restore a preserved reply version, undoably (Phase 8 P8-CHAT-1) |
+| POST | `/api/chats/{chat_id}/side-ask` | Yes | Ephemeral anchored side-chat answer (Phase 8 P8-CHAT-1) |
+| POST | `/api/chats/{chat_id}/multi-ask` | Yes | Ask 2–4 models in parallel for tabbed comparison (Phase 8 P8-CHAT-1) |
+| POST | `/api/chats/{chat_id}/append-exchange` | Yes | Explicitly add side/multi exchange to chat (Phase 8 P8-CHAT-1) |
+| POST | `/api/chat/code-run` | Yes | Run Python code block in sandbox with zero approved tools (Phase 8 P8-CHAT-1) |
+| GET | `/api/chat/export-folder` | Yes | Export a chat folder/group as zip (Phase 8 P8-CHAT-1) |
 | POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming) |
 | POST | `/api/agent/approve/{approval_id}` | Yes | Approve or deny a pending tool call opened by the signed-in account. The decision writes a durable `code_agent.approval` audit row (approval id + decision + owner only; audit failure never breaks the decision) |
 | POST | `/api/code-agent/run` | Yes | Run Code or Design with built-in approval requirements and additional saved or requested review settings (SSE). The stream opens with a `recipient` event (model + provider) before any step (SG-0139) |
@@ -2630,6 +2638,9 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/user/personalization/preview` | Yes | Preview variable substitution and missing names (Phase 8 P8-PREF-1) |
 | GET | `/api/user/data-export` | Yes | Owner-scoped my-data JSON export with secret-like settings scrubbed (Phase 8 P8-PREF-1) |
 | POST | `/api/user/data-import` | Yes | Allowlisted my-data import with skipped keys reported (Phase 8 P8-PREF-1) |
+| POST | `/api/user/profile/avatar` | Yes | Upload validated avatar photo, owner-only (Phase 8 P8-CHAT-1) |
+| GET | `/api/user/profile/avatar` | Yes | Serve caller avatar photo (Phase 8 P8-CHAT-1) |
+| DELETE | `/api/user/profile/avatar` | Yes | Remove caller avatar photo (Phase 8 P8-CHAT-1) |
 | POST | `/api/auth/change-password` | Yes | Change the signed-in account password (Phase 7) |
 | POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title + tags with heuristic fallback (Phase 7 P7-11b) |
 | POST | `/api/composer/complete` | Yes | Ghost Tab completion, model or heuristic (Phase 7 P7-11b) |
@@ -3118,14 +3129,14 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1099 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099, 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **102 route
+**1109 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109, 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **103 route
 modules**, **163 tables**, **52 Alembic revisions** (single head
-`p8big1a2b3c4`), **367 test files**, **139 frontend JS modules**,
+`p8big1a2b3c4`), **368 test files**, **141 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 30 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
-frontend 139/139, fresh-DB 30/30, isolated gates/Alembic/drift/
+frontend 141/141, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
 here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
 deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill

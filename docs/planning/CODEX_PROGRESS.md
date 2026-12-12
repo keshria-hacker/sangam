@@ -5107,3 +5107,8 @@ MCP catalogue (local curated, approval/hash/launcher/security model), canvas bes
 ## Phase 8 P8-PREF-1 — personalization (2026-12-12; HEAD `9416748b`)
 
 Personalization page and backend: variables/templates/defaults/folder defaults/labels/sanitized custom CSS/Urdu RTL/browser voice/search provider/engine homes/my-data portability/opt-in location. Evidence `~/workspace/sangam-phase8/evidence/P8-PREF-1.md`. Merged 12 passed; routes 1099, Settings 12×30, frontend 139. Counts 729/4/0.
+
+
+## Phase 8 P8-CHAT-1 — chat perfection (2026-12-12; HEAD `31dcf378`)
+
+Format toolbar, versions/edit/restore, side+multi ask, exports, URL params, citation paragraphs, run-code, shortcuts, sampling defaults, avatar photo. Evidence `~/workspace/sangam-phase8/evidence/P8-CHAT-1.md`. Merged 20 passed, frontend 141/141, slop 0 FAIL; routes 1109, modules 103. Counts 729/4/0.
