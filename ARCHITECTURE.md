@@ -1705,6 +1705,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/artifacts/{artifact_id}/mcp/call` | Yes | Artifact MCP call, bound tools only (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too (Phase 9 P9-EXIST) |
 | POST | `/api/artifacts/import-sheet` | Yes | Import a CSV/Excel file as an owner-scoped spreadsheet — formulas, formats, widths, all sheets (Phase 10 P10-SHEET) |
+| POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too; drag-editor decks export positioned PowerPoint/PDF with speaker notes (Phase 9 P9-EXIST, Phase 10 P10-SLIDES) |
 | POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
 | GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
 | GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
@@ -3206,6 +3207,11 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
+### Drag Slide Editor (Phase 10 P10-SLIDES, `c2ffc0d5`)
+- `backend/slide_deck.py`: deck model — validated JSON (`sangam_slides: 1`) stored in the existing owner-scoped `slides` artifact (no new table/route); percent-positioned text/picture/shape blocks, layouts, paper/chalk/plain themes, speaker notes; markdown decks convert in and back out. Save path refuses a broken deck (422) before touching the saved version.
+- `backend/document_export.py`: deck PowerPoint (positioned boxes/shapes/pictures/notes, theme background) and landscape PDF (one 960x540 page per slide; JPEG embeds directly, 8-bit PNG decoded stdlib-only; remote pictures never fetched, skipped with a note). Other formats use the deck's markdown form.
+- `frontend/js/features/create/slide_editor.js`: slide list with drag reorder (+ arrow buttons), draggable/resizable blocks, double-click text editing, picture upload resized in-browser, Present mode (keyboard/fullscreen). No AI needed.
+
 ### Teams Streaming
 - `backend/teams/streaming.py`: `stream_team_run()` yields SSE events per specialist
 - `POST /api/teams/run/stream`: SSE endpoint with disconnect handling
@@ -3332,7 +3338,7 @@ live-route walk):
 **1298 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1298 (P10-SHEET +1, P10-AGENT +2, P10-AUTO rerun-from-step +1), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **400 test files**, **153 frontend JS modules**,
+`p8agent2a2b3`), **401 test files**, **154 frontend JS modules**,
 28 feature tabs, Work 11 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema settings. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,

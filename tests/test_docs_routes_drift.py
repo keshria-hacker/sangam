@@ -544,9 +544,11 @@ def test_ia_counts_match_architecture():
         # P9-WELCOME Background artwork), frontend_js_files 146 -> 151
         # (i18n/welcome/flow/exist/auto/agent-live modules);
         # ARCHITECTURE.md §4.2 update is the coordinator's consolidation.
+        # NOTE (Phase 10 P10-SLIDES, 2026-12-13): frontend_js_files
+        # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 33,
-        # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js) 151 -> 153.
-        "frontend_js_files": 153,
+        # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
+        "frontend_js_files": 154,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

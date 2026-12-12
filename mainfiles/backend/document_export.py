@@ -349,6 +349,300 @@ def _to_html(title: str, content: str, artifact_type: str) -> bytes:
     return doc.encode()
 
 
+# ------------------------------------------------- P10-SLIDES deck export
+# A drag-editor deck (backend.slide_deck JSON) exports positioned:
+# PowerPoint text boxes / shapes / pictures / speaker notes, and a
+# landscape PDF page per slide. Other formats use the deck's markdown
+# form. Remote pictures are never fetched (no SSRF surface); only
+# uploaded data-URI pictures embed, and the note says so when one is
+# skipped.
+_DECK_THEMES = {  # theme -> (background, ink) matching the paper/chalk UI
+    "paper": ("F3EDE0", "262019"),
+    "chalk": ("1C1A17", "EFE7D8"),
+    "plain": ("FFFFFF", "1A1A1A"),
+}
+MAX_DECK_EXPORT_CHARS = 12_000_000
+
+
+def _deck_or_none(content: str, artifact_type: str):
+    if artifact_type != "slides":
+        return None
+    from .slide_deck import SlideDeckError, is_deck_content, parse_deck
+    if not is_deck_content(content):
+        return None
+    try:
+        return parse_deck(content)
+    except SlideDeckError as exc:
+        raise DocumentExportError(str(exc)) from exc
+
+
+def _image_bytes(src: str) -> bytes | None:
+    import base64
+    if not src.startswith("data:image/"):
+        return None
+    try:
+        return base64.b64decode(src.split(",", 1)[1], validate=False)
+    except (ValueError, IndexError):
+        return None
+
+
+def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    blank = prs.slide_layouts[6]
+    bg, ink = _DECK_THEMES.get(deck["theme"], _DECK_THEMES["paper"])
+    skipped = 0
+    for slide_data in deck["slides"]:
+        slide = prs.slides.add_slide(blank)
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = RGBColor.from_string(bg)
+        for b in slide_data["blocks"]:
+            x, y = Inches(13.333 * b["x"] / 100), Inches(7.5 * b["y"] / 100)
+            w, h = Inches(13.333 * b["w"] / 100), Inches(7.5 * b["h"] / 100)
+            if b["kind"] == "text":
+                if not b["text"].strip():
+                    continue
+                frame = slide.shapes.add_textbox(x, y, w, h).text_frame
+                frame.word_wrap = True
+                for i, line in enumerate(b["text"].split("\n")):
+                    para = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
+                    para.text = line
+                    para.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER,
+                                      "right": PP_ALIGN.RIGHT}[b["align"]]
+                    for run in para.runs:
+                        run.font.size = Pt(b["size"])
+                        run.font.bold = b["bold"]
+                        run.font.color.rgb = RGBColor.from_string(
+                            (b["color"] or f"#{ink}").lstrip("#"))
+            elif b["kind"] == "shape":
+                kind = {"rect": MSO_SHAPE.RECTANGLE, "ellipse": MSO_SHAPE.OVAL,
+                        "line": MSO_SHAPE.RECTANGLE}[b["shape"]]
+                shape = slide.shapes.add_shape(kind, x, y, w, h)
+                shape.fill.solid()
+                shape.fill.fore_color.rgb = RGBColor.from_string(b["fill"].lstrip("#"))
+                shape.line.fill.background()
+                shape.shadow.inherit = False
+            else:  # image
+                raw = _image_bytes(b["src"])
+                if raw is None:
+                    skipped += 1
+                    continue
+                try:
+                    slide.shapes.add_picture(io.BytesIO(raw), x, y, w, h)
+                except Exception:
+                    skipped += 1
+        if slide_data["notes"].strip():
+            slide.notes_slide.notes_text_frame.text = slide_data["notes"]
+    buf = io.BytesIO(); prs.save(buf)
+    note = (f"{skipped} linked picture(s) were not embedded - Sangam does not "
+            "fetch remote pictures. Upload the picture to embed it."
+            if skipped else "")
+    return buf.getvalue(), note
+
+
+def _pdf_image(src: str):
+    """(data, width, height, filter) for a data-URI picture, or None.
+
+    JPEG embeds as-is (DCTDecode); 8-bit PNG is unfiltered with zlib
+    and re-encoded RGB (FlateDecode). No Pillow, no fetching. GIF/WebP
+    return None — the editor stores uploads as JPEG, so this only
+    affects hand-written decks, and the export note says so.
+    """
+    raw = _image_bytes(src)
+    if raw is None:
+        return None
+    if raw[:2] == b"\xff\xd8":  # JPEG: find a start-of-frame for size
+        i = 2
+        while i + 9 < len(raw):
+            if raw[i] != 0xFF:
+                return None
+            marker, length = raw[i + 1], int.from_bytes(raw[i + 2:i + 4], "big")
+            if marker in (0xC0, 0xC1, 0xC2):
+                h = int.from_bytes(raw[i + 5:i + 7], "big")
+                w = int.from_bytes(raw[i + 7:i + 9], "big")
+                return raw, w, h, b"DCTDecode"
+            i += 2 + length
+        return None
+    if raw[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    import struct
+    import zlib
+    pos, idat, palette, header = 8, b"", b"", None
+    while pos + 8 <= len(raw):
+        length = struct.unpack(">I", raw[pos:pos + 4])[0]
+        kind, chunk = raw[pos + 4:pos + 8], raw[pos + 8:pos + 8 + length]
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", chunk[:13])
+        elif kind == b"PLTE":
+            palette = chunk
+        elif kind == b"IDAT":
+            idat += chunk
+        pos += 12 + length
+    if not header or not idat:
+        return None
+    width, height, depth, colour, _comp, _filt, interlace = header
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+    if depth != 8 or interlace or channels is None or width * height > 40_000_000:
+        return None
+    try:
+        scan = zlib.decompress(idat)
+    except zlib.error:
+        return None
+    stride = width * channels
+    if len(scan) < height * (stride + 1):
+        return None
+    rows, prev = [], bytearray(stride)
+    for y in range(height):
+        line = bytearray(scan[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        filt = scan[y * (stride + 1)]
+        for i in range(stride):
+            left = line[i - channels] if i >= channels else 0
+            up, up_left = prev[i], prev[i - channels] if i >= channels else 0
+            if filt == 1:
+                line[i] = (line[i] + left) & 0xFF
+            elif filt == 2:
+                line[i] = (line[i] + up) & 0xFF
+            elif filt == 3:
+                line[i] = (line[i] + (left + up) // 2) & 0xFF
+            elif filt == 4:
+                p = left + up - up_left
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - up_left)
+                line[i] = (line[i] + (left if pa <= pb and pa <= pc
+                                      else up if pb <= pc else up_left)) & 0xFF
+            elif filt != 0:
+                return None
+        rows.append(bytes(line)); prev = line
+    rgb = bytearray()
+    for line in rows:
+        if colour == 2:
+            rgb += line
+        elif colour == 6:
+            for i in range(0, len(line), 4):
+                rgb += line[i:i + 3]
+        elif colour == 0:
+            for v in line:
+                rgb += bytes((v, v, v))
+        elif colour == 4:
+            for i in range(0, len(line), 2):
+                rgb += bytes((line[i],) * 3)
+        else:  # palette
+            for idx in line:
+                rgb += palette[idx * 3:idx * 3 + 3] or b"\x00\x00\x00"
+    return zlib.compress(bytes(rgb)), width, height, b"FlateDecode"
+
+
+def _rgb(hex_colour: str) -> tuple[float, float, float]:
+    h = hex_colour.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))  # type: ignore[return-value]
+
+
+def _deck_to_pdf(title: str, deck: dict) -> tuple[bytes, str]:
+    """Landscape 960x540pt page per slide, blocks where they were put."""
+    bg, ink = _DECK_THEMES.get(deck["theme"], _DECK_THEMES["paper"])
+    replaced = skipped = 0
+    objects: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body); return len(objects)
+
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    bold_font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    page_ids = []
+    for slide_data in deck["slides"]:
+        stream: list[bytes] = []
+        r, g, bl = _rgb(bg)
+        stream.append(b"%.3f %.3f %.3f rg 0 0 960 540 re f" % (r, g, bl))
+        xobjects = []
+        for b in slide_data["blocks"]:
+            x, w = 9.6 * b["x"], 9.6 * b["w"]
+            top, h = 540 - 5.4 * b["y"], 5.4 * b["h"]
+            if b["kind"] == "shape":
+                r, g, bl = _rgb(b["fill"])
+                if b["shape"] == "ellipse":
+                    cx, cy, rx, ry = x + w / 2, top - h / 2, w / 2, h / 2
+                    k = 0.5523
+                    stream.append(
+                        b"%.3f %.3f %.3f rg %.1f %.1f m %.1f %.1f %.1f %.1f %.1f %.1f c "
+                        b"%.1f %.1f %.1f %.1f %.1f %.1f c %.1f %.1f %.1f %.1f %.1f %.1f c "
+                        b"%.1f %.1f %.1f %.1f %.1f %.1f c f" % (
+                            r, g, bl, cx + rx, cy, cx + rx, cy + k * ry,
+                            cx + k * rx, cy + ry, cx, cy + ry,
+                            cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy,
+                            cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry,
+                            cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy))
+                else:
+                    stream.append(b"%.3f %.3f %.3f rg %.1f %.1f %.1f %.1f re f"
+                                  % (r, g, bl, x, top - h, w, h))
+            elif b["kind"] == "text":
+                r, g, bl = _rgb(b["color"] or f"#{ink}")
+                size = b["size"] * 0.75  # editor px at 1280 wide -> points
+                yy = top - size
+                for line in b["text"].split("\n"):
+                    for chunk in _wrap(line, max(8, int(w / (size * 0.52)))):
+                        enc = chunk.encode("latin-1", "replace")
+                        replaced += enc.count(b"?") - chunk.count("?")
+                        esc = enc.replace(b"\\", b"\\\\").replace(
+                            b"(", b"\\(").replace(b")", b"\\)")
+                        tx = x
+                        if b["align"] in ("center", "right"):
+                            text_w = len(chunk) * size * 0.52
+                            tx = x + max(0, (w - text_w) / (2 if b["align"] == "center" else 1))
+                        stream.append(
+                            b"BT /%s %.1f Tf %.3f %.3f %.3f rg %.1f %.1f Td (%s) Tj ET"
+                            % (b"F2" if b["bold"] else b"F1", size, r, g, bl, tx, yy, esc))
+                        yy -= size * 1.25
+            else:  # image: embed stdlib-only (JPEG direct, PNG decoded)
+                embedded = _pdf_image(b["src"])
+                if embedded is None:
+                    skipped += 1
+                    continue
+                data, iw, ih, filt = embedded
+                name = b"Im%d" % (len(xobjects) + 1)
+                img_id = add(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d "
+                             b"/ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                             b"/Filter /%s /Length %d >>\nstream\n%s\nendstream"
+                             % (iw, ih, filt, len(data), data))
+                xobjects.append((name, img_id))
+                stream.append(b"q %.1f 0 0 %.1f %.1f %.1f cm /%s Do Q"
+                              % (w, h, x, top - h, name))
+        data = b"\n".join(stream)
+        content_id = add(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(data), data))
+        xo = b" ".join(b"/%s %d 0 R" % (n, i) for n, i in xobjects)
+        page_ids.append(add(
+            b"<< /Type /Page /Parent 0 0 R /MediaBox [0 0 960 540] "
+            b"/Contents %d 0 R /Resources << /Font << /F1 %d 0 R /F2 %d 0 R >> "
+            b"/XObject << %s >> >> >>" % (content_id, font, bold_font, xo)))
+    kids = b" ".join(b"%d 0 R" % p for p in page_ids)
+    pages_id = add(b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, len(page_ids)))
+    objects = [o.replace(b"/Parent 0 0 R", b"/Parent %d 0 R" % pages_id) for o in objects]
+    catalog = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_id)
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for idx, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (idx, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1, catalog, xref)
+    notes = []
+    if replaced > 0:
+        notes.append("Some characters are not in the PDF standard font and were "
+                     "replaced; export as PowerPoint to keep every script.")
+    if skipped:
+        notes.append(f"{skipped} linked picture(s) were not embedded - Sangam "
+                     "does not fetch remote pictures.")
+    return bytes(out), " ".join(notes)
+
+
 def export_document(title: str, content: str, artifact_type: str,
                     fmt: str) -> ExportResult:
     fmt = (fmt or "").strip().lower().lstrip(".")
@@ -357,10 +651,20 @@ def export_document(title: str, content: str, artifact_type: str,
             f"Export format '{fmt}' is not supported. Choose one of: {', '.join(FORMATS)}.")
     if not (content or "").strip():
         raise DocumentExportError("There is nothing to export yet — write something first.")
-    if len(content) > MAX_EXPORT_CHARS:
+    deck = _deck_or_none(content, artifact_type)
+    cap = MAX_DECK_EXPORT_CHARS if deck else MAX_EXPORT_CHARS
+    if len(content) > cap:
         raise DocumentExportError("This document is too large to export in one file.")
     title = (title or "Untitled").strip() or "Untitled"
     note = ""
+    if deck is not None and fmt in ("pptx", "pdf"):
+        data, note = (_deck_to_pptx(title, deck) if fmt == "pptx"
+                      else _deck_to_pdf(title, deck))
+        return ExportResult(data=data, filename=_safe_name(title, fmt),
+                            media_type=_MEDIA[fmt], note=note)
+    if deck is not None:
+        from .slide_deck import deck_to_markdown
+        content = deck_to_markdown(deck)
     if fmt == "pdf":
         data, note = _to_pdf(title, content, artifact_type)
     elif fmt == "docx":

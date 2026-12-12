@@ -5890,3 +5890,12 @@ merges; nothing pushed.
   plain-JSON import ({name,definition} or raw definition).
   Hand-building no-AI; AI drafting never auto-activates. A122 extended.
   Counts 729/4/0; i18n held; flagged items not built; no push.
+- **Phase 10 P10-SLIDES (`c2ffc0d5`, branch `p10-slides`, 2026-12-13)**:
+  drag slide editor closes the named Phase 9 existence gap. Deck JSON
+  in the existing owner-scoped slides artifact (validated on save,
+  markdown decks convert on open); slide list drag-reorder, canvas
+  drag/resize text/picture/shape, layouts, paper/chalk/plain looks,
+  speaker notes, Present mode; positioned PowerPoint/PDF export with
+  notes. Tests 7/7 new, neighbours green (1 proven split-run
+  artifact), probe 14/14, slop 0 FAIL. Counts 729/4/0. Not merged —
+  coordinator merges; i18n held, flagged items untouched.

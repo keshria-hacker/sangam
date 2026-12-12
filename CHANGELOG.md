@@ -12,6 +12,9 @@
 ### Phase 10 — Deepen (2026-12-13; in progress)
 
 - **P10-AUTO:** automation builder depth — 10 new steps (clean up a list, date/time, list/add-to file, my calendar, find notes, my inbox, email draft that never sends, add/list tasks; 44 engine types), retry with exponential backoff + attempt history, continue-on-error and rescue-path wires (only if it fails / only if it works), run-history step inspection + re-run from a step, 16 plain-language templates (category + works-without-AI label; templates/imports start paused), export scrubbing literal credentials and plain-JSON import. Hand-building needs no AI; AI drafting still never auto-activates. Routes 1294→1295. Counts stay 729/4/0.
+### Phase 10 — Existence gaps (2026-12-13; in progress)
+
+- **P10-SLIDES (`c2ffc0d5`):** drag slide editor — slide list (add/duplicate/delete/drag-reorder), 16:9 canvas with draggable/resizable text, picture and shape blocks, 6 layouts, paper/chalkboard/plain looks, speaker notes, Present mode (keyboard + fullscreen). Deck is validated JSON in the existing owner-scoped slides artifact (old markdown decks convert on open); PowerPoint/PDF export is positioned with notes, other formats use the deck's markdown form. Fully usable without AI.
 
 ### Phase 9 — Refine more (2026-12-12/13; complete)
 
