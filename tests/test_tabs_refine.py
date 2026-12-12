@@ -80,10 +80,12 @@ def test_reference_catalogue_lives_in_library():
     assert "Open Reference" not in features  # generated, never hand-listed
     tabs = _read("features/tabs/tabs.js")
     assert "extensions and prompts." in tabs  # P8-UI-1 plain desc
-    # D-TAB-4 follow-up: the visible subtitle is read from TOOL_DEFS —
-    # the second hardcoded copy in renderToolPanes went stale.
+    # D-TAB-4 follow-up: the desc has one source (TOOL_DEFS); P8-UI-2
+    # removed the visible destination subtitle as a duplicate title
+    # (audit F5) — the desc still serves picker/palette, never a
+    # second hardcoded copy in renderToolPanes.
     assert tabs.count("Reusable tools — skills, tool servers, extensions and prompts.") == 1
-    assert "TOOL_DEFS[dest]?.desc" in tabs
+    assert "subtitle.classList.add('hidden')" in tabs
 
 
 def test_library_extensions_desc_is_not_a_toggle():

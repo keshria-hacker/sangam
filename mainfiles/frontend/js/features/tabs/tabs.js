@@ -31,6 +31,7 @@ import {
   discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
+import { observeSurface } from '../../shared/surface.js';
 
 /**
  * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
@@ -1153,6 +1154,12 @@ async function mountTab(tab) {
   };
   container.addEventListener('sangam:document-selection-changed', rememberSelectedArtifact);
   body.appendChild(container);
+  // P8-UI-2: inside-tab surfaces (Work/Create/Knowledge/Library/
+  // Settings and feature tabs) get the shared composition layer —
+  // one-line explanations + Show details, one primary per panel,
+  // designed empty/loading states. Chat and attachment views keep
+  // their own internals untouched.
+  if (tab.tool !== CHAT_WORKSPACE && !tab.attachment) observeSurface(container);
   if (tab.tool === CHAT_WORKSPACE) {
     try {
       const { mountChatWorkspace } = await import('../chat/chat.js');
@@ -1294,20 +1301,14 @@ function renderToolPanes() {
   const visibleTool = splitTab(visibleToolTabId());
   const title = $('#toolViewTitle');
   if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}"></i> ${visibleTool.title}`;
-  // D-REF-10: Knowledge and Library state in one line what they hold,
-  // under the heading, whichever of their tabs is open.
-  // D-TAB-4 (follow-up fix): the subtitle is read from TOOL_DEFS, not
-  // hardcoded a second time — the hardcoded copy went stale the moment
-  // the Library desc gained "reference catalogue", so the Library tab
-  // showed the old line while the registry said the new one.
+  // P8-UI-2 (audit F5): no destination subtitle under the heading —
+  // the title plus the grouped sub-tabs already say what is here, and
+  // the one-line desc still lives in the picker and palette. The
+  // element stays (hidden) so embeds that query it keep working.
   const subtitle = $('#toolViewSubtitle');
   if (subtitle) {
-    const dest = visibleTool?.tool || (visibleTool?.featId ? resolveFeature(visibleTool.featId)?.dest : null);
-    const subtitleText = (dest === 'knowledge' || dest === 'library')
-      ? (TOOL_DEFS[dest]?.desc || '')
-      : '';
-    subtitle.textContent = subtitleText;
-    subtitle.classList.toggle('hidden', !subtitleText);
+    subtitle.textContent = '';
+    subtitle.classList.add('hidden');
   }
   body.toggleAttribute('data-split-documents', Boolean(besideTabId) && !mainPane);
   $('#toolViewSplitClose')?.classList.toggle('hidden', !besideTabId);

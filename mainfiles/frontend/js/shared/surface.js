@@ -1,0 +1,266 @@
+/**
+ * Inside-tab surface composition (P8-UI-2).
+ *
+ * One shared layer that enforces the finish gate on every Work / Create /
+ * Knowledge / Library / Settings surface, however it was rendered:
+ * plain one-line explanations with the depth behind "Show details", one
+ * clear primary action per panel, no duplicate title, designed empty and
+ * loading states, raw JSON behind a disclosure. Nothing is removed —
+ * long text stays in the DOM behind a real toggle button, buttons only
+ * change emphasis, and a duplicate heading stays in the accessibility
+ * tree (visually hidden, not display:none). Chat, composer and dialog
+ * internals are never touched: tabs.js only observes tool containers.
+ */
+
+const PANEL_SELECTOR = [
+  '.sg-panel', '.lib-section', '.kn-section', '.sp-custom-section',
+  '.routes-section', '.writing-panel', '.diagrams-section',
+  '.motion-section', '.email-panel', '.calendar-panel',
+].join(',');
+const EMPTY_SELECTOR = [
+  '.sg-empty', '.analytics-empty', '.memory-empty', '.hub-empty',
+  '.ds-preview-empty', '.kn-search-empty',
+].join(',');
+const PROSE_SELECTOR = '.settings-hint, .sp-setting-desc';
+const MAIN_VERB = /^(create|add|new|start|run|generate|save|import|upload|connect|install|build|search|record|pair|scan|check|make|write|send|watch|extract|pin|ingest|retrieve|scaffold|apply)\b/i;
+const NEVER_MAIN = /^(delete|remove|clear|reset|cancel|close|back|more|show|hide|edit|view|open|export|download|copy|refresh|retry|stop|pause)\b/i;
+const PROSE_LIMIT = 180;
+let nextId = 0;
+
+function isHidden(el) {
+  if (!el || el.closest('[hidden]')) return true;
+  const details = el.closest('details');
+  return Boolean(details && !details.open && !el.closest('summary'));
+}
+
+function buttonLabel(btn) {
+  return (btn.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+function isMainCandidate(btn) {
+  if (isHidden(btn) || btn.disabled) return false;
+  if (btn.getAttribute('role') === 'tab' || btn.closest('[role="tablist"], .library-tabs, dialog')) return false;
+  if (btn.hasAttribute('aria-haspopup') || btn.dataset.sgEmptyAction) return false;
+  const label = buttonLabel(btn);
+  return MAIN_VERB.test(label) && !NEVER_MAIN.test(label);
+}
+
+function promote(btn) {
+  btn.classList.remove('btn-secondary');
+  btn.classList.add('btn-primary');
+  btn.dataset.sgPrimary = 'promoted';
+}
+
+function demote(btn) {
+  btn.classList.remove('btn-primary');
+  btn.classList.add('btn-secondary');
+  btn.dataset.sgPrimary = 'demoted';
+}
+
+/** One primary per panel; repeated row/card actions stay secondary. */
+function fixHierarchy(root) {
+  const panels = [...root.querySelectorAll(PANEL_SELECTOR)]
+    .filter((p) => !p.parentElement?.closest(PANEL_SELECTOR));
+  for (const panel of panels) {
+    const primaries = [...panel.querySelectorAll('button.btn-primary')]
+      .filter((b) => !isHidden(b) && !b.dataset.sgEmptyAction);
+    // Primaries in distinct cards/rows are each card's own action.
+    const inOwnCard = (b) => b.closest('.lib-card,.hub-card,.sg-card,li,tr');
+    const loose = primaries.filter((b) => !inOwnCard(b));
+    if (loose.length > 1) loose.slice(1).forEach(demote);
+    if (primaries.length === 0) {
+      const candidates = [...panel.querySelectorAll('button.btn-secondary')].filter(isMainCandidate);
+      if (candidates.length === 1) promote(candidates[0]);
+    }
+  }
+  const primaries = [...root.querySelectorAll('button.btn-primary')]
+    .filter((b) => !isHidden(b) && !b.dataset.sgEmptyAction);
+  // Same-label primaries repeated down a list (Connect ×8) are row
+  // actions, not eight main actions: keep the first, quiet the rest.
+  const byLabel = new Map();
+  for (const btn of primaries) {
+    const label = buttonLabel(btn).toLowerCase();
+    byLabel.set(label, [...(byLabel.get(label) || []), btn]);
+  }
+  for (const group of byLabel.values()) {
+    if (group.length > 2) group.slice(1).forEach(demote);
+  }
+  // Catalogue cards each shouting primary ("Add X" ×9) is a wall, not
+  // hierarchy: card actions go quiet, the surface's own action leads.
+  const cardPrimaries = primaries.filter((b) => b.closest('.lib-card,.hub-card,.sg-card'));
+  if (cardPrimaries.length > 2) cardPrimaries.forEach(demote);
+  if (primaries.length === 0) {
+    const candidates = [...root.querySelectorAll('button.btn-secondary')].filter(isMainCandidate);
+    if (candidates.length) promote(candidates[0]);
+  }
+}
+
+/** Long explanation → first sentence + Show details (full text kept). */
+function fixProse(root) {
+  for (const el of root.querySelectorAll(PROSE_SELECTOR)) {
+    if (el.dataset.sgProse || el.id || el.hasAttribute('aria-live')) continue;
+    if (el.closest('details, dialog, label, .lib-card, .hub-card, .sg-card')) continue;
+    if (el.querySelector('a, button, input, select, textarea')) continue;
+    if ([...el.children].some((c) => !['BR', 'STRONG', 'EM', 'CODE', 'I', 'SPAN'].includes(c.tagName))) continue;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length <= PROSE_LIMIT) continue;
+    if (/^loading\b/i.test(text)) continue;
+    const sentence = text.match(/^(.{40,160}?[.!?])\s+(.+)$/);
+    let lead; let rest;
+    if (sentence) {
+      [, lead, rest] = sentence;
+    } else {
+      const cut = text.lastIndexOf(' ', 140);
+      if (cut < 60) continue;
+      lead = `${text.slice(0, cut)}…`;
+      rest = text.slice(cut + 1);
+    }
+    if (!rest || rest.length < 30) continue;
+    const id = `sg-prose-${++nextId}`;
+    const leadSpan = document.createElement('span');
+    leadSpan.textContent = lead;
+    const restSpan = document.createElement('span');
+    restSpan.id = id;
+    restSpan.hidden = true;
+    restSpan.textContent = ` ${rest}`;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'sg-prose-toggle';
+    toggle.textContent = 'Show details';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', id);
+    toggle.addEventListener('click', () => {
+      const open = restSpan.hidden;
+      restSpan.hidden = !open;
+      toggle.textContent = open ? 'Hide details' : 'Show details';
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+    el.replaceChildren(leadSpan, document.createTextNode(' '), toggle, restSpan);
+    el.dataset.sgProse = '1';
+  }
+}
+
+/** Heading that only repeats the active tab / destination title. */
+function fixDuplicateTitle(root) {
+  const labels = new Set();
+  const activeTab = root.querySelector('[role="tab"][aria-selected="true"]');
+  if (activeTab) labels.add(buttonLabel(activeTab).toLowerCase());
+  const title = document.querySelector('#toolViewTitle');
+  if (title) labels.add(buttonLabel(title).toLowerCase());
+  if (!labels.size) return;
+  const heading = root.querySelector('h2, h3, h4, .sp-section-title, .sg-panel-title, .lib-subhead');
+  if (!heading || heading.dataset.sgDupChecked) return;
+  heading.dataset.sgDupChecked = '1';
+  if (heading.querySelector('button, input, select, a')) return;
+  if (labels.has(buttonLabel(heading).toLowerCase())) heading.classList.add('sg-dup-title');
+}
+
+/** Designed empty states, each with the filling action in place. */
+function fixEmptyStates(root) {
+  for (const el of root.querySelectorAll(EMPTY_SELECTOR)) {
+    if (el.dataset.sgEmptyDone) continue;
+    const text = (el.textContent || '').trim();
+    if (/^loading\b/i.test(text)) continue;
+    el.dataset.sgEmptyDone = '1';
+    el.classList.add('sg-empty-designed');
+    if (!el.hasAttribute('role')) el.setAttribute('role', 'status');
+    if (el.querySelector('button, a')) continue;
+    const scope = el.closest(PANEL_SELECTOR) || root;
+    const target = [...scope.querySelectorAll('button.btn-primary, button.btn-secondary')]
+      .find((b) => isMainCandidate(b) && !el.contains(b));
+    if (!target) continue;
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'btn-secondary btn-sm sg-empty-action';
+    action.dataset.sgEmptyAction = '1';
+    action.textContent = buttonLabel(target);
+    action.addEventListener('click', () => {
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      target.focus({ preventScroll: true });
+      target.click();
+    });
+    const row = document.createElement('div');
+    row.className = 'sg-empty-actions';
+    row.append(action);
+    el.append(row);
+  }
+}
+
+/** "Loading…" text → skeleton lines, status kept for screen readers. */
+function fixLoading(root) {
+  for (const el of root.querySelectorAll('.settings-hint, .memory-empty, .kn-search-empty')) {
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (el.dataset.sgLoading) {
+      if (!el.querySelector('.sg-skeleton-line') && !/^loading\b/i.test(text)) {
+        el.classList.remove('sg-loading');
+        delete el.dataset.sgLoading;
+      }
+      continue;
+    }
+    if (!/^loading\b/i.test(text) || text.length > 60) continue;
+    if (el.querySelector('button, a, input')) continue;
+    el.dataset.sgLoading = '1';
+    el.classList.add('sg-loading');
+    if (!el.hasAttribute('role')) el.setAttribute('role', 'status');
+    const sr = document.createElement('span');
+    sr.className = 'sr-only';
+    sr.textContent = text;
+    const lines = document.createElement('span');
+    lines.className = 'sg-skeleton sg-skeleton-inline';
+    lines.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 3; i += 1) {
+      const line = document.createElement('span');
+      line.className = 'sg-skeleton-line';
+      lines.append(line);
+    }
+    el.replaceChildren(sr, lines);
+  }
+}
+
+/** Bare raw-JSON dumps → Show details disclosure. */
+function fixRawJson(root) {
+  for (const pre of root.querySelectorAll('pre')) {
+    if (pre.dataset.sgJson || pre.closest('details, dialog')) continue;
+    const text = (pre.textContent || '').trim();
+    if (text.length < 400 || !/^[[{]/.test(text)) continue;
+    pre.dataset.sgJson = '1';
+    const details = document.createElement('details');
+    details.className = 'sg-disclosure';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Show details: raw result';
+    pre.before(details);
+    details.append(summary, pre);
+  }
+}
+
+export function enhanceSurface(root) {
+  if (!root || !root.querySelectorAll) return;
+  fixLoading(root);
+  fixProse(root);
+  fixDuplicateTitle(root);
+  fixEmptyStates(root);
+  fixRawJson(root);
+  fixHierarchy(root);
+}
+
+const observed = new WeakSet();
+
+/** Observe a tool container and keep its surface composed as it renders. */
+export function observeSurface(container) {
+  if (!container || observed.has(container)) return;
+  observed.add(container);
+  let timer = 0;
+  let enhancing = false;
+  const run = () => {
+    if (enhancing) return;
+    enhancing = true;
+    try { enhanceSurface(container); } finally { enhancing = false; }
+  };
+  const observer = new MutationObserver(() => {
+    if (enhancing) return;
+    clearTimeout(timer);
+    timer = setTimeout(run, 60);
+  });
+  observer.observe(container, { childList: true, subtree: true });
+  run();
+}

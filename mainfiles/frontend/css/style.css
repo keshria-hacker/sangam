@@ -4926,3 +4926,159 @@ body[data-pref-show-input-selections="false"] .composer .tool-selection-chips,bo
 .chat-group-export-btn{background:none;border:none;color:var(--text-tertiary);cursor:pointer;padding:var(--space-2);border-radius:var(--radius-xs);min-width:32px;min-height:32px;}
 .chat-group-export-btn:hover{background:var(--bg-hover);color:var(--text-primary);}
 @media (prefers-reduced-motion: reduce){.format-bar-btn,.chat-panel-tabs [role="tab"]{transition:none;}}
+
+/* ---------- P8-UI-2 inside-tab perfection ----------
+   Shared composition for Work/Create/Knowledge/Library/Settings
+   surfaces (shared/surface.js does prose/hierarchy/empty/loading;
+   this block does panels, forms, galleries and mobile). Tokens only:
+   no gradients, glow, glass or identical-card sameness. Scoped to
+   .tool-tab-body so chat/composer internals are untouched. */
+
+/* Hidden means hidden: component display rules (e.g. .lib-form flex)
+   must not resurrect collapsed forms/panels inside surfaces. */
+.tool-tab-body [hidden]{display:none !important;}
+
+/* One calm content measure inside tabs. */
+.tool-tab-body{--sg-measure:1080px;}
+.tool-tab-body > .work-page,.tool-tab-body > .create-page,
+.tool-tab-body > .agents-page,.tool-tab-body > .calendar-page,
+.tool-tab-body > .email-page{
+  max-width:var(--sg-measure); margin-inline:auto; width:100%; box-sizing:border-box;
+}
+.tool-tab-body .sp-page{max-width:1100px;}
+
+/* Panels: every section family joins the Phase 7 panel system. */
+.tool-tab-body .sp-custom-section,
+.tool-tab-body .routes-section,
+.tool-tab-body .diagrams-section,
+.tool-tab-body .motion-section,
+.tool-tab-body .email-panel{
+  background:var(--panel-bg); border:1px solid var(--panel-border);
+  border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
+  padding:var(--panel-pad); margin:0 0 var(--panel-gap);
+}
+.tool-tab-body .sp-custom-section{border-top:1px solid var(--panel-border);}
+.tool-tab-body .sg-panel .sp-custom-section,
+.tool-tab-body .lib-section .routes-section,
+.tool-tab-body .kn-section .sp-custom-section{
+  background:none; border:none; box-shadow:none; padding:0;
+  margin:var(--space-8) 0 0;
+}
+/* Section titles: one voice, sentence case, no ALL-CAPS walls. */
+.tool-tab-body .sp-section-title,
+.tool-tab-body .sg-panel-title,
+.tool-tab-body .lib-subhead,
+.tool-tab-body .hub-section-title{
+  font-size:var(--text-base); font-weight:600; color:var(--text-primary);
+  text-transform:none; letter-spacing:normal; margin:0 0 var(--space-5);
+}
+.tool-tab-body .sg-panel-head .sg-panel-title{margin:0;}
+/* Duplicate heading (same words as the active tab): visually hidden,
+   still announced — the tab already carries the name. */
+.sg-dup-title{
+  position:absolute; width:var(--space-px); height:var(--space-px);
+  margin:calc(var(--space-px) * -1); padding:0;
+  overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0;
+}
+
+/* Prose: one-line explanation, quiet Show details for the rest. */
+.sg-prose-toggle{
+  background:none; border:none; padding:0 var(--space-2); cursor:pointer;
+  font:inherit; font-weight:600; color:var(--accent); min-height:28px;
+}
+.sg-prose-toggle:hover{text-decoration:underline;}
+.sg-prose-toggle:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--radius-4);}
+.tool-tab-body .settings-hint,.tool-tab-body .sp-setting-desc{max-width:72ch; line-height:1.55;}
+
+/* Designed empty states: calm sunken panel, plain words, one action. */
+.sg-empty-designed{
+  display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-5);
+  padding:var(--space-8); margin:var(--space-4) 0;
+  background:var(--surface-sunken); border:1px dashed var(--border);
+  border-radius:var(--panel-radius); color:var(--text-secondary);
+  font-size:var(--text-sm); line-height:1.55; max-width:72ch;
+}
+.sg-empty-designed p{margin:0;}
+.sg-empty-designed .sg-empty-actions{display:flex; gap:var(--space-4); flex-wrap:wrap;}
+
+/* Loading: skeleton lines instead of "Loading…" text. */
+.sg-loading{margin:var(--space-4) 0;}
+.sg-skeleton-inline{padding:0; max-width:560px;}
+.sg-skeleton-inline .sg-skeleton-line{display:block;}
+
+/* Forms: grouping rhythm, one control height, calm checkboxes. */
+.tool-tab-body fieldset{
+  border:1px solid var(--border-soft); border-radius:var(--radius-sm);
+  padding:var(--space-6) var(--space-7); margin:0 0 var(--space-6);
+  background:var(--surface-raised); min-width:0;
+}
+.tool-tab-body legend{
+  font-size:var(--text-sm); font-weight:600; color:var(--text-primary);
+  padding:0 var(--space-3);
+}
+.tool-tab-body input[type="checkbox"],
+.tool-tab-body input[type="radio"]{
+  width:18px; height:18px; accent-color:var(--accent);
+  flex:0 0 auto; margin:0; cursor:pointer;
+}
+.tool-tab-body label:has(> input[type="checkbox"]),
+.tool-tab-body label:has(> input[type="radio"]){
+  display:flex; align-items:center; gap:var(--space-4); cursor:pointer; min-height:32px;
+}
+.tool-tab-body .hub-form,.tool-tab-body .lib-form{gap:var(--space-5);}
+.tool-tab-body .hub-form label,.tool-tab-body .lib-form label{
+  flex-direction:column; align-items:stretch; gap:var(--space-2);
+  font-size:var(--text-sm); color:var(--text-secondary);
+}
+.tool-tab-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+.tool-tab-body select,.tool-tab-body textarea{min-height:40px; box-sizing:border-box;}
+.tool-tab-body textarea{min-height:72px;}
+
+/* Visual lists: card text clamps, actions wrap quietly, grids breathe. */
+.tool-tab-body .lib-card p,.tool-tab-body .hub-card p,.tool-tab-body .sg-card-text,
+.tool-tab-body .lib-card .settings-hint,.tool-tab-body .hub-card .settings-hint{
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
+}
+.tool-tab-body .lib-list,.tool-tab-body .kn-mem-list{display:flex; flex-direction:column; gap:var(--space-4);}
+.tool-tab-body .image-gallery,.tool-tab-body .sg-gallery{
+  grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));
+}
+.tool-tab-body .gallery-item img{border-radius:var(--radius-sm); max-width:100%; display:block;}
+
+/* Hierarchy comfort: panel actions align, primary never shrinks away. */
+.tool-tab-body .sg-panel-actions .btn-primary,
+.tool-tab-body .hub-actions .btn-primary{flex:0 0 auto;}
+
+/* Mobile task-first: one column, scrollable tab strip (no 2-row wrap),
+   label-above-control forms, primary action full-width in its panel. */
+@media (max-width:760px){
+  .tool-tab-body .sp-custom-section,.tool-tab-body .routes-section,
+  .tool-tab-body .diagrams-section,.tool-tab-body .motion-section,
+  .tool-tab-body .email-panel{padding:var(--space-7);}
+  .tool-tab-body .library-tabs{
+    flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none;
+    scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch;
+  }
+  .tool-tab-body .library-tabs::-webkit-scrollbar{display:none;}
+  .tool-tab-body .library-tab{flex:0 0 auto; white-space:nowrap; scroll-snap-align:start;}
+  .tool-tab-body .sp-setting-row{flex-direction:column; gap:var(--space-4);}
+  .tool-tab-body .sp-setting-right{width:100%;}
+  .tool-tab-body .sp-setting-right select,
+  .tool-tab-body .sp-setting-right input[type="text"]{flex:1; min-width:0;}
+  .tool-tab-body .sg-panel-actions{width:100%;}
+  .tool-tab-body .sg-panel-actions .btn-primary{flex:1 1 100%; min-height:44px;}
+  .tool-tab-body .hub-actions .btn-primary,
+  .tool-tab-body .hub-form-actions .btn-primary{flex:1 1 100%; min-height:44px;}
+  .tool-tab-body .lib-grid,.tool-tab-body .hub-grid,.tool-tab-body .sg-card-grid{
+    grid-template-columns:1fr;
+  }
+  .tool-tab-body .image-gallery,.tool-tab-body .sg-gallery{
+    grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));
+  }
+  .tool-tab-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  .tool-tab-body select,.tool-tab-body textarea{max-width:100%;}
+}
+@media (pointer: coarse){
+  .tool-tab-body .sg-prose-toggle{min-height:44px;}
+  .tool-tab-body .sg-empty-designed button{min-height:44px;}
+}
