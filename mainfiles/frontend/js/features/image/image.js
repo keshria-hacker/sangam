@@ -304,7 +304,10 @@ export async function renderImageTab(bodyEl) {
         <div class="image-gen-row">
           <label>Source image <input type="file" id="opsSource" accept="image/*" aria-label="Source image"></label>
           <label>Mask (inpaint) <input type="file" id="opsMask" accept="image/png" aria-label="Mask image"></label>
+          <label>Extra references (image prompt) <input type="file" id="opsRefs" accept="image/*" multiple aria-label="Reference images"></label>
+          <label>Second photo (compare) <input type="file" id="opsOther" accept="image/*" aria-label="Second photo"></label>
         </div>
+        <p class="settings-hint">Remove background uses your provider when it offers it; otherwise it removes a solid backdrop colour locally — it is not AI segmentation. Erase an object with Inpaint: paint a mask over it and describe what should be there instead.</p>
         <div class="image-gen-row">
           <input type="text" id="opsPrompt" class="provider-key-input" placeholder="Prompt (inpaint / outpaint / image-prompt / describe)" aria-label="Image operation prompt">
         </div>
@@ -325,6 +328,8 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsOutpaint">Outpaint</button>
           <button class="btn-secondary btn-sm" type="button" id="opsImagePrompt">Image prompt</button>
           <button class="btn-secondary btn-sm" type="button" id="opsDescribe">Describe</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsRemoveBg">Remove background</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsCompare">Compare two photos</button>
         </div>
         <div class="image-gen-status hidden" id="opsStatus" role="status"></div>
         <div id="opsDescribeOut"></div>
@@ -570,7 +575,7 @@ export async function renderImageTab(bodyEl) {
       reader.readAsDataURL(file);
     });
   }
-  function bindOperation(selector, action, { requiresPrompt = false, usesMask = false, fields } = {}) {
+  function bindOperation(selector, action, { requiresPrompt = false, usesMask = false, fields, extraFields } = {}) {
     bodyEl.querySelector(selector).addEventListener('click', async () => {
       if (!opsEnabled || operationPending) return;
       const submitted = operationDraft();
@@ -588,9 +593,14 @@ export async function renderImageTab(bodyEl) {
         if (!bodyEl.isConnected) return;
         operationSubmitted = true;
         updatePending();
-        const body = { image_b64, ...fields?.({ prompt, strength, factor }), ...(usesMask && { mask_b64 }) };
+        const body = { image_b64, ...fields?.({ prompt, strength, factor }),
+          ...(usesMask && { mask_b64 }), ...(extraFields ? await extraFields() : {}) };
         const res = await (await apiPost(`/image/${action}`, body)).json();
-        if (action === 'describe') {
+        if (action === 'compare') {
+          opsDescribeOut.innerHTML = `<p>${res.identical_pixels ? 'The two photos are pixel-identical.'
+            : `${Math.round((res.changed_pixel_share || 0) * 100)}% of pixels changed (average difference ${escapeHtml(String(res.mean_abs_diff))}).`}</p><p class="settings-hint">${escapeHtml(res.note || '')}${res.second_resized_for_compare ? ' The second photo was resized to match for the comparison.' : ''}</p>`;
+          opsStatus.classList.add('hidden');
+        } else if (action === 'describe') {
           opsDescribeOut.innerHTML = `<p>${escapeHtml(res.description || '')}</p><p class="settings-hint">Model: ${escapeHtml(res.model_id || '')}</p>`;
           opsStatus.classList.add('hidden');
         } else {
@@ -624,7 +634,18 @@ export async function renderImageTab(bodyEl) {
   const maskedPrompt = { requiresPrompt: true, usesMask: true, fields: ({ prompt }) => ({ prompt }) };
   bindOperation('#opsInpaint', 'inpaint', maskedPrompt);
   bindOperation('#opsOutpaint', 'outpaint', maskedPrompt);
-  bindOperation('#opsImagePrompt', 'image-prompt', { requiresPrompt: true, fields: ({ prompt }) => ({ prompt }) });
+  bindOperation('#opsImagePrompt', 'image-prompt', { requiresPrompt: true, fields: ({ prompt }) => ({ prompt }),
+    extraFields: async () => {
+      const refs = [...(bodyEl.querySelector('#opsRefs')?.files || [])].slice(0, 4);
+      return refs.length ? { references_b64: await Promise.all(refs.map(fileToB64)) } : {};
+    } });
+  bindOperation('#opsRemoveBg', 'remove-background', {});
+  bindOperation('#opsCompare', 'compare', {
+    extraFields: async () => {
+      const other = bodyEl.querySelector('#opsOther')?.files?.[0];
+      if (!other) throw new Error('Pick a second photo to compare');
+      return { other_b64: await fileToB64(other) };
+    } });
   bindOperation('#opsDescribe', 'describe', { fields: ({ prompt }) => ({ prompt: prompt || null }) });
 
   setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);

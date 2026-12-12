@@ -18,6 +18,11 @@ export function renderVoiceStudio(bodyEl) {
         <textarea id="vsTtsText" rows="4" aria-label="Text to read aloud" placeholder="Enter text to synthesize…"></textarea>
         <div class="vs-controls">
           <select id="vsVoice" class="provider-key-input" aria-label="Voice"><option value="">Default</option></select>
+          <label class="settings-hint">Speed
+            <select id="vsSpeed" class="provider-key-input" aria-label="Speech speed">
+              <option value="0.75">0.75×</option><option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+            </select></label>
           <button class="btn-primary" id="vsSpeak" type="button">Speak</button>
           <button class="btn-secondary" id="vsStop" type="button">Stop</button>
         </div>
@@ -32,6 +37,15 @@ export function renderVoiceStudio(bodyEl) {
             <i class="fa-solid fa-circle-dot"></i> Record
           </button>
           <span id="vsRecStatus" class="vs-status" role="status"></span>
+          <label class="settings-hint">Language
+            <select id="vsLanguage" class="provider-key-input" aria-label="Spoken language">
+              <option value="auto" selected>Detect automatically</option>
+              <option value="en">English</option><option value="hi">Hindi</option>
+              <option value="es">Spanish</option><option value="fr">French</option>
+              <option value="de">German</option><option value="ja">Japanese</option>
+            </select></label>
+          <label class="settings-hint"><input type="checkbox" id="vsSaveNote">
+            Save as a voice note (keeps the audio with its transcript)</label>
         </div>
         <textarea id="vsSttOut" rows="4" aria-label="Transcription" readonly placeholder="Transcription appears here…"></textarea>
         <p class="settings-hint">Notetaker: this records your microphone. System audio is only capturable when you share a tab or screen and tick "share audio" in the browser picker — Sangam cannot hear your speakers on its own. The audio is deleted once the transcript is written; only the text stays.</p>
@@ -92,7 +106,8 @@ export function renderVoiceStudio(bodyEl) {
       const res = await apiFetch('/voice/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, voice: voiceSel.value || undefined }),
+        body: JSON.stringify({ text, voice: voiceSel.value || undefined,
+            speed: Number(bodyEl.querySelector('#vsSpeed')?.value || 1) }),
         signal: request.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -208,13 +223,19 @@ export function renderVoiceStudio(bodyEl) {
         session.chunks = []; // delete-after-transcribe: audio never kept
         const form = new FormData();
         const extension = { 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' }[blob.type.split(';')[0]] || 'webm';
-        form.append('audio', blob, `recording.${extension}`);
+        form.append('file', blob, `recording.${extension}`);
+        const saveNote = bodyEl.querySelector('#vsSaveNote')?.checked;
+        form.append('language', bodyEl.querySelector('#vsLanguage')?.value || 'auto');
         try {
-          const res = await apiFetch('/voice/stt', { method: 'POST', body: form, signal: request.signal });
+          const res = await apiFetch(saveNote ? '/voice/notes' : '/voice/stt',
+            { method: 'POST', body: form, signal: request.signal });
           const data = await res.json();
           if (!disposed && !request.signal.aborted) {
             output.value = data.text || data.transcript || '';
-            recStatus.textContent = 'Transcription ready.';
+            recStatus.textContent = saveNote
+              ? (data.transcript ? 'Voice note saved with its transcript.'
+                 : `Voice note saved. ${data.note || ''}`)
+              : 'Transcription ready.';
           }
         } catch {
           if (!disposed && !request.signal.aborted) recStatus.textContent = 'Transcription failed.';

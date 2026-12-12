@@ -59,6 +59,7 @@ from ..tools.executor import executor
 from ..tools.schemas import ToolCall
 from ..voice import (
     VoiceError,
+    tts_speed_supported,
     detect_audio_language,
     detect_voice_activity,
     list_voices,
@@ -180,6 +181,10 @@ class TTSIn(BaseModel):
     # attachment carrying its kind="audio" recipe; default keeps the
     # bare-bytes playback response unchanged.
     save: bool = False
+    # P8-MEDIA-1: server-side speech speed (0.5-2.0). Sent only to
+    # engines that accept it; the response header says whether it
+    # applied, so the UI never claims a speed the engine ignored.
+    speed: float | None = Field(default=None, ge=0.5, le=2.0)
 
 
 @router.get("/voice/status")
@@ -209,7 +214,10 @@ async def text_to_speech(
     _require_voice()
     try:
         async with _local_engine_scope(request, db):
-            audio, mime = synthesize(payload.text, payload.voice)
+            speed_applied = bool(payload.speed and payload.speed != 1.0
+                                 and tts_speed_supported())
+            audio, mime = synthesize(payload.text, payload.voice,
+                                     speed=payload.speed)
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record
@@ -234,7 +242,8 @@ async def text_to_speech(
         return {"audio": attachment.model_dump(mode="json"),
                 "recipe": attachment.recipe.model_dump(mode="json")
                 if attachment.recipe else None}
-    return Response(content=audio, media_type=mime)
+    return Response(content=audio, media_type=mime, headers={
+        "X-Voice-Speed-Applied": "true" if speed_applied else "false"})
 
 
 @router.post("/voice/stt")
@@ -242,6 +251,7 @@ async def speech_to_text(
     request: Request,
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
+    language: str | None = Form(default=None),
 ):
     """Transcribe an uploaded audio clip (webm/wav/mp3/ogg/m4a)."""
     _require_voice()
@@ -252,9 +262,18 @@ async def speech_to_text(
         raise HTTPException(status_code=413, detail="Audio file exceeds size limit")
     if not data:
         raise HTTPException(status_code=400, detail="Empty audio file")
+    # P8-MEDIA-1: optional ISO language hint ("en", "hi", ...);
+    # empty/"auto" means detect. Anything else is a plain 422.
+    hint = (language or "").strip().lower()
+    if hint in ("", "auto"):
+        hint = None
+    elif not (2 <= len(hint) <= 5 and hint.replace("-", "").isalpha()):
+        raise HTTPException(status_code=422,
+                            detail="language must be an ISO code like 'en' or 'auto'")
     try:
         async with _local_engine_scope(request, db):
-            text = await run_in_threadpool(transcribe, data, filename)
+            text = await run_in_threadpool(
+                lambda: transcribe(data, filename, language=hint))
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record
@@ -266,7 +285,53 @@ async def speech_to_text(
     await _record_usage(
         db, _uid, modality="voice_stt", provider="voice",
         estimated_cost_usd=None)
-    return {"text": text}
+    # Back-compat: the hint key appears only when one was given.
+    return {"text": text, **({"language_hint": hint} if hint else {})}
+
+
+@router.post("/voice/notes", status_code=201)
+async def create_voice_note(
+    request: Request,
+    file: UploadFile,
+    db: AsyncSession = Depends(get_db),
+    language: str | None = Form(default=None),
+    user=Depends(get_current_user),
+):
+    """P8-MEDIA-1 voice note: keep the recording as your own media,
+    with its transcript when an STT engine is available.
+
+    Unlike the notetaker lane (audio deleted, text only), a voice
+    note keeps the audio. When no STT engine exists the note is
+    still saved and ``transcript`` is honestly null with the reason
+    — never an invented transcript.
+    """
+    _require_voice()
+    filename = (file.filename or "voice-note.webm").rsplit("/", 1)[-1]
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    mime_by_ext = {"webm": "audio/webm", "wav": "audio/wav",
+                   "mp3": "audio/mpeg", "ogg": "audio/ogg",
+                   "m4a": "audio/mp4"}
+    if ext not in mime_by_ext:
+        raise HTTPException(
+            status_code=422,
+            detail="Voice notes must be webm, wav, mp3, ogg or m4a audio")
+    data = await _read_audio_upload(file)
+    from .media_routes import save_media_file
+
+    attachment = save_media_file(data, filename, mime_by_ext[ext],
+                                 owner_id=user.id)
+    hint = (language or "").strip().lower() or None
+    if hint == "auto":
+        hint = None
+    transcript, note = None, None
+    try:
+        async with _local_engine_scope(request, db):
+            transcript = await run_in_threadpool(
+                lambda: transcribe(data, filename, language=hint))
+    except VoiceError as exc:
+        note = f"Saved without a transcript: {exc}"
+    return {"media": attachment.model_dump(mode="json"),
+            "transcript": transcript, "note": note}
 
 
 async def _read_audio_upload(file: UploadFile) -> bytes:

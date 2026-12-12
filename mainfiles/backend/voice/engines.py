@@ -94,7 +94,8 @@ class KokoroTTSEngine:
             logger.warning("kokoro init failed: %s", exc)
             return False
 
-    def synthesize(self, text: str, voice_id: str | None = None) -> tuple[bytes, str]:
+    def synthesize(self, text: str, voice_id: str | None = None,
+                   speed: float | None = None) -> tuple[bytes, str]:
         from ..config import settings
 
         if not self.is_available():
@@ -105,7 +106,8 @@ class KokoroTTSEngine:
         chunks: list[bytes] = []
         sample_rate = 24000
         # kokoro streams per-sentence; concatenate into one wav.
-        for _gs, _ps, audio in pipeline(text, voice=voice):  # type: ignore[operator]
+        # P8-MEDIA-1: kokoro's pipeline takes a real speed multiplier.
+        for _gs, _ps, audio in pipeline(text, voice=voice, speed=speed or 1.0):  # type: ignore[operator]
 
             pcm = (audio.numpy() * 32767).astype("<i2").tobytes()
             chunks.append(pcm)
@@ -153,12 +155,15 @@ class FasterWhisperSTTEngine:
             logger.warning("faster-whisper init failed: %s", exc)
             return False
 
-    def transcribe(self, audio: bytes, filename: str = "audio.webm") -> str:
-        text, _language = self.transcribe_with_language(audio, filename)
+    def transcribe(self, audio: bytes, filename: str = "audio.webm",
+                   language: str | None = None) -> str:
+        text, _language = self.transcribe_with_language(audio, filename,
+                                                        language=language)
         return text
 
     def transcribe_with_language(
-        self, audio: bytes, filename: str = "audio.webm"
+        self, audio: bytes, filename: str = "audio.webm",
+        language: str | None = None,
     ) -> tuple[str, str | None]:
         """Transcribe and report the language faster-whisper detected.
 
@@ -177,7 +182,8 @@ class FasterWhisperSTTEngine:
             tmp.write(audio)
             tmp_path = tmp.name
         try:
-            segments, info = model.transcribe(tmp_path, beam_size=5)  # type: ignore[operator]
+            # P8-MEDIA-1: an explicit language hint skips detection.
+            segments, info = model.transcribe(tmp_path, beam_size=5, language=language)  # type: ignore[operator]
             text = " ".join(s.text.strip() for s in segments).strip()
             return text, getattr(info, "language", None) or None
         finally:
@@ -213,7 +219,8 @@ class OpenAIAudioEngine:
         base, _ = self._config()
         return bool(base)
 
-    def synthesize(self, text: str, voice_id: str | None = None) -> tuple[bytes, str]:
+    def synthesize(self, text: str, voice_id: str | None = None,
+                   speed: float | None = None) -> tuple[bytes, str]:
         import httpx
 
         from ..config import settings
@@ -222,14 +229,17 @@ class OpenAIAudioEngine:
         if not base:
             raise RuntimeError("VOICE_OPENAI_BASE_URL not configured")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        body = {
+            "model": settings.VOICE_OPENAI_TTS_MODEL,
+            "input": text,
+            "voice": voice_id or "alloy",
+            "response_format": "wav",
+        }
+        if speed and speed != 1.0:
+            body["speed"] = speed  # P8-MEDIA-1: real API parameter
         resp = httpx.post(
             f"{base}/v1/audio/speech",
-            json={
-                "model": settings.VOICE_OPENAI_TTS_MODEL,
-                "input": text,
-                "voice": voice_id or "alloy",
-                "response_format": "wav",
-            },
+            json=body,
             headers=headers,
             timeout=120,
         )
@@ -274,12 +284,15 @@ class OpenAIAudioEngine:
         base, _ = self._config()
         return bool(base)
 
-    def transcribe(self, audio: bytes, filename: str = "audio.webm") -> str:
-        text, _language = self.transcribe_with_language(audio, filename)
+    def transcribe(self, audio: bytes, filename: str = "audio.webm",
+                   language: str | None = None) -> str:
+        text, _language = self.transcribe_with_language(audio, filename,
+                                                        language=language)
         return text
 
     def transcribe_with_language(
-        self, audio: bytes, filename: str = "audio.webm"
+        self, audio: bytes, filename: str = "audio.webm",
+        language: str | None = None,
     ) -> tuple[str, str | None]:
         """Transcribe via verbose_json so the server reports its language.
 
@@ -294,10 +307,13 @@ class OpenAIAudioEngine:
         if not base:
             raise RuntimeError("VOICE_OPENAI_BASE_URL not configured")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        form = {"model": settings.VOICE_OPENAI_STT_MODEL,
+                "response_format": "verbose_json"}
+        if language:
+            form["language"] = language  # P8-MEDIA-1: ISO hint
         resp = httpx.post(
             f"{base}/v1/audio/transcriptions",
-            data={"model": settings.VOICE_OPENAI_STT_MODEL,
-                  "response_format": "verbose_json"},
+            data=form,
             files={"file": (filename, audio)},
             headers=headers,
             timeout=180,

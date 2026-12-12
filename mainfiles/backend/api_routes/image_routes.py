@@ -26,10 +26,13 @@ from ..image_gen import openrouter as hosted_images
 from ..image_gen.engines import PromptControls, LoRARef, UnsupportedImageControl
 from ..image_ops import (
     UnsupportedOp,
+    compare_images,
     edit_by_instruction,
     image_prompt,
+    image_prompt_multi,
     inpaint,
     outpaint,
+    remove_background,
     upscale,
     vary,
 )
@@ -510,6 +513,11 @@ class ImageOpIn(BaseModel):
     prompt: str | None = None
     strength: str = "subtle"
     factor: float = Field(default=2.0, ge=1.1, le=4.0)
+    # P8-MEDIA-1: extra reference images for image-prompt (multi-
+    # reference edit), second photo for compare, bg tolerance.
+    references_b64: list[str] = Field(default_factory=list, max_length=4)
+    other_b64: str | None = None
+    tolerance: int = Field(default=24, ge=0, le=128)
 
 
 @router.post("/image/vary")
@@ -547,7 +555,35 @@ async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_cur
     img = _decode_b64(payload.image_b64, "image_b64")
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for image-prompt")
+    if payload.references_b64:
+        # P8-MEDIA-1 multi-reference: never silently drop references.
+        refs = [_decode_b64(r, "references_b64") for r in payload.references_b64]
+        return _run_op(image_prompt_multi, [img, *refs], payload.prompt,
+                       owner_id=current_user.id, operation="image-prompt-multi",
+                       arguments={"references": len(refs)}, prompt=payload.prompt)
     return _run_op(image_prompt, img, payload.prompt, owner_id=current_user.id, operation="image-prompt", prompt=payload.prompt)
+
+
+@router.post("/image/remove-background")
+async def remove_background_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
+    """P8-MEDIA-1: engine segmentation when offered, else labelled
+    local solid-background removal (see image_ops.remove_background)."""
+    img = _decode_b64(payload.image_b64, "image_b64")
+    return _run_op(remove_background, img, payload.tolerance,
+                   owner_id=current_user.id, operation="remove-background",
+                   arguments={"tolerance": payload.tolerance})
+
+
+@router.post("/image/compare")
+async def compare_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
+    """P8-MEDIA-1 two-photo compare: deterministic pixel diff stats."""
+    _require_image_gen()
+    first = _decode_b64(payload.image_b64, "image_b64")
+    second = _decode_b64(payload.other_b64, "other_b64")
+    try:
+        return compare_images(first, second)
+    except UnsupportedOp as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 class ImageCaptionIn(BaseModel):

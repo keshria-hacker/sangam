@@ -12,10 +12,15 @@ image attachments), audiobook (plan + rendered chapters),
 video_frames (video media_id -> ffprobe probe + timestamped frame
 inventory, frames saved as image media attachments), video_summary
 (video media_id -> frame inventory + audio-track transcript +
-deterministic extractive summary, timestamps on the frames).
+deterministic extractive summary, timestamps on the frames),
+video / music (P8-MEDIA-1: prompt -> provider-generated media via
+backend/media_gen.py adapters, polled to completion; the user's
+per-job provider key is held only in the background-task closure
+and NEVER persisted in input_json, so a retry needs the server env
+key or a fresh create — stated in the UI).
 
-Voice cloning is deliberately NOT a kind here: the plan proposed it
-as gated on consent + audit, and the user has not confirmed it.
+Voice cloning and FaceSwap are deliberately NOT kinds here (flagged
+for the user, never silently built).
 """
 import json
 import logging
@@ -37,7 +42,8 @@ from .common import router
 logger = logging.getLogger(__name__)
 
 JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
-             "video_frames", "video_summary", "motion"}
+             "video_frames", "video_summary", "motion",
+             "video", "music"}
 # NOTE on naming: the legacy ``dub`` kind voices a script (text -> audio).
 # True dubbing (source audio -> timed segments -> fitted subtitles) is
 # the separate POST /voice/dub route; it is NOT this kind, and docs/UI
@@ -107,6 +113,13 @@ class MediaJobIn(BaseModel):
     quality: str | None = None
     engine: str | None = None
     title: str | None = Field(default=None, max_length=200)
+    # P8-MEDIA-1 video/music generation. api_key is per-job only:
+    # stripped before input_json is persisted (see create_media_job).
+    api_key: str | None = Field(default=None, max_length=512)
+    provider_base_url: str | None = Field(default=None, max_length=500)
+    model: str | None = Field(default=None, max_length=200)
+    lyrics: str | None = Field(default=None, max_length=8000)
+    duration_seconds: int | None = Field(default=None, ge=1, le=600)
 
 
 def _transcribe_job_audio(media_id: str, user_id: str) -> dict:
@@ -223,6 +236,8 @@ def _recipient_for_kind(kind: str) -> dict | None:
         from ..image_gen.service import describe_image_recipient
 
         return describe_image_recipient()
+    if kind in ("video", "music"):
+        return None  # resolved inside _run_generation_job (needs input)
     if kind == "video_summary":
         # The transcript half goes to the staged STT engine; the frame
         # inventory is local ffmpeg work and has no engine recipient.
@@ -303,7 +318,119 @@ def _job_out(job: MediaJob) -> dict:
     }
 
 
-async def _execute_media_job(job_id: str, user_id: str) -> None:
+
+async def _run_generation_job(db, job, inp, user_id, *, api_key, result):
+    """P8-MEDIA-1: video/music generation via the provider adapters.
+
+    Create -> poll (mirroring provider status/progress into the job
+    result so the UI poll shows real progress) -> download -> save as
+    owner-scoped media. The per-job key arrives via the background
+    closure only; it is never read from (or written to) input_json.
+    Provider failure/timeout fails the job with the provider's
+    message; cancel between polls keeps the provider job id.
+    """
+    import asyncio
+
+    from starlette.concurrency import run_in_threadpool
+
+    from .. import media_gen
+    from .media_routes import _stored_media_file, load_media_attachment, save_media_file
+
+    kind = job.kind
+    try:
+        cfg = media_gen.resolve_config(
+            kind, base_url=inp.get("provider_base_url"), api_key=api_key,
+            model=inp.get("model"))
+    except media_gen.MediaGenUnavailable as exc:
+        raise RuntimeError(str(exc)) from exc
+    result = {**result, "recipient": cfg.recipient()}
+
+    reference = None
+    if kind == "video" and inp.get("media_id"):
+        att = load_media_attachment(inp["media_id"], user_id=user_id,
+                                    require_owner=False)
+        path = _stored_media_file(att) if att and att.kind == "image" else None
+        if path is None:
+            raise RuntimeError("Reference image not found")
+        reference = path.read_bytes()
+
+    def _create():
+        if kind == "video":
+            return media_gen.create_video_job(
+                cfg, prompt=inp.get("prompt", ""),
+                seconds=inp.get("duration_seconds"), size=inp.get("size"),
+                reference_image=reference)
+        return media_gen.create_music_job(
+            cfg, prompt=inp.get("prompt", ""), lyrics=inp.get("lyrics"),
+            duration_seconds=inp.get("duration_seconds"))
+
+    created = await run_in_threadpool(_create)
+    if isinstance(created, tuple):  # music provider answered synchronously
+        data, mime = created
+        if media_gen._sniff_audio(data) is None:
+            raise RuntimeError(
+                "The music provider returned bytes that are not "
+                "recognisable audio; nothing was saved.")
+        att = save_media_file(data, "generated-music.mp3"
+                              if "mpeg" in mime else "generated-music.wav",
+                              mime, owner_id=user_id)
+        return {**result, "media_id": att.id, "url": att.url,
+                "mime_type": att.mime_type, "provider_status": "completed"}
+
+    provider_job = created
+    import time as _time
+
+    deadline = _time.monotonic() + media_gen.POLL_TIMEOUT_SECONDS
+    while True:
+        result = {**result, "provider_job_id": provider_job.provider_id,
+                  "provider_status": provider_job.status,
+                  "provider_progress": provider_job.progress}
+        if provider_job.status in media_gen.DONE_STATUSES:
+            data, mime = await run_in_threadpool(
+                media_gen.fetch_content, cfg, provider_job)
+            ext = {"video/mp4": "mp4", "audio/mpeg": "mp3",
+                   "audio/wav": "wav", "audio/ogg": "ogg",
+                   "audio/mp4": "m4a"}.get(mime, "bin")
+            att = save_media_file(data, f"generated-{kind}.{ext}", mime,
+                                  owner_id=user_id)
+            return {**result, "media_id": att.id, "url": att.url,
+                    "mime_type": att.mime_type}
+        if provider_job.status in media_gen.FAILED_STATUSES:
+            # Keep provider id/status in the failed result (merged by
+            # the caller's failure path via ``result`` mutation below).
+            job.result_json = json.dumps(result)
+            raise RuntimeError(
+                provider_job.error
+                or f"The {kind} provider reported the job failed.")
+        if is_media_job_cancelled(job.id):
+            job.result_json = json.dumps(result)
+            raise RuntimeError("cancelled")
+        if _time.monotonic() >= deadline:
+            job.result_json = json.dumps(result)
+            raise RuntimeError(
+                f"The {kind} provider job did not finish within "
+                f"{int(media_gen.POLL_TIMEOUT_SECONDS // 60)} minutes "
+                f"(provider job {provider_job.provider_id}, last status "
+                f"{provider_job.status}). It may still finish at the provider.")
+        # Mirror progress for UI polling, then wait one interval in
+        # small slices so cancel stays responsive.
+        job.result_json = json.dumps(result)
+        job.updated_at = datetime.now(UTC)
+        await db.commit()
+        waited = 0.0
+        while waited < media_gen.POLL_INTERVAL_SECONDS:
+            if is_media_job_cancelled(job.id):
+                break
+            await asyncio.sleep(min(0.5, media_gen.POLL_INTERVAL_SECONDS))
+            waited += 0.5
+        if is_media_job_cancelled(job.id):
+            continue
+        provider_job = await run_in_threadpool(
+            media_gen.poll_job, cfg, provider_job.provider_id)
+
+
+async def _execute_media_job(job_id: str, user_id: str,
+                             api_key: str | None = None) -> None:
     """Background worker: run one media job to completion, then mirror
     the outcome onto the RunStore (Runs centre visibility).
 
@@ -525,6 +652,9 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 result = persist_motion_result(
                     rendered, user_id, job_id=job.id,
                     title=inp.get("title"))
+            elif job.kind in ("video", "music"):
+                result = await _run_generation_job(
+                    db, job, inp, user_id, api_key=api_key, result=result)
             else:
                 raise RuntimeError(f"Unknown media job kind: {job.kind}")
             # SG-0139 (D-SN-14): the single-kind branches above reassign
@@ -554,7 +684,9 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
             if is_media_job_cancelled(job_id):
                 # A cancel that landed as the work failed: cancelled
                 # wins over failed, keeping whatever stages completed.
-                partial = dict(result)
+                mirrored = loads_or(job.result_json, {})
+                partial = {**(mirrored if isinstance(mirrored, dict) else {}),
+                           **result}
                 stage_results = locals().get("stage_results")
                 if isinstance(stage_results, dict):
                     partial["stage_results"] = stage_results
@@ -568,7 +700,17 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
             # recipient — ``result`` still carries the pre-work merge
             # (the branches reassign only on success), plus any stage
             # recipients collected before the failure.
-            failed_result = dict(result)
+            # P8-MEDIA-1: a branch may have mirrored partial progress
+            # into job.result_json before failing (provider job id /
+            # status for video/music) — keep it under the merge.
+            mirrored = loads_or(job.result_json, {})
+            failed_result = {**(mirrored if isinstance(mirrored, dict) else {}),
+                             **result}
+            if isinstance(mirrored, dict):
+                for key in ("provider_job_id", "provider_status",
+                            "provider_progress", "recipient"):
+                    if key in mirrored and key not in result:
+                        failed_result[key] = mirrored[key]
             if stage_recipients:
                 failed_result["recipients"] = list(stage_recipients)
             job.result_json = json.dumps(failed_result)
@@ -631,18 +773,37 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         raise HTTPException(status_code=422, detail="image needs prompt")
     if payload.kind == "motion":
         _validate_motion_payload(payload)
+    if payload.kind in ("video", "music"):
+        if not (payload.prompt or "").strip():
+            raise HTTPException(
+                status_code=422,
+                detail=f"{payload.kind} needs a prompt describing "
+                       f"what to generate")
+        # Honest unavailable, synchronously: no provider/key = no job.
+        from .. import media_gen
+
+        try:
+            media_gen.resolve_config(
+                payload.kind, base_url=payload.provider_base_url,
+                api_key=payload.api_key, model=payload.model)
+        except media_gen.MediaGenUnavailable as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.pipeline is not None:
         from ..media_pipeline.stages import validate_pipeline
         errs = validate_pipeline(payload.pipeline)
         if errs:
             raise HTTPException(status_code=422, detail=errs[0]["message"])
-    if payload.kind in ("video", "clone", "voice_clone", "faceswap"):
+    if payload.kind in ("clone", "voice_clone", "faceswap"):
         raise HTTPException(status_code=422, detail=f"Excluded job kind: {payload.kind}")
+    stored_input = payload.model_dump()
+    # P8-MEDIA-1: a per-job provider key is never persisted. It rides
+    # only in the background-task closure below.
+    job_api_key = stored_input.pop("api_key", None)
     job = MediaJob(
         id=f"mj-{uuid.uuid4().hex[:12]}",
         user_id=user.id,
         kind=payload.kind,
-        input_json=json.dumps(payload.model_dump()),
+        input_json=json.dumps(stored_input),
     )
     db.add(job)
     await db.commit()
@@ -650,8 +811,17 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
     # Framework background tasks (not a bare create_task): Starlette
     # runs these after the response, and they reliably execute under
     # TestClient as well as uvicorn.
-    background_tasks.add_task(_execute_media_job, job.id, user.id)
+    background_tasks.add_task(_execute_media_job, job.id, user.id,
+                              api_key=job_api_key)
     return _job_out(job)
+
+
+@router.get("/media-gen/status")
+async def media_gen_status_route(user=Depends(get_current_user)):
+    """P8-MEDIA-1: honest video/music provider availability for the UI."""
+    from ..media_gen import media_gen_status
+
+    return media_gen_status()
 
 
 @router.get("/media-jobs")

@@ -291,6 +291,25 @@ class OpenAIImagesEngine:
             {"model": model, "prompt": prompt, "size": size},
         )
 
+    def edits_multi(
+        self,
+        images: list[bytes],
+        prompt: str,
+        size: str = "1024x1024",
+    ) -> list[GeneratedImage]:
+        """POST /v1/images/edits with several reference images (P8-MEDIA-1).
+
+        The edits API accepts repeated ``image[]`` parts; the first
+        image is the one being edited, the rest are references.
+        """
+        _base, _key, model = self._config()
+        files = [("image[]", (f"image_{i + 1}.png", data, "image/png"))
+                 for i, data in enumerate(images)]
+        return self._post_images(
+            "/v1/images/edits", files,  # type: ignore[arg-type]
+            {"model": model, "prompt": prompt, "size": size},
+        )
+
 
 # --- local diffusion (experimental Gradio driver) ---------------------------------------
 

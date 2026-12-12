@@ -197,6 +197,20 @@ class Settings(BaseSettings):
     IMAGE_MAX_IMAGES: int = 2                   # per-request cap
     IMAGE_DEFAULT_SIZE: str = "1024x1024"
 
+    # --- Video / music generation (P8-MEDIA-1 provider adapters) ---
+    # Sangam bundles no video/music model. Video speaks the
+    # OpenAI-compatible Videos shape; music speaks the adapter
+    # contract in backend/media_gen.py (no default provider invented,
+    # so MUSIC_GEN_BASE_URL starts empty = honestly unavailable).
+    # Users may instead enter their own key per job in the Studio;
+    # per-job keys are never stored.
+    VIDEO_GEN_BASE_URL: str = "https://api.openai.com"
+    VIDEO_GEN_API_KEY: str | None = None
+    VIDEO_GEN_MODEL: str = "sora-2"
+    MUSIC_GEN_BASE_URL: str | None = None
+    MUSIC_GEN_API_KEY: str | None = None
+    MUSIC_GEN_MODEL: str = ""
+
     # --- API ---
     API_VERSION: str = "v1"
 

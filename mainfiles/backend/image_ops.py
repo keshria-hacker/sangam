@@ -319,3 +319,113 @@ def edit_by_instruction(image_bytes: bytes, instruction: str) -> tuple[list[Gene
     """Parse an instruction and run the mapped local op."""
     op_name, kwargs = parse_edit_instruction(instruction)
     return _LOCAL_EDIT_OPS[op_name](image_bytes, **kwargs)
+
+
+# ------------------------------------------------------------ P8-MEDIA-1:
+# remove-background, multi-reference edit, two-photo compare.
+
+def remove_background(image_bytes: bytes, tolerance: int = 24,
+                      engine=None) -> tuple[list[GeneratedImage], str]:
+    """Remove the background, honestly labelled by method.
+
+    Engine-native when the resolved engine offers ``remove_background``
+    (provider segmentation). Otherwise a local solid-background
+    removal: the background colour is sampled from the corners and
+    only border-connected pixels within ``tolerance`` of it become
+    transparent. That is exact for product shots / logos on a solid
+    backdrop and is NOT AI segmentation — the method string says so,
+    and a busy photo background will only partially clear.
+    """
+    engine = engine if engine is not None else get_engine()
+    fn = _method(engine, "remove_background") if engine is not None else None
+    if fn is not None:
+        return fn(image_bytes), "engine remove-background"
+    try:
+        from PIL import Image, ImageChops, ImageDraw
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp("Pillow is not installed for local background removal.") from exc
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        img.load()
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+    w, h = img.size
+    corners = [img.getpixel((0, 0)), img.getpixel((w - 1, 0)),
+               img.getpixel((0, h - 1)), img.getpixel((w - 1, h - 1))]
+    bg = tuple(sum(c[i] for c in corners) // 4 for i in range(3))
+    # Per-pixel distance from the sampled background colour, thresholded.
+    diff = ImageChops.difference(img.convert("RGB"),
+                                 Image.new("RGB", (w, h), bg)).convert("L")
+    near = diff.point(lambda v: 255 if v <= tolerance else 0)
+    # Keep only the border-connected part of the near-background mask:
+    # flood-fill it from each corner on a copy, then intersect.
+    flood = near.copy()
+    for xy in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if flood.getpixel(xy) == 255:
+            ImageDraw.floodfill(flood, xy, 128)
+    connected = flood.point(lambda v: 255 if v == 128 else 0)
+    alpha = img.getchannel("A")
+    cleared = ImageChops.subtract(alpha, connected)
+    img.putalpha(cleared)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return ([GeneratedImage(buf.getvalue(), "image/png")],
+            "local solid-background removal (corner-sampled colour, "
+            "border-connected only) — not AI segmentation")
+
+
+def image_prompt_multi(images: list[bytes], prompt: str,
+                       engine=None) -> tuple[list[GeneratedImage], str]:
+    """Multi-reference edit: first image edited, rest are references.
+
+    Only engines with an ``edits_multi`` method support it; anything
+    else is a plain UnsupportedOp — references are never silently
+    dropped to fake a multi-reference edit with one image.
+    """
+    if len(images) < 2:
+        raise UnsupportedOp("Multi-reference edit needs at least two images.")
+    engine = engine or _require_engine()
+    fn = _method(engine, "edits_multi")
+    if fn is None:
+        raise UnsupportedOp(
+            f"Multi-reference edit is not supported by the "
+            f"{getattr(engine, 'name', 'current')} engine.")
+    return fn(images, prompt), f"engine edits with {len(images)} reference images"
+
+
+def compare_images(first: bytes, second: bytes) -> dict:
+    """Deterministic two-photo compare (P8-MEDIA-1).
+
+    Structural facts only: dimensions, whether the pixels are
+    identical, mean absolute per-channel difference, and the share
+    of pixels changed beyond a small threshold. When sizes differ
+    the second image is resized to the first for the diff and the
+    result says so — never a silent apples-to-oranges number.
+    """
+    try:
+        from PIL import Image, ImageChops, ImageStat
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp("Pillow is not installed for image compare.") from exc
+    try:
+        a = Image.open(io.BytesIO(first)).convert("RGB"); a.load()
+        b = Image.open(io.BytesIO(second)).convert("RGB"); b.load()
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+    resized = b.size != a.size
+    if resized:
+        b = b.resize(a.size, Image.LANCZOS)
+    diff = ImageChops.difference(a, b)
+    mean_abs = sum(ImageStat.Stat(diff).mean) / 3
+    gray = diff.convert("L")
+    changed = sum(1 for v in gray.getdata() if v > 8)
+    total = a.size[0] * a.size[1]
+    return {
+        "first_size": list(a.size),
+        "second_size": list(Image.open(io.BytesIO(second)).size),
+        "second_resized_for_compare": resized,
+        "identical_pixels": mean_abs == 0,
+        "mean_abs_diff": round(mean_abs, 3),
+        "changed_pixel_share": round(changed / total, 4) if total else 0,
+        "note": ("Deterministic pixel comparison only — it says how "
+                 "much changed, not what changed."),
+    }

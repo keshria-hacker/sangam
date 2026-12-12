@@ -102,7 +102,23 @@ def _clean_for_tts(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def synthesize(text: str, voice_id: str | None = None) -> tuple[bytes, str]:
+def _accepts(fn, param: str) -> bool:
+    import inspect
+
+    try:
+        return param in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def tts_speed_supported() -> bool:
+    """True when the active TTS engine takes a real speed parameter."""
+    engine = _tts()
+    return bool(engine) and _accepts(engine.synthesize, "speed")  # type: ignore[union-attr]
+
+
+def synthesize(text: str, voice_id: str | None = None,
+               speed: float | None = None) -> tuple[bytes, str]:
     """Text -> (wav_bytes, mime). Raises VoiceError on any failure."""
     cleaned = _clean_for_tts(text)
     if not cleaned:
@@ -123,6 +139,11 @@ def synthesize(text: str, voice_id: str | None = None) -> tuple[bytes, str]:
             "No TTS engine available. Install `kokoro` or set VOICE_OPENAI_BASE_URL."
         )
     try:
+        # P8-MEDIA-1: speed goes only to engines that accept it
+        # (kokoro / OpenAI-compat); others keep their natural pace and
+        # the route reports speed_applied=false instead of pretending.
+        if speed and _accepts(engine.synthesize, "speed"):  # type: ignore[union-attr]
+            return engine.synthesize(cleaned, voice_id, speed=speed)  # type: ignore[union-attr]
         return engine.synthesize(cleaned, voice_id)  # type: ignore[union-attr]
     except VoiceError:
         raise
@@ -131,7 +152,8 @@ def synthesize(text: str, voice_id: str | None = None) -> tuple[bytes, str]:
         raise VoiceError(f"Speech synthesis failed: {exc}") from exc
 
 
-def transcribe(audio: bytes, filename: str = "audio.webm") -> str:
+def transcribe(audio: bytes, filename: str = "audio.webm",
+               language: str | None = None) -> str:
     """Audio bytes -> transcript text. Raises VoiceError on any failure."""
     if not audio:
         raise VoiceError("Empty audio.")
@@ -147,7 +169,11 @@ def transcribe(audio: bytes, filename: str = "audio.webm") -> str:
             "No STT engine available. Install `faster-whisper` or set VOICE_OPENAI_BASE_URL."
         )
     try:
-        text = engine.transcribe(audio, filename)  # type: ignore[union-attr]
+        # P8-MEDIA-1: language hint only to engines that accept it.
+        if language and _accepts(engine.transcribe, "language"):  # type: ignore[union-attr]
+            text = engine.transcribe(audio, filename, language=language)  # type: ignore[union-attr]
+        else:
+            text = engine.transcribe(audio, filename)  # type: ignore[union-attr]
     except VoiceError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -258,6 +284,8 @@ def voice_status() -> dict:
     return {
         "enabled": is_enabled("voice"),
         "tts_engine": getattr(tts, "name", None),
+        "tts_speed_supported": bool(tts) and _accepts(tts.synthesize, "speed"),  # type: ignore[union-attr]
+        "stt_language_hint_supported": bool(stt) and _accepts(stt.transcribe, "language"),  # type: ignore[union-attr]
         "max_tts_chars": settings.VOICE_MAX_TTS_CHARS,
         "stt_engine": getattr(stt, "name", None),
         "engines": [
