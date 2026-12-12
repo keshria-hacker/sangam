@@ -2,8 +2,11 @@
    sangam — Universal AI Chat Platform
    Paper / Ink design system
    -------------------------------------------------------------------------
-   PAPER (light): warm paper whites · graphite ink · thin borders
-   INK   (dark):  deep charcoal · graphite · soft white
+   PAPER (light, default): warm chalk-paper · ink-brown text · soft borders
+   INK   (dark):  deep ink/charcoal paper · warm chalk-white text
+   P9-WELCOME: tokens tuned to the hand-drawn chalk artwork palette
+   (paper cream, marigold amber, ink brown) so theme + empty-scene
+   background + welcome artwork read as one hand-made whole. AA checked.
    Chrome is intentionally monochrome. Color is rare and semantic.
    Display: Sora · Body: Inter · Mono: JetBrains Mono
    ========================================================================= */
@@ -137,38 +140,38 @@ html{transition:background var(--dur-med) var(--ease);}
 /* ---------- PAPER — light theme ---------- */
 [data-theme="light"]{
   /* Warm amber is reserved for actions and selected states. */
-  --accent:#96501A;
+  --accent:#8A4B12; /* marigold-deep, from the artwork */
   --logo-filter:brightness(0);
-  --accent-rgb:150,80,26;
-  --accent-soft:#7A4212;
+  --accent-rgb:138,75,18;
+  --accent-soft:#74400F;
   --on-accent:#FFF9F0;
 
-  --bg-base:#F4F1EA;
-  --bg-surface:#F8F6F1;
-  --bg-elevated:#FBFAF6;
-  --bg-elevated-2:#E8E2D3;
-  --bg-elevated-3:#DED7C8;
-  --bg-hover:#F0ECE3;
-  --bg-active:#E8E2D3;
-  --border:#E3DED1;
-  --border-strong:#CFC5B4;
-  --border-soft:#ECE7DC;
-  --text-primary:#201D17;     /* near-black warm ink */
-  --text-secondary:#5F594F;
-  --text-tertiary:#5F594D;
+  --bg-base:#F3EDE0; /* chalk paper */
+  --bg-surface:#F8F3E8;
+  --bg-elevated:#FCF9F1;
+  --bg-elevated-2:#E9DFCB;
+  --bg-elevated-3:#DED0B4;
+  --bg-hover:#EFE7D6;
+  --bg-active:#E9DFCB;
+  --border:#DFD3BC; /* soft pencil line */
+  --border-strong:#C4B28F;
+  --border-soft:#EAE0CC;
+  --text-primary:#262019;     /* ink brown */
+  --text-secondary:#5C5344;
+  --text-tertiary:#5C5344;
   --text-disabled:#827A6D;
-  --input-bg:#FBFAF6;
-  --user-bubble:#EBE5D8;
+  --input-bg:#FCF9F1;
+  --user-bubble:#EDE3CF;
   --focus-ring:rgba(var(--accent-rgb),.8);
-  --glass-bg:rgba(251,250,247,.9);
-  --composer-bg:rgba(251,250,246,.94);
+  --glass-bg:rgba(252,249,241,.92);
+  --composer-bg:rgba(252,249,241,.95);
   --shadow-1:0 1px 2px rgba(45,40,30,.06);
   --shadow-2:0 6px 18px rgba(45,40,30,.09);
   --shadow-3:0 20px 48px rgba(45,40,30,.14);
   --scrollbar:rgba(32,29,23,.22);
 
   /* Code-block chrome */
-  --code-block-bg:#F0EDE6;
+  --code-block-bg:#F1EAD9;
   --code-block-border-hover:rgba(0,0,0,.16);
   --code-block-header-bg:rgba(0,0,0,.035);
   --code-block-header-border:rgba(0,0,0,.07);
@@ -207,38 +210,38 @@ html{transition:background var(--dur-med) var(--ease);}
 /* ---------- INK — dark theme ---------- */
 [data-theme="dark"]{
   /* The same amber signal is softened for the charcoal theme. */
-  --accent:#D99A62;
+  --accent:#DFA66B; /* chalk marigold on ink paper */
   --logo-filter:brightness(0) invert(1);
-  --accent-rgb:217,154,98;
-  --accent-soft:#E7B889;
+  --accent-rgb:223,166,107;
+  --accent-soft:#EBC08D;
   --on-accent:#241A12;
 
-  --bg-base:#1E1D1B;
-  --bg-surface:#242321;
-  --bg-elevated:#292825;
-  --bg-elevated-2:#34322C;
-  --bg-elevated-3:#3B3932;
-  --bg-hover:#2E2C28;
-  --bg-active:#34322C;
-  --border:#38362F;
-  --border-strong:#4A473D;
-  --border-soft:#2D2B27;
-  --text-primary:#ECE8DF;
-  --text-secondary:#AAA397;
-  --text-tertiary:#A8A294;
+  --bg-base:#1C1A17; /* deep ink paper */
+  --bg-surface:#23201B;
+  --bg-elevated:#2A2620;
+  --bg-elevated-2:#353027;
+  --bg-elevated-3:#3E382C;
+  --bg-hover:#302B23;
+  --bg-active:#353027;
+  --border:#3D382E;
+  --border-strong:#554E3E;
+  --border-soft:#2E2A22;
+  --text-primary:#EFE7D8; /* warm chalk white */
+  --text-secondary:#B4AA97;
+  --text-tertiary:#B0A58F;
   --text-disabled:#787267;
-  --input-bg:#292825;
-  --user-bubble:#33312B;
+  --input-bg:#2A2620;
+  --user-bubble:#363026;
   --focus-ring:rgba(var(--accent-rgb),.75);
   --glass-bg:rgba(25,26,29,.92);
-  --composer-bg:rgba(41,40,37,.94);
+  --composer-bg:rgba(42,38,32,.95);
   --shadow-1:0 1px 2px rgba(0,0,0,.32);
   --shadow-2:0 8px 24px rgba(0,0,0,.42);
   --shadow-3:0 22px 60px rgba(0,0,0,.55);
   --scrollbar:rgba(255,255,255,.16);
 
   /* Code-block chrome */
-  --code-block-bg:#1A1B1F;
+  --code-block-bg:#171512;
   --code-block-border-hover:rgba(255,255,255,.14);
   --code-block-header-bg:rgba(255,255,255,.04);
   --code-block-header-border:rgba(255,255,255,.07);

@@ -217,7 +217,7 @@ export async function maybeShowFirstRunSetup() {
       <label>Your name <input type="text" id="setupName" class="provider-key-input" autocomplete="name" placeholder="What should Sangam call you?"></label>
       <label>Language <select id="setupLang" class="provider-key-input" aria-label="Language"></select></label>
       <label>Theme <select id="setupTheme" class="provider-key-input" aria-label="Theme">
-        <option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option>
+        <option value="light">Paper (light)</option><option value="dark">Ink (dark)</option><option value="system">System</option>
       </select></label>
       <button type="button" class="btn-secondary" id="setupFirstPrompt"></button>
     </div>

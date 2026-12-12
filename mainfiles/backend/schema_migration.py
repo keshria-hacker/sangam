@@ -56,7 +56,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     # content validated by validate_surface_tweaks below, mirroring
     # shared/tweaks.js. The drift test pins the two sides.
     "surfaceTweaks": {"type": "string", "default": "{}"},
-    "theme": {"type": "select", "default": "dark",
+    "theme": {"type": "select", "default": "light",
               "options": ["dark", "light", "system", "contrast", "oled"]},
     "density": {"type": "select", "default": "comfortable",
                 "options": ["comfortable", "compact", "roomy"]},

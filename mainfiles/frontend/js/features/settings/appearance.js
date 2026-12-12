@@ -20,7 +20,7 @@ let wired = false;
 
 /** Apply current appearance settings to the document. */
 export function applyAppearance() {
-  const theme = getSetting('theme') || 'dark';
+  const theme = getSetting('theme') || 'light';
   const root = document.documentElement;
   const effective = theme === 'system'
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
@@ -179,7 +179,7 @@ const THEME_LABELS = { dark: 'Dark', light: 'Light', system: 'System', contrast:
 
 /** Toggle theme (header button + Ctrl+Shift+T): cycle all four themes. */
 export function toggleTheme() {
-  const cur = getSetting('theme') || 'dark';
+  const cur = getSetting('theme') || 'light';
   const next = THEME_CYCLE[(THEME_CYCLE.indexOf(cur) + 1) % THEME_CYCLE.length];
   setSetting('theme', next);
   showToast({ type: 'info', title: `Theme: ${THEME_LABELS[next]}` });

@@ -52,10 +52,10 @@ export const SETTINGS_SCHEMA = [
     default: '{}', category: 'general' },
 
   // ---- Appearance ----
-  { key: 'theme', label: 'Theme', description: 'Color theme.', type: 'select',
-    options: [{ v: 'dark', l: 'Dark' }, { v: 'light', l: 'Light' }, { v: 'system', l: 'System' },
+  { key: 'theme', label: 'Theme', description: 'Colour theme. Paper (light) matches the hand-drawn chalk artwork and is the default; Ink (dark) is deep charcoal paper.', type: 'select',
+    options: [{ v: 'light', l: 'Paper (light)' }, { v: 'dark', l: 'Ink (dark)' }, { v: 'system', l: 'System' },
               { v: 'contrast', l: 'High contrast' }, { v: 'oled', l: 'OLED black' }],
-    default: 'dark', category: 'appearance' },
+    default: 'light', category: 'appearance' },
   { key: 'density', label: 'Density', description: 'UI spacing density.', type: 'select',
     options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }, { v: 'roomy', l: 'Roomy' }],
     default: 'comfortable', category: 'appearance' },

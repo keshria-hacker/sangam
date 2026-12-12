@@ -121,3 +121,15 @@ def test_chalk_backgrounds_lazy_and_optional():
     picker = _read("features/settings/artwork_section.js")
     assert "artwork_scenes" in picker and "artwork_devotional" in picker
     assert 'loading="lazy"' in picker
+
+def test_paper_theme_matches_chalk_artwork():
+    css = (FE / "css" / "style.css").read_text(encoding="utf-8")
+    assert "--bg-base:#F3EDE0" in css  # chalk paper
+    assert "--text-primary:#262019" in css  # ink brown
+    assert "--bg-base:#1C1A17" in css  # deep ink paper (dark)
+    assert "--accent:#8A4B12" in css  # marigold-deep
+    schema = _read("shared/settings_schema.js")
+    assert "Paper (light)" in schema and "Ink (dark)" in schema
+    backend = (ROOT / "mainfiles" / "backend" / "schema_migration.py").read_text(
+        encoding="utf-8")
+    assert '"theme": {"type": "select", "default": "light"' in backend

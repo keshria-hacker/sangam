@@ -627,7 +627,7 @@ def test_migrate_settings_v0_to_v1():
     migrated, report = migrate_settings(legacy)
     assert migrated["fontFamily"] == "serif"  # valid values are kept
     assert migrated["fontSize"] == 14  # out of range -> schema default
-    assert migrated["theme"] == "dark"  # wrong type -> schema default
+    assert migrated["theme"] == "light"  # wrong type -> schema default (paper, P9-WELCOME)
     assert migrated["requireApproval"] == ["write_file"]  # filtered to valid entries
     assert migrated["voiceSpeed"] == 1.0  # wrong type -> schema default
     assert "apiKey" not in migrated  # unknown key dropped
