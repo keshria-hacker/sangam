@@ -18,6 +18,9 @@
 ### Phase 10 — existence gaps (2026-12-13; in progress)
 
 - **P10-DESIGN:** Create → Poster — make a poster by hand, no AI needed: poster/social/print sizes + custom, text/shape/picture layers (your files or Sangam chalk artwork), drag/resize/turn, layer list, undo/redo, starter layouts, save/load with version history, download PNG (1×/2×) or SVG. The agent can create posters too, editable by hand afterwards.
+### Phase 10 — existence depth + refinement (2026-12-13; in progress)
+
+- **P10-PERF:** cold start — shared pydantic TypeAdapter per distinct route-field definition (2,836 fields, 817 distinct; auth header field was rebuilt 1,179×) + typed-signature cache, guarded with kill switch; import CPU 5.35→4.32 s (−19%), RSS −4.8 MB, spawn-to-health 6.34→5.52 s, OpenAPI byte-identical, routes unchanged.
 
 ### Phase 9 — Refine more (2026-12-12/13; complete)
 
