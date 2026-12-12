@@ -259,7 +259,7 @@ async function loadLiveRuns() {
         <div class="insp-ev-item"><strong>${escapeHtml(r.title || r.kind || 'run')}</strong>
           <span>${escapeHtml(r.state || '')} · ${escapeHtml(r.kind || '')}</span></div>`).join('')
       : '<p class="settings-hint">No live runs right now.</p>') +
-      `<button type="button" class="btn-secondary" data-insp-open-runs>Open Runs</button>`;
+      `<button type="button" class="btn-secondary" data-insp-open-runs>Open Activity</button>`;
     section.querySelector('[data-insp-open-runs]')?.addEventListener('click', async () => {
       const { openToolTab } = await import('../tabs/tabs.js');
       openToolTab('work.activity');

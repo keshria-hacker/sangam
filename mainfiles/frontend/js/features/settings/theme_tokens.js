@@ -59,6 +59,7 @@ import {
   validateSavedThemes,
 } from '../../shared/saved_themes.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { disclosureHtml } from '../../shared/disclosure.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { downloadText } from '../../shared/downloads.js';
@@ -129,12 +130,11 @@ export function renderThemeTokensSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-palette"></i> Theme</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-palette"></i> Appearance</h3>
     <div data-preset-gallery></div>
     <div data-quick-mix></div>
-    <details class="advanced-section"><summary>Accepted formats</summary>
-    <p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Radii: px or rem. Clearing an override restores the preset.</p>
-    </details>
+    ${disclosureHtml({ summary: 'accepted colour formats',
+      bodyHtml: '<p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Corner roundness: px or rem. Clearing a value restores the preset.</p>' })}
     <div class="studio-preview" data-studio-preview aria-label="Theme preview">
       <button type="button" class="btn-primary">Accent button</button>
       <div class="studio-preview-card">Card <span class="studio-preview-muted">muted text</span></div>
@@ -158,8 +158,8 @@ export function renderThemeTokensSection(container) {
     </div>
     <p class="settings-hint studio-warning" data-contrast-warnings role="status" hidden></p>
     <div data-saved-themes></div>
-    <details class="sg-panel-collapse studio-import-export">
-      <summary class="sp-section-subtitle">Import / export</summary>
+    <details class="sg-disclosure studio-import-export">
+      <summary>Show details: import or export a look</summary>
       <p class="settings-hint">Theme JSON in or out. Invalid imports are refused with a named error.</p>
       <div class="studio-row">
         <button type="button" class="btn-secondary btn-sm" data-export-current-download>Download current theme</button>
@@ -175,13 +175,13 @@ export function renderThemeTokensSection(container) {
       </div>
       <p class="settings-hint" data-import-status role="status" hidden></p>
     </details>
-    <details class="sg-panel-collapse" data-token-editor>
-      <summary class="sp-section-subtitle">Fine-tune tokens</summary>
+    <details class="sg-disclosure" data-token-editor>
+      <summary>Show details: fine-tune every colour</summary>
       <div class="sp-section-body" data-tokens-body></div>
     </details>
     <p class="settings-hint" data-tokens-error role="status" hidden></p>
     <div class="studio-row">
-      <button type="button" class="btn-secondary btn-sm" data-tokens-reset-all>Reset all tokens to preset defaults</button>
+      <button type="button" class="btn-secondary btn-sm" data-tokens-reset-all>Reset colours to preset defaults</button>
       <button type="button" class="btn-secondary btn-sm" data-appearance-reset-all>Reset everything to defaults</button>
     </div>`;
   container.appendChild(wrap);

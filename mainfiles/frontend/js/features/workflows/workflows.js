@@ -369,7 +369,7 @@ async function loadWorkflows(bodyEl) {
         <span class="kn-mem-content"><strong>${escapeHtml(w.name)}</strong> · trigger ${escapeHtml(w.trigger)}</span>
         <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Run input JSON, e.g. {"name": "Ada"}' aria-label="Run input JSON">
         <button class="btn-secondary wf-run-btn" type="button">Run</button>
-        <button class="btn-secondary wf-runs-btn">Runs</button>
+        <button class="btn-secondary wf-runs-btn">Activity</button>
         <button class="btn-secondary wf-canvas-btn">Canvas</button>
         <button class="btn-secondary wf-app-btn" type="button">App form</button>
         <button class="icon-btn wf-del-btn" title="Delete workflow" aria-label="Delete workflow"><i class="fa-solid fa-trash"></i></button>

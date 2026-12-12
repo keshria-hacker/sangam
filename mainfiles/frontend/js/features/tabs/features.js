@@ -25,13 +25,13 @@ export const FEATURES = [
   { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              desc: 'Run agents and teams, compare models, schedule automations.', load: async () => (await import('../agents/hub.js')).renderAgentsPage },
   { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               desc: 'The code agent: describe a task, review the diff.', load: async () => (await import('../code-agent/code-agent.js')).renderCodePage },
   { id: 'work.workflows',   dest: 'work',  title: 'Workflows',   icon: 'fa-diagram-project',    desc: 'Build and run step-by-step workflows; replay and inspect nodes.', load: async () => (await import('../workflows/workflows.js')).renderWorkflowsTab },
-  { id: 'work.activity',    dest: 'work',  title: 'Runs',    icon: 'fa-wave-square',        desc: 'Live runs and run history.', load: async () => (await import('../runs/runs.js')).renderRunsTab },
-  { id: 'work.artifacts',   dest: 'work',  title: 'Artifacts',   icon: 'fa-box-archive',        desc: 'Browse, preview and download saved outputs.', load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
-  { id: 'work.security',    dest: 'work',  title: 'Security',    icon: 'fa-shield-halved',      desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.', load: async () => (await import('../security/security.js')).renderSecurityPage },
-  { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'Enforced grill → design → plan → subagent → review → finish pipeline.', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
+  { id: 'work.activity',    dest: 'work',  title: 'Activity', icon: 'fa-wave-square',       desc: 'What is running now, and what finished.', keywords: 'runs run history jobs live', load: async () => (await import('../runs/runs.js')).renderRunsTab },
+  { id: 'work.artifacts',   dest: 'work',  title: 'Saved outputs', icon: 'fa-box-archive',   desc: 'Browse, preview and download things Sangam made.', keywords: 'artifacts outputs files download', load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
+  { id: 'work.security',    dest: 'work',  title: 'Security',    icon: 'fa-shield-halved',      desc: 'Check your own systems only: allowed sites, checks, findings, reports.', keywords: 'pentest allowlist findings', load: async () => (await import('../security/security.js')).renderSecurityPage },
+  { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'A guided build process: question, design, plan, build, review.', keywords: 'pipeline spec grill subagent', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
   { id: 'work.calendar',    dest: 'work', title: 'Calendar', icon: 'fa-calendar-days', desc: 'Events, recurrence, reminders; iCal import, subscribe and export.', load: async () => (await import('../calendar/calendar.js')).renderCalendarPage },
   { id: 'work.email',       dest: 'work', title: 'Email',    icon: 'fa-envelope',      desc: 'Inbox with triage and reply drafts; sending always asks first.', load: async () => (await import('../email/email.js')).renderEmailPage },
-  { id: 'work.devqa',       dest: 'work',  title: 'Dev & QA',    icon: 'fa-bug-slash',          desc: 'Workflow starters, writing checks, security review, service health, webhook notifications, chat folders.', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
+  { id: 'work.devqa',       dest: 'work',  title: 'Quality & checks', icon: 'fa-bug-slash',     desc: 'Starters, writing checks, security review and service health.', keywords: 'dev qa developer testing webhook folders', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
 
   // --- Create ---
   { id: 'create.documents', dest: 'create', title: 'Documents',  icon: 'fa-file-lines',         desc: 'Paragraphs, notes, specs, code files and HTML pages with version history.', load: async () => (await import('../create/hub.js')).renderDocumentsView },
@@ -39,8 +39,8 @@ export const FEATURES = [
   { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              desc: 'Generate images with style presets; vary, upscale, inpaint.', load: async () => (await import('../image/image.js')).renderImageTab },
   { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         desc: 'Text-to-speech and speech-to-text playground.', load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
   { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
-  { id: 'create.media',     dest: 'create', title: 'Media jobs', icon: 'fa-photo-film',         desc: 'Plan audio/video jobs step by step; create and track them here.', load: async () => (await import('../media/media.js')).renderMediaTab },
-  { id: 'create.studio',    dest: 'create', title: 'Pipeline',   icon: 'fa-clapperboard',       desc: 'One pipeline panel for image/audio/diagram/design stages.', load: async () => (await import('../media/studio.js')).renderStudioSection },
+  { id: 'create.media',     dest: 'create', title: 'Media',      icon: 'fa-photo-film',         desc: 'Make audio and video, step by step, and track it here.', keywords: 'media jobs audio video track', load: async () => (await import('../media/media.js')).renderMediaTab },
+  { id: 'create.studio',    dest: 'create', title: 'Multi-step media', icon: 'fa-clapperboard', desc: 'Chain image, audio and design steps into one job.', keywords: 'pipeline studio stages workflow', load: async () => (await import('../media/studio.js')).renderStudioSection },
   // REF-10 (D-REF-16-B / OQ-3): Data analysis promoted from a Create
   // sub-view to a registry tab, so the workbench is palette/slash
   // reachable. The Create destination keeps its Data sub-view on the same
@@ -57,7 +57,7 @@ export const FEATURES = [
 
   // --- Library ---
   { id: 'library.skills',      dest: 'library', title: 'Skills',     icon: 'fa-wand-magic-sparkles', desc: 'Skills browser: previews, risk scans, pins, recommendations.', load: () => loadLibrarySection('skills') },
-  { id: 'library.mcp',         dest: 'library', title: 'MCP Servers', icon: 'fa-plug',             desc: 'Connect tool servers exposed to agents.', load: () => loadLibrarySection('mcp') },
+  { id: 'library.mcp',         dest: 'library', title: 'Tool servers', icon: 'fa-plug',             desc: 'Connect extra tools your agents can use (MCP).', keywords: 'mcp servers tools connect', load: () => loadLibrarySection('mcp') },
   { id: 'library.extensions',  dest: 'library', title: 'Extensions',  icon: 'fa-puzzle-piece',     desc: 'Registered capabilities, tools and providers — status only, managed in Settings → Features.', load: () => loadLibrarySection('extensions') },
   { id: 'library.templates',   dest: 'library', title: 'Prompts',     icon: 'fa-file-lines',        desc: 'Starter templates for artifacts and prompts.', load: () => loadLibrarySection('templates') },
   // D-TAB-4: Reference catalogue moved here from Knowledge — reference
@@ -133,9 +133,9 @@ export function featuresByGroup() {
 
 /** Titles of destination groups, shown as picker headers. */
 export const GROUP_LABELS = {
-  work: 'Work · bring to life',
-  create: 'Create · make things',
+  work: 'Work',
+  create: 'Create',
   knowledge: 'Knowledge',
   settings: 'Settings',
-  library: 'Library · plug things in',
+  library: 'Library',
 };

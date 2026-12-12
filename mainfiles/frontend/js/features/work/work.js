@@ -11,15 +11,18 @@
  */
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { escapeHtml } from '../../shared/utils.js';
-import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 
 console.log('[Module] work.js loaded');
 
+// P8-UI-1: grouped like Create/Knowledge — everyday sections on one
+// row, the rest behind More. Plain labels; ids unchanged (deep links,
+// palette and section activators keep working).
 const SECTIONS = [
-  { id: 'agents',    label: 'Agents',    desc: 'Run agents and teams, compare models, schedule automations.' },
-  { id: 'code',      label: 'Code',      desc: 'The code agent: describe a task, review the diff.' },
-  { id: 'workflows', label: 'Workflows', desc: 'Build and run step-by-step workflows; replay and inspect nodes.' },
-  { id: 'activity',  label: 'Runs',  desc: 'Live runs and run history.' },
+  { id: 'agents',    group: 'primary', label: 'Agents',    desc: 'Run agents and teams, compare models, schedule automations.' },
+  { id: 'code',      group: 'primary', label: 'Code',      desc: 'Describe a coding task, then review the changes.' },
+  { id: 'workflows', group: 'primary', label: 'Workflows', desc: 'Build step-by-step workflows and run them.' },
+  { id: 'activity',  group: 'primary', label: 'Activity',  desc: 'What is running now, and what finished.' },
   // REF-9 (D-REF-17): Artifacts is the one canonical home for saved
   // outputs — it was a feature tab with dest 'work' but no section
   // here, so showToolSection('work','artifacts') silently fell back
@@ -27,12 +30,12 @@ const SECTIONS = [
   // the section makes "Work › Artifacts" literally true, the same
   // pattern as every other Work section: one renderer, reachable
   // both as a feature tab and as this destination's section.
-  { id: 'artifacts', label: 'Artifacts', desc: 'Browse, preview and download saved outputs.' },
-  { id: 'security',  label: 'Security',  desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.' },
-  { id: 'engineering', label: 'Engineering', desc: 'Enforced grill → design → plan → subagent → two-stage review → finish pipelines.' },
-  { id: 'calendar', label: 'Calendar', desc: 'Your events, recurrence and reminders; import or subscribe to iCal feeds.' },
-  { id: 'email', label: 'Email', desc: 'Your inbox with triage and reply drafts; sending always asks first.' },
-  { id: 'devqa', label: 'Dev & QA', desc: 'Workflow starters, writing checks, security review, service health, webhook notifications, chat folders.' },
+  { id: 'artifacts', group: 'more', label: 'Saved outputs', desc: 'Browse, preview and download things Sangam made.' },
+  { id: 'security',  group: 'more', label: 'Security',  desc: 'Check your own systems only: allowed sites, checks, findings, reports.' },
+  { id: 'engineering', group: 'more', label: 'Engineering', desc: 'A guided build process: question, design, plan, build, review.' },
+  { id: 'calendar', group: 'primary', label: 'Calendar', desc: 'Your events and reminders; import or subscribe to a calendar feed.' },
+  { id: 'email', group: 'primary', label: 'Email', desc: 'Your inbox, sorted, with reply drafts. Sending always asks first.' },
+  { id: 'devqa', group: 'more', label: 'Quality & checks', desc: 'Starters, writing checks, security review and service health.' },
 ];
 
 const LOADERS = {
@@ -51,10 +54,19 @@ const LOADERS = {
 export async function renderWorkPage(bodyEl) {
   bodyEl.innerHTML = `
     <div class="work-page">
-      <div class="library-tabs" role="tablist" aria-label="Work sections">
-        ${SECTIONS.map((s, i) => `
+      <div class="library-tabs sg-tabs-grouped" role="tablist" aria-label="Work sections">
+        ${SECTIONS.filter((s) => s.group === 'primary').map((s, i) => `
           <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
-            data-worksection="${s.id}" aria-selected="${i === 0}">
+            data-worksection="${s.id}" data-tab-group="primary" aria-selected="${i === 0}">
+            ${escapeHtml(s.label)}
+          </button>`).join('')}
+        <button class="library-tab sg-tab-more" type="button" data-work-more
+          aria-expanded="false" aria-label="More Work sections">
+          <span data-more-label>More</span> <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </button>
+        ${SECTIONS.filter((s) => s.group === 'more').map((s) => `
+          <button class="library-tab" role="tab"
+            data-worksection="${s.id}" data-tab-group="more" aria-selected="false">
             ${escapeHtml(s.label)}
           </button>`).join('')}
       </div>
@@ -66,6 +78,8 @@ export async function renderWorkPage(bodyEl) {
   const mounted = new Set();
   const disposers = new Set();
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'worksection', show);
+  const moreGroup = wireMoreGroup(bodyEl.querySelector('[role="tablist"]'),
+    bodyEl.querySelector('[data-work-more]'), (tab) => tab.dataset.worksection);
 
   async function loadSection(container, section) {
     container.setAttribute('aria-busy', 'true');
@@ -101,6 +115,7 @@ export async function renderWorkPage(bodyEl) {
   async function show(id) {
     const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
     tabs.select(section.id);
+    moreGroup.sync(section.id);
     descEl.textContent = section.desc;
     if (mounted.has(section.id)) return;
     mounted.add(section.id);

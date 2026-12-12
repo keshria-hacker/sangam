@@ -79,10 +79,10 @@ def test_reference_catalogue_lives_in_library():
     assert "{ id: 'library.reference'" in features
     assert "Open Reference" not in features  # generated, never hand-listed
     tabs = _read("features/tabs/tabs.js")
-    assert "prompts, reference catalogue." in tabs
+    assert "extensions and prompts." in tabs  # P8-UI-1 plain desc
     # D-TAB-4 follow-up: the visible subtitle is read from TOOL_DEFS —
     # the second hardcoded copy in renderToolPanes went stale.
-    assert tabs.count("Reusable tools — skills, MCP servers, extensions, prompts, reference catalogue.") == 1
+    assert tabs.count("Reusable tools — skills, tool servers, extensions and prompts.") == 1
     assert "TOOL_DEFS[dest]?.desc" in tabs
 
 

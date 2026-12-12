@@ -12,7 +12,7 @@ import { downloadConversationExport } from '../../shared/downloads.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
 import { listPaletteCommands } from './contributions.js';
-import { FEATURES } from '../tabs/features.js';
+import { FEATURES, GROUP_LABELS } from '../tabs/features.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
@@ -94,7 +94,7 @@ function buildActions() {
     run: () => import('../tabs/tabs.js').then((m) => m.showToolSub('agents', 'data-agentsub', 'compare')),
   });
   actions.push({
-    id: 'runs', label: 'Open Runs',
+    id: 'runs', label: 'Open Activity', keywords: 'runs run history jobs',
     run: () => import('../tabs/tabs.js').then((m) => m.openToolTab('work.activity')),
   });
   if (flags.learning) {
@@ -119,13 +119,13 @@ function buildActions() {
   actions.push(
     { id: 'settings-provider-keys', label: 'Open Provider API keys',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'provider-keys'); }) },
-    { id: 'settings-doctor', label: 'Open Doctor',
+    { id: 'settings-doctor', label: 'Open Connection check', keywords: 'doctor diagnostics health',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'doctor'); }) },
-    { id: 'settings-model-fit', label: 'Open Model Fit',
+    { id: 'settings-model-fit', label: 'Open Models for this computer', keywords: 'model fit local hardware vram',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'model-fit'); }) },
     { id: 'settings-shortcuts', label: 'Open Shortcuts',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'shortcuts'); }) },
-    { id: 'settings-eval-tasks', label: 'Open Evaluation tasks',
+    { id: 'settings-eval-tasks', label: 'Open Model score checks', keywords: 'eval evaluation benchmark score',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'eval-tasks'); }) },
     { id: 'settings-writing-cleanup', label: 'Open Writing cleanup',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'quality-preview'); }) },
@@ -139,6 +139,8 @@ function buildActions() {
     if (f.id === 'work.activity') continue;
     actions.push({
       id: `open-feature-${f.id}`, label: `Open ${f.title}`,
+      hint: GROUP_LABELS[f.dest] || f.dest,
+      keywords: `${f.desc} ${f.keywords || ''}`,
       run: () => import('../tabs/tabs.js').then((m) => m.openToolTab(f.id)),
     });
   }
@@ -242,12 +244,12 @@ function ensurePalette() {
   paletteEl.innerHTML = `
     <div class="modal palette-modal" role="dialog" aria-modal="true" aria-label="Command palette">
       <div class="palette-modes" role="group" aria-label="Search mode">
-        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Everything</button>
-        <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">Commands</button>
+        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Search everything</button>
+        <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">All features</button>
       </div>
       <div class="palette-input-wrap">
         <i class="fa-solid fa-terminal"></i>
-        <input id="paletteInput" placeholder="Type a command…" autocomplete="off" aria-label="Command search"
+        <input id="paletteInput" placeholder="Search features and commands…" autocomplete="off" aria-label="Search features and commands"
           role="combobox" aria-autocomplete="list" aria-controls="paletteList" aria-expanded="false">
       </div>
       <div class="palette-list" id="paletteList" role="listbox"></div>
@@ -298,7 +300,10 @@ function ensurePalette() {
 }
 
 function matches(action, query) {
-  return action.label.toLowerCase().includes(query.toLowerCase());
+  // P8-UI-1: plain label first, old/jargon terms still findable.
+  const q = query.toLowerCase();
+  return action.label.toLowerCase().includes(q)
+    || (action.keywords || '').toLowerCase().includes(q);
 }
 
 function renderList(query = '') {
@@ -316,7 +321,7 @@ function renderList(query = '') {
   input.setAttribute('aria-expanded', String(Boolean(visibleActions.length)));
   if (!visibleActions.length) {
     input.removeAttribute('aria-activedescendant');
-    list.innerHTML = contentSearch ? '' : '<div class="palette-empty">No matching commands.</div>';
+    list.innerHTML = contentSearch ? '' : '<div class="palette-empty">No matching feature. Try another word.</div>';
     syncPaletteScrollCue();
     return;
   }
@@ -520,8 +525,8 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
   const input = paletteEl.querySelector('#paletteInput');
   input.value = '';
   input.maxLength = contentSearch ? 150 : 200;
-  input.placeholder = contentSearch ? 'Search everything…' : 'Type a command…';
-  input.setAttribute('aria-label', contentSearch ? 'Search everything' : 'Command search');
+  input.placeholder = contentSearch ? 'Search everything…' : 'Search features and commands…';
+  input.setAttribute('aria-label', contentSearch ? 'Search everything' : 'Search features and commands');
   if (contentSearch) queueContentSearch('');
   else renderList('');
   input.focus();

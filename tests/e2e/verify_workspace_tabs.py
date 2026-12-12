@@ -2529,7 +2529,7 @@ def verify_ref9_canonical_lists(page, url):
     _ref9_open_shell(page, url, True)
     body = page.locator('#toolViewBody')
     page.evaluate("tabs.openToolTab('work.activity')")
-    expect(body.get_by_role('tab', name='Runs')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(body.get_by_role('tab', name='Activity')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(800)
     # Runs shows run history only — no mirrored artifact/media/workflow lists.
     assert body.locator('[data-artifact-panel]').count() == 0
@@ -2538,11 +2538,11 @@ def verify_ref9_canonical_lists(page, url):
     assert 'REF-9 probe document' not in body.inner_text()
     assert 'REF-9 probe agent run' in body.inner_text()
     assert 'REF-9 live agent run' in body.inner_text()
-    for label in ('See all artifacts', 'See media jobs', 'See workflow runs'):
+    for label in ('See saved outputs', 'See media jobs', 'See workflow runs'):
         expect(body.get_by_role('button', name=label, exact=True)).to_be_visible()
     # The links land in the canonical home showing the same state.
-    body.get_by_role('button', name='See all artifacts', exact=True).click()
-    expect(body.get_by_role('tab', name='Artifacts')).to_have_attribute('aria-selected', 'true')
+    body.get_by_role('button', name='See saved outputs', exact=True).click()
+    expect(body.get_by_role('tab', name='Saved outputs')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('REF-9 probe document')
     page.evaluate("tabs.openToolTab('work.activity')")
     body.get_by_role('button', name='See media jobs', exact=True).click()
@@ -2555,7 +2555,7 @@ def verify_ref9_canonical_lists(page, url):
     expect(body).to_contain_text('REF-9 probe workflow')
     # Artifacts: each probe artifact listed exactly once, with prune here.
     page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.get_by_role('tab', name='Artifacts')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(body.get_by_role('tab', name='Saved outputs')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
     assert body.inner_text().count('REF-9 probe document') == 1
     assert body.inner_text().count('REF-9 probe diagram') == 1
@@ -2572,7 +2572,7 @@ def verify_ref9_canonical_lists(page, url):
     # Workflows: runs live per workflow.
     page.evaluate("tabs.openToolTab('work.workflows')")
     expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
-    body.get_by_role('button', name='Runs').first.click()
+    body.get_by_role('button', name='Activity').first.click()
     expect(body).to_contain_text('Workflow runs · REF-9 probe workflow', timeout=10000)
     # Documents: the grid is gone — a link to Artifacts, templates kept.
     page.evaluate("tabs.openToolTab('create.documents')")
@@ -2580,7 +2580,7 @@ def verify_ref9_canonical_lists(page, url):
     assert body.locator('#createGrid').count() == 0
     assert 'REF-9 probe document' not in body.inner_text()
     # D-POL-2 (R-52): the Documents link reads "See all artifacts" now.
-    expect(body.get_by_role('button', name='See all artifacts', exact=True)).to_be_visible()
+    expect(body.get_by_role('button', name='See saved outputs', exact=True)).to_be_visible()
     assert 'start from a template' in body.inner_text().lower()
     print('PASS: REF-9 canonical lists — each probe item once in its home, other surfaces link to it')
 
@@ -2592,7 +2592,7 @@ def verify_ref9_empty_states(page, url):
     _ref9_open_shell(page, url, False)
     body = page.locator('#toolViewBody')
     page.evaluate("tabs.openToolTab('work.activity')")
-    expect(body.get_by_role('tab', name='Runs')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(body.get_by_role('tab', name='Activity')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(800)
     assert 'No run history yet' in body.inner_text()
     assert 'Nothing has run yet.' not in body.inner_text()
@@ -2600,7 +2600,7 @@ def verify_ref9_empty_states(page, url):
     expect(body.get_by_role('button', name='Run your first agent')).to_be_visible()
     expect(body.get_by_role('button', name='Create your first workflow')).to_be_visible()
     page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.get_by_role('tab', name='Artifacts')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(body.get_by_role('tab', name='Saved outputs')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
     assert 'No artifacts yet. Create one from the Create hub or an agent run.' in body.inner_text()
     page.evaluate("tabs.openToolTab('create.media')")
@@ -2624,7 +2624,7 @@ def verify_ref9_empty_states(page, url):
     page.wait_for_timeout(800)
     assert body.locator('#createGrid').count() == 0
     # D-POL-2 (R-52): the Documents link reads "See all artifacts" now.
-    expect(body.get_by_role('button', name='See all artifacts', exact=True)).to_be_visible()
+    expect(body.get_by_role('button', name='See saved outputs', exact=True)).to_be_visible()
     print('PASS: REF-9 empty states — each list teaches its one filling action, no stacked wordings')
 
 
@@ -2668,7 +2668,7 @@ def verify_ref9_one_confirmation(page, url):
             overlay.get_by_role('button', name='Cancel').click()
 
         page.evaluate("tabs.openToolTab('work.artifacts')")
-        expect(body.get_by_role('tab', name='Artifacts')).to_have_attribute('aria-selected', 'true', timeout=10000)
+        expect(body.get_by_role('tab', name='Saved outputs')).to_have_attribute('aria-selected', 'true', timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
         dismiss_overlay(['REF-9 probe document', 'permanently removed'])
@@ -3649,7 +3649,7 @@ def verify_workflow_drafts(page, url):
         expect(list_root).to_have_attribute('data-workspace-pending-action', '')
         assert pending_runs[0].request.post_data_json == {'input': {'name': 'First input'}}
         run_input.fill('{"name":"Newer input"}')
-        second_row.get_by_role('button', name='Runs').click()
+        second_row.get_by_role('button', name='Activity').click()
         second_history = page.get_by_role('region', name='Workflow runs · Second workflow')
         expect(second_history).to_contain_text('second-result: succeeded')
         pending_runs[0].fulfill(json={'status': 'succeeded'})
@@ -3661,7 +3661,7 @@ def verify_workflow_drafts(page, url):
         expect(second_history).to_contain_text('second-result: succeeded')
         expect(run_btn).to_be_enabled()
         print('PASS: Workflow runs keep newer input, prevent duplicate requests and preserve the selected history')
-        first_row.get_by_role('button', name='Runs').click()
+        first_row.get_by_role('button', name='Activity').click()
         first_history = page.get_by_role('region', name='Workflow runs · First workflow')
         replay = first_history.get_by_role('button', name='Replay')
         with page.expect_request('**/workflows/wf-one/runs/wfr-one/replay'):
@@ -3673,7 +3673,7 @@ def verify_workflow_drafts(page, url):
         expect(replay).to_be_enabled()
         with page.expect_request('**/workflows/wf-one/runs/wfr-one/replay'):
             replay.click()
-        second_row.get_by_role('button', name='Runs').click()
+        second_row.get_by_role('button', name='Activity').click()
         expect(second_history).to_contain_text('second-result: succeeded')
         pending_replays[1].fulfill(json={'status': 'succeeded'})
         expect(row_status).to_have_text('Replay succeeded.')
@@ -3748,7 +3748,7 @@ def verify_workflow_task_controls(page, url):
           await renderWorkflowsTab(document.getElementById('workflowTest'));
         }''')
         first_row = page.get_by_role('group', name='First workflow')
-        first_row.get_by_role('button', name='Runs').click()
+        first_row.get_by_role('button', name='Activity').click()
         history = page.get_by_role('region', name='Workflow runs · First workflow')
         expect(history).to_contain_text('1 completed · 0 failed · 0 skipped · 1 pending')
         expect(history).to_contain_text('Blocked on gate: Approve?')
@@ -10740,14 +10740,14 @@ def verify_library_recovery(page, url):
     root = page.locator('#recover-library')
     skills_tab = root.get_by_role('tab', name='Skills')
     skills_tab.press('ArrowRight')
-    mcp_tab = root.get_by_role('tab', name='MCP Servers')
+    mcp_tab = root.get_by_role('tab', name='Tool servers')
     expect(mcp_tab).to_be_focused()
     # SG-0033 Library decision 2026-12-04: automatic activation — focus alone
     # selects the tab and shows its panel, no Space/Enter needed. (Work,
     # Agents and Create stay manual; their checks still pin that.)
     expect(mcp_tab).to_have_attribute('aria-selected', 'true')
     expect(skills_tab).to_have_attribute('aria-selected', 'false')
-    expect(root.get_by_role('tabpanel', name='MCP Servers')).to_be_visible()
+    expect(root.get_by_role('tabpanel', name='Tool servers')).to_be_visible()
     expect(root.locator('#libraryBody')).to_have_attribute('aria-busy', 'true')
     expect(root).not_to_contain_text('No MCP')
     mcp_tab.press('End')

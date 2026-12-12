@@ -42,11 +42,11 @@ import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } fro
  */
 const TOOL_DEFS = {
   home:      { title: 'Overview',  icon: 'fa-house', desc: 'Continue where you left off, and see what is ready.' },
-  work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Runs).' },
-  create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio, web pages, media jobs.' },
+  work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did.' },
+  create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio and web pages.' },
   knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
-  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Reusable tools — skills, MCP servers, extensions, prompts, reference catalogue.' },
-  settings:  { title: 'Settings',  icon: 'fa-gear',               desc: 'Configure the app, providers, features, and devices.' },
+  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Reusable tools — skills, tool servers, extensions and prompts.' },
+  settings:  { title: 'Settings',  icon: 'fa-gear',               desc: 'How Sangam looks and works, your models and devices.' },
 };
 
 /** Old tab ids that are NOT feature ids: destination + section deep links. */
@@ -355,30 +355,57 @@ function openTabPicker(fromEnd = false) {
   const picker = document.createElement('div');
   picker.id = 'tabPicker';
   picker.className = 'tool-picker-menu tab-picker-menu';
-  picker.setAttribute('role', 'menu');
+  picker.setAttribute('role', 'dialog');
   picker.setAttribute('aria-label', 'Open a new tab');
 
-  // REF-10 (D-REF-16-G): new-chat, then pages, then features — pages are
-  // the coarse map, features the fine one. Workspace toggles already moved
-  // out in REF-4 and stay out.
+  // P8-UI-1 grouped navigation: the current workspace's features first,
+  // Pages as the coarse map, and every other workspace behind one quiet
+  // "All features" expander. The search box filters ALL pages/features
+  // (plain label, one-line desc and old-term keywords), and Ctrl+P stays
+  // the all-features palette. No destination is removed.
   const groups = featuresByGroup();
-  let html = `<div class="tab-picker-group" role="presentation">Chat</div>
-    <button type="button" role="menuitem" data-new-chat-workspace>
-      <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
-    </button>`;
-  html += `<div class="tab-picker-group" role="presentation">Pages</div>`;
-  html += Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
-    <button type="button" role="menuitem" data-tab-page="${tool}" title="${def.desc}">
-      <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${def.title}</span>
-    </button>`).join('');
-  for (const { dest, feats } of groups) {
-    html += `<div class="tab-picker-group" role="presentation">${GROUP_LABELS[dest] || dest}</div>`;
-    html += feats.map((f) => `
-      <button type="button" role="menuitem" data-tab-tool="${f.id}" title="${f.desc}">
-        <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${f.title}</span>
-      </button>`).join('');
-  }
-  picker.innerHTML = html;
+  const active = openTabs.find((tab) => tab.id === activeTabId);
+  const currentDest = active && Object.hasOwn(TOOL_DEFS, active.tool || '')
+    ? active.tool
+    : (active?.featId ? resolveFeature(active.featId)?.dest : null);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const featureBtn = (f) => `
+      <button type="button" data-tab-tool="${f.id}" title="${esc(f.desc)}"
+        data-picker-search="${esc(`${f.title} ${f.desc} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
+        <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${esc(f.title)}</span>
+      </button>`;
+  const groupHtml = ({ dest, feats }, heading) => `
+    <div class="tab-picker-group" role="presentation" data-picker-group="${dest}">${esc(heading)}</div>
+    ${feats.map(featureBtn).join('')}`;
+  const current = groups.find((g) => g.dest === currentDest);
+  const others = groups.filter((g) => g.dest !== currentDest);
+  picker.innerHTML = `
+    <div class="tab-picker-search">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="search" data-picker-search-input placeholder="Search all features…"
+        aria-label="Search all features" autocomplete="off">
+    </div>
+    <div class="tab-picker-list" data-picker-list>
+      <div class="tab-picker-group" role="presentation">Chat</div>
+      <button type="button" data-new-chat-workspace data-picker-search="new chat tab conversation">
+        <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
+      </button>
+      <div class="tab-picker-group" role="presentation">Pages</div>
+      ${Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
+        <button type="button" data-tab-page="${tool}" title="${esc(def.desc)}"
+          data-picker-search="${esc(`${def.title} ${def.desc}`.toLowerCase())}">
+          <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${esc(def.title)}</span>
+        </button>`).join('')}
+      ${current ? groupHtml(current, `In ${GROUP_LABELS[current.dest] || current.dest}`) : ''}
+      <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false">
+        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i><span>All features</span>
+      </button>
+      <div data-picker-others hidden>
+        ${others.map((g) => groupHtml(g, GROUP_LABELS[g.dest] || g.dest)).join('')}
+      </div>
+      <p class="tab-picker-empty" data-picker-empty role="status" hidden>No feature matches. Try another word, or press Ctrl+P.</p>
+    </div>`;
 
   document.body.appendChild(picker);
   const buttonRect = addButton.getBoundingClientRect();
@@ -387,11 +414,65 @@ function openTabPicker(fromEnd = false) {
   picker.style.left = `${Math.max(8, Math.min(buttonRect.right - picker.offsetWidth, innerWidth - picker.offsetWidth - 8))}px`;
   addButton.setAttribute('aria-expanded', 'true');
   addButton.setAttribute('aria-controls', picker.id);
-  const buttons = [...picker.querySelectorAll('button:not(:disabled)')];
-  buttons.forEach((button) => { button.tabIndex = -1; });
+
+  const searchInput = picker.querySelector('[data-picker-search-input]');
+  const othersEl = picker.querySelector('[data-picker-others]');
+  const allBtn = picker.querySelector('[data-picker-all]');
+  const visibleButtons = () => [...picker.querySelectorAll(
+    '.tab-picker-list button:not(:disabled)')].filter((b) => b.checkVisibility?.() ?? true);
+  allBtn.addEventListener('click', () => {
+    const open = othersEl.hidden;
+    othersEl.hidden = !open;
+    allBtn.setAttribute('aria-expanded', String(open));
+    allBtn.querySelector('span').textContent = open ? 'Hide other features' : 'All features';
+  });
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.trim().toLowerCase();
+    // Searching is the all-features path: reveal every group, then filter.
+    if (q && othersEl.hidden) allBtn.click();
+    let any = false;
+    for (const btn of picker.querySelectorAll('[data-picker-search]')) {
+      const match = !q || btn.dataset.pickerSearch.includes(q);
+      btn.hidden = !match;
+      any = any || match;
+    }
+    for (const head of picker.querySelectorAll('.tab-picker-group')) {
+      let el = head.nextElementSibling;
+      let shown = false;
+      while (el && !el.classList.contains('tab-picker-group')
+          && !el.hasAttribute('data-picker-all')) {
+        if (el.matches('button') && !el.hidden) shown = true;
+        el = el.nextElementSibling;
+      }
+      head.hidden = !shown;
+    }
+    picker.querySelector('[data-picker-empty]').hidden = any;
+  });
   picker.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') closeTabPicker(true);
-    else moveMenuFocus(event, buttons, closeTabPicker);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeTabPicker(true);
+    } else if (event.target === searchInput) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        visibleButtons()[0]?.focus();
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        visibleButtons().find((b) => b !== allBtn)?.click();
+      }
+    } else if (event.key === 'Tab') {
+      // Keep Tab inside the picker: search first, then the rows.
+      const focusable = [searchInput, ...visibleButtons()];
+      const idx = focusable.indexOf(document.activeElement);
+      event.preventDefault();
+      const next = event.shiftKey
+        ? focusable[(idx - 1 + focusable.length) % focusable.length]
+        : focusable[(idx + 1) % focusable.length];
+      next?.focus();
+    } else {
+      moveMenuFocus(event, visibleButtons(), closeTabPicker);
+    }
   });
   const choose = (event, open) => {
     closeTabPicker();
@@ -412,7 +493,8 @@ function openTabPicker(fromEnd = false) {
       showTool(button.dataset.tabPage);
     });
   });
-  (fromEnd ? buttons.at(-1) : buttons[0])?.focus();
+  if (fromEnd) visibleButtons().at(-1)?.focus();
+  else searchInput.focus();
 }
 
 // OPT-8: the feature-flag cache lives in shared/features.js now — the old

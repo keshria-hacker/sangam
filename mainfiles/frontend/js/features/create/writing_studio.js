@@ -77,7 +77,7 @@ function showError(out, err) {
 export async function renderWritingStudio(bodyEl) {
   bodyEl.innerHTML = `
     <div class="writing-studio">
-      <h3>Writing Studio</h3>
+      <h3>Writing</h3>
       <p class="settings-hint">Everyday writing tools: clean up pasted text, rewrite a passage
         in a different tone, build a citation, rewrite the comments in a code file,
         or run a quick offline grammar check over a draft.</p>

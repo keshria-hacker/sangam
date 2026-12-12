@@ -1629,6 +1629,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # written when 'home' was no page at all, fails at base too.
             # Assert the intended design instead: Overview is offered once.
             expect(page.locator('[data-tab-page="home"]')).to_have_count(1)
+            page.locator('[data-picker-all]').click()
             page.locator('[data-tab-tool="library.templates"]').click()
             expect(page.locator('#toolView')).to_contain_text('Prompt templates')
             page.locator('#mainTab').click()
@@ -3634,7 +3635,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const {openToolTab} = await import('/js/features/tabs/tabs.js');
                 openToolTab('work.artifacts');
             }''')
-            artifacts_view = page.get_by_role('tabpanel', name='Artifacts', exact=True)
+            artifacts_view = page.get_by_role('tabpanel', name='Saved outputs', exact=True)
             artifacts_view.get_by_role('combobox', name='Artifact type').select_option('chart')
             artifact_query = artifacts_view.get_by_role('searchbox', name='Search artifacts')
             artifact_query.fill('Orchard')
@@ -5499,6 +5500,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.set_viewport_size({'width': 1280, 'height': 800})
             print('PASS: two Documents editors sit beside each other and collapse without dropping drafts', flush=True)
             page.locator('#tabAdd').click()
+            page.locator('[data-picker-all]').click()
             page.locator('[data-tab-tool="library.templates"]').click()
             prompts_tab = page.locator('[data-tab-id="tool-library"]')
             prompts = page.locator('[id="tabbody-tool-library"]')
@@ -5922,6 +5924,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             assert page.evaluate(
                 "async () => (await import('/js/features/tabs/tabs.js'))"
                 ".setWorkspaceMemoryEnabled(true)")
+            page.locator('[data-picker-all]').click()
             page.locator('[data-tab-tool="create.documents"]').click()
             # REF-15: REF-9 (D-REF-17) removed the "My documents" grid
             # from the Documents view — Work › Artifacts is the canonical
@@ -5929,7 +5932,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             # here and this click timed out (same failure at base
             # cc3bfb17). Reach it the supported way: the view's link to
             # Artifacts, then "Open in Documents" for the seeded row.
-            page.get_by_role('button', name='See all artifacts', exact=True).click()
+            page.get_by_role('button', name='See saved outputs', exact=True).click()
             page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
             expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
             # "Open in Documents" opens a NEW Documents instance for the
@@ -6038,6 +6041,7 @@ def verify_workspace_browser_zoom(page):
 
     composer = page.locator('#messageInput')
     page.locator('#tabAdd').click()
+    page.locator('[data-picker-all]').click()
     page.locator('[data-tab-tool="knowledge.projects"]').click()
     # D-P4-A2-2: the picker opens the Knowledge destination tab at its
     # Projects section — there is no strip tab named "Projects" under the
@@ -6127,6 +6131,9 @@ def verify_workspace_browser_zoom(page):
 
         def open_picker_tab(selector):
             page.locator('#tabAdd').click()
+            # P8-UI-1: other workspaces sit behind "All features".
+            if not page.locator(selector).is_visible():
+                page.locator('[data-picker-all]').click()
             page.locator(selector).click()
 
         def assert_control_fits(locator, label):

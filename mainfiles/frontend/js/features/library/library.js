@@ -26,7 +26,7 @@ console.log('[Module] library.js loaded');
 
 const TABS = [
   { id: 'skills', label: 'Skills', icon: 'fa-wand-magic-sparkles' },
-  { id: 'mcp', label: 'MCP Servers', icon: 'fa-plug' },
+  { id: 'mcp', label: 'Tool servers', icon: 'fa-plug' },
   { id: 'extensions', label: 'Extensions', icon: 'fa-puzzle-piece' },
   { id: 'templates', label: 'Prompts', icon: 'fa-file-lines' },
   // D-TAB-4: moved here from Knowledge — reference entries for MCP

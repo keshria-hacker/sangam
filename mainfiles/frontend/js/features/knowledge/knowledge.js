@@ -58,8 +58,8 @@ const SECTIONS = [
   { id: 'notebooks', group: 'primary', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
   { id: 'learn', group: 'primary', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
   { id: 'tools', group: 'more', label: 'Memory tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
-  { id: 'pack', group: 'more', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
-  { id: 'crawl', group: 'more', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
+  { id: 'pack', group: 'more', label: 'Folder pack', desc: 'Turn a folder into one text file an AI can read.' },
+  { id: 'crawl', group: 'more', label: 'Import a website', desc: 'Save a whole public site into Knowledge — only with your approval.' },
   // P3-38: watched folders — incremental KB sync (manual Sync now +
   // sync-on-create; no background watcher).
   { id: 'sync', group: 'more', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are re-ingested.' },
@@ -197,7 +197,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe"></i> Crawl a site into Knowledge</h3>
-        <p class="settings-hint">Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Runs.</p>
+        <p class="settings-hint">Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Activity.</p>
         <form class="kn-mem-controls" id="knCrawlForm">
           <input type="url" id="knCrawlUrl" class="provider-key-input flex-1" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" required>
           <label class="kn-toggle">Max pages <input type="number" id="knCrawlMax" class="provider-key-input kn-crawl-max" value="20" min="1" max="200" aria-label="Maximum pages to crawl"></label>
@@ -275,7 +275,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </form>
         <div id="mrObsStatus" class="settings-hint" role="status"></div>
         <div id="mrObsList" class="kn-mem-list"></div>
-        <h4>Workspace pack</h4>
+        <h4>Folder pack</h4>
         <p class="settings-hint">Files that look like credentials are left out and listed, never included.</p>
         <div class="kn-mem-controls">
           <input type="text" id="mrPackPath" class="provider-key-input flex-1" placeholder="Folder inside the workspace (blank = whole workspace)" aria-label="Pack path">
@@ -407,7 +407,7 @@ export async function renderKnowledgeTab(bodyEl) {
     if (child.tagName === 'H4') {
       const heading = child.textContent.trim();
       currentBucket = heading === 'Observations' ? 'obs'
-        : heading === 'Workspace pack' ? 'pack'
+        : heading === 'Folder pack' ? 'pack'
         : heading === 'Memory notes' ? 'notes' : null;
       if (currentBucket) buckets[currentBucket].push(child);
       continue;
@@ -439,7 +439,7 @@ export async function renderKnowledgeTab(bodyEl) {
   // REF-15 (D-REF-2 amendment): one Research tab — the retired
   // "Deep research" tab merged into Research. D-POL-3 (R-04): the
   // research workspace (research.js) is the only form here now.
-  panel('pack').append(wrapSection('Workspace pack', buckets.pack));
+  panel('pack').append(wrapSection('Folder pack', buckets.pack));
   panel('crawl').append(crawlSection);
   const filesPanel = panel('files');
   const filesMount = document.createElement('div');
@@ -1749,7 +1749,7 @@ function loadMcp(bodyEl) {
   // canonical home in Library. The button keeps its id.
   box.innerHTML = `MCP servers are managed in Library.
     <button class="btn-secondary btn-sm" id="knMcpOpenLibrary" type="button">
-    <i class="fa-solid fa-plug"></i> Open MCP Servers in Library
+    <i class="fa-solid fa-plug"></i> Open Tool servers in Library
   </button>`;
   box.querySelector('#knMcpOpenLibrary').addEventListener('click', () => {
     import('../tabs/tabs.js').then((m) => m.showToolSection('library', 'mcp')).catch(() => {});

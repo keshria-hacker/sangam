@@ -62,8 +62,8 @@ export async function renderSecurityPage(bodyEl) {
         <label><input type="checkbox" id="secBrowserSec"> Approve browser security-test for this run</label>
         <button type="submit" class="btn" aria-label="Create security run">Create run (pending)</button>
       </form>
-      <h3>Runs</h3>
-      <div id="secRuns" role="region" aria-label="Security runs"><p class="settings-hint">Loading…</p></div>
+      <h3>Past checks</h3>
+      <div id="secRuns" role="region" aria-label="Past security checks"><p class="settings-hint">Loading…</p></div>
     </section>`;
 
   const allowEl = bodyEl.querySelector('#secAllowList');

@@ -1434,7 +1434,7 @@ async function renderTasksView(container) {
 async function renderRunsHistory(container) {
   container.innerHTML = `
     <h3>Agent runs</h3>
-    <p class="settings-hint">Agent runs — filtered view of Runs. Agent runs only; the full run history lives in Runs.</p>
+    <p class="settings-hint">Agent activity only. The full history lives in Work › Activity.</p>
     <button type="button" class="btn-primary btn-sm" id="hubSeeAllRuns">See all runs</button>
     <div data-agent-runs role="region" aria-label="Agent runs"><p class="settings-hint">Loading agent runs…</p></div>`;
   container.querySelector('#hubSeeAllRuns')?.addEventListener('click', () => {

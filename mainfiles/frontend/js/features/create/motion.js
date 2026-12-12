@@ -81,7 +81,7 @@ function renderResult(container, result) {
   container.innerHTML = '';
   const video = result.video;
   if (!video) {
-    container.appendChild(el('<p class="settings-hint">Render finished, but no video came back. Check Media jobs for the job record.</p>'));
+    container.appendChild(el('<p class="settings-hint">Render finished, but no video came back. Check Create › Media for the job record.</p>'));
     return;
   }
   const title = el('<h4>Video</h4>');

@@ -284,8 +284,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <h4 class="hub-section-title">Start from a template</h4>
           <div class="hub-grid" id="createTemplates"></div>
           <h4 class="hub-section-title">Saved documents</h4>
-          <p class="settings-hint">Documents and other saved outputs live in Work › Artifacts.</p>
-          <button type="button" class="btn-secondary" id="createSeeArtifacts">See all artifacts</button>
+          <p class="settings-hint">Documents and other saved outputs live in Work › Saved outputs.</p>
+          <button type="button" class="btn-secondary" id="createSeeArtifacts">See saved outputs</button>
         </div>
       </div>`;
 
@@ -975,7 +975,7 @@ const CREATE_SUBVIEW_JOBS = {
   image: 'Generate images from a prompt, then edit and keep them in the gallery.',
   voice: 'Turn text into speech, and speech into text.',
   design: 'Describe a page and generate it, then refine it from the live preview.',
-  media: 'Prompt first: one media job, or a staged pipeline with approvals. Results collect in the gallery.',
+  media: 'Make audio and video: one job, or several steps with approvals. Results collect in the gallery.',
   data: 'Explore CSV data — clean it, analyse it and chart it.',
   writing: 'Clean text, rewrite in a tone, build citations.',
   motion: 'Motion explainers: write a scene, render video, review storyboard frames.',
@@ -1145,8 +1145,8 @@ async function renderMediaLane(container) {
   container.innerHTML = `
     <div class="sg-lane">
       <div class="sg-segmented" role="group" aria-label="Media mode">
-        <button type="button" class="sg-segment" data-media-mode="single" aria-pressed="true">Single job</button>
-        <button type="button" class="sg-segment" data-media-mode="pipeline" aria-pressed="false">Pipeline</button>
+        <button type="button" class="sg-segment" data-media-mode="single" aria-pressed="true">One job</button>
+        <button type="button" class="sg-segment" data-media-mode="pipeline" aria-pressed="false">Multi-step</button>
       </div>
       <div data-media-host="single"></div>
       <div data-media-host="pipeline" hidden></div>
