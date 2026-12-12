@@ -5172,3 +5172,8 @@ Evidence `~/workspace/sangam-phase8/evidence/P8-RESEARCH-1.md`. Merged 14 passed
 ## Phase 8 P8-MISC-1 — engines/CLI/LSP/verify (2026-12-12; HEAD `ab354d02`)
 
 Evidence `~/workspace/sangam-phase8/evidence/P8-MISC-1.md`. Merged 15 passed; routes 1230. Counts 729/4/0.
+
+
+## Phase 8 P8-CHAT-2 — chat remainder (2026-12-12; HEAD `8ffab25f`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-CHAT-2.md`. Merged 15 passed; routes 1240. Counts 729/4/0.
