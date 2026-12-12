@@ -99,6 +99,7 @@ SETTINGS_TABLE: dict[str, dict] = {
                                     "min": 0.5, "max": 0.99},
     "notifyOnDone": {"type": "boolean", "default": True},
     "memoryAutoExtract": {"type": "boolean", "default": True},
+    "memoryReviewBeforeUse": {"type": "boolean", "default": False},
     "webSearchEnabled": {"type": "boolean", "default": True},
     "webSearchMaxResults": {"type": "number", "default": 5, "min": 1, "max": 10},
     # P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
@@ -183,6 +184,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "ragTemplate": {"type": "string", "default": ""},
     "chunkSize": {"type": "number", "default": 1200, "min": 200, "max": 8000},
     "chunkOverlap": {"type": "number", "default": 200, "min": 0, "max": 2000},
+    "chunkMode": {"type": "select", "default": "paragraph", "options": ["paragraph", "sentence", "heading", "separator"]},
+    "chunkSeparator": {"type": "string", "default": ""},
     "showInputSelections": {"type": "boolean", "default": True},
     "voiceAutoSend": {"type": "boolean", "default": False},
     "notificationSound": {"type": "boolean", "default": False},

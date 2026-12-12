@@ -19,7 +19,7 @@ from hashlib import sha256
 from typing import Any
 
 from ..rag import _get_client  # reuse the persistent client singleton
-from .models import MemoryKind, MemoryRecord
+from .models import MemoryKind, MemoryRecord, clean_scope, clean_status
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,15 @@ async def save_memory(
     created_at: datetime | None = None,
     last_accessed: datetime | None = None,
     access_count: int | None = None,
+    scope: str = "personal",
+    project_id: str = "",
+    status: str = "active",
+    source_quote: str = "",
+    source_message_id: str = "",
+    origin: str = "manual",
+    confidence: float = 0.0,
+    valid_from: str = "",
+    valid_until: str = "",
 ) -> MemoryRecord | None:
     """Persist one memory record. Returns the record, or None on failure.
 
@@ -169,6 +178,15 @@ async def save_memory(
             room=room,
             drawer=drawer,
             linked_memory_ids=list(linked_memory_ids or []),
+            scope=clean_scope(scope),
+            project_id=project_id if clean_scope(scope) == "project" else "",
+            status=clean_status(status),
+            source_quote=(source_quote or "")[:500],
+            source_message_id=source_message_id,
+            origin=origin,
+            confidence=confidence,
+            valid_from=valid_from,
+            valid_until=valid_until,
         )
         col = _get_collection()
         # OPT-4 (D-OPT4-1): precomputed embedding — the collection's
@@ -281,6 +299,9 @@ async def list_memories(
     include_installation: bool = False,
     exclude_chat_ids: set[str] | None = None,
     strict: bool = False,
+    scope: str | None = None,
+    project_id: str | None = None,
+    status: str | None = None,
 ) -> list[MemoryRecord]:
     """List scoped records, surfacing store errors when strict reads are requested."""
     try:
@@ -294,6 +315,14 @@ async def list_memories(
             **document,
         )
         records = _memory_records(result)
+        # P8-MEM-1: scope/status are post-filters — legacy rows have
+        # no such metadata, so a Chroma `where` would drop them.
+        if scope is not None:
+            records = [r for r in records if r.scope == clean_scope(scope)]
+        if project_id is not None:
+            records = [r for r in records if r.project_id == project_id]
+        if status is not None:
+            records = [r for r in records if r.status == clean_status(status)]
         records.sort(key=lambda r: r.last_accessed, reverse=True)
         return records
     except Exception as exc:  # noqa: BLE001
@@ -454,6 +483,11 @@ async def update_memory(
     importance: float | None = None,
     room: str | None = None,
     drawer: str | None = None,
+    scope: str | None = None,
+    project_id: str | None = None,
+    status: str | None = None,
+    valid_from: str | None = None,
+    valid_until: str | None = None,
 ) -> MemoryRecord | None:
     """Batch 4: PATCH-style update of a Chroma record.
 
@@ -475,6 +509,18 @@ async def update_memory(
             record.room = room
         if drawer is not None:
             record.drawer = drawer
+        if scope is not None:
+            record.scope = clean_scope(scope)
+            if record.scope != "project":
+                record.project_id = ""
+        if project_id is not None and record.scope == "project":
+            record.project_id = project_id
+        if status is not None:
+            record.status = clean_status(status)
+        if valid_from is not None:
+            record.valid_from = valid_from
+        if valid_until is not None:
+            record.valid_until = valid_until
         content_update = {"documents": [record.content]} if record.content != original else {}
         _get_collection().update(
             ids=[record.id],
@@ -516,7 +562,22 @@ async def memory_stats(
             where = {"$and": [*filters, by_kind_filter]} if filters else by_kind_filter
             got = col.get(where=where, include=[])
             by_kind[kind.value] = len(got.get("ids") or [])
-        return {"total": sum(by_kind.values()) if filters else col.count(), "by_kind": by_kind}
+        total = sum(by_kind.values()) if filters else col.count()
+        by_scope: dict[str, int] = {}
+        by_status: dict[str, int] = {}
+        try:
+            where_all = {"$and": filters} if len(filters) > 1 else filters[0] if filters else None
+            metas = col.get(where=where_all, include=["metadatas"]).get("metadatas") or []
+            for meta in metas:
+                meta = meta or {}
+                sc = clean_scope(meta.get("scope", "personal"))
+                st = clean_status(meta.get("status", "active"))
+                by_scope[sc] = by_scope.get(sc, 0) + 1
+                by_status[st] = by_status.get(st, 0) + 1
+        except Exception:  # noqa: BLE001 — stats extras are best-effort
+            pass
+        return {"total": total, "by_kind": by_kind,
+                "by_scope": by_scope, "by_status": by_status}
     except Exception as exc:  # noqa: BLE001
         logger.warning("memory_stats failed: %s", exc)
         return {"total": 0, "by_kind": {k.value: 0 for k in MemoryKind}}

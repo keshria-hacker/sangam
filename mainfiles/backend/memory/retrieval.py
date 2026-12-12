@@ -28,7 +28,7 @@ from datetime import timedelta
 from typing import Any
 
 from . import store as _store
-from .models import MemoryKind, MemoryRecord
+from .models import MemoryKind, MemoryRecord, memory_in_scope
 from .scoring import access_boost, rank, recency_factor
 from .store import (
     _get_collection,
@@ -220,6 +220,10 @@ async def recall_with_status(  # noqa: PLR0913, PLR0917 — mirrors recall()'s s
     graph_user_id: str = "",
     exclude_chat_ids: set[str] | None = None,
     include_installation: bool = False,
+    scope: str = "personal",
+    project_id: str = "",
+    context_chat_id: str = "",
+    include_pending: bool = False,
 ) -> tuple[list[MemoryRecord], dict[str, Any]]:
     """Return (top_k memories best-first, status). Never raises.
 
@@ -252,7 +256,9 @@ async def recall_with_status(  # noqa: PLR0913, PLR0917 — mirrors recall()'s s
         col = _get_collection()
         # Scope first: the `where` below is exactly the filter the
         # vector query will use, so the emptiness probes can reuse it.
-        kwargs: dict[str, Any] = {"n_results": max(top_k * 3, 10)}
+        # P8-MEM-1: scope/status/validity post-filtering can drop
+        # candidates, so over-fetch to still fill top_k.
+        kwargs: dict[str, Any] = {"n_results": max(top_k * 6, 30)}
         where = _recall_where(
             user_id, kinds=kinds, exclude_chat_ids=exclude_chat_ids,
             include_installation=include_installation)
@@ -312,7 +318,10 @@ async def recall_with_status(  # noqa: PLR0913, PLR0917 — mirrors recall()'s s
             for i, d in zip(ids, distances)
         }
         excluded = (exclude_chat_ids or set()) | ({exclude_chat_id} if exclude_chat_id else set())
-        records = [r for r in records if r.chat_id not in excluded]
+        records = [r for r in records if r.chat_id not in excluded
+                   and memory_in_scope(r, scope=scope, project_id=project_id,
+                                       chat_id=context_chat_id,
+                                       include_pending=include_pending)]
         # Vector-only baseline: kept as the fallback if anything below
         # fails, so a hybrid/graph error degrades chat, never breaks it.
         ranked = rank(list(records))[:top_k]
@@ -321,6 +330,9 @@ async def recall_with_status(  # noqa: PLR0913, PLR0917 — mirrors recall()'s s
                 query, records, dist_by_id, col, where,
                 excluded_chat_ids=excluded, top_k=top_k,
                 db=db, graph_user_id=graph_user_id,
+                scope=scope, project_id=project_id,
+                context_chat_id=context_chat_id,
+                include_pending=include_pending,
             )
             if hybrid:
                 ranked = hybrid
@@ -354,6 +366,10 @@ async def recall(
     graph_user_id: str = "",
     exclude_chat_ids: set[str] | None = None,
     include_installation: bool = False,
+    scope: str = "personal",
+    project_id: str = "",
+    context_chat_id: str = "",
+    include_pending: bool = False,
 ) -> list[MemoryRecord]:
     """Return the top_k memories for a query, best-first. Never raises.
 
@@ -430,7 +446,11 @@ async def _ladder_pool_records(  # noqa: PLR0913, PLR0917 — mirrors recall()'s
         for pid, doc, meta in zip(pool_ids, pool_docs, pool_metas, strict=True):
             if not doc:
                 continue
-            records.append(MemoryRecord.from_chroma(pid, doc, meta))
+            record = MemoryRecord.from_chroma(pid, doc, meta)
+            if memory_in_scope(record, scope=scope, project_id=project_id,
+                               chat_id=context_chat_id,
+                               include_pending=include_pending):
+                records.append(record)
         return records  # noqa: TRY300 — return inside try: the except below is the degrade path
     except Exception as exc:  # noqa: BLE001 — ladder must never break recall
         logger.warning("ladder pool fetch failed: %s", exc)
@@ -448,6 +468,10 @@ async def recall_with_mode(  # noqa: PLR0913, PLR0917 — mirrors recall()'s sig
     graph_user_id: str = "",
     exclude_chat_ids: set[str] | None = None,
     include_installation: bool = False,
+    scope: str = "personal",
+    project_id: str = "",
+    context_chat_id: str = "",
+    include_pending: bool = False,
 ) -> tuple[list[MemoryRecord], str]:
     """Three-mode recall ladder: semantic -> SQLite FTS -> keyword.
 
@@ -476,13 +500,19 @@ async def recall_with_mode(  # noqa: PLR0913, PLR0917 — mirrors recall()'s sig
             graph_user_id=graph_user_id,
             exclude_chat_ids=exclude_chat_ids,
             include_installation=include_installation,
+            scope=scope, project_id=project_id,
+            context_chat_id=context_chat_id,
+            include_pending=include_pending,
         )
         if semantic:
             for record in semantic:
                 record.retrieval_mode = "semantic"
             return semantic, "semantic"
         pool = await _ladder_pool_records(
-            query, user_id, top_k, kinds, excluded, include_installation)
+            query, user_id, top_k, kinds, excluded, include_installation,
+            scope=scope, project_id=project_id,
+            context_chat_id=context_chat_id,
+            include_pending=include_pending)
         pool_docs = [(r.id, r.content or "") for r in pool]
         # LADDER_FUSE_POOL, not top_k: the fused scorer needs more
         # candidates than the answer takes, or it cannot re-rank.
@@ -683,6 +713,10 @@ async def _hybrid_recall(
     top_k: int = 3,
     db: Any = None,
     graph_user_id: str = "",
+    scope: str = "personal",
+    project_id: str = "",
+    context_chat_id: str = "",
+    include_pending: bool = False,
 ) -> list[MemoryRecord]:
     """Hybrid rerank of the vector pool + full keyword pool.
 
@@ -734,11 +768,13 @@ async def _hybrid_recall(
                     col, where, None)
             except Exception:
                 pool_ids, pool_records, pool_tokens = [], {}, {}
-        if excluded_chat_ids:
-            pool_records = {
-                pid: rec for pid, rec in pool_records.items()
-                if rec.chat_id not in excluded_chat_ids
-            }
+        pool_records = {
+            pid: rec for pid, rec in pool_records.items()
+            if rec.chat_id not in (excluded_chat_ids or set())
+            and memory_in_scope(rec, scope=scope, project_id=project_id,
+                                chat_id=context_chat_id,
+                                include_pending=include_pending)
+        }
     # Pool records fill in keyword-only ids; vector records MUST win
     # for shared ids — they carry the similarity/distance that
     # near-duplicate detection (1 - similarity) depends on. Overwriting
@@ -1115,9 +1151,19 @@ async def find_near_duplicate(
     threshold: float = DUPLICATE_DISTANCE,
     *,
     exclude_chat_ids: set[str] | None = None,
+    scope: str = "personal",
+    project_id: str = "",
 ) -> MemoryRecord | None:
-    """Return an existing near-duplicate memory, if any (for dedup on save)."""
-    candidates = await recall(content, user_id=user_id, top_k=1, touch=False, exclude_chat_ids=exclude_chat_ids)
+    """Return an existing near-duplicate memory, if any (for dedup on save).
+
+    Dedup is scope-local: a project fact never dedupes against a
+    personal one (they are separate privacy boundaries). Pending
+    records count, so quarantine does not accumulate duplicates.
+    """
+    candidates = await recall(content, user_id=user_id, top_k=1, touch=False,
+                              exclude_chat_ids=exclude_chat_ids,
+                              scope=scope, project_id=project_id,
+                              include_pending=True)
     if not candidates:
         return None
     record = candidates[0]

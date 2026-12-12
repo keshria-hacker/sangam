@@ -147,10 +147,80 @@ def _get_collection() -> Any:
 # Chunking
 # ---------------------------------------------------------------------------
 
+CHUNK_MODES = ("paragraph", "sentence", "heading", "separator")
+
+
+def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
+    """Split text into accrual units for a chunk mode (P8-MEM-1).
+
+    None means "use the paragraph path" (default mode, or an invalid
+    separator pattern — a bad user regex falls back, never raises).
+    """
+    if mode == "sentence":
+        parts = re.split(r"(?<=[.!?])\s+", text.strip())
+        return [p.strip() for p in parts if p.strip()]
+    if mode == "heading":
+        # Topic sections: each markdown heading starts a unit and
+        # stays with its body; preamble before the first heading is
+        # its own unit.
+        parts = re.split(r"(?m)(?=^#{1,6}\s+)", text.strip())
+        return [p.strip() for p in parts if p.strip()]
+    if mode == "separator" and separator:
+        try:
+            pattern = re.compile(separator[:200])
+        except re.error:
+            return None
+        parts = pattern.split(text)
+        units = [p.strip() for p in parts if p and p.strip()]
+        return units[:5000] or None
+    return None
+
+
+def _accrue_units(units: list[str], chunk_size: int,
+                  overlap: int) -> list[str]:
+    """Accrue units into ~chunk_size-token chunks with overlap carry."""
+    target_chars = chunk_size * 4
+    overlap_chars = overlap * 4
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for unit in units:
+        # Oversized unit: hard-split, carry the tail as overlap.
+        while len(unit) > target_chars:
+            if current:
+                chunks.append("\n\n".join(current))
+                current, current_len = [], 0
+            chunks.append(unit[:target_chars].strip())
+            unit = unit[target_chars - overlap_chars:].strip() \
+                if overlap_chars else unit[target_chars:].strip()
+            if len(unit) <= target_chars:
+                break
+        unit_len = len(unit) + 2
+        if current_len + unit_len > target_chars and current:
+            chunks.append("\n\n".join(current))
+            carry: list[str] = []
+            carry_len = 0
+            for prev in reversed(current):
+                if carry_len + len(prev) + 2 <= overlap_chars:
+                    carry.insert(0, prev)
+                    carry_len += len(prev) + 2
+                else:
+                    break
+            current, current_len = carry, carry_len
+        if unit:
+            current.append(unit)
+            current_len += unit_len
+    if current:
+        chunks.append("\n\n".join(current))
+    return [c for c in chunks if c.strip()]
+
+
 def chunk_text(
     text: str,
     chunk_size: int = CHUNK_SIZE,
     overlap: int = CHUNK_OVERLAP,
+    mode: str = "paragraph",
+    separator: str = "",
 ) -> list[str]:
     """
     Split *text* into overlapping chunks of approximately *chunk_size* tokens.
@@ -178,6 +248,12 @@ def chunk_text(
     text = text.strip()
     if not text:
         return []
+    # P8-MEM-1 chunk modes; paragraph (default) keeps the exact
+    # historical path below.
+    if mode in CHUNK_MODES and mode != "paragraph":
+        units = _chunk_units(text, mode, separator)
+        if units:
+            return _accrue_units(units, chunk_size, overlap)
 
     target_chars = chunk_size * 4
     overlap_chars = overlap * 4
@@ -234,7 +310,8 @@ def chunk_text(
 # ---------------------------------------------------------------------------
 
 def index_document(file_id: str, text: str, filename: str,
-                   chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> int:
+                   chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP,
+                   mode: str = "paragraph", separator: str = "") -> int:
     """
     Chunk, embed, and store *text* in the vector index.
 
@@ -255,7 +332,8 @@ def index_document(file_id: str, text: str, filename: str,
         back to full-text stuffing).
     """
     try:
-        chunks = chunk_text(text, chunk_size=chunk_size, overlap=overlap)
+        chunks = chunk_text(text, chunk_size=chunk_size, overlap=overlap,
+                            mode=mode, separator=separator)
         if not chunks:
             return 0
 
@@ -276,8 +354,20 @@ def index_document(file_id: str, text: str, filename: str,
         structure = parse_document_structure(text, file_id, filename)
         sections = assign_chunk_sections(text, chunks, structure)
         metadatas: list[dict[str, Any]] = []
+        _search_from = 0
         for i in range(len(chunks)):
             sec = sections[i]
+            # P8-MEM-1 citation depth: char offsets of this chunk in
+            # the source text (sequential find; -1 when the chunk is
+            # a re-joined accrual that does not appear verbatim —
+            # honest, never a guessed offset).
+            _at = text.find(chunks[i][:120], _search_from)
+            if _at < 0:
+                _at = text.find(chunks[i][:120])
+            _char_start = _at
+            _char_end = _at + len(chunks[i]) if _at >= 0 else -1
+            if _at >= 0:
+                _search_from = _at + 1
             chain = [
                 {"id": f"doc:{file_id}", "kind": "document",
                  "label": filename},
@@ -290,6 +380,9 @@ def index_document(file_id: str, text: str, filename: str,
                 "section_id": sec["section_id"],
                 "section_title": sec["section_title"],
                 "belongs_to": json.dumps(chain),
+                "char_start": _char_start,
+                "char_end": _char_end,
+                "chunk_mode": mode if mode in CHUNK_MODES else "paragraph",
             })
         element_chunks = element_chunks_for(file_id, text, filename)
         all_ids = ids + [e["id"] for e in element_chunks]
@@ -471,6 +564,8 @@ def retrieve_hybrid_chunks(
                 "belongs_to": meta.get("belongs_to"),
                 "interpretation": meta.get("interpretation"),
                 "caption": meta.get("caption"),
+                "char_start": meta.get("char_start", -1),
+                "char_end": meta.get("char_end", -1),
             })
         if not vector_candidates:
             return []
@@ -812,3 +907,77 @@ def get_indexed_chunk(
             "get_indexed_chunk failed (file_id=%r, chunk_index=%r)",
             file_id, chunk_index)
         return None
+
+
+def retrieve_keyword_chunks(
+    query: str,
+    file_ids: list[str],
+    top_k: int = TOP_K,
+) -> list[dict[str, Any]]:
+    """Keyword-only (BM25) retrieval — the C09 query-mode leg.
+
+    No embedding is computed: exact-term evidence only, ranked by
+    BM25 over the term-matching pool, citations quote-backed like
+    the hybrid path. Empty on any failure (never raises).
+    """
+    if not query or not file_ids or top_k <= 0:
+        return []
+    try:
+        from .hybrid_retrieval import (
+            bm25_scores,
+            keyword_where_document,
+            make_citation,
+        )
+
+        collection = _get_collection()
+        clause = keyword_where_document(query)
+        pool: dict[str, Any] = {}
+        if clause is not None:
+            try:
+                pool = collection.get(
+                    where={"file_id": {"$in": file_ids}},
+                    where_document=clause, limit=KEYWORD_POOL_LIMIT,
+                    include=["documents", "metadatas"]) or {}
+            except Exception:
+                pool = {}
+        if not (pool.get("ids") or []):
+            pool = collection.get(
+                where={"file_id": {"$in": file_ids}},
+                limit=KEYWORD_POOL_LIMIT,
+                include=["documents", "metadatas"]) or {}
+        docs = pool.get("documents") or []
+        metas = pool.get("metadatas") or []
+        candidates: list[dict[str, Any]] = []
+        for i, doc in enumerate(docs):
+            if not doc:
+                continue
+            meta = metas[i] if i < len(metas) else {}
+            candidates.append({
+                "id": _candidate_id(meta, i), "text": doc,
+                "filename": meta.get("filename", ""),
+                "file_id": meta.get("file_id", ""),
+                "chunk_index": meta.get("chunk_index"),
+                "element_kind": meta.get("element_kind", "text"),
+                "element_id": meta.get("element_id"),
+                "section_title": meta.get("section_title"),
+                "char_start": meta.get("char_start", -1),
+                "char_end": meta.get("char_end", -1),
+                "source": "keyword",
+            })
+        if not candidates:
+            return []
+        scores = bm25_scores(query, [c["text"] for c in candidates])
+        top = max(scores) if scores else 0.0
+        ranked = sorted(
+            (dict(c, keyword_score=s,
+                  score=round(s / top, 4) if top > 0 else 0.0)
+             for c, s in zip(candidates, scores, strict=True) if s > 0),
+            key=lambda c: c["keyword_score"], reverse=True)[:top_k]
+        for cand in ranked:
+            cand["citation"] = make_citation(cand, query=query)
+        return ranked
+    except Exception:
+        logger.exception(
+            "retrieve_keyword_chunks failed (query=%r, file_ids=%r)",
+            query, file_ids)
+        return []

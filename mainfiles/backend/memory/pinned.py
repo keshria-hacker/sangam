@@ -131,7 +131,11 @@ async def pinned_facts_for_query(
     try:
         scope = await visible_memory_filters(db, user_id)
         records = await list_memories(limit=limit, **scope)
-        pinned = [r for r in records if is_pinned(r)]
+        # P8-MEM-1: quarantined/project-scoped records never inject
+        # as pinned facts into general chat.
+        pinned = [r for r in records if is_pinned(r)
+                  and getattr(r, "status", "active") == "active"
+                  and getattr(r, "scope", "personal") == "personal"]
         return matching_pinned_facts(pinned, query)
     except Exception:  # noqa: BLE001 — pinned facts never break chat
         return []

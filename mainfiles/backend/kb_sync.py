@@ -471,6 +471,9 @@ async def sync_watched_folder(
     summary: dict = {
         "source_id": source.id, "added": 0, "changed": 0, "removed": 0,
         "unchanged": 0, "skipped": 0, "errors": [],
+        # P8-MEM-1 sync hook surface: which paths moved (capped), so
+        # UI/hooks can react without re-scanning. Counts unchanged.
+        "added_paths": [], "changed_paths": [], "removed_paths": [],
     }
     try:
         root = await asyncio.to_thread(resolve_allowed_path, source.path)
@@ -507,6 +510,9 @@ async def sync_watched_folder(
             summary["errors"].append(error)
         elif outcome is not None:
             summary[outcome] += 1
+            paths = summary[f"{outcome}_paths"]
+            if len(paths) < 100:
+                paths.append(scanned.rel_path)
     for rel, row in by_rel.items():
         if rel in scanned_rels:
             continue
@@ -514,6 +520,8 @@ async def sync_watched_folder(
         if error is not None:
             summary["errors"].append(error)
         summary["removed"] += 1
+        if len(summary["removed_paths"]) < 100:
+            summary["removed_paths"].append(rel)
     _finish_sync(source, summary, kind, len(scan.files), now)
     await db.flush()
     return summary

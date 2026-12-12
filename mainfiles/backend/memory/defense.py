@@ -47,6 +47,24 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ("gitlab_token", re.compile(r"glpat-[A-Za-z0-9\-_]{20,}"), "block"),
     ("jwt", re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"), "block"),
     ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "redact"),
+    # P8-MEM-1 expansion: more token shapes (block) and common PII
+    # shapes (redact). Still heuristic — see module docstring.
+    ("stripe_key", re.compile(r"[sr]k_(live|test)_[A-Za-z0-9]{16,}"), "block"),
+    ("sendgrid_key", re.compile(r"SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"), "block"),
+    ("npm_token", re.compile(r"npm_[A-Za-z0-9]{30,}"), "block"),
+    ("pypi_token", re.compile(r"pypi-[A-Za-z0-9_-]{30,}"), "block"),
+    ("discord_token", re.compile(r"[MN][A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"), "block"),
+    ("telegram_token", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b"), "block"),
+    ("azure_connection", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "block"),
+    ("gcp_service_account", re.compile(r'"type"\s*:\s*"service_account"'), "block"),
+    ("crypto_private_key", re.compile(r"\b(0x)?[0-9a-fA-F]{64}\b(?=.*(?i:private|wallet|seed))|(?i:private|wallet|seed).*\b(0x)?[0-9a-fA-F]{64}\b"), "block"),
+    ("credit_card", re.compile(r"\b(?:\d[ -]?){13,19}\b"), "redact"),
+    ("iban", re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b"), "redact"),
+    ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "redact"),
+    ("phone", re.compile(
+        r"(?<![\w.])\+\d[\d\s().-]{7,}\d(?![\w.])"
+        r"|\b\d{3}[-. ]\d{3,4}[-. ]\d{4}\b"
+        r"|\b\d{5} \d{5}\b"), "redact"),
 ]
 
 # Filenames that must never be packed or stored verbatim (the workspace pack-style
@@ -55,6 +73,16 @@ SECRET_FILENAME_PATTERNS: tuple[str, ...] = (
     ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519",
     "*credentials*", "*secret*", "*.p12", "*.pfx",
 )
+
+
+def _luhn_ok(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2 == 1:
+            d = d * 2 - 9 if d * 2 > 9 else d * 2
+        total += d
+    return total % 10 == 0
 
 
 def secret_patterns() -> list[tuple[str, re.Pattern, str]]:
@@ -81,6 +109,23 @@ def scan_text(text: str) -> dict:
     redacted = text or ""
     action = "allow"
     for name, pattern, severity in _PATTERNS:
+        if name in ("credit_card", "phone"):
+            # Broad numeric shapes need a digit-count sanity check so
+            # dates, ids and measurements are not redacted as PII.
+            def _plausible(match: re.Match, _name: str = name) -> bool:
+                digits = re.sub(r"\D", "", match.group(0))
+                if _name == "credit_card":
+                    return 13 <= len(digits) <= 19 and _luhn_ok(digits)
+                return 10 <= len(digits) <= 15
+            if not any(_plausible(m) for m in pattern.finditer(redacted)):
+                continue
+            findings.append({"pattern": name, "severity": severity})
+            redacted = pattern.sub(
+                lambda m: "[REDACTED]" if _plausible(m) else m.group(0),
+                redacted)
+            if action == "allow":
+                action = "redact"
+            continue
         if pattern.search(redacted):
             findings.append({"pattern": name, "severity": severity})
             # Mask the match in the returned text for BOTH severities:

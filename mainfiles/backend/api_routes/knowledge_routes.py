@@ -415,6 +415,8 @@ async def retrieve_knowledge(
     grade_threshold: float = Query(default=0.35, ge=0.0, le=1.0),
     web_fallback: bool = Query(default=False),
     llm_grade: bool = Query(default=False),
+    mode: Literal["hybrid", "vector", "keyword"] = Query(default="hybrid"),
+    exclude_file_ids: str = Query(default=""),
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -446,10 +448,33 @@ async def retrieve_knowledge(
     # owned ones out of the global sweep.
     ids = list(await rag_visible_file_ids(
         db, user.id, ids or None, limit=None if ids else 200))
+    # P8-MEM-1 per-query source control: excluded files never enter
+    # the pool, whatever the mode.
+    _excluded = {f.strip() for f in exclude_file_ids.split(",") if f.strip()}
+    if _excluded:
+        ids = [fid for fid in ids if fid not in _excluded]
     # P3-25 (#88 RAG-Anything): multimodal retrieval — hybrid results
     # enriched with belongs_to chains + interpretations, modality-aware
     # reranked, section-coherent. Same grade / fallback contract.
-    results = retrieve_multimodal_chunks(q, ids, top_k=top_k) if ids else []
+    if not ids:
+        results = []
+    elif mode == "keyword":
+        from ..rag import retrieve_keyword_chunks
+
+        results = retrieve_keyword_chunks(q, ids, top_k=top_k)
+    elif mode == "vector":
+        from ..hybrid_retrieval import make_citation
+        from ..rag import retrieve_relevant_chunks
+
+        results = retrieve_relevant_chunks(q, ids, top_k=top_k)
+        for r in results:
+            dist = r.get("score")
+            r["score"] = round(1.0 / (1.0 + dist), 4) \
+                if isinstance(dist, (int, float)) else 0.0
+            r["source"] = "vector"
+            r["citation"] = make_citation(r, query=q)
+    else:
+        results = retrieve_multimodal_chunks(q, ids, top_k=top_k)
     grade, top_score = grade_results(results, threshold=grade_threshold, query=q)
     if llm_grade and results:
         llm_score = await llm_grade_evidence(db, q, results, user_id=user.id)
@@ -458,7 +483,7 @@ async def retrieve_knowledge(
             grade = "strong" if llm_score >= grade_threshold else "weak"
     fallback_used = "none"
     used_query = q
-    if grade == "weak" and ids:
+    if grade == "weak" and ids and mode == "hybrid":
         rewritten = rewrite_query(q)
         if rewritten != q:
             retried = retrieve_multimodal_chunks(rewritten, ids, top_k=top_k)
@@ -491,7 +516,7 @@ async def retrieve_knowledge(
         citation = r.get("citation") or {}
         citation["grade"] = grade
         r["citation"] = citation
-    return {"query": q, "used_query": used_query, "method": "hybrid",
+    return {"query": q, "used_query": used_query, "method": mode,
             "grade": grade, "top_score": round(top_score, 4),
             "fallback_used": fallback_used,
             "results": results, "web_results": web_results}
@@ -1130,3 +1155,77 @@ async def preview_knowledge_memory(
 ):
     record = await require_visible_memory(db, user.id, memory_id)
     return JSONResponse({"content": record.content}, headers={"Cache-Control": "no-store"})
+
+
+# --- P8-MEM-1: KB status + owner-scoped reindex (danger zone) ---
+
+@router.get("/knowledge/kb-status")
+async def kb_status(db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    """Your knowledge base at a glance: own files, how many are
+    indexed, total chunks. Other accounts' files are never counted."""
+    from ..rag import list_chunk_file_ids
+
+    own = (await db.execute(select(UserFile.id, UserFile.filename).where(
+        UserFile.owner_id == user.id,
+        UserFile.deletion_pending.is_(False)))).all()
+    counts = list_chunk_file_ids() or {}
+    files = [{"file_id": fid, "filename": name,
+              "chunks": counts.get(fid, 0)} for fid, name in own]
+    return {
+        "files": len(files),
+        "indexed_files": sum(1 for f in files if f["chunks"] > 0),
+        "unindexed_files": [f for f in files if f["chunks"] == 0][:50],
+        "total_chunks": sum(f["chunks"] for f in files),
+    }
+
+
+@router.post("/knowledge/reindex")
+async def reindex_knowledge(
+    file_id: str = Query(default=""),
+    mode: Literal["paragraph", "sentence", "heading", "separator"] = Query(
+        default="paragraph"),
+    separator: str = Query(default="", max_length=200),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Re-chunk and re-embed your own files (one, or all up to 200).
+
+    Owner-scoped danger zone: only files you own are touched, each
+    outcome is reported, and a failure keeps the old chunks' file
+    listed as failed rather than claiming success. Use after
+    changing chunk size/mode settings.
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from ..rag import index_document
+
+    stmt = select(UserFile).where(
+        UserFile.owner_id == user.id,
+        UserFile.deletion_pending.is_(False))
+    if file_id:
+        stmt = stmt.where(UserFile.id == file_id)
+    records = (await db.execute(stmt.limit(200))).scalars().all()
+    if file_id and not records:
+        raise HTTPException(status_code=404, detail="Document not found")
+    outcomes = []
+    for record in records:
+        text = record.extracted_text or ""
+        if not text.strip():
+            outcomes.append({"file_id": record.id,
+                             "filename": record.filename,
+                             "chunks": 0, "status": "no-text"})
+            continue
+        chunks = await run_in_threadpool(
+            index_document, record.id, text, record.filename,
+            500, 100, mode, separator)
+        outcomes.append({
+            "file_id": record.id, "filename": record.filename,
+            "chunks": chunks if isinstance(chunks, int) and chunks > 0 else 0,
+            "status": "indexed" if isinstance(chunks, int) and chunks > 0
+                      else "failed",
+        })
+    return {"mode": mode, "files": len(outcomes),
+            "indexed": sum(1 for o in outcomes if o["status"] == "indexed"),
+            "failed": sum(1 for o in outcomes if o["status"] == "failed"),
+            "outcomes": outcomes}

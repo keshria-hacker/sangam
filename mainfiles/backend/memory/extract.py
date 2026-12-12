@@ -29,6 +29,10 @@ async def extract_from_turn(
     user_id: str = "",
     *,
     exclude_chat_ids: set[str] | None = None,
+    scope: str = "personal",
+    project_id: str = "",
+    status: str = "active",
+    source_message_id: str = "",
 ) -> list[MemoryRecord]:
     """Extract and store candidate memories from one user turn."""
     saved: list[MemoryRecord] = []
@@ -74,7 +78,7 @@ async def extract_from_turn(
             if not acted:
                 continue
             # Dedupe: a near-duplicate just gets more important.
-            existing = await find_near_duplicate(sentence, user_id=user_id, exclude_chat_ids=exclude_chat_ids)
+            existing = await find_near_duplicate(sentence, user_id=user_id, exclude_chat_ids=exclude_chat_ids, scope=scope, project_id=project_id)
             if existing is not None:
                 await update_importance(
                     existing.id, min(1.0, existing.importance + 0.05)
@@ -86,6 +90,12 @@ async def extract_from_turn(
                 chat_id=chat_id,
                 user_id=user_id,
                 importance=importance,
+                scope=scope, project_id=project_id, status=status,
+                # Verbatim: the stored sentence IS the quote.
+                source_quote=sentence,
+                source_message_id=source_message_id,
+                origin="auto", confidence=importance,
+                defense_scan=True,
             )
             if record is not None:
                 saved.append(record)
@@ -96,18 +106,20 @@ async def extract_from_turn(
 
 def extract_from_turn_background(
     user_text: str, chat_id: str = "", user_id: str = "", *, exclude_chat_ids: set[str] | None = None,
+    scope: str = "personal", project_id: str = "", status: str = "active",
 ) -> None:
     """Fire-and-forget wrapper for the chat pipeline (never blocks streaming)."""
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-    loop.create_task(extract_from_turn(user_text, chat_id=chat_id, user_id=user_id, exclude_chat_ids=exclude_chat_ids))
+    loop.create_task(extract_from_turn(user_text, chat_id=chat_id, user_id=user_id, exclude_chat_ids=exclude_chat_ids, scope=scope, project_id=project_id, status=status))
 
 
 def extract_from_turn_llm_background(
     messages: list, assistant_text: str = "", chat_id: str = "", user_id: str = "",
     *, exclude_chat_ids: set[str] | None = None,
+    scope: str = "personal", project_id: str = "", status: str = "active",
 ) -> None:
     """Fire-and-forget LLM extraction for the chat pipeline.
 
@@ -129,5 +141,6 @@ def extract_from_turn_llm_background(
     loop.create_task(
         extract_chat_memories_llm(
             messages, assistant_text=assistant_text, chat_id=chat_id, user_id=user_id, exclude_chat_ids=exclude_chat_ids,
+            scope=scope, project_id=project_id, status=status,
         )
     )

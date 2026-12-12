@@ -2,13 +2,19 @@
  * Memory settings UI — browse, search, and curate long-term memories.
  *
  * Phase 8 B2: container-scoped (the legacy modal's global IDs are gone).
- * Renders into a host element passed by the caller.
+ * P8-MEM-1: scope filter (personal / projects / waiting for review),
+ * add-a-memory, pending approve/reject, verbatim source quote under
+ * each memory, and a collapsed "More" area (summary, organisation
+ * check, past-chat sweep). Plain language first; detail one click in.
  *
- * Talks to the memory++ API:
- *   GET    /api/memory?q=&limit=      search / list
- *   DELETE /api/memory/{id}           forget one memory
- *   GET    /api/memory/stats          counts by kind
- *   POST   /api/memory/consolidate    decay + prune pass
+ * Talks to the memory API:
+ *   GET    /api/memory?q=&scope=&status=   search / list
+ *   POST   /api/memory                     save one yourself
+ *   POST   /api/memory/{id}/review         approve / reject pending
+ *   DELETE /api/memory/{id}                forget one memory
+ *   GET    /api/memory/stats|summary|audit counts / summary / audit
+ *   POST   /api/memory/sweep               verbatim past-chat sweep
+ *   POST   /api/memory/consolidate         decay + prune pass
  */
 
 import { apiFetch, apiDelete, apiPost } from '../../shared/http.js';
@@ -17,6 +23,13 @@ import { escapeHtml } from '../../shared/utils.js';
 console.log('[Module] memory-ui.js loaded');
 
 const KIND_LABEL = { episodic: 'episodic', semantic: 'semantic', procedural: 'procedural' };
+const SCOPE_LABEL = { personal: 'Personal', project: 'Project', chat: 'One chat' };
+const FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'personal', label: 'Personal' },
+  { id: 'project', label: 'Projects' },
+  { id: 'pending', label: 'Waiting for review' },
+];
 
 /** Render the memory browser into `host`. Safe to call once per host. */
 export function renderMemorySection(host) {
@@ -24,16 +37,36 @@ export function renderMemorySection(host) {
   host.dataset.memWired = '1';
   host.innerHTML = `
     <div class="memory-stats" data-mem-stats></div>
+    <div class="memory-controls" role="group" aria-label="Which memories to show">
+      ${FILTERS.map((f) => `<button class="btn-secondary btn-sm" type="button" data-mem-filter="${f.id}" aria-pressed="${f.id === 'all'}">${f.label}</button>`).join('')}
+    </div>
     <div class="memory-controls">
       <input class="provider-key-input flex-1" data-mem-search placeholder="Search memories…" aria-label="Search memories">
       <button class="btn-secondary btn-sm" type="button" data-mem-tidy>Tidy up</button>
     </div>
-    <div class="memory-list" data-mem-list></div>`;
+    <div class="memory-controls">
+      <input class="provider-key-input flex-1" data-mem-add placeholder="Remember this…" aria-label="Remember this">
+      <button class="btn-secondary btn-sm" type="button" data-mem-add-btn>Save</button>
+    </div>
+    <div class="memory-list" data-mem-list></div>
+    <details class="memory-more">
+      <summary>More: summary, check, and past chats</summary>
+      <div class="memory-controls">
+        <button class="btn-secondary btn-sm" type="button" data-mem-summary>What Sangam remembers</button>
+        <button class="btn-secondary btn-sm" type="button" data-mem-audit>Check organisation</button>
+        <button class="btn-secondary btn-sm" type="button" data-mem-sweep>Look through past chats</button>
+      </div>
+      <div class="memory-empty" data-mem-more-out></div>
+    </details>`;
 
   const stats = host.querySelector('[data-mem-stats]');
   const search = host.querySelector('[data-mem-search]');
   const list = host.querySelector('[data-mem-list]');
   const tidy = host.querySelector('[data-mem-tidy]');
+  const addInput = host.querySelector('[data-mem-add]');
+  const addBtn = host.querySelector('[data-mem-add-btn]');
+  const moreOut = host.querySelector('[data-mem-more-out]');
+  let filter = 'all';
   let searchTimer = null;
   let listRequest = 0;
   let statsRequest = 0;
@@ -43,6 +76,23 @@ export function renderMemorySection(host) {
     'data-workspace-pending-action', tidy.disabled || deletionIds.size > 0,
   );
 
+  function rowHtml(m) {
+    const quote = m.source_quote && m.source_quote !== m.content
+      ? `<span class="memory-quote">You said: &ldquo;${escapeHtml(m.source_quote)}&rdquo;</span>` : '';
+    const scope = `<span class="memory-kind">${escapeHtml(SCOPE_LABEL[m.scope] || 'Personal')}</span>`;
+    const review = m.status === 'pending'
+      ? `<button class="btn-secondary btn-sm" type="button" data-mem-approve>Use it</button>
+         <button class="btn-secondary btn-sm" type="button" data-mem-reject>Not this</button>` : '';
+    return `
+      <div class="memory-row" data-id="${escapeHtml(m.id)}">
+        <span class="memory-kind ${escapeHtml(m.kind)}">${escapeHtml(m.kind)}</span>
+        ${scope}
+        <span class="memory-text">${escapeHtml(m.content)}${quote}</span>
+        ${review}
+        <button class="memory-del" type="button" title="Forget this memory" aria-label="Forget this memory"${deletionIds.has(m.id) ? ' disabled' : ''}>&times;</button>
+      </div>`;
+  }
+
   async function renderList(query) {
     if (!host.isConnected) return;
     const request = ++listRequest;
@@ -51,18 +101,18 @@ export function renderMemorySection(host) {
     try {
       const params = new URLSearchParams({ limit: '30' });
       if (query) params.set('q', query);
+      if (filter === 'pending') params.set('status', 'pending');
+      else if (filter !== 'all') params.set('scope', filter);
       const memories = await (await apiFetch(`/memory?${params.toString()}`)).json();
       if (!isCurrent()) return;
       if (!memories.length) {
-        list.innerHTML = `<div class="memory-empty">${query ? 'No memories match.' : 'Nothing remembered yet. Sangam will remember facts, preferences, and corrections automatically.'}</div>`;
+        list.innerHTML = `<div class="memory-empty">${filter === 'pending'
+          ? 'Nothing waiting. New memories will appear here when review-before-use is on.'
+          : query ? 'No memories match.'
+            : 'Nothing remembered yet. Sangam will remember facts, preferences, and corrections automatically.'}</div>`;
         return;
       }
-      list.innerHTML = memories.map((m) => `
-        <div class="memory-row" data-id="${escapeHtml(m.id)}">
-          <span class="memory-kind ${escapeHtml(m.kind)}">${escapeHtml(m.kind)}</span>
-          <span class="memory-text">${escapeHtml(m.content)}</span>
-          <button class="memory-del" type="button" title="Forget this memory" aria-label="Forget this memory"${deletionIds.has(m.id) ? ' disabled' : ''}>&times;</button>
-        </div>`).join('');
+      list.innerHTML = memories.map(rowHtml).join('');
     } catch {
       if (!isCurrent()) return;
       list.innerHTML = `<div class="memory-empty" role="status">Could not load memories.
@@ -78,11 +128,13 @@ export function renderMemorySection(host) {
       const data = await (await apiFetch('/memory/stats')).json();
       if (!isCurrent()) return;
       const byKind = data.by_kind || {};
+      const pending = (data.by_status || {}).pending || 0;
       stats.innerHTML =
         `<span class="memory-stat"><strong>${data.total || 0}</strong>memories</span>` +
         Object.entries(KIND_LABEL).map(([kind]) =>
           `<span class="memory-stat"><strong>${byKind[kind] || 0}</strong>${kind}</span>`
-        ).join('');
+        ).join('') +
+        (pending ? `<span class="memory-stat"><strong>${pending}</strong>waiting for review</span>` : '');
     } catch {
       if (isCurrent()) stats.innerHTML = '<span class="memory-stat">unavailable</span>';
     }
@@ -94,15 +146,67 @@ export function renderMemorySection(host) {
     renderList(search.value.trim());
   }
 
+  host.querySelectorAll('[data-mem-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      filter = btn.dataset.memFilter;
+      host.querySelectorAll('[data-mem-filter]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === btn)));
+      renderList(search.value.trim());
+    });
+  });
+
+  async function saveManual() {
+    const content = addInput.value.trim();
+    if (!content || addBtn.disabled) return;
+    addBtn.disabled = true;
+    try {
+      const resp = await apiPost('/memory', { content, scope: 'personal' });
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}));
+        const message = body?.detail?.message || 'Could not save that memory.';
+        showToast({ type: 'error', title: 'Not saved', message });
+        return;
+      }
+      addInput.value = '';
+      showToast({ type: 'success', title: 'Remembered' });
+      refresh();
+    } catch {
+      showToast({ type: 'error', title: 'Could not save that memory' });
+    } finally {
+      addBtn.disabled = false;
+    }
+  }
+  addBtn.addEventListener('click', saveManual);
+  addInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') saveManual();
+  });
+
   list.addEventListener('click', async (event) => {
     if (event.target.closest('[data-mem-retry]')) {
       search.focus();
       renderList(search.value.trim());
       return;
     }
+    const row = event.target.closest('.memory-row');
+    const id = row?.dataset.id;
+    if (!id) return;
+    const reviewBtn = event.target.closest('[data-mem-approve], [data-mem-reject]');
+    if (reviewBtn) {
+      reviewBtn.disabled = true;
+      try {
+        await apiPost(`/memory/${encodeURIComponent(id)}/review`, {
+          decision: reviewBtn.hasAttribute('data-mem-approve') ? 'approve' : 'reject',
+        });
+        showToast({ type: 'success', title: 'Done' });
+        refresh();
+      } catch {
+        showToast({ type: 'error', title: 'Could not update that memory' });
+        reviewBtn.disabled = false;
+      }
+      return;
+    }
     const button = event.target.closest('.memory-del');
-    const id = button?.closest('.memory-row')?.dataset.id;
-    if (!id || deletionIds.has(id)) return;
+    if (!button || deletionIds.has(id)) return;
     deletionIds.add(id);
     button.disabled = true;
     updatePending();
@@ -139,6 +243,47 @@ export function renderMemorySection(host) {
     } finally {
       tidy.disabled = false;
       updatePending();
+    }
+  });
+
+  host.querySelector('[data-mem-summary]').addEventListener('click', async () => {
+    try {
+      const data = await (await apiFetch('/memory/summary')).json();
+      const scopes = Object.entries(data.by_scope || {})
+        .map(([k, v]) => `${SCOPE_LABEL[k] || k}: ${v}`).join(' · ');
+      moreOut.textContent = `${data.total} memories (${data.quote_backed} with your exact words). ${scopes}`;
+    } catch {
+      moreOut.textContent = 'Could not load the summary.';
+    }
+  });
+  host.querySelector('[data-mem-audit]').addEventListener('click', async () => {
+    try {
+      const data = await (await apiFetch('/memory/audit')).json();
+      moreOut.textContent = data.score === null
+        ? data.note
+        : `Organisation score ${Math.round(data.score * 100)}% — ${data.formula}. `
+          + `${data.pending} waiting for review, ${data.expired_or_future} expired or not yet active.`;
+    } catch {
+      moreOut.textContent = 'Could not run the check.';
+    }
+  });
+  host.querySelector('[data-mem-sweep]').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      const dry = await (await apiPost('/memory/sweep', { dry_run: true })).json();
+      if (!dry.candidates) {
+        moreOut.textContent = `Looked through ${dry.scanned_messages} of your messages — nothing new worth remembering.`;
+        return;
+      }
+      moreOut.textContent = `Found ${dry.candidates} things worth remembering in past chats. Saving…`;
+      const done = await (await apiPost('/memory/sweep', { dry_run: false })).json();
+      moreOut.textContent = `Saved ${done.saved} memories from past chats, with your exact words.`;
+      refresh();
+    } catch {
+      moreOut.textContent = 'Could not look through past chats.';
+    } finally {
+      btn.disabled = false;
     }
   });
 

@@ -630,6 +630,7 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
             # a still-running index write. No database write lock is held here.
             # P7-11b: user chunking settings (chars -> approx tokens).
             _chunk_size, _chunk_overlap = 500, 100
+            _chunk_mode, _chunk_separator = "paragraph", ""
             try:
                 import json as _json
                 from ..models import UserPreference as _UP
@@ -639,11 +640,14 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
                 _t = _tuning(_blob if isinstance(_blob, dict) else {})
                 _chunk_size = max(50, _t["chunkSize"] // 4)
                 _chunk_overlap = min(_chunk_size - 1, _t["chunkOverlap"] // 4)
+                if isinstance(_blob, dict):
+                    _chunk_mode = str(_blob.get("chunkMode") or "paragraph")
+                    _chunk_separator = str(_blob.get("chunkSeparator") or "")[:200]
             except Exception:  # noqa: BLE001 — chunking prefs never block upload
                 pass
             _chunks = await run_in_threadpool(
                 index_document, file_id, extracted, filename,
-                _chunk_size, _chunk_overlap)
+                _chunk_size, _chunk_overlap, _chunk_mode, _chunk_separator)
             # P7-3 ledger: local ONNX embedding is a known zero cost.
             if isinstance(_chunks, int) and _chunks > 0:
                 from ..budgets import record_usage as _record_usage

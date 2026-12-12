@@ -150,6 +150,8 @@ export const SETTINGS_SCHEMA = [
   // ---- Knowledge & Memory ----
   { key: 'memoryAutoExtract', label: 'Auto-extract memories', description: 'Save important facts from conversations.', type: 'boolean',
     default: true, category: 'knowledge' },
+  { key: 'memoryReviewBeforeUse', label: 'Review new memories before use', description: 'Auto-saved memories wait for your approval before Sangam uses them. Memories you save yourself are used right away.', type: 'boolean',
+    default: false, category: 'knowledge' },
   { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
     description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
     type: 'boolean', default: true, category: 'knowledge' },
@@ -273,6 +275,8 @@ export const SETTINGS_SCHEMA = [
   { key: 'ragTemplate', label: "Retrieval prompt template", description: "Template wrapping retrieved context; {{CONTEXT}} and {{QUERY}} are substituted.", type: 'string', default: '', category: 'knowledge' },
   { key: 'chunkSize', label: "Chunk size (characters)", description: "Document chunk size for indexing; applies to new indexing.", type: 'number', default: 1200, min: 200, max: 8000, step: 100, category: 'knowledge' },
   { key: 'chunkOverlap', label: "Chunk overlap (characters)", description: "Overlap between neighbouring chunks.", type: 'number', default: 200, min: 0, max: 2000, step: 50, category: 'knowledge' },
+  { key: 'chunkMode', label: "How documents are split", description: "Paragraphs (default), sentences, headings as topics, or a separator pattern. Applies to new indexing and reindexing.", type: 'select', options: [{ v: 'paragraph', l: "Paragraphs" }, { v: 'sentence', l: "Sentences" }, { v: 'heading', l: "Headings / topics" }, { v: 'separator', l: "Separator pattern" }], default: 'paragraph', category: 'knowledge' },
+  { key: 'chunkSeparator', label: "Separator pattern", description: "Pattern that starts a new chunk when splitting by separator (for example a line of dashes).", type: 'string', default: '', category: 'knowledge' },
   { key: 'showInputSelections', label: "Show input selections", description: "Always show selected tools/skills/filters as chips in the composer.", type: 'boolean', default: true, category: 'chat' },
   { key: 'voiceAutoSend', label: "Auto-send after voice transcription", description: "Send dictated text immediately.", type: 'boolean', default: false, category: 'voice_output' },
   { key: 'notificationSound', label: "Notification sound", description: "Play a sound when a reply finishes while you are away.", type: 'boolean', default: false, category: 'voice_output' },

@@ -46,6 +46,11 @@ async def consolidate(
         now = datetime.now(UTC)
         for i, d, m in zip(ids, docs, metas):
             record = MemoryRecord.from_chroma(i, d, m)
+            # P8-MEM-1: quarantined/rejected records are the user's
+            # review queue — consolidation never decays or prunes them.
+            if record.status != "active":
+                result["kept"] += 1
+                continue
             if should_prune(record, now):
                 if await delete_memory(record.id):
                     result["pruned"] += 1

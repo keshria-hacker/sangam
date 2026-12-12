@@ -280,13 +280,36 @@ def rerank(
         # citation dict (excerpt slice) for every fused candidate is
         # wasted work there. RAG keeps citations (the default).
         if citations:
-            merged["citation"] = make_citation(merged)
+            merged["citation"] = make_citation(merged, query=query)
         out.append(merged)
     out.sort(key=lambda c: c["score"], reverse=True)
     return out
 
 
-def make_citation(candidate: dict[str, Any]) -> dict[str, Any]:
+def best_quote(query: str, text: str) -> str:
+    """Verbatim sentence of *text* covering the most query terms.
+
+    P8-MEM-1 quote-backed citations: the quote is always an exact
+    substring of the chunk (never paraphrased); ties keep the first
+    sentence; no coverage falls back to the first sentence.
+    """
+    import re as _re
+
+    sentences = [s.strip() for s in
+                 _re.split(r"(?<=[.!?])\s+", (text or "").strip())
+                 if s.strip()]
+    if not sentences:
+        return (text or "")[:200]
+    best, best_cov = sentences[0], -1.0
+    for sentence in sentences:
+        cov = query_term_coverage(query, sentence) if query else 0.0
+        if cov > best_cov:
+            best, best_cov = sentence, cov
+    return best[:500]
+
+
+def make_citation(candidate: dict[str, Any],
+                  query: str = "") -> dict[str, Any]:
     """Provenance for one retrieved chunk: what to cite, where it came from."""
     text = candidate.get("text", "") or ""
     return {
@@ -294,6 +317,10 @@ def make_citation(candidate: dict[str, Any]) -> dict[str, Any]:
         "filename": candidate.get("filename", ""),
         "chunk_index": candidate.get("chunk_index"),
         "excerpt": text[:200],
+        "quote": best_quote(query, text),
+        "section_title": candidate.get("section_title") or "",
+        "char_start": candidate.get("char_start", -1),
+        "char_end": candidate.get("char_end", -1),
         "source": candidate.get("source", "vector"),
     }
 

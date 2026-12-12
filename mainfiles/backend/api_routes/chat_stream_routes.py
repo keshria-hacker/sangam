@@ -1334,6 +1334,44 @@ async def chat_stream(  # noqa: PLR0912
     # error (recall never raises).
     excluded_memory_chat_ids = None
     use_general_memory = chat.use_saved_memory and not payload.regenerate and not is_project_chat
+    # P8-MEM-1: project chats recall THIS project's extracted
+    # memories (scope=project) — previously project chats had no
+    # recall/extraction at all, only the hand-written project.memory
+    # text + summaries above. Personal memories stay out (isolation).
+    use_project_memory = (chat.use_saved_memory and not payload.regenerate
+                          and is_project_chat and project is not None)
+    if use_project_memory:
+        try:
+            _proj_records, _proj_status = await recall_with_status(
+                payload.messages[-1].content, top_k=3,
+                exclude_chat_id=chat.id, db=db,
+                graph_user_id=str(current_user.id),
+                user_id=current_user.id, include_installation=False,
+                scope="project", project_id=project.id)
+            if _proj_status.get("degraded"):
+                degraded_parts.append("memory")
+            if _proj_records:
+                _lines = []
+                for r in _proj_records:
+                    _line = f"- {r.content}"
+                    if r.source_quote and r.source_quote != r.content:
+                        _line += f' (you said: "{r.source_quote}")'
+                    _lines.append(_line)
+                _proj_message = {
+                    "role": "system",
+                    "content": "[Project memory — remembered from this "
+                               "project's chats]\n" + "\n".join(_lines),
+                }
+                messages.insert(0, _proj_message)
+                for r in _proj_records:
+                    provenance.mark_used(
+                        f"memory:{r.id}", "memory",
+                        (r.content or "")[:80],
+                        reason="Recalled project memory",
+                        message=_proj_message)
+        except Exception as exc:  # noqa: BLE001 — memory must never break chat
+            logger.warning("Project memory retrieval failed: %s", exc)
+            degraded_parts.append("memory")
     if use_general_memory:
         # SG-0560 (D-PERF-10): memory-recall stage — the embedding-backed
         # recall plus the DB observation lookup. Absent when saved memory
@@ -1361,7 +1399,12 @@ async def chat_stream(  # noqa: PLR0912
             if _recall_status.get("degraded"):
                 degraded_parts.append("memory")
             if records:
-                memory_context = "\n".join(f"- {r.content}" for r in records)
+                memory_context = "\n".join(
+                    f"- {r.content}" + (
+                        f' (you said: "{r.source_quote}")'
+                        if r.source_quote and r.source_quote != r.content
+                        else "")
+                    for r in records)
                 memory_message = {
                     "role": "system",
                     "content": f"[Long-term memory — relevant past conversations]\n{memory_context}",
@@ -2497,15 +2540,27 @@ async def chat_stream(  # noqa: PLR0912
                 # Offline heuristics; never blocks the response.
                 # Phase 8 C: gated by the memoryAutoExtract setting.
                 # An explicit media reply authorizes only the selected provider request.
-                if excluded_memory_chat_ids is not None and not payload.reply_media:
-                    extraction_scope = {"chat_id": chat.id, "user_id": current_user.id,
-                                        "exclude_chat_ids": excluded_memory_chat_ids}
+                _extract_ok = (excluded_memory_chat_ids is not None
+                               or (is_project_chat and chat.use_saved_memory
+                                   and not payload.regenerate))
+                if _extract_ok and not payload.reply_media:
+                    extraction_scope = {
+                        "chat_id": chat.id, "user_id": current_user.id,
+                        "exclude_chat_ids": excluded_memory_chat_ids,
+                        "scope": "project" if is_project_chat else "personal",
+                        "project_id": chat.project_id or "",
+                    }
                     try:
                         pref = await get_user_preference(stream_db, current_user.id, request)
                         auto_extract = True
+                        review_first = False
                         if pref and pref.settings_json:
                             s = json.loads(pref.settings_json)
                             auto_extract = s.get('memoryAutoExtract', True)
+                            review_first = bool(s.get('memoryReviewBeforeUse', False))
+                        # Quarantine: auto memories wait for review.
+                        extraction_scope["status"] = (
+                            "pending" if review_first else "active")
                         if auto_extract:
                             extract_from_turn_background(
                                 payload.messages[-1].content, **extraction_scope
