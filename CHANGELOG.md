@@ -5,6 +5,10 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 10 — existence depth + refinement (2026-12-13; in progress)
+
+- **P10-PERF:** cold start — shared pydantic TypeAdapter per distinct route-field definition (2,836 fields, 817 distinct; auth header field was rebuilt 1,179×) + typed-signature cache, guarded with kill switch; import CPU 5.35→4.32 s (−19%), RSS −4.8 MB, spawn-to-health 6.34→5.52 s, OpenAPI byte-identical, routes unchanged.
+
 ### Phase 9 — Refine more (2026-12-12/13; complete)
 
 - **P9-FUNC (`4cbb8dcc`):** everything-functional sweep — dead controls fixed.

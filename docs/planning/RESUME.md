@@ -5793,3 +5793,58 @@ flagged items untouched, 4 Partials stay Partial.
   151 frontend JS, 397 test files, 28 tabs, Settings 12×33. Gated: flagged
   decisions (voice cloning/FaceSwap/analytics/OS tweaking), white-box/
   black-box approval, push. i18n expansion held by owner.
+
+## Phase 10 — P10-PERF cold start (2026-12-13; branch `p10-perf`, base `93237838`)
+
+Profile first (contended VM, load ~3-4, so CPU time is the primary
+metric and every A/B is interleaved fresh processes): `import
+backend.main` 5.35 s CPU median / 149.1 MB peak RSS; spawn-to-
+`/health` wall median 6.34 s; 1,257 modules. cProfile: ~46% of
+import is FastAPI route registration (1,313 `add_api_route` over 110
+route modules); inside it 2,836 `ModelField`s are built for only 817
+distinct (mode, config, annotation, metadata, attributes) field
+definitions — the auth dependency's `authorization: str | None`
+header field alone is rebuilt 1,179 times, once per authenticated
+route, each with a fresh pydantic `TypeAdapter` (schema generation).
+Next costs: 590 pydantic model classes, 180 SQLAlchemy declarative
+tables, module breadth itself. No heavy third-party library remains
+on the import path (P4-G7 pins hold). First-load static graph
+(index.html + JS import graph + CSS url()): 67 files, 2.36 MB raw /
+1.02 MB gzip upper bound (fonts and the welcome scene only download
+when rendered; P9-PERF measured wire 0.48 MB) — no first-load change
+this batch; the largest single JS item is the held i18n catalogue
+(149 KB raw / 35 KB gzip, statically imported), left untouched per
+the owner's i18n hold.
+
+Fix (`backend/field_adapter_cache.py`, installed first thing in
+`backend/api.py` before any route module registers; guarded like
+the P9-PERF route-match cache — stock FastAPI if internals move;
+kill switch `SANGAM_FIELD_CACHE=0`; unfreezable fields fall back to
+stock construction per-field): share one stateless pydantic
+`TypeAdapter` per distinct field definition (each `ModelField`
+keeps its own `field_info`: alias/default/description unchanged),
+plus cache typed signatures per dependency callable (1,317
+signatures; the auth dependency was re-analysed per route).
+Deferred route registration was again NOT done: it would move the
+breadth cost to the first request (and complicate OpenAPI/route
+order), while this removes duplicated work outright.
+
+Measured (interleaved A/B, 5 pairs, cache off vs on via the kill
+switch, same tree): import CPU median 5.35 s → 4.32 s (−1.03 s,
+−19%; every pair faster), peak RSS 149.1 → 144.3 MB (−4.8 MB),
+spawn-to-`/health` wall median 6.34 s → 5.52 s (−0.82 s), idle RSS
+~175 → ~174 MB. Behaviour proof: OpenAPI document byte-identical
+off vs on (2,367,112 bytes, same SHA-256), route-count pin 1,294
+green (`test_docs_routes_drift`), new
+`tests/test_p10_perf_field_cache.py` (8 tests: distinct defaults,
+constraints/alias/enum 422s, body/response, OpenAPI fragments,
+dependency runs every request, adapter sharing identity,
+unfreezable fallback, subprocess cache stats 817 adapters).
+Neighbours: p10+p9-perf+p4-g7+docs-routes+p6-d 28 passed, auth 88
+passed; smoke 154 PASS / 0 FAIL / 1 pinned SKIP, workspace tabs
+368 PASS / 0 FAIL. Counts 729/4/0,
+local only, no push. Honest leftovers: import is still ~4.3 s CPU —
+the breadth itself (110 route modules, 590 pydantic models, 180
+tables, ~1,300 routes ×2 mounts); further cuts need deferred
+registration (architecture change, first-request cost) or fewer
+routes/models, neither disguised as perf here.

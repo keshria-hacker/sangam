@@ -5247,3 +5247,16 @@ Welcome-first chalk Krishna, paper theme, scenes default/devotional
 secondary, 22 scheduled languages (expansion held), n8n-class builder
 (A122 ideas only), agent 48 tools any model, non-AI completeness.
 Counts 729/4/0, local only.
+
+## Phase 10 P10-PERF — cold start (2026-12-13; branch `p10-perf`)
+
+Route registration was ~46% of the 5.35 s CPU import; 2,836
+ModelFields for 817 distinct definitions (auth header field ×1,179).
+New `backend/field_adapter_cache.py`: shared TypeAdapter per
+distinct field definition + typed-signature cache, guarded, kill
+switch `SANGAM_FIELD_CACHE=0`, installed at top of `backend/api.py`.
+Interleaved A/B (5 pairs): import CPU 5.35→4.32 s (−19%), RSS
+149.1→144.3 MB, spawn-to-health 6.34→5.52 s; OpenAPI byte-identical
+off/on, routes 1,294 unchanged. Tests: new 8, neighbours 28, auth
+88, smoke 154/0/1, tabs 368/0. Deferred registration not done (moves cost to
+first request). Counts 729/4/0, local only.

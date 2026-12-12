@@ -27,6 +27,13 @@ twice — pinned by ``tests/test_p6_a_backend_quality.py``.
 """
 import uuid  # noqa: F401 — tests patch backend.api.uuid.uuid4
 
+# P10-PERF: shared TypeAdapter + typed-signature caches must be
+# installed before any route module registers its fields (the auth
+# dependency's header field alone was rebuilt 1,179 times). Guarded:
+# stock FastAPI construction if its internals move. See
+# field_adapter_cache.py for the profile and measurements.
+from . import field_adapter_cache as _field_adapter_cache  # noqa: F401 — installs on import
+
 from . import (
     llm,  # noqa: F401 — re-exported for backward-compatible patching
     websearch,  # noqa: F401
