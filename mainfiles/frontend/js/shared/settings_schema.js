@@ -279,7 +279,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'chunkOverlap', label: "Chunk overlap (characters)", description: "Overlap between neighbouring chunks.", type: 'number', default: 200, min: 0, max: 2000, step: 50, category: 'knowledge' },
   { key: 'chunkMode', label: "How documents are split", description: "Paragraphs (default), sentences, headings as topics, or a separator pattern. Applies to new indexing and reindexing.", type: 'select', options: [{ v: 'paragraph', l: "Paragraphs" }, { v: 'sentence', l: "Sentences" }, { v: 'heading', l: "Headings / topics" }, { v: 'separator', l: "Separator pattern" }], default: 'paragraph', category: 'knowledge' },
   { key: 'chunkSeparator', label: "Separator pattern", description: "Pattern that starts a new chunk when splitting by separator (for example a line of dashes).", type: 'string', default: '', category: 'knowledge' },
-  { key: 'showInputSelections', label: "Show input selections", description: "Always show selected tools/skills/filters as chips in the composer.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'showInputSelections', label: "Show input selections", description: "Show the selected-tools picker in the composer.", type: 'boolean', default: true, category: 'chat' },
   { key: 'voiceAutoSend', label: "Auto-send after voice transcription", description: "Send dictated text immediately.", type: 'boolean', default: false, category: 'voice_output' },
   { key: 'notificationSound', label: "Notification sound", description: "Play a sound when a reply finishes while you are away.", type: 'boolean', default: false, category: 'voice_output' },
 

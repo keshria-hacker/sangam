@@ -695,6 +695,9 @@ export async function renderFeatureTogglesSection(container) {
         if (modPath) import(modPath).then((m) => m[fn]?.()).catch(() => {});
         showToast({ type: 'success', title: `Feature ${want ? 'enabled' : 'disabled'}` });
       } catch (err) {
+        // P9-FUNC: put the switch back — leaving it flipped would show
+        // a state the backend never accepted.
+        btn.checked = !want;
         showToast({ type: 'error', title: 'Could not toggle feature', message: err?.message || String(err) });
       } finally {
         btn.disabled = false;
