@@ -2354,11 +2354,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/goals` | Yes | Create a goal (tree via parent_id) (Deep-read Wave-2) |
 | GET | `/api/goals/{goal_id}` | Yes | Goal tree: subgoals + tasks (Deep-read Wave-2) |
 | PATCH | `/api/goals/{goal_id}` | Yes | Update goal title/description/status (Deep-read Wave-2) |
+| DELETE | `/api/goals/{goal_id}` | Yes | Delete a goal; its tasks detach, not deleted (P10-AGENT) |
 | GET | `/api/goals/{goal_id}/tasks` | Yes | Tasks of a goal (Deep-read Wave-2) |
 | POST | `/api/goals/{goal_id}/tasks` | Yes | Create a task under a goal (Deep-read Wave-2) |
 | GET | `/api/tasks` | Yes | Open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope, SG-0093) (Deep-read Wave-2) |
 | GET | `/api/tasks/{task_id}` | Yes | One task (Deep-read Wave-2) |
 | PATCH | `/api/tasks/{task_id}` | Yes | Update task status/priority/work_ref/assignee (Deep-read Wave-2) |
+| DELETE | `/api/tasks/{task_id}` | Yes | Delete one task (P10-AGENT) |
 | POST | `/api/durable-tasks` | Yes | Enqueue a durable task (201 + task; kind general/document) (Phase 3 P3-21) |
 | GET | `/api/durable-tasks` | Yes | List the account's durable tasks (Phase 3 P3-21) |
 | GET | `/api/durable-tasks/{task_id}` | Yes | One durable task (Phase 3 P3-21) |
@@ -3326,10 +3328,10 @@ team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
 2026-12-13 at Phase 9 close (`scripts/count_docs_numbers.py` +
 live-route walk):
-**1295 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289 → 1294 → 1295 (P10-SHEET import-sheet), 0 stale;
+**1297 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289 → 1294 → 1297 (P10-SHEET import-sheet +1, P10-AGENT goals/tasks delete +2), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **398 test files**, **153 frontend JS modules**,
+`p8agent2a2b3`), **399 test files**, **153 frontend JS modules**,
 28 feature tabs, Work 11 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema settings. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
@@ -3349,7 +3351,16 @@ paper theme, empty-scene backgrounds default / devotional secondary,
 all 22 scheduled languages (13 full packs; further i18n held by owner),
 n8n-class automation builder (ideas only), agent-does-everything-live
 (48 tools, any model), non-AI completeness. No packaging — Sangam runs
-from code.
+from code. Phase 10 P10-AGENT deepens agent-live to **62 tools**: every
+artifact type (sheet/slides/chart/react/figure included), read/update/
+delete existing work, automation on/off, projects/goals/tasks; deletes
+and automation on/off join publish/spend behind the chat approval gate
+(email still has no send tool); weaker-model repair (malformed
+directives/arguments repaired syntactically, one bounded repair round
+on the structured fallback, validation errors teach the retry);
+id-taking tools are offered with their list companion; every mutating
+tool carries a server undo descriptor (delete / restore / honest
+cannot-undo, `tools/undo.py`) and long runs show elapsed progress.
 White-box/black-box verification and push remain gated on the owner's
 explicit instruction.
 Counts stay **729/4/0**; local only, no push. Measured at consolidation

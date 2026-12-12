@@ -418,6 +418,21 @@ const TOOL_ACTIVITY = {
   diary_write: ['Writing in the diary', 'work.agents'],
   ask_user: ['Asking you a question', null],
   wait_timer: ['Waiting a moment', null],
+  // P10-AGENT: read/update/delete existing work + projects/goals/tasks.
+  get_artifact: ['Opening your saved work', 'work.artifacts'],
+  update_artifact: ['Updating it for you', 'create.documents'],
+  delete_artifact: ['Deleting your saved work', 'work.artifacts'],
+  update_note: ['Updating your note', 'create.documents'],
+  delete_note: ['Deleting your note', 'create.documents'],
+  set_automation_enabled: ['Changing your automation', 'work.agents'],
+  delete_automation: ['Deleting your automation', 'work.agents'],
+  delete_life_entry: ['Deleting that entry', 'home'],
+  list_projects: ['Looking at your projects', 'knowledge.projects'],
+  create_project: ['Creating your project', 'knowledge.projects'],
+  list_goals_tasks: ['Checking your goals and tasks', 'home'],
+  create_goal: ['Setting your goal', 'home'],
+  create_task: ['Adding your task', 'home'],
+  update_task_status: ['Updating your task', 'home'],
 };
 
 export function toolActivityLabel(name) {
@@ -439,9 +454,26 @@ export function toolResultCard(toolCall) {
   const data = parseToolData(toolCall);
   if (!data || data.ok !== true) return null;
   const feature = TOOL_ACTIVITY[toolCall.name]?.[1] || null;
-  const card = (title, undoPath = null, openFeature = feature) => ({
-    title: String(title || 'Done').slice(0, 160), undoPath, openFeature,
-  });
+  const card = (title, undoPath = null, openFeature = feature) => {
+    // P10-AGENT: the server undo descriptor (tools/undo.py) is the
+    // source of truth — delete offers Undo, restore/none say plainly
+    // why there is no Undo button instead of silently omitting it.
+    const undo = data.undo && typeof data.undo === 'object' ? data.undo : null;
+    let undoNote = null;
+    if (undo?.kind === 'delete' && typeof undo.path === 'string') {
+      undoPath = undo.path;
+    } else if (undo?.kind === 'none') {
+      undoPath = null;
+      undoNote = `Can't undo — ${undo.reason || 'this cannot be undone.'}`;
+    } else if (undo?.kind === 'restore') {
+      undoPath = null;
+      undoNote = undo.reason || 'The previous state is kept.';
+    }
+    return {
+      title: String(title || 'Done').slice(0, 160),
+      undoPath, openFeature, undoNote,
+    };
+  };
   switch (toolCall.name) {
     case 'calendar_create_event':
       return card(data.event?.title || 'Calendar event',
@@ -474,7 +506,30 @@ export function toolResultCard(toolCall) {
       return card('Speech saved to your media');
     case 'email_create_draft':
       return card('Email draft saved — review and send it yourself');
+    // P10-AGENT result cards.
+    case 'update_artifact':
+      return card(`${data.artifact?.title || 'Updated'} (version ${data.artifact?.version ?? ''})`.trim());
+    case 'delete_artifact':
+    case 'delete_note':
+    case 'delete_automation':
+    case 'delete_life_entry':
+      return card(`Deleted ${data.deleted?.title || data.deleted?.name || 'item'}`);
+    case 'update_note':
+      return card(data.note?.title || 'Note updated');
+    case 'set_automation_enabled':
+      return card(`${data.automation?.name || 'Automation'} is ${data.automation?.enabled ? 'on' : 'off'}`);
+    case 'create_project':
+      return card(data.project?.name || 'Project');
+    case 'create_goal':
+      return card(data.goal?.title || 'Goal');
+    case 'create_task':
+      return card(data.task?.title || 'Task');
+    case 'update_task_status':
+      return card(`${data.task?.title || 'Task'} — ${data.task?.status || 'updated'}`);
     default:
+      // Any other mutating result with a server undo descriptor still
+      // gets an honest card (Undo, or why there is none).
+      if (data.undo) return card('Done');
       return null;
   }
 }
@@ -483,7 +538,7 @@ function renderToolResultCard(toolEl, toolCall) {
   const model = toolResultCard(toolCall);
   let cardEl = toolEl.querySelector('.tool-result-card');
   if (!model) { cardEl?.remove(); return; }
-  const key = `${toolCall.name}:${model.title}:${model.undoPath || ''}`;
+  const key = `${toolCall.name}:${model.title}:${model.undoPath || ''}:${model.undoNote || ''}`;
   if (cardEl?.dataset.cardKey === key) return;
   cardEl?.remove();
   cardEl = document.createElement('div');
@@ -525,6 +580,12 @@ function renderToolResultCard(toolEl, toolCall) {
       }
     });
     cardEl.appendChild(undoBtn);
+  }
+  if (model.undoNote && !toolCall.undone) {
+    const note = document.createElement('span');
+    note.className = 'tool-result-undo-note';
+    note.textContent = model.undoNote;
+    cardEl.appendChild(note);
   }
   toolEl.appendChild(cardEl);
 }
@@ -597,7 +658,24 @@ export function showToolCallInNode(node, toolCall, source = null) {
   const status = toolEl.querySelector('.tool-call-status');
   const label = toolCall.error ? 'Failed' : completed ? 'Completed'
     : toolCall.status === 'starting' ? 'Running…' : 'Interrupted';
-  if (status.textContent !== label) status.textContent = label;
+  // P10-AGENT visible progress: a long run shows elapsed time (and
+  // "Still working" past 20s) instead of a frozen "Running…".
+  if (label === 'Running…') {
+    if (!toolEl._toolStartedAt) toolEl._toolStartedAt = Date.now();
+    const tick = () => {
+      const seconds = Math.floor((Date.now() - toolEl._toolStartedAt) / 1000);
+      status.textContent = seconds >= 20
+        ? `Still working… ${seconds}s` : `Running… ${seconds}s`;
+    };
+    tick();
+    if (!toolEl._toolTimer) toolEl._toolTimer = setInterval(tick, 1000);
+  } else {
+    if (toolEl._toolTimer) {
+      clearInterval(toolEl._toolTimer);
+      toolEl._toolTimer = null;
+    }
+    if (status.textContent !== label) status.textContent = label;
+  }
   status.classList.toggle('running', label === 'Running…');
   status.classList.toggle('complete', label === 'Completed');
   status.classList.toggle('error', label === 'Failed');

@@ -1,0 +1,142 @@
+"""Undo coverage for mutating tools (P10-AGENT).
+
+Every mutating (non-read-only) registered tool declares how its effect
+is undone, in exactly one of three honest kinds:
+
+- ``delete`` — the call created one thing; undo deletes that thing
+  (``path`` is the owner-scoped HTTP delete route for its id).
+- ``restore`` — the call changed something whose previous state is
+  kept (artifact versions, a task's previous status, an automation's
+  previous on/off); undo puts the previous state back.
+- ``none`` — the effect cannot be undone (a delete itself, sent/
+  spent/published-to-the-world effects, arbitrary code/shell/file
+  writes). The descriptor carries the plain-language reason so the
+  activity card labels it "Can't undo" instead of silently offering
+  nothing.
+
+The executor attaches the descriptor to every successful mutating
+result as ``data["undo"]``; the frontend prefers it over its own
+hard-coded card paths. A coverage test pins UNDO_SPECS to the
+registry's mutating set, so a new mutating tool cannot ship without
+an undo decision.
+"""
+from __future__ import annotations
+
+from typing import Any
+from urllib.parse import quote
+
+# tool -> (kind, result-id locator, reason-or-None)
+# Locator: dotted path into the result dict holding the created id,
+# for kind="delete". Restore/none carry a plain-language reason.
+UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
+    # Created one thing: undo deletes exactly that thing.
+    "calendar_create_event": ("delete", "event.id", None),
+    "create_note": ("delete", "note.id", None),
+    "create_artifact": ("delete", "artifact.id", None),
+    "create_automation": ("delete", "automation.id", None),
+    "add_life_entry": ("delete", "entry.id", None),
+    "memory_save": ("delete", "memory_id", None),
+    "publish_artifact": ("delete", "page.id", None),
+    "create_project": ("delete", "project.id", None),
+    "create_goal": ("delete", "goal.id", None),
+    "create_task": ("delete", "task.id", None),
+    # Previous state is kept: undo restores it.
+    "update_artifact": ("restore", None,
+                        "The previous version is kept in history."),
+    "update_note": ("restore", None,
+                    "The previous note text is kept with the result."),
+    "calendar_update_event": ("restore", None,
+                              "Edit the event back in Calendar."),
+    "set_automation_enabled": ("restore", None,
+                               "Turn it back off/on the same way."),
+    "update_task_status": ("restore", None,
+                           "Move the task back to its previous status."),
+    # Cannot be undone — labelled, never silent.
+    "delete_note": ("none", None, "Deleting cannot be undone."),
+    "delete_artifact": ("none", None, "Deleting cannot be undone."),
+    "delete_automation": ("none", None, "Deleting cannot be undone."),
+    "delete_life_entry": ("none", None, "Deleting cannot be undone."),
+    "calendar_delete_event": ("none", None,
+                              "Deleting cannot be undone."),
+    "write_file": ("none", None,
+                   "File writes are not automatically undoable; "
+                   "check the file before relying on it."),
+    "edit_file": ("none", None,
+                  "File edits are not automatically undoable."),
+    "run_bash": ("none", None,
+                 "Shell commands cannot be undone automatically."),
+    "execute_code": ("none", None,
+                     "Code that ran cannot be undone automatically."),
+    "git_commit": ("none", None,
+                   "A commit is undone with git, not from here."),
+    "generate_image": ("none", None,
+                       "The image was created and may have cost "
+                       "budget; delete it from Media if unwanted."),
+    "render_motion_scene": ("none", None,
+                            "The video was created and may have cost "
+                            "budget; delete it from Media if unwanted."),
+    "speak_text": ("none", None,
+                   "The speech file was created; delete it from "
+                   "Media if unwanted."),
+    "email_create_draft": ("none", None,
+                           "Delete the draft in Email if unwanted; "
+                           "it was not sent."),
+    "create_eval_task": ("none", None,
+                         "Delete the eval task if unwanted; it is "
+                         "unapproved and has not run."),
+    "diary_write": ("none", None,
+                    "Diary entries stay in the agent diary."),
+}
+
+# Delete routes per tool (owner-scoped HTTP API, same paths the
+# activity card already used for the P9 creates).
+_DELETE_PATHS = {
+    "calendar_create_event": "/calendar/events/{id}",
+    "create_note": "/quick-notes/{id}",
+    "create_artifact": "/artifacts/{id}",
+    "create_automation": "/automations/{id}",
+    "add_life_entry": "/life/entries/{id}",
+    "memory_save": "/memory/{id}",
+    "publish_artifact": "/distribution/pages/{id}",
+    "create_project": "/projects/{id}",
+    "create_goal": "/goals/{id}",
+    "create_task": "/tasks/{id}",
+}
+
+
+def _dig(result: dict[str, Any], dotted: str) -> Any:
+    value: Any = result
+    for part in dotted.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value
+
+
+def undo_descriptor(tool_name: str,
+                    result: Any) -> dict[str, Any] | None:
+    """Undo descriptor for one successful mutating result, else None.
+
+    Read-only/unknown tools and error results get None. A delete-kind
+    tool whose result carries no id degrades to an honest ``none``
+    rather than offering a broken Undo button.
+    """
+    spec = UNDO_SPECS.get(tool_name)
+    if spec is None or not isinstance(result, dict):
+        return None
+    if result.get("error"):
+        return None
+    kind, locator, reason = spec
+    if kind == "delete":
+        created_id = _dig(result, locator or "")
+        template = _DELETE_PATHS.get(tool_name)
+        if created_id and template:
+            return {"kind": "delete",
+                    "path": template.format(
+                        id=quote(str(created_id), safe="")),
+                    "label": "Undo"}
+        return {"kind": "none",
+                "reason": "Undo is not available for this result."}
+    if kind == "restore":
+        return {"kind": "restore", "reason": reason or ""}
+    return {"kind": "none", "reason": reason or "This cannot be undone."}

@@ -5813,3 +5813,63 @@ sheets + rename, undo, selection sum/average. CSV/XLSX import
 round-trip (XLSX keeps formulas/formats/widths/sheets; CSV computed
 values). Document export never emits raw workbook JSON. No AI needed.
 Counts 729/4/0, local only, no push; coordinator merges.
+## Phase 10 P10-AGENT — agent-live coverage + reliability (2026-12-13, branch `p10-agent` off `93237838`)
+
+Audit of P9-AGENT-LIVE (48 tools) found: sheet/slides/chart/react/figure
+artifacts not agent-creatable; existing work not readable/updatable/
+deletable by the agent; no projects/goals/tasks tools; undo only in the
+frontend for a few creates (other mutating tools silently had none);
+chat approval gate covered only calendar-delete/publish/spend;
+weaker models dead-ended on malformed directives/arguments; id-taking
+tools offered alone (model cannot find the id).
+
+Built (62 tools, counts 729/4/0, 4 Partials stay, email still NO send
+tool, no i18n, flagged items untouched):
+
+- **Coverage:** `create_artifact` accepts all 11 artifact types with the
+  HTTP route's validators (react/figure/chart refused when invalid);
+  new `get_artifact`, `update_artifact` (new version, previous kept),
+  `delete_artifact`, `update_note`, `delete_note`,
+  `set_automation_enabled`, `delete_automation`, `delete_life_entry`,
+  `list_projects`, `create_project`, `list_goals_tasks`, `create_goal`,
+  `create_task`, `update_task_status` — all owner-scoped, reads
+  allow-tier, writes ask-tier. +2 routes `DELETE /api/goals/{id}`
+  (tasks detach) and `DELETE /api/tasks/{id}` so agent-created
+  goals/tasks have a real Undo (routes 1294→1296, §13.2 rows + pins).
+- **Approval consistency:** `CHAT_APPROVAL_TOOLS` = every delete +
+  publish + spend + automation on/off (schedule/spend). Ordinary
+  creates/updates run live with undo.
+- **Weaker-model robustness:** structured-fallback parser repairs
+  trailing commas, single quotes, arguments-as-string, args/parameters
+  aliases, json fence, missing closing fence, bare directive (tool
+  must still be offered; prose JSON never swallowed); compact fallback
+  instruction (schema shorthand, required marked, concrete example);
+  one bounded repair round when a directive attempt is unrepairable;
+  native argument JSON parsed tolerantly; executor argument repair
+  (string numbers/booleans, enum case, single-value lists, unknown
+  keys dropped — every repair reported in the result); validation
+  errors name expected arguments and teach the retry; id-taking tools
+  offered with their list companion; verb+adjective+noun routing
+  ("delete my morning automation").
+- **Undo + progress:** `tools/undo.py` — every mutating tool declares
+  delete/restore/none-with-reason (coverage test pins it to the
+  registry); executor attaches `data.undo`; activity card prefers the
+  server descriptor and labels "Can't undo — reason" plainly; long
+  runs show elapsed/"Still working" progress. New-tool activity labels
+  + result cards.
+- **Measurement:** tool-necessity eval 78→94 cases (+16 P10, publish
+  allowed-set gains its list companion).
+
+Evidence (mock/fixture only, no live-provider claim): new
+`tests/test_p10_agent_live.py` 13 passed (failing-first); neighbours
+p9/permission-matrix/result-schemas/necessity 43 passed + 1 pin fixed
+then necessity+capability 51 passed; p3-21/p3-59 tool-surface/audit
+4 passed; executor/response-events/docs-drift 53 passed + route pin
+fixed then docs-drift green. Count pins updated with review notes
+(48→62 tools, audit keep 59/flag 3, eval 94).
+
+Leftovers: live-provider/local-model legs unexercised (no keys/device);
+write_file/edit_file/run_bash/execute_code undo stays honest-none
+(no file-restore snapshot in the tool path); restore-kind undo is
+labelled, not one-click (previous state kept/named). Coordinator
+merges; nothing pushed.

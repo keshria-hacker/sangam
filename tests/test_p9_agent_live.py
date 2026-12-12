@@ -138,7 +138,7 @@ def test_feature_tools_registered_everywhere():
 
     names = set(registry.list_all())
     assert names >= NEW_TOOLS
-    assert len(names) == 48  # 28 + P9-AGENT-LIVE 20
+    assert len(names) == 62  # 28 + P9-AGENT-LIVE 20 + P10-AGENT 14
     # Every surface knows every tool — no passthrough leak, no missing tier.
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
@@ -153,7 +153,7 @@ def test_feature_tools_registered_everywhere():
         assert registry.get(tool).read_only is False, tool
         assert registry.get(tool).requires_confirmation is True, tool
     audit = audit_tool_surface()
-    assert audit["counts"] == {"registered": 48, "keep": 45, "flag": 3,
+    assert audit["counts"] == {"registered": 62, "keep": 59, "flag": 3,
                                 "unreviewed": 0}
 
 
@@ -189,7 +189,11 @@ def test_explicit_feature_requests_route_to_exactly_one_tool():
         guidance = SimpleNamespace(mode="conversational", intent=None)
         decision = capability_decide(prompt, enabled, guidance)
         offered = [t.name for t in decision.filtered_tools]
-        assert offered == [tool], (prompt, offered)
+        # P10-AGENT: publish_artifact is offered with its list
+        # companion (the model must find the artifact id first).
+        expected = ([tool, "list_artifacts"]
+                    if tool == "publish_artifact" else [tool])
+        assert offered == expected, (prompt, offered)
     # Signalless prompt offers none of the new tools.
     guidance = SimpleNamespace(mode="conversational", intent=None)
     decision = capability_decide("Tell me a short story about a river",

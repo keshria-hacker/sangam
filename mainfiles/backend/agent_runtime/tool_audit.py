@@ -1,10 +1,11 @@
 """agent_runtime/tool_audit.py — pi "four built-in tools only" design check (P3-59).
 
 pi ships exactly four built-in tools (read / bash / edit / write) in
-``pi-coding-agent``; everything else is an extension. Sangam ships 48
+``pi-coding-agent``; everything else is an extension. Sangam ships 62
 registered built-ins (13 at P3-59; P7-8/9/10 added calendar, email
 and programmatic tools; P8-CODE-1 typed git tools and P8-AGENT-2
-ask_user/wait_timer/diary_write; P9-AGENT-LIVE feature tools x20) (P3-21 count pin). This module is the design
+ask_user/wait_timer/diary_write; P9-AGENT-LIVE feature tools x20;
+P10-AGENT feature tools x14) (P3-21 count pin). This module is the design
 check, not a deletion spree (D-P59-4): it enumerates the registered
 tools, classifies each against pi's four, and returns a per-tool
 verdict — ``keep`` with the reason, or ``flag`` as a candidate for
@@ -125,6 +126,36 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                         "P9-AGENT-LIVE eval tasks read"),
     "create_eval_task": ("other", "keep",
                          "P9-AGENT-LIVE eval task create, unapproved, ask-tier"),
+    # P10-AGENT: read/update/delete existing work + projects/goals/
+    # tasks; deletes ask-tier + chat-approval-gated.
+    "get_artifact": ("other", "keep",
+                     "P10-AGENT artifact content read, owner-scoped"),
+    "update_artifact": ("other", "keep",
+                        "P10-AGENT artifact new-version write, ask-tier"),
+    "delete_artifact": ("other", "keep",
+                        "P10-AGENT artifact delete, ask-tier + chat gate"),
+    "update_note": ("other", "keep",
+                    "P10-AGENT quick-note update, ask-tier"),
+    "delete_note": ("other", "keep",
+                    "P10-AGENT quick-note delete, ask-tier + chat gate"),
+    "set_automation_enabled": ("other", "keep",
+                               "P10-AGENT automation on/off, ask-tier + chat gate"),
+    "delete_automation": ("other", "keep",
+                          "P10-AGENT automation delete, ask-tier + chat gate"),
+    "delete_life_entry": ("other", "keep",
+                          "P10-AGENT life entry delete, ask-tier + chat gate"),
+    "list_projects": ("other", "keep",
+                      "P10-AGENT projects read, owner-scoped"),
+    "create_project": ("other", "keep",
+                       "P10-AGENT project create, ask-tier"),
+    "list_goals_tasks": ("other", "keep",
+                         "P10-AGENT goals/tasks read, owner-scoped"),
+    "create_goal": ("other", "keep",
+                    "P10-AGENT goal create, ask-tier"),
+    "create_task": ("other", "keep",
+                    "P10-AGENT task create, ask-tier"),
+    "update_task_status": ("other", "keep",
+                           "P10-AGENT task status write, ask-tier"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "

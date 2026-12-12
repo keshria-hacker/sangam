@@ -563,6 +563,11 @@ CHAT_APPROVAL_TOOLS = frozenset({
     "calendar_delete_event",  # delete
     "publish_artifact",  # publish (external)
     "speak_text", "generate_image", "render_motion_scene",  # spend
+    # P10-AGENT: every delete + turning an automation on/off
+    # (schedule/spend) waits for the same Allow. Ordinary creates/
+    # updates run live with undo; email still has no send tool.
+    "delete_note", "delete_artifact", "delete_automation",
+    "delete_life_entry", "set_automation_enabled",
 })
 
 
@@ -705,6 +710,7 @@ async def stream_response_events(
     collected_text = ""
     collected_reasoning = ""
     tool_round = 0
+    fallback_repair_used = False  # P10-AGENT: one bounded repair round
     current_messages = messages
     standard_tools = claude_native or deepseek_native or local_tools or bool(
         model_info and model_info.capabilities and model_info.capabilities.tools
@@ -885,6 +891,32 @@ async def stream_response_events(
                 }
                 finish = FinishReason.TOOL
                 collected_text = cleaned
+            elif (not fallback_repair_used
+                    and tool_round < MAX_TOOL_ROUNDS - 1
+                    and "sangam-tool" in collected_text):
+                # P10-AGENT: the model tried a directive but it could
+                # not be read even after syntactic repair. Give it ONE
+                # bounded repair round with the exact format restated,
+                # instead of a dead end. The malformed block was never
+                # shown to the user (fallback text is withheld).
+                fallback_repair_used = True
+                if usage:
+                    yield builder.usage(usage)
+                current_messages = [
+                    *current_messages,
+                    {"role": "assistant", "content": collected_text},
+                    {"role": "user", "content": (
+                        "[Your sangam-tool block could not be read. "
+                        "Reply with exactly one block like:\n"
+                        "```sangam-tool\n"
+                        '{"tool": "<tool name>", "arguments": {...}}\n'
+                        "```\nValid JSON only: double quotes, no "
+                        "trailing commas, numbers unquoted, exactly "
+                        "the argument names listed.]")},
+                ]
+                collected_text = ""
+                tool_round += 1
+                continue
             else:
                 visible = cleaned or (
                     "I couldn't do that action with this model."
@@ -926,12 +958,15 @@ async def stream_response_events(
                     continue
                 # Parse accumulated arguments string to dict
                 args_str = tc_data["function"].get("arguments", "") or "{}"
-                try:
-                    args_dict = _json.loads(args_str)
-                except _json.JSONDecodeError:
-                    args_dict = {}
-                if not isinstance(args_dict, dict):
-                    args_dict = {}
+                # P10-AGENT: weaker models emit trailing commas /
+                # single quotes in native arguments too — parse
+                # tolerantly; unparseable stays {} and validation
+                # teaches the retry. Never a guessed value.
+                from backend.tools.structured_fallback import (
+                    parse_arguments_json,
+                )
+
+                args_dict = parse_arguments_json(args_str)
                 name = tc_data["function"]["name"]
                 if name not in offered_names:
                     continue
