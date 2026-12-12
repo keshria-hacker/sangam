@@ -481,6 +481,9 @@ def register_builtin_tools() -> None:
     registry.register(git_diff_tool)
     registry.register(git_log_tool)
     registry.register(git_commit_tool)
+    registry.register(ask_user_tool)
+    registry.register(wait_timer_tool)
+    registry.register(diary_write_tool)
 
 
 
@@ -1158,6 +1161,62 @@ git_commit_tool = ToolDefinition(
     handler=git_commit_handler, capabilities=["git", "file_write"],
     category="code", safety_level="caution", read_only=False,
     requires_confirmation=False)
+
+# -----------------------------------------------------------------------------
+# Agent-in-chat tools (P8-AGENT-2): ask_user, wait_timer, diary_write.
+# The agent loop intercepts these (ask_user needs a live gate the UI
+# answers; diary_write needs the running agent's identity), so the
+# handlers here are honest fallbacks for direct registry execution.
+# -----------------------------------------------------------------------------
+async def ask_user_handler(question: str, options: list[str] | None = None) -> dict[str, Any]:
+    return {"error": "ask_user only works inside a live agent run, "
+                     "where the user can answer."}
+
+
+ask_user_tool = ToolDefinition(
+    name="ask_user",
+    description="Ask the user one question and wait for their answer before continuing. Use when a decision is genuinely theirs (options optional, max 6). Do not use for things you can find out yourself.",
+    parameters={"type": "object", "properties": {
+        "question": {"type": "string"},
+        "options": {"type": "array", "items": {"type": "string"}}},
+        "required": ["question"], "additionalProperties": False},
+    handler=ask_user_handler, capabilities=["user_input"], category="general",
+    safety_level="safe", read_only=True, requires_confirmation=False)
+
+
+async def wait_timer_handler(seconds: int, reason: str = "") -> dict[str, Any]:
+    from backend.agent_depth2 import clean_timer_seconds
+    clean = clean_timer_seconds(seconds)
+    if clean is None:
+        return {"error": "seconds must be between 1 and 300"}
+    await asyncio.sleep(clean)
+    return {"ok": True, "waited_seconds": clean, "reason": reason}
+
+
+wait_timer_tool = ToolDefinition(
+    name="wait_timer",
+    description="Wait (pause) for a number of seconds, 1-300, then continue. For pacing or letting something settle — not a scheduler; use automations for long waits.",
+    parameters={"type": "object", "properties": {
+        "seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+        "reason": {"type": "string", "default": ""}},
+        "required": ["seconds"], "additionalProperties": False},
+    handler=wait_timer_handler, capabilities=["timer"], category="general",
+    safety_level="safe", read_only=True, requires_confirmation=False)
+
+
+async def diary_write_handler(title: str, body: str = "") -> dict[str, Any]:
+    return {"error": "diary_write only works inside a saved agent's run."}
+
+
+diary_write_tool = ToolDefinition(
+    name="diary_write",
+    description="Write a note into your own diary (your persistent home). Future runs of this agent will see it. Use for decisions, learnings and state worth keeping.",
+    parameters={"type": "object", "properties": {
+        "title": {"type": "string"},
+        "body": {"type": "string", "default": ""}},
+        "required": ["title"], "additionalProperties": False},
+    handler=diary_write_handler, capabilities=["agent_diary"], category="general",
+    safety_level="safe", read_only=False, requires_confirmation=False)
 
 # Auto-register on import
 register_builtin_tools()

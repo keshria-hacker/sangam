@@ -227,6 +227,12 @@ _SHORTCUT_ACTION_IDS = frozenset({
     "switch-model", "copy-last", "regenerate", "toggle-theme",
     "toggle-web-search", "shortcuts-help", "focus-composer",
     "toggle-format-bar", "edit-last-prompt", "export-chat", "side-chat",
+    # P8-AGENT-2 breadth (35 actions; mirrors shared/shortcuts.js).
+    "tab-1", "tab-2", "tab-3", "tab-4", "tab-5", "next-tab", "prev-tab",
+    "close-tab", "open-agents", "open-skills", "open-library",
+    "open-knowledge", "open-code", "open-home", "focus-search",
+    "stop-generation", "attach-file", "voice-input", "scroll-top",
+    "scroll-bottom",
 })
 _SHORTCUT_MODIFIERS = ("ctrl", "alt", "shift")  # canonical order; meta is an alias for ctrl
 _RESERVED_BINDINGS = frozenset({

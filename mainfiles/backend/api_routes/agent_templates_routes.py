@@ -68,6 +68,7 @@ async def list_agent_templates(division: str | None = None, current_user=Depends
         "testing",
         "security",
         "research",
+        "specialist",
     ):
         raise HTTPException(status_code=422, detail="Unknown division")
     return [template_to_dict(t) for t in list_templates(division)]

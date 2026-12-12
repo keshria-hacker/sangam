@@ -27,7 +27,8 @@ const BUILTINS = [
 ];
 
 const ALL_TOOLS = ['web_search', 'read_file', 'list_files', 'write_file', 'edit_file',
-  'run_bash', 'execute_code', 'code_map', 'generate_image'];
+  'run_bash', 'execute_code', 'code_map', 'generate_image',
+  'ask_user', 'wait_timer', 'diary_write'];
 
 let modelsCache = null;
 let modelsPartialProviders = [];
@@ -197,6 +198,170 @@ function wireRouteImport(bodyEl) {
   });
 }
 
+/** P8-AGENT-2: per-agent diary (the agent's own home). */
+async function openDiary(bodyEl, agent) {
+  const wrap = bodyEl.querySelector('#hubFormWrap');
+  if (!wrap) return;
+  wrap.innerHTML = `<div class="sp-custom-section" data-diary>
+    <h4>${escapeHtml(agent.name)} — diary</h4>
+    <p class="settings-hint">Notes, decisions and run summaries. The newest
+    entries are shown to the agent at the start of each run.</p>
+    <div data-diary-list><p class="settings-hint">Loading…</p></div>
+    <form class="lib-form" data-diary-form>
+      <label>Title <input type="text" name="title" required maxlength="200"></label>
+      <label>Note <textarea name="body" rows="2" maxlength="4000"></textarea></label>
+      <button class="btn-primary btn-sm" type="submit">Add to diary</button>
+      <button class="btn-secondary btn-sm" type="button" data-diary-close>Close</button>
+    </form></div>`;
+  wrap.scrollIntoView({ block: 'nearest' });
+  const list = wrap.querySelector('[data-diary-list]');
+  const refresh = async () => {
+    try {
+      const data = await (await apiFetch(
+        `/agents/${encodeURIComponent(agent.id)}/diary`)).json();
+      const entries = data.entries || [];
+      list.innerHTML = entries.length ? entries.map((e) => `
+        <div class="lib-row"><div class="lib-row-main">
+          <strong>${escapeHtml(e.title)}</strong>
+          <span class="settings-hint">${escapeHtml(e.kind)} · ${escapeHtml(e.created_at ? new Date(e.created_at).toLocaleString() : '')}</span>
+          ${e.body ? `<span>${escapeHtml(e.body)}</span>` : ''}
+        </div>
+        <button class="btn-secondary btn-sm" data-diary-del="${escapeHtml(e.id)}"
+          aria-label="Delete diary entry">Delete</button></div>`).join('')
+        : '<p class="settings-hint">No diary entries yet. Runs add summaries here automatically.</p>';
+      list.querySelectorAll('[data-diary-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await apiFetch(`/agents/${encodeURIComponent(agent.id)}/diary/${encodeURIComponent(btn.dataset.diaryDel)}`,
+            { method: 'DELETE' });
+          refresh();
+        });
+      });
+    } catch (err) {
+      list.innerHTML = `<p class="settings-hint" role="alert">Could not load diary: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  };
+  wrap.querySelector('[data-diary-form]')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    await apiFetch(`/agents/${encodeURIComponent(agent.id)}/diary`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: form.title.value.trim(),
+                             body: form.body.value, kind: 'note' }),
+    });
+    form.reset();
+    refresh();
+  });
+  wrap.querySelector('[data-diary-close]')?.addEventListener('click',
+    () => { wrap.innerHTML = ''; });
+  refresh();
+}
+
+/** P8-AGENT-2: skill graph, registry freshness, per-model skill
+ *  bindings, dry-route preview and two-axis code review. Plain,
+ *  grouped text — the graph is readable without a canvas. */
+function wireDepthPanel(bodyEl) {
+  const panel = bodyEl.querySelector('#hubDepth');
+  if (!panel) return;
+  const out = panel.querySelector('[data-depth-result]');
+  const show = (text) => { out.textContent = text; };
+
+  panel.querySelector('[data-depth-graph]')?.addEventListener('click', async () => {
+    try {
+      const g = await (await apiFetch('/agents/skill-graph')).json();
+      const byKind = {};
+      (g.nodes || []).forEach((n) => {
+        (byKind[n.kind] = byKind[n.kind] || []).push(
+          n.label + (n.kind === 'skill' && !n.installed ? ' (missing)' : ''));
+      });
+      const lines = Object.entries(byKind).map(
+        ([kind, labels]) => `${kind}s (${labels.length}): ${labels.join(', ')}`);
+      lines.push(`connections: ${(g.edges || []).length}`);
+      if (g.missing_skills?.length) {
+        lines.push(`bound but not installed: ${g.missing_skills.join(', ')}`);
+      }
+      show(lines.join('\n') || 'No skills, agents or bindings yet.');
+    } catch (err) { show(err?.message || String(err)); }
+  });
+
+  const freshness = async (refresh) => {
+    try {
+      const r = await (await apiFetch(
+        refresh ? '/agents/registry-freshness/refresh'
+                : '/agents/registry-freshness',
+        refresh ? { method: 'POST' } : undefined)).json();
+      const lines = [`${r.skills_loaded} skills loaded · checked ${new Date(r.checked_at).toLocaleTimeString()} (${r.scope})`];
+      (r.packs || []).forEach((pk) => lines.push(
+        `${pk.name}: v${pk.version}${pk.pinned_version ? ` (pinned ${pk.pinned_version})` : ' (unpinned)'}`
+        + `${pk.enabled ? ' · on' : ' · off'} · ${pk.skill_count} skills`
+        + (pk.update_available ? ' · UPDATE AVAILABLE' : '')));
+      if (r.bound_missing_skills?.length) {
+        lines.push(`bound but missing: ${r.bound_missing_skills.join(', ')}`);
+      }
+      lines.push(r.fresh ? 'Everything is fresh.' : 'See updates/missing above — applying them is your choice in Skills.');
+      show(lines.join('\n'));
+    } catch (err) { show(err?.message || String(err)); }
+  };
+  panel.querySelector('[data-depth-fresh]')?.addEventListener('click',
+    () => freshness(false));
+  panel.querySelector('[data-depth-refresh]')?.addEventListener('click',
+    () => freshness(true));
+
+  panel.querySelector('[data-model-skills-form]')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    try {
+      const data = await (await apiFetch('/agents/model-skills', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model_id: form.model_id.value.trim(),
+          skill_names: form.skill_names.value.split(',')
+            .map((x) => x.trim()).filter(Boolean),
+        }),
+      })).json();
+      show(`Model ${data.model_id} now binds: ${data.skill_names.join(', ') || '(none)'}. `
+        + 'Agent runs on this model get these skills too.');
+    } catch (err) { show(err?.message || String(err)); }
+  });
+
+  panel.querySelector('[data-dry-route-form]')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const task = ev.target.task.value.trim();
+    if (!task) return;
+    try {
+      const data = await (await apiFetch('/agents/route/dry-run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task }),
+      })).json();
+      const w = data.would_run;
+      show(w ? `Would run: ${w.agent_name} on ${w.model_id || 'default model'} `
+        + `(${w.approval_policy}, up to ${w.max_steps} steps)\n`
+        + `tools: ${w.tools.join(', ') || 'none'}\n`
+        + `skills: ${w.skills_applied.join(', ') || 'none'}`
+        + (w.skills_missing.length ? ` · missing: ${w.skills_missing.join(', ')}` : '')
+        + `\nknowledge sources: ${w.knowledge_sources} · diary entries: ${w.diary_entries_used}`
+        + '\nPreview only — nothing was run.'
+        : 'No agent matches yet — add tags or skills to your agents.');
+    } catch (err) { show(err?.message || String(err)); }
+  });
+
+  panel.querySelector('[data-two-axis-form]')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    show('Reviewing on both axes…');
+    try {
+      const data = await (await apiFetch('/agents/code-review/two-axis', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diff: form.diff.value, spec: form.spec.value,
+                               standards: form.standards.value }),
+      })).json();
+      show(`Standards verdict: ${data.standards.verdict || 'not stated'}\n`
+        + `${data.standards.findings}\n\n`
+        + `Spec verdict: ${data.spec.verdict || 'not stated'}\n`
+        + `${data.spec.findings}\n\n${data.note}`);
+    } catch (err) { show(err?.message || String(err)); }
+  });
+}
+
 export async function renderAgentHub(bodyEl) {
   bodyEl.innerHTML = `
     <div class="agent-hub">
@@ -271,6 +436,44 @@ export async function renderAgentHub(bodyEl) {
         </form>
         <div data-delegate-runs><p class="settings-hint">Loading delegated tasks…</p></div>
       </div>
+      <div class="sg-panel" id="hubDepth">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Skills &amp; routing</h4></div>
+        <details><summary>Skill graph, freshness, model skills, dry-route, two-axis review</summary>
+        <p class="settings-hint">See how skills, packs, agents and models connect;
+        check the local skill registry is fresh; bind skills to a model;
+        preview who would run a task; or review a change on two axes
+        (Standards vs Spec, judged separately).</p>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" type="button" data-depth-graph>Skill graph</button>
+          <button class="btn-secondary btn-sm" type="button" data-depth-fresh>Check freshness</button>
+          <button class="btn-secondary btn-sm" type="button" data-depth-refresh>Reload registry &amp; check</button>
+        </div>
+        <form class="lib-form" data-model-skills-form>
+          <label>Model id <input type="text" name="model_id" required maxlength="128"
+            placeholder="e.g. gpt-4o"></label>
+          <label>Skills for this model (comma separated)
+            <input type="text" name="skill_names" maxlength="500"
+              placeholder="debugging, api-design"></label>
+          <button class="btn-secondary btn-sm" type="submit">Bind skills to model</button>
+        </form>
+        <form class="lib-form" data-dry-route-form>
+          <label>Preview a task (runs nothing)
+            <input type="text" name="task" required maxlength="2000"
+              placeholder="e.g. review my API design"></label>
+          <button class="btn-secondary btn-sm" type="submit">Dry-route preview</button>
+        </form>
+        <form class="lib-form" data-two-axis-form>
+          <label>Change to review (diff or code)
+            <textarea name="diff" rows="4" required maxlength="60000"></textarea></label>
+          <label>Specification (what it should do)
+            <textarea name="spec" rows="2" required maxlength="8000"></textarea></label>
+          <label>Codebase standards (optional)
+            <textarea name="standards" rows="2" maxlength="8000"></textarea></label>
+          <button class="btn-secondary btn-sm" type="submit">Two-axis review</button>
+        </form>
+        <pre class="settings-hint" role="status" data-depth-result style="white-space:pre-wrap"></pre>
+        </details>
+      </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h4 class="sg-panel-title">Built-in agents</h4></div>
         <div class="hub-grid" id="hubBuiltins"></div>
@@ -286,6 +489,7 @@ export async function renderAgentHub(bodyEl) {
             <option value="testing">Testing</option>
             <option value="security">Security</option>
             <option value="research">Research</option>
+            <option value="specialist">Specialists (health, finance, legal, GIS…)</option>
           </select>
         </label>
       </div>
@@ -307,6 +511,7 @@ export async function renderAgentHub(bodyEl) {
 
   wireDelegatePanel(bodyEl);
   wireRouteImport(bodyEl);
+  wireDepthPanel(bodyEl);
   // Built-ins
   const bi = bodyEl.querySelector('#hubBuiltins');
   bi.innerHTML = BUILTINS.map((b) => `
@@ -617,7 +822,7 @@ async function loadMine(bodyEl) {
     }
     wrap.innerHTML = agents.map((a) => `
       <div class="hub-card" data-id="${escapeHtml(a.id)}">
-        <div class="hub-card-head"><i class="fa-solid fa-robot"></i><strong>${escapeHtml(a.name)}</strong></div>
+        <div class="hub-card-head"><span class="hub-avatar" data-avatar-color="${escapeHtml(a.avatar_color || 'slate')}" aria-hidden="true">${escapeHtml(a.avatar_initials || a.name.slice(0, 2).toUpperCase())}</span><strong>${escapeHtml(a.name)}</strong>${a.share_visibility === 'link' ? ' <span class="settings-hint">shared by link</span>' : ''}</div>
         <p>${escapeHtml(a.description || 'No description.')}</p>
         <div class="hub-tools">${(a.tool_names || []).map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
         <div class="settings-hint">${escapeHtml(a.approval_policy || 'default')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}${a.mcp_enabled ? ' · <span data-mcp-badge>MCP server on</span>' : ''} · v${a.config_version || 1}</div>
@@ -631,6 +836,8 @@ async function loadMine(bodyEl) {
           <button class="btn-secondary btn-sm" data-act="duplicate">Duplicate</button>
           <button class="btn-secondary btn-sm" data-act="export">Export</button>
           <button class="btn-secondary btn-sm" data-act="history">History</button>
+          <button class="btn-secondary btn-sm" data-act="diary">Diary</button>
+          <button class="btn-secondary btn-sm" data-act="share">${a.share_visibility === 'link' ? 'Sharing on' : 'Share'}</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`).join('');
@@ -708,6 +915,36 @@ async function loadMine(bodyEl) {
           showToast({ type: 'success', title: `Restored version ${pick.version}` });
           await loadMine(bodyEl);
         } catch (e) { showToast({ type: 'error', title: 'History failed', message: e?.message }); }
+      });
+      card.querySelector('[data-act="diary"]')?.addEventListener('click', async () => {
+        const agent = agents.find((x) => x.id === id);
+        openDiary(bodyEl, agent);
+      });
+      card.querySelector('[data-act="share"]')?.addEventListener('click', async () => {
+        const agent = agents.find((x) => x.id === id);
+        const turningOn = agent.share_visibility !== 'link';
+        const ok = await showConfirmDialog({
+          title: turningOn ? `Share "${agent.name}" by link?` : `Stop sharing "${agent.name}"?`,
+          message: turningOn
+            ? 'Anyone with the link sees a read-only card (name, description, avatar, suggested tasks). Your instructions, tools and skills stay private.'
+            : 'The link stops working immediately.',
+          confirmLabel: turningOn ? 'Share by link' : 'Stop sharing',
+        });
+        if (!ok) return;
+        try {
+          const data = await (await apiFetch(`/agents/${encodeURIComponent(id)}/share`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ visibility: turningOn ? 'link' : 'private' }),
+          })).json();
+          if (turningOn && data.share_path) {
+            await navigator.clipboard.writeText(
+              `${window.location.origin}${data.share_path}`).catch(() => {});
+            showToast({ type: 'success', title: 'Share link copied' });
+          } else {
+            showToast({ type: 'success', title: 'Sharing off — link revoked' });
+          }
+          await loadMine(bodyEl);
+        } catch (e) { showToast({ type: 'error', title: 'Share failed', message: e?.message }); }
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         const approvedDelete = await showConfirmDialog({
@@ -812,6 +1049,22 @@ async function openForm(bodyEl, agent) {
         <option value="always_ask"${agent?.approval_policy === 'always_ask' ? ' selected' : ''}>Always ask (approve every tool)</option>
       </select></label>
       <label>Cost budget (USD, 0 = no limit)<input type="number" name="cost_budget" min="0" max="100" step="0.01" value="${agent?.cost_budget || 0}" class="provider-key-input"></label>
+      <fieldset class="hub-tools-field"><legend>Look &amp; voice</legend>
+        <label>Avatar initials<input type="text" name="avatar_initials" maxlength="2"
+          value="${escapeHtml(agent?.avatar_initials || '')}" class="provider-key-input"
+          placeholder="Auto from name"></label>
+        <label>Avatar colour<select name="avatar_color" class="provider-key-input">
+          ${['slate', 'teal', 'amber', 'rose', 'indigo', 'green', 'stone'].map((c) =>
+            `<option value="${c}"${(agent?.avatar_color || 'slate') === c ? ' selected' : ''}>${c}</option>`).join('')}
+        </select></label>
+        <label>Background<select name="background" class="provider-key-input">
+          ${['plain', 'soft', 'grid', 'dots', 'lines'].map((b) =>
+            `<option value="${b}"${(agent?.background || 'plain') === b ? ' selected' : ''}>${b}</option>`).join('')}
+        </select></label>
+        <label>Voice (optional)<input type="text" name="voice_id" maxlength="64"
+          value="${escapeHtml(agent?.voice_id || '')}" class="provider-key-input"
+          placeholder="Voice name for read-aloud, e.g. en-US-AriaNeural"></label>
+      </fieldset>
       <fieldset class="hub-tools-field"><legend>MCP server</legend>
         <label class="popover-check"><input type="checkbox" name="mcp_enabled" data-mcp-toggle${agent?.mcp_enabled ? ' checked' : ''}> <span>Expose this agent as an MCP server</span></label>
         <p class="settings-hint">When on, MCP clients (e.g. Claude Desktop) can list and call this agent's tools at the endpoint below, with your Sangam sign-in. When off, the endpoint answers 404 and never runs the agent.</p>
@@ -938,6 +1191,10 @@ async function openForm(bodyEl, agent) {
       cost_budget: parseFloat(fd.get('cost_budget')) || 0,
       mcp_enabled: fd.get('mcp_enabled') === 'on',
       skill_names: fd.getAll('skill'),
+      avatar_initials: fd.get('avatar_initials') || null,
+      avatar_color: fd.get('avatar_color') || null,
+      background: fd.get('background') || null,
+      voice_id: fd.get('voice_id') || null,
       tags: (fd.get('tags') || '').split(',').map((s) => s.trim()).filter(Boolean),
       suggested_prompts: (fd.get('suggested_prompts') || '')
         .split('\n').map((s) => s.trim()).filter(Boolean),

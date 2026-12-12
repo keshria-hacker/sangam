@@ -138,6 +138,19 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE custom_agents ADD COLUMN suggested_prompts TEXT",
             "config_version":
                 "ALTER TABLE custom_agents ADD COLUMN config_version INTEGER NOT NULL DEFAULT 1",
+            # P8-AGENT-2 workspace-agent shape.
+            "avatar_initials":
+                "ALTER TABLE custom_agents ADD COLUMN avatar_initials VARCHAR(4)",
+            "avatar_color":
+                "ALTER TABLE custom_agents ADD COLUMN avatar_color VARCHAR(16)",
+            "background":
+                "ALTER TABLE custom_agents ADD COLUMN background VARCHAR(32)",
+            "voice_id":
+                "ALTER TABLE custom_agents ADD COLUMN voice_id VARCHAR(64)",
+            "share_visibility":
+                "ALTER TABLE custom_agents ADD COLUMN share_visibility VARCHAR(16) NOT NULL DEFAULT 'private'",
+            "share_token":
+                "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(48)",
         },
         "agent_runs": {
             "agent_id":

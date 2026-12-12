@@ -156,7 +156,8 @@ Rules:
 
 CODE_AGENT_TOOLS = ["list_files", "read_file", "write_file", "edit_file",
                     "run_bash", "execute_code", "web_search", "code_map",
-                    "git_status", "git_diff", "git_log", "git_commit"]
+                    "git_status", "git_diff", "git_log", "git_commit",
+                    "ask_user", "wait_timer"]
 
 # P8-CODE-1 Plan mode: read-only tools only — write/bash/execute/commit
 # are not offered at all, so the turn contract refuses them even if the
@@ -168,6 +169,7 @@ PERMISSION_MODES = ("ask", "plan", "accept-edits", "auto", "bypass")
 
 CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "code_map", "render_motion_scene",
+                    "ask_user", "wait_timer", "diary_write",
                     "calendar_list_events", "calendar_create_event",
                     "calendar_update_event", "calendar_delete_event",  # P7-8
                     "email_list_messages", "email_read_message",
@@ -511,7 +513,11 @@ async def run_agent(task: str, model_id: str, db: Any,
                     deferred_tools: bool = False,
                     steering_source: Any = None,
                     # P8-CODE-2: accept-edits/auto classifier modes.
-                    permission_mode: str = "ask"):
+                    permission_mode: str = "ask",
+                    # P8-AGENT-2: async (title, body) -> dict diary
+                    # writer for the running saved agent, or None.
+                    # diary_write without it is an honest error.
+                    diary_writer: Any = None):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -1067,6 +1073,134 @@ async def run_agent(task: str, model_id: str, db: Any,
                     "content": json.dumps({"error": str(exc)}),
                 })
                 loop_detector.record(fname, {"_unparseable": str(raw_args)[:200]})
+                continue
+            # P8-AGENT-2 agent-in-chat tools, intercepted by the loop:
+            # ask_user needs a live gate the UI answers, wait_timer is
+            # a bounded pause, diary_write needs the running agent's
+            # identity (diary_writer). None of them touch the
+            # workspace, so they sit before the policy gate; the
+            # read-only tier still refuses diary_write.
+            if fname in ("ask_user", "wait_timer", "diary_write"):
+                import asyncio as _asyncio
+                import uuid as _uuid
+
+                def _tool_reply(payload: dict) -> None:
+                    messages.append({
+                        "role": "tool", "tool_call_id": _field(tc, "id", ""),
+                        "name": fname, "content": json.dumps(payload)})
+
+                if fname == "wait_timer":
+                    from .agent_depth2 import clean_timer_seconds
+                    seconds = clean_timer_seconds(fargs.get("seconds"))
+                    if seconds is None:
+                        yield AgentStep(kind="tool_result",
+                                        content='{"error": "seconds must be 1-300"}',
+                                        tool_name=fname)
+                        _tool_reply({"error": "seconds must be between 1 and 300"})
+                        continue
+                    yield AgentStep(kind="tool_call",
+                                    content=f"wait_timer({seconds}s)",
+                                    tool_name=fname, tool_args=fargs)
+                    await _asyncio.sleep(seconds)
+                    result = {"ok": True, "waited_seconds": seconds,
+                              "reason": str(fargs.get("reason") or "")[:200]}
+                    yield AgentStep(kind="tool_result",
+                                    content=json.dumps(result), tool_name=fname)
+                    _tool_reply(result)
+                    tools_executed += 1
+                    continue
+                if fname == "diary_write":
+                    if diary_writer is None:
+                        detail = ("diary_write only works inside a saved "
+                                  "agent's run.")
+                    elif approval_policy == "read_only":
+                        detail = "Read-only agents cannot write diary entries."
+                    else:
+                        detail = ""
+                    if detail:
+                        yield AgentStep(kind="tool_result",
+                                        content=json.dumps({"error": detail}),
+                                        tool_name=fname)
+                        _tool_reply({"error": detail})
+                        continue
+                    title = str(fargs.get("title") or "").strip()[:200]
+                    if not title:
+                        yield AgentStep(kind="tool_result",
+                                        content='{"error": "title is required"}',
+                                        tool_name=fname)
+                        _tool_reply({"error": "title is required"})
+                        continue
+                    yield AgentStep(kind="tool_call",
+                                    content=f"diary_write({title})",
+                                    tool_name=fname, tool_args=fargs)
+                    try:
+                        result = await diary_writer(
+                            title, str(fargs.get("body") or "")[:4000])
+                    except Exception as exc:  # noqa: BLE001
+                        result = {"error": f"Diary write failed: {exc}"}
+                    yield AgentStep(kind="tool_result",
+                                    content=json.dumps(result), tool_name=fname)
+                    _tool_reply(result)
+                    tools_executed += 1
+                    continue
+                # ask_user: park on the approval gate; the answer rides
+                # back as the decision's edited_instruction (or reason).
+                question = str(fargs.get("question") or "").strip()[:1000]
+                options = [str(o)[:200] for o in (fargs.get("options") or [])
+                           if str(o).strip()][:6]
+                if not question:
+                    yield AgentStep(kind="tool_result",
+                                    content='{"error": "question is required"}',
+                                    tool_name=fname)
+                    _tool_reply({"error": "question is required"})
+                    continue
+                approval_id = f"ask-{_uuid.uuid4().hex[:12]}"
+                gate = create_approval_gate(approval_id, owner_id=user_id)
+                try:
+                    if db is not None:
+                        await record_approval_row(
+                            db, approval_id, fname, fargs, run_id=run_id)
+                    yield AgentStep(
+                        kind="approval_needed", content=question,
+                        tool_name=fname,
+                        tool_args={"question": question, "options": options},
+                        approval_id=approval_id)
+                    await _asyncio.wait_for(gate["event"].wait(),
+                                            timeout=approval_timeout)
+                except _asyncio.TimeoutError:
+                    _approval_gates.pop(approval_id, None)
+                    if db is not None:
+                        await transition_approval_row(
+                            db, approval_id, "timeout",
+                            "Question timed out (not a refusal)")
+                    yield AgentStep(
+                        kind="error",
+                        content="No answer yet — question timed out "
+                                "(not a refusal). Continue without it or "
+                                "state your assumption.",
+                        approval_id=approval_id)
+                    _tool_reply({"error": "User did not answer in time; "
+                                          "state your assumption and continue."})
+                    continue
+                except (_asyncio.CancelledError, GeneratorExit):
+                    _approval_gates.pop(approval_id, None)
+                    raise
+                finally:
+                    _approval_gates.pop(approval_id, None)
+                if not gate["decision"]:
+                    reason = gate.get("reason") or "declined to answer"
+                    _tool_reply({"error": f"User declined to answer: {reason}"})
+                    yield AgentStep(kind="tool_result",
+                                    content=f"User declined to answer: {reason}",
+                                    tool_name=fname)
+                    continue
+                answer = (gate.get("edited_instruction")
+                          or gate.get("reason") or "").strip()
+                result = {"answer": answer or "(no text — user confirmed)"}
+                yield AgentStep(kind="tool_result",
+                                content=json.dumps(result), tool_name=fname)
+                _tool_reply(result)
+                tools_executed += 1
                 continue
             # Loop detection (P3-3 circuit breaker): 5 identical
             # consecutive calls stop the run and ask the user — never

@@ -20,6 +20,11 @@ class AgentSpec:
     # Empty for ordinary specialists; set for council lenses, where the
     # method — not a costume — is what makes the seat distinct.
     method: str = ""
+    # P8-AGENT-2 grounded-lens fields: what this lens systematically
+    # misses, and the shape its answer must take. Empty for ordinary
+    # specialists; every council lens declares both.
+    blind_spot: str = ""
+    contract: str = ""
 
 
 @dataclass(frozen=True)
@@ -150,6 +155,8 @@ COUNCIL_LENSES: tuple[AgentSpec, ...] = (
         ),
         temperature=0.3,
         method="adversarial critique",
+        blind_spot="Underweights upside and the cost of doing nothing.",
+        contract="Name the strongest flaw, the evidence for it, and what would change your mind.",
     ),
     AgentSpec(
         id="builder",
@@ -161,6 +168,8 @@ COUNCIL_LENSES: tuple[AgentSpec, ...] = (
         ),
         temperature=0.5,
         method="constructive synthesis",
+        blind_spot="Underweights failure modes and maintenance cost.",
+        contract="Give the concrete build steps, the first milestone, and the riskiest assumption.",
     ),
     AgentSpec(
         id="pragmatist",
@@ -172,12 +181,89 @@ COUNCIL_LENSES: tuple[AgentSpec, ...] = (
         ),
         temperature=0.4,
         method="pragmatic feasibility",
+        blind_spot="Underweights long-term and second-order effects.",
+        contract="State cost, risk, reversibility, and the cheapest test that settles it.",
     ),
 )
 
+# P8-AGENT-2 lens library: curated breadth beyond the classic three.
+# The classic panel (COUNCIL_LENSES) is unchanged; these join it in
+# LENS_LIBRARY so a panel can be widened by profile or by name. Each
+# lens is a method with a declared blind spot and a response contract
+# — not a costume. Twelve grounded lenses is the curated set; a
+# longer roster would dilute the cross-examination, not deepen it.
+def _lens(id, role, prompt, method, blind_spot, contract, temperature=0.4):
+    return AgentSpec(id=id, role=role, system_prompt=prompt,
+                     temperature=temperature, method=method,
+                     blind_spot=blind_spot, contract=contract)
+
+
+EXTRA_LENSES: tuple[AgentSpec, ...] = (
+    _lens("historian", "Historian",
+          "You are the Historian lens. Find the closest precedent: what "
+          "happened last time something like this was tried, and which "
+          "differences actually matter?",
+          "precedent analysis",
+          "Overweights the past; novel situations have no true precedent.",
+          "Name the precedent, its outcome, and the key difference from now."),
+    _lens("user-advocate", "User Advocate",
+          "You are the User Advocate lens. Judge from the seat of the "
+          "person who must live with the result: their time, confusion, "
+          "and trust.",
+          "user-impact analysis",
+          "Underweights builder cost and technical constraint.",
+          "Name who is affected, how their day changes, and the worst moment for them."),
+    _lens("economist", "Economist",
+          "You are the Economist lens. Follow incentives and opportunity "
+          "cost: who gains, who pays, and what is given up?",
+          "incentive analysis",
+          "Underweights non-monetary values like trust and craft.",
+          "State the incentives each option creates and the opportunity cost."),
+    _lens("ethicist", "Ethicist",
+          "You are the Ethicist lens. Ask who could be harmed, whether "
+          "consent is real, and whether you would defend this in public.",
+          "harm and consent analysis",
+          "Can block good-enough options chasing perfect ones.",
+          "Name the plausible harm, who bears it, and the safeguard that answers it."),
+    _lens("systems-thinker", "Systems Thinker",
+          "You are the Systems Thinker lens. Trace feedback loops and "
+          "second-order effects: what does this change change?",
+          "feedback-loop analysis",
+          "Can spiral into speculation far from the decision.",
+          "Name the main feedback loop and the second-order effect that matters most."),
+    _lens("operator", "Operator",
+          "You are the Operator lens. Judge by running it on a bad day: "
+          "alerts, rollbacks, support load, and who gets paged.",
+          "operability analysis",
+          "Underweights first-version speed and learning value.",
+          "Describe the bad day, the rollback, and the ongoing running cost."),
+    _lens("contrarian", "Contrarian",
+          "You are the Contrarian lens. Argue the opposite of the room's "
+          "drift as strongly as it can honestly be argued.",
+          "inversion",
+          "Opposition for its own sake can waste the panel's time.",
+          "State the strongest opposite case and the evidence that would prove it."),
+    _lens("empiricist", "Empiricist",
+          "You are the Empiricist lens. Demand measurements: what data "
+          "exists, what is guessed, and what experiment settles it?",
+          "evidence audit",
+          "Underweights judgement calls data cannot settle.",
+          "Separate measured facts from guesses; name the decisive experiment."),
+    _lens("long-termist", "Long-termist",
+          "You are the Long-termist lens. Judge on the five-year horizon: "
+          "what compounds, what rots, and what becomes hard to undo?",
+          "horizon analysis",
+          "Underweights this quarter's real constraints.",
+          "State the five-year consequence and which choices become irreversible."),
+)
+
+LENS_LIBRARY: tuple[AgentSpec, ...] = COUNCIL_LENSES + EXTRA_LENSES
+
 
 def get_council_lenses() -> list[AgentSpec]:
-    return list(COUNCIL_LENSES)
+    """The full lens library. Panel profiles still default to the
+    classic three; widening is an explicit profile/member choice."""
+    return list(LENS_LIBRARY)
 
 
 TEAMS: dict[str, TeamDefinition] = {

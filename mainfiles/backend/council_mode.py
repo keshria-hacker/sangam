@@ -298,7 +298,87 @@ PANEL_PROFILES: dict[str, tuple[str, ...]] = {
     "duo-skeptic-builder": ("skeptic", "builder"),
     "duo-builder-pragmatist": ("builder", "pragmatist"),
     "duo-skeptic-pragmatist": ("skeptic", "pragmatist"),
+    # P8-AGENT-2 wider panels over the lens library.
+    "wide": ("skeptic", "builder", "pragmatist", "user-advocate",
+             "empiricist"),
+    "risk": ("skeptic", "operator", "ethicist", "historian"),
+    "strategy": ("builder", "economist", "long-termist", "contrarian"),
 }
+
+# Polarity pairs: lenses whose methods pull in opposite directions.
+# A healthy panel keeps them apart (different seats, and in a
+# multi-model route, different models) so one voice cannot quietly
+# argue both sides.
+POLARITY_PAIRS: tuple[tuple[str, str], ...] = (
+    ("skeptic", "builder"),
+    ("contrarian", "builder"),
+    ("pragmatist", "long-termist"),
+    ("economist", "ethicist"),
+    ("empiricist", "historian"),
+)
+
+
+def dry_route_preview(question: str, panel: list[Any], *,
+                      profile: str = "classic", mode: str = "full",
+                      models: list[str] | None = None,
+                      domain_seat: str | None = None) -> dict[str, Any]:
+    """Preview a council route without calling any model.
+
+    Shows the panel (method/blind spot/contract per seat), the domain
+    seat locked from the question, how seats distribute across the
+    supplied models (round-robin, polarity pairs separated onto
+    different models when at least two are supplied), and the call
+    count a real run would make. Runs nothing.
+    """
+    seat = domain_seat or lock_domain_seat(question, panel)
+    model_list = [m for m in (models or []) if str(m).strip()]
+    assignment: dict[str, str | None] = {}
+    for i, lens in enumerate(panel):
+        assignment[lens.id] = (model_list[i % len(model_list)]
+                               if model_list else None)
+    # Separate polarity pairs: if both seats landed on one model and
+    # another model exists, move the second seat to the least-loaded
+    # different model. Deterministic; reported, never silent.
+    separated: list[dict[str, Any]] = []
+    if len(model_list) >= 2:
+        for a, b in POLARITY_PAIRS:
+            if a in assignment and b in assignment \
+                    and assignment[a] == assignment[b]:
+                loads = {m: list(assignment.values()).count(m)
+                         for m in model_list}
+                target = min((m for m in model_list
+                              if m != assignment[a]),
+                             key=lambda m: (loads[m], m))
+                assignment[b] = target
+                separated.append({"pair": [a, b], "moved": b,
+                                  "to_model": target})
+    distribution: dict[str, list[str]] = {}
+    for lens_id, model in assignment.items():
+        distribution.setdefault(model or "(default model)", []).append(lens_id)
+    pairs_present = [[a, b] for a, b in POLARITY_PAIRS
+                     if a in assignment and b in assignment]
+    return {
+        "dry_run": True,
+        "question": question,
+        "profile": profile,
+        "mode": mode,
+        "domain_seat": seat,
+        "domain_seat_locked_before_analysis": True,
+        "panel": [{
+            "id": lens.id, "role": lens.role,
+            "method": getattr(lens, "method", ""),
+            "blind_spot": getattr(lens, "blind_spot", ""),
+            "contract": getattr(lens, "contract", ""),
+            "model": assignment[lens.id],
+            "base_weight": DOMAIN_BASE if lens.id == seat else BASE_WEIGHT,
+        } for lens in panel],
+        "seat_distribution": distribution,
+        "polarity_pairs": pairs_present,
+        "polarity_separations": separated,
+        "estimated_model_calls": len(panel) * 3,
+        "note": "Preview only — no model was called. A real run is "
+                "3 rounds per seat, plus enforcement re-prompts.",
+    }
 
 # Domain keyword -> lens that holds the 1.5x domain seat for it.
 DOMAIN_SEAT_KEYWORDS: dict[str, str] = {
@@ -308,6 +388,14 @@ DOMAIN_SEAT_KEYWORDS: dict[str, str] = {
     "code": "builder", "architect": "builder",
     "cost": "pragmatist", "budget": "pragmatist", "price": "pragmatist",
     "deadline": "pragmatist", "reversib": "pragmatist",
+    "user": "user-advocate", "customer": "user-advocate",
+    "ethic": "ethicist", "harm": "ethicist", "consent": "ethicist",
+    "experiment": "empiricist", "measure": "empiricist",
+    "data": "empiricist", "evidence": "empiricist",
+    "operate": "operator", "incident": "operator", "rollback": "operator",
+    "history": "historian", "precedent": "historian",
+    "incentive": "economist", "market": "economist",
+    "long-term": "long-termist", "five-year": "long-termist",
 }
 
 _STOPWORDS = {

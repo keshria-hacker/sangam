@@ -138,6 +138,12 @@ def agent_snapshot(agent) -> dict:
         "approval_policy": agent.approval_policy or "default",
         "cost_budget": float(agent.cost_budget or 0.0),
         "mcp_enabled": bool(getattr(agent, "mcp_enabled", False)),
+        # P8-AGENT-2 shape rides in snapshots/bundles; share state
+        # never does (an imported/restored agent starts private).
+        "avatar_initials": getattr(agent, "avatar_initials", None),
+        "avatar_color": getattr(agent, "avatar_color", None),
+        "background": getattr(agent, "background", None),
+        "voice_id": getattr(agent, "voice_id", None),
     }
 
 
@@ -215,6 +221,11 @@ def validate_bundle(payload, known_tools: set[str]) -> tuple[dict | None, dict]:
         "mcp_enabled": False,
         "cost_budget": cost,
     }
+    from .agent_depth2 import clean_avatar  # noqa: PLC0415 — lazy, avoids cycle
+
+    clean.update(clean_avatar(name, raw.get("avatar_initials"),
+                              raw.get("avatar_color"), raw.get("background"),
+                              raw.get("voice_id")))
     if raw.get("mcp_enabled"):
         report["warnings"].append("MCP exposure was on in the bundle; "
                                    "it stays off after import.")

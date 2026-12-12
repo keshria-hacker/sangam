@@ -3988,6 +3988,14 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .hub-card-head{display:flex; align-items:flex-start; gap:var(--space-4); font-size:var(--text-body);}
 .hub-card-head strong{min-width:0; overflow-wrap:anywhere;}
 .hub-card-head i{color:var(--accent);}
+/* P8-AGENT-2 workspace-agent avatar: initials disc, preset colours. */
+.hub-avatar{display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; font-size:var(--text-label); font-weight:600; color:var(--text-primary); background:var(--bg-elevated-2); border:1px solid var(--border-soft); flex:none;}
+.hub-avatar[data-avatar-color="teal"]{background:var(--info-soft);}
+.hub-avatar[data-avatar-color="amber"]{background:var(--warning-soft);}
+.hub-avatar[data-avatar-color="rose"]{background:var(--danger-soft);}
+.hub-avatar[data-avatar-color="indigo"]{background:var(--accent-soft);}
+.hub-avatar[data-avatar-color="green"]{background:var(--success-soft);}
+.hub-avatar[data-avatar-color="stone"]{background:var(--bg-elevated-3);}
 .hub-card p{margin:0; font-size:var(--text-meta); color:var(--text-secondary); flex:1;}
 .hub-tools{display:flex; flex-wrap:wrap; gap:var(--space-2); margin-top:auto;}
 /* D-POL-2 (R-10b): the My-agents empty state spans the grid so its text

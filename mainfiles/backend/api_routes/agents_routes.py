@@ -26,8 +26,14 @@ from ..agent_depth import (
     export_bundle, parse_json_list, route_agents, run_stats, skill_context,
     validate_bundle,
 )
+from ..agent_depth2 import (
+    DIARY_KINDS, SHARE_VISIBILITIES, clean_avatar, diary_context,
+    freshness_report, new_share_token, share_card, skill_graph,
+    two_axis_review,
+)
 from ..models import (
-    AgentRun, CustomAgent, CustomAgentKnowledgeSource, CustomAgentVersion,
+    AgentRun, CustomAgent, CustomAgentDiaryEntry,
+    CustomAgentKnowledgeSource, CustomAgentVersion, ModelSkillBinding,
     Project, ProjectFile, UploadedFile,
 )
 from .common import router
@@ -60,6 +66,12 @@ class AgentIn(BaseModel):
     skill_names: list[str] | None = None
     tags: list[str] | None = None
     suggested_prompts: list[str] | None = None
+    # P8-AGENT-2 workspace-agent shape (share state has its own
+    # endpoints; it is never set through the general form).
+    avatar_initials: str | None = Field(default=None, max_length=4)
+    avatar_color: str | None = Field(default=None, max_length=16)
+    background: str | None = Field(default=None, max_length=32)
+    voice_id: str | None = Field(default=None, max_length=64)
 
 
 class AgentRunIn(BaseModel):
@@ -128,6 +140,10 @@ def _apply_payload(agent: CustomAgent, payload: AgentIn) -> None:
     agent.approval_policy = policy
     agent.cost_budget = payload.cost_budget
     agent.mcp_enabled = bool(payload.mcp_enabled)
+    for key, value in clean_avatar(
+            agent.name, payload.avatar_initials, payload.avatar_color,
+            payload.background, payload.voice_id).items():
+        setattr(agent, key, value)
 
 
 class KnowledgeSourceIn(BaseModel):
@@ -368,6 +384,353 @@ async def skill_usage(db: AsyncSession = Depends(get_db),
         for sid, names in sorted(counts.items())]}
 
 
+# ------------------------------------------------- P8-AGENT-2 depth
+# Workspace-agent share shape, per-agent diary, per-model skill
+# bindings, skill graph, registry freshness, dry-route preview and
+# two-axis code review. Static paths are declared before
+# /agents/{agent_id} so they are never swallowed by it.
+
+async def _model_bound_skills(db: AsyncSession, user_id: str,
+                              model_id: str | None) -> list[str]:
+    if not model_id:
+        return []
+    row = await db.scalar(select(ModelSkillBinding).where(
+        ModelSkillBinding.user_id == user_id,
+        ModelSkillBinding.model_id == model_id))
+    return parse_json_list(row.skill_names) if row else []
+
+
+async def _diary_entries(db: AsyncSession, agent_id: str, user_id: str,
+                         limit: int = 50) -> list:
+    return list((await db.scalars(
+        select(CustomAgentDiaryEntry).where(
+            CustomAgentDiaryEntry.agent_id == agent_id,
+            CustomAgentDiaryEntry.user_id == user_id)
+        .order_by(CustomAgentDiaryEntry.created_at.desc(),
+                  CustomAgentDiaryEntry.id.desc()).limit(limit))).all())
+
+
+def _diary_out(entry) -> dict:
+    return {"id": entry.id, "agent_id": entry.agent_id, "kind": entry.kind,
+            "title": entry.title, "body": entry.body,
+            "created_at": entry.created_at.isoformat()
+            if entry.created_at else None}
+
+
+def _diary_writer(agent_id: str, user_id: str):
+    """Async diary writer for the agent loop (own session: the run's
+    request session is busy streaming)."""
+    async def write(title: str, body: str) -> dict:
+        from ..database import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as db:
+            entry = CustomAgentDiaryEntry(
+                agent_id=agent_id, user_id=user_id, kind="note",
+                title=title[:200], body=(body or "")[:4000])
+            db.add(entry)
+            await db.commit()
+            await db.refresh(entry)
+            return {"ok": True, "diary_entry_id": entry.id}
+    return write
+
+
+async def _record_run_diary(agent_id: str, user_id: str, task: str,
+                            status: str) -> None:
+    """Automatic run summary in the agent's diary (best effort)."""
+    try:
+        from ..database import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as db:
+            db.add(CustomAgentDiaryEntry(
+                agent_id=agent_id, user_id=user_id, kind="run",
+                title=f"Run {status}: {task[:160]}",
+                body=f"Task: {task[:1000]}\nOutcome: {status}"))
+            await db.commit()
+    except Exception:  # noqa: BLE001 — diary never breaks a run record
+        pass
+
+
+@router.get("/agents/shared/{token}")
+async def shared_agent_card(token: str, db: AsyncSession = Depends(get_db)):
+    """Public read-only card for a link-shared agent (no sign-in).
+
+    Only when the owner turned link sharing on; the card excludes the
+    system prompt, tools, skills and knowledge (see share_card).
+    Turning sharing off clears the token, so old links die at once.
+    """
+    agent = await db.scalar(select(CustomAgent).where(
+        CustomAgent.share_token == token,
+        CustomAgent.share_visibility == "link"))
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Shared agent not found")
+    return share_card(agent)
+
+
+@router.get("/agents/skill-graph")
+async def agent_skill_graph(db: AsyncSession = Depends(get_db),
+                            current_user=Depends(get_current_user)):
+    """Skill graph: skills, packs, my agents and model bindings as
+    nodes/edges. Missing bound skills stay visible as missing."""
+    from ..skills.packs import list_packs
+    from ..skills.registry import get_registry
+
+    registry = get_registry()
+    skills = [{"id": s.id, "name": s.name,
+               "dependencies": list(getattr(s, "dependencies", []) or [])}
+              for s in registry.skills.values()]
+    agents = (await db.scalars(select(CustomAgent).where(
+        CustomAgent.user_id == current_user.id))).all()
+    bindings = (await db.scalars(select(ModelSkillBinding).where(
+        ModelSkillBinding.user_id == current_user.id))).all()
+    return skill_graph(
+        skills=skills,
+        agents=[{"id": a.id, "name": a.name,
+                 "skill_names": parse_json_list(a.skill_names)}
+                for a in agents],
+        model_bindings=[{"model_id": b.model_id,
+                         "skill_names": parse_json_list(b.skill_names)}
+                        for b in bindings],
+        packs=[{"name": p.name, "skills": p.skills, "enabled": p.enabled}
+               for p in list_packs()])
+
+
+@router.get("/agents/registry-freshness")
+async def registry_freshness(db: AsyncSession = Depends(get_db),
+                             current_user=Depends(get_current_user)):
+    """Local freshness check: pack pins vs on-disk versions and
+    bound-but-missing skills. No network, nothing installed."""
+    from ..skills.packs import list_packs
+    from ..skills.registry import get_registry
+
+    registry = get_registry()
+    agents = (await db.scalars(select(CustomAgent).where(
+        CustomAgent.user_id == current_user.id))).all()
+    bindings = (await db.scalars(select(ModelSkillBinding).where(
+        ModelSkillBinding.user_id == current_user.id))).all()
+    bound = [sid for a in agents for sid in parse_json_list(a.skill_names)]
+    bound += [sid for b in bindings
+              for sid in parse_json_list(b.skill_names)]
+    return freshness_report(
+        packs=[p.to_dict() for p in list_packs()],
+        skill_count=len(registry.skills), bound_skill_ids=bound,
+        installed_skill_ids=set(registry.skills))
+
+
+@router.post("/agents/registry-freshness/refresh")
+async def registry_freshness_refresh(db: AsyncSession = Depends(get_db),
+                                     current_user=Depends(get_current_user)):
+    """Reload the local skill registry from disk, then re-check.
+    Still local only — refreshing never fetches or installs."""
+    from ..skills.registry import reload_registry
+
+    reload_registry()
+    return await registry_freshness(db, current_user)
+
+
+class ModelSkillsIn(BaseModel):
+    model_id: str = Field(min_length=1, max_length=128)
+    skill_names: list[str] | None = None
+
+
+@router.get("/agents/model-skills")
+async def list_model_skills(db: AsyncSession = Depends(get_db),
+                            current_user=Depends(get_current_user)):
+    rows = (await db.scalars(select(ModelSkillBinding).where(
+        ModelSkillBinding.user_id == current_user.id)
+        .order_by(ModelSkillBinding.model_id))).all()
+    return {"bindings": [{"model_id": r.model_id,
+                          "skill_names": parse_json_list(r.skill_names)}
+                         for r in rows]}
+
+
+@router.put("/agents/model-skills")
+async def put_model_skills(payload: ModelSkillsIn,
+                           db: AsyncSession = Depends(get_db),
+                           current_user=Depends(get_current_user)):
+    """Bind skills to a model: every agent run resolving to that
+    model gets these skills joined to the agent's own bindings."""
+    model_id = payload.model_id.strip()
+    skills = clean_skill_names(payload.skill_names)
+    row = await db.scalar(select(ModelSkillBinding).where(
+        ModelSkillBinding.user_id == current_user.id,
+        ModelSkillBinding.model_id == model_id))
+    if row is None:
+        row = ModelSkillBinding(user_id=current_user.id, model_id=model_id)
+        db.add(row)
+    row.skill_names = json.dumps(skills)
+    await db.commit()
+    return {"model_id": model_id, "skill_names": skills}
+
+
+@router.delete("/agents/model-skills/{model_id}")
+async def delete_model_skills(model_id: str,
+                              db: AsyncSession = Depends(get_db),
+                              current_user=Depends(get_current_user)):
+    row = await db.scalar(select(ModelSkillBinding).where(
+        ModelSkillBinding.user_id == current_user.id,
+        ModelSkillBinding.model_id == model_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Binding not found")
+    await db.delete(row)
+    await db.commit()
+    return {"ok": True}
+
+
+class DryRouteIn(BaseModel):
+    task: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/agents/route/dry-run")
+async def route_dry_run(payload: DryRouteIn,
+                        db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Dry-route preview: who would run this, with what model, tools,
+    skills and budget — without running anything."""
+    rows = (await db.scalars(select(CustomAgent).where(
+        CustomAgent.user_id == current_user.id))).all()
+    suggestions = route_agents(payload.task,
+                               [agent_to_dict(a) for a in rows])
+    preview = None
+    if suggestions:
+        agent = next(a for a in rows if a.id == suggestions[0]["agent_id"])
+        model_id = agent.model_id or await llm.default_model_id(
+            db, user_id=current_user.id)
+        try:
+            tools = json.loads(agent.tool_names) if agent.tool_names else []
+        except (ValueError, TypeError):
+            tools = []
+        tools = [t for t in tools if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
+        bound = parse_json_list(agent.skill_names)
+        model_bound = await _model_bound_skills(db, current_user.id, model_id)
+        _block, applied, missing = skill_context(
+            list(dict.fromkeys(bound + model_bound)))
+        knowledge = await agent_knowledge_context(db, agent, current_user.id)
+        diary = await _diary_entries(db, agent.id, current_user.id, limit=5)
+        preview = {
+            "agent_id": agent.id, "agent_name": agent.name,
+            "model_id": model_id,
+            "tools": effective_tools(agent.approval_policy, tools),
+            "approval_policy": agent.approval_policy or "default",
+            "max_steps": max(1, min(int(agent.max_steps or 8), 25)),
+            "cost_budget": float(agent.cost_budget or 0.0),
+            "skills_applied": applied, "skills_missing": missing,
+            "model_bound_skills": model_bound,
+            "knowledge_sources": len(knowledge),
+            "diary_entries_used": len(diary),
+        }
+    return {"dry_run": True, "suggestions": suggestions,
+            "would_run": preview,
+            "note": "Preview only — nothing was run."}
+
+
+class TwoAxisIn(BaseModel):
+    diff: str = Field(min_length=1, max_length=60000)
+    spec: str = Field(min_length=1, max_length=8000)
+    standards: str = Field(default="", max_length=8000)
+    model: str | None = None
+
+
+@router.post("/agents/code-review/two-axis")
+async def code_review_two_axis(payload: TwoAxisIn,
+                               db: AsyncSession = Depends(get_db),
+                               current_user=Depends(get_current_user)):
+    """Two-axis code review: Standards and Spec judged in parallel,
+    reported side by side, never averaged into one score."""
+    model_id = payload.model or await llm.default_model_id(
+        db, user_id=current_user.id)
+    if not model_id:
+        raise HTTPException(status_code=422, detail="No model configured")
+
+    async def complete(messages: list[dict]) -> str:
+        parts: list[str] = []
+        async for chunk in llm.stream_completion(
+                model_id, messages, db, temperature=0.3,
+                user_id=current_user.id):
+            parts.append(chunk if isinstance(chunk, str)
+                         else (getattr(chunk, "text", None) or ""))
+        return "".join(parts)
+
+    result = await two_axis_review(
+        complete, diff=payload.diff, spec=payload.spec,
+        standards=payload.standards)
+    return {"model_id": model_id, **result}
+
+
+class ShareIn(BaseModel):
+    visibility: str = Field(max_length=16)
+    rotate: bool = False
+
+
+@router.post("/agents/{agent_id}/share")
+async def set_agent_share(agent_id: str, payload: ShareIn,
+                          db: AsyncSession = Depends(get_db),
+                          current_user=Depends(get_current_user)):
+    """Turn link sharing on/off (or rotate the link). Off clears the
+    token — every previously shared link stops working at once."""
+    agent = await _get_owned(agent_id, current_user.id, db)
+    visibility = (payload.visibility or "").strip().lower()
+    if visibility not in SHARE_VISIBILITIES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"visibility must be one of {sorted(SHARE_VISIBILITIES)}")
+    agent.share_visibility = visibility
+    if visibility == "private":
+        agent.share_token = None
+    elif payload.rotate or not agent.share_token:
+        agent.share_token = new_share_token()
+    await db.commit()
+    await db.refresh(agent)
+    return {"agent_id": agent.id, "visibility": agent.share_visibility,
+            "share_path": (f"/api/agents/shared/{agent.share_token}"
+                           if agent.share_token else None)}
+
+
+class DiaryIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=4000)
+    kind: str = Field(default="note", max_length=16)
+
+
+@router.get("/agents/{agent_id}/diary")
+async def list_diary(agent_id: str, db: AsyncSession = Depends(get_db),
+                     current_user=Depends(get_current_user)):
+    agent = await _get_owned(agent_id, current_user.id, db)
+    entries = await _diary_entries(db, agent.id, current_user.id)
+    return {"entries": [_diary_out(e) for e in entries]}
+
+
+@router.post("/agents/{agent_id}/diary", status_code=201)
+async def add_diary(agent_id: str, payload: DiaryIn,
+                    db: AsyncSession = Depends(get_db),
+                    current_user=Depends(get_current_user)):
+    agent = await _get_owned(agent_id, current_user.id, db)
+    kind = (payload.kind or "note").strip().lower()
+    if kind not in DIARY_KINDS:
+        raise HTTPException(status_code=422,
+                            detail=f"kind must be one of {sorted(DIARY_KINDS)}")
+    entry = CustomAgentDiaryEntry(
+        agent_id=agent.id, user_id=current_user.id, kind=kind,
+        title=payload.title.strip(), body=payload.body or "")
+    db.add(entry)
+    await db.commit()
+    await db.refresh(entry)
+    return _diary_out(entry)
+
+
+@router.delete("/agents/{agent_id}/diary/{entry_id}")
+async def delete_diary(agent_id: str, entry_id: str,
+                       db: AsyncSession = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    agent = await _get_owned(agent_id, current_user.id, db)
+    entry = await db.get(CustomAgentDiaryEntry, entry_id)
+    if not entry or entry.agent_id != agent.id \
+            or entry.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Diary entry not found")
+    await db.delete(entry)
+    await db.commit()
+    return {"ok": True}
+
+
 @router.get("/agents/{agent_id}")
 async def get_agent(agent_id: str, db: AsyncSession = Depends(get_db),
                     current_user=Depends(get_current_user)):
@@ -462,7 +825,11 @@ async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
         tags=json.dumps(clean["tags"]),
         suggested_prompts=json.dumps(clean["suggested_prompts"]),
         max_steps=clean["max_steps"], approval_policy=clean["approval_policy"],
-        cost_budget=clean["cost_budget"], mcp_enabled=False)
+        cost_budget=clean["cost_budget"], mcp_enabled=False,
+        avatar_initials=clean.get("avatar_initials"),
+        avatar_color=clean.get("avatar_color"),
+        background=clean.get("background"), voice_id=clean.get("voice_id"),
+        share_visibility="private", share_token=None)
     db.add(agent)
     await db.flush()
     await _snapshot_version(db, agent)
@@ -489,7 +856,11 @@ async def duplicate_agent(agent_id: str, db: AsyncSession = Depends(get_db),
         skill_names=src.skill_names, tags=src.tags,
         suggested_prompts=src.suggested_prompts, max_steps=src.max_steps,
         approval_policy=src.approval_policy, cost_budget=src.cost_budget,
-        mcp_enabled=False)  # a copy never inherits MCP exposure
+        avatar_initials=src.avatar_initials, avatar_color=src.avatar_color,
+        background=src.background, voice_id=src.voice_id,
+        # a copy never inherits MCP exposure or a share link
+        share_visibility="private", share_token=None,
+        mcp_enabled=False)
     db.add(agent)
     await db.flush()
     # Knowledge sources copy too (same owner, re-validated by FK scope).
@@ -562,7 +933,12 @@ async def restore_agent_version(agent_id: str, version: int,
     agent.max_steps = clean["max_steps"]
     agent.approval_policy = clean["approval_policy"]
     agent.cost_budget = clean["cost_budget"]
-    # Name and MCP exposure are identity, not config: restore keeps both.
+    agent.avatar_initials = clean.get("avatar_initials")
+    agent.avatar_color = clean.get("avatar_color")
+    agent.background = clean.get("background")
+    agent.voice_id = clean.get("voice_id")
+    # Name, MCP exposure and share state are identity, not config:
+    # restore keeps all three.
     agent.config_version = int(agent.config_version or 1) + 1
     await db.flush()
     await _snapshot_version(db, agent)
@@ -646,22 +1022,30 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     knowledge_block = format_agent_knowledge_context(knowledge)
     # P8-AGENT-1: bound skills ride in the system prompt; missing
     # (uninstalled/disabled) skills are named, never silently dropped.
+    # P8-AGENT-2: per-model bindings join the agent's own skills.
+    _bound = parse_json_list(agent.skill_names)
+    _model_bound = await _model_bound_skills(db, current_user.id, model_id)
     skills_block, _applied, _missing = skill_context(
-        parse_json_list(agent.skill_names))
+        list(dict.fromkeys(_bound + _model_bound)))
     if _missing:
         skills_block = (skills_block + "\n\n" if skills_block else "") + (
             "Note: these bound skills are not available right now: "
             + ", ".join(_missing))
+    # P8-AGENT-2: the agent's diary (its own home) rides along.
+    diary_block = diary_context(
+        await _diary_entries(db, agent.id, current_user.id, limit=5))
 
     async def _stream():
         kwargs = {}
         if agent.system_prompt and agent.system_prompt.strip():
             kwargs["system_prompt"] = agent.system_prompt.strip()
-        for block in (knowledge_block, skills_block):
+        for block in (knowledge_block, skills_block, diary_block):
             if block:
                 base = kwargs.get("system_prompt", "")
                 kwargs["system_prompt"] = (f"{base}\n\n{block}" if base
                                            else block)
+        kwargs["diary_writer"] = _diary_writer(agent.id, current_user.id)
+        kwargs["approval_policy"] = agent.approval_policy or "default"
         # Approval policy + cost budget come from the saved agent config.
         kwargs["require_approval"] = _policy_to_require_approval(
             agent.approval_policy, tool_names)
@@ -735,6 +1119,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
             await close_run(run_id, current_user.id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
+            await _record_run_diary(agent.id, current_user.id, task, status)
             # P3-3: accumulate this run's spend into the agent + global
             # budget ledgers (no-op when no budget row exists).
             _tokens = int(latest_usage.get("total_tokens") or 0)
@@ -806,9 +1191,15 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
                     "max_tokens": await tightest_token_cap(db, user_id, agent_id=agent.id),
                 }
                 system = (agent.system_prompt or "").strip()
+                _bound = parse_json_list(agent.skill_names)
+                _model_bound = await _model_bound_skills(db, user_id, model_id)
                 skills_block, _a, _m = skill_context(
-                    parse_json_list(agent.skill_names))
-                for block in (knowledge_block, skills_block):
+                    list(dict.fromkeys(_bound + _model_bound)))
+                diary_block = diary_context(
+                    await _diary_entries(db, agent.id, user_id, limit=5))
+                kwargs["diary_writer"] = _diary_writer(agent.id, user_id)
+                kwargs["approval_policy"] = agent.approval_policy or "default"
+                for block in (knowledge_block, skills_block, diary_block):
                     if block:
                         system = f"{system}\n\n{block}" if system else block
                 if system:
@@ -829,6 +1220,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
         await close_run(run_id, user_id,
                         RunOutcome(status=status, error=error, steps=steps),
                         latest_usage)
+        await _record_run_diary(agent_id, user_id, task, status)
         _tokens = int(latest_usage.get("total_tokens") or 0)
         _cost = float(latest_usage.get("cost_usd") or 0.0)
         await record_run_spend(user_id, "agent", agent_id, _tokens, _cost)

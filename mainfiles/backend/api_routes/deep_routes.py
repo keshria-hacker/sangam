@@ -258,6 +258,61 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
     return out
 
 
+@router.get("/teams/council/lenses")
+async def council_lenses(user: Any = Depends(get_current_user)):
+    """The grounded lens library: method, blind spot and response
+    contract per seat. The classic panel is the first three."""
+    from ..council_mode import PANEL_PROFILES, POLARITY_PAIRS
+    from ..teams.definitions import get_council_lenses
+
+    return {"lenses": [{
+        "id": lens.id, "role": lens.role, "method": lens.method,
+        "blind_spot": lens.blind_spot, "contract": lens.contract,
+    } for lens in get_council_lenses()],
+        "profiles": {k: list(v) for k, v in PANEL_PROFILES.items()},
+        "polarity_pairs": [list(pair) for pair in POLARITY_PAIRS]}
+
+
+class DryRouteIn(BaseModel):
+    question: str
+    profile: str = "classic"
+    members: list[str] | None = None
+    mode: str = "full"
+    models: list[str] | None = None
+    domain_seat: str | None = None
+
+
+@router.post("/teams/council/dry-route")
+async def council_dry_route(payload: DryRouteIn,
+                            user: Any = Depends(get_current_user)):
+    """Dry-route preview: panel, domain seat, seat distribution
+    across models and polarity separation — no model is called."""
+    from ..council_mode import (
+        COUNCIL_MODES, dry_route_preview, select_panel,
+    )
+    from ..teams.definitions import get_council_lenses
+
+    try:
+        mode = (payload.mode or "full").lower()
+        if mode not in COUNCIL_MODES:
+            raise ValueError(f"Unknown council mode: {payload.mode!r}")
+        lenses, panel_name = select_panel(
+            get_council_lenses(), profile=payload.profile,
+            members=payload.members)
+        if mode == "duo" and len(lenses) != 2:
+            raise ValueError("Duo mode needs a 2-lens panel.")
+        if mode == "triad" and len(lenses) != 3:
+            raise ValueError("Triad mode needs a 3-lens panel.")
+        if payload.domain_seat and payload.domain_seat not in {
+                lens.id for lens in lenses}:
+            raise ValueError("domain_seat must be a panel member")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return dry_route_preview(
+        payload.question, lenses, profile=panel_name, mode=mode,
+        models=payload.models, domain_seat=payload.domain_seat)
+
+
 # ---------------------------------------------------------------- debate
 class DebateEstimateIn(BaseModel):
     persona_count: int

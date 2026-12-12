@@ -334,6 +334,66 @@ function initGlobalListeners() {
       if (last) last.click();
       else showToast({ type: 'info', message: 'Open a saved chat with a reply first.' });
     }
+    // P8-AGENT-2 shortcut breadth: tabs, destinations, composer.
+    if (action && (action.startsWith('tab-') || action === 'next-tab'
+        || action === 'prev-tab' || action === 'close-tab')) {
+      e.preventDefault();
+      import('./features/tabs/tabs.js').then((m) => {
+        const tabs = m.getOpenWorkspaceTabs();
+        const active = m.getActiveTabId();
+        if (action.startsWith('tab-')) {
+          const target = tabs[Number(action.slice(4)) - 1];
+          if (target) m.switchTab(target.id);
+          else showToast({ type: 'info', message: 'That tab is not open.' });
+        } else if (action === 'close-tab') {
+          if (active === 'main') {
+            showToast({ type: 'info', message: 'Chat stays open.' });
+          } else m.closeTab(active);
+        } else {
+          const idx = tabs.findIndex((t) => t.id === active);
+          const step = action === 'next-tab' ? 1 : -1;
+          const target = tabs[(idx + step + tabs.length) % tabs.length];
+          if (target) m.switchTab(target.id);
+        }
+      }).catch(() => {});
+    }
+    const DESTINATIONS = {
+      'open-agents': 'work.agents', 'open-skills': 'library.skills',
+      'open-library': 'library', 'open-knowledge': 'knowledge',
+      'open-code': 'work.code', 'open-home': 'home',
+    };
+    if (action && DESTINATIONS[action]) {
+      e.preventDefault();
+      openToolTab(DESTINATIONS[action]);
+    }
+    if (action === 'focus-search') {
+      e.preventDefault();
+      document.querySelector('#searchChats')?.focus();
+    }
+    if (action === 'stop-generation' || action === 'attach-file'
+        || action === 'voice-input') {
+      e.preventDefault();
+      const selector = action === 'stop-generation'
+        ? '#stopBtn:not(.hidden), [data-chat-field="stopBtn"]:not(.hidden)'
+        : action === 'attach-file'
+          ? '#attachBtn, [data-chat-field="attachBtn"]'
+          : '#micBtn:not(.hidden)';
+      const btn = document.querySelector(selector);
+      if (btn) btn.click();
+      else showToast({ type: 'info', message: action === 'stop-generation'
+        ? 'Nothing is generating.' : 'That control is not available here.' });
+    }
+    if (action === 'scroll-top' || action === 'scroll-bottom') {
+      e.preventDefault();
+      const scroller = document.querySelector('#messages')
+        || document.scrollingElement;
+      if (scroller) {
+        scroller.scrollTo({
+          top: action === 'scroll-top' ? 0 : scroller.scrollHeight,
+          behavior: 'smooth',
+        });
+      }
+    }
     // Shortcuts help
     if (action === 'shortcuts-help') {
       e.preventDefault();

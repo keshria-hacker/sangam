@@ -91,6 +91,64 @@ export function appendStep(logEl, step, { signal } = {}) {
         ?.dispatchEvent(new Event('sangam:approval-expired'));
     }
     div.innerHTML = `<div class="rl-error-msg"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(text)}</div>`;
+  } else if (step.kind === 'approval_needed' && step.tool === 'ask_user') {
+    // P8-AGENT-2 ask_user: the agent asked a question and is waiting.
+    // Answer with an option button or free text; the answer rides the
+    // approval decision's edited_instruction back to the loop.
+    if (step.approval_id) div.dataset.approvalId = step.approval_id;
+    const options = step.tool_args?.options || [];
+    div.innerHTML = `<div class="rl-approval">
+      <i class="fa-solid fa-circle-question"></i>
+      <span><strong>The agent asks:</strong> ${escapeHtml(text)}</span>
+      <span class="rl-approval-btns">
+        ${options.map((o) => `<button type="button" class="btn-secondary btn-sm" data-ask-option="${escapeHtml(o)}">${escapeHtml(o)}</button>`).join('')}
+      </span>
+      <span class="rl-ask-row">
+        <input type="text" data-ask-input maxlength="1000"
+               aria-label="Your answer" placeholder="Type your answer">
+        <button type="button" class="btn-primary btn-sm" data-ask-send>Answer</button>
+        <button type="button" class="btn-secondary btn-sm" data-ask-decline>Decline</button>
+      </span><span role="status"></span></div>`;
+    const status = div.querySelector('[role="status"]');
+    const input = div.querySelector('[data-ask-input]');
+    let submitted = false;
+    const send = async (approved, answer) => {
+      if (submitted) return;
+      submitted = true;
+      div.querySelectorAll('button, input').forEach((el) => { el.disabled = true; });
+      status.textContent = 'Sending…';
+      try {
+        const { apiFetch } = await import('./http.js');
+        await apiFetch(`/approvals/${encodeURIComponent(step.approval_id)}/decide`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ approved, edited_instruction: answer || '',
+                                 reason: approved ? '' : 'declined to answer' }),
+          signal,
+        });
+        status.textContent = approved ? `Answered: ${answer}` : 'Declined.';
+      } catch (error) {
+        submitted = false;
+        div.querySelectorAll('button, input').forEach((el) => { el.disabled = false; });
+        status.textContent = `Could not send answer. ${error.message}`;
+      }
+    };
+    div.querySelectorAll('[data-ask-option]').forEach((btn) => {
+      btn.addEventListener('click', () => send(true, btn.dataset.askOption));
+    });
+    div.querySelector('[data-ask-send]')?.addEventListener('click', () => {
+      const answer = input.value.trim();
+      if (answer) send(true, answer);
+      else status.textContent = 'Type an answer first, or pick an option.';
+    });
+    input?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') div.querySelector('[data-ask-send]')?.click();
+    });
+    div.querySelector('[data-ask-decline]')?.addEventListener('click',
+      () => send(false, ''));
+    div.addEventListener('sangam:approval-expired', () => {
+      status.textContent = 'Question expired.';
+      div.querySelectorAll('button, input').forEach((el) => { el.disabled = true; });
+    });
   } else if (step.kind === 'approval_needed') {
     if (step.approval_id) div.dataset.approvalId = step.approval_id;
     // P3-68: when the approval follows a typed decision, the decision

@@ -791,6 +791,19 @@ class CustomAgent(Base):
     tags: Mapped[str | None] = mapped_column(Text, nullable=True)
     suggested_prompts: Mapped[str | None] = mapped_column(Text, nullable=True)
     config_version: Mapped[int] = mapped_column(default=1)
+    # P8-AGENT-2 workspace-agent shape: initials avatar (no uploaded
+    # image), colour + background presets, a TTS voice id (a name the
+    # voice layer already knows — never a cloned voice), and opt-in
+    # share-link visibility. Sharing is off by default; the token is
+    # minted only when the owner turns link sharing on and is cleared
+    # when they turn it off (revoke = off, or rotate for a fresh link).
+    avatar_initials: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    avatar_color: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    background: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    share_visibility: Mapped[str] = mapped_column(String(16), default="private")
+    share_token: Mapped[str | None] = mapped_column(
+        String(48), nullable=True, unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)
@@ -846,6 +859,56 @@ class CustomAgentKnowledgeSource(Base):
 
     __table_args__ = (
         Index("ix_agent_knowledge_unique", "agent_id", "kind", "ref", unique=True),
+    )
+
+
+class CustomAgentDiaryEntry(Base):
+    """One entry in an agent's own diary/home (P8-AGENT-2).
+
+    The agent's persistent home: notes the owner writes, decisions,
+    and automatic run summaries. The newest entries ride in the run
+    system prompt (capped), so the agent remembers its own history
+    across runs. Owner-scoped; deleting the agent cascades.
+    """
+
+    __tablename__ = "custom_agent_diary_entries"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = mapped_column(
+        ForeignKey("custom_agents.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="note")  # note|run|decision
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC))
+
+
+class ModelSkillBinding(Base):
+    """Skills bound to a model id for one account (P8-AGENT-2).
+
+    Distinct from per-agent bindings: whenever an agent run resolves
+    to this model, these skills join the run's bound skills (union,
+    de-duplicated). References only — a bound-but-uninstalled skill
+    is reported missing at run time, never fetched.
+    """
+
+    __tablename__ = "model_skill_bindings"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    model_id: Mapped[str] = mapped_column(String(128), index=True)
+    skill_names: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC))
+
+    __table_args__ = (
+        Index("ix_model_skill_binding_unique", "user_id", "model_id", unique=True),
     )
 
 

@@ -133,6 +133,8 @@ PERMISSION_MATRIX: dict[str, str] = {
     "create_line_chart": "allow",
     "calendar_list_events": "allow",  # P7-8
     "run_programmatic_tools": "allow",  # P7-10: safe tools only
+    "ask_user": "allow",  # P8-AGENT-2: the user answering IS the gate
+    "wait_timer": "allow",  # P8-AGENT-2: a bounded pause, no side effects
     # Sensitive / irreversible — ask.
     "write_file": "ask",
     "edit_file": "ask",
@@ -147,6 +149,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "email_list_messages": "ask",  # P7-9: inbox content is sensitive
     "email_read_message": "ask",
     "email_create_draft": "ask",  # draft only; sending is user-only
+    "diary_write": "ask",  # P8-AGENT-2: writes persist across runs
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a
