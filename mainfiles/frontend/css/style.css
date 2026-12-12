@@ -4854,7 +4854,10 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 @media (max-width:760px){
   .sg-panel,.lib-section,.kn-section{padding:var(--space-7);}
   .sg-panel-head{align-items:flex-start;}
-/* Calendar (P7-8) — token-based only. */
+}
+/* Calendar (P7-8) — token-based only. (P10-UI: this section and the
+   Email/pairing rules after it sat inside the mobile query above for
+   want of that closing brace, so desktop layouts collapsed.) */
 .calendar-page{display:flex; flex-direction:column; gap:var(--space-4);}
 .calendar-toolbar{display:flex; justify-content:space-between; align-items:center; gap:var(--space-4); flex-wrap:wrap;}
 .calendar-nav{display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;}
@@ -4929,8 +4932,6 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
   .msg-actions button{min-width:44px;min-height:44px}
   .tab-strip{scrollbar-width:thin}
   .code-block,.msg-content table{display:block;overflow-x:auto;max-width:100%}
-
-}
 }
 /* ---------- P7-UI-2 de-nest + decomposition ----------
    Grouped strips (Knowledge/Create): one row, never wraps; secondary
@@ -5575,3 +5576,42 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
   .poster-stage-col{order:-1;}
   .poster-stage-scroll{max-height:62vh;}
 }
+
+/* ---------- P10-UI round 3: comfort, no overlap, plain first ----------
+   Fresh-eyes audit fixes. Tokens only; every rule earns its place. */
+/* Automations (and any hub) header: title, hint and action wrap with
+   air between them instead of the hint sliding over the title. */
+.hub-header{flex-wrap:wrap; gap:var(--space-4) var(--space-6);}
+.hub-header h3{flex:none;}
+.hub-header .settings-hint{flex:1 1 16rem; min-width:0; margin:0;}
+/* Empty text inside a card grid spans the grid (like .lib-grid) and
+   clears the action button above it — the hint's negative top margin
+   is for sitting under a heading, not under a button. */
+.hub-grid>.settings-hint{grid-column:1 / -1; margin-top:var(--space-4);}
+/* Briefing include checkboxes: rows with the box beside its words.
+   (.hub-form label{display:block} outranked .popover-check's flex,
+   so they rendered as centred stacks.) */
+.tool-tab-body .hub-form label.popover-check{display:flex; flex-direction:row;
+  align-items:center; text-align:left; margin-bottom:var(--space-2);}
+/* Disclosure rows people tap all day: a comfortable height, marker kept. */
+.tool-tab-body summary{padding-block:var(--space-3); min-height:36px;
+  box-sizing:border-box; cursor:pointer;}
+/* Calendar day numbers are buttons; give them a real target. */
+.calendar-daynum{min-width:32px; min-height:32px; text-align:center;}
+/* Sign-in help link: comfortable target, same quiet look. */
+.auth-forgot-link .auth-link-btn{min-height:40px; padding:var(--space-3) var(--space-4);}
+/* Canvas head hint wraps as its own line, never over the Starts row. */
+.wf-canvas-head>.settings-hint{display:block; margin:var(--space-2) 0 var(--space-4);}
+/* Shortcut hints on the empty chat: readable, not 10px. */
+.welcome-keyhints kbd{font-size:var(--text-xs);}
+/* Exact developer name under an extension's plain name. */
+.lib-exact-name{font-family:var(--font-mono); font-size:var(--text-xs);
+  color:var(--text-tertiary); overflow-wrap:anywhere;}
+/* Poster on a phone: the page first — opening a saved poster waits
+   below the canvas instead of pushing it off the first screen. */
+@media (max-width:760px){
+  .poster-open-row{order:2;}
+  .poster-layout{order:1;}
+}
+/* Slide reorder arrows: real targets, not 24x22. */
+.slide-thumb-move button{min-width:32px; min-height:32px; cursor:pointer;}

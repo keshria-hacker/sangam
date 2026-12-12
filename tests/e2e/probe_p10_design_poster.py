@@ -201,7 +201,7 @@ def _probe(frontend_url, backend_url) -> int:
                 "async () => { const {openToolTab} = await import("
                 "'/js/features/tabs/tabs.js'); openToolTab('create.poster'); }")
             expect(page.locator("[data-poster-stage]")).to_be_visible(timeout=30000)
-            expect(page.locator(".poster-start")).to_contain_text("no AI needed")
+            expect(page.locator(".poster-start")).to_contain_text("stays on this device")
             expect(page.locator("[data-poster-stage]")).to_contain_text("Spring fair")
             layers_before = page.locator("[data-poster-layer]").count()
             assert layers_before >= 4, layers_before

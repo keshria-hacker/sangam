@@ -487,7 +487,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
-          <button type="button" class="btn-danger btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+          <button type="button" class="btn-secondary btn-sm hub-danger" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
           ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
           ${a.type === 'html' ? '<button type="button" class="btn-secondary btn-sm" id="ceRenderCheck"><i class="fa-solid fa-eye" aria-hidden="true"></i> Render check</button>' : ''}
           <div class="create-ver-wrap">

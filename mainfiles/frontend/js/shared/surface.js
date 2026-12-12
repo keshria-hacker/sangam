@@ -189,16 +189,24 @@ function fixProse(root) {
 /** Heading that only repeats the active tab / destination title. */
 function fixDuplicateTitle(root) {
   const labels = new Set();
-  const activeTab = root.querySelector('[role="tab"][aria-selected="true"]');
-  if (activeTab) labels.add(buttonLabel(activeTab).toLowerCase());
+  // P10-UI: the active SUB-tab counts too — "Automations" / "Email"
+  // headings repeat the sub-tab the user just tapped, not the
+  // destination title, so they survived the old check.
+  for (const tab of root.querySelectorAll('[aria-selected="true"], .library-tab.active')) {
+    const label = buttonLabel(tab).toLowerCase();
+    if (label) labels.add(label);
+  }
   const title = document.querySelector('#toolViewTitle');
   if (title) labels.add(buttonLabel(title).toLowerCase());
   if (!labels.size) return;
-  const heading = root.querySelector('h2, h3, h4, .sp-section-title, .sg-panel-title, .lib-subhead');
-  if (!heading || heading.dataset.sgDupChecked) return;
-  heading.dataset.sgDupChecked = '1';
-  if (heading.querySelector('button, input, select, a')) return;
-  if (labels.has(buttonLabel(heading).toLowerCase())) heading.classList.add('sg-dup-title');
+  for (const heading of root.querySelectorAll('h2, h3, h4, .sp-section-title, .sg-panel-title, .lib-subhead')) {
+    if (heading.dataset.sgDupChecked || isHidden(heading) || !heading.offsetParent) continue;
+    heading.dataset.sgDupChecked = '1';
+    if (heading.querySelector('button, input, select, a')) continue;
+    // Icon + words: compare on the words alone.
+    const words = buttonLabel(heading).toLowerCase();
+    if (labels.has(words)) heading.classList.add('sg-dup-title');
+  }
 }
 
 /** Designed empty states, each with the filling action in place. */

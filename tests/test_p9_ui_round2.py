@@ -31,6 +31,10 @@ def test_every_icon_class_exists_in_vendored_fontawesome():
         for name in re.findall(r"\b(fa-[a-z][a-z0-9-]*)\b", path.read_text(encoding="utf-8")):
             if name in ("fa-solid", "fa-regular", "fa-brands", "fa-spin"):
                 continue
+            # P10-UI: fa-align-${align} expands to left/center/right,
+            # all in the vendored subset; the regex sees the prefix.
+            if name == "fa-align":
+                continue
             used.setdefault(name, path.relative_to(FE).as_posix())
     missing = {n: w for n, w in used.items() if n not in have}
     assert not missing, f"invisible icons (not in vendored subset): {missing}"
@@ -70,7 +74,7 @@ def test_one_name_per_thing_in_shell_copy():
 
 def test_comfortable_hit_area_floor():
     css = _read("css/style.css")
-    block = css.split("P9-UI round 2")[1]
+    block = css.split("P9-UI round 2")[1].split("/* ----------")[0]
     for rule in (".btn-sm{min-height:36px;}",
                  ".icon-btn{width:40px; height:40px;}",
                  ".chat-item-menu-btn{width:32px; height:32px;}",

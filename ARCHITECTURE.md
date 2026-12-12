@@ -3343,7 +3343,7 @@ Counts stay **729/4/0**; local only, no push. Current shape measured
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **404 test files**, **155 frontend JS modules**,
+`p8agent2a2b3`), **405 test files**, **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema
 settings, 62 agent tools, 44 automation step types. (Historical
@@ -3545,3 +3545,16 @@ lines and JSON bodies.
   `backend/poster_design.py` + `posters_routes.py`. No AI needed;
   no new table/migration. Counts stay **729/4/0**; i18n expansion
   still held (new strings follow the feature-UI English house style).
+- **P10-UI round 3 (2026-12-13):** fresh-eyes audit of every surface
+  (29 features + 6 destinations + chat/welcome/auth, empty + filled +
+  error, desktop + mobile, keyboard). P0: Calendar/Email/pairing base
+  styles sat inside a `max-width:760px` block for want of one closing
+  brace (since P7-8) — desktop month grid collapsed to a vertical list;
+  brace restored, stray close removed, depth pinned by test. Surface
+  layer duplicate-title check now also matches the active sub-tab.
+  Comfort/overlap fixes (hub header, empty-in-grid, briefing checkbox
+  rows, 36px disclosure rows, calendar/slide/forgot-password targets),
+  plain names first on Saved outputs + Extensions (exact name kept one
+  line deeper), poster/sheet intro de-duplication, poster Open disabled
+  when nothing saved, phone poster canvas before open-row. No routes,
+  tables or counts change (729/4/0); i18n held; sidebar unchanged.

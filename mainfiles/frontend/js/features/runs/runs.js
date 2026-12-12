@@ -49,11 +49,11 @@ function signedDownloadUrl(path) {
 export async function renderArtifactsTab(bodyEl) {
   bodyEl.innerHTML = `
     <section class="library">
-      <form class="artifact-filters" aria-label="Filter artifacts">
-        <label>Search artifacts
+      <form class="artifact-filters" aria-label="Filter saved outputs">
+        <label>Search saved outputs
           <input class="provider-key-input" type="search" name="query" maxlength="150">
         </label>
-        <label>Artifact type
+        <label>Type
           <select class="provider-key-input" name="type">
             <option value="">All types</option>
             <option value="doc">Documents</option>
@@ -69,13 +69,13 @@ export async function renderArtifactsTab(bodyEl) {
         <button type="submit" class="btn-secondary">Search</button>
         <button type="reset" class="btn-secondary">Clear filters</button>
       </form>
-      <button type="button" class="btn" data-refresh>Refresh artifacts</button>
-      <div data-artifact-panel role="region" aria-label="Saved artifacts"></div>
+      <button type="button" class="btn" data-refresh>Refresh list</button>
+      <div data-artifact-panel role="region" aria-label="Saved outputs"></div>
       <div>
-        <label for="pruneDays">Delete artifacts not updated in</label>
-        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Retention days for pruning artifacts" class="runs-prune-days">
+        <label for="pruneDays">Delete saved outputs not updated in</label>
+        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Days before old saved outputs are deleted" class="runs-prune-days">
         <span>days</span>
-        <button type="button" class="btn" id="pruneArtifacts" aria-label="Delete stale artifacts">Prune stale artifacts</button>
+        <button type="button" class="btn" id="pruneArtifacts" >Delete old saved outputs</button>
       </div>
     </section>`;
   const form = bodyEl.querySelector('.artifact-filters');
@@ -104,19 +104,19 @@ export async function renderArtifactsTab(bodyEl) {
     if (!retentionDays.reportValidity()) return;
     const days = retentionDays.valueAsNumber;
     const approved = await showConfirmDialog({
-      title: 'Prune stale artifacts?',
-      message: `Permanently delete your saved artifacts that were last updated more than ${days} days ago?`,
-      confirmLabel: 'Prune artifacts',
+      title: 'Delete old saved outputs?',
+      message: `Permanently delete your saved outputs that were last updated more than ${days} days ago?`,
+      confirmLabel: 'Delete them',
     });
     if (!approved) return;
     void trackArtifactWrite(artifactPanel, artifactState, async () => {
       try {
         const data = await (await apiPost('/artifacts/retention/prune', { days })).json();
         if (!artifactPanel.isConnected) return;
-        showToast({ type: 'info', title: `Pruned ${data.deleted} artifact(s) older than ${days} days` });
+        showToast({ type: 'info', title: `Deleted ${data.deleted} saved output(s) older than ${days} days` });
         await load();
       } catch (err) {
-        if (artifactPanel.isConnected) showToast({ type: 'error', title: 'Prune failed', message: err?.message || String(err) });
+        if (artifactPanel.isConnected) showToast({ type: 'error', title: 'Could not delete old saved outputs', message: err?.message || String(err) });
       }
     });
   });
@@ -2134,7 +2134,7 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
     if (!current()) return;
     const arts = data.artifacts || [];
     const empty = filters.type || filters.query ? 'No artifacts match these filters.'
-      : 'No artifacts yet. Create one from the Create hub or an agent run.';
+      : 'Nothing saved yet. Make something in Create, or ask an agent, and it will land here.';
     results.innerHTML = listHtml(arts, empty,
       (a) => {
         // D-P4-A3-6 (F-P2-03): one primary action per row (Preview); the

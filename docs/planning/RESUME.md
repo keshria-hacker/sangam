@@ -6092,3 +6092,47 @@ bounded by MAX_RETRIES); artifact content has no global size cap
 (per-surface caps now bound poster/sheet/slides); a deck at the
 200×100-block maximum exports slowly but bounded. Local only,
 coordinator merges.
+## Phase 10 — P10-UI round 3 (2026-12-13; branch `p10-ui`, base `13fd0ac4`)
+
+Fresh-eyes audit vs the design law: headless Chromium, welcome/auth/
+chat + 6 destinations + 29 features, empty state, desktop 1400 +
+mobile 390, plus filled sheet/slides/poster/automation-form/workflow
+canvas, error state (API aborted: plain message + Retry), keyboard
+journey (focus visible, dialog traps). 0 page errors, 0 horizontal
+overflow at either width, sidebar still New chat + Search + profile.
+
+Findings by severity, all fixed: **P0** Calendar/Email/pairing base
+CSS trapped inside `@media (max-width:760px)` by a missing brace
+since P7-8 — desktop calendar was a vertical day list, email layout
+collapsed; brace restored + stray close removed + brace-depth pin.
+**P1** Automations header hint overlapped its title and empty text
+slid under action buttons; briefing checkboxes rendered as centred
+stacks (`.hub-form label` column-flex); duplicate headings repeating
+the active sub-tab (surface layer now checks sub-tabs too);
+disclosure rows 20–23px, calendar day numbers 22px, slide reorder
+24×22, forgot-password 18px — all raised to comfortable targets.
+**P2** Saved outputs spoke "artifacts/prune" (now plain, harness
+locators updated); Extensions showed `tool:calendar_list_events`
+first (plain name first, exact name kept + searchable); poster and
+sheet intros repeated their section descriptions; poster Open was
+enabled with nothing saved; phone poster canvas sat below the
+open-saved row; solid-red Delete shouted beside Save; 10px shortcut
+hints. Five neighbour pins had drifted since Phase 10 (dynamic
+`fa-align-*` icon, Media→Video & audio rename, i18n span, CSS block
+splits swallowing later sections) — proven identical failures on
+base, pins corrected honestly.
+
+Evidence: failing-first `tests/test_p10_ui_round3.py` 6 failed →
+6 passed; with P8/P9 UI neighbours 25 passed; P10 sheet/slides/
+poster/auto neighbours 61 passed + 1 poster pin updated then
+14 passed; slop 0 FAIL / 1 pre-existing WARN; frontend 155/155
+parse+link; audit re-run desktop+mobile (calendar grid, automations,
+email, extensions, mobile poster verified in screenshots, internal
+only); briefing rows 32px box-left; real unnamed controls 0 on
+sampled surfaces. Counts 729/4/0; i18n held; flagged untouched;
+local only, coordinator merges. Leftovers: workflow step palette is
+a 44-button wall above the canvas (searchable; collapsing it is a
+bigger design call), Library Skills/Reference stay dense developer
+catalogues by design, chat background artwork is busy under text
+(owner's empty-background default is a settings choice, not changed
+here), template-create dialog previews raw CSV for sheets.

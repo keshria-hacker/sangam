@@ -2158,7 +2158,7 @@ def verify_artifacts_workspace(page, url):
           const render = await getFeatureRenderer(feature.id);
           await render(document.getElementById('artifactsTest'));
         }''')
-        expect(page.get_by_role('searchbox', name='Search artifacts')).to_be_visible()
+        expect(page.get_by_role('searchbox', name='Search saved outputs')).to_be_visible()
         viewport = page.viewport_size
         page.set_viewport_size({'width': 320, 'height': 800})
         first = page.get_by_role('button', name='Preview artifact Saved note')
@@ -2286,7 +2286,7 @@ def verify_artifacts_workspace(page, url):
         expect(link).to_be_focused()
         link.press('Escape')
         expect(share).to_be_focused()
-        query = page.get_by_role('searchbox', name='Search artifacts')
+        query = page.get_by_role('searchbox', name='Search saved outputs')
         query.fill('older')
         with page.expect_request(lambda req: req.url.endswith('/artifacts?limit=50&q=older')):
             query.press('Enter')
@@ -2433,7 +2433,7 @@ def verify_artifact_write_protection(page, url):
     confirm_overlay(['Neighbor note'], 'Delete')
     page.wait_for_function('artifactWrites.length === 4')
     page.evaluate("artifactWrites[3].finish({ok:true})")
-    expect(panel.get_by_text('No artifacts yet.', exact=False)).to_be_visible()
+    expect(panel.get_by_text('Nothing saved yet.', exact=False)).to_be_visible()
     expect(panel).to_be_focused()
     expect(prune).to_be_enabled()
     expect(panel).not_to_have_attribute('data-workspace-pending-action', '')
@@ -2602,7 +2602,7 @@ def verify_ref9_empty_states(page, url):
     page.evaluate("tabs.openToolTab('work.artifacts')")
     expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No artifacts yet. Create one from the Create hub or an agent run.' in body.inner_text()
+    assert 'Nothing saved yet. Create one from the Create hub or an agent run.' in body.inner_text()
     page.evaluate("tabs.openToolTab('create.media')")
     expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)

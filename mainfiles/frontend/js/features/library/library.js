@@ -245,13 +245,24 @@ function renderTab(bodyEl, state) {
   else renderTemplates(wrap);
 }
 
+/**
+ * P10-UI: plain name first. Registry names read like
+ * "tool:calendar_list_events" — a beginner should see "Calendar list
+ * events"; the exact name stays on the card, one line deeper, and
+ * search still matches it.
+ */
+function plainExtensionName(name) {
+  const bare = String(name || '').replace(/^[a-z_]+:/, '').replace(/[_-]+/g, ' ').trim();
+  return bare ? bare[0].toUpperCase() + bare.slice(1) : String(name || '');
+}
+
 function kindBadge(kind) {
   return `<span class="lib-kind">${escapeHtml(kind || 'unknown')}</span>`;
 }
 
 function toggleSwitch(ext) {
   return `<label class="switch" title="${ext.enabled ? 'Disable' : 'Enable'}">
-    <input type="checkbox" data-toggle-ext="${escapeHtml(ext.name)}" aria-label="${ext.enabled ? 'Disable' : 'Enable'} ${escapeHtml(ext.name)}"${ext.enabled ? ' checked' : ''}>
+    <input type="checkbox" data-toggle-ext="${escapeHtml(ext.name)}" aria-label="${ext.enabled ? 'Disable' : 'Enable'} ${escapeHtml(plainExtensionName(ext.name))}"${ext.enabled ? ' checked' : ''}>
     <span class="switch-track"><span class="switch-thumb"></span></span>
   </label>`;
 }
@@ -1242,7 +1253,8 @@ function renderExtensions(wrap, state) {
     <div class="sg-card-grid">
       ${shown.map((e) => `
         <article class="sg-card">
-          <div class="sg-card-head"><strong>${escapeHtml(e.name)}</strong>${kindBadge(e.kind)}</div>
+          <div class="sg-card-head"><strong>${escapeHtml(plainExtensionName(e.name))}</strong>${kindBadge(e.kind)}</div>
+          <div class="lib-exact-name">${escapeHtml(e.name)}</div>
           <p class="sg-card-text" title="${escapeHtml(e.description || '')}">${escapeHtml(e.description || 'No description.')}</p>
           <div class="sg-card-foot">
             <span class="settings-hint">v${escapeHtml(e.version || '?')}</span>

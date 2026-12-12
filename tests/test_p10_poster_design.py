@@ -386,7 +386,7 @@ def test_agent_tool_can_create_poster_and_rejects_bad():
 def test_frontend_poster_surface_is_wired():
     js = _ROOT / "mainfiles/frontend/js"
     poster = (js / "features/design/poster-canvas.js").read_text()
-    for label in ("Make a poster yourself", "Add text", "Add shape",
+    for label in ("Everything stays on this device until you save.",  # P10-UI: intro de-duplicated "Add text", "Add shape",
                   "Add image", "Layers", "Save poster", "Download PNG",
                   "Download SVG", "Undo", "Redo", "Instagram post"):
         assert label in poster, label
