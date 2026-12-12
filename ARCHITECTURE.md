@@ -531,7 +531,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 138 modules total (verified by
+feature owns its own DOM, state, and logic. 139 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1388,7 +1388,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 138 frontend JS files (1 `app.js` + 3 `core/` + 99 `features/` + 28 `shared/` + 7
+all 139 frontend JS files (1 `app.js` + 3 `core/` + 100 `features/` + 28 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1494,6 +1494,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/about` | Yes | About Sangam: version, changelog (parsed from repo-root CHANGELOG.md), allowlisted in-repo documents, support note (SG-0173) |
 | GET | `/api/about/doc/{name}` | Yes | Serve one allowlisted About document as plain text; 404 for any other name (SG-0173) |
 | GET | `/api/websearch?q=...` | Yes | Direct web search with an optional expected search provider |
+| GET | `/api/websearch/providers` | Yes | Web-search provider choices and key-presence status (booleans only) (Phase 8 P8-PREF-1) |
 | GET | `/api/models` | Yes | Selectable models with an optional `X-Sangam-Incomplete-Providers` header for interrupted catalog refreshes |
 | GET | `/api/models/{provider}` | Yes | Per-provider model listing |
 | POST | `/api/models/inaccessible/clear` | Yes | Reset inaccessible-model markers |
@@ -2624,6 +2625,11 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | GET | `/api/ledgers/proof/run/{run_id}` | Yes | Proof ledger for one run (Phase 7 P7-18) |
 | GET | `/api/user/profile` | Yes | Display name / bio / avatar + username (Phase 7 P7-11b) |
 | PUT | `/api/user/profile` | Yes | Update profile, settings-backed (Phase 7 P7-11b) |
+| GET | `/api/user/personalization` | Yes | Personalization settings: variables, labels, folder defaults, task templates, custom CSS, language/location (Phase 8 P8-PREF-1) |
+| PUT | `/api/user/personalization` | Yes | Update personalization; custom CSS sanitized with removals named (Phase 8 P8-PREF-1) |
+| POST | `/api/user/personalization/preview` | Yes | Preview variable substitution and missing names (Phase 8 P8-PREF-1) |
+| GET | `/api/user/data-export` | Yes | Owner-scoped my-data JSON export with secret-like settings scrubbed (Phase 8 P8-PREF-1) |
+| POST | `/api/user/data-import` | Yes | Allowlisted my-data import with skipped keys reported (Phase 8 P8-PREF-1) |
 | POST | `/api/auth/change-password` | Yes | Change the signed-in account password (Phase 7) |
 | POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title + tags with heuristic fallback (Phase 7 P7-11b) |
 | POST | `/api/composer/complete` | Yes | Ghost Tab completion, model or heuristic (Phase 7 P7-11b) |
@@ -3112,14 +3118,14 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1093 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093, 0 stale;
+**1099 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **102 route
 modules**, **163 tables**, **52 Alembic revisions** (single head
-`p8big1a2b3c4`), **366 test files**, **138 frontend JS modules**,
+`p8big1a2b3c4`), **367 test files**, **139 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
-Library 5, Settings 12 categories × 29 custom sections. P7-19 part B
+Library 5, Settings 12 categories × 30 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
-frontend 138/138, fresh-DB 30/30, isolated gates/Alembic/drift/
+frontend 139/139, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
 here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
 deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill

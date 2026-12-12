@@ -5102,3 +5102,8 @@ Plain labels across shell/nav/palette/settings section labels with internal ids 
 ## Phase 8 P8-BIG-1 — big-product surfaces (2026-12-12; HEAD `3e13c6b3`)
 
 MCP catalogue (local curated, approval/hash/launcher/security model), canvas beside chat, delegate surface, code-agent guarantee strengthening, OpenSearch suggestions, agent egress. Evidence `~/workspace/sangam-phase8/evidence/P8-BIG-1.md`. Merged focused+gate+drift 26 passed; routes 1093, modules 102, tables 163, Alembic 52 (`p8big1a2b3c4`), frontend 138. Counts 729/4/0.
+
+
+## Phase 8 P8-PREF-1 — personalization (2026-12-12; HEAD `9416748b`)
+
+Personalization page and backend: variables/templates/defaults/folder defaults/labels/sanitized custom CSS/Urdu RTL/browser voice/search provider/engine homes/my-data portability/opt-in location. Evidence `~/workspace/sangam-phase8/evidence/P8-PREF-1.md`. Merged 12 passed; routes 1099, Settings 12×30, frontend 139. Counts 729/4/0.
