@@ -205,7 +205,8 @@ async def reconcile_interrupted_agent_runs() -> int:
 
 
 async def begin_run(*, user_id: str, kind: str, title: str,
-                    model: str | None = None) -> str | None:
+                    model: str | None = None,
+                    agent_id: str | None = None) -> str | None:
     """Create the durable row (status ``running``) + live-plane record.
 
     Returns the run id, or None when recording itself failed — the
@@ -217,6 +218,7 @@ async def begin_run(*, user_id: str, kind: str, title: str,
             db.add(AgentRun(
                 id=run_id, user_id=user_id, kind=kind,
                 title=(title or "")[:200], model=model, status=_RUNNING,
+                agent_id=agent_id,
                 tokens=0, cost_usd=0.0, steps_json="[]",
                 created_at=datetime.now(UTC),
             ))

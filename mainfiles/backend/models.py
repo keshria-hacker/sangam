@@ -619,6 +619,9 @@ class AgentRun(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(32))  # agent | code-agent | team
+    # P8-AGENT-1: which custom agent produced this run (nullable:
+    # code-agent/team/manual rows and pre-batch rows have none).
+    agent_id: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(200))
     model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="done")
@@ -779,12 +782,43 @@ class CustomAgent(Base):
     # 404 and never runs the agent. No Alembic revision in this batch
     # (coordinator adds one afterwards if this column lands).
     mcp_enabled: Mapped[bool] = mapped_column(default=False)
+    # P8-AGENT-1: bound skills (JSON ids), tags, suggested prompts,
+    # and a config version bumped on every saved change (history in
+    # custom_agent_versions). approval_policy also gains 'read_only'.
+    skill_names: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tags: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suggested_prompts: Mapped[str | None] = mapped_column(Text, nullable=True)
+    config_version: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)
     )
 
     user: Mapped["User"] = relationship(back_populates="custom_agents")
+
+
+class CustomAgentVersion(Base):
+    """One saved config snapshot of a custom agent (P8-AGENT-1).
+
+    Written on create/update/restore; restore copies a snapshot back
+    as a new version (history is append-only, never rewritten).
+    """
+
+    __tablename__ = "custom_agent_versions"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = mapped_column(
+        ForeignKey("custom_agents.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column()
+    snapshot_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC))
+
+    __table_args__ = (
+        Index("ix_agent_version_unique", "agent_id", "version", unique=True),
+    )
 
 
 class CustomAgentKnowledgeSource(Base):

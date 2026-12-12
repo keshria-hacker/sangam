@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as _dc_replace
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -74,6 +74,7 @@ class AgentTemplate:
     # user's click — never auto-sent or auto-merged. Enforced by the
     # always_ask approval policy these templates instantiate with.
     output_waits_for_click: bool = False
+    suggested_skills: tuple[str, ...] = field(default_factory=tuple)
 
 
 def build_system_prompt(template: AgentTemplate) -> str:
@@ -120,6 +121,7 @@ def template_to_dict(template: AgentTemplate) -> dict:
         "suggested_max_steps": template.suggested_max_steps,
         "suggested_approval_policy": template.suggested_approval_policy,
         "output_waits_for_click": template.output_waits_for_click,
+        "suggested_skills": list(template.suggested_skills),
     }
 
 
@@ -135,10 +137,13 @@ def template_to_dict(template: AgentTemplate) -> dict:
 
 def agent_to_dict(agent: CustomAgent) -> dict:
     """The Agent Hub's agent row shape (was ``agents_routes._out``)."""
-    try:
-        tools = json.loads(agent.tool_names) if agent.tool_names else []
-    except (ValueError, TypeError):
-        tools = []
+    def _lst(raw):
+        try:
+            v = json.loads(raw) if raw else []
+        except (ValueError, TypeError):
+            v = []
+        return v if isinstance(v, list) else []
+    tools = _lst(agent.tool_names)
     return {
         "id": agent.id,
         "name": agent.name,
@@ -150,6 +155,10 @@ def agent_to_dict(agent: CustomAgent) -> dict:
         "approval_policy": agent.approval_policy or "default",
         "cost_budget": float(agent.cost_budget or 0.0),
         "mcp_enabled": bool(getattr(agent, "mcp_enabled", False)),
+        "skill_names": _lst(getattr(agent, "skill_names", None)),
+        "tags": _lst(getattr(agent, "tags", None)),
+        "suggested_prompts": _lst(getattr(agent, "suggested_prompts", None)),
+        "config_version": int(getattr(agent, "config_version", 1) or 1),
         "created_at": agent.created_at.isoformat() if agent.created_at else None,
         "updated_at": agent.updated_at.isoformat() if agent.updated_at else None,
     }
@@ -178,6 +187,7 @@ async def instantiate_template(db: AsyncSession, user_id: str, template):
         max_steps=template.suggested_max_steps,
         approval_policy=template.suggested_approval_policy,
         cost_budget=0.0,
+        skill_names=json.dumps(list(template.suggested_skills)),
     )
     db.add(agent)
     await db.commit()
@@ -201,6 +211,7 @@ def _t(  # noqa: PLR0913, PLR0917 — catalogue shorthand: one call per template
     max_steps=8,
     policy="default",
     waits=False,
+    skills=(),
 ) -> AgentTemplate:
     return AgentTemplate(
         slug=slug,
@@ -218,6 +229,7 @@ def _t(  # noqa: PLR0913, PLR0917 — catalogue shorthand: one call per template
         suggested_max_steps=max_steps,
         suggested_approval_policy=policy,
         output_waits_for_click=waits,
+        suggested_skills=tuple(skills),
     )
 
 
@@ -840,6 +852,19 @@ AGENT_TEMPLATES: tuple[AgentTemplate, ...] = (
 # 20-template starter catalogue. Every one waits for the user's click:
 # drafts are never pushed, posted or merged by the agent, enforced by
 # instantiating with the always_ask approval policy.
+
+# P8-AGENT-1: starter templates bind the always-loaded config skills
+# that match their job, so instantiating gives a working skill binding.
+_TEMPLATE_SKILLS = {
+    "backend-engineer": ("api-design", "coding-standards"),
+    "frontend-engineer": ("coding-standards",),
+    "api-designer": ("api-design",),
+}
+AGENT_TEMPLATES = tuple(
+    _dc_replace(t, suggested_skills=_TEMPLATE_SKILLS[t.slug])
+    if t.slug in _TEMPLATE_SKILLS else t
+    for t in AGENT_TEMPLATES)
+
 # ---------------------------------------------------------------------------
 
 def _repo(slug, name, tagline, mission, workflows, deliverables, tools,  # noqa: PLR0913, PLR0917 — catalogue shorthand, same as _t

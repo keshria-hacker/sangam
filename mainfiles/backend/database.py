@@ -120,6 +120,22 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE custom_agents ADD COLUMN approval_policy VARCHAR(20) DEFAULT 'default'",
             "cost_budget":
                 "ALTER TABLE custom_agents ADD COLUMN cost_budget FLOAT DEFAULT 0.0",
+            # P3-33 column was missing here (existing DBs lacked it).
+            "mcp_enabled":
+                "ALTER TABLE custom_agents ADD COLUMN mcp_enabled BOOLEAN NOT NULL DEFAULT 0",
+            # P8-AGENT-1.
+            "skill_names":
+                "ALTER TABLE custom_agents ADD COLUMN skill_names TEXT",
+            "tags":
+                "ALTER TABLE custom_agents ADD COLUMN tags TEXT",
+            "suggested_prompts":
+                "ALTER TABLE custom_agents ADD COLUMN suggested_prompts TEXT",
+            "config_version":
+                "ALTER TABLE custom_agents ADD COLUMN config_version INTEGER NOT NULL DEFAULT 1",
+        },
+        "agent_runs": {
+            "agent_id":
+                "ALTER TABLE agent_runs ADD COLUMN agent_id VARCHAR(12)",
         },
         # Provider keys scoping (SG-0094 / SG-0147) + P7-5 pool:
         # the primary-key shape is rebuilt by

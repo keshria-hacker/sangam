@@ -115,7 +115,10 @@ async function wireDelegatePanel(bodyEl) {
     try {
       const res = await apiFetch(`/agents/${agentId}/delegate`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task }),
+        body: JSON.stringify({ task,
+          goal: form.querySelector('[name="goal"]')?.value.trim() || null,
+          checklist: (form.querySelector('[name="checklist"]')?.value || '')
+            .split('\n').map((s) => s.trim()).filter(Boolean) }),
       });
       const data = await res.json();
       status.textContent = data.message || 'Delegated.';
@@ -127,6 +130,70 @@ async function wireDelegatePanel(bodyEl) {
     } finally {
       btn.disabled = false;
     }
+  });
+}
+
+
+/** P8-AGENT-1: suggest-only routing + bundle import with dry-run. */
+function wireRouteImport(bodyEl) {
+  const routeForm = bodyEl.querySelector('[data-route-form]');
+  routeForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const out = bodyEl.querySelector('[data-route-result]');
+    const task = routeForm.querySelector('[name="route_task"]').value.trim();
+    if (!task) return;
+    try {
+      const data = await (await apiFetch('/agents/route', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task }),
+      })).json();
+      const s = data.suggestions || [];
+      out.textContent = s.length
+        ? s.map((x) => `${x.name} (${x.reasons.join('; ')})`).join(' · ')
+        : 'No agent matches yet — add tags or skills to your agents.';
+    } catch (err) { out.textContent = err?.message || String(err); }
+  });
+  const importForm = bodyEl.querySelector('[data-import-form]');
+  const goBtn = bodyEl.querySelector('[data-import-go]');
+  const result = bodyEl.querySelector('[data-import-result]');
+  const readBundle = () => JSON.parse(
+    importForm.querySelector('[name="bundle"]').value);
+  importForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const data = await (await apiFetch('/agents/import/dry-run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bundle: readBundle() }),
+      })).json();
+      if (!data.ok) {
+        result.textContent = `Cannot import: ${(data.errors || []).join('; ')}`;
+        goBtn.hidden = true;
+        return;
+      }
+      const notes = [...(data.warnings || []),
+        ...(data.dropped_tools?.length
+          ? [`Unknown tools dropped: ${data.dropped_tools.join(', ')}`] : [])];
+      result.textContent = `Ready: "${data.name}" with `
+        + `${data.agent.tool_names.length} tools, ${data.agent.skill_names.length} skills.`
+        + (notes.length ? ` ${notes.join(' ')}` : '');
+      goBtn.hidden = false;
+    } catch (err) {
+      result.textContent = `Not valid JSON: ${err?.message || err}`;
+      goBtn.hidden = true;
+    }
+  });
+  goBtn?.addEventListener('click', async () => {
+    try {
+      const data = await (await apiFetch('/agents/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bundle: readBundle() }),
+      })).json();
+      showToast({ type: 'success', title: `Imported "${data.agent.name}"` });
+      goBtn.hidden = true;
+      result.textContent = '';
+      importForm.reset();
+      if (bodyEl.isConnected) await loadMine(bodyEl);
+    } catch (err) { result.textContent = err?.message || String(err); }
   });
 }
 
@@ -165,6 +232,23 @@ export async function renderAgentHub(bodyEl) {
       <div class="sg-panel">
         <div class="sg-panel-head"><h4 class="sg-panel-title">My agents</h4></div>
         <div class="hub-grid" id="hubMine"><p class="settings-hint" role="status">Loading agents…</p></div>
+        <details><summary>Which agent fits a task? · Import an agent</summary>
+          <form class="lib-form" data-route-form>
+            <label>Task <input type="text" name="route_task" maxlength="2000"
+              placeholder="e.g. review my API design"></label>
+            <button class="btn-secondary btn-sm" type="submit">Suggest an agent</button>
+            <span class="settings-hint" role="status" data-route-result></span>
+          </form>
+          <form class="lib-form" data-import-form>
+            <label>Agent bundle (JSON from Export)
+              <textarea name="bundle" rows="4" placeholder='{"format":"sangam-agent-bundle",…}'></textarea></label>
+            <button class="btn-secondary btn-sm" type="submit" data-import-preview>Preview import</button>
+            <button class="btn-primary btn-sm" type="button" data-import-go hidden>Import</button>
+            <span class="settings-hint" role="status" data-import-result></span>
+          </form>
+          <p class="settings-hint">Import never installs skill code and never turns on MCP —
+          skills stay references you enable separately.</p>
+        </details>
       </div>
       <div class="sg-panel" id="hubDelegate">
         <div class="sg-panel-head"><h4 class="sg-panel-title">Delegate a task</h4></div>
@@ -176,6 +260,12 @@ export async function renderAgentHub(bodyEl) {
             <option value="">Loading your agents…</option></select></label>
           <label>Task <textarea name="task" rows="3" required maxlength="20000"
             placeholder="e.g. Research the three best local backup tools and summarise the trade-offs"></textarea></label>
+          <details><summary>Why it matters + checklist (optional)</summary>
+          <label>Why this matters <input type="text" name="goal" maxlength="1000"
+            placeholder="e.g. Choosing a backup tool before the disk swap"></label>
+          <label>Checklist (one per line) <textarea name="checklist" rows="3"
+            placeholder="Compare prices&#10;Check restore steps"></textarea></label>
+          </details>
           <button class="btn-primary btn-sm" type="submit">Delegate</button>
           <span class="settings-hint" role="status" data-delegate-status></span>
         </form>
@@ -216,6 +306,7 @@ export async function renderAgentHub(bodyEl) {
     </div>`;
 
   wireDelegatePanel(bodyEl);
+  wireRouteImport(bodyEl);
   // Built-ins
   const bi = bodyEl.querySelector('#hubBuiltins');
   bi.innerHTML = BUILTINS.map((b) => `
@@ -529,10 +620,17 @@ async function loadMine(bodyEl) {
         <div class="hub-card-head"><i class="fa-solid fa-robot"></i><strong>${escapeHtml(a.name)}</strong></div>
         <p>${escapeHtml(a.description || 'No description.')}</p>
         <div class="hub-tools">${(a.tool_names || []).map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
-        <div class="settings-hint">${escapeHtml(a.approval_policy || 'default')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}${a.mcp_enabled ? ' · <span data-mcp-badge>MCP server on</span>' : ''}</div>
+        <div class="settings-hint">${escapeHtml(a.approval_policy || 'default')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}${a.mcp_enabled ? ' · <span data-mcp-badge>MCP server on</span>' : ''} · v${a.config_version || 1}</div>
+        ${(a.skill_names || []).length ? `<div class="settings-hint">Skills: ${(a.skill_names).map(escapeHtml).join(', ')}</div>` : ''}
+        ${(a.tags || []).length ? `<div class="settings-hint">Tags: ${(a.tags).map(escapeHtml).join(', ')}</div>` : ''}
+        <div class="settings-hint" data-agent-stats></div>
+        ${(a.suggested_prompts || []).map((s) => `<button class="btn-secondary btn-sm" data-suggested="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join(' ')}
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-secondary btn-sm" data-act="duplicate">Duplicate</button>
+          <button class="btn-secondary btn-sm" data-act="export">Export</button>
+          <button class="btn-secondary btn-sm" data-act="history">History</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`).join('');
@@ -559,6 +657,57 @@ async function loadMine(bodyEl) {
             showToast({ type: 'error', title: 'Could not load agent', message: err?.message });
           }
         }
+      });
+      const statsEl = card.querySelector('[data-agent-stats]');
+      apiFetch(`/agents/${encodeURIComponent(id)}/stats`).then((r) => r.json())
+        .then((s) => {
+          if (!statsEl?.isConnected || !s.runs) return;
+          statsEl.textContent = `${s.runs} runs`
+            + (s.success_rate != null ? ` · ${Math.round(s.success_rate * 100)}% finished ok` : '')
+            + (s.cost_usd ? ` · $${Number(s.cost_usd).toFixed(2)}` : '');
+        }).catch(() => {});
+      card.querySelectorAll('[data-suggested]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const agent = agents.find((x) => x.id === id);
+          openRunPanel(bodyEl, { name: agent.name, agentId: id,
+            tools: agent.tool_names || [], modelId: agent.model_id || null,
+            task: btn.dataset.suggested });
+        });
+      });
+      card.querySelector('[data-act="duplicate"]')?.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/agents/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
+          showToast({ type: 'success', title: 'Agent duplicated' });
+          await loadMine(bodyEl);
+        } catch (e) { showToast({ type: 'error', title: 'Duplicate failed', message: e?.message }); }
+      });
+      card.querySelector('[data-act="export"]')?.addEventListener('click', async () => {
+        try {
+          const bundle = await (await apiFetch(`/agents/${encodeURIComponent(id)}/export`)).json();
+          await navigator.clipboard.writeText(JSON.stringify(bundle, null, 2));
+          showToast({ type: 'success', title: 'Bundle copied — paste it into Import anywhere' });
+        } catch (e) { showToast({ type: 'error', title: 'Export failed', message: e?.message }); }
+      });
+      card.querySelector('[data-act="history"]')?.addEventListener('click', async () => {
+        try {
+          const data = await (await apiFetch(`/agents/${encodeURIComponent(id)}/versions`)).json();
+          const older = (data.versions || []).filter((v) => !v.current);
+          if (!older.length) {
+            showToast({ type: 'info', title: 'No earlier versions yet' });
+            return;
+          }
+          const pick = older[0];
+          const ok = await showConfirmDialog({
+            title: `Restore version ${pick.version}?`,
+            message: `Current version is ${data.current_version}. Restoring saves as a new version; nothing is lost.`,
+            confirmLabel: `Restore v${pick.version}`,
+          });
+          if (!ok) return;
+          await apiFetch(`/agents/${encodeURIComponent(id)}/versions/${pick.version}/restore`,
+            { method: 'POST' });
+          showToast({ type: 'success', title: `Restored version ${pick.version}` });
+          await loadMine(bodyEl);
+        } catch (e) { showToast({ type: 'error', title: 'History failed', message: e?.message }); }
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         const approvedDelete = await showConfirmDialog({
@@ -647,10 +796,19 @@ async function openForm(bodyEl, agent) {
         ${ALL_TOOLS.map((t) => `
           <label class="popover-check"><input type="checkbox" name="tool" value="${t}"${(agent?.tool_names || []).includes(t) ? ' checked' : ''}> <span>${escapeHtml(t)}</span></label>`).join('')}
       </fieldset>
+      <fieldset class="hub-tools-field"><legend>Skills (bound procedures)</legend>
+        <div data-skill-list><span class="settings-hint">Loading skills…</span></div>
+      </fieldset>
+      <label>Tags (comma separated)<input type="text" name="tags" maxlength="300"
+        value="${escapeHtml((agent?.tags || []).join(', '))}" class="provider-key-input"
+        placeholder="research, writing"></label>
+      <label>Suggested tasks (one per line)<textarea name="suggested_prompts" rows="2"
+        class="provider-key-input" placeholder="Review my latest draft">${escapeHtml((agent?.suggested_prompts || []).join('\n'))}</textarea></label>
       <label>Max steps<input type="number" name="max_steps" min="1" max="25" value="${agent?.max_steps || 8}" class="provider-key-input"></label>
       <label>Approval policy<select name="approval_policy" class="provider-key-input">
         <option value="default"${agent?.approval_policy === 'default' || !agent ? ' selected' : ''}>Default (ask before file writes / commands)</option>
-        <option value="automatic"${agent?.approval_policy === 'automatic' ? ' selected' : ''}>Automatic (never ask)</option>
+        <option value="read_only"${agent?.approval_policy === 'read_only' ? ' selected' : ''}>Read-only (no writes, commands or calendar/email changes)</option>
+        <option value="automatic"${agent?.approval_policy === 'automatic' ? ' selected' : ''}>Automatic (still asks before writes / commands)</option>
         <option value="always_ask"${agent?.approval_policy === 'always_ask' ? ' selected' : ''}>Always ask (approve every tool)</option>
       </select></label>
       <label>Cost budget (USD, 0 = no limit)<input type="number" name="cost_budget" min="0" max="100" step="0.01" value="${agent?.cost_budget || 0}" class="provider-key-input"></label>
@@ -717,6 +875,24 @@ async function openForm(bodyEl, agent) {
   // SG-0720: knowledge sources live outside the form so their controls
   // never pollute the form's draft fingerprint or submit payload.
   loadAgentKnowledge(wrap.querySelector('#hubKnowledge'), isEdit ? agent.id : null);
+  // P8-AGENT-1: bound-skill checkboxes from the live registry. Bound
+  // skills that are no longer loaded stay visible and checked so a
+  // save never silently drops the binding.
+  apiFetch('/skills').then((r) => r.json()).then((skills) => {
+    const host = form.querySelector('[data-skill-list]');
+    if (!host?.isConnected) return;
+    const bound = agent?.skill_names || [];
+    const known = new Set((skills || []).map((s) => s.id));
+    const rows = (skills || []).map((s) => ({ id: s.id, label: s.name || s.id }));
+    bound.filter((id) => !known.has(id))
+      .forEach((id) => rows.push({ id, label: `${id} (not available)` }));
+    host.innerHTML = rows.length ? rows.map((s) => `
+      <label class="popover-check"><input type="checkbox" name="skill" value="${escapeHtml(s.id)}"${bound.includes(s.id) ? ' checked' : ''}> <span>${escapeHtml(s.label)}</span></label>`).join('')
+      : '<span class="settings-hint">No skills loaded yet.</span>';
+  }).catch(() => {
+    const host = form.querySelector('[data-skill-list]');
+    if (host) host.innerHTML = '<span class="settings-hint">Could not load skills.</span>';
+  });
   const cancel = form.querySelector('#hubFormCancel');
   const fingerprint = () => JSON.stringify([...new FormData(form)]);
   const baseline = fingerprint();
@@ -761,6 +937,10 @@ async function openForm(bodyEl, agent) {
       approval_policy: fd.get('approval_policy') || 'default',
       cost_budget: parseFloat(fd.get('cost_budget')) || 0,
       mcp_enabled: fd.get('mcp_enabled') === 'on',
+      skill_names: fd.getAll('skill'),
+      tags: (fd.get('tags') || '').split(',').map((s) => s.trim()).filter(Boolean),
+      suggested_prompts: (fd.get('suggested_prompts') || '')
+        .split('\n').map((s) => s.trim()).filter(Boolean),
     };
     saving = true;
     form.setAttribute('aria-busy', 'true');
@@ -920,7 +1100,7 @@ async function openRunPanel(bodyEl, target) {
     <div class="hub-run">
       <h4><i class="fa-solid fa-play"></i> Run: ${escapeHtml(target.name)}</h4>
       <div class="hub-run-input">
-        <input type="text" id="hubTask" class="provider-key-input" placeholder="Describe the task…" aria-label="Task">
+        <input type="text" id="hubTask" class="provider-key-input" placeholder="Describe the task…" aria-label="Task" value="${escapeHtml(target.task || '')}">
         <button class="btn-primary btn-sm" id="hubRunBtn">Run</button>
         <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop"></i> Stop</button>
       </div>

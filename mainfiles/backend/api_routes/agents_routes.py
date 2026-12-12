@@ -18,7 +18,18 @@ from ..auth import get_current_user
 from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent
 from ..agent_templates import agent_to_dict
 from ..database import get_db
-from ..models import CustomAgent, CustomAgentKnowledgeSource, Project, ProjectFile, UploadedFile
+from ..agent_depth import (
+    APPROVAL_POLICIES as DEPTH_POLICIES,
+)
+from ..agent_depth import (
+    agent_snapshot, clean_skill_names, clean_str_list, effective_tools,
+    export_bundle, parse_json_list, route_agents, run_stats, skill_context,
+    validate_bundle,
+)
+from ..models import (
+    AgentRun, CustomAgent, CustomAgentKnowledgeSource, CustomAgentVersion,
+    Project, ProjectFile, UploadedFile,
+)
 from .common import router
 
 ALL_TOOLS = sorted(set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS))
@@ -30,7 +41,7 @@ AGENT_KNOWLEDGE_TOTAL_CHARS = 8000
 KNOWLEDGE_SOURCE_KINDS = {"file", "project", "notebook"}
 
 
-APPROVAL_POLICIES = {"default", "automatic", "always_ask"}
+APPROVAL_POLICIES = DEPTH_POLICIES  # + read_only (P8-AGENT-1)
 
 
 class AgentIn(BaseModel):
@@ -45,6 +56,10 @@ class AgentIn(BaseModel):
     cost_budget: float = Field(default=0.0, ge=0, le=100)
     # P3-33: expose this agent as an MCP server (default off).
     mcp_enabled: bool = False
+    # P8-AGENT-1: bound skills, tags, suggested prompts.
+    skill_names: list[str] | None = None
+    tags: list[str] | None = None
+    suggested_prompts: list[str] | None = None
 
 
 class AgentRunIn(BaseModel):
@@ -66,6 +81,8 @@ def _policy_to_require_approval(policy: str, tool_names: list[str]) -> list[str]
     - 'always_ask' -> the agent's own tool list (every call asks)
     """
     p = (policy or "default").strip().lower()
+    if p == "read_only":
+        return []  # write tools are stripped by effective_tools first
     if p in ("automatic", "auto", "never"):
         return []
     if p in ("always_ask", "ask_all", "always"):
@@ -78,6 +95,39 @@ async def _get_owned(agent_id: str, user_id: str, db: AsyncSession) -> CustomAge
     if not agent or agent.user_id != user_id:
         raise HTTPException(status_code=404, detail="Agent not found")
     return agent
+
+
+async def _snapshot_version(db: AsyncSession, agent: CustomAgent) -> None:
+    """Append the agent's current config as its config_version row."""
+    existing = await db.scalar(select(CustomAgentVersion).where(
+        CustomAgentVersion.agent_id == agent.id,
+        CustomAgentVersion.version == int(agent.config_version or 1)))
+    if existing is None:
+        db.add(CustomAgentVersion(
+            agent_id=agent.id, user_id=agent.user_id,
+            version=int(agent.config_version or 1),
+            snapshot_json=json.dumps(agent_snapshot(agent))))
+
+
+def _apply_payload(agent: CustomAgent, payload: AgentIn) -> None:
+    policy = (payload.approval_policy or "default").strip().lower()
+    if policy not in APPROVAL_POLICIES:
+        raise HTTPException(status_code=422,
+                            detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
+    agent.name = payload.name.strip()
+    agent.description = (payload.description or "").strip() or None
+    agent.system_prompt = (payload.system_prompt or "").strip() or None
+    agent.model_id = (payload.model_id or "").strip() or None
+    agent.tool_names = json.dumps(
+        [t for t in (payload.tool_names or []) if t in ALL_TOOLS])
+    agent.skill_names = json.dumps(clean_skill_names(payload.skill_names))
+    agent.tags = json.dumps(clean_str_list(payload.tags, cap=12, max_len=40))
+    agent.suggested_prompts = json.dumps(
+        clean_str_list(payload.suggested_prompts, cap=8, max_len=300))
+    agent.max_steps = payload.max_steps
+    agent.approval_policy = policy
+    agent.cost_budget = payload.cost_budget
+    agent.mcp_enabled = bool(payload.mcp_enabled)
 
 
 class KnowledgeSourceIn(BaseModel):
@@ -285,27 +335,37 @@ async def list_agents(db: AsyncSession = Depends(get_db),
 async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     """Create a custom agent."""
-    policy = (payload.approval_policy or "default").strip().lower()
-    if policy not in APPROVAL_POLICIES:
-        raise HTTPException(status_code=422,
-                            detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
-    tools = [t for t in (payload.tool_names or []) if t in ALL_TOOLS]
-    agent = CustomAgent(
-        user_id=current_user.id,
-        name=payload.name.strip(),
-        description=(payload.description or "").strip() or None,
-        system_prompt=(payload.system_prompt or "").strip() or None,
-        model_id=(payload.model_id or "").strip() or None,
-        tool_names=json.dumps(tools),
-        max_steps=payload.max_steps,
-        approval_policy=policy,
-        cost_budget=payload.cost_budget,
-        mcp_enabled=bool(payload.mcp_enabled),
-    )
+    agent = CustomAgent(user_id=current_user.id, name=payload.name.strip(),
+                        config_version=1)
+    _apply_payload(agent, payload)
     db.add(agent)
+    await db.flush()
+    await _snapshot_version(db, agent)
     await db.commit()
     await db.refresh(agent)
     return agent_to_dict(agent)
+
+
+
+@router.get("/agents/skill-usage")
+async def skill_usage(db: AsyncSession = Depends(get_db),
+                      current_user=Depends(get_current_user)):
+    """Which skills my agents bind, and which bindings are stale
+    (skill not installed/enabled). Usage = bindings, honestly labelled."""
+    from ..agent_depth import skill_refs
+
+    rows = (await db.scalars(select(CustomAgent).where(
+        CustomAgent.user_id == current_user.id))).all()
+    counts: dict[str, list[str]] = {}
+    for a in rows:
+        for sid in parse_json_list(a.skill_names):
+            counts.setdefault(sid, []).append(a.name)
+    refs = {r["id"]: r for r in skill_refs(sorted(counts))}
+    return {"skills": [
+        {"id": sid, "bound_agents": names, "bindings": len(names),
+         "installed": refs[sid]["installed"], "version": refs[sid]["version"],
+         "stale": not refs[sid]["installed"]}
+        for sid, names in sorted(counts.items())]}
 
 
 @router.get("/agents/{agent_id}")
@@ -318,20 +378,10 @@ async def get_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 async def update_agent(agent_id: str, payload: AgentIn, db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     agent = await _get_owned(agent_id, current_user.id, db)
-    tools = [t for t in (payload.tool_names or []) if t in ALL_TOOLS]
-    agent.name = payload.name.strip()
-    agent.description = (payload.description or "").strip() or None
-    agent.system_prompt = (payload.system_prompt or "").strip() or None
-    agent.model_id = (payload.model_id or "").strip() or None
-    agent.tool_names = json.dumps(tools)
-    agent.max_steps = payload.max_steps
-    policy = (payload.approval_policy or "default").strip().lower()
-    if policy not in APPROVAL_POLICIES:
-        raise HTTPException(status_code=422,
-                            detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
-    agent.approval_policy = policy
-    agent.cost_budget = payload.cost_budget
-    agent.mcp_enabled = bool(payload.mcp_enabled)
+    _apply_payload(agent, payload)
+    agent.config_version = int(agent.config_version or 1) + 1
+    await db.flush()
+    await _snapshot_version(db, agent)
     await db.commit()
     await db.refresh(agent)
     return agent_to_dict(agent)
@@ -344,6 +394,192 @@ async def delete_agent(agent_id: str, db: AsyncSession = Depends(get_db),
     await db.delete(agent)
     await db.commit()
     return {"ok": True}
+
+
+
+# ------------------------------------------------- P8-AGENT-1 depth
+# Duplicate / bundle export-import (dry-run first) / config versions /
+# run-quality stats / suggest-only routing. Bundles carry skill
+# references only; import never installs code and never enables MCP.
+
+class ImportIn(BaseModel):
+    bundle: dict
+    name: str | None = Field(default=None, max_length=100)
+
+
+class RouteIn(BaseModel):
+    task: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/agents/route")
+async def route_task(payload: RouteIn, db: AsyncSession = Depends(get_db),
+                     current_user=Depends(get_current_user)):
+    """Which of my agents fits this task? Suggest-only, with reasons."""
+    rows = (await db.scalars(select(CustomAgent).where(
+        CustomAgent.user_id == current_user.id))).all()
+    return {"suggestions": route_agents(
+        payload.task, [agent_to_dict(a) for a in rows])}
+
+
+@router.post("/agents/import/dry-run")
+async def import_agent_dry_run(payload: ImportIn,
+                               db: AsyncSession = Depends(get_db),
+                               current_user=Depends(get_current_user)):
+    clean, report = validate_bundle(payload.bundle, set(ALL_TOOLS))
+    if clean is not None:
+        name = (payload.name or clean["name"]).strip()
+        taken = await db.scalar(select(CustomAgent).where(
+            CustomAgent.user_id == current_user.id, CustomAgent.name == name))
+        report["name"] = name
+        report["name_taken"] = taken is not None
+        if taken is not None:
+            report["warnings"].append(
+                f'An agent named "{name}" already exists; import will '
+                "create a copy with a suffix unless you rename it.")
+        report["agent"] = clean
+    return {"ok": clean is not None, **report}
+
+
+@router.post("/agents/import", status_code=201)
+async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    clean, report = validate_bundle(payload.bundle, set(ALL_TOOLS))
+    if clean is None:
+        raise HTTPException(status_code=422,
+                            detail="; ".join(report["errors"]) or "Invalid bundle")
+    name = (payload.name or clean["name"]).strip()[:100]
+    base, suffix = name, 2
+    while await db.scalar(select(CustomAgent).where(
+            CustomAgent.user_id == current_user.id,
+            CustomAgent.name == name)) is not None:
+        name = f"{base} ({suffix})"[:100]
+        suffix += 1
+    agent = CustomAgent(
+        user_id=current_user.id, name=name, config_version=1,
+        description=clean["description"], system_prompt=clean["system_prompt"],
+        model_id=clean["model_id"], tool_names=json.dumps(clean["tool_names"]),
+        skill_names=json.dumps(clean["skill_names"]),
+        tags=json.dumps(clean["tags"]),
+        suggested_prompts=json.dumps(clean["suggested_prompts"]),
+        max_steps=clean["max_steps"], approval_policy=clean["approval_policy"],
+        cost_budget=clean["cost_budget"], mcp_enabled=False)
+    db.add(agent)
+    await db.flush()
+    await _snapshot_version(db, agent)
+    await db.commit()
+    await db.refresh(agent)
+    return {"agent": agent_to_dict(agent), **report}
+
+
+@router.post("/agents/{agent_id}/duplicate", status_code=201)
+async def duplicate_agent(agent_id: str, db: AsyncSession = Depends(get_db),
+                          current_user=Depends(get_current_user)):
+    src = await _get_owned(agent_id, current_user.id, db)
+    base = f"{src.name} copy"[:100]
+    name, suffix = base, 2
+    while await db.scalar(select(CustomAgent).where(
+            CustomAgent.user_id == current_user.id,
+            CustomAgent.name == name)) is not None:
+        name = f"{base} {suffix}"[:100]
+        suffix += 1
+    agent = CustomAgent(
+        user_id=current_user.id, name=name, config_version=1,
+        description=src.description, system_prompt=src.system_prompt,
+        model_id=src.model_id, tool_names=src.tool_names,
+        skill_names=src.skill_names, tags=src.tags,
+        suggested_prompts=src.suggested_prompts, max_steps=src.max_steps,
+        approval_policy=src.approval_policy, cost_budget=src.cost_budget,
+        mcp_enabled=False)  # a copy never inherits MCP exposure
+    db.add(agent)
+    await db.flush()
+    # Knowledge sources copy too (same owner, re-validated by FK scope).
+    sources = (await db.scalars(select(CustomAgentKnowledgeSource).where(
+        CustomAgentKnowledgeSource.agent_id == src.id,
+        CustomAgentKnowledgeSource.user_id == current_user.id))).all()
+    for s in sources:
+        db.add(CustomAgentKnowledgeSource(
+            agent_id=agent.id, user_id=current_user.id, kind=s.kind, ref=s.ref))
+    await _snapshot_version(db, agent)
+    await db.commit()
+    await db.refresh(agent)
+    return agent_to_dict(agent)
+
+
+@router.get("/agents/{agent_id}/export")
+async def export_agent(agent_id: str, db: AsyncSession = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    agent = await _get_owned(agent_id, current_user.id, db)
+    return export_bundle(agent)
+
+
+@router.get("/agents/{agent_id}/versions")
+async def list_agent_versions(agent_id: str, db: AsyncSession = Depends(get_db),
+                              current_user=Depends(get_current_user)):
+    agent = await _get_owned(agent_id, current_user.id, db)
+    rows = (await db.scalars(select(CustomAgentVersion).where(
+        CustomAgentVersion.agent_id == agent.id,
+        CustomAgentVersion.user_id == current_user.id)
+        .order_by(CustomAgentVersion.version.desc()))).all()
+    out = []
+    for r in rows:
+        try:
+            snap = json.loads(r.snapshot_json)
+        except (ValueError, TypeError):
+            snap = {}
+        out.append({"version": r.version, "name": snap.get("name"),
+                    "approval_policy": snap.get("approval_policy"),
+                    "skill_names": snap.get("skill_names", []),
+                    "created_at": r.created_at.isoformat() if r.created_at else None,
+                    "current": r.version == int(agent.config_version or 1)})
+    return {"versions": out, "current_version": int(agent.config_version or 1)}
+
+
+@router.post("/agents/{agent_id}/versions/{version}/restore")
+async def restore_agent_version(agent_id: str, version: int,
+                                db: AsyncSession = Depends(get_db),
+                                current_user=Depends(get_current_user)):
+    agent = await _get_owned(agent_id, current_user.id, db)
+    row = await db.scalar(select(CustomAgentVersion).where(
+        CustomAgentVersion.agent_id == agent.id,
+        CustomAgentVersion.user_id == current_user.id,
+        CustomAgentVersion.version == version))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Version not found")
+    try:
+        snap = json.loads(row.snapshot_json)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="Version snapshot is unreadable")
+    clean, _report = validate_bundle({"agent": snap}, set(ALL_TOOLS))
+    if clean is None:
+        raise HTTPException(status_code=422, detail="Version snapshot is invalid")
+    agent.description = clean["description"]
+    agent.system_prompt = clean["system_prompt"]
+    agent.model_id = clean["model_id"]
+    agent.tool_names = json.dumps(clean["tool_names"])
+    agent.skill_names = json.dumps(clean["skill_names"])
+    agent.tags = json.dumps(clean["tags"])
+    agent.suggested_prompts = json.dumps(clean["suggested_prompts"])
+    agent.max_steps = clean["max_steps"]
+    agent.approval_policy = clean["approval_policy"]
+    agent.cost_budget = clean["cost_budget"]
+    # Name and MCP exposure are identity, not config: restore keeps both.
+    agent.config_version = int(agent.config_version or 1) + 1
+    await db.flush()
+    await _snapshot_version(db, agent)
+    await db.commit()
+    await db.refresh(agent)
+    return agent_to_dict(agent)
+
+
+@router.get("/agents/{agent_id}/stats")
+async def agent_stats(agent_id: str, db: AsyncSession = Depends(get_db),
+                      current_user=Depends(get_current_user)):
+    agent = await _get_owned(agent_id, current_user.id, db)
+    rows = (await db.scalars(select(AgentRun).where(
+        AgentRun.user_id == current_user.id,
+        AgentRun.agent_id == agent.id)
+        .order_by(AgentRun.created_at.desc()).limit(500))).all()
+    return {"agent_id": agent.id, **run_stats(list(rows))}
 
 
 @router.post("/agents/{agent_id}/run")
@@ -368,6 +604,8 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     except (ValueError, TypeError):
         tool_names = []
     tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
+    # P8-AGENT-1: read_only tier strips write tools before the loop.
+    tool_names = effective_tools(agent.approval_policy, tool_names)
     max_steps = max(1, min(int(agent.max_steps or 8), 25))
 
     # P3-3 budget hard stops: the agent-scope and global budgets are
@@ -406,15 +644,24 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     # acceptance stays BLOCKED in the SG-0720 row.
     knowledge = await agent_knowledge_context(db, agent, current_user.id)
     knowledge_block = format_agent_knowledge_context(knowledge)
+    # P8-AGENT-1: bound skills ride in the system prompt; missing
+    # (uninstalled/disabled) skills are named, never silently dropped.
+    skills_block, _applied, _missing = skill_context(
+        parse_json_list(agent.skill_names))
+    if _missing:
+        skills_block = (skills_block + "\n\n" if skills_block else "") + (
+            "Note: these bound skills are not available right now: "
+            + ", ".join(_missing))
 
     async def _stream():
         kwargs = {}
         if agent.system_prompt and agent.system_prompt.strip():
             kwargs["system_prompt"] = agent.system_prompt.strip()
-        if knowledge_block:
-            base = kwargs.get("system_prompt", "")
-            kwargs["system_prompt"] = (f"{base}\n\n{knowledge_block}" if base
-                                       else knowledge_block)
+        for block in (knowledge_block, skills_block):
+            if block:
+                base = kwargs.get("system_prompt", "")
+                kwargs["system_prompt"] = (f"{base}\n\n{block}" if base
+                                           else block)
         # Approval policy + cost budget come from the saved agent config.
         kwargs["require_approval"] = _policy_to_require_approval(
             agent.approval_policy, tool_names)
@@ -429,7 +676,8 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         # visible too. Recording never breaks the stream.
         run_id = await begin_run(
             user_id=current_user.id, kind="agent",
-            title=f"{agent.name} — {task}", model=model_id)
+            title=f"{agent.name} — {task}", model=model_id,
+            agent_id=agent.id)
         # P3-3: resume link + guardrail wiring for the loop. The link
         # is recorded once the new run actually exists; the loop gets
         # the run id (approval rows + tool-call journal) and the
@@ -517,6 +765,10 @@ _delegated_tasks: set = set()
 class DelegateIn(BaseModel):
     task: str = Field(min_length=1, max_length=20000)
     model: str | None = None
+    # P8-AGENT-1: why this matters (goal ancestry) + a checklist the
+    # agent works through and reports against.
+    goal: str | None = Field(default=None, max_length=1000)
+    checklist: list[str] | None = None
 
 
 async def _run_delegated(*, agent_id: str, user_id: str, task: str,
@@ -542,6 +794,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
                 except (ValueError, TypeError):
                     tool_names = []
                 tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
+                tool_names = effective_tools(agent.approval_policy, tool_names)
                 knowledge = await agent_knowledge_context(db, agent, user_id)
                 knowledge_block = format_agent_knowledge_context(knowledge)
                 kwargs: dict = {
@@ -553,8 +806,11 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
                     "max_tokens": await tightest_token_cap(db, user_id, agent_id=agent.id),
                 }
                 system = (agent.system_prompt or "").strip()
-                if knowledge_block:
-                    system = f"{system}\n\n{knowledge_block}" if system else knowledge_block
+                skills_block, _a, _m = skill_context(
+                    parse_json_list(agent.skill_names))
+                for block in (knowledge_block, skills_block):
+                    if block:
+                        system = f"{system}\n\n{block}" if system else block
                 if system:
                     kwargs["system_prompt"] = system
                 max_steps = max(1, min(int(agent.max_steps or 8), 25))
@@ -626,11 +882,18 @@ async def delegate_task(agent_id: str, payload: DelegateIn,
             estimated_cost_usd=estimate["estimated_cost_usd"])
         if not verdict.allowed:
             raise HTTPException(status_code=429, detail=verdict.reason)
+    full_task = task
+    if payload.goal and payload.goal.strip():
+        full_task = f"Why this matters: {payload.goal.strip()}\n\n{full_task}"
+    items = clean_str_list(payload.checklist, cap=20, max_len=300)
+    if items:
+        full_task += "\n\nWork through this checklist and report each item:\n" + "\n".join(
+            f"- [ ] {i}" for i in items)
     run_id = await begin_run(user_id=current_user.id, kind="delegated",
                              title=f"Delegated · {agent.name} — {task}",
-                             model=model_id)
+                             model=model_id, agent_id=agent.id)
     bg = asyncio.create_task(_run_delegated(
-        agent_id=agent.id, user_id=current_user.id, task=task,
+        agent_id=agent.id, user_id=current_user.id, task=full_task,
         model_id=model_id, run_id=run_id))
     _delegated_tasks.add(bg)
     bg.add_done_callback(_delegated_tasks.discard)
