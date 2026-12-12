@@ -5212,3 +5212,8 @@ Evidence `~/workspace/sangam-phase8/evidence/P8-FIX-1.md`. Merged 60 passed. Cou
 ## Phase 8 P8-FIX-2 — recall/memory/API (2026-12-12; HEAD `70de3f02`)
 
 Evidence `~/workspace/sangam-phase8/evidence/P8-FIX-2.md`. Counts 729/4/0.
+
+
+## Phase 8 P8-FIX-3 — design/harness (2026-12-12; HEAD `adf0c700`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-FIX-3.md`. Smoke 154, tabs 368. Counts 729/4/0.

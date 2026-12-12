@@ -5713,3 +5713,5 @@ Abhishek chose keep building gaps + UI perfection in real Sangam; no packaging; 
 - **P8-FIX-1 (`521728f8`)**: milestone tool-surface cascade fixed — 7 tools (git×4, ask_user/wait_timer/diary_write) registered in capability routing/result schemas/audit, hybrid tool-selection ranking, tool-necessity 0.642→1.0, azure/seed provider drift, ruff tests/ clean. Merged 60 passed. Counts 729/4/0, local only.
 
 - **P8-FIX-2 (`70de3f02`)**: recall ladder scope-arg TypeError fixed, SG-0363 project boundary restored (automatic project recall/extraction removed; scoped records via API/explicit recall), memory export/websearch/upload regressions fixed. Merged 111 passed + 1 timeout artifact proven standalone; worker clarification 95 + behaviour 26 passed. Counts 729/4/0, local only.
+
+- **P8-FIX-3 (`adf0c700`)**: CSS/design drift fixed (reduced-motion 1 block, duplicate rules removed, gzip tripwire justified 65k, note node catalogue), tab-picker search bug fixed, duplicate /api/version removed (Ollama superset payload), ARCH §3.4 complete, smoke 154 PASS + tabs 368 PASS restored. Merged 18 passed, frontend 146/146. Counts 729/4/0, local only.
