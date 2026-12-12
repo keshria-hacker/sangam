@@ -1595,6 +1595,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/ext/filters/preview` | Yes | Preview redact filter on sample text (Phase 8 P8-EXT-1) |
 | POST | `/api/models/ollama/copy` | Yes | Copy local Ollama model (Phase 8 P8-EXT-1) |
 | POST | `/api/models/ollama/create` | Yes | Create Ollama model from existing (allowlisted params) (Phase 8 P8-EXT-1) |
+| GET | `/api/knowledge/kb-status` | Yes | Knowledge base index status (Phase 8 P8-MEM-1) |
+| POST | `/api/knowledge/reindex` | Yes | Owner-scoped reindex (Phase 8 P8-MEM-1) |
+| GET | `/api/memory/summary` | Yes | Memory summary by scope (Phase 8 P8-MEM-1) |
+| GET | `/api/memory/summary.md` | Yes | Living-page memory export (Markdown) (Phase 8 P8-MEM-1) |
+| GET | `/api/memory/audit` | Yes | Memory quality audit, stated formula (Phase 8 P8-MEM-1) |
+| POST | `/api/memory/check` | Yes | Deterministic contradiction check, abstains (Phase 8 P8-MEM-1) |
+| POST | `/api/memory/{memory_id}/review` | Yes | Approve/reject pending memory (Phase 8 P8-MEM-1) |
+| POST | `/api/memory/sweep` | Yes | Verbatim past-chat memory sweep, dry-run default (Phase 8 P8-MEM-1) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -3197,10 +3205,10 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1177 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177, 0 stale;
+**1185 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **106 route
 modules**, **174 tables**, **55 Alembic revisions** (single head
-`p8agent1a2b3`), **374 test files**, **145 frontend JS modules**,
+`p8agent1a2b3`), **375 test files**, **145 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,

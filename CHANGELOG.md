@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-MEM-1 (`6e2ac53a`):** scoped project/personal/chat memory with quotes and review-before-use quarantine, memory summary/audit/check/sweep, stronger secret defense, RAG chunk modes + quote citations + query modes + reindex. Routes 1177→1185; verified merged 7 passed.
 - **P8-EXT-1 (`d1a7b915`):** Anthropic Messages inbound on the one Sangam key + reasoning replay, declarative reply actions/redact filters (no arbitrary code), signed webhook channel, notebook/note packages, watched web-page sync, Ollama copy/create, Azure deployments, Exa/Serper search, sandboxed tool HTML embeds. Routes 1172→1177; verified merged 13 passed + drift 2 passed.
 - **P8-AGENT-1 (`6b3e6a43`):** agent skill bindings, read-only permission tier, config version history/restore, bundle export/import (no code installed), suggest-only routing, per-agent run quality, delegate goal/checklist. Routes 1163→1172; Alembic 55; verified merged 6 passed.
 - **P8-EVAL-1 (`0c2b0553`):** eval suites — versioned cases, 13 scorers + blind judge, models×cases runs, regression gate, calibration (kappa), improvement proposals with A/B oracle and exact rollback, never auto-applied. Routes 1135→1163; Alembic 54; verified merged 9 passed + drift 2 passed.

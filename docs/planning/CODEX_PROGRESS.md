@@ -5142,3 +5142,8 @@ Skill bindings, read-only tier, config versions, bundle import/export, routing, 
 ## Phase 8 P8-EXT-1 — extensibility depth (2026-12-12; HEAD `d1a7b915`)
 
 Anthropic Messages inbound + reasoning replay, declarative actions/filters, signed webhook, packages, watched pages, Ollama copy/create, Azure deployments, Exa/Serper, tool HTML embeds. Evidence `~/workspace/sangam-phase8/evidence/P8-EXT-1.md`; credits A121. Merged 13+2 passed; routes 1177, Settings 12×31. Counts 729/4/0.
+
+
+## Phase 8 P8-MEM-1 — memory/RAG depth (2026-12-12; HEAD `6e2ac53a`)
+
+Scoped/quarantined/quote-backed memory, project memory, summary/audit/check/sweep, chunk modes, quote citations, query modes, reindex. Evidence `~/workspace/sangam-phase8/evidence/P8-MEM-1.md`. Merged 7 passed; routes 1185. Counts 729/4/0.
