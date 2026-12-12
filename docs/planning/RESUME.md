@@ -5660,3 +5660,10 @@ real-browser visual probe of Inspector/Privacy ledgers still owed.
 approval, click-to-run Stage 1 (packaging-only) vs Stage 2 (full IDE)
 pick, push (fresh explicit instruction only; last push `f07edee4`).
 The 4 Partials stay Partial.
+
+
+## Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
+
+Abhishek chose keep building gaps + UI perfection in real Sangam; no packaging; demo rejected as direction only. Everything analyzed overnight is in scope (93 projects, big products, big-four inventories, Open WebUI checklist, UI audit): each row ends BUILT / ALREADY PERFECT / CLOSED with reason / FLAGGED / BLOCKED. Queue: `~/workspace/sangam-phase8/QUEUE.md`; plan: `~/workspace/sangam-phase8/plan.md`.
+
+- **P8-UI-1 (`97722915`)**: plain-language shell labels (Activity, Quality & checks, Appearance, Saved outputs, Tool servers, etc.; ids/routes unchanged, old terms searchable), Work grouped 6 + More, feature picker current-workspace-first + All features expander/search, palette workspace hints/keyword matching, shared Show-details disclosure, 40/44px nav hit areas. Merged verification: focused isolated 16 passed; frontend 138/138 parse+link; slop 0 FAIL/1 WARN; worker real-Chromium probe 18/18, 0 page errors. Counts 729/4/0. Local only, no push. White-box/black-box and packaging remain off/gated.

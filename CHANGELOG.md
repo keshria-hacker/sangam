@@ -5,6 +5,10 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
+
+- **P8-UI-1 (`97722915`):** plain-language shell (Activity, Quality & checks, Appearance, Saved outputs, Tool servers; old terms remain searchable), grouped Work navigation (6 + More), current-workspace-first feature picker with All features search/expander, palette workspace hints, shared Show-details progressive disclosure, comfortable 40/44px navigation targets. No destination removed; ids/deep links preserved. Verified: isolated 16 passed, frontend 138/138, slop 0 FAIL, Chromium probe 18/18. Counts unchanged **729/4/0**, local only, no packaging/push.
+
 ### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-18 + P7-11b + P7-UI-1/2 landed, P7-19 surfaces verified)
 
 - **Goal:** Abhishek — "install only Sangam, use everything; no other software needed for any feature" (2026-12-12). Full ideas from open-webui, odysseus, OmniRoute, locally-uncensored, LibreChat, AnythingLLM, Dify and ComfyUI (scoped to graph-authoring UX), plus the big chat products (ChatGPT/Codex/Claude/Gemini/Grok/Copilot) as feature research; same-feature variants compared and the best picked or combined. Single-person shape; mobile via QR pairing on the same network; UI inside tabs/sub-tabs treated as a first-class workstream. Base `cd5181ab`, counts unchanged **729/4/0**, local only, no push. Credits in `THIRD_PARTY_NOTICES.md` + ADAPTED_CODE_REGISTER.md; no names/branding in product.

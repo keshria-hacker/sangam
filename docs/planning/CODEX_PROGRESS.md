@@ -5092,3 +5092,8 @@ FEATURE_TRACEABILITY.json at the milestone). Local only; no push.
   beds, egress beyond chat, prompt/skill proposals. Gated unchanged:
   white-box/black-box approval, click-to-run Stage 1 vs 2, push.
   4 Partials stay.
+
+
+## Phase 8 P8-UI-1 — plain-language shell (2026-12-12; HEAD `97722915`)
+
+Plain labels across shell/nav/palette/settings section labels with internal ids preserved and old terms as search keywords; Work grouped 6 primary + More; picker current-workspace-first with All features expander + search; palette All features/Search everything modes; shared `shared/disclosure.js` Show-details primitive; comfort hit areas. Evidence `~/workspace/sangam-phase8/evidence/P8-UI-1.md`. Merged: isolated 16 passed, frontend 138/138, slop 0 FAIL/1 WARN; worker Chromium probe 18/18. Counts 729/4/0, local only.
