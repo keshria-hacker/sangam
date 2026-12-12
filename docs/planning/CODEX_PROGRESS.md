@@ -5202,3 +5202,8 @@ Evidence `~/workspace/sangam-phase8/evidence/P8-CONN-2.md`. Merged 8 passed; rou
 ## Phase 8 P8-AGENT-2 — agents/skills remainder (2026-12-12; HEAD `a6113644`)
 
 Evidence `~/workspace/sangam-phase8/evidence/P8-AGENT-2.md`. Merged 8 passed; routes 1289. Counts 729/4/0.
+
+
+## Phase 8 P8-FIX-1 — tool surface (2026-12-12; HEAD `521728f8`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-FIX-1.md`. Merged 60 passed. Counts 729/4/0.
