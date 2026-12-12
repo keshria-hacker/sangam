@@ -329,6 +329,18 @@ class OpenAICompatibleProvider(BaseProvider):
                 body.update(audio={"voice": "alloy", "format": "wav"}, store=False)
             yield await _complete_media_reply(base_url, effective_key, body, reply_media)
             return
+        if self.config.provider_id == "azure":
+            # Deployment handling: litellm routes azure/<deployment>
+            # to {api_base}/openai/deployments/<deployment>/... and
+            # requires the api-version; without an endpoint the call
+            # cannot be placed, so say so plainly.
+            from ..config import settings as _settings
+
+            if not base_url:
+                raise ValueError(
+                    "Azure OpenAI endpoint is not configured "
+                    "(set AZURE_OPENAI_ENDPOINT on the Sangam host).")
+            completion_kwargs["api_version"] = _settings.AZURE_OPENAI_API_VERSION
         if base_url:
             completion_kwargs["api_base"] = base_url
         if effective_key:
@@ -499,6 +511,15 @@ def _mistral_content_chunks(content: Any) -> Iterator[ProviderStreamChunk]:
             for part in thinking:
                 if isinstance(part, dict) and part.get("type") == "text" and isinstance(text := part.get("text"), str) and text:
                     yield ProviderStreamChunk(reasoning=text)
+
+
+class AzureProvider(OpenAICompatibleProvider):
+    """Azure OpenAI (P8-EXT-1): models are deployments on the
+    operator's resource; litellm needs api_version alongside
+    api_base, handled in the shared stream path."""
+
+    async def list_models(self, api_key: str | None = None) -> list[ModelInfo]:
+        return await fetch_models_from_provider(api_key or self.api_key, self.config)
 
 
 class SmartGatewayProvider(OpenAICompatibleProvider):

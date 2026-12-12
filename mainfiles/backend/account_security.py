@@ -95,6 +95,9 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # P7-12: programmatic code runs + credential-bearing OpenAPI tool
     # servers are session-only, whatever the token's scopes.
     re.compile(r"^/tools(/|$)"),
+    # P8-EXT-1: declarative actions/filters are account configuration;
+    # a chat-scoped key must not weaken the owner's redact filters.
+    re.compile(r"^/ext(/|$)"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

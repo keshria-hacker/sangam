@@ -44,12 +44,12 @@ from .registry import init_provider_registry, registry
 #: facts below) or the completeness test fails.
 VALIDATED_PROVIDERS = frozenset({
     "openai", "anthropic", "nvidia", "together", "groq", "openrouter",
-    "deepseek", "mistral", "gemini", "ollama", "gateway",
+    "deepseek", "mistral", "gemini", "ollama", "gateway", "azure",
 })
 
 #: Providers whose per-model facts come only from the live catalog —
 #: no static helper can describe their models.
-_CATALOG_DRIVEN = frozenset({"nvidia", "together", "openrouter", "gateway"})
+_CATALOG_DRIVEN = frozenset({"nvidia", "together", "openrouter", "gateway", "azure"})
 
 #: Effort values that always mean "no reasoning" and are accepted for
 #: every provider, even one whose effort set is otherwise known.

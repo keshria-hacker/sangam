@@ -25,6 +25,8 @@ URLs are stripped from errors (a webhook URL is itself a credential).
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import re
@@ -55,13 +57,14 @@ from .security import decrypt_field, encrypt_field
 
 logger = logging.getLogger("sangam.notify_channels")
 
-CHANNELS = ("telegram", "discord", "slack", "email", "ntfy")
+CHANNELS = ("telegram", "discord", "slack", "email", "ntfy", "webhook")
 CHANNEL_LABELS = {
     "telegram": "Telegram",
     "discord": "Discord",
     "slack": "Slack",
     "email": "Email",
     "ntfy": "Topic push (own server)",
+    "webhook": "Webhook (your own address)",
 }
 # What the encrypted secret is, per channel (for honest UI copy).
 SECRET_LABELS = {
@@ -70,6 +73,7 @@ SECRET_LABELS = {
     "slack": "Webhook URL",
     "email": "SMTP password",
     "ntfy": "Access token (optional)",
+    "webhook": "Signing secret (optional)",
 }
 DELIVERY_RETENTION = 100
 MAX_ERROR_CHARS = 500
@@ -199,7 +203,7 @@ def validate_channel(channel: str, target: str, secret: str | None,  # noqa: PLR
     config = config or {}
     target = (target or "").strip()
     secret = (secret or "").strip()
-    if secret_required and not secret and channel != "ntfy":
+    if secret_required and not secret and channel not in ("ntfy", "webhook"):
         return f"A {SECRET_LABELS[channel].lower()} is required to configure {CHANNEL_LABELS[channel]}."
     if channel == "telegram":
         if not target:
@@ -234,6 +238,16 @@ def validate_channel(channel: str, target: str, secret: str | None,  # noqa: PLR
             return "Server URL must start with http:// or https:// and include a host."
         if parsed.username or parsed.password:
             return "Server URL must not embed credentials."
+    elif channel == "webhook":
+        # P8-EXT-1 event webhook-out (Open WebUI row #51): the owner
+        # names an address; Sangam POSTs signed JSON events there.
+        # The URL is the target (shown back only to its owner); the
+        # optional secret only signs, it is never sent.
+        parsed = urlparse(target)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return "Webhook address must start with http:// or https:// and include a host."
+        if parsed.username or parsed.password:
+            return "Webhook address must not embed credentials; use the signing secret instead."
     elif channel == "email":
         if not _EMAIL_RE.match(target):
             return "A valid recipient email address is required."
@@ -290,9 +304,15 @@ def attempt_out(attempt: NotifyDeliveryAttempt) -> dict:
 
 
 async def _http_post_default(url: str, json_body: dict,
-                             headers: dict | None = None) -> tuple[int, str]:
+                             headers: dict | None = None,
+                             raw_body: bytes | None = None) -> tuple[int, str]:
     async with async_client(timeout=TIMEOUT_SECONDS) as client:
-        response = await client.post(url, json=json_body, headers=headers or {})
+        if raw_body is not None:
+            response = await client.post(
+                url, content=raw_body,
+                headers={"Content-Type": "application/json", **(headers or {})})
+        else:
+            response = await client.post(url, json=json_body, headers=headers or {})
         return response.status_code, response.text[:2000]
 
 
@@ -334,7 +354,7 @@ async def send_channel_message(row: NotifyChannel, *, title: str, body: str,  # 
         secret = row.get_secret()
     except Exception:  # noqa: BLE001
         return None, "Stored secret could not be decrypted."
-    if not secret and row.channel not in ("email", "ntfy"):
+    if not secret and row.channel not in ("email", "ntfy", "webhook"):
         return None, "Channel secret is missing."
     text = f"{title}\n{body}".strip()
     post = http_post or _http_post
@@ -375,6 +395,31 @@ async def send_channel_message(row: NotifyChannel, *, title: str, body: str,  # 
                     {"topic": row.target, "title": title[:200],
                      "message": body or title, "priority": priority,
                      "tags": ["sangam"]})
+        elif row.channel == "webhook":
+            if not row.target:
+                return None, "Webhook channel is missing its address."
+            payload = {
+                "event": event_type or "notification",
+                "title": title[:500],
+                "body": body[:4000],
+                "sent_at": datetime.now(UTC).isoformat(),
+            }
+            raw = json.dumps(payload, separators=(",", ":"),
+                             sort_keys=True).encode()
+            headers = {"X-Sangam-Event": payload["event"]}
+            if secret:
+                digest = hmac.new(secret.encode(), raw,
+                                  hashlib.sha256).hexdigest()
+                headers["X-Sangam-Signature"] = f"sha256={digest}"
+            try:
+                status, _ = await post(row.target, payload, headers,
+                                       raw_body=raw)
+            except TypeError:
+                # Simpler test transports: payload + headers only.
+                try:
+                    status, _ = await post(row.target, payload, headers)
+                except TypeError:
+                    status, _ = await post(row.target, payload)
         elif row.channel == "email":
             send = smtp_send or _smtp_send
             await asyncio.to_thread(send, row.config, secret, row.target, title, body)

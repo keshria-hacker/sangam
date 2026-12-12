@@ -116,6 +116,13 @@ class Settings(BaseSettings):
     # --- OpenAI-compatible custom providers ---
     GATEWAY_API_KEY: str | None = None
     GATEWAY_BASE_URL: str = "http://localhost:20128/v1"
+    # P8-EXT-1 Azure OpenAI: the resource endpoint is operator-level
+    # (like the gateway base URL); the key can be env or per-account
+    # in Settings. Models are the resource's deployments, discovered
+    # live — a deployment name is the model name.
+    AZURE_OPENAI_ENDPOINT: str | None = None
+    AZURE_OPENAI_API_KEY: str | None = None
+    AZURE_OPENAI_API_VERSION: str = "2024-10-21"
 
     # --- Redis (optional — used for distributed rate limiting) ---
     REDIS_URL: str | None = Field(
@@ -125,7 +132,8 @@ class Settings(BaseSettings):
 
     # --- Web search (optional) ---
     # Free, key-less search via DuckDuckGo works out of the box. Set a provider
-    # key to upgrade quality: WEB_SEARCH_PROVIDER = "tavily"|"brave" and the
+    # key to upgrade quality: WEB_SEARCH_PROVIDER =
+    # "tavily"|"brave"|"exa"|"serper"|"searxng" and the
     # matching WEB_SEARCH_API_KEY. Leave blank to use the built-in fallback.
     WEB_SEARCH_PROVIDER: str | None = None
     WEB_SEARCH_API_KEY: str | None = None

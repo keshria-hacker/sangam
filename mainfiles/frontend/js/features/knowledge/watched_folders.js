@@ -48,14 +48,16 @@ export async function renderWatchedFoldersWorkspace(body) {
   body.innerHTML = `
     <section class="library">
       <p class="settings-hint">Mirror a folder, a local git repository, or a
-      markdown wiki inside the workspace into Knowledge. A sync ingests only
+      markdown wiki inside the workspace — or one web page — into Knowledge.
+      A watched page is re-fetched on sync and re-ingested only when its
+      text changed. A sync ingests only
       added or changed files, removes files deleted from the source, and leaves
       unchanged files alone. Set an auto-poll interval to sync in the
       background, or use Check for changes to mark a source stale without
       syncing. Bucket sources are not available — no live bucket source is
       configured.</p>
       <form data-wf-form class="field-stack">
-        <label>Folder path (inside the workspace)
+        <label><span data-wf-path-label>Folder path (inside the workspace)</span>
           <input class="provider-key-input" name="path" data-wf-path maxlength="1024" required
             placeholder="e.g. notes/research"></label>
         <label>Name (optional)
@@ -66,11 +68,12 @@ export async function renderWatchedFoldersWorkspace(body) {
             <option value="folder">Folder</option>
             <option value="git">Local git repository</option>
             <option value="wiki">Markdown wiki</option>
+            <option value="web">Web page</option>
           </select></label>
         <label>Auto-poll every (minutes, 0 = off)
           <input class="provider-key-input" name="poll_interval_minutes" data-wf-poll
             type="number" min="0" max="1440" step="5" value="0"></label>
-        <button type="submit" class="btn-secondary">Watch folder</button>
+        <button type="submit" class="btn-secondary">Watch source</button>
       </form>
       <p role="status" data-wf-status></p>
       <div data-wf-list><p class="settings-hint">Loading watched folders…</p></div>
@@ -79,6 +82,14 @@ export async function renderWatchedFoldersWorkspace(body) {
   const listEl = body.querySelector('[data-wf-list]');
   const statusEl = body.querySelector('[data-wf-status]');
   const formEl = body.querySelector('[data-wf-form]');
+  const kindEl = body.querySelector('[data-wf-kind]');
+  const pathEl = body.querySelector('[data-wf-path]');
+  const pathLabel = body.querySelector('[data-wf-path-label]');
+  kindEl?.addEventListener('change', () => {
+    const web = kindEl.value === 'web';
+    if (pathLabel) pathLabel.textContent = web ? 'Web page address' : 'Folder path (inside the workspace)';
+    if (pathEl) pathEl.placeholder = web ? 'https://example.com/page' : 'e.g. notes/research';
+  });
 
   async function refresh() {
     try {

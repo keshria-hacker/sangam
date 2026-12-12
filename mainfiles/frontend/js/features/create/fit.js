@@ -195,6 +195,24 @@ export function renderModelFitSection(container) {
         <button class="btn-secondary btn-sm" type="button" data-fit-pull>Pull model</button>
         <button class="btn-secondary btn-sm" type="button" data-fit-delete>Delete model</button>
       </div>
+      <details>
+        <summary>Copy or customise a local model</summary>
+        <p class="settings-hint">Copy the model above under a new name, or create your
+        own version of it with a system prompt and temperature. The original stays untouched.</p>
+        <div class="fit-form">
+          <label>New model name
+            <input class="provider-key-input" type="text" data-fit-ollama-new-name placeholder="my-llama" maxlength="200">
+          </label>
+          <label>System prompt (optional, for Create)
+            <input class="provider-key-input" type="text" data-fit-ollama-system placeholder="You are a terse assistant." maxlength="2000">
+          </label>
+          <label>Temperature (optional, 0–2)
+            <input class="provider-key-input" type="number" data-fit-ollama-temp min="0" max="2" step="0.1" placeholder="0.7">
+          </label>
+          <button class="btn-secondary btn-sm" type="button" data-fit-copy>Copy model</button>
+          <button class="btn-secondary btn-sm" type="button" data-fit-create>Create my version</button>
+        </div>
+      </details>
       <p data-fit-ollama-out role="status"></p>
       <button class="btn-secondary btn-sm" type="button" data-fit-poll-retry hidden>Retry download status</button>
     </div>`;
@@ -707,6 +725,39 @@ export function renderModelFitSection(container) {
   loadLocalFiles();
   loadLlamaStatus();
 
+  // P8-EXT-1: copy / create-from-existing (progressive disclosure above).
+  async function copyOrCreateLocalModel(create) {
+    if (modelAction) return;
+    const source = ollamaModel.value.trim();
+    const destination = wrap.querySelector('[data-fit-ollama-new-name]').value.trim();
+    if (!source || !destination) {
+      ollamaStatus.textContent = 'Enter the existing model above and a new model name.';
+      return;
+    }
+    modelAction = { model: destination };
+    syncActions();
+    ollamaStatus.textContent = create ? `Creating ${destination} from ${source}…` : `Copying ${source} to ${destination}…`;
+    try {
+      if (create) {
+        const system = wrap.querySelector('[data-fit-ollama-system]').value.trim();
+        const tempRaw = wrap.querySelector('[data-fit-ollama-temp]').value;
+        const parameters = tempRaw === '' ? {} : { temperature: Number(tempRaw) };
+        await apiPost('/models/ollama/create',
+          { model: destination, from_model: source, system, parameters });
+        ollamaStatus.textContent = `Created ${destination} from ${source}. It now appears in the model picker.`;
+      } else {
+        await apiPost('/models/ollama/copy', { source, destination });
+        ollamaStatus.textContent = `Copied ${source} to ${destination}.`;
+      }
+    } catch (error) {
+      ollamaStatus.textContent = `Could not ${create ? 'create' : 'copy'} ${destination}. ${error.message}`;
+    } finally {
+      modelAction = null;
+      syncActions();
+    }
+  }
+  wrap.querySelector('[data-fit-copy]').addEventListener('click', () => copyOrCreateLocalModel(false));
+  wrap.querySelector('[data-fit-create]').addEventListener('click', () => copyOrCreateLocalModel(true));
   pull.addEventListener('click', () => changeLocalModel(false));
   remove.addEventListener('click', () => changeLocalModel(true));
   pullRetry.addEventListener('click', () => pollDownload(modelAction));

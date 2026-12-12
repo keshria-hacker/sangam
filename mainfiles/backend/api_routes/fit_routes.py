@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import threading
 import time
@@ -431,6 +432,116 @@ async def ollama_delete(model: str, user=Depends(get_current_user)):
     if resp.status_code >= 400:
         raise HTTPException(status_code=502, detail=f"Ollama delete failed: {resp.text[:200]}")
     return {"model": model, "deleted": True}
+
+
+# P8-EXT-1 (Open WebUI row #16): copy + create-from-existing complete
+# Ollama model management (pull/delete already existed). Create is
+# declarative: base model + optional system prompt + allowlisted
+# sampling parameters — no arbitrary Modelfile text reaches Ollama.
+_OLLAMA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/:]{0,199}$")
+_OLLAMA_PARAM_RANGES = {
+    "temperature": (0.0, 2.0), "top_p": (0.0, 1.0),
+    "repeat_penalty": (0.0, 2.0),
+}
+_OLLAMA_PARAM_INTS = {"top_k": (0, 1000), "num_ctx": (128, 1_048_576),
+                      "seed": (0, 2_147_483_647)}
+
+
+def _ollama_name(raw: str, field: str) -> str:
+    name = (raw or "").strip()
+    if not _OLLAMA_NAME_RE.match(name):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field} must be a model name like 'llama3.1' or "
+                   "'my-model:v1' (letters, digits, '.', '_', '-', '/').")
+    return name
+
+
+class OllamaCopyIn(BaseModel):
+    source: str = Field(max_length=200)
+    destination: str = Field(max_length=200)
+
+
+@router.post("/models/ollama/copy")
+async def ollama_copy(payload: OllamaCopyIn, user=Depends(get_current_user)):
+    source = _ollama_name(payload.source, "Source")
+    destination = _ollama_name(payload.destination, "New name")
+    if _pull_key(source) == _pull_key(destination):
+        raise HTTPException(status_code=422,
+                            detail="The new name is the same as the source.")
+    try:
+        resp = await run_in_threadpool(
+            httpx.post, f"{_ollama_base()}/api/copy",
+            json={"source": source, "destination": destination}, timeout=60)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=OLLAMA_UNREACHABLE) from exc
+    if resp.status_code == 404:
+        raise HTTPException(status_code=404,
+                            detail=f"Ollama model not found: {source}")
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502,
+                            detail=f"Ollama copy failed: {resp.text[:200]}")
+    return {"source": source, "model": destination, "copied": True}
+
+
+class OllamaCreateIn(BaseModel):
+    model: str = Field(max_length=200)
+    from_model: str = Field(max_length=200)
+    system: str = Field(default="", max_length=20_000)
+    parameters: dict = Field(default_factory=dict)
+
+
+@router.post("/models/ollama/create")
+async def ollama_create(payload: OllamaCreateIn,
+                        user=Depends(get_current_user)):
+    model = _ollama_name(payload.model, "New model name")
+    from_model = _ollama_name(payload.from_model, "Base model")
+    parameters: dict = {}
+    for key, value in (payload.parameters or {}).items():
+        if key in _OLLAMA_PARAM_RANGES:
+            low, high = _OLLAMA_PARAM_RANGES[key]
+            if not isinstance(value, (int, float)) or isinstance(value, bool) \
+                    or not low <= value <= high:
+                raise HTTPException(status_code=422,
+                                    detail=f"{key} must be between {low} and {high}.")
+            parameters[key] = float(value)
+        elif key in _OLLAMA_PARAM_INTS:
+            low, high = _OLLAMA_PARAM_INTS[key]
+            if not isinstance(value, int) or isinstance(value, bool) \
+                    or not low <= value <= high:
+                raise HTTPException(status_code=422,
+                                    detail=f"{key} must be a whole number "
+                                           f"between {low} and {high}.")
+            parameters[key] = value
+        elif key == "stop":
+            if not isinstance(value, list) or len(value) > 4 or not all(
+                    isinstance(s, str) and 0 < len(s) <= 100 for s in value):
+                raise HTTPException(status_code=422,
+                                    detail="stop must be up to 4 short strings.")
+            parameters[key] = value
+        else:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Parameter {key!r} is not supported here. Supported: "
+                       + ", ".join(sorted([*_OLLAMA_PARAM_RANGES,
+                                           *_OLLAMA_PARAM_INTS, "stop"])) + ".")
+    body: dict = {"model": model, "from": from_model, "stream": False}
+    if payload.system.strip():
+        body["system"] = payload.system
+    if parameters:
+        body["parameters"] = parameters
+    try:
+        resp = await run_in_threadpool(
+            httpx.post, f"{_ollama_base()}/api/create", json=body, timeout=300)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=OLLAMA_UNREACHABLE) from exc
+    if resp.status_code == 404:
+        raise HTTPException(status_code=404,
+                            detail=f"Base model not found in Ollama: {from_model}")
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502,
+                            detail=f"Ollama create failed: {resp.text[:200]}")
+    return {"model": model, "from_model": from_model, "created": True}
 
 
 # ------------------------------------------- P7-16 local engines (expanded)

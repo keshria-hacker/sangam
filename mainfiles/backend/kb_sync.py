@@ -69,7 +69,7 @@ SYNCABLE_EXTENSIONS = frozenset(
 #: (``.git`` present; HEAD recorded, never fetched), ``wiki`` is a
 #: folder of markdown/text pages. ``bucket`` is deliberately absent:
 #: no live bucket source is configured, so it is refused, not faked.
-SOURCE_KINDS = ("folder", "git", "wiki")
+SOURCE_KINDS = ("folder", "git", "wiki", "web")
 WIKI_EXTENSIONS = frozenset({"md", "markdown", "txt", "rst"})
 MIN_POLL_MINUTES = 5
 MAX_POLL_MINUTES = 1440
@@ -86,7 +86,19 @@ def validate_source_kind(kind: str, root: Path) -> str:
             "Mirror the bucket to a local folder and watch that instead.")
     if kind not in SOURCE_KINDS:
         raise WatchedFolderError(
-            f"Unknown watched-source kind: {kind!r} (use folder, git or wiki)")
+            f"Unknown watched-source kind: {kind!r} "
+            "(use folder, git, wiki or web)")
+    if kind == "web":
+        # P8-EXT-1 (Open WebUI row #67): a watched web page. ``root``
+        # carries the URL here; the SSRF-guarded fetch in
+        # ingest_url validates it again on every sync.
+        from .ingest_url import IngestUrlError, validate_url
+
+        try:
+            validate_url(str(root))
+        except IngestUrlError as exc:
+            raise WatchedFolderError(str(exc)) from None
+        return kind
     if kind == "git" and not (Path(root) / ".git").exists():
         raise WatchedFolderError(
             "A git watched source must be a local git repository "
@@ -453,6 +465,9 @@ async def sync_watched_folder(
 
     index_fn = index_fn or index_document
     delete_fn = delete_fn or delete_document_chunks
+    if (getattr(source, "kind", None) or "folder") == "web":
+        return await _sync_web_source(
+            db, source, index_fn=index_fn, delete_fn=delete_fn)
     summary: dict = {
         "source_id": source.id, "added": 0, "changed": 0, "removed": 0,
         "unchanged": 0, "skipped": 0, "errors": [],
@@ -504,6 +519,112 @@ async def sync_watched_folder(
     return summary
 
 
+async def _fetch_web_text(source: WatchedFolder) -> str:
+    from .ingest_url import fetch_page_text
+
+    text, _content_type = await fetch_page_text(source.path)
+    return text
+
+
+async def _sync_web_source(db: AsyncSession, source: WatchedFolder, *,
+                           index_fn, delete_fn, fetch_fn=None) -> dict:
+    """P8-EXT-1: sync one watched web page on the same incremental
+    mechanism — hash the fetched text, re-ingest only on change.
+    A fetch failure keeps the old content and records the error;
+    it never deletes what was mirrored before."""
+    from .ingest_url import slug_from_url
+    from .models import UploadedFile
+
+    summary: dict = {
+        "source_id": source.id, "added": 0, "changed": 0, "removed": 0,
+        "unchanged": 0, "skipped": 0, "errors": [],
+    }
+    now = _now()
+    try:
+        text = await (fetch_fn(source) if fetch_fn else _fetch_web_text(source))
+    except Exception as exc:  # noqa: BLE001 — recorded, old content kept
+        summary["errors"].append(f"Could not fetch page: {exc}")
+        source.last_error = summary["errors"][0][:500]
+        source.last_synced_at = now
+        await db.flush()
+        return summary
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    rel_path = f"{slug_from_url(source.path)}.txt"
+    row = (await db.execute(
+        _select(WatchedFile).where(WatchedFile.source_id == source.id)
+    )).scalars().first()
+    if row is not None and row.sha256 == digest:
+        summary["unchanged"] = 1
+        _finish_sync(source, summary, "web", 1, now)
+        await db.flush()
+        return summary
+    record = None if row is None else await db.get(UploadedFile, row.file_id)
+    if record is None:
+        record = UploadedFile(
+            filename=rel_path, owner_id=source.user_id,
+            stored_path="", extension="txt",
+            size_bytes=len(text.encode()), extracted_text=text)
+        db.add(record)
+    else:
+        record.extracted_text = text
+        record.size_bytes = len(text.encode())
+        record.filename = rel_path
+    await db.flush()
+    chunks = 0
+    if text.strip():
+        chunks = await asyncio.to_thread(index_fn, record.id, text, rel_path)
+    if chunks == -1:
+        summary["errors"].append("Indexing failed; will retry next sync")
+        source.last_error = summary["errors"][0][:500]
+        source.last_synced_at = now
+        await db.flush()
+        return summary
+    if row is None:
+        db.add(WatchedFile(
+            source_id=source.id, rel_path=rel_path, file_id=record.id,
+            sha256=digest, size_bytes=len(text.encode()),
+            last_synced_at=now))
+        summary["added"] = 1
+    else:
+        row.rel_path = rel_path
+        row.sha256 = digest
+        row.size_bytes = len(text.encode())
+        row.file_id = record.id
+        row.last_synced_at = now
+        summary["changed"] = 1
+    source.source_ref = source.path[:200]
+    _finish_sync(source, summary, "web", 1, now)
+    await db.flush()
+    return summary
+
+
+async def _check_web_stale(db: AsyncSession, source: WatchedFolder,
+                           result: dict, *, fetch_fn=None) -> dict:
+    """Stale check for a watched page: fetch + hash, no ingest."""
+    try:
+        text = await (fetch_fn(source) if fetch_fn else _fetch_web_text(source))
+    except Exception as exc:  # noqa: BLE001 — recorded honestly
+        result["error"] = f"Could not fetch page: {exc}"
+        source.last_error = result["error"][:500]
+        source.last_checked_at = _now()
+        await db.flush()
+        return result
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    row = (await db.execute(
+        _select(WatchedFile).where(WatchedFile.source_id == source.id)
+    )).scalars().first()
+    if row is None:
+        result["added"] = 1
+    elif row.sha256 != digest:
+        result["changed"] = 1
+    result["stale_count"] = result["added"] + result["changed"]
+    result["stale"] = result["stale_count"] > 0
+    source.stale_count = result["stale_count"]
+    source.last_checked_at = _now()
+    await db.flush()
+    return result
+
+
 async def delete_watched_folder_files(
     db: AsyncSession, source: WatchedFolder, *, delete_fn=None,
 ) -> int:
@@ -539,6 +660,8 @@ async def check_stale(db: AsyncSession, source: WatchedFolder) -> dict:
     """
     result = {"source_id": source.id, "stale": False, "stale_count": 0,
               "added": 0, "changed": 0, "vanished": 0, "error": ""}
+    if (getattr(source, "kind", None) or "folder") == "web":
+        return await _check_web_stale(db, source, result)
     try:
         root = await asyncio.to_thread(resolve_allowed_path, source.path)
     except WatchedFolderError as exc:

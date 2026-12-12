@@ -22,6 +22,7 @@ from .api import public_router
 from .api import router as api_router
 from .api_routes.agent_mcp_routes import mcp_router
 from .api_routes.gateway_v1_routes import gateway_router
+from .anthropic_messages import AnthropicError
 from .gateway import GatewayError
 from .auth import bind_tool_owner, get_current_user, verify_csrf
 from .auth import router as auth_router
@@ -623,6 +624,11 @@ def create_app() -> FastAPI:
     @app.exception_handler(GatewayError)
     async def gateway_error_handler(request: Request, exc: GatewayError):
         # P7-4: /v1 errors are OpenAI-shaped for external tools.
+        return JSONResponse(status_code=exc.status, content=exc.body())
+
+    @app.exception_handler(AnthropicError)
+    async def anthropic_error_handler(request: Request, exc: AnthropicError):
+        # P8-EXT-1: /v1/messages errors are Anthropic-shaped.
         return JSONResponse(status_code=exc.status, content=exc.body())
 
     @app.exception_handler(HTTPException)

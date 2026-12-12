@@ -35,6 +35,7 @@ import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
 import { renderSecuritySection } from './security.js';
 import { renderDistributionSection } from './distribution.js';
+import { renderActionsFiltersSection } from './actions_filters.js';
 import { renderBudgetsSection } from './budgets.js';
 import { renderPrivacySection } from './privacy.js';
 import { renderProfileSection, renderRetrievalTuningSection } from './preferences_section.js';
@@ -115,6 +116,9 @@ const CUSTOM_SECTIONS = [
     description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'microphone transcribe speech playback TTS STT engine' },
   { id: 'quality-preview', category: 'writing', label: 'Writing cleanup preview', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
+  { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
+    description: 'Your own reply buttons and privacy filters that hide text before it reaches a model.',
+    terms: 'actions filters buttons redact privacy hide pattern regex prompt template valves custom' },
   { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
     description: 'Enable or disable optional capabilities.', terms: 'feature flags analytics voice gateway safety' },
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
@@ -143,7 +147,7 @@ const CUSTOM_SECTIONS = [
     terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp two factor 2fa authenticator recovery codes aliases' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
-    description: 'Publish pages, embed chat on your site, share agent/prompt packages, run annotation evals.',
+    description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
     terms: 'share publish page public link embed widget website agent prompt package export import annotation eval dataset thumbs correction' },
 ];
 

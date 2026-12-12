@@ -360,6 +360,21 @@ export function showReasoningInNode(node, text, opts = {}) {
  * rendered (finalized) nodes carry one — a live streaming node has no saved
  * message to address yet, so it never offers the retry.
  */
+export function toolHtmlEmbed(result) {
+  if (typeof result !== 'string' || result.length > 200_000) return null;
+  let parsed;
+  try { parsed = JSON.parse(result); } catch { return null; }
+  if (!parsed || typeof parsed !== 'object' || typeof parsed.html !== 'string'
+      || !parsed.html.trim() || parsed.html.length > 200_000) return null;
+  const height = Number(parsed.height);
+  return {
+    html: parsed.html,
+    title: typeof parsed.title === 'string' ? parsed.title.slice(0, 120) : '',
+    height: Number.isFinite(height) ? Math.min(720, Math.max(80, height)) : 320,
+    key: `${parsed.html.length}:${parsed.html.slice(0, 64)}`,
+  };
+}
+
 export function showToolCallInNode(node, toolCall, source = null) {
   let container = node.querySelector(".msg-tool-calls");
   if (!container) {
@@ -400,6 +415,29 @@ export function showToolCallInNode(node, toolCall, source = null) {
     const code = block.querySelector('code');
     const value = String(toolCall[key]);
     if (code.textContent !== value) code.textContent = value;
+  }
+  // P8-EXT-1 rich tool embeds (Open WebUI row #57): a tool result that
+  // is JSON with an "html" string renders in a fully sandboxed frame
+  // (no scripts, no same-origin, no forms) above the raw result,
+  // which stays available in the details. External tools (MCP /
+  // OpenAPI) can return dashboards/tables this way; the frame can
+  // never run code or reach Sangam.
+  const embed = toolHtmlEmbed(toolCall.result);
+  let frame = toolEl.querySelector('.tool-call-embed');
+  if (!embed) {
+    frame?.remove();
+  } else if (!frame || frame.dataset.embedKey !== embed.key) {
+    frame?.remove();
+    frame = document.createElement('iframe');
+    frame.className = 'tool-call-embed';
+    frame.dataset.embedKey = embed.key;
+    frame.setAttribute('sandbox', '');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.setAttribute('loading', 'lazy');
+    frame.title = embed.title || `${toolCall.name || 'Tool'} result`;
+    frame.style.height = `${embed.height}px`;
+    frame.srcdoc = embed.html;
+    toolEl.querySelector('details').appendChild(frame);
   }
   const completed = toolCall.status === 'completed' || toolCall.result != null;
   const status = toolEl.querySelector('.tool-call-status');
@@ -1106,6 +1144,48 @@ function wireCopySelection(node) {
   });
 }
 
+// P8-EXT-1: the owner's declarative reply actions (Settings → Your
+// actions & filters). Fetched once and cached briefly; buttons live
+// in the More menu so the reply row stays calm. An action fills the
+// composer (review first) or sends straight away, per its valve.
+let customActionsCache = { at: 0, actions: [] };
+async function loadCustomActions() {
+  if (Date.now() - customActionsCache.at < 30_000) return customActionsCache.actions;
+  try {
+    const data = await (await apiFetch('/ext/actions-filters')).json();
+    const actions = (Array.isArray(data?.actions) ? data.actions : [])
+      .filter((a) => a && a.enabled !== false && a.label && a.prompt);
+    customActionsCache = { at: Date.now(), actions };
+  } catch {
+    customActionsCache = { at: Date.now(), actions: [] };
+  }
+  return customActionsCache.actions;
+}
+
+function wireCustomActions(node, msg) {
+  const menu = node.querySelector('.msg-more-menu');
+  if (!menu || !msg.content) return;
+  void loadCustomActions().then((actions) => {
+    if (!node.isConnected || !actions.length) return;
+    for (const action of actions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'msg-action-btn custom-action-btn';
+      btn.dataset.testId = 'custom-action-btn';
+      btn.textContent = String(action.label).slice(0, 40);
+      btn.addEventListener('click', () => {
+        const input = document.getElementById('messageInput');
+        if (!input) return;
+        input.value = String(action.prompt).replaceAll('{{CONTENT}}', msg.content);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+        if (action.send) document.getElementById('sendBtn')?.click();
+      });
+      menu.appendChild(btn);
+    }
+  });
+}
+
 function wireMessageActions(node) {
   const trigger = node.querySelector('.msg-more-btn');
   const menu = node.querySelector('.msg-more-menu');
@@ -1757,6 +1837,7 @@ function buildMessageNode(msg, {
     });
   });
 
+  wireCustomActions(node, msg);
   const response = node.querySelector('.assistant-response');
   if (response) {
     finalizeMarkdownRender(response);

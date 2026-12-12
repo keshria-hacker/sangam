@@ -323,6 +323,7 @@ def get_static_env_key(provider_id: str) -> str | None:
         "mistral": settings.MISTRAL_API_KEY,
         "gemini": settings.GEMINI_API_KEY,
         "gateway": settings.GATEWAY_API_KEY,
+        "azure": settings.AZURE_OPENAI_API_KEY,
     }
     return env_map.get(provider_id)
 
@@ -340,7 +341,7 @@ async def list_linked_providers(
     # Also check env
     for provider_id in [
         "openai", "anthropic", "nvidia", "together", "groq",
-        "openrouter", "deepseek", "mistral", "gemini", "gateway"
+        "openrouter", "deepseek", "mistral", "gemini", "gateway", "azure"
     ]:
         if get_static_env_key(provider_id):
             linked.add(provider_id)

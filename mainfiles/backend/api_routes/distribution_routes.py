@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import uuid
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -51,7 +52,9 @@ from ..models import (
     Chat,
     CustomAgent,
     Message,
+    Notebook,
     NotebookNote,
+    NotebookSource,
     Project,
     RunAnnotation,
     SavedPrompt,
@@ -692,6 +695,10 @@ _EMBED_JS = r"""
 class PackageExportIn(BaseModel):
     agent_ids: list[str] = Field(default_factory=list, max_length=100)
     prompt_ids: list[str] = Field(default_factory=list, max_length=100)
+    # P8-EXT-1: notebook/note sharing joins agent/prompt packages
+    # (single-person shape: a shareable file, not accounts/groups).
+    notebook_ids: list[str] = Field(default_factory=list, max_length=100)
+    note_ids: list[str] = Field(default_factory=list, max_length=100)
     all: bool = False
 
 
@@ -723,6 +730,33 @@ def _prompt_item(prompt: SavedPrompt) -> dict:
             "tags": [t for t in tags if isinstance(t, str)]}
 
 
+async def _notebook_item(db: AsyncSession, notebook: Notebook) -> dict:
+    notes = (await db.execute(select(NotebookNote).where(
+        NotebookNote.notebook_id == notebook.id,
+        NotebookNote.user_id == notebook.user_id)
+        .limit(200))).scalars().all()
+    sources = (await db.execute(select(NotebookSource).where(
+        NotebookSource.notebook_id == notebook.id,
+        NotebookSource.user_id == notebook.user_id)
+        .limit(200))).scalars().all()
+    # Only URL sources travel: file/chat sources point at rows in the
+    # owner's account, and no ids or file bytes leave in a package.
+    url_sources = [{"kind": "url", "ref": src.ref,
+                    "context_mode": src.context_mode or "full"}
+                   for src in sources if src.kind == "url"]
+    return {"kind": "notebook", "name": notebook.name,
+            "description": notebook.description or "",
+            "notes": [{"title": n.title, "content": n.content or ""}
+                      for n in notes],
+            "sources": url_sources,
+            "omitted_sources": len(sources) - len(url_sources)}
+
+
+def _note_item(note: NotebookNote) -> dict:
+    return {"kind": "note", "title": note.title,
+            "content": note.content or ""}
+
+
 @router.post("/distribution/packages/export")
 async def export_package(payload: PackageExportIn,
                          db: AsyncSession = Depends(get_db),
@@ -733,7 +767,11 @@ async def export_package(payload: PackageExportIn,
             CustomAgent.user_id == user.id).limit(100))).scalars().all()
         prompts = (await db.execute(select(SavedPrompt).where(
             SavedPrompt.user_id == user.id).limit(100))).scalars().all()
-        items = [_agent_item(a) for a in agents] + [_prompt_item(p) for p in prompts]
+        notebooks = (await db.execute(select(Notebook).where(
+            Notebook.user_id == user.id).limit(100))).scalars().all()
+        items = ([_agent_item(a) for a in agents]
+                 + [_prompt_item(p) for p in prompts]
+                 + [await _notebook_item(db, n) for n in notebooks])
     else:
         for agent_id in payload.agent_ids:
             agent = await db.get(CustomAgent, agent_id)
@@ -745,8 +783,18 @@ async def export_package(payload: PackageExportIn,
             if prompt is None or prompt.user_id != user.id:
                 raise HTTPException(status_code=404, detail="Prompt not found.")
             items.append(_prompt_item(prompt))
+        for notebook_id in payload.notebook_ids:
+            notebook = await db.get(Notebook, notebook_id)
+            if notebook is None or notebook.user_id != user.id:
+                raise HTTPException(status_code=404, detail="Notebook not found.")
+            items.append(await _notebook_item(db, notebook))
+        for note_id in payload.note_ids:
+            note = await db.get(NotebookNote, note_id)
+            if note is None or note.user_id != user.id:
+                raise HTTPException(status_code=404, detail="Note not found.")
+            items.append(_note_item(note))
     if not items:
-        raise HTTPException(status_code=422, detail="Choose at least one agent or prompt to export.")
+        raise HTTPException(status_code=422, detail="Choose at least one agent, prompt, notebook or note to export.")
     if len(items) > 100:
         raise HTTPException(status_code=422, detail="A package holds at most 100 items.")
     package = build_package(items, exported_at=_now().isoformat())
@@ -766,7 +814,9 @@ async def import_package(payload: PackageImportIn,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     from .agents_routes import ALL_TOOLS
+    from .notebooks_routes import _ingest_url_for_source
     created: list[dict] = []
+    imported_notes_notebook: Notebook | None = None
     skipped: list[dict] = []
     for index, item in enumerate(items):
         kind = item.get("kind")
@@ -809,6 +859,83 @@ async def import_package(payload: PackageImportIn,
                 db.add(prompt)
                 await db.flush()
                 created.append({"kind": "prompt", "id": prompt.id, "title": title})
+            elif kind in ("notebook", "note"):
+                # P8-EXT-1: notes live in notebooks, so a standalone
+                # note lands in one shared "Imported notes" notebook
+                # per import; a notebook item recreates its notes and
+                # URL sources (ingested fresh for the importer — the
+                # exporter's file ids never travel).
+                if kind == "note":
+                    title = str(item.get("title") or "").strip()[:200]
+                    content = str(item.get("content") or "")
+                    if not title or len(content) > 500_000:
+                        raise ValueError("note item needs a title and content under 500k chars")
+                    if imported_notes_notebook is None:
+                        imported_notes_notebook = Notebook(
+                            id=f"nb-{uuid.uuid4().hex[:12]}",
+                            user_id=user.id, name="Imported notes",
+                            description="Notes imported from a shared package.")
+                        db.add(imported_notes_notebook)
+                        await db.flush()
+                    note = NotebookNote(
+                        id=f"nbn-{uuid.uuid4().hex[:12]}",
+                        notebook_id=imported_notes_notebook.id,
+                        user_id=user.id, title=title, content=content)
+                    db.add(note)
+                    await db.flush()
+                    created.append({"kind": "note", "id": note.id,
+                                    "title": title,
+                                    "notebook_id": imported_notes_notebook.id})
+                else:
+                    name = str(item.get("name") or "").strip()[:200]
+                    if not name:
+                        raise ValueError("notebook item has no name")
+                    notebook = Notebook(
+                        id=f"nb-{uuid.uuid4().hex[:12]}", user_id=user.id,
+                        name=name,
+                        description=str(item.get("description") or "")[:2000])
+                    db.add(notebook)
+                    await db.flush()
+                    note_count = 0
+                    for raw_note in (item.get("notes") or [])[:200]:
+                        if not isinstance(raw_note, dict):
+                            continue
+                        note_title = str(raw_note.get("title") or "").strip()[:200]
+                        note_content = str(raw_note.get("content") or "")
+                        if not note_title or len(note_content) > 500_000:
+                            continue
+                        db.add(NotebookNote(
+                            id=f"nbn-{uuid.uuid4().hex[:12]}",
+                            notebook_id=notebook.id, user_id=user.id,
+                            title=note_title, content=note_content))
+                        note_count += 1
+                    source_count = 0
+                    for raw_source in (item.get("sources") or [])[:200]:
+                        if not isinstance(raw_source, dict) \
+                                or raw_source.get("kind") != "url":
+                            continue
+                        ref = str(raw_source.get("ref") or "").strip()[:512]
+                        if not ref.startswith(("http://", "https://")):
+                            continue
+                        mode = str(raw_source.get("context_mode") or "full")
+                        if mode not in ("full", "summary", "excluded"):
+                            mode = "full"
+                        source = NotebookSource(
+                            id=f"nbs-{uuid.uuid4().hex[:12]}",
+                            notebook_id=notebook.id, user_id=user.id,
+                            kind="url", ref=ref, context_mode=mode)
+                        db.add(source)
+                        await db.flush()
+                        if mode != "excluded":
+                            file_id, status, error = \
+                                await _ingest_url_for_source(db, user.id, ref)
+                            source.file_id = file_id
+                            source.ingest_status = status
+                            source.ingest_error = error or ""
+                        source_count += 1
+                    created.append({"kind": "notebook", "id": notebook.id,
+                                    "name": name, "notes": note_count,
+                                    "sources": source_count})
             else:
                 raise ValueError(f"unknown item kind: {kind!r}")
         except (ValueError, TypeError) as exc:

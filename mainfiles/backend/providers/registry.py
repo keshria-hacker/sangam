@@ -52,6 +52,22 @@ class ProviderRegistry:
             return None
         # Smart gateway uses a user-configured endpoint (local gateway or cloud),
         # not the hardcoded default. Return a copy with the live endpoint.
+        if provider_id == "azure":
+            # P8-EXT-1: endpoint/api-version are operator settings;
+            # deployments are discovered from the resource itself.
+            try:
+                from ..config import settings
+                import dataclasses
+                endpoint = (settings.AZURE_OPENAI_ENDPOINT or "").rstrip("/")
+                if endpoint:
+                    version = settings.AZURE_OPENAI_API_VERSION
+                    cfg = dataclasses.replace(
+                        cfg, api_base=endpoint,
+                        model_endpoint=(f"{endpoint}/openai/deployments"
+                                        f"?api-version={version}"))
+            except Exception:
+                pass
+            return cfg
         if provider_id == "gateway":
             try:
                 from ..gateway_config import get_endpoint
@@ -214,6 +230,21 @@ _STATIC_PROVIDER_CONFIGS: list[ProviderConfig] = [
         json_path="models",
         id_field="name",
         litellm_prefix="ollama/",
+    ),
+    ProviderConfig(
+        provider_id="azure",
+        label="Azure OpenAI",
+        local=False,
+        env_key_name="AZURE_OPENAI_API_KEY",
+        # Filled from AZURE_OPENAI_ENDPOINT in get_config; empty =
+        # not configured, discovery honestly finds nothing.
+        api_base="",
+        model_endpoint="",
+        auth_type="header",
+        auth_header_name="api-key",
+        json_path="data",
+        id_field="id",
+        litellm_prefix="azure/",
     ),
     ProviderConfig(
         provider_id="gateway",

@@ -182,6 +182,7 @@ def _ensure_initialized() -> None:
         from .openai_compatible import (
             DeepSeekProvider,
             GroqProvider,
+            AzureProvider,
             MistralProvider,
             SmartGatewayProvider,
             OpenAIProvider,
@@ -207,6 +208,7 @@ def _ensure_initialized() -> None:
             ("mistral", MistralProvider),
             ("gemini", GeminiProvider),
             ("ollama", OllamaProvider),
+            ("azure", AzureProvider),
         ):
             _config = registry.get_config(_provider_id)
             if _config is None:  # pragma: no cover - static table always has it

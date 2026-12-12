@@ -106,6 +106,10 @@ async def verify_csrf(request: Request) -> None:
     authorization = request.headers.get("authorization") or ""
     if authorization.lower().startswith("bearer sg_pat_"):
         return
+    # P8-EXT-1: same reasoning for the Anthropic-shaped gateway —
+    # a PAT in x-api-key is a header a cross-site form cannot set.
+    if (request.headers.get("x-api-key") or "").startswith("sg_pat_"):
+        return
 
     # Only enforce CSRF for cookie-based sessions (not Bearer token clients)
     cookie_token = request.cookies.get(CSRF_COOKIE_NAME)

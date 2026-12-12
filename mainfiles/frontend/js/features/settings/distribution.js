@@ -35,7 +35,7 @@ export async function renderDistributionSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Sharing &amp; distribution</h3>
-    <p class="settings-hint">Publish a page, embed a chat on your own site, share agents/prompts as files, and turn your thumbs-up/down corrections into evals. Every public surface is revocable and capped — nothing exposes your account, files or memory.</p>
+    <p class="settings-hint">Publish a page, embed a chat on your own site, share agents, prompts and notebooks as files, and turn your thumbs-up/down corrections into evals. Every public surface is revocable and capped — nothing exposes your account, files or memory.</p>
     <div class="sp-section-body" data-dist-body><p class="settings-hint">Loading…</p></div>
     <p role="status" data-dist-status></p>`;
   container.appendChild(wrap);

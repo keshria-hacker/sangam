@@ -206,7 +206,7 @@ def test_channel_config_masking_and_validation(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
     listed = client.get("/api/notifications/channels", headers=h).json()["channels"]
-    assert [c["channel"] for c in listed] == ["telegram", "discord", "slack", "email", "ntfy"]  # P7 ntfy channel
+    assert [c["channel"] for c in listed] == ["telegram", "discord", "slack", "email", "ntfy", "webhook"]  # P7 ntfy + P8-EXT-1 webhook
     assert all(c["configured"] is False for c in listed)
     assert all(not any(c["events"].values()) for c in listed)  # OFF by default
     assert set(listed[0]["event_groups"]) == {"runs", "backups", "scheduled_tasks", "system"}

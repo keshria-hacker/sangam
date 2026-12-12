@@ -505,6 +505,20 @@ async def _efficiency_prepare(
     }
     if not user_id:
         return prepared
+    # P8-EXT-1 inlet filters: the owner's redact rules run before
+    # compression/cache/budget so every downstream step (and the
+    # provider) sees only the filtered text. Both stream paths come
+    # through here. A filter-load failure must not break the call;
+    # stored values are validated on save.
+    try:
+        from .declarative_ext import filter_messages, load_filters
+
+        _filters = await load_filters(db, user_id)
+        if _filters:
+            prepared["messages"] = filter_messages(messages, _filters)
+            messages = prepared["messages"]
+    except Exception:  # noqa: BLE001 — filters never break a call
+        pass
     if config.compression:
         compressed, report = compress_messages(messages, user_id)
         prepared["messages"] = compressed

@@ -76,7 +76,7 @@ _DDG_HEADERS = {
 }
 
 
-WebSearchProvider = Literal["duckduckgo", "tavily", "brave", "searxng"]
+WebSearchProvider = Literal["duckduckgo", "tavily", "brave", "searxng", "exa", "serper"]
 
 
 def configured_search_provider() -> WebSearchProvider:
@@ -87,6 +87,10 @@ def configured_search_provider() -> WebSearchProvider:
         return "searxng"
     if provider in {"brave", "bravesearch"} and settings.WEB_SEARCH_API_KEY:
         return "brave"
+    if provider == "exa" and settings.WEB_SEARCH_API_KEY:
+        return "exa"
+    if provider == "serper" and settings.WEB_SEARCH_API_KEY:
+        return "serper"
     return "duckduckgo"
 
 
@@ -102,6 +106,10 @@ def provider_status() -> dict:
              "ready": bool(settings.WEB_SEARCH_API_KEY)},
             {"id": "searxng", "label": "SearXNG (self-hosted)",
              "ready": bool(settings.SEARXNG_BASE_URL)},
+            {"id": "exa", "label": "Exa",
+             "ready": bool(settings.WEB_SEARCH_API_KEY)},
+            {"id": "serper", "label": "Serper (Google results)",
+             "ready": bool(settings.WEB_SEARCH_API_KEY)},
         ],
     }
 
@@ -141,6 +149,10 @@ async def web_search(
         return await _search_tavily(query, max_results)
     if provider == "brave":
         return await _search_brave(query, max_results)
+    if provider == "exa":
+        return await _search_exa(query, max_results)
+    if provider == "serper":
+        return await _search_serper(query, max_results)
     return await _search_duckduckgo(query, max_results)
 
 
@@ -527,6 +539,72 @@ async def _search_brave(query: str, max_results: int) -> list[SearchResult]:
             # and returns 0.0 otherwise, so a human-readable age
             # ("3 days ago") is inert rather than a crash.
             published_at=item.get("page_age") or None,
+        ))
+    if not results:
+        raise RuntimeError("Web search returned no results for this query.")
+    return results
+
+
+async def _search_exa(query: str, max_results: int) -> list[SearchResult]:
+    """Exa adapter (P8-EXT-1, Open WebUI row #22): neural search with
+    highlights as snippets. Same key field as Tavily/Brave — the
+    operator sets WEB_SEARCH_PROVIDER=exa with their Exa key."""
+    try:
+        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+            response = await client.post(
+                "https://api.exa.ai/search",
+                json={"query": query, "numResults": max_results,
+                      "contents": {"highlights": True}},
+                headers={"x-api-key": settings.WEB_SEARCH_API_KEY,
+                         "Content-Type": "application/json"},
+            )
+            response.raise_for_status()
+            data = response.json()
+    except httpx.HTTPError as exc:
+        raise _request_failure("Exa", exc) from exc
+    results: list[SearchResult] = []
+    for item in (data.get("results") or [])[:max_results]:
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        highlights = item.get("highlights") or []
+        snippet = " ".join(str(h) for h in highlights if h) \
+            or str(item.get("text") or "")
+        results.append(SearchResult(
+            title=str(item.get("title") or item["url"])[:300],
+            url=str(item["url"]),
+            snippet=snippet[:400],
+            published_at=item.get("publishedDate") or None,
+        ))
+    if not results:
+        raise RuntimeError("Web search returned no results for this query.")
+    return results
+
+
+async def _search_serper(query: str, max_results: int) -> list[SearchResult]:
+    """Serper adapter (P8-EXT-1): Google results via serper.dev.
+    WEB_SEARCH_PROVIDER=serper with the Serper key in the shared
+    WEB_SEARCH_API_KEY field."""
+    try:
+        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+            response = await client.post(
+                "https://google.serper.dev/search",
+                json={"q": query, "num": max_results},
+                headers={"X-API-KEY": settings.WEB_SEARCH_API_KEY,
+                         "Content-Type": "application/json"},
+            )
+            response.raise_for_status()
+            data = response.json()
+    except httpx.HTTPError as exc:
+        raise _request_failure("Serper", exc) from exc
+    results: list[SearchResult] = []
+    for item in (data.get("organic") or [])[:max_results]:
+        if not isinstance(item, dict) or not item.get("link"):
+            continue
+        results.append(SearchResult(
+            title=str(item.get("title") or item["link"])[:300],
+            url=str(item["link"]),
+            snippet=str(item.get("snippet") or "")[:400],
+            published_at=item.get("date") or None,
         ))
     if not results:
         raise RuntimeError("Web search returned no results for this query.")

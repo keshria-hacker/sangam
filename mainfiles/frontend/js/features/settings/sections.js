@@ -27,7 +27,7 @@ export const PROVIDER_KEY_LABELS = {
   anthropic: 'Anthropic', openai: 'OpenAI', nvidia: 'NVIDIA NIM',
   together: 'Together AI', groq: 'Groq', openrouter: 'OpenRouter',
   deepseek: 'DeepSeek', mistral: 'Mistral', gemini: 'Gemini',
-  gateway: 'Smart gateway',
+  gateway: 'Smart gateway', azure: 'Azure OpenAI',
 };
 
 function providerLabel(pid) {
@@ -1276,6 +1276,10 @@ const CHANNEL_FIELDS = {
     { key: 'target', label: 'Topic', type: 'text', placeholder: 'sangam-alerts' },
     { key: 'secret', label: 'Access token (optional)', type: 'password', placeholder: 'Paste access token if your server needs one…' },
   ],
+  webhook: [
+    { key: 'target', label: 'Webhook address', type: 'url', placeholder: 'https://example.com/sangam-events' },
+    { key: 'secret', label: 'Signing secret (optional)', type: 'password', placeholder: 'Shared secret for the X-Sangam-Signature header…' },
+  ],
   email: [
     { key: 'target', label: 'Recipient', type: 'email', placeholder: 'you@example.com' },
     { key: 'config.host', label: 'SMTP host', type: 'text', placeholder: 'smtp.example.com' },
@@ -1291,7 +1295,7 @@ export async function renderNotifyChannelsSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Notification channels</h3>
-    <p class="settings-hint">Send alerts to Telegram, Discord, Slack, email, or your own topic-push server (your server + topic; nothing goes to a public default). Each channel picks its own events; nothing is sent until you save a channel and switch an event on. A channel that fails 3 deliveries in a row is switched off automatically.</p>
+    <p class="settings-hint">Send alerts to Telegram, Discord, Slack, email, your own topic-push server, or any webhook address you control (Sangam POSTs signed JSON events there). Each channel picks its own events; nothing is sent until you save a channel and switch an event on. A channel that fails 3 deliveries in a row is switched off automatically.</p>
     <div class="sp-section-body" data-channels-body><p class="settings-hint">Loading…</p></div>
     <p role="status" data-channels-status></p>`;
   container.appendChild(wrap);

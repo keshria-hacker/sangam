@@ -415,6 +415,7 @@ router.include_router(_doctor_router)
 from .api_routes.routing_routes import evaluate_routing  # noqa: F401
 from .api_routes import budget_routes  # noqa: F401 — P7-3 budgets + usage ledger
 from .api_routes import gateway_v1_routes  # noqa: F401 — P7-4 /v1 gateway + /gateway/info|aliases
+from .api_routes import declarative_ext_routes  # noqa: F401 — P8-EXT-1 declarative actions/filters
 from .api_routes import context_efficiency_routes  # noqa: F401 — P7-7 compression/cache/relay
 from .config import settings  # noqa: F401
 from .database import AsyncSessionLocal, get_db  # noqa: F401

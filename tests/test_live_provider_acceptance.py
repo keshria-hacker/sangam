@@ -269,6 +269,20 @@ LIVE_MATRIX: dict[str, dict] = {
         "tool_model": None,
         "requirements": ["SG-0040", "SG-0042", "SG-0045"],
     },
+    "azure": {
+        "label": "Azure OpenAI",
+        "env_key": "AZURE_OPENAI_API_KEY",
+        "local": False,
+        # Deployments are operator-named; no fixed probe model.
+        "chat_model": None,
+        "reasoning_model": None,
+        "reasoning_effort": "medium",
+        "sampling_model": None,
+        "sampling_fields": (),
+        "sampling_effort": None,
+        "tool_model": None,
+        "requirements": ["SG-0040", "SG-0045"],
+    },
     "gateway": {
         "label": "Smart Gateway",
         "env_key": "GATEWAY_API_KEY",

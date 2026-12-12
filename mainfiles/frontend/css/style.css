@@ -2246,6 +2246,14 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   background: var(--bg-elevated-2);
 }
 
+/* P8-EXT-1 rich tool embed: sandboxed frame, calm border. */
+.tool-call-embed {
+  width: 100%;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
 .tool-call-result code {
   font-family: var(--font-mono);
   font-size:var(--text-meta);

@@ -641,31 +641,42 @@ async def create_watched_folder(
     workspace root (422 otherwise); a second source for the same
     resolved path is a 409. Returns the source + its sync-status row
     and the initial sync summary."""
-    raw_path = ((payload or {}).get("path") or "").strip()
+    raw_kind = str((payload or {}).get("kind") or "folder").strip().lower()
+    raw_path = ((payload or {}).get("path")
+                or (payload or {}).get("url") or "").strip()
     name = str((payload or {}).get("name") or "").strip()[:200]
     if not raw_path:
         raise HTTPException(status_code=422, detail="path is required")
     try:
-        resolved = resolve_allowed_path(raw_path)
-        # P3-76 (D-P3-76-1): folder | git | wiki kinds; bucket refused
-        # honestly (no live bucket source configured).
-        kind = validate_source_kind(str((payload or {}).get("kind") or "folder"), resolved)
         poll_minutes = validate_poll_interval((payload or {}).get("poll_interval_minutes"))
+        if raw_kind == "web":
+            # P8-EXT-1: watched web page; path stores the URL and the
+            # SSRF guard validates it now and on every sync.
+            kind = validate_source_kind("web", raw_path)
+            stored_path = raw_path
+            default_name = raw_path
+        else:
+            resolved = resolve_allowed_path(raw_path)
+            # P3-76 (D-P3-76-1): folder | git | wiki kinds; bucket
+            # refused honestly (no live bucket source configured).
+            kind = validate_source_kind(raw_kind, resolved)
+            stored_path = str(resolved)
+            default_name = resolved.name
     except WatchedFolderError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     existing = (await db.execute(
         select(WatchedFolder).where(
             WatchedFolder.user_id == user.id,
-            WatchedFolder.path == str(resolved))
+            WatchedFolder.path == stored_path)
     )).scalars().first()
     if existing is not None:
         raise HTTPException(
-            status_code=409, detail="That folder is already watched")
+            status_code=409, detail="That source is already watched")
     source = WatchedFolder(
         id=_kb_new_id("wf"),
         user_id=user.id,
-        name=name or resolved.name,
-        path=str(resolved),
+        name=name or default_name[:200],
+        path=stored_path,
         enabled=True,
         kind=kind,
         poll_interval_minutes=poll_minutes,

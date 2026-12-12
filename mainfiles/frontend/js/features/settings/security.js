@@ -209,7 +209,7 @@ export async function renderSecuritySection(container) {
   -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}]}'`;
     area.innerHTML = `
       <h4>Your Sangam key</h4>
-      <p class="settings-hint">One key for everything in Sangam: every provider model and local model you added in Settings → Models, plus your agents (<code>agent/name</code>), workspaces (<code>workspace/name</code>), combos (<code>combo/name</code>) and <code>auto</code>. Use it in any tool that speaks the OpenAI API — routing, fallback, your key pool and budgets apply underneath. Agent/workspace models carry their instructions and knowledge; they do not run Sangam tools for external callers (your tool's own tools pass through).</p>
+      <p class="settings-hint">One key for everything in Sangam: every provider model and local model you added in Settings → Models, plus your agents (<code>agent/name</code>), workspaces (<code>workspace/name</code>), combos (<code>combo/name</code>) and <code>auto</code>. Use it in any tool that speaks the OpenAI API, or the Anthropic Messages API (<code>POST ${escapeHtml(gateway.messages_url || '')}</code> with the key as <code>x-api-key</code>; token counting there is a local estimate) — routing, fallback, your key pool and budgets apply underneath. Agent/workspace models carry their instructions and knowledge; they do not run Sangam tools for external callers (your tool's own tools pass through).</p>
       <div class="provider-status-row">
         <span>Base URL</span>
         <code data-gateway-base style="font-family:var(--font-mono);word-break:break-all;">${escapeHtml(gateway.base_url)}</code>

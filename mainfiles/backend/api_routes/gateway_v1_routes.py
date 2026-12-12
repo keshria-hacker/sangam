@@ -25,6 +25,14 @@ import uuid
 from typing import Any
 
 from backend import llm
+from backend.anthropic_messages import (
+    AnthropicError,
+    estimate_input_tokens,
+    message_body,
+    stop_reason as anthropic_stop_reason,
+    translate_request,
+    usage_out as anthropic_usage_out,
+)
 from backend.auth import get_current_user
 from backend.budgets import (
     BudgetExceededError,
@@ -486,6 +494,251 @@ async def gateway_embeddings(request: Request,
 
 
 # ---------------------------------------------------------------------------
+# Anthropic Messages inbound (P8-EXT-1, OmniRoute row #2)
+# ---------------------------------------------------------------------------
+
+async def anthropic_user(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """gateway_user for Anthropic-shaped clients: the Sangam key may
+    arrive as ``x-api-key`` (what Anthropic SDKs send) or Bearer;
+    failures leave in Anthropic error shape."""
+    auth = authorization
+    if not auth and x_api_key:
+        auth = f"Bearer {x_api_key}"
+    try:
+        return await get_current_user(request, auth, db)
+    except HTTPException as exc:
+        detail = str(exc.detail)
+        if exc.status_code == 403:
+            raise AnthropicError(
+                403, detail + " A Sangam key for external tools needs the "
+                "'chat' scope (Settings → Security → Your Sangam key).",
+            ) from None
+        message = {
+            "token_revoked": "This Sangam key has been revoked. Create a new "
+                             "one in Settings → Security → Your Sangam key.",
+            "token_expired": "This Sangam key has expired. Create a new one "
+                             "in Settings → Security → Your Sangam key.",
+        }.get(detail, "Invalid API key. Use your Sangam key (Settings → "
+                      "Security → Your Sangam key) as x-api-key.")
+        raise AnthropicError(401, message) from None
+
+
+def _as_anthropic(exc: GatewayError) -> AnthropicError:
+    return AnthropicError(exc.status, exc.message)
+
+
+@gateway_router.post("/messages/count_tokens")
+async def gateway_count_tokens(request: Request,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(anthropic_user)):
+    """Local estimate only — never billed, never a provider count."""
+    try:
+        payload = await request.json()
+    except Exception:
+        raise AnthropicError(400, "Request body must be JSON") from None
+    headers = await _anthropic_rate_limit(request, user.id, "count_tokens")
+    return JSONResponse(
+        content={"input_tokens": estimate_input_tokens(payload)},
+        headers=headers)
+
+
+async def _anthropic_rate_limit(request: Request, user_id: str,
+                                bucket: str) -> dict[str, str]:
+    try:
+        return await _rate_limit(request, user_id, bucket)
+    except GatewayError as exc:
+        raise _as_anthropic(exc) from None
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+@gateway_router.post("/messages")
+async def gateway_messages(request: Request,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(anthropic_user)):
+    try:
+        payload = await request.json()
+    except Exception:
+        raise AnthropicError(400, "Request body must be JSON") from None
+    headers = await _anthropic_rate_limit(request, user.id, "messages")
+    translated = translate_request(payload)
+    try:
+        resolved = await resolve_model(db, user.id, translated["model"])
+    except GatewayError as exc:
+        raise _as_anthropic(exc) from None
+    messages = translated["messages"]
+    system_bits = [bit for bit in (resolved.system_prompt,
+                                   translated["system"]) if bit]
+    if system_bits:
+        messages = [{"role": "system", "content": "\n\n".join(system_bits)},
+                    *messages]
+    try:
+        warnings = await _budget_precheck(
+            db, user.id, resolved.model_id, messages,
+            translated["max_tokens"])
+    except GatewayError as exc:
+        raise _as_anthropic(exc) from None
+    if warnings:
+        headers = {**headers, "X-Sangam-Budget-Warning": " | ".join(warnings)[:500]}
+    message_id = f"msg_{uuid.uuid4().hex[:24]}"
+
+    def make_stream():
+        return llm.stream_completion(
+            resolved.model_id, messages, db,
+            temperature=translated["temperature"],
+            max_tokens=translated["max_tokens"],
+            reasoning_effort=translated["reasoning_effort"],
+            user_id=user.id, usage_modality="chat",
+            tools=translated["tools"], tool_choice=translated["tool_choice"],
+            sampling=translated["sampling"])
+
+    if not translated["stream"]:
+        try:
+            result = await _collect(make_stream())
+        except GatewayError as exc:
+            raise _as_anthropic(exc) from None
+        except Exception as exc:  # noqa: BLE001 — mapped, never a raw 500
+            raise _as_anthropic(_provider_error(exc, resolved.model_id)) from None
+        text, stopped = apply_stop(result["text"], translated["stop"])
+        hit = next((s for s in (translated["stop"] or [])
+                    if stopped and s in result["text"]), None)
+        body = message_body(
+            message_id=message_id, model=resolved.requested, text=text,
+            reasoning=result["reasoning"], tool_calls=result["tool_calls"],
+            finish=result["finish"], stopped=stopped,
+            usage=result["usage"], stop_sequence=hit)
+        body["sangam_resolved_model"] = resolved.model_id
+        return JSONResponse(content=body, headers=headers)
+
+    async def event_stream():  # noqa: PLR0912, PLR0915 — one linear SSE pipeline
+        yield _sse("message_start", {
+            "type": "message_start",
+            "message": {
+                "id": message_id, "type": "message", "role": "assistant",
+                "model": resolved.requested, "content": [],
+                "stop_reason": None, "stop_sequence": None,
+                "usage": {"input_tokens": 0, "output_tokens": 0},
+            }})
+        yield _sse("ping", {"type": "ping"})
+        open_block: dict[str, Any] | None = None
+        next_index = 0
+        tool_blocks: dict[int, int] = {}
+        seen_text = ""
+        usage = None
+        finish = None
+        saw_tool_calls = False
+        stopped = False
+
+        def close_block():
+            nonlocal open_block
+            if open_block is None:
+                return ""
+            frame = _sse("content_block_stop", {
+                "type": "content_block_stop", "index": open_block["index"]})
+            open_block = None
+            return frame
+
+        def open_new(kind: str, block: dict[str, Any]):
+            nonlocal open_block, next_index
+            frames = close_block()
+            open_block = {"kind": kind, "index": next_index}
+            next_index += 1
+            return frames + _sse("content_block_start", {
+                "type": "content_block_start",
+                "index": open_block["index"], "content_block": block})
+
+        try:
+            async for chunk in make_stream():
+                if isinstance(chunk, str):
+                    chunk_text, reasoning, calls = chunk, None, None
+                else:
+                    chunk_text = getattr(chunk, "text", None)
+                    reasoning = getattr(chunk, "reasoning", None)
+                    calls = getattr(chunk, "tool_calls", None)
+                    if getattr(chunk, "usage", None) is not None:
+                        usage = chunk.usage
+                    if getattr(chunk, "finish_reason", None) is not None:
+                        finish = chunk.finish_reason
+                if reasoning:
+                    if not open_block or open_block["kind"] != "thinking":
+                        yield open_new("thinking", {
+                            "type": "thinking", "thinking": "",
+                            "signature": ""})
+                    yield _sse("content_block_delta", {
+                        "type": "content_block_delta",
+                        "index": open_block["index"],
+                        "delta": {"type": "thinking_delta",
+                                  "thinking": reasoning}})
+                for position, call in enumerate(calls or []):
+                    saw_tool_calls = True
+                    provider_index = call.get("index", position)
+                    function = call.get("function") or {}
+                    if provider_index not in tool_blocks:
+                        yield open_new("tool_use", {
+                            "type": "tool_use",
+                            "id": call.get("id") or f"toolu_{provider_index}",
+                            "name": function.get("name") or "",
+                            "input": {}})
+                        tool_blocks[provider_index] = open_block["index"]
+                    elif not open_block or open_block["index"] != tool_blocks[provider_index]:
+                        # Interleaved tool deltas: Anthropic blocks are
+                        # sequential, so reopening would corrupt order;
+                        # providers stream one call at a time in practice.
+                        continue
+                    arguments = function.get("arguments") or ""
+                    if isinstance(arguments, dict):
+                        arguments = json.dumps(arguments)
+                    if arguments:
+                        yield _sse("content_block_delta", {
+                            "type": "content_block_delta",
+                            "index": tool_blocks[provider_index],
+                            "delta": {"type": "input_json_delta",
+                                      "partial_json": arguments}})
+                if chunk_text and not stopped:
+                    seen_text += chunk_text
+                    visible, stopped = apply_stop(seen_text, translated["stop"])
+                    already = len(seen_text) - len(chunk_text)
+                    delta_text = visible[already:] if len(visible) > already else ""
+                    if delta_text:
+                        if not open_block or open_block["kind"] != "text":
+                            yield open_new("text", {"type": "text", "text": ""})
+                        yield _sse("content_block_delta", {
+                            "type": "content_block_delta",
+                            "index": open_block["index"],
+                            "delta": {"type": "text_delta", "text": delta_text}})
+                    if stopped:
+                        break
+        except Exception as exc:  # noqa: BLE001 — mid-stream error frame
+            error = _as_anthropic(_provider_error(exc, resolved.model_id))
+            yield _sse("error", error.body())
+            return
+        closing = close_block()
+        if closing:
+            yield closing
+        hit = next((s for s in (translated["stop"] or [])
+                    if stopped and s in seen_text), None)
+        yield _sse("message_delta", {
+            "type": "message_delta",
+            "delta": {
+                "stop_reason": anthropic_stop_reason(
+                    finish, tool_calls=saw_tool_calls, stopped=stopped),
+                "stop_sequence": hit,
+            },
+            "usage": anthropic_usage_out(usage)})
+        yield _sse("message_stop", {"type": "message_stop"})
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream",
+                             headers={**headers, "Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------------------
 # Management (shared /api router; writes are session-only via pat_allows)
 # ---------------------------------------------------------------------------
 
@@ -502,6 +755,7 @@ async def gateway_info(request: Request, db: AsyncSession = Depends(get_db),
         "models_url": f"{origin}/v1/models",
         "chat_completions_url": f"{origin}/v1/chat/completions",
         "embeddings_url": f"{origin}/v1/embeddings",
+        "messages_url": f"{origin}/v1/messages",
         "embedding_model": EMBEDDING_MODEL_ID,
         "model_count": len(models),
         "models": models[:200],
