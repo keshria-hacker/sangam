@@ -5132,3 +5132,8 @@ CalDAV two-way, opt-in OTEL/Langfuse, quick notes/share/activity, MCP Apps, text
 ## Phase 8 P8-EVAL-1 — eval suites (2026-12-12; HEAD `0c2b0553`)
 
 Versioned suites, 13 scorers/blind judge, runs/A-B/offline, regression gate, calibration kappa, proposal loop with rollback. Evidence `~/workspace/sangam-phase8/evidence/P8-EVAL-1.md`. Merged 9+2 passed; routes 1163, tables 173, Alembic 54. Counts 729/4/0.
+
+
+## Phase 8 P8-AGENT-1 — agent/skill depth (2026-12-12; HEAD `6b3e6a43`)
+
+Skill bindings, read-only tier, config versions, bundle import/export, routing, run quality, delegate goal/checklist. Evidence `~/workspace/sangam-phase8/evidence/P8-AGENT-1.md`. Merged 6 passed; routes 1172, tables 174, Alembic 55. Counts 729/4/0.

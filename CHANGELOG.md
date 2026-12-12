@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-AGENT-1 (`6b3e6a43`):** agent skill bindings, read-only permission tier, config version history/restore, bundle export/import (no code installed), suggest-only routing, per-agent run quality, delegate goal/checklist. Routes 1163→1172; Alembic 55; verified merged 6 passed.
 - **P8-EVAL-1 (`0c2b0553`):** eval suites — versioned cases, 13 scorers + blind judge, models×cases runs, regression gate, calibration (kappa), improvement proposals with A/B oracle and exact rollback, never auto-applied. Routes 1135→1163; Alembic 54; verified merged 9 passed + drift 2 passed.
 - **P8-GAP-2 (`6dd0dd22`):** CalDAV two-way sync with conflict honesty, opt-in OTEL/Langfuse metadata export, quick notes + share note + activity feed, MCP Apps shape, prompt/skill proposals with rollback, podcast music bed/MP3, folder-default knowledge, voice/image defaults. Routes 1120→1135; Alembic 53; verified merged 6 passed + drift 2 passed.
 - **P8-UI-2 (`b5fbd9b3`):** inside-tab perfection — shared surface layer: one-line explanations + Show details, one main button per panel, duplicate titles removed, designed empty/loading states, calm panel system, mobile task-first. Verified 50-surface Chromium before/after (hint prose −25%, primary above fold 22→39/50), frontend 142/142, slop 0 FAIL.
