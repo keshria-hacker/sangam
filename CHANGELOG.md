@@ -7,6 +7,9 @@
 
 ### Phase 9 — Refine more (2026-12-12; in progress)
 
+- **P9-FUNC (`4cbb8dcc`):** everything-functional sweep — dead controls fixed.
+- **P9-DOCS:** documentation accuracy audit vs measured tree (1,289 routes, 109 route modules, 180 tables, 61 Alembic, 146 frontend modules, 27 feature tabs, Settings 12×31); README gateway/QR/calendar-email coverage, plain-language labels, TLS-by-default correction, stale counts fixed.
+
 - **P9-PERF (`3383ddb8`):** route-match cache, pure-ASGI middleware, static gzip/ETag incl. phone/LAN path, pricing cache; health 18.5→0.75 ms CPU/req, first-load wire −72%, gateway turn 709→96 ms.
 - **P9-BACKEND (`463f663a`):** debate-stop owner gate, CalDAV origin pin, gotify column migration fix, streaming body caps, bounded in-memory stores, N+1 fixes.
 - **P9-STRESS (`bc388e29`):** settings data-loss + corrupt-blob fail-closed, CalDAV/feed mass-delete guards, media credential/SSRF fixes, per-row degradation, gateway lease fix.

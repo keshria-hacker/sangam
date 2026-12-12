@@ -31,9 +31,11 @@ the tooling around them. Everything lives behind one browser-style tab system:
 - **Chat** is the pinned home tab — streaming, every provider, RAG, web search, voice,
   images, multi-model compare, Council deliberation mode, agent and team runs.
 - **Independent feature tabs** — every tool is its own closable tab (like browser tabs):
-  no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*, *Runs*,
-  *Security*, *Engineering*, *Dev & QA*, *Documents*, *Diagrams*, *Image*, *Voice*,
-  *Design*, *Media jobs*, *Pipeline*, *Data*, *Skills*, *MCP Servers*, *Extensions*, *Prompts* — each one
+  no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*,
+  *Activity*, *Saved outputs*, *Security*, *Engineering*, *Calendar*, *Email*,
+  *Quality & checks*, *Documents*, *Diagrams*, *Image*, *Voice*,
+  *Design*, *Media*, *Multi-step media*, *Data*, *Files*, *Research*, *Projects*,
+  *Models*, *Skills*, *Tool servers*, *Extensions*, *Prompts*, *Reference* (27 feature tabs) — each one
   directly, mounted once, state surviving switches. Plus destination pages (Overview, Work,
   Create, Knowledge, Library, Settings) when you want to browse the whole area.
 - **"+" new-tab picker** groups all features by destination, plus destination pages.
@@ -68,7 +70,10 @@ research, implementation checkpoints, test results, and current handoff.
 | **Create** | Documents with version history, typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing) |
 | **Workflows** | DAG canvas, typed node catalogue, `human_input` pause/resume, variable-pool validation, cycle detection, retries, dead letters, replay |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
-| **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, opt-in LAN pairing with device tokens + revocation |
+| **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
+| **One Sangam key** | Add provider/local keys once inside Sangam, then use one Sangam key + base URL from other tools: OpenAI-compatible `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, Anthropic-shaped `/v1/messages` (+ `count_tokens`) and Gemini-shaped `/v1beta/models…`, over Sangam models/agents/combos/aliases, budget-checked |
+| **Calendar, email, automations** | Events with recurrence/reminders/iCal + CalDAV sync; IMAP inbox with triage and reply drafts — sending always asks first, never auto-sends; check-first automations that call a model only on change |
+| **Budgets & ledgers** | Soft/hard daily+monthly spend caps, usage analytics; Proof Ledger and Egress Ledger record what was claimed/sent where (chat turns recorded; other network paths catalogued) |
 
 ### 🧩 Skills
 Sandboxed, lockfile-verified, stack-aware skill registry with curated packs
@@ -146,17 +151,19 @@ Settings → General shows the running version. The version is `APP_VERSION` in
 `mainfiles/backend/config.py` (currently `1.0.0` — the same value `GET /api/about`
 reports). **Version story:** v1.0.0 is the shipped stable version now that the
 implementation programme is complete (729 of 733 requirements Implemented, 4
-honestly Partially implemented — see the changelog) and the Phase 2–5
-stabilisation, reference-project, perfection and refine/optimize passes are
-complete. Phase 6 "Refine deeper" batches P6-A…P6-E have landed; its milestone
-verification is still pending, as is the gated final white-box/black-box
-verification (awaiting the owner's approval). A self-hosted deployment can set
+honestly Partially implemented — see the changelog) and the Phase 2–8
+stabilisation, reference-project, perfection, refine/optimize, full-extraction
+(Phase 7: one Sangam key, QR pairing, calendar/email/automations/budgets) and
+gap-closing/UI-perfection (Phase 8) passes are complete. Phase 9 "Refine more"
+is in progress. The gated final white-box/black-box verification still awaits
+the owner's approval. Sangam runs from code (`python start.py`) — there is no
+packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
 announce a newer approved release. Sangam reads the value locally.
 
 **Appearance / themes:** four modes — Dark (Ink), Light (Paper), System (follows
 the OS), High contrast — plus font family (Sangam / system / serif), font size 11–20, density (comfortable /
-compact) and code theme, all in Settings → Appearance and applied live with no
+compact / roomy) and code theme, all in Settings → Appearance and applied live with no
 reload. Advanced users can override **41 theme tokens** (accent, surfaces, text,
 borders, semantic colours, code chrome, corner radii) in the visual **Theme Studio**
 (Settings → Appearance → Theme Studio): colour pickers with hex fields, radius
@@ -165,9 +172,9 @@ labelled reset ladder. The Studio has a dedicated **Accent** section — a free
 colour picker (hex/rgb input too) with Amber, Blue and Teal as one-click swatches;
 an overridden accent auto-derives its soft/on-accent pair with a
 WCAG AA contrast guard (`docs/extensions/CONTRACT.md`), and a saved theme also
-captures the accent preset active when it was saved. Density stays at two steps
-(a third Roomy step is a planned follow-up, not in this build) and there is no
-line-height choice yet.
+captures the accent preset active when it was saved. Density has three steps
+(compact / comfortable / roomy, applied app-wide); there is no line-height
+choice yet.
 
 **Tabs tip:** press `Ctrl+P` for the command palette. The pinned Chat tab is always
 open; use the "+" picker or the command palette to open any feature as an independent tab (the sidebar itself stays minimal: New chat, Search, and your profile).
@@ -203,8 +210,10 @@ of the document reach the model's context.
 - Provider API keys encrypted at rest (Fernet, `MASTER_KEY`)
 - scrypt password hashing; HTTP-only cookies; CSRF protection
 - Login lockout; rate limiting; security headers
-- Opt-in LAN pairing: QR/code + mandatory host approval; per-device Bearer tokens
-  (SHA-256-hashed server-side), revocable, TLS by default
+- Opt-in LAN pairing (same Wi-Fi): QR/code + mandatory host approval; per-device
+  Bearer tokens (SHA-256-hashed server-side), revocable. TLS is optional —
+  the host can generate a self-signed certificate and turn on "require TLS"
+  (`LAN_REQUIRE_TLS`, off by default); it is not on by default
 - Local-first analytics, opt-in
 - Guarded execution: approvals, sandbox/worktree default for code runs, Docker
   isolation where available (honestly warned where not)
@@ -221,7 +230,7 @@ of the document reach the model's context.
 | Conversation | Share or export in Chat History | UTF-8 Markdown or version 1 Sangam JSON. JSON includes ordered messages, model identifiers, timestamps and attachment references. |
 | Message | More message actions, then Download Markdown | UTF-8 Markdown with the saved text. |
 | Project | Projects, then Export project | Versioned JSON. Version 1 includes project settings, plan and linked metadata. Use the source-text option for version 2, which includes supported source excerpts and document content. Import creates a new project. |
-| Saved artifact | Work → Artifacts, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
+| Saved artifact | Work → Saved outputs, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
 | Memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
 | Preferences | Settings, then Export | `sangam-settings.json` is a UTF-8 JSON object keyed by preference name. Import previews differences and applies the reviewed values together. Provider keys and credentials are stored separately. |
 

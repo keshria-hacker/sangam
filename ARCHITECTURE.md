@@ -38,7 +38,10 @@
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
 - Ollama auto-detection and auto-start (Sangam launches `ollama serve` in the background if installed but not running)
-- **Studio shell**: chat-focused sidebar, browser-style tabs, Inspector panel, Runs (run history)
+- **Studio shell**: minimal sidebar (New chat, Search, profile), browser-style tabs, Inspector panel, Activity (run history)
+- **One Sangam key gateway**: provider/local keys added once inside Sangam; other tools use one Sangam key + base URL against `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/messages` (+ `count_tokens`) and `/v1beta/models…` (budget-checked, PAT-auth)
+- **Calendar / Email / Automations / Budgets**: recurrence + iCal/CalDAV calendar; IMAP inbox with drafts (never auto-sends); check-first automations; soft/hard spend caps with usage ledger
+- **Mobile QR pairing**: opt-in same-Wi-Fi pairing, host approval, revocable device tokens (TLS optional, `LAN_REQUIRE_TLS` off by default)
 - **Knowledge graph**: unified graph of memories, docs, code, chats with provenance
 - **Agent Hub**: custom agents with tools, approval policies, cost budgets, run history
 - **Multi-agent Teams**: fan-out/fan-in with SSE streaming per specialist
@@ -69,7 +72,7 @@
 │   │   ├── models.py           # SQLAlchemy ORM tables
 │   │   ├── schemas.py          # Pydantic request/response models
 │   │   ├── api.py              # API facade — mounts handlers from api_routes/
-│   │   ├── api_routes/         # 88 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
+│   │   ├── api_routes/         # 109 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
 │   │   │   ├── chat_stream_routes.py   # /chat/stream SSE pipeline
 │   │   │   ├── code_agent_routes.py    # /agent/*, /code-agent/*
 │   │   │   ├── crew_routes.py          # /crew/* (P3-16)
@@ -233,7 +236,7 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 51 revisions, single head `p718a1b2c3d4` (Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 162-table metadata (measured 2026-12-12 by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, +29 in Phase 7 — see §15 Phase 7); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 61 revisions, single head `p8agent2a2b3` (Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 180-table metadata (measured 2026-12-12 by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -506,13 +509,13 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | Top-level destination | Opens | Contains |
 |-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
-| **Work** | `work.*` | 10 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Calendar (P7-8), Email (P7-9), Dev & QA. |
+| **Work** | `work.*` | 10 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Quality & checks. |
 | **Create** | `create.*` | 9 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More): Documents, Image, Voice, Design, Media, Data, Diagrams, Writing, Motion. |
 | **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
-| **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
+| **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 29 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 31 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
@@ -521,11 +524,11 @@ opened from inside a destination focuses that destination's section):
 
 | Destination | Feature tabs |
 |-------------|--------------|
-| Work (10) | Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Calendar, Email, Dev & QA |
-| Create (8) | Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data |
+| Work (10) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Quality & checks |
+| Create (8) | Documents, Diagrams, Image, Voice, Design, Media, Multi-step media, Data |
 | Knowledge (3) | Files, Research, Projects |
 | Settings (1) | Models |
-| Library (5) | Skills, MCP Servers, Extensions, Prompts, Reference |
+| Library (5) | Skills, Tool servers, Extensions, Prompts, Reference |
 
 **Knowledge vs Library, stated once** (D-REF-10): Knowledge is the user's own
 material — "Your own material — memories, files, research, projects,
@@ -560,7 +563,7 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 36 settings) |
+| `settings_schema.js` | Typed settings schema (12 categories, 131 settings) |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
 | `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
@@ -595,11 +598,11 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `palette/` | Command palette (Ctrl+P); commands are contributed through `features/palette/contributions.js` (`registerPaletteCommand`), never by editing `palette.js` — the built-in "Open Extensions" command is contributed from `builtin_contributions.js` |
 | `presets/` | UI presets (Minimal, Standard, Studio, etc.) |
 | `compare/` | Conversation/model comparison (side-by-side replies, arena leaderboard) |
-| `media/` | Media jobs: create long audio/video jobs and track them (Create › Media jobs) |
+| `media/` | Media: create long audio/video jobs and track them (Create › Media / Multi-step media) |
 | `notifications/` | Notifications bell + inbox (unread items, automation briefings linked) |
 | `runs/` | Runs + Artifacts tabs: live runs, run history, saved-outputs list |
 | `setup/` | First-run setup wizard (provider keys, Ollama, account) |
-| `work/` | Work destination sections (Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA) |
+| `work/` | Work destination sections (Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Quality & checks) |
 | `workflows/` | Workflow builder: step-by-step workflows, replay, per-workflow runs |
 
 **Extension contract (SG-0172, 2026-12-06, v1.0.0 — `docs/extensions/CONTRACT.md`).** The versioned public surface for extensions is `backend/extensions/contract.py`: `CONTRACT_VERSION = "1.0.0"` plus the `PUBLIC_SURFACE` allowlist (`backend.extensions`, `backend.contracts`, `backend.tools.schemas`, `backend.tools.registry`, `backend.skills.registry`, `backend.feature_flags`); everything else under `backend.*` is internal. `GET /api/extensions` declares the contract version it speaks as the additive `contract_version` field. The worked example is `backend/extensions/examples/hello_extension.py` (a read-only greeting tool registered through the public surface only); the guard test `tests/test_extension_contract.py` AST-scans it and fails on a hidden internal import. There is no plugin marketplace and no dynamic loading from untrusted sources. **Custom shortcuts, palette extensions, theme tokens (SG-0175, 2026-12-06).** The 11 rebindable keyboard actions live in `shared/shortcuts.js` (canonical binding strings, reserved-binding denylist, duplicate rejection; the `customShortcuts` setting stores overrides as JSON, validated server-side in `schema_migration.py`); the palette extension point is `features/palette/contributions.js`; the 41 overridable theme tokens live in `shared/theme_tokens.js` (grouped: Accent 3, Surfaces 7, Text 4, Borders 3, Semantic 10, Code chrome 5, Corner radius 9 — Phase 2D FIN-1, expanded from the original 13; the `customThemeTokens` setting, applied as inline custom properties by `appearance.js`, with accent auto-derivation + WCAG AA contrast guard — see §4.5 and `docs/extensions/CONTRACT.md`). Both settings surfaces are custom sections in Settings (Shortcuts under General, Theme Studio under Appearance — the section id stays `theme-tokens`).
@@ -1353,7 +1356,7 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (362 test files: unit,
+The test suite is a single unified tree at `tests/` (391 test files: unit,
 `integration/`, `e2e/`, `manual/`). Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
@@ -1366,7 +1369,7 @@ loggers, and stale e2e locators from OPT-7 labels plus the OPT-8 features cache
 + integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. At Phase 2C batch REF-15 (final deep verification, 2026-12-08) the reconciled
 suite is **3,631 passed / 108 skipped / 0 unreconciled failures (3,739 collected)** — sixths + integration, logs
-`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 P6-G (2026-12-11) reconciled **5,656 passed-equivalent / 0 real failures / 112 skipped**. Phase 7 batches P7-1…P7-17 + P7-UI-1/2 each landed with their own new/neighbour tests and probes (evidence in `~/workspace/sangam-phase7/evidence/`); the Phase 7 milestone reconciled suite is P7-19 and has NOT run yet — no Phase 7 suite total is claimed. The backend package is importable via the path setup in
+`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 P6-G (2026-12-11) reconciled **5,656 passed-equivalent / 0 real failures / 112 skipped**. Phase 7 batches P7-1…P7-17 + P7-UI-1/2 each landed with their own new/neighbour tests and probes (evidence in `~/workspace/sangam-phase7/evidence/`); the Phase 7 milestone (P7-19) reconciled suite is **5,836 passed-equivalent / 0 real failures / 112 skipped** and Phase 8 closed at **5,944 passed-equivalent** (47 genuine failures found and fixed + delta-verified; see §15 / CHANGELOG). No single green full run is claimed for either. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
 Representative modules:
@@ -3190,7 +3193,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3314,21 +3317,29 @@ graph-authoring UX only), plus big chat products (ChatGPT/Codex/Claude/
 Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
-Counts stay **729/4/0**; local only, no push. Measured at P7-19b
-(base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
+Counts stay **729/4/0**; local only, no push. Current shape measured
+2026-12-12 at Phase 9 base `4cbb8dcc` (`scripts/count_docs_numbers.py` +
+live-route walk; Phase 8 closed at these counts, Phase 9 wave 1 + P9-FUNC
+added no routes/tables):
 **1289 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230 → 1240 → 1243 → 1250 → 1263 → 1274 → 1289, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **109 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **386 test files**, **146 frontend JS modules**,
+`p8agent2a2b3`), **391 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
 here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
-deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill
-proposals) are the next queue. White-box/black-box, click-to-run and
-push remain gated.
+deferred items were closed in Phase 8 (CalDAV, OTEL/MCP Apps shapes,
+prompt/skill proposals landed; egress beyond chat remains catalogued, not
+recorded). Phase 8 (2026-12-12, complete) closed all 2,136 analysed rows
+(808 built · 777 already perfect · 504 closed with recorded reason · 0
+remaining; 27 flagged for the owner, 20 blocked) and did the inside-tabs UI
+perfection pass. Phase 9 "Refine more" is in progress (P9-UI/STRESS/BACKEND/
+PERF/FUNC landed at `4cbb8dcc`). No packaging — Sangam runs from code.
+White-box/black-box verification and push remain gated on the owner's
+explicit instruction.
 Counts stay **729/4/0**; local only, no push. Measured at consolidation
 (base `6ede22c9`, `scripts/count_docs_numbers.py` + live-route walk):
 **1082 `/api` routes** (§13.2 rows, pin 1057 → 1082 at P7-19 milestone, 25 added, 0 stale;

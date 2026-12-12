@@ -1,6 +1,6 @@
 # ALL_IN_ONE_COVERAGE.md — Verified capability map (85 entries)
 
-> **Snapshot note (2026-12-11, Phase 6 P6-E):** the 85-row map below was re-verified 2026-12-07 and has not been re-verified since; Phase 3–6 added many capabilities that are not rows here. Treat rows as the Dec-7 verified map, not an exhaustive current feature list — current state is `docs/planning/RESUME.md` (729/4/0) and `ARCHITECTURE.md`.
+> **Snapshot note (refreshed 2026-12-12, Phase 9 P9-DOCS):** the 85-row map below was re-verified 2026-12-07 and has not been re-verified since; Phase 3–9 added many capabilities that are not rows here (one Sangam key gateway, QR pairing, calendar/email/automations/budgets, ledgers, plain-language labels). Treat rows as the Dec-7 verified map, not an exhaustive current feature list — current state is `docs/planning/RESUME.md` (729/4/0) and `ARCHITECTURE.md`.
 
 **Date:** 2026-12-07 (re-verified row-by-row against the current tree — stabilisation batch 13, D-STAB13-5; originally 2026-10-26) · **Branch:** `integration/full-program`
 

@@ -1,6 +1,6 @@
 # Test evidence — how to verify the suite claim
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-11 (Phase 6 P6-E) — latest milestone claim is Phase 5 P5-D: 5,619 passed-equivalent / 0 real failures / 112 skipped; Phase 6 batches P6-A…P6-E have landed with milestone verification pending, so no Phase 6 total exists yet. This doc explains
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-12 (Phase 9 P9-DOCS) — latest milestone claims: Phase 6 P6-G 5,656, Phase 7 P7-19 5,836 and Phase 8 5,944 passed-equivalent / 0 real failures (112 skipped at P7-19; reconciled splits, no single green run claimed — see CHANGELOG/RESUME for each reconciliation). This doc explains
 the layout of `test-results/`, the reconciled-runs method, and where the current
 evidence lives — so a new contributor can verify the suite claim from docs
 alone instead of trusting a number in `RESUME.md`.
