@@ -22,6 +22,7 @@ Sangam never fetches a remote picture to export it.
 from __future__ import annotations
 
 import json
+import math
 import re
 
 DECK_MARKER = "sangam_slides"
@@ -31,6 +32,7 @@ MAX_BLOCKS = 100
 MAX_TEXT = 4_000
 MAX_NOTES = 8_000
 MAX_IMAGE_CHARS = 2_500_000  # ~1.8 MB picture, resized in the browser
+MAX_TOTAL_IMAGE_CHARS = 12_000_000  # whole deck, matches export cap
 THEMES = ("paper", "chalk", "plain")
 LAYOUTS = ("title", "title-points", "two-columns", "picture-right",
            "big-words", "blank")
@@ -59,10 +61,15 @@ def is_deck_content(content: str) -> bool:
 
 
 def _num(value, lo, hi, default):
+    if isinstance(value, bool):
+        return default
     try:
-        return round(min(hi, max(lo, float(value))), 2)
+        number = float(value)
     except (TypeError, ValueError):
         return default
+    if not math.isfinite(number):
+        return default  # NaN/Infinity must never reach stored JSON
+    return round(min(hi, max(lo, number)), 2)
 
 
 def _colour(value, default=None):
@@ -150,6 +157,13 @@ def parse_deck(content: str) -> dict:
             "notes": notes,
             "blocks": [_block(b, j) for j, b in enumerate(blocks, start=1)],
         })
+    total_image_chars = sum(
+        len(block["src"]) for slide in out for block in slide["blocks"]
+        if block["kind"] == "image")
+    if total_image_chars > MAX_TOTAL_IMAGE_CHARS:
+        raise SlideDeckError(
+            "This presentation carries too much picture data; "
+            "use smaller pictures.")
     theme = data.get("theme") if data.get("theme") in THEMES else "paper"
     return {DECK_MARKER: DECK_VERSION, "theme": theme, "slides": out}
 
@@ -209,6 +223,16 @@ def markdown_to_deck(content: str) -> dict:
             slides.append({"id": f"s{len(slides) + 1}", "layout": layout,
                            "notes": "",
                            "blocks": layout_blocks(layout, head, "\n".join(points))})
+    if len(slides) > MAX_SLIDES:
+        raise SlideDeckError(
+            f"A presentation has at most {MAX_SLIDES} slides — "
+            "split this deck and import again.")
+    for slide in slides:
+        for block in slide["blocks"]:
+            if block["kind"] == "text" and len(block["text"]) > MAX_TEXT:
+                raise SlideDeckError(
+                    "A slide in this deck holds too much text for "
+                    "one block — split it across slides.")
     if not slides:
         slides = [{"id": "s1", "layout": "title", "notes": "",
                    "blocks": layout_blocks("title")}]

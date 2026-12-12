@@ -3343,7 +3343,7 @@ Counts stay **729/4/0**; local only, no push. Current shape measured
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **403 test files**, **155 frontend JS modules**,
+`p8agent2a2b3`), **404 test files**, **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema
 settings, 62 agent tools, 44 automation step types. (Historical
@@ -3522,7 +3522,14 @@ sum/average, and CSV/Excel import via `POST /api/artifacts/import-sheet`
 (owner-scoped, 5 MB cap). Document export of a workbook never emits
 raw JSON: XLSX/CSV go through the spreadsheet module, other formats
 render computed values. Works fully with no AI provider. Counts stay
-729/4/0.
+729/4/0. P10-STRESS abuse bounds: computed strings/integers and cell
+text are capped (power-tower and concat-doubling formulas are
+`#VALUE!`, never hangs, in both engines), XLSX imports check declared
+uncompressed size before expansion, CSV imports refuse over-cap files
+instead of truncating, poster PNG export budgets layer-overlay
+pixels, deck/markdown/PPTX/PDF-image exports are size-bounded, and
+workflow bundle scrubbing covers credentials inside URLs, header
+lines and JSON bodies.
 
 ### Phase 10 — existence gaps (2026-12-13; in progress)
 

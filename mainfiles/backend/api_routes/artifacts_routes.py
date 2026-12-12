@@ -204,7 +204,7 @@ async def stage_reply_document(db: AsyncSession, message: Message, user_id: str)
 
 
 @router.post("/artifacts", status_code=201)
-async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db),
+async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0912 — one branch per artifact type's validator
                           user=Depends(get_current_user)):
     from ..artifact_capability import ARTIFACT_TYPES
 
@@ -216,13 +216,16 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
         except DocumentCapabilityError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     # P10-SLIDES: a drag-editor deck is validated before it is stored;
-    # old markdown slides content is untouched by this check.
-    from ..slide_deck import SlideDeckError, validate_deck_content
+    # old markdown slides content is untouched by this check. Only
+    # slides artifacts: a doc quoting deck JSON is just text
+    # (P10-STRESS).
+    if payload.type == "slides":
+        from ..slide_deck import SlideDeckError, validate_deck_content
 
-    try:
-        validate_deck_content(payload.content)
-    except SlideDeckError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        try:
+            validate_deck_content(payload.content)
+        except SlideDeckError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.type == "figure":
         # P3-23 (#89 anatomy, SVG-only): a figure artifact is its model,
         # so creation re-runs the geometric self-audit — an intersecting
@@ -587,14 +590,6 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
                     parse_workbook(payload.content)
                 except SpreadsheetError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # P10-SLIDES: refuse a broken deck before touching the saved version.
-    if payload.content is not None:
-        from ..slide_deck import SlideDeckError, validate_deck_content
-
-        try:
-            validate_deck_content(payload.content)
-        except SlideDeckError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
     # P10-DESIGN: poster content is validated (and canonicalised)
     # before the write lock; the type never changes, so this pre-read
     # cannot race the update below. Another account's artifact is the
@@ -614,6 +609,16 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
                 payload.content = canonical_poster_content(payload.content)
             except PosterDesignError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
+        elif art_type == "slides":
+            # P10-SLIDES: refuse a broken deck before touching the
+            # saved version (slides artifacts only).
+            from ..slide_deck import SlideDeckError, validate_deck_content
+
+            try:
+                validate_deck_content(payload.content)
+            except SlideDeckError as exc:
+                raise HTTPException(status_code=422,
+                                    detail=str(exc)) from exc
     now = datetime.now(UTC)
     changes: dict[str, datetime | str] = {"updated_at": now}
     if payload.title:

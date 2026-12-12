@@ -304,6 +304,43 @@ list_artifacts_tool = ToolDefinition(
     requires_confirmation=False)
 
 
+def _validate_artifact_content(artifact_type: str,
+                               content: str) -> tuple[str, str | None]:
+    """(content, error) — the same validators the HTTP routes run, for
+    every type (P10-STRESS: sheet/slides/poster were only checked on
+    some paths, so the agent could save a broken deck/workbook/poster
+    that then failed at open/export). Poster content is canonicalised."""
+    try:
+        if artifact_type == "poster":
+            from ..poster_design import canonical_poster_content
+
+            return canonical_poster_content(content or ""), None
+        if artifact_type == "sheet" and (content or "").strip():
+            from ..spreadsheet import is_workbook_content, parse_workbook
+
+            if is_workbook_content(content):
+                parse_workbook(content)
+        elif artifact_type == "slides":
+            from ..slide_deck import validate_deck_content
+
+            validate_deck_content(content or "")
+        elif artifact_type == "react":
+            from ..artifact_capability import validate_react_source
+
+            validate_react_source(content)
+        elif artifact_type == "figure":
+            from ..isometric_figures import validate_figure_content
+
+            validate_figure_content(content)
+        elif artifact_type == "chart":
+            from ..artifact_capability import validate_chart_content
+
+            validate_chart_content(content)
+    except Exception as exc:  # each validator's honest error type
+        return content, str(exc)
+    return content, None
+
+
 async def create_artifact_handler(title: str, content: str,
                                   type: str = "doc",
                                   language: str | None = None) -> dict[str, Any]:
@@ -317,39 +354,13 @@ async def create_artifact_handler(title: str, content: str,
     if len(content or "") > 500_000:
         return {"error": "content is too large (500k characters max)"}
     warnings: list[str] = []
-    if type == "poster":
-        # P10-DESIGN: the agent makes posters through the same design
-        # JSON the hand editor saves — validated/canonicalised here so
-        # a broken design is an honest error, never a saved artifact
-        # that fails at export. The user can then open and edit it in
-        # Create > Poster.
-        from ..poster_design import PosterDesignError, canonical_poster_content
-
-        try:
-            content = canonical_poster_content(content or "")
-        except PosterDesignError as exc:
-            return {"error": f"poster content must be design JSON: {exc}"}
+    content, error = _validate_artifact_content(type, content or "")
+    if error:
+        return {"error": error}
     if type == "diagram":
         from ..diagrams import lint_mermaid
 
         warnings = [str(i.get("message") or i) for i in lint_mermaid(content)]
-    # Same validators the HTTP create route runs — an invalid react /
-    # figure / chart artifact is refused, never saved broken.
-    try:
-        if type == "react":
-            from ..artifact_capability import validate_react_source
-
-            validate_react_source(content)
-        elif type == "figure":
-            from ..isometric_figures import validate_figure_content
-
-            validate_figure_content(content)
-        elif type == "chart":
-            from ..artifact_capability import validate_chart_content
-
-            validate_chart_content(content)
-    except Exception as exc:  # DocumentCapabilityError and friends
-        return {"error": str(exc)}
     from ..models import Artifact, ArtifactVersion
 
     now = datetime.now(UTC)
@@ -950,21 +961,24 @@ async def update_artifact_handler(artifact_id: str,
             return {"error": "Artifact not found"}
         # Same validators as create, against the artifact's own type.
         if content is not None:
-            try:
-                if artifact.type == "react":
-                    from ..artifact_capability import validate_react_source
+            content, error = _validate_artifact_content(
+                artifact.type, content)
+            if error:
+                return {"error": error}
+        # Take the write lock before reading the latest version (the
+        # HTTP update route's pattern), so two concurrent updates
+        # cannot both claim the same next version number.
+        from sqlalchemy import update as _update
 
-                    validate_react_source(content)
-                elif artifact.type == "figure":
-                    from ..isometric_figures import validate_figure_content
-
-                    validate_figure_content(content)
-                elif artifact.type == "chart":
-                    from ..artifact_capability import validate_chart_content
-
-                    validate_chart_content(content)
-            except Exception as exc:
-                return {"error": str(exc)}
+        locked = await db.execute(
+            _update(Artifact)
+            .where(Artifact.id == artifact.id,
+                   Artifact.user_id == owner_id)
+            .values(updated_at=datetime.now(UTC)))
+        if locked.rowcount != 1:
+            await db.rollback()
+            return {"error": "Artifact not found"}
+        await db.refresh(artifact)
         latest = (await db.execute(
             select(ArtifactVersion)
             .where(ArtifactVersion.artifact_id == artifact.id)

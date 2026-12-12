@@ -302,6 +302,8 @@ def validate_definition(definition: dict) -> list[str]:
     edges = definition.get("edges", [])
     if not isinstance(edges, list):
         raise WorkflowError("definition.edges must be a list")
+    if len(edges) > 5_000:
+        raise WorkflowError("a workflow may have at most 5000 wires")
     seen: set[str] = set()
     by_id: dict[str, dict] = {}
     for node in nodes:
@@ -327,7 +329,8 @@ def validate_definition(definition: dict) -> list[str]:
                 f"node {node['id']}: retry_delay_seconds must be 0..60 "
                 "(the first wait; each retry waits twice as long)")
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
-        if not isinstance(timeout, (int, float)) or not 1 <= timeout <= 300:
+        if not isinstance(timeout, (int, float)) \
+                or isinstance(timeout, bool) or not 1 <= timeout <= 300:
             raise WorkflowError(f"node {node['id']}: timeout_seconds must be 1..300")
         # P9-AUTO: what happens when this step fails after retries.
         if node.get("on_error", "stop") not in ("stop", "continue", "branch"):
@@ -884,7 +887,7 @@ def _source_items(config: dict, run_input: dict,
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             raw = [part.strip() for part in raw.split(",") if part.strip()]
     return raw if isinstance(raw, list) else [raw]
 
@@ -1517,6 +1520,10 @@ async def _run_node(
     # --- P10-AUTO depth steps ---
     if ntype == "data_transform":
         items = _source_items(config, run_input, node_outputs)
+        if len(items) > 100_000:
+            raise WorkflowError(
+                "data_transform works on at most 100,000 items — "
+                "filter or split the list first")
         op = config["op"]
         field = str(config.get("field") or "") or None
         if op == "aggregate":
@@ -1619,7 +1626,13 @@ async def _run_node(
         found = (folder.rglob(pattern) if config.get("recursive")
                  else folder.glob(pattern))
         files = []
-        for path in sorted(found):
+        scanned = 0
+        truncated = False
+        for path in found:
+            scanned += 1
+            if scanned > 50_000:
+                truncated = True  # huge tree: stop, say so honestly
+                break
             resolved = path.resolve()
             if not path.is_file() or (
                     resolved != root and root not in resolved.parents):
@@ -1627,7 +1640,9 @@ async def _run_node(
             files.append(resolved.relative_to(root).as_posix())
             if len(files) >= int(config.get("limit", 100)):
                 break
-        return {"files": files, "count": len(files)}
+        files.sort()
+        return {"files": files, "count": len(files),
+                "truncated": truncated}
     if ntype == "file_append":
         path = _workspace_path(
             render_template(config["path"], run_input, node_outputs))
@@ -1874,12 +1889,15 @@ def plan_rerun_from_step(definition: dict, old_results: dict,
     if from_node not in order:
         raise WorkflowError(f"no step named {from_node!r} in this automation")
     upstream = _upstream_map(definition, order)
-    old_results = old_results or {}
+    if not isinstance(old_results, dict):
+        old_results = {}  # corrupt stored history: re-run, never crash
     rerun: list[str] = []
     reuse: list[str] = []
     rerun_set: set[str] = set()
     for nid in order:
-        old = old_results.get(nid) or {}
+        old = old_results.get(nid)
+        if not isinstance(old, dict):
+            old = {}
         must = (nid == from_node
                 or bool(upstream[nid] & rerun_set)
                 or old.get("status") != "succeeded")
@@ -2911,7 +2929,37 @@ BUNDLE_FORMAT = "sangam-workflow-bundle"
 # opaque id, not a secret — and stay; the importer re-links their own.
 _SECRET_KEY_RE = re.compile(
     r"(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
-    r"password|passwd|secret|cookie|bearer)", re.IGNORECASE)
+    r"password|passwd|secret|cookie|bearer|auth|token|credential)",
+    re.IGNORECASE)
+# Literal credentials hide inside plain strings too (P10-STRESS): a
+# URL query (?api_key=...), a header line in a list ("Authorization:
+# Bearer ..."), a JSON body ("password": "..."). Template references
+# {{...}} are not secrets and survive; only the literal value goes.
+_SECRET_IN_TEXT_RES = (
+    re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|"
+               r"password|passwd|secret|token|auth)"
+               r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
+    re.compile(r"(?i)(Authorization\s*:\s*)([^\s\"\',}]+"
+               r"(?:\s+[^\s\"\',}]+)?)"),
+)
+
+
+def _scrub_secret_text(text: str) -> tuple[str, bool]:
+    scrubbed_any = False
+
+    def _keep_template(match: re.Match) -> str:
+        nonlocal scrubbed_any
+        value = match.group(match.lastindex)
+        if value.startswith("{{"):
+            return match.group(0)
+        scrubbed_any = True
+        return match.group(0)[:match.start(match.lastindex)
+                                - match.start()] + ""
+
+    for pattern in _SECRET_IN_TEXT_RES:
+        text = pattern.sub(_keep_template, text)
+    return text, scrubbed_any
 
 
 def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
@@ -2929,6 +2977,11 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
     if isinstance(value, list):
         return [_scrub_secrets(item, f"{path}[{i}]", scrubbed)
                 for i, item in enumerate(value)]
+    if isinstance(value, str) and value.strip():
+        cleaned, changed = _scrub_secret_text(value)
+        if changed:
+            scrubbed.append(path)
+            return cleaned
     return value
 
 

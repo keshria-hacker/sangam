@@ -5387,4 +5387,16 @@ STUDIO_AUDIT, AUDIT_2026-10-26, TEST_EVIDENCE. i18n corrected to
 not-built-awaiting-owner. A122 extension credited
 (THIRD_PARTY_NOTICES Phase 10 row; register 35→44 step types).
 No dead links; `docs/interface.png` unreferenced, left in place.
+## Phase 10 P10-STRESS — stress/edge + everything-functional (2026-12-13; branch `p10-stress`, base `13fd0ac4`)
+
+Formula/import/poster/slides/automation/agent abuse fixed
+failing-first: power-tower + concat-doubling hangs, recursion
+crashes, XLSX zip bomb, CSV silent truncation/crash, poster layer
+pixel bomb, markdown-deck PPTX hang, PDF zlib bomb, workflow bundle
+credential leaks (URL/header-list/bare-token/JSON-body), agent
+artifact validation gaps + update version race, unenforced tool
+schema bounds, directive flood. Two-account owner probes +
+expected-version concurrency verified. Headless sweep: 154 controls
+clicked, 0 page errors. Tests: new 26; neighbours 258 passed / 2
+failed (both pre-existing on base in identical set, 232/same 2).
 Counts 729/4/0, local only, coordinator merges.
