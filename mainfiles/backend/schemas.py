@@ -291,6 +291,7 @@ class ChatOut(BaseModel):
     parent_chat_id: str | None = None
     forked_from_message_id: str | None = None
     compacted_through_message_id: str | None = None
+    locked: bool = False  # P8-CHAT-2 read-only chat
     created_at: datetime
     updated_at: datetime
 

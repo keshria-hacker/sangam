@@ -29,6 +29,7 @@ from backend.gotify import (
     record_delivery_attempt,
     send_gotify_message,
     validate_events,
+    validate_priority_overrides,
     validate_server_url,
 )
 from fastapi import Depends, HTTPException
@@ -48,6 +49,18 @@ class GotifySettingsIn(BaseModel):
     # to True before the route sees it, and this endpoint rejects
     # non-boolean toggles with a 422 instead of silently coercing.
     events: dict[str, Any] | None = None
+    # P8-CHAT-2 per-event priority 0-10; None keeps stored, {} clears.
+    priority_overrides: dict[str, Any] | None = None
+
+
+def _overrides_out(row: GotifyChannel) -> dict:
+    import json as _json
+
+    try:
+        data = _json.loads(row.priority_overrides_json or "{}")
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _channel_out(row: GotifyChannel | None) -> dict:
@@ -64,6 +77,7 @@ def _channel_out(row: GotifyChannel | None) -> dict:
             "auto_disabled": False,
             "disabled_reason": None,
             "consecutive_failures": 0,
+            "priority_overrides": {},
         }
     return {
         "configured": True,
@@ -76,6 +90,7 @@ def _channel_out(row: GotifyChannel | None) -> dict:
         "auto_disabled": bool(row.auto_disabled),
         "disabled_reason": row.disabled_reason,
         "consecutive_failures": row.consecutive_failures or 0,
+        "priority_overrides": _overrides_out(row),
     }
 
 
@@ -114,6 +129,14 @@ async def put_gotify_settings(
     if payload.events is not None:
         for event, value in payload.events.items():
             row.set_toggle(event, value)
+    if payload.priority_overrides is not None:
+        import json as _json
+
+        try:
+            cleaned = validate_priority_overrides(payload.priority_overrides)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        row.priority_overrides_json = _json.dumps(cleaned)
     # Saving settings is the user's explicit fix-it action: it clears
     # an auto-disable (P3-74 D-P3-74-4).
     row.auto_disabled = False

@@ -46,6 +46,7 @@ the coordinator adds the Alembic revision afterwards.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
@@ -155,6 +156,9 @@ class GotifyChannel(Base):
     notify_backup_failed: Mapped[bool] = mapped_column(default=False)
     notify_system_alert: Mapped[bool] = mapped_column(default=False)
     # P3-74 failure hygiene (D-P3-74-4).
+    # P8-CHAT-2 per-event priority override: {"run_failed": 9, ...}
+    # values 0-10 (Gotify scale); absent event = priority_for_event.
+    priority_overrides_json: Mapped[str] = mapped_column(Text, default="{}")
     consecutive_failures: Mapped[int] = mapped_column(default=0)
     auto_disabled: Mapped[bool] = mapped_column(default=False)
     disabled_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -194,6 +198,18 @@ class GotifyChannel(Base):
         "backup_failed": "notify_backup_failed",
         "system_alert": "notify_system_alert",
     }
+
+    def priority_for(self, event_type: str) -> int:
+        """Per-event override when set, else the default priority."""
+        try:
+            overrides = json.loads(self.priority_overrides_json or "{}")
+        except (ValueError, TypeError):
+            overrides = {}
+        value = overrides.get(event_type) if isinstance(overrides, dict) else None
+        if isinstance(value, int) and not isinstance(value, bool) \
+                and 0 <= value <= 10:
+            return value
+        return priority_for_event(event_type)
 
     def toggle_for(self, event_type: str) -> bool:
         """Whether ``event_type`` is toggled on for this channel."""
@@ -288,6 +304,24 @@ def validate_events(events: Any) -> str | None:
 def event_type_for_kind(kind: str | None) -> str | None:
     """Map an in-app notification kind to a Gotify event type (None: no delivery)."""
     return KIND_TO_EVENT.get(kind or "")
+
+
+def validate_priority_overrides(raw: Any) -> dict[str, int]:
+    """Validate a per-event priority map; raises ValueError honestly."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("priority_overrides must be an object.")
+    out: dict[str, int] = {}
+    for key, value in raw.items():
+        if key not in EVENT_TYPES:
+            raise ValueError(f"Unknown event type: {key}")
+        if not isinstance(value, int) or isinstance(value, bool) \
+                or not 0 <= value <= 10:
+            raise ValueError(
+                f"Priority for {key} must be an integer from 0 to 10.")
+        out[key] = value
+    return out
 
 
 def priority_for_event(event_type: str) -> int:
@@ -489,7 +523,7 @@ async def deliver_event(  # noqa: PLR0913 — delivery is identity + event + con
                 user_id=user_id,
                 event_type=event_type,
                 title=title,
-                priority=priority or priority_for_event(event_type),
+                priority=priority if priority is not None else channel.priority_for(event_type),
                 status="failed",
                 http_status=None,
                 error_summary="Stored token could not be decrypted.",
@@ -497,7 +531,7 @@ async def deliver_event(  # noqa: PLR0913 — delivery is identity + event + con
             return attempt_out(attempt)
         if not token:
             return None
-        prio = priority if priority is not None else priority_for_event(event_type)
+        prio = priority if priority is not None else channel.priority_for(event_type)
         http_status, error = await send_gotify_message(
             server_url=channel.server_url,
             token=token,

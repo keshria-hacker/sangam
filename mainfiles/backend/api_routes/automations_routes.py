@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..automations import (
     compute_next_run,
+    config_timezone,
     parse_expires_at,
     validate_automation,
     validate_briefing_config,
@@ -107,7 +108,9 @@ async def create_automation(payload: AutomationIn, db: AsyncSession = Depends(ge
         created_at=datetime.now(UTC),
         expires_at=expires_at,
     )
-    auto.next_run = compute_next_run(payload.trigger, expires_at)
+    auto.next_run = compute_next_run(
+        payload.trigger, expires_at,
+        tz_name=config_timezone(payload.config))
     db.add(auto)
     await db.commit()
     return {"id": auto.id}
@@ -146,7 +149,9 @@ async def update_automation(automation_id: str, payload: AutomationIn,
     auto.config_json = json.dumps(payload.config)
     auto.enabled = payload.enabled
     auto.expires_at = expires_at
-    auto.next_run = compute_next_run(payload.trigger, expires_at)
+    auto.next_run = compute_next_run(
+        payload.trigger, expires_at,
+        tz_name=config_timezone(payload.config))
     await db.commit()
     return {"ok": True}
 
@@ -226,3 +231,17 @@ async def list_automation_runs(automation_id: str,
          "created_at": r.created_at.isoformat() if r.created_at else None}
         for r in rows
     ]}
+
+
+@router.get("/briefing/today")
+async def daily_brief_today(timezone: str | None = None,
+                            db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """P8-CHAT-2 daily brief on demand (deterministic, no model call)."""
+    from ..automations import automation_zone, compose_daily_brief
+
+    if timezone is not None and automation_zone(timezone) is None:
+        raise HTTPException(
+            status_code=422,
+            detail="timezone must be an IANA name like Asia/Kolkata.")
+    return await compose_daily_brief(db, user.id, tz_name=timezone)

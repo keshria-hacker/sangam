@@ -2598,8 +2598,27 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       return;
     }
     if (files.some((f) => f.uploading)) {
-      showToast({ type: 'info', message: 'Still uploading a file — one moment.' });
-      return;
+      // P8-CHAT-2 attachment queue: wait for uploads, then send. A
+      // failed upload removes its placeholder — that holds the queue
+      // (never send without the file the user attached).
+      showToast({ type: 'info',
+        message: 'Queued — this will send when the upload finishes.' });
+      const deadline = Date.now() + 180000;
+      while (files.some((f) => f.uploading) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (elements.messageInput?.value !== draft
+            || getAttachedFiles() !== files || getIsGenerating()) {
+          showToast({ type: 'info',
+            message: 'Queued send cancelled — the draft changed.' });
+          return;
+        }
+      }
+      if (files.some((f) => f.uploading)
+          || files.some((f) => !getAttachedFiles().includes(f))) {
+        showToast({ type: 'error',
+          message: 'An upload did not finish, so nothing was sent. Check the attachments and try again.' });
+        return;
+      }
     }
     const recording = files.find((file) => file.audioFile);
     const audioFile = recording?.audioFile;

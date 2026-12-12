@@ -194,3 +194,203 @@ export function openEditAssistant({ chatId, message, onSaved }) {
     }
   });
 }
+
+/** P8-CHAT-2 conversation overview map: cards, favourites, branches, lock. */
+export async function openOverview({ chatId, onChanged }) {
+  const dialog = openDialog('Conversation overview', `
+    <p class="settings-hint">Every message as a card. Mark favourites,
+    switch branches, or lock the chat read-only.</p>
+    <p role="status" data-ov-status>Loading…</p>
+    <div data-ov-body></div>
+    <div class="chat-panel-actions">
+      <button type="button" class="btn-secondary" data-ov-lock hidden></button>
+      <button type="button" class="btn-secondary" data-ov-close>Close</button>
+    </div>`);
+  dialog.querySelector('[data-ov-close]').addEventListener('click', () => dialog.close());
+  const status = dialog.querySelector('[data-ov-status]');
+  const body = dialog.querySelector('[data-ov-body]');
+  const lockBtn = dialog.querySelector('[data-ov-lock]');
+  let locked = false;
+  try {
+    const { apiGet } = await import('../../shared/http.js');
+    const data = await (await apiGet(
+      `/chats/${encodeURIComponent(chatId)}/overview`)).json();
+    locked = data.locked;
+    status.textContent = data.summary
+      ? `Summary: ${data.summary}` : `${data.cards.length} messages.`;
+    const branchHtml = [
+      data.parent ? `<button type="button" class="btn-secondary btn-sm" data-ov-branch="${escapeHtml(data.parent.id)}">Parent: ${escapeHtml(data.parent.title)}</button>` : '',
+      ...data.branches.map((b) => `<button type="button" class="btn-secondary btn-sm" data-ov-branch="${escapeHtml(b.id)}">Branch: ${escapeHtml(b.title)}</button>`),
+    ].join(' ');
+    body.innerHTML = `${branchHtml ? `<p>${branchHtml}</p>` : ''}
+      <ol class="chat-overview-cards">${data.cards.map((c) => `
+        <li class="chat-overview-card">
+          <strong>${c.role === 'user' ? 'You' : 'Reply'} ${c.index + 1}</strong>
+          ${c.model ? `<span class="settings-hint">${escapeHtml(c.model)}</span>` : ''}
+          <p>${escapeHtml(c.excerpt)}</p>
+          <span class="settings-hint">${[
+            c.versions ? `${c.versions} earlier version(s)` : '',
+            c.citations ? `${c.citations} citation(s)` : '',
+            c.tool_calls ? `${c.tool_calls} tool call(s)` : '',
+            c.artifacts ? `${c.artifacts} artifact(s)` : '',
+            c.has_media ? 'media' : '',
+          ].filter(Boolean).join(' · ')}</span>
+          <button type="button" class="btn-secondary btn-sm" data-ov-fav="${escapeHtml(c.message_id)}" aria-pressed="${c.favourite}">${c.favourite ? 'Favourite' : 'Mark favourite'}</button>
+        </li>`).join('')}</ol>`;
+    body.querySelectorAll('[data-ov-branch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        window.location.hash = `chat=${btn.dataset.ovBranch}`;
+        window.location.reload();
+      });
+    });
+    body.querySelectorAll('[data-ov-fav]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const next = btn.getAttribute('aria-pressed') !== 'true';
+        try {
+          await apiPost(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(btn.dataset.ovFav)}/favourite`,
+                        { favourite: next });
+          btn.setAttribute('aria-pressed', String(next));
+          btn.textContent = next ? 'Favourite' : 'Mark favourite';
+        } catch (error) { status.textContent = `Could not save. ${error.message}`; }
+      });
+    });
+  } catch (error) {
+    status.textContent = `Could not load the overview. ${error.message}`;
+    return;
+  }
+  lockBtn.hidden = false;
+  const paintLock = () => {
+    lockBtn.textContent = locked ? 'Unlock chat' : 'Lock chat (read-only)';
+  };
+  paintLock();
+  lockBtn.addEventListener('click', async () => {
+    try {
+      const data = await (await apiPost(
+        `/chats/${encodeURIComponent(chatId)}/lock`,
+        { locked: !locked })).json();
+      locked = data.locked;
+      paintLock();
+      status.textContent = locked
+        ? 'Locked. This chat is read-only until you unlock it.'
+        : 'Unlocked. You can send and edit again.';
+      onChanged?.();
+    } catch (error) { status.textContent = `Could not change the lock. ${error.message}`; }
+  });
+}
+
+/** P8-CHAT-2 response controls: rewrite styles + multiple drafts. */
+export function openRewrite({ chatId, message, modelId, onSaved }) {
+  const styles = [['shorter', 'Shorter'], ['longer', 'Longer'],
+    ['simpler', 'Simpler'], ['casual', 'Casual'],
+    ['professional', 'Professional']];
+  const dialog = openDialog('Rewrite reply', `
+    <p class="settings-hint">The current reply stays as an earlier
+    version, so nothing is lost.</p>
+    <div class="chat-panel-actions" role="group" aria-label="Rewrite style">
+      ${styles.map(([v, label]) => `<button type="button" class="btn-secondary btn-sm" data-rw-style="${v}">${label}</button>`).join('')}
+      <button type="button" class="btn-secondary btn-sm" data-rw-drafts>Show 3 drafts</button>
+    </div>
+    <p role="status" data-rw-status></p>
+    <div data-rw-results></div>
+    <div class="chat-panel-actions">
+      <button type="button" class="btn-secondary" data-rw-close>Close</button>
+    </div>`);
+  const status = dialog.querySelector('[data-rw-status]');
+  dialog.querySelector('[data-rw-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelectorAll('[data-rw-style]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      status.textContent = 'Rewriting…';
+      try {
+        await apiPost(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(message.id)}/rewrite`,
+                      { style: btn.dataset.rwStyle, model: modelId || null });
+        dialog.close();
+        onSaved?.();
+      } catch (error) { status.textContent = `Could not rewrite. ${error.message}`; }
+    });
+  });
+  dialog.querySelector('[data-rw-drafts]').addEventListener('click', async () => {
+    status.textContent = 'Writing drafts…';
+    try {
+      const data = await (await apiPost(
+        `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(message.id)}/drafts`,
+        { count: 3, model: modelId || null })).json();
+      status.textContent = 'Nothing is saved until you use a draft.';
+      const box = dialog.querySelector('[data-rw-results]');
+      box.innerHTML = data.drafts.map((d, i) => d.error
+        ? `<p class="settings-hint">Draft ${i + 1} failed: ${escapeHtml(d.error)}</p>`
+        : `<section class="chat-panel-answer">${renderMarkdown(d.draft)}
+             <button type="button" class="btn-secondary btn-sm" data-rw-use="${i}">Use this draft</button>
+           </section>`).join('');
+      box.querySelectorAll('[data-rw-use]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await apiPatch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(message.id)}`,
+                           { content: data.drafts[Number(btn.dataset.rwUse)].draft });
+            dialog.close();
+            onSaved?.();
+          } catch (error) { status.textContent = `Could not use it. ${error.message}`; }
+        });
+      });
+    } catch (error) { status.textContent = `Could not write drafts. ${error.message}`; }
+  });
+}
+
+/** P8-CHAT-2 background command: result returns to this chat. */
+export function openBackgroundCommand({ chatId, modelId, onDone }) {
+  const dialog = openDialog('Run a command in the background', `
+    <p class="settings-hint">The command runs in your workspace and the
+    result is added to this chat. Risky commands ask you to confirm;
+    destructive ones are blocked.</p>
+    <label>Command
+      <input type="text" class="provider-key-input" data-cmd-text
+             placeholder="git status"></label>
+    <label class="popover-check"><input type="checkbox" data-cmd-resume>
+      <span>Ask the model to continue from the result</span></label>
+    <p role="status" data-cmd-status></p>
+    <div class="chat-panel-actions">
+      <button type="button" class="btn-secondary" data-cmd-close>Close</button>
+      <button type="button" class="btn-primary" data-cmd-run>Run</button>
+    </div>`);
+  const status = dialog.querySelector('[data-cmd-status]');
+  const input = dialog.querySelector('[data-cmd-text]');
+  dialog.querySelector('[data-cmd-close]').addEventListener('click', () => dialog.close());
+  async function run(confirmAsk) {
+    const command = input.value.trim();
+    if (!command) { status.textContent = 'Type a command first.'; return; }
+    status.textContent = 'Starting…';
+    try {
+      const job = await (await apiPost(
+        `/chats/${encodeURIComponent(chatId)}/background-command`,
+        { command, confirm_ask: confirmAsk,
+          resume_with_model: dialog.querySelector('[data-cmd-resume]').checked,
+          model: modelId || null })).json();
+      status.textContent = 'Running in the background. The result will appear in this chat.';
+      const { apiGet } = await import('../../shared/http.js');
+      const poll = async () => {
+        try {
+          const now = await (await apiGet(
+            `/chats/${encodeURIComponent(chatId)}/background-command/${encodeURIComponent(job.job_id)}`)).json();
+          if (now.status === 'running') { setTimeout(poll, 1500); return; }
+          status.textContent = now.status === 'done'
+            ? 'Done — the result is in the chat.' : `Failed: ${now.error || 'see the chat'}`;
+          onDone?.();
+        } catch { setTimeout(poll, 3000); }
+      };
+      setTimeout(poll, 1000);
+    } catch (error) {
+      const detail = error.detail || error.body?.detail;
+      if (detail && detail.tier === 'ask' && !confirmAsk) {
+        status.textContent = `${detail.reason} Press Run again to confirm.`;
+        dialog.querySelector('[data-cmd-run]').dataset.confirm = '1';
+      } else if (detail && detail.tier === 'block') {
+        status.textContent = `Blocked: ${detail.reason} ${detail.recovery_hint || ''}`;
+      } else {
+        status.textContent = `Could not start. ${error.message}`;
+      }
+    }
+  }
+  dialog.querySelector('[data-cmd-run]').addEventListener('click', (event) => {
+    run(event.currentTarget.dataset.confirm === '1');
+  });
+  input.focus();
+}

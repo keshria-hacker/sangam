@@ -61,8 +61,10 @@ export async function renderEmailPage(bodyEl) {
         <section class="email-list-panel" aria-label="Messages">
           <div class="email-filters">
             <select data-email-folder aria-label="Folder"></select>
-            <input type="search" data-email-q placeholder="Search mail…"
+            <input type="search" data-email-q placeholder="Search mail… (from:, subject:, unseen)"
               aria-label="Search mail">
+            <button type="button" class="btn-secondary btn-sm" data-email="server-search"
+              title="Ask the mail server, including older mail not synced yet">Search server</button>
             <select data-email-category aria-label="Triage category">
               <option value="">All categories</option>
               ${CATEGORIES.map((c) => `<option value="${c}">${c.replace('_', ' ')}</option>`).join('')}
@@ -489,6 +491,32 @@ export async function renderEmailPage(bodyEl) {
           { limit: 100 });
         showToast({ type: 'success',
           title: `Synced ${out.fetched} messages (${out.created} new)` });
+        await loadFolders();
+        await loadMessages();
+      } catch (err) {
+        showToast({ type: 'error', title: err?.message || String(err) });
+      }
+    });
+  bodyEl.querySelector('[data-email="server-search"]')
+    .addEventListener('click', async () => {
+      if (!state.accountId) {
+        showToast({ type: 'error', title: 'Connect an account first' });
+        return;
+      }
+      const query = $('[data-email-q]').value.trim();
+      if (!query) {
+        showToast({ type: 'info',
+          title: 'Type a search first — try from:, subject: or unseen' });
+        return;
+      }
+      try {
+        const out = await post(
+          `/email/accounts/${encodeURIComponent(state.accountId)}/search`,
+          { query, folder: state.folder, limit: 100 });
+        showToast({ type: 'success',
+          title: `Server found ${out.matched} message(s), ${out.created} newly saved` });
+        state.q = '';
+        $('[data-email-q]').value = '';
         await loadFolders();
         await loadMessages();
       } catch (err) {

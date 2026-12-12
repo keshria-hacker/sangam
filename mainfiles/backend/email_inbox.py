@@ -76,6 +76,8 @@ logger = logging.getLogger("sangam.email")
 MAX_ACCOUNTS = 10
 MAX_FOLDERS = 20
 MAX_SYNC_PER_FOLDER = 100
+MAX_RECONCILE_UIDS = 20_000
+MAX_SEARCH_RESULTS = 100
 MAX_RAW_BYTES = 5_000_000
 MAX_BODY_CHARS = 100_000
 MAX_ATTACHMENT_BYTES = 2_000_000
@@ -545,15 +547,23 @@ def _imap_fetch_default(  # noqa: PLR0912 — one linear fetch loop
         folders = (["INBOX"] if "INBOX" not in folders else []) + \
             [f for f in folders if f != "INBOX"]
         messages = []
+        folder_uids: dict[str, list[int]] = {}
         for folder in folders[:MAX_FOLDERS]:
             typ, _data = client.select(
                 f'"{folder}"', readonly=True)
             if typ != "OK":
                 continue
             typ, data = client.uid("search", None, "ALL")
-            if typ != "OK" or not data or not data[0]:
+            if typ != "OK":
                 continue
-            uids = data[0].split()[-limit:]
+            all_uids = data[0].split() if data and data[0] else []
+            # P8-CHAT-2 reconcile: the full enumeration (not just the
+            # fetched window) is what proves a local row was deleted
+            # on the server. Capped so a huge mailbox stays bounded;
+            # above the cap the folder is simply not reconciled.
+            if len(all_uids) <= MAX_RECONCILE_UIDS:
+                folder_uids[folder] = [int(u) for u in all_uids]
+            uids = all_uids[-limit:]
             for uid_b in uids:
                 typ, fetched = client.uid(
                     "fetch", uid_b,
@@ -571,7 +581,8 @@ def _imap_fetch_default(  # noqa: PLR0912 — one linear fetch loop
                         "folder": folder, "uid": int(uid_b),
                         "seen": "\\Seen" in flags,
                         "flagged": "\\Flagged" in flags, "raw": raw})
-        return {"folders": folders[:MAX_FOLDERS], "messages": messages}
+        return {"folders": folders[:MAX_FOLDERS], "messages": messages,
+                "folder_uids": folder_uids}
     finally:
         with contextlib.suppress(Exception):
             client.logout()
@@ -603,8 +614,22 @@ async def sync_account(db: Any, acct: EmailAccount, *,
         acct.last_error = f"IMAP sync failed: {type(exc).__name__}: {exc}"[:300]
         await db.commit()
         raise EmailError(acct.last_error) from None
+    created, updated = await _upsert_messages(
+        db, acct, result.get("messages", []))
+    removed = await _reconcile_deletions(db, acct, result.get("folder_uids"))
+    acct.last_synced_at = _now()
+    acct.last_error = None
+    await db.commit()
+    return {"folders": result.get("folders", []), "fetched":
+            len(result.get("messages", [])), "created": created,
+            "updated": updated, "removed": removed,
+            "limit_per_folder": limit}
+
+async def _upsert_messages(db: Any, acct: EmailAccount,
+                           items: list[dict]) -> tuple[int, int]:
+    """Upsert fetched messages by (account, folder, uid)."""
     created = updated = 0
-    for item in result.get("messages", []):
+    for item in items:
         parsed = parse_raw_message(item["raw"])
         existing = (await db.execute(select(EmailMessageRow).where(
             EmailMessageRow.account_id == acct.id,
@@ -634,7 +659,6 @@ async def sync_account(db: Any, acct: EmailAccount, *,
             for key, value in values.items():
                 setattr(row, key, value)
             updated += 1
-            # Refresh attachments wholesale (bounded set).
             old = (await db.execute(select(EmailAttachment).where(
                 EmailAttachment.message_id == row.id))).scalars().all()
             for att in old:
@@ -646,12 +670,183 @@ async def sync_account(db: Any, acct: EmailAccount, *,
                 filename=att["filename"], content_type=att["content_type"],
                 size=att["size"], stored=att["content"] is not None,
                 content=att["content"]))
-    acct.last_synced_at = _now()
-    acct.last_error = None
+    return created, updated
+
+
+async def _reconcile_deletions(db: Any, acct: EmailAccount,
+                               folder_uids: Any) -> int:
+    """P8-CHAT-2: remove local rows the server no longer lists.
+
+    Only folders the fetch fully enumerated (``folder_uids``) are
+    reconciled — a capped or failed folder proves nothing and deletes
+    nothing. A UIDVALIDITY change renumbers UIDs, so old rows are
+    removed here and the renumbered ones arrive as new: self-healing.
+    Attachments cascade with the message row.
+    """
+    if not isinstance(folder_uids, dict) or not folder_uids:
+        return 0
+    removed = 0
+    for folder, uids in folder_uids.items():
+        if not isinstance(uids, list) or len(uids) > MAX_RECONCILE_UIDS:
+            continue
+        keep = {int(u) for u in uids if isinstance(u, int)}
+        rows = (await db.execute(select(EmailMessageRow).where(
+            EmailMessageRow.account_id == acct.id,
+            EmailMessageRow.folder == folder))).scalars().all()
+        for row in rows:
+            if row.uid not in keep:
+                await db.delete(row)
+                removed += 1
+    if removed:
+        await db.flush()
+    return removed
+
+
+# ---------------------------------------------------------------------------
+# P8-CHAT-2: server-side IMAP SEARCH
+# ---------------------------------------------------------------------------
+
+def build_search_criteria(query: str) -> list[str]:
+    """Plain query -> IMAP SEARCH criteria (list form for imaplib).
+
+    Supports ``from:``, ``subject:``, ``text:``, ``unseen``, ``seen``,
+    ``flagged``, ``since:YYYY-MM-DD``, ``before:YYYY-MM-DD``; bare
+    words search subject+body (TEXT). Values are quoted with backslash
+    and quote escaped, so a query cannot break out into raw criteria.
+    Raises EmailError on a malformed date or empty query.
+    """
+    text = (query or "").strip()
+    if not text or len(text) > 500:
+        raise EmailError("Search needs a query of at most 500 characters.")
+
+    def quoted(value: str) -> str:
+        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    criteria: list[str] = []
+    bare: list[str] = []
+    for token in re.findall(r'\S+:"[^"]*"|\S+', text):
+        low = token.lower()
+        if low in ("unseen", "unread"):
+            criteria.append("UNSEEN")
+        elif low == "seen":
+            criteria.append("SEEN")
+        elif low == "flagged":
+            criteria.append("FLAGGED")
+        elif ":" in token and low.split(":", 1)[0] in (
+                "from", "subject", "text", "since", "before"):
+            key, _, value = token.partition(":")
+            value = value.strip().strip('"')
+            if not value:
+                raise EmailError(f"{key}: needs a value.")
+            if key.lower() in ("since", "before"):
+                try:
+                    day = datetime.strptime(value, "%Y-%m-%d")
+                except ValueError:
+                    raise EmailError(
+                        f"{key}: needs a date like 2026-12-01.") from None
+                criteria += [key.upper(), day.strftime("%d-%b-%Y")]
+            else:
+                criteria += [key.upper(), quoted(value)]
+        else:
+            bare.append(token)
+    if bare:
+        criteria += ["TEXT", quoted(" ".join(bare))]
+    return criteria
+
+
+def _imap_search_default(acct: EmailAccount, password: str, folder: str,
+                         criteria: list[str], limit: int) -> dict:
+    """Real IMAP SEARCH + fetch of matches (sync; run in a thread)."""
+    import imaplib
+    import ssl as ssl_mod
+
+    context = ssl_mod.create_default_context()
+    if acct.imap_security == "ssl":
+        client = imaplib.IMAP4_SSL(acct.imap_host, acct.imap_port,
+                                   ssl_context=context,
+                                   timeout=TIMEOUT_SECONDS)
+    else:
+        client = imaplib.IMAP4(acct.imap_host, acct.imap_port,
+                               timeout=TIMEOUT_SECONDS)
+        client.starttls(context)
+    try:
+        client.login(acct.login_username, password)
+        typ, _data = client.select(f'"{folder}"', readonly=True)
+        if typ != "OK":
+            raise EmailError(f"Folder not found on the server: {folder}")
+        typ, data = client.uid("search", None, *criteria)
+        if typ != "OK":
+            raise EmailError("The mail server refused that search.")
+        uids = data[0].split() if data and data[0] else []
+        messages = []
+        for uid_b in uids[-limit:]:
+            typ, fetched = client.uid(
+                "fetch", uid_b, f"(FLAGS BODY.PEEK[]<0.{MAX_RAW_BYTES}>)")
+            if typ != "OK" or not fetched:
+                continue
+            raw, flags = b"", ""
+            for item in fetched:
+                if isinstance(item, tuple) and len(item) >= 2:
+                    flags = item[0].decode("utf-8", "replace") \
+                        if isinstance(item[0], bytes) else str(item[0])
+                    raw = item[1] or b""
+            if raw:
+                messages.append({
+                    "folder": folder, "uid": int(uid_b),
+                    "seen": "\\Seen" in flags,
+                    "flagged": "\\Flagged" in flags, "raw": raw})
+        return {"matched": len(uids), "messages": messages}
+    finally:
+        with contextlib.suppress(Exception):
+            client.logout()
+
+
+_imap_search = _imap_search_default
+
+
+async def search_account(db: Any, acct: EmailAccount, query: str,
+                         folder: str = "INBOX",
+                         limit: int = MAX_SEARCH_RESULTS) -> dict:
+    """Server SEARCH one folder, upsert matches, return them newest-first.
+
+    Local search only sees synced mail; this asks the server, so older
+    mail beyond the sync window is findable. Bounded like sync.
+    """
+    criteria = build_search_criteria(query)
+    folder = (folder or "INBOX").strip()[:200] or "INBOX"
+    if '"' in folder or "\r" in folder or "\n" in folder:
+        raise EmailError("That folder name is not valid.")
+    limit = max(1, min(int(limit or MAX_SEARCH_RESULTS), MAX_SEARCH_RESULTS))
+    validate_mail_host(acct.imap_host, acct.imap_port, IMAP_PORTS, "IMAP")
+    try:
+        password = acct.get_password()
+    except Exception:  # noqa: BLE001
+        raise EmailError("Stored app password could not be decrypted") \
+            from None
+    try:
+        result = await asyncio.to_thread(
+            _imap_search, acct, password, folder, criteria, limit)
+    except EmailError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — honest, sanitised
+        raise EmailError(
+            f"IMAP search failed: {type(exc).__name__}: {exc}"[:300]) from None
+    created, updated = await _upsert_messages(
+        db, acct, result.get("messages", []))
     await db.commit()
-    return {"folders": result.get("folders", []), "fetched":
-            len(result.get("messages", [])), "created": created,
-            "updated": updated, "limit_per_folder": limit}
+    uids = [item["uid"] for item in result.get("messages", [])]
+    rows = []
+    if uids:
+        rows = (await db.execute(select(EmailMessageRow).where(
+            EmailMessageRow.account_id == acct.id,
+            EmailMessageRow.folder == folder,
+            EmailMessageRow.uid.in_(uids),
+        ).order_by(EmailMessageRow.date_at.desc().nullslast()))
+        ).scalars().all()
+    return {"folder": folder, "matched": result.get("matched", len(uids)),
+            "fetched": len(uids), "created": created, "updated": updated,
+            "messages": [message_out(r) for r in rows]}
+
 
 
 async def test_account(acct: EmailAccount) -> dict:

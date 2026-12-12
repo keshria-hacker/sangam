@@ -41,7 +41,11 @@ from pathlib import Path
 from typing import Any
 
 # SG-0724 (D-WF2-7): the sections a briefing digest may include.
-BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats")
+BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats",
+                     "calendar", "email")
+# Pre-P8-CHAT-2 default: existing briefings without an explicit include
+# keep their old shape; calendar/email join when chosen (daily brief).
+DEFAULT_BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats")
 # SG-0733 reuses the same "needs attention" workflow-run statuses.
 WORKFLOW_ATTENTION_STATUSES = ("failed", "paused", "awaiting_input", "interrupted")
 # SG-0733: tasks that were started but are not done.
@@ -72,7 +76,8 @@ def validate_automation(trigger: str, action: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 CHECK_KINDS = ("url", "file", "internal")
-CHECK_SOURCES = ("tasks", "chats", "files", "workflows")
+CHECK_SOURCES = ("tasks", "chats", "files", "workflows",
+                 "email_unread", "calendar_today")
 CHECK_COMPARES = ("changed", "contains", "not_contains",
                   "gt", "gte", "lt", "lte")
 _NUMERIC_COMPARES = ("gt", "gte", "lt", "lte")
@@ -89,6 +94,23 @@ def validate_check_config(config: Any) -> str | None:
     """
     if not isinstance(config, dict):
         return "Automation config must be an object."
+    tz_name = config.get("timezone")
+    if tz_name is not None:
+        if not isinstance(tz_name, str) or not tz_name.strip() \
+                or len(tz_name) > 64 or automation_zone(tz_name) is None:
+            return ("timezone must be an IANA name like Asia/Kolkata "
+                    "or Europe/London.")
+    budget = config.get("budget_usd_per_run")
+    if budget is not None and (not isinstance(budget, (int, float))
+                               or isinstance(budget, bool)
+                               or not 0 < float(budget) <= 10_000):
+        return "budget_usd_per_run must be a number above 0 (max 10000)."
+    daily_cap = config.get("max_model_runs_per_day")
+    if daily_cap is not None and (not isinstance(daily_cap, int)
+                                  or isinstance(daily_cap, bool)
+                                  or not 1 <= daily_cap <= MAX_RUN_CAP):
+        return (f"max_model_runs_per_day must be an integer between 1 "
+                f"and {MAX_RUN_CAP}.")
     for cap_key in ("max_runs", "max_model_runs"):
         cap = config.get(cap_key)
         if cap is not None and (not isinstance(cap, int)
@@ -160,7 +182,7 @@ def validate_briefing_config(config: Any) -> str | None:
     """Return an error message or None for a briefing action's config."""
     if not isinstance(config, dict):
         return "Briefing config must be an object."
-    include = config.get("include", list(BRIEFING_SECTIONS))
+    include = config.get("include", list(DEFAULT_BRIEFING_SECTIONS))
     if not isinstance(include, list) or not include:
         return "Briefing include must be a non-empty list."
     unknown = [s for s in include if s not in BRIEFING_SECTIONS]
@@ -277,11 +299,54 @@ def _cron_next(fields: list[set[int]], expr: str, now: datetime) -> datetime | N
     return None
 
 
-def parse_schedule(trigger: str, now: datetime | None = None) -> datetime | None:
-    """Compute next run time (UTC). ``now`` is injectable for tests."""
+def automation_zone(name: Any):
+    """IANA zone for a config timezone, or None when invalid/empty.
+
+    P8-CHAT-2 timezone-aware scheduling: ``daily@09:00`` and cron fields
+    are wall-clock in this zone (DST handled by ZoneInfo); the stored
+    ``next_run`` stays a UTC instant. No timezone means UTC, unchanged.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return None
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        return ZoneInfo(name.strip())
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def config_timezone(config: Any) -> str | None:
+    """The validated timezone name from an automation config, or None."""
+    if isinstance(config, dict):
+        name = config.get("timezone")
+        if automation_zone(name) is not None:
+            return str(name).strip()
+    return None
+
+
+def parse_schedule(trigger: str, now: datetime | None = None,
+                   tz_name: str | None = None) -> datetime | None:
+    """Compute next run time (UTC). ``now`` is injectable for tests.
+
+    With ``tz_name``, day triggers and cron are evaluated in that
+    zone's wall clock and converted back to UTC; hourly/weekly are
+    elapsed-time triggers and stay zone-independent.
+    """
     now = now or datetime.now(UTC)
     if now.tzinfo is None:
         now = now.replace(tzinfo=UTC)
+    zone = automation_zone(tz_name)
+    if zone is not None and trigger not in ("hourly", "weekly"):
+        local_now = now.astimezone(zone)
+        local_next = parse_schedule(trigger, local_now.replace(tzinfo=UTC))
+        if local_next is None:
+            return None
+        # Re-attach the zone to the wall-clock result. A wall time in a
+        # DST gap resolves with the pre-transition offset (ZoneInfo
+        # fold=0); it still fires that day, never silently skips.
+        wall = local_next.replace(tzinfo=None)
+        return wall.replace(tzinfo=zone).astimezone(UTC)
     if trigger == "hourly":
         return now + timedelta(hours=1)
     if trigger == "weekly":
@@ -318,7 +383,8 @@ def _as_aware(value: datetime | None) -> datetime | None:
 
 
 def compute_next_run(trigger: str, expires_at: datetime | None = None,
-                     now: datetime | None = None) -> datetime | None:
+                     now: datetime | None = None,
+                     tz_name: str | None = None) -> datetime | None:
     """Next fire time, honouring expiry.
 
     When the next scheduled fire would fall after the expiry, the
@@ -327,7 +393,7 @@ def compute_next_run(trigger: str, expires_at: datetime | None = None,
     than leaving a zombie enabled row that never fires again.
     """
     now = now or datetime.now(UTC)
-    nxt = parse_schedule(trigger, now)
+    nxt = parse_schedule(trigger, now, tz_name=tz_name)
     expiry = _as_aware(expires_at)
     if expiry is not None and (nxt is None or nxt > expiry):
         return max(expiry, now)
@@ -400,6 +466,34 @@ async def _check_value(auto: Any, db: Any, check: dict,
             UploadedFile.owner_id == user_id,
             UploadedFile.deletion_pending.is_(False))
         label = "files"
+    elif source == "email_unread":
+        # P8-CHAT-2 event trigger: new mail. Count + newest id, so a
+        # read-one-arrive-one swap still registers as a change.
+        from .email_inbox import EmailMessageRow
+
+        stmt = select(func.count(), func.max(EmailMessageRow.id)).where(
+            EmailMessageRow.user_id == user_id,
+            EmailMessageRow.seen.is_(False))
+        label = "unread emails"
+    elif source == "calendar_today":
+        # P8-CHAT-2 event trigger: today's events (automation timezone
+        # when set, else UTC). Recurring expansion stays in the
+        # calendar surface; this watches stored starts, honestly.
+        from .calendar_events import CalendarEvent
+
+        try:
+            cfg = json.loads(getattr(auto, "config_json", None) or "{}")
+        except (ValueError, TypeError):
+            cfg = {}
+        zone = automation_zone(cfg.get("timezone")) or UTC
+        day_start = datetime.now(zone).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        lo = day_start.astimezone(UTC).replace(tzinfo=None)
+        hi = lo + timedelta(days=1)
+        stmt = select(func.count(), func.max(CalendarEvent.id)).where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.starts_at >= lo, CalendarEvent.starts_at < hi)
+        label = "events today"
     else:  # workflows needing attention
         from .models import WorkflowRun
 
@@ -567,7 +661,9 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             target.enabled = False
             target.next_run = None
         else:
-            target.next_run = compute_next_run(auto_trigger, expires_at)
+            target.next_run = compute_next_run(
+                auto_trigger, expires_at,
+                tz_name=config_timezone(config))
 
     async def _finish_early(status: str, *, ok: bool, detail: str,
                             notify: bool, disable: bool = False,
@@ -604,6 +700,49 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                 "run_id": run_id, "recipient": None,
                 "recipient_note": "no provider call",
                 **({} if ok else {"error": detail})}
+
+    async def _automation_budget_block() -> str | None:
+        """P8-CHAT-2 per-automation budget, checked before model spend.
+
+        ``budget_usd_per_run`` is a worst-case-estimate ceiling for one
+        run (actual per-automation cost is not ledgered, so a
+        cumulative USD cap would be fiction); ``max_model_runs_per_day``
+        counts today's model-invoked runs from history in the
+        automation timezone. Returns a refusal detail or None.
+        """
+        if auto_action != "agent":
+            return None
+        from .run_guardrails import worst_case_estimate
+
+        ceiling = config.get("budget_usd_per_run")
+        if isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool):
+            estimate = worst_case_estimate(
+                str(config.get("task") or "") + diff, steps=5,
+                model_id=model_id or None)
+            est_cost = estimate.get("estimated_cost_usd")
+            if est_cost is not None and float(est_cost) > float(ceiling):
+                return (f"'{auto_name}' did not call the model: the "
+                        f"worst-case estimate ${float(est_cost):.4f} is "
+                        f"above its per-run budget ${float(ceiling):.2f}.")
+        daily_cap = config.get("max_model_runs_per_day")
+        if isinstance(daily_cap, int) and not isinstance(daily_cap, bool):
+            from sqlalchemy import func, select
+
+            from .models import AutomationRun
+
+            zone = automation_zone(config.get("timezone")) or UTC
+            day_start = datetime.now(zone).replace(
+                hour=0, minute=0, second=0, microsecond=0)
+            lo = day_start.astimezone(UTC).replace(tzinfo=None)
+            used = (await db.execute(select(func.count()).where(
+                AutomationRun.automation_id == auto_id,
+                AutomationRun.model_invoked.is_(True),
+                AutomationRun.created_at >= lo))).scalar() or 0
+            if used >= daily_cap:
+                return (f"'{auto_name}' did not call the model: it "
+                        f"already ran the model {used} time(s) today "
+                        f"(daily cap {daily_cap}).")
+        return None
 
     if expires_at is not None and now >= expires_at:
         return await _finish_early(
@@ -675,6 +814,10 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                         "budget_blocked", ok=False, notify=True,
                         detail=(f"Change detected in '{auto_name}', but "
                                 f"the model was not called: {verdict.reason}"))
+                block = await _automation_budget_block()
+                if block:
+                    return await _finish_early(
+                        "budget_blocked", ok=False, notify=True, detail=block)
 
     elif auto_action == "agent":
         # Plain scheduled agent runs get the same pre-spend budget
@@ -693,6 +836,10 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                 "budget_blocked", ok=False, notify=True,
                 detail=(f"'{auto_name}' did not call the model: "
                         f"{verdict.reason}"))
+        block = await _automation_budget_block()
+        if block:
+            return await _finish_early(
+                "budget_blocked", ok=False, notify=True, detail=block)
 
     try:
         if check_error is not None:
@@ -788,7 +935,8 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                     user_id=user_id)
         if auto_action != "briefing":
             target.last_run = datetime.now(UTC)
-            target.next_run = compute_next_run(auto_trigger, expires_at)
+            target.next_run = compute_next_run(
+                auto_trigger, expires_at, tz_name=config_timezone(config))
         # P7-10 history: the check state is NOT advanced on failure,
         # so a detected change retries instead of being lost.
         if hasattr(target, "total_runs"):
@@ -906,8 +1054,9 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
 
     user_id = getattr(auto, "user_id", None)
     since = auto.last_run or auto.created_at or datetime.now(UTC)
-    include = config.get("include") or list(BRIEFING_SECTIONS)
-    include = [s for s in include if s in BRIEFING_SECTIONS] or list(BRIEFING_SECTIONS)
+    include = config.get("include") or list(DEFAULT_BRIEFING_SECTIONS)
+    include = [s for s in include if s in BRIEFING_SECTIONS] \
+        or list(DEFAULT_BRIEFING_SECTIONS)
     since_label = since.strftime("%Y-%m-%d %H:%M UTC")
     lines = [f"Briefing: {auto.name}", f"Covering activity since {since_label}.", ""]
     counts: dict[str, int] = {}
@@ -967,6 +1116,48 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
             lines.append("- No new chats.")
         lines.append("")
 
+    if "calendar" in include:
+        from .calendar_events import CalendarEvent
+
+        zone = automation_zone(config.get("timezone")) or UTC
+        day_start = datetime.now(zone).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        lo = day_start.astimezone(UTC).replace(tzinfo=None)
+        rows = (await db.execute(select(CalendarEvent).where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.starts_at >= lo,
+            CalendarEvent.starts_at < lo + timedelta(days=1),
+        ).order_by(CalendarEvent.starts_at).limit(10))).scalars().all()
+        counts["calendar"] = len(rows)
+        lines.append("Today on your calendar:")
+        if rows:
+            for ev in rows:
+                when = ev.starts_at.replace(tzinfo=UTC).astimezone(zone)
+                lines.append(f"- {when.strftime('%H:%M')} {ev.title}"
+                             + (f" ({ev.location})" if ev.location else ""))
+        else:
+            lines.append("- Nothing scheduled today.")
+        lines.append("")
+    if "email" in include:
+        from sqlalchemy import func
+
+        from .email_inbox import EmailMessageRow
+
+        unread = (await db.execute(select(func.count()).where(
+            EmailMessageRow.user_id == user_id,
+            EmailMessageRow.seen.is_(False)))).scalar() or 0
+        rows = (await db.execute(select(EmailMessageRow).where(
+            EmailMessageRow.user_id == user_id,
+            EmailMessageRow.seen.is_(False),
+        ).order_by(EmailMessageRow.date_at.desc().nullslast())
+         .limit(5))).scalars().all()
+        counts["email"] = int(unread)
+        lines.append(f"Unread email: {unread}")
+        for msg in rows:
+            lines.append(f"- {msg.subject or '(no subject)'}"
+                         f" — {msg.sender_name or msg.sender}")
+        lines.append("")
+
     content = "\n".join(lines).strip()
     title = f"Briefing: {auto.name}"
     chat = Chat(title=title, owner_id=user_id)
@@ -1021,3 +1212,60 @@ async def fire_due_automations(db: Any, now: datetime | None = None,
                             "error": str(exc)[:300],
                             "run_id": getattr(exc, "run_id", None)})
     return results
+
+
+async def compose_daily_brief(db: Any, user_id: str,
+                              tz_name: str | None = None) -> dict:
+    """P8-CHAT-2 daily brief, on demand: calendar today + unread mail +
+    open tasks + runs needing attention. Deterministic, no model call,
+    owner-scoped; the same sections a briefing automation can deliver.
+    """
+    from sqlalchemy import func, select
+
+    from .calendar_events import CalendarEvent
+    from .email_inbox import EmailMessageRow
+    from .goal_models import Task
+    from .models import Workflow, WorkflowRun
+
+    zone = automation_zone(tz_name) or UTC
+    now_local = datetime.now(zone)
+    day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    lo = day_start.astimezone(UTC).replace(tzinfo=None)
+    events = (await db.execute(select(CalendarEvent).where(
+        CalendarEvent.user_id == user_id,
+        CalendarEvent.starts_at >= lo,
+        CalendarEvent.starts_at < lo + timedelta(days=1),
+    ).order_by(CalendarEvent.starts_at).limit(20))).scalars().all()
+    unread = (await db.execute(select(func.count()).where(
+        EmailMessageRow.user_id == user_id,
+        EmailMessageRow.seen.is_(False)))).scalar() or 0
+    top_mail = (await db.execute(select(EmailMessageRow).where(
+        EmailMessageRow.user_id == user_id,
+        EmailMessageRow.seen.is_(False),
+    ).order_by(EmailMessageRow.date_at.desc().nullslast())
+     .limit(5))).scalars().all()
+    tasks = (await db.execute(select(Task).where(
+        Task.user_id == user_id, Task.status.in_(OPEN_TASK_STATUSES),
+    ).order_by(Task.updated_at.desc()).limit(10))).scalars().all()
+    attention = (await db.execute(select(WorkflowRun, Workflow.name).join(
+        Workflow, Workflow.id == WorkflowRun.workflow_id,
+    ).where(
+        WorkflowRun.user_id == user_id,
+        WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES),
+    ).order_by(WorkflowRun.started_at.desc().nullslast()).limit(5))).all()
+    return {
+        "date": now_local.strftime("%Y-%m-%d"),
+        "timezone": str(zone),
+        "calendar": [{
+            "title": ev.title, "location": ev.location,
+            "starts_at": ev.starts_at.replace(tzinfo=UTC)
+                .astimezone(zone).isoformat(),
+            "all_day": bool(ev.all_day)} for ev in events],
+        "email": {"unread": int(unread), "top": [{
+            "subject": m.subject, "sender": m.sender_name or m.sender,
+            "date_at": m.date_at.isoformat() if m.date_at else None}
+            for m in top_mail]},
+        "tasks": [{"title": t.title, "status": t.status} for t in tasks],
+        "attention": [{"workflow": name, "status": r.status}
+                      for r, name in attention],
+    }

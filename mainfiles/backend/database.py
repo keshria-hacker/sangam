@@ -114,6 +114,12 @@ async def _add_missing_columns(conn: Any) -> None:
             # P7-1: foreign chat import provenance + dedup fingerprint.
             "import_source": "ALTER TABLE chats ADD COLUMN import_source VARCHAR(32)",
             "import_fingerprint": "ALTER TABLE chats ADD COLUMN import_fingerprint VARCHAR(64)",
+            # P8-CHAT-2 locked chat.
+            "locked": "ALTER TABLE chats ADD COLUMN locked BOOLEAN NOT NULL DEFAULT 0",
+        },
+        "gotify_channels": {
+            # P8-CHAT-2 per-event priority overrides (JSON object).
+            "priority_overrides_json": "ALTER TABLE gotify_channels ADD COLUMN priority_overrides_json TEXT NOT NULL DEFAULT '{}'",
         },
         "custom_agents": {
             "approval_policy":

@@ -212,6 +212,8 @@ class Chat(Base):
     use_saved_memory: Mapped[bool] = mapped_column(default=True, server_default=true())
     archive_retention_days: Mapped[int | None] = mapped_column(nullable=True)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # P8-CHAT-2 locked chat: read-only until unlocked (write routes 423).
+    locked: Mapped[bool] = mapped_column(default=False, server_default=false())
     group_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)

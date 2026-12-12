@@ -32,6 +32,7 @@ from ..email_inbox import (
     normalise_draft_payload,
     reply_draft_values,
     send_draft,
+    search_account,
     sync_account,
     test_account,
     triage_message,
@@ -174,6 +175,30 @@ async def sync_email_account(account_id: str, request: Request,
         await triage_message(db, msg, use_model=False)
     result["triaged"] = len(untriaged)
     return result
+
+
+@router.post("/email/accounts/{account_id}/search")
+async def search_email_account(account_id: str, request: Request,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """P8-CHAT-2 server-side SEARCH: finds mail beyond the sync window
+    (from:/subject:/text:/unseen/flagged/since:/before: + bare words),
+    upserts matches locally, returns them newest-first."""
+    acct = await _own_account(db, user, account_id)
+    if not acct.enabled:
+        raise HTTPException(status_code=422, detail="Account is disabled")
+    try:
+        payload = await request.json() or {}
+    except Exception:  # noqa: BLE001
+        payload = {}
+    try:
+        return await search_account(
+            db, acct, str(payload.get("query") or ""),
+            folder=str(payload.get("folder") or "INBOX"),
+            limit=int(payload.get("limit") or 100))
+    except (EmailError, ValueError) as exc:
+        _bad(exc if isinstance(exc, EmailError)
+             else EmailError("limit must be an integer"))
 
 
 @router.get("/email/folders")

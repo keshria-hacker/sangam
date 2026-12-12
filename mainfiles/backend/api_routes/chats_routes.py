@@ -373,6 +373,7 @@ async def list_chats(
             archived_at=chat.archived_at,
             group_name=chat.group_name,
             project_id=chat.project_id,
+            locked=bool(getattr(chat, "locked", False)),
             created_at=chat.created_at,
             updated_at=chat.updated_at,
         )
@@ -1059,6 +1060,7 @@ async def get_chat(
         parent_chat_id=chat.parent_chat_id,
         forked_from_message_id=chat.forked_from_message_id,
         compacted_through_message_id=chat.compacted_through_message_id,
+        locked=bool(getattr(chat, "locked", False)),
         project_allows_model_tools=project.allow_model_tools if project else True,
         project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
         project_context_revision=project_context_revision(project),

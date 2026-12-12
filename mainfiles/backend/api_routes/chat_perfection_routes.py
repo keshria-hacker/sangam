@@ -51,6 +51,14 @@ async def _visible_chat(db: AsyncSession, chat_id: str, user_id: str) -> Chat:
     return chat
 
 
+def _require_unlocked(chat: Chat) -> None:
+    """P8-CHAT-2 locked chat: read-only until unlocked (423)."""
+    if getattr(chat, "locked", False):
+        raise HTTPException(
+            status_code=423,
+            detail="This chat is locked. Unlock it to make changes.")
+
+
 async def _assistant_message(db: AsyncSession, chat: Chat, message_id: str) -> Message:
     message = await db.get(Message, message_id)
     if message is None or message.chat_id != chat.id or message.role != "assistant":
@@ -80,6 +88,7 @@ async def edit_assistant_message(chat_id: str, message_id: str,
     """Edit an assistant reply (whole message, or one fenced code block).
     The previous text is kept as a version — editing never destroys it."""
     chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
     message = await _assistant_message(db, chat, message_id)
     if payload.code_block_index is not None:
         if payload.code is None:
@@ -117,6 +126,7 @@ async def restore_message_version(chat_id: str, message_id: str,
     """Make an earlier version current; the outgoing text becomes a
     version too, so restore is itself undoable."""
     chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
     message = await _assistant_message(db, chat, message_id)
     generation = parse_generation(message.generation_json)
     versions = message_versions(generation)
@@ -240,6 +250,7 @@ async def append_exchange(chat_id: str, payload: AppendExchangeIn,
     """Keep a side/multi exchange in the chat as a normal user+assistant
     pair, marked in generation_json as kept from a side panel."""
     chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
     now = datetime.now(UTC)
     user_msg = Message(chat_id=chat.id, role="user", content=payload.question,
                        model=payload.model, created_at=now)
@@ -442,3 +453,251 @@ async def delete_avatar(db: AsyncSession = Depends(get_db),
         path.unlink(missing_ok=True)
     await _set_avatar_marker(db, current_user.id, "")
     return {"profileAvatar": ""}
+
+
+# ------------------------------------------------- P8-CHAT-2 remainder
+@router.get("/chats/{chat_id}/overview")
+async def chat_overview(chat_id: str, db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Conversation overview map: one card per message plus branch
+    parent/children so the user can jump or switch branches."""
+    from ..chat_remainder import overview_card
+
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    messages = list(await db.scalars(
+        select(Message).where(Message.chat_id == chat.id)
+        .order_by(Message.created_at, Message.id)))
+    children = list(await db.scalars(select(Chat).where(
+        Chat.parent_chat_id == chat.id,
+        visible_chat_scope(current_user.id))
+        .order_by(Chat.created_at).limit(50)))
+    parent = None
+    if chat.parent_chat_id:
+        prow = await db.scalar(select(Chat).where(
+            Chat.id == chat.parent_chat_id,
+            visible_chat_scope(current_user.id)))
+        if prow is not None:
+            parent = {"id": prow.id, "title": prow.title}
+    return {
+        "chat_id": chat.id, "title": chat.title, "model": chat.model,
+        "locked": bool(getattr(chat, "locked", False)),
+        "summary": chat.summary, "key_topics": chat.key_topics,
+        "parent": parent,
+        "forked_from_message_id": chat.forked_from_message_id,
+        "branches": [{"id": c.id, "title": c.title,
+                      "forked_from_message_id": c.forked_from_message_id}
+                     for c in children],
+        "cards": [overview_card(i, m, parse_generation(m.generation_json))
+                  for i, m in enumerate(messages)],
+    }
+
+
+class LockIn(BaseModel):
+    locked: bool
+
+
+@router.post("/chats/{chat_id}/lock")
+async def set_chat_lock(chat_id: str, payload: LockIn,
+                        db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Lock (read-only) or unlock a chat. Unlocking is always allowed."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    chat.locked = payload.locked
+    await db.commit()
+    return {"chat_id": chat.id, "locked": bool(chat.locked)}
+
+
+class FavouriteIn(BaseModel):
+    favourite: bool
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/favourite")
+async def set_message_favourite(chat_id: str, message_id: str,
+                                payload: FavouriteIn,
+                                db: AsyncSession = Depends(get_db),
+                                current_user=Depends(get_current_user)):
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    message = await db.get(Message, message_id)
+    if message is None or message.chat_id != chat.id:
+        raise HTTPException(status_code=404, detail="Message not found")
+    generation = parse_generation(message.generation_json)
+    generation["favourite"] = payload.favourite
+    message.generation_json = json.dumps(generation)
+    await db.commit()
+    return {"message_id": message.id, "favourite": payload.favourite}
+
+
+class RewriteIn(BaseModel):
+    style: str = Field(min_length=1, max_length=32)
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/rewrite")
+async def rewrite_message(chat_id: str, message_id: str, payload: RewriteIn,
+                          db: AsyncSession = Depends(get_db),
+                          current_user=Depends(get_current_user)):
+    """Response control: shorter/longer/simpler/casual/professional.
+    The previous text stays as a version — never silently destroyed."""
+    from ..chat_remainder import REWRITE_STYLES
+
+    instruction = REWRITE_STYLES.get(payload.style.strip().lower())
+    if instruction is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"style must be one of: {', '.join(REWRITE_STYLES)}")
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    message = await _assistant_message(db, chat, message_id)
+    model_id = _resolve(payload.model, chat)
+    try:
+        answer = await _collect_completion(model_id, [
+            {"role": "system", "content":
+             "You rewrite one reply. Return only the rewritten reply, "
+             "with no preamble or explanation."},
+            {"role": "user", "content":
+             f"{instruction}\n\n---\n{message.content or ''}"},
+        ], db, current_user.id)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"The model did not answer: {exc}") from exc
+    if not answer:
+        raise HTTPException(status_code=502,
+                            detail="The model returned an empty rewrite.")
+    generation = push_version(parse_generation(message.generation_json),
+                              content=message.content or "",
+                              model=message.model,
+                              reason=f"rewrite:{payload.style}")
+    message.content = answer
+    message.model = model_id
+    message.generation_json = json.dumps(generation)
+    chat.updated_at = datetime.now(UTC)
+    await db.commit()
+    return _message_out(message)
+
+
+class DraftsIn(BaseModel):
+    count: int = Field(default=3, ge=2, le=3)
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/drafts")
+async def message_drafts(chat_id: str, message_id: str, payload: DraftsIn,
+                         db: AsyncSession = Depends(get_db),
+                         current_user=Depends(get_current_user)):
+    """Multiple drafts of a reply to pick from. Nothing is saved;
+    applying a draft goes through the version-preserving edit."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    message = await _assistant_message(db, chat, message_id)
+    model_id = _resolve(payload.model, chat)
+    messages = list(await db.scalars(
+        select(Message).where(Message.chat_id == chat.id)
+        .order_by(Message.created_at, Message.id)))
+    prior = [m for m in messages if m.id != message.id]
+    context = [{"role": m.role, "content": (m.content or "")[:4000]}
+               for m in prior[-12:] if m.role in ("user", "assistant")]
+    if not context or context[-1]["role"] != "user":
+        context.append({"role": "user",
+                        "content": "Write the reply again, differently."})
+
+    async def draft(n: int) -> dict:
+        try:
+            answer = await _collect_completion(model_id, [
+                {"role": "system", "content":
+                 f"Write draft {n + 1} of the reply: a genuinely "
+                 "different take, same facts. Return only the reply."},
+                *context], db, current_user.id)
+            return {"draft": answer,
+                    "error": None if answer else "Empty draft."}
+        except Exception as exc:  # noqa: BLE001 — per-draft failure
+            return {"draft": "", "error": str(exc)}
+
+    results = await asyncio.gather(
+        *(draft(i) for i in range(payload.count)))
+    return {"drafts": results, "model": model_id, "saved": False}
+
+
+class MessagePairIn(BaseModel):
+    user_content: str = Field(min_length=1, max_length=32000)
+    assistant_content: str = Field(min_length=1, max_length=100_000)
+
+
+@router.post("/chats/{chat_id}/message-pair", status_code=201)
+async def add_message_pair(chat_id: str, payload: MessagePairIn,
+                           db: AsyncSession = Depends(get_db),
+                           current_user=Depends(get_current_user)):
+    """Generate message pair: a manual placeholder exchange, labelled
+    model="manual" so it never masquerades as a model reply."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    now = datetime.now(UTC)
+    user_msg = Message(chat_id=chat.id, role="user",
+                       content=payload.user_content, created_at=now)
+    assistant_msg = Message(
+        chat_id=chat.id, role="assistant",
+        content=payload.assistant_content, model="manual",
+        created_at=now + timedelta(milliseconds=1),
+        generation_json=json.dumps({"manual_pair": True}))
+    db.add_all([user_msg, assistant_msg])
+    chat.updated_at = now
+    await db.commit()
+    return {"user_message_id": user_msg.id,
+            "assistant_message_id": assistant_msg.id}
+
+
+class BackgroundCommandIn(BaseModel):
+    command: str = Field(min_length=1, max_length=2000)
+    confirm_ask: bool = False
+    resume_with_model: bool = False
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/chats/{chat_id}/background-command", status_code=202)
+async def start_background_command_route(
+        chat_id: str, payload: BackgroundCommandIn,
+        db: AsyncSession = Depends(get_db),
+        current_user=Depends(get_current_user)):
+    """Run a user-typed command in the background; the result returns
+    to this chat. Approval tiers: allow runs, ask needs confirm_ask
+    after seeing the reason (409), block never runs (403). The model
+    resumes only when resume_with_model was chosen up front."""
+    from ..chat_remainder import job_out, start_background_command
+    from ..run_guardrails import classify_shell_command
+
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    command = payload.command.strip()
+    if not command:
+        raise HTTPException(status_code=422, detail="Type a command first.")
+    verdict = classify_shell_command(command)
+    if verdict.tier == "block":
+        raise HTTPException(status_code=403, detail={
+            "tier": "block", "rule_id": verdict.rule_id,
+            "reason": verdict.reason,
+            "recovery_hint": verdict.recovery_hint})
+    if verdict.tier == "ask" and not payload.confirm_ask:
+        raise HTTPException(status_code=409, detail={
+            "tier": "ask", "rule_id": verdict.rule_id,
+            "reason": verdict.reason,
+            "recovery_hint": verdict.recovery_hint,
+            "message": "This needs your explicit confirmation."})
+    resume_model = _resolve(payload.model, chat) \
+        if payload.resume_with_model else None
+    job = start_background_command(
+        chat_id=chat.id, user_id=current_user.id, command=command,
+        tier=verdict.tier, resume_model=resume_model)
+    return job_out(job)
+
+
+@router.get("/chats/{chat_id}/background-command/{job_id}")
+async def background_command_status(
+        chat_id: str, job_id: str, db: AsyncSession = Depends(get_db),
+        current_user=Depends(get_current_user)):
+    from ..chat_remainder import get_job, job_out
+
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    job = get_job(job_id, chat.id, current_user.id)
+    if job is None:
+        raise HTTPException(status_code=404,
+                            detail="Background command not found")
+    return job_out(job)

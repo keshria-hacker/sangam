@@ -1463,7 +1463,10 @@ function buildMessageNode(msg, {
         ${branchWithModel ? `<button type="button" class="msg-action-btn branch-model-btn${msg.id ? '' : ' hidden'}">Branch with another model</button>` : ''}
         ${msg.id && chatId ? `<button type="button" class="msg-action-btn edit-reply-btn" data-test-id="edit-reply-btn">Edit reply</button>
         <button type="button" class="msg-action-btn side-chat-btn" data-test-id="side-chat-btn">Side chat</button>
-        <button type="button" class="msg-action-btn multi-ask-btn" data-test-id="multi-ask-btn">Ask other models</button>` : ''}
+        <button type="button" class="msg-action-btn multi-ask-btn" data-test-id="multi-ask-btn">Ask other models</button>
+        <button type="button" class="msg-action-btn rewrite-btn" data-test-id="rewrite-btn">Rewrite reply</button>
+        <button type="button" class="msg-action-btn overview-btn" data-test-id="overview-btn">Conversation overview</button>
+        <button type="button" class="msg-action-btn bg-command-btn" data-test-id="bg-command-btn">Run command in background</button>` : ''}
         ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
         ${openMessageLabels ? `<button type="button" class="msg-action-btn labels-msg-btn${msg.id ? '' : ' hidden'}">Edit labels</button>` : ''}
         ${copyMessageLink ? `<button type="button" class="msg-action-btn link-msg-btn${msg.id ? '' : ' hidden'}">Copy message link</button>` : ''}
@@ -1514,6 +1517,22 @@ function buildMessageNode(msg, {
     openSideChat({ chatId, messageId: msg.id,
                    modelId: getSelectedModel?.()?.id || msg.model,
                    onKept: refreshAfterPanel });
+  });
+  node.querySelector('.rewrite-btn')?.addEventListener('click', async () => {
+    const { openRewrite } = await import('./chat_panels.js');
+    openRewrite({ chatId, message: msg,
+                  modelId: getSelectedModel?.()?.id || msg.model,
+                  onSaved: refreshAfterPanel });
+  });
+  node.querySelector('.overview-btn')?.addEventListener('click', async () => {
+    const { openOverview } = await import('./chat_panels.js');
+    openOverview({ chatId, onChanged: refreshAfterPanel });
+  });
+  node.querySelector('.bg-command-btn')?.addEventListener('click', async () => {
+    const { openBackgroundCommand } = await import('./chat_panels.js');
+    openBackgroundCommand({ chatId,
+      modelId: getSelectedModel?.()?.id || msg.model,
+      onDone: refreshAfterPanel });
   });
   node.querySelector('.multi-ask-btn')?.addEventListener('click', async () => {
     const { openMultiAsk } = await import('./chat_panels.js');

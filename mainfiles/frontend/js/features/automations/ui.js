@@ -546,10 +546,12 @@ async function openForm(bodyEl, auto) {
           <option value="custom"${isCron ? ' selected' : ''}>Custom (cron)</option>
         </select>
       </label>
-      <label id="autoTimeWrap" class="${dayParts ? '' : 'hidden'}">Time of day (UTC, optional)
+      <label id="autoTimeWrap" class="${dayParts ? '' : 'hidden'}">Time of day (optional)
         <input type="time" name="schedule_time" value="${escapeHtml(scheduleTime)}" class="provider-key-input">
         <small class="settings-hint">For daily / weekdays / weekends. Leave empty to run at the time you create it.</small>
       </label>
+      <label>Timezone (optional)<input type="text" name="timezone" value="${escapeHtml(cfg.timezone || '')}" class="provider-key-input" placeholder="Asia/Kolkata — empty means UTC">
+        <small class="settings-hint">The time of day and cron times are read in this timezone.</small></label>
       <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Cron expression
         <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Cron expression">
         <small class="settings-hint">5 fields: minute hour day-of-month month day-of-week, e.g. <code>0 9 * * *</code> = every day at 09:00</small>
@@ -574,8 +576,8 @@ async function openForm(bodyEl, auto) {
       </div>
       <div id="autoBriefingFields" class="${action === 'briefing' ? '' : 'hidden'}">
         <fieldset class="hub-tools-field"><legend>Include in the briefing</legend>
-          ${['tasks', 'workflows', 'files', 'chats'].map((section) => `
-            <label class="popover-check"><input type="checkbox" name="briefing_include" value="${section}"${(cfg.include || ['tasks', 'workflows', 'files', 'chats']).includes(section) ? ' checked' : ''}> <span>${section === 'tasks' ? 'Open tasks' : section === 'workflows' ? 'Workflow runs needing attention' : section === 'files' ? 'New files' : 'New chats'}</span></label>`).join('')}
+          ${['calendar', 'email', 'tasks', 'workflows', 'files', 'chats'].map((section) => `
+            <label class="popover-check"><input type="checkbox" name="briefing_include" value="${section}"${(cfg.include || ['calendar', 'email', 'tasks', 'workflows', 'files', 'chats']).includes(section) ? ' checked' : ''}> <span>${section === 'calendar' ? 'Today on your calendar' : section === 'email' ? 'Unread email' : section === 'tasks' ? 'Open tasks' : section === 'workflows' ? 'Workflow runs needing attention' : section === 'files' ? 'New files' : 'New chats'}</span></label>`).join('')}
         </fieldset>
         <small class="settings-hint">Delivered as a chat message and saved under Deliveries. A digest of monitored updates — no model-written summary.</small>
       </div>
@@ -599,7 +601,7 @@ async function openForm(bodyEl, auto) {
           <label>File path (inside workspace)<input type="text" name="check_path" value="${escapeHtml(check.path || '')}" class="provider-key-input" placeholder="notes/watch.txt"></label>
           <label>Count
             <select name="check_source" class="provider-key-input">
-              ${['tasks', 'chats', 'files', 'workflows'].map((src) => `<option value="${src}"${check.source === src ? ' selected' : ''}>${src === 'tasks' ? 'Open tasks' : src === 'workflows' ? 'Workflow runs needing attention' : src[0].toUpperCase() + src.slice(1)}</option>`).join('')}
+              ${['email_unread', 'calendar_today', 'tasks', 'chats', 'files', 'workflows'].map((src) => `<option value="${src}"${check.source === src ? ' selected' : ''}>${src === 'email_unread' ? 'Unread email (new mail)' : src === 'calendar_today' ? 'Events today' : src === 'tasks' ? 'Open tasks' : src === 'workflows' ? 'Workflow runs needing attention' : src[0].toUpperCase() + src.slice(1)}</option>`).join('')}
             </select>
           </label>
           <label>Fire when
@@ -616,6 +618,9 @@ async function openForm(bodyEl, auto) {
       <label>End date (optional)<input type="date" name="expires_at" value="${escapeHtml(String(auto?.expires_at || '').slice(0, 10))}" class="provider-key-input">
         <small class="settings-hint">After this date the automation disables itself instead of running.</small></label>
       <label>Max runs (optional)<input type="number" name="max_runs" min="1" max="10000" value="${escapeHtml(String(cfg.max_runs || ''))}" class="provider-key-input" placeholder="No cap"></label>
+      <label>Budget per run, USD (optional)<input type="number" name="budget_usd_per_run" min="0" step="0.01" value="${escapeHtml(String(cfg.budget_usd_per_run || ''))}" class="provider-key-input" placeholder="No cap">
+        <small class="settings-hint">Refused before spending if the worst-case estimate is above this.</small></label>
+      <label>Max model runs per day (optional)<input type="number" name="max_model_runs_per_day" min="1" max="10000" value="${escapeHtml(String(cfg.max_model_runs_per_day || ''))}" class="provider-key-input" placeholder="No cap"></label>
       <label>Max model runs (optional)<input type="number" name="max_model_runs" min="1" max="10000" value="${escapeHtml(String(cfg.max_model_runs || ''))}" class="provider-key-input" placeholder="No cap"></label>
       <label class="popover-check"><input type="checkbox" name="enabled"${auto?.enabled ?? true ? ' checked' : ''}> <span><strong>Enabled</strong><small>Run on schedule</small></span></label>
       <div class="hub-form-actions">
@@ -753,7 +758,10 @@ async function openForm(bodyEl, auto) {
     } else {
       delete config.check;
     }
-    for (const capKey of ['max_runs', 'max_model_runs']) {
+    const tzVal = (fd.get('timezone') || '').trim();
+    if (tzVal) config.timezone = tzVal; else delete config.timezone;
+    for (const capKey of ['max_runs', 'max_model_runs',
+                          'budget_usd_per_run', 'max_model_runs_per_day']) {
       const raw = (fd.get(capKey) || '').trim();
       if (raw) config[capKey] = Number(raw); else delete config[capKey];
     }

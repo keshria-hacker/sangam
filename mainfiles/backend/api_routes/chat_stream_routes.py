@@ -566,6 +566,11 @@ async def chat_stream(  # noqa: PLR0912
         chat = await db.scalar(select(Chat).where(Chat.id == payload.chat_id, visible_chat_scope(current_user.id)))
         if chat is None:
             raise HTTPException(status_code=404, detail="Chat not found")
+        if getattr(chat, "locked", False):
+            # P8-CHAT-2 locked chat is read-only, turns included.
+            raise HTTPException(
+                status_code=423,
+                detail="This chat is locked. Unlock it to send messages.")
         previous_revision = await read_chat_history_revision(db, chat.id)
         if "expected_history_revision" in payload.model_fields_set and payload.expected_history_revision != previous_revision:
             raise HTTPException(status_code=409, detail=str(ChatHistoryConflict()))
