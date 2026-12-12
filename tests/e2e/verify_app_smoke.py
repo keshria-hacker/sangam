@@ -1520,6 +1520,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             context.add_init_script(f"if (window === window.top) localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});")
             register_smoke_account(backend_url)
             page.goto(frontend_url, wait_until='domcontentloaded', timeout=60000)
+            # P9-FLOW: pure welcome first — Begin shows sign-in.
+            expect(page.locator('#authBegin')).to_be_visible(timeout=30000)
+            page.locator('#authBegin').click()
             page.locator('#authUsername').fill('smokeuser')
             page.locator('#authPassword').fill('Smoke-Test-Password-123')
             with nullcontext() if focused else page.expect_request('**/api/models'):
@@ -3938,7 +3941,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(skip_tools).to_be_visible()
             page.keyboard.press('Escape')
             print('PASS: the model-tool switch applies to one reply and resets', flush=True)
-            history_search = page.get_by_role('searchbox', name='Search chat history')
+            history_search = page.get_by_role('searchbox', name='Search chats')
             history_search.fill('skipped for this reply')
             search_match = page.locator(f'#chatHistory [data-chat-id="{active_path}"]')
             expect(search_match).to_be_visible()
@@ -4232,6 +4235,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 public_page = signed_out.new_page()
                 public_page.route('**/*', route_local_only)
                 public_page.goto(message_link)
+                expect(public_page.locator('#authBegin')).to_be_visible(timeout=30000)
+                public_page.locator('#authBegin').click()
                 expect(public_page.locator('#authUsername')).to_be_visible(timeout=30000)
                 expect(public_page.locator(f'#messages [data-id="{message_id}"]')).to_have_count(0)
                 denied = public_page.request.get(f'{backend_url}/api/chats/{active_path}')
@@ -5843,6 +5848,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#logoutBtn').click()
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Sign out').click()
+            # P9-FLOW: sign-out lands back on the welcome stage.
+            expect(page.locator('#authBegin')).to_be_visible(timeout=30000)
+            page.locator('#authBegin').click()
             expect(page.locator('#authUsername')).to_be_visible(timeout=30000)
             assert page.evaluate("Object.keys(localStorage).filter(key => key.startsWith('sangam:chat-drafts:') && !key.endsWith(':preference')).length") == 0
             print('PASS: successful sign-out removes recoverable Chat text from the browser', flush=True)
@@ -5912,6 +5920,8 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             if zoom_only:
                 register_smoke_account(backend_url)
             page.goto(frontend_url)
+            expect(page.locator('#authBegin')).to_be_visible(timeout=30000)
+            page.locator('#authBegin').click()
             page.locator('#authUsername').fill('smokeuser')
             page.locator('#authPassword').fill('Smoke-Test-Password-123')
             page.locator('#authSubmit').click()

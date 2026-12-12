@@ -3598,12 +3598,16 @@ def verify_workflow_drafts(page, url):
         second = page.locator('[data-id="wf-two"]').get_by_role('button', name='Canvas')
         first.click()
         canvas = page.locator('#wfCanvas')
-        config = canvas.get_by_role('textbox', name='Config (JSON, advanced)')
+        # P9-AUTO: plain fields first; JSON config is one click deeper
+        # in the Advanced disclosure (re-rendered closed on node switch).
+        canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
+        config = canvas.get_by_role('textbox', name='Config (JSON)')
         config.fill('{"template":')
         expect(canvas).to_have_attribute('data-workspace-draft', 'true')
         expect(config).to_have_attribute('aria-invalid', 'true')
         canvas.get_by_role('button', name='Node second').press('Enter')
         canvas.get_by_role('button', name='Node first').press('Enter')
+        canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
         expect(config).to_have_value('{"template":')
         # REF-9 (D-REF-20): the canvas-discard confirm is the styled
         # overlay now — Cancel keeps the draft.
@@ -4364,7 +4368,7 @@ def verify_image_operation_draft(page, url):
           await renderImageTab(document.getElementById('imageTest'));
         }''')
         body = page.locator('#imageTest')
-        body.get_by_text('Edit a photo').click()
+        body.get_by_text('Edit a photo — rotate, flip, resize (works without AI)').click()
         body.get_by_label('Source image').set_input_files({'name': 'fixture.png', 'mimeType': 'image/png', 'buffer': b'fixture'})
         prompt = body.get_by_role('textbox', name='Image operation prompt')
         prompt.fill('Describe the colors')
@@ -11970,7 +11974,8 @@ def verify_all_registered_tabs_open(page, url):
     # D-TAB-4: 24 -> 25 — Reference catalogue moved Knowledge -> Library
     # as library.reference, so the SG-0017 audit covers it too.
     # P7-8/P7-9: 25 -> 27 — work.calendar + work.email registered.
-    assert len(feature_ids) == 27, feature_ids
+    # P9-EXIST: 27 -> 28 — work.automations registered.
+    assert len(feature_ids) == 28, feature_ids
     # Section ids match the feature suffix in every hub; the attribute
     # carrying the section tab differs per destination (Settings hosts
     # its sections instead of a tablist).
@@ -12244,12 +12249,14 @@ def verify_ink_paper_visual_language(page, url):
         # 3.79:1; the contrast fix predates this batch — the old
         # rgb(184, 101, 27) expectation was stale since the UI-polish
         # batch, proven failing identically on the pre-batch baseline).
-        ('light', {'bg': 'rgb(244, 241, 234)', 'surface': 'rgb(248, 246, 241)',
-                   'text': 'rgb(32, 29, 23)', 'accent': 'rgb(150, 80, 26)',
-                   'selected': 'rgba(150, 80, 26, 0.08)'}),
-        ('dark', {'bg': 'rgb(30, 29, 27)', 'surface': 'rgb(36, 35, 33)',
-                  'text': 'rgb(236, 232, 223)', 'accent': 'rgb(217, 154, 98)',
-                  'selected': 'rgba(217, 154, 98, 0.08)'}),
+        # P9-WELCOME: paper theme matching the chalk artwork is the
+        # default — warmer paper/surface, deeper ink, accent #8A4B12.
+        ('light', {'bg': 'rgb(243, 237, 224)', 'surface': 'rgb(248, 243, 232)',
+                   'text': 'rgb(38, 32, 25)', 'accent': 'rgb(138, 75, 18)',
+                   'selected': 'rgba(138, 75, 18, 0.08)'}),
+        ('dark', {'bg': 'rgb(28, 26, 23)', 'surface': 'rgb(35, 32, 27)',
+                  'text': 'rgb(239, 231, 216)', 'accent': 'rgb(223, 166, 107)',
+                  'selected': 'rgba(223, 166, 107, 0.08)'}),
     ):
         page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
         # body has a 200ms background/color transition: reading computed
@@ -12644,7 +12651,7 @@ def verify_ui_polish_response_actions(page, url):
         const cs = getComputedStyle(btn);
         return {fontSize: cs.fontSize, color: cs.color, background: cs.backgroundColor};
     }''')
-    assert style == {'fontSize': '12px', 'color': 'rgb(95, 89, 77)', 'background': 'rgba(0, 0, 0, 0)'}, style
+    assert style == {'fontSize': '12px', 'color': 'rgb(92, 83, 68)', 'background': 'rgba(0, 0, 0, 0)'}, style
     print('PASS: response actions are quiet, grouped behind More, and gated to the last message / not while generating')
 
 

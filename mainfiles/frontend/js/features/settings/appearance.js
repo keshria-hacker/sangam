@@ -93,7 +93,8 @@ export function applyPreferences() {
   const art = artworkById(getSetting('chatBackground'));
   const img = String(getSetting('chatBackgroundImage') || '').trim();
   if (art && art.group !== 'welcome') {
-    document.body.style.setProperty('--chat-bg-image', `url("${backgroundVariant(art.id)}")`);
+    const artUrl = new URL(backgroundVariant(art.id), document.baseURI).href;
+    document.body.style.setProperty('--chat-bg-image', `url("${artUrl}")`);
     document.body.style.setProperty('--chat-bg-position', `${art.focal[0]}% ${art.focal[1]}%`);
   } else if (/^(https?:|data:image\/|\/)/.test(img)) {
     document.body.style.setProperty('--chat-bg-image', `url("${img.replace(/"/g, '')}")`);
