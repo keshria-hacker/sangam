@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-MEDIA-1 (`0862f230`):** video/music provider adapters with honest unavailable state, voice speed/language/notes, image remove-background/multi-reference/compare. Routes 1202→1206; verified merged 10 passed.
 - **P8-DESIGN-1 (`5afaed93`):** canvas-first Diagrams/Design/Workflows/Code, z-index token scale, preset previews + design-token download, word-count target, more notebook studio outputs. Verified merged 18 passed.
 - **P8-LIFE-1 (`c7f14552`):** private life entries (reminders/money/lists), workflow versions/bundle/bulk/note node, publish diff/kill-switch/RTL, wider core-word language packs wired to UI + reply language. Routes 1185→1202; Alembic 56.
 - **P8-MEM-1 (`6e2ac53a`):** scoped project/personal/chat memory with quotes and review-before-use quarantine, memory summary/audit/check/sweep, stronger secret defense, RAG chunk modes + quote citations + query modes + reindex. Routes 1177→1185; verified merged 7 passed.

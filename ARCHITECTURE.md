@@ -1620,6 +1620,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/workflows/{workflow_id}/bundle` | Yes | Checksummed workflow bundle export (Phase 8 P8-LIFE-1) |
 | POST | `/api/workflows/import-bundle` | Yes | Import workflow bundle (Phase 8 P8-LIFE-1) |
 | POST | `/api/workflows/{workflow_id}/bulk-run` | Yes | Bulk run up to 20 (Phase 8 P8-LIFE-1) |
+| GET | `/api/media-gen/status` | Yes | Video/music adapter status, honest unavailable (Phase 8 P8-MEDIA-1) |
+| POST | `/api/voice/notes` | Yes | Save voice note audio + transcript (Phase 8 P8-MEDIA-1) |
+| POST | `/api/image/remove-background` | Yes | Remove background (engine or labelled local) (Phase 8 P8-MEDIA-1) |
+| POST | `/api/image/compare` | Yes | Two-photo deterministic diff stats (Phase 8 P8-MEDIA-1) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -3222,10 +3226,10 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1202 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202, 0 stale;
+**1206 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **107 route
 modules**, **176 tables**, **56 Alembic revisions** (single head
-`p8life1a2b3c`), **377 test files**, **146 frontend JS modules**,
+`p8life1a2b3c`), **378 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,

@@ -5157,3 +5157,8 @@ Evidence `~/workspace/sangam-phase8/evidence/P8-LIFE-1.md`. Alembic rerun 3 pass
 ## Phase 8 P8-DESIGN-1 — canvas-first design (2026-12-12; HEAD `5afaed93`)
 
 Evidence `~/workspace/sangam-phase8/evidence/P8-DESIGN-1.md`. Merged 18 passed. Counts 729/4/0.
+
+
+## Phase 8 P8-MEDIA-1 — media adapters (2026-12-12; HEAD `0862f230`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-MEDIA-1.md`. Merged 10 passed; routes 1206. Counts 729/4/0.
