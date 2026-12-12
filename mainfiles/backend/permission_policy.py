@@ -98,7 +98,7 @@ CONFIG_DENYLIST_PATTERNS: list[tuple[str, re.Pattern]] = [
 
 # Tools that ask for approval under the default policy.
 DEFAULT_APPROVAL_TOOLS = frozenset(
-    {"write_file", "edit_file", "run_bash", "execute_code",
+    {"write_file", "edit_file", "run_bash", "execute_code", "git_commit",
      "calendar_create_event", "calendar_update_event",
      "calendar_delete_event",  # P7-8: calendar writes ask
      "email_list_messages", "email_read_message",
@@ -125,6 +125,9 @@ PERMISSION_MATRIX: dict[str, str] = {
     "read_file": "allow",
     "list_files": "allow",
     "code_map": "allow",
+    "git_status": "allow",  # P8-CODE-1 typed git reads
+    "git_diff": "allow",
+    "git_log": "allow",
     "calculate_arithmetic": "allow",
     "create_bar_chart": "allow",
     "create_line_chart": "allow",
@@ -135,6 +138,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "edit_file": "ask",
     "run_bash": "ask",
     "execute_code": "ask",
+    "git_commit": "ask",  # P8-CODE-1: committing always asks (Ask mode)
     "generate_image": "ask",
     "render_motion_scene": "ask",
     "calendar_create_event": "ask",  # P7-8: writes the user's calendar

@@ -155,7 +155,16 @@ Rules:
 """
 
 CODE_AGENT_TOOLS = ["list_files", "read_file", "write_file", "edit_file",
-                    "run_bash", "execute_code", "web_search", "code_map"]
+                    "run_bash", "execute_code", "web_search", "code_map",
+                    "git_status", "git_diff", "git_log", "git_commit"]
+
+# P8-CODE-1 Plan mode: read-only tools only — write/bash/execute/commit
+# are not offered at all, so the turn contract refuses them even if the
+# model invents the call. Ask = default approvals; Bypass = automatic
+# approvals with blacklist/shell-block/stored-deny still denying.
+PLAN_MODE_TOOLS = ["list_files", "read_file", "web_search", "code_map",
+                   "git_status", "git_diff", "git_log"]
+PERMISSION_MODES = ("ask", "plan", "bypass")
 
 CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "code_map", "render_motion_scene",
@@ -1432,7 +1441,24 @@ def _shell_command_may_write(tool_args: dict | None) -> bool:
     return bool(_SHELL_WRITE_RE.search(command))
 
 
-async def run_code_agent(task: str, model_id: str, db: Any,
+async def run_code_agent(task: str, model_id: str, db: Any, **kwargs):
+    """P8-CODE-1 wrapper: pin tools to ``tool_root`` (worktree isolation)
+    for the whole run, then restore. All other args pass through."""
+    tool_root = kwargs.pop("tool_root", None)
+    token = None
+    if tool_root:
+        from .tools.builtin import tool_root_override
+        token = tool_root_override.set(str(tool_root))
+    try:
+        async for step in _run_code_agent_impl(task, model_id, db, **kwargs):
+            yield step
+    finally:
+        if token is not None:
+            from .tools.builtin import tool_root_override
+            tool_root_override.reset(token)
+
+
+async def _run_code_agent_impl(task: str, model_id: str, db: Any,
                          max_iterations: int = 12, tdd_mode: bool = False,
                          on_usage_detail: Any = None,
                          require_approval: list[str] | None = None,
@@ -1464,7 +1490,10 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                          # Phase 4 P4-E3: the test gate's command
                          # timeout (injectable for tests; the route
                          # uses the default).
-                         test_timeout_s: float = 300.0):
+                         test_timeout_s: float = 300.0,
+                         # P8-CODE-1: Ask/Plan/Bypass + monorepo scope.
+                         permission_mode: str = "ask",
+                         scope: str = ""):
     """Code Agent loop (tab). Yields AgentStep events.
 
     Phase 3 P3-16: ``approval_policy`` / ``approval_timeout`` thread
@@ -1500,9 +1529,33 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                        "rejected_rung": _decision.get("rejected_rung")})
 
     approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
+    # P8-CODE-1 Ask/Plan/Bypass. Unknown mode is a hard error step,
+    # never a silent downgrade to Ask.
+    permission_mode = (permission_mode or "ask").strip().lower()
+    if permission_mode not in PERMISSION_MODES:
+        yield AgentStep(kind="error", content=(
+            f"Unknown permission mode: {permission_mode!r} "
+            f"(expected one of {', '.join(PERMISSION_MODES)})"))
+        return
+    if permission_mode == "bypass" and approval_policy == "default":
+        approval_policy = "automatic"
+    run_tools = PLAN_MODE_TOOLS if permission_mode == "plan" else CODE_AGENT_TOOLS
     extra = ""
-    if tdd_mode:
-        extra = ("TDD MODE: Write a failing test FIRST (RED), then implement "
+    if permission_mode == "plan":
+        extra = ("PLAN MODE: explore read-only and produce a written plan "
+                 "(files to change, steps, tests, risks). Do NOT edit "
+                 "anything — write tools are unavailable in this run. "
+                 "End with the plan for the user to approve.")
+    elif permission_mode == "bypass":
+        extra = ("BYPASS MODE: the user opted out of per-action approval "
+                 "for this run. Destructive/blocked actions are still "
+                 "refused. Be extra careful and report every change.")
+    if scope:
+        extra = (extra + f"\nSCOPE: work only inside '{scope}/' "
+                 "(monorepo scope). Changes outside it fail the review "
+                 "gate.").strip()
+    if tdd_mode and permission_mode != "plan":
+        extra = (extra + "\n" + "TDD MODE: Write a failing test FIRST (RED), then implement "
                  "until it passes (GREEN), then refactor. Show test evidence.")
     if ponytail_mode != "off":
         extra = (extra + "\n" + ponytail.mode_prompt_note(ponytail_mode)).strip()
@@ -1518,7 +1571,7 @@ async def run_code_agent(task: str, model_id: str, db: Any,
     async for step in run_agent(
         task, model_id, db,
         user_id=user_id,
-        tool_names=CODE_AGENT_TOOLS,
+        tool_names=run_tools,
         system_prompt=CODE_AGENT_SYSTEM,
         max_iterations=max_iterations,
         extra_system=extra,
@@ -1590,6 +1643,44 @@ async def run_code_agent(task: str, model_id: str, db: Any,
             # the run is not done.
             return
         guarantee = str(gate_outcome.get("guarantee") or "")
+    # P8-CODE-1 guarantee/review gate: deterministic review of the
+    # working-tree diff after the test gate. Blocking findings (secret,
+    # conflict marker, protected config, out-of-scope file) end the run
+    # as error — "done" is never claimed over them. Plan mode edits
+    # nothing, so it gets no gate (and no fake pass).
+    if edited and workspace_root is not None and permission_mode != "plan":
+        try:
+            from .code_workspace import review_gate as _review_gate
+            _review = _review_gate(workspace_root, scope=scope)
+        except Exception as exc:  # noqa: BLE001 — gate failure is reported, not hidden
+            _review = {"status": "error", "findings": [],
+                       "files_changed": 0, "reason": str(exc)}
+        if _review["status"] == "failed":
+            _lines = "\n".join(
+                f"- {f['kind']}: {f['path']} — {f['detail']}"
+                for f in _review["findings"][:20])
+            yield AgentStep(
+                kind="review_gate",
+                content=f"Review gate: FAILED\n{_lines}",
+                tool_args={"status": "failed",
+                           "findings": _review["findings"][:20],
+                           "files_changed": _review["files_changed"]})
+            yield AgentStep(
+                kind="error",
+                content=("Review gate failed — the run is not marked done. "
+                         "Fix the findings above and re-run."))
+            return
+        yield AgentStep(
+            kind="review_gate",
+            content=(f"Review gate: {_review['status']} "
+                     f"({_review['files_changed']} file(s) changed"
+                     + (f", branch {_review.get('branch')}" if _review.get("branch") else "")
+                     + ")."),
+            tool_args={"status": _review["status"], "findings": [],
+                       "files_changed": _review["files_changed"]})
+        _review_line = (f"Review: {_review['status']} "
+                        f"({_review['files_changed']} file(s) changed).")
+        guarantee = f"{guarantee} {_review_line}".strip() if guarantee else _review_line
     # Map 'answer' to 'done' for the code-agent UI — only now, with
     # the gate evidence (or its honest absence) already recorded.
     # P8-BIG-1: the done message itself states the test outcome, so

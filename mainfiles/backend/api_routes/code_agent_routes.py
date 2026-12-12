@@ -75,6 +75,10 @@ class CodeAgentIn(BaseModel):
     # fresh-context reviewer after the build stage (lifecycle only);
     # remember stores quote-backed lessons from the finished run.
     preflight: bool = False
+    # P8-CODE-1: Ask/Plan/Bypass per run, monorepo scope, worktree isolation.
+    permission_mode: str = "ask"
+    scope: str = ""
+    isolate: bool = False
     planned_writes: list[str] | None = Field(default=None, max_length=64)
     fresh_review: bool = False
     remember: bool = False
@@ -156,6 +160,29 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             status_code=422,
             detail="Fresh-context review applies to lifecycle runs only; "
                    "a plain run has no build stage to review")
+    # P8-CODE-1 validation: mode/scope/isolation fail before any model call.
+    from ..code_agent import PERMISSION_MODES
+    from ..code_workspace import WorkspaceError, is_git_repo, resolve_contained
+    permission_mode = (payload.permission_mode or "ask").strip().lower()
+    if permission_mode not in PERMISSION_MODES:
+        raise HTTPException(status_code=422, detail=(
+            f"permission_mode must be one of {list(PERMISSION_MODES)}"))
+    if permission_mode == "plan" and (payload.lifecycle or mode != "build"):
+        raise HTTPException(status_code=422, detail=(
+            "Plan permission mode applies to plain build runs; "
+            "review/audit/lifecycle already have their own shape"))
+    scope = (payload.scope or "").strip().strip("/")
+    workspace_root = _get_workspace_root()
+    if scope:
+        try:
+            if not resolve_contained(workspace_root, scope).is_dir():
+                raise WorkspaceError(f"scope is not a directory: {scope}")
+        except WorkspaceError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.isolate and not is_git_repo(workspace_root):
+        raise HTTPException(status_code=422, detail=(
+            "Worktree isolation needs a git workspace; this workspace "
+            "is not a git repository"))
     preference = await db.get(UserPreference, user.id)
     if preference and preference.settings_json:
         try:
@@ -214,6 +241,29 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         if payload.resumed_from:
             await record_resume_link(run_id or "", payload.resumed_from,
                                      user.id)
+        # P8-CODE-1 isolation: fresh branch worktree, tools pinned to it.
+        run_root = workspace_root
+        isolation_note = ""
+        if payload.isolate:
+            import uuid as _uuid
+            from ..worktrees import WorktreeError, create_worktree
+            _name = f"task-{_uuid.uuid4().hex[:8]}"
+            try:
+                _wt = await run_in_threadpool(
+                    create_worktree, workspace_root,
+                    workspace_root / "worktrees", _name,
+                    branch=f"sangam/{_name}")
+                from pathlib import Path as _Path
+                run_root = _Path(_wt.path)
+                isolation_note = (f"Isolated in worktree {_wt.path} "
+                                  f"on branch {_wt.branch}. It is kept "
+                                  "after the run for your review.")
+            except WorktreeError as exc:
+                yield f"data: {json.dumps({'kind': 'error', 'content': f'Worktree isolation failed: {exc}'})}\n\n"
+                yield "data: {\"kind\": \"end\"}\n\n"
+                await close_run(run_id, user.id, RunOutcome(
+                    status="error", error=str(exc), steps=[]), {})
+                return
         steps: list[dict] = []
         status = "done"
         error: str | None = None
@@ -284,13 +334,18 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                                         # P3-56: ponytail ladder mode +
                                         # the workspace the pre-check greps.
                                         ponytail_mode=ponytail_mode,
-                                        workspace_root=_get_workspace_root(),
+                                        workspace_root=run_root,
+                                        tool_root=run_root if payload.isolate else None,
+                                        permission_mode=permission_mode,
+                                        scope=scope,
                                         # Phase 4 P4-E1 (D-P4-E1-7): save
                                         # the P3-59 conversation checkpoint
                                         # per turn, so the run-detail
                                         # conversation restore has a
                                         # checkpoint to rewind.
                                         persist_conversation=True)
+            if isolation_note:
+                yield f"data: {json.dumps({'kind': 'thought', 'content': isolation_note})}\n\n"
             async for step in runner:
                 data = step_to_dict(step)
                 append_step(steps, data)
@@ -656,3 +711,113 @@ async def approve_tool_call(approval_id: str, payload: ApprovalIn,
     except Exception:  # noqa: BLE001 — audit must never break the decision
         pass
     return {"ok": True, "approved": payload.approved}
+
+
+# ------------------------------------------------- P8-CODE-1 workspace/git
+def _ws_call(fn, *args, **kwargs):
+    """Run a code_workspace call, mapping WorkspaceError to HTTP."""
+    from fastapi import HTTPException
+
+    from ..code_workspace import WorkspaceError
+    try:
+        return fn(_get_workspace_root(), *args, **kwargs)
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/code-agent/workspace/tree")
+async def workspace_tree_route(scope: str = "", user=Depends(get_current_user)):
+    from ..code_workspace import workspace_tree
+    return await run_in_threadpool(_ws_call, workspace_tree, scope)
+
+
+@router.get("/code-agent/workspace/preview")
+async def workspace_preview_route(path: str, user=Depends(get_current_user)):
+    from ..code_workspace import file_preview
+    return await run_in_threadpool(_ws_call, file_preview, path)
+
+
+@router.get("/code-agent/workspace/scopes")
+async def workspace_scopes_route(user=Depends(get_current_user)):
+    from ..code_workspace import discover_scopes
+    return await run_in_threadpool(_ws_call, discover_scopes)
+
+
+@router.get("/code-agent/git/status")
+async def git_status_route(scope: str = "", user=Depends(get_current_user)):
+    from ..code_workspace import git_status
+    return await run_in_threadpool(_ws_call, git_status, scope)
+
+
+@router.get("/code-agent/git/diff")
+async def git_diff_route(scope: str = "", staged: bool = False,
+                         path: str = "", user=Depends(get_current_user)):
+    from ..code_workspace import git_diff
+    return await run_in_threadpool(_ws_call, git_diff, scope, staged, path)
+
+
+@router.get("/code-agent/git/log")
+async def git_log_route(limit: int = 20, scope: str = "",
+                        user=Depends(get_current_user)):
+    from ..code_workspace import git_log
+    return await run_in_threadpool(_ws_call, git_log, limit, scope)
+
+
+@router.get("/code-agent/git/review")
+async def git_review_route(scope: str = "", user=Depends(get_current_user)):
+    """Deterministic review gate over the current working-tree diff."""
+    from ..code_workspace import review_gate
+    return await run_in_threadpool(_ws_call, review_gate, scope)
+
+
+@router.get("/code-agent/git/commit-draft")
+async def commit_draft_route(scope: str = "", user=Depends(get_current_user)):
+    from ..code_workspace import commit_draft
+    return await run_in_threadpool(_ws_call, commit_draft, scope)
+
+
+class CommitIn(BaseModel):
+    message: str
+    paths: list[str] = Field(max_length=200)
+    confirm: bool = False
+
+
+@router.post("/code-agent/git/commit")
+async def commit_route(payload: CommitIn, user=Depends(get_current_user)):
+    """Commit exactly the listed paths. confirm=true is the explicit
+    user action; without it nothing is staged or committed."""
+    from fastapi import HTTPException
+
+    from ..code_workspace import commit_paths
+    if not payload.confirm:
+        raise HTTPException(status_code=422, detail=(
+            "confirm=true is required — committing is an explicit action"))
+    return await run_in_threadpool(
+        _ws_call, commit_paths, payload.message, payload.paths)
+
+
+@router.get("/code-agent/git/pr-draft")
+async def pr_draft_route(base: str = "main", user=Depends(get_current_user)):
+    from ..code_workspace import pr_draft
+    return await run_in_threadpool(_ws_call, pr_draft, base)
+
+
+class PrCreateIn(BaseModel):
+    title: str
+    body: str = ""
+    base: str = "main"
+    confirm: bool = False
+
+
+@router.post("/code-agent/git/pr")
+async def pr_create_route(payload: PrCreateIn, user=Depends(get_current_user)):
+    """Create a PR via gh. confirm=true required; this pushes the
+    current branch (stated in the UI confirm text)."""
+    from fastapi import HTTPException
+
+    from ..code_workspace import pr_create
+    if not payload.confirm:
+        raise HTTPException(status_code=422, detail=(
+            "confirm=true is required — creating a PR pushes the branch"))
+    return await run_in_threadpool(
+        _ws_call, pr_create, payload.title, payload.body, payload.base)

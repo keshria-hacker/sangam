@@ -63,6 +63,18 @@ async function renderCodeAgentView(bodyEl) {
               <option value="ultra">Ultra — ladder + review + audit hooks</option>
             </select>
           </label>
+          <label class="ca-mode">Permission
+            <select id="caPermission" class="provider-key-input" aria-label="Permission mode">
+              <option value="ask" selected>Ask — approve edits &amp; commands</option>
+              <option value="plan">Plan — read-only, written plan only</option>
+              <option value="bypass">Bypass — no approval prompts this run</option>
+            </select>
+          </label>
+          <label class="ca-mode">Folder scope
+            <input type="text" id="caScope" class="provider-key-input" placeholder="Whole workspace" aria-label="Monorepo folder scope" list="caScopeList">
+            <datalist id="caScopeList"></datalist>
+          </label>
+          <label class="ca-lifecycle"><input type="checkbox" id="caIsolate"> Isolate in a worktree <span class="settings-hint">own branch, kept for review</span></label>
           <label class="ca-lifecycle"><input type="checkbox" id="caLifecycle"> Guided run lifecycle <span class="settings-hint">clarify → design → plan → build → test → review → finish</span></label>
           <fieldset class="ca-gates hidden" id="caGates">
             <legend>Pause for approval before…</legend>
@@ -94,6 +106,21 @@ async function renderCodeAgentView(bodyEl) {
       <section class="ca-terminal" aria-label="Terminal output">
         <h3>Terminal</h3>
         <div class="ca-terminal-view" id="caTerminal"></div>
+      </section>
+      <section class="ca-workspace" aria-label="Workspace explorer">
+        <h3>Workspace</h3>
+        <p class="settings-hint">Browse the code workspace, preview a file, and see its git diff. Secret-like files are never previewed.</p>
+        <div class="ca-files-controls">
+          <button class="btn-secondary btn-sm" id="caWsLoad" type="button">Load workspace</button>
+          <button class="btn-secondary btn-sm" id="caGitStatus" type="button">Git status</button>
+          <button class="btn-secondary btn-sm" id="caCommitDraft" type="button">Draft commit</button>
+          <button class="btn-secondary btn-sm" id="caPrDraft" type="button">Draft pull request</button>
+        </div>
+        <p class="settings-hint" id="caWsStatus" role="status"></p>
+        <div id="caWsTree"></div>
+        <pre class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
+        <pre class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
+        <div id="caGitOut"></div>
       </section>
       <section class="ca-files" aria-label="Workspace files">
         <h3>Files</h3>
@@ -324,7 +351,7 @@ async function renderCodeAgentView(bodyEl) {
       const res = await apiFetch('/code-agent/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, ponytail_mode: ponytailMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined }),
+        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, ponytail_mode: ponytailMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined, permission_mode: bodyEl.querySelector('#caPermission')?.value || 'ask', scope: bodyEl.querySelector('#caScope')?.value.trim() || '', isolate: Boolean(bodyEl.querySelector('#caIsolate')?.checked) }),
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 200) throw new Error(`HTTP ${res.status}`);
@@ -352,6 +379,8 @@ async function renderCodeAgentView(bodyEl) {
             : verdict === 'failed' ? `Tests failed (attempt ${Number(step.tool_args?.attempt) || 1}) — fixing…`
             : verdict === 'untested' ? 'No test command declared — untested'
             : 'Running tests…');
+        } else if (step.kind === 'review_gate') {
+          setPhase(step.tool_args?.status === 'failed' ? 'Review gate failed' : 'Review gate passed');
         } else if (step.kind === 'stage') {
           setPhase(`Lifecycle · ${step.stage || 'stage'} ${step.stage_status || ''}`);
         } else if (step.kind === 'thought') {
@@ -446,6 +475,135 @@ async function renderCodeAgentView(bodyEl) {
     } finally {
       debtBtn.disabled = false;
     }
+  });
+
+
+  // P8-CODE-1 workspace explorer + git helpers. Everything is a plain
+  // list/preview; commit and PR creation need an explicit confirm and
+  // state what they do (PR creation pushes the current branch).
+  const wsStatus = bodyEl.querySelector('#caWsStatus');
+  const wsTree = bodyEl.querySelector('#caWsTree');
+  const wsPreview = bodyEl.querySelector('#caWsPreview');
+  const wsDiff = bodyEl.querySelector('#caWsDiff');
+  const gitOut = bodyEl.querySelector('#caGitOut');
+  const scopeValue = () => bodyEl.querySelector('#caScope')?.value.trim() || '';
+  async function wsJson(url, options) {
+    const res = await apiFetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    return data;
+  }
+  void (async () => {
+    try {
+      const data = await wsJson('/code-agent/workspace/scopes');
+      const list = bodyEl.querySelector('#caScopeList');
+      for (const scope of data.scopes || []) {
+        const option = document.createElement('option');
+        option.value = scope.path;
+        option.label = scope.source;
+        list.append(option);
+      }
+    } catch { /* scope stays a free-text folder */ }
+  })();
+  bodyEl.querySelector('#caWsLoad')?.addEventListener('click', async () => {
+    wsStatus.textContent = 'Loading workspace…';
+    wsTree.replaceChildren();
+    try {
+      const scope = scopeValue();
+      const data = await wsJson(`/code-agent/workspace/tree${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`);
+      wsStatus.textContent = `${data.entries.length} entries${data.truncated ? ' (truncated)' : ''}${data.is_git ? '' : ' — not a git repository'}.`;
+      const list = document.createElement('ul');
+      list.className = 'ca-file-tree';
+      for (const entry of data.entries) {
+        const item = document.createElement('li');
+        item.style.marginLeft = `${entry.depth * 14}px`;
+        if (entry.type === 'directory') {
+          item.textContent = `${entry.name}/`;
+        } else {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn-secondary btn-sm';
+          button.textContent = entry.name + (entry.git ? ` (${entry.git})` : '') + (entry.secret ? ' (secret — no preview)' : '');
+          button.disabled = entry.secret;
+          button.addEventListener('click', async () => {
+            wsPreview.classList.remove('hidden');
+            wsDiff.classList.remove('hidden');
+            wsPreview.textContent = 'Loading preview…';
+            wsDiff.textContent = '';
+            try {
+              const preview = await wsJson(`/code-agent/workspace/preview?path=${encodeURIComponent(entry.path)}`);
+              wsPreview.textContent = preview.binary ? 'Binary file — no text preview.' : (preview.content || '(empty file)');
+              const diff = await wsJson(`/code-agent/git/diff?path=${encodeURIComponent(entry.path)}`);
+              wsDiff.textContent = diff.empty ? 'No git diff for this file.' : diff.diff;
+            } catch (err) {
+              wsPreview.textContent = `Could not load: ${err?.message || err}`;
+            }
+          });
+          item.append(button);
+        }
+        list.append(item);
+      }
+      wsTree.append(list);
+    } catch (err) {
+      wsStatus.textContent = `Could not load workspace: ${err?.message || err}`;
+    }
+  });
+  function showGitText(text) {
+    const pre = document.createElement('pre');
+    pre.className = 'ca-file-preview';
+    pre.tabIndex = 0;
+    pre.textContent = text;
+    gitOut.replaceChildren(pre);
+    return pre;
+  }
+  bodyEl.querySelector('#caGitStatus')?.addEventListener('click', async () => {
+    try {
+      const scope = scopeValue();
+      const data = await wsJson(`/code-agent/git/status${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`);
+      const lines = [`Branch ${data.branch || '(detached)'}${data.upstream ? ` → ${data.upstream}` : ''} · ahead ${data.ahead}, behind ${data.behind}`];
+      if (data.clean) lines.push('Working tree clean.');
+      else for (const f of data.files) lines.push(`${f.state}: ${f.path}`);
+      showGitText(lines.join('\n'));
+    } catch (err) { showGitText(`Git status failed: ${err?.message || err}`); }
+  });
+  bodyEl.querySelector('#caCommitDraft')?.addEventListener('click', async () => {
+    try {
+      const scope = scopeValue();
+      const draft = await wsJson(`/code-agent/git/commit-draft${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`);
+      if (draft.empty) { showGitText(draft.detail); return; }
+      showGitText(draft.message);
+      const commitBtn = document.createElement('button');
+      commitBtn.type = 'button';
+      commitBtn.className = 'btn-secondary btn-sm';
+      commitBtn.textContent = `Commit these ${draft.files.length} file(s)`;
+      commitBtn.addEventListener('click', async () => {
+        if (!await showConfirmDialog({ title: 'Commit files?', message: `Commit exactly these ${draft.files.length} file(s) on ${draft.branch}? Nothing else is staged.`, confirmLabel: 'Commit', danger: false })) return;
+        try {
+          const done = await wsJson('/code-agent/git/commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: draft.message, paths: draft.files, confirm: true }) });
+          showGitText(`Committed ${done.sha}: ${done.paths.join(', ')}`);
+        } catch (err) { showGitText(`Commit failed: ${err?.message || err}`); }
+      });
+      gitOut.append(commitBtn);
+    } catch (err) { showGitText(`Commit draft failed: ${err?.message || err}`); }
+  });
+  bodyEl.querySelector('#caPrDraft')?.addEventListener('click', async () => {
+    try {
+      const draft = await wsJson('/code-agent/git/pr-draft');
+      if (draft.empty) { showGitText(draft.detail); return; }
+      showGitText(`${draft.title}\n\n${draft.body}`);
+      const prBtn = document.createElement('button');
+      prBtn.type = 'button';
+      prBtn.className = 'btn-secondary btn-sm';
+      prBtn.textContent = 'Create pull request';
+      prBtn.addEventListener('click', async () => {
+        if (!await showConfirmDialog({ title: 'Create pull request?', message: `This pushes branch ${draft.branch} to origin and opens a PR into ${draft.base}.`, confirmLabel: 'Create PR', danger: false })) return;
+        try {
+          const done = await wsJson('/code-agent/git/pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: draft.title, body: draft.body, base: draft.base, confirm: true }) });
+          showGitText(`Pull request created: ${done.url}`);
+        } catch (err) { showGitText(`PR creation failed: ${err?.message || err}`); }
+      });
+      gitOut.append(prBtn);
+    } catch (err) { showGitText(`PR draft failed: ${err?.message || err}`); }
   });
 
   wireCodeLookup(bodyEl.querySelector('.ca-explore'));

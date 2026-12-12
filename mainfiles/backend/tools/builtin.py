@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import difflib
 import json
 import os
@@ -31,8 +32,19 @@ from .registry import registry
 from .schemas import ToolDefinition
 
 
+# P8-CODE-1: per-run tool-root override (worktree/task isolation).
+# When set, every file/bash/code/git tool is pinned to that root —
+# isolation is real, not a label. Set/reset by run_code_agent only.
+tool_root_override: contextvars.ContextVar = contextvars.ContextVar(
+    "sangam_tool_root_override", default=None)
+
+
 def _get_workspace_root() -> Path:
-    """Get the configured workspace root, resolved to absolute path."""
+    """Workspace root for tools: the per-run override when a run is
+    isolated in a worktree, else the configured root."""
+    override = tool_root_override.get()
+    if override:
+        return Path(override).resolve()
     return settings.WORKSPACE_ROOT.resolve()
 
 
@@ -465,6 +477,10 @@ def register_builtin_tools() -> None:
     registry.register(email_read_message_tool)
     registry.register(email_create_draft_tool)
     registry.register(programmatic_tools_tool)
+    registry.register(git_status_tool)
+    registry.register(git_diff_tool)
+    registry.register(git_log_tool)
+    registry.register(git_commit_tool)
 
 
 
@@ -1064,6 +1080,84 @@ programmatic_tools_tool = ToolDefinition(
     requires_confirmation=False,
 )
 
+
+
+# -----------------------------------------------------------------------------
+# Typed git tools (P8-CODE-1) — argv-only, contained, no free-form shell.
+# Read tools are allow-tier; git_commit is ask-tier and stages exactly the
+# listed paths (never -A, hooks never bypassed, secrets refused).
+# -----------------------------------------------------------------------------
+async def _git_tool(fn, *args, **kwargs) -> dict[str, Any]:
+    from backend.code_workspace import WorkspaceError
+    try:
+        return await asyncio.to_thread(fn, _get_workspace_root(), *args, **kwargs)
+    except WorkspaceError as exc:
+        return {"error": str(exc)}
+
+
+async def git_status_handler(scope: str = "") -> dict[str, Any]:
+    from backend.code_workspace import git_status
+    return await _git_tool(git_status, scope)
+
+
+git_status_tool = ToolDefinition(
+    name="git_status",
+    description="Typed git status: branch, upstream, ahead/behind, changed files with states. Prefer this over run_bash git commands.",
+    parameters={"type": "object", "properties": {
+        "scope": {"type": "string", "description": "Optional workspace-relative subdirectory (monorepo scope)", "default": ""}},
+        "additionalProperties": False},
+    handler=git_status_handler, capabilities=["git"], category="code",
+    safety_level="safe", read_only=True, requires_confirmation=False)
+
+
+async def git_diff_handler(scope: str = "", staged: bool = False, path: str = "") -> dict[str, Any]:
+    from backend.code_workspace import git_diff
+    return await _git_tool(git_diff, scope, staged, path)
+
+
+git_diff_tool = ToolDefinition(
+    name="git_diff",
+    description="Typed git diff (stat + patch, capped). Set staged=true for the index, path for one file (untracked files show as new-file diffs).",
+    parameters={"type": "object", "properties": {
+        "scope": {"type": "string", "default": ""},
+        "staged": {"type": "boolean", "default": False},
+        "path": {"type": "string", "default": ""}},
+        "additionalProperties": False},
+    handler=git_diff_handler, capabilities=["git"], category="code",
+    safety_level="safe", read_only=True, requires_confirmation=False)
+
+
+async def git_log_handler(limit: int = 20, scope: str = "") -> dict[str, Any]:
+    from backend.code_workspace import git_log
+    return await _git_tool(git_log, limit, scope)
+
+
+git_log_tool = ToolDefinition(
+    name="git_log",
+    description="Typed git log: recent commits (sha, author, date, subject), optionally scoped to a subdirectory.",
+    parameters={"type": "object", "properties": {
+        "limit": {"type": "integer", "default": 20, "minimum": 1, "maximum": 100},
+        "scope": {"type": "string", "default": ""}},
+        "additionalProperties": False},
+    handler=git_log_handler, capabilities=["git"], category="code",
+    safety_level="safe", read_only=True, requires_confirmation=False)
+
+
+async def git_commit_handler(message: str, paths: list[str]) -> dict[str, Any]:
+    from backend.code_workspace import commit_paths
+    return await _git_tool(commit_paths, message, paths)
+
+
+git_commit_tool = ToolDefinition(
+    name="git_commit",
+    description="Commit exactly the listed paths with the given message. Never stages everything; secret-like files are refused; git hooks run.",
+    parameters={"type": "object", "properties": {
+        "message": {"type": "string"},
+        "paths": {"type": "array", "items": {"type": "string"}}},
+        "required": ["message", "paths"], "additionalProperties": False},
+    handler=git_commit_handler, capabilities=["git", "file_write"],
+    category="code", safety_level="caution", read_only=False,
+    requires_confirmation=False)
 
 # Auto-register on import
 register_builtin_tools()
