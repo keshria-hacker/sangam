@@ -1633,6 +1633,21 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/security-review/export` | Yes | SARIF/GitHub annotation export (defensive) (Phase 8 P8-RESEARCH-1) |
 | POST | `/api/security-review/scope-check` | Yes | scope.yaml enforcement check (Phase 8 P8-RESEARCH-1) |
 | POST | `/api/security-review/evidence-report` | Yes | Evidence report from validated findings (Phase 8 P8-RESEARCH-1) |
+| GET | `/api/telemetry/contract` | Yes | Telemetry contract v1 (Phase 8 P8-MISC-1) |
+| POST | `/api/telemetry/conformance` | Yes | Telemetry conformance check (Phase 8 P8-MISC-1) |
+| GET | `/api/chat/code-execution/admin` | Yes | Code-execution admin status (Phase 8 P8-MISC-1) |
+| POST | `/api/code-agent/lsp` | Yes | LSP-lite queries (Phase 8 P8-MISC-1) |
+| POST | `/api/code-agent/ghost-text` | Yes | Ghost-text completion (Phase 8 P8-MISC-1) |
+| POST | `/api/code-agent/next-edit` | Yes | Next-edit suggestion, abstains (Phase 8 P8-MISC-1) |
+| POST | `/api/models/what-if` | Yes | Model what-if simulation (estimate) (Phase 8 P8-MISC-1) |
+| POST | `/api/models/cluster-fit` | Yes | Cluster fit estimate (Phase 8 P8-MISC-1) |
+| GET | `/api/models/storage-plan` | Yes | Storage planner (Phase 8 P8-MISC-1) |
+| POST | `/api/models/batch-inference` | Yes | Batch dataset inference (Phase 8 P8-MISC-1) |
+| GET | `/api/models/ollama/{model}/modelfile` | Yes | Ollama Modelfile show (Phase 8 P8-MISC-1) |
+| GET | `/api/system/subscription-clis` | Yes | Detect subscription CLIs (Phase 8 P8-MISC-1) |
+| POST | `/api/system/subscription-clis/{cli_id}/ask` | Yes | Confirm-gated subscription CLI ask (Phase 8 P8-MISC-1) |
+| GET | `/api/image/admin` | Yes | Image engines admin (Phase 8 P8-MISC-1) |
+| POST | `/api/knowledge/grounded-answer` | Yes | Source-grounded-only answer with abstention (Phase 8 P8-MISC-1) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -3235,10 +3250,10 @@ compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 (base `4120a6a0`, `scripts/count_docs_numbers.py` + live-route walk):
-**1215 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215, 0 stale;
+**1230 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202 → 1206 → 1215 → 1230, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **107 route
 modules**, **177 tables**, **57 Alembic revisions** (single head
-`p8research1a`), **379 test files**, **146 frontend JS modules**,
+`p8research1a`), **380 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
