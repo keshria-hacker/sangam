@@ -92,7 +92,8 @@ def test_auth_and_setup_wiring():
     for token in ("setupName", "setupLang", "setupTheme", "setupFirstPrompt",
                   "firstPromptFor", "displayName"):
         assert token in setup
-    i18n = _read("shared/i18n.js")
+    # Merged P9: welcome keys live in the i18n catalogue (13 full packs).
+    i18n = _read("shared/i18n_catalogue.js")
     assert "welcome_art_caption" in i18n and "welcome_tagline" in i18n
     assert "श्री कृष्ण भगवद्गीता" in i18n  # Hindi pack carries welcome keys
 
