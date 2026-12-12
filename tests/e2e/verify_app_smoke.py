@@ -1242,6 +1242,12 @@ def verify_saved_session_startup(browser, frontend_url, backend_url, token):
 
         failure = 401
         startup.reload(wait_until='domcontentloaded')
+        # P9-FLOW: expired session lands on the brief welcome first;
+        # one Enter (Begin is focused) shows sign-in, username focused.
+        expect(startup.locator('#authBegin')).to_be_visible(timeout=15000)
+        expect(startup.locator('#authBegin')).to_be_focused()
+        expect(startup.locator('#authUsername')).to_be_hidden()
+        startup.keyboard.press('Enter')
         expect(startup.get_by_role('dialog', name='Sign in to Sangam')).to_be_visible(timeout=15000)
         expect(startup.locator('#authUsername')).to_be_focused()
         assert startup.evaluate("localStorage.getItem('sangam-access-token')") is None

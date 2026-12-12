@@ -3497,13 +3497,26 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-copy-btn:hover{border-color:var(--accent);color:var(--accent)}
 .auth-back-link{margin:0;text-align:center}
 .auth-success{color:var(--success)!important;font-size:var(--text-sm)!important}
-/* P9-WELCOME — artwork is the heart; everything else calm around it.
-   Framed painting panel (4:5 portrait), thin frame + mat, soft shadow.
-   No gradients, no glow. Returning users: smaller frame, no shloka.
-   Greeting off (Appearance): plain 420px sign-in card. */
+/* P9-WELCOME + P9-FLOW — first screen is pure welcome: empty chalk
+   scene behind, framed Krishna artwork the heart, Namaste/shloka,
+   language, one gentle Begin; click/tap/Enter shows sign-in, back
+   returns. No gradients, no glow. Returning: smaller, briefer.
+   Greeting off (Appearance): plain sign-in card directly. */
 .auth-overlay{overflow-y:auto}
-.auth-overlay>*{margin:auto} /* tall welcome card scrolls from its top, never clipped */
-.auth-card--welcome{width:min(100%,980px);display:grid;grid-template-columns:minmax(320px,1.15fr) 1fr;gap:var(--space-14);align-items:start;padding:var(--space-16)}
+.auth-overlay>*{margin:auto;position:relative} /* tall card scrolls from its top, never clipped */
+.auth-overlay--welcome-scene::before{content:'';position:absolute;inset:0;background:url('../assets/welcome/scene-lotus-dawn-768.webp') center/cover no-repeat;opacity:.3;pointer-events:none}
+[data-theme="dark"] .auth-overlay--welcome-scene::before{opacity:.18}
+.auth-card--welcome{width:min(100%,980px);display:block;padding:var(--space-16)}
+.auth-card--welcome[data-stage="auth"]{width:min(100%,460px)}
+.auth-stage--welcome{display:grid;grid-template-columns:minmax(320px,1.15fr) 1fr;gap:var(--space-14);align-items:center;cursor:pointer}
+.auth-stage--auth{display:flex;flex-direction:column;gap:var(--space-5)}
+.auth-stage.hidden{display:none}
+@keyframes authStageEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.auth-stage--enter{animation:authStageEnter 280ms var(--ease)}
+.auth-begin{min-height:52px;font-size:var(--text-body)}
+.auth-welcome-hint{text-align:center;color:var(--text-tertiary)!important;font-size:var(--text-xs)!important}
+.auth-back-row{margin:0}
+.auth-back-row .auth-link-btn{min-height:44px;padding:var(--space-3) var(--space-4);margin-left:calc(var(--space-4) * -1)}
 .auth-welcome-main{display:flex;flex-direction:column;gap:var(--space-5);min-width:0}
 .auth-welcome-art{display:flex;flex-direction:column;gap:var(--space-8)}
 .auth-welcome-figure{margin:0}
@@ -3525,14 +3538,15 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-welcome-langrow label{margin:0}
 .auth-welcome-langrow select{flex:1;min-height:44px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--text-primary);padding:var(--space-4) var(--space-5);font:var(--text-body) var(--font-body)}
 .auth-card--welcome input{min-height:44px}
-.auth-card--returning{grid-template-columns:minmax(260px,340px) 1fr;width:min(100%,820px)}
+.auth-card--returning[data-stage="welcome"]{width:min(100%,820px)}
+.auth-card--returning .auth-stage--welcome{grid-template-columns:minmax(260px,340px) 1fr}
 .auth-card--returning .auth-welcome-shloka,.auth-card--returning .auth-welcome-tagline{display:none}
-.auth-card--plain{grid-template-columns:1fr;width:min(100%,420px)}
-.auth-card--plain .auth-welcome-art,.auth-card--plain .auth-welcome-om,.auth-card--plain .auth-welcome-greeting,.auth-card--plain .auth-welcome-tagline{display:none}
+.auth-card--plain{width:min(100%,420px)}
+.auth-card--plain .auth-stage--welcome{display:none}
 @keyframes welcomeFlame{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.06)}}
 .welcome-flame{transform-origin:100px 64px;animation:welcomeFlame 3.2s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.welcome-flame{animation:none}}
-body[data-reduce-motion] .welcome-flame{animation:none}
+@media (prefers-reduced-motion:reduce){.welcome-flame,.auth-stage--enter{animation:none}}
+body[data-reduce-motion] .welcome-flame,body[data-reduce-motion] .auth-stage--enter{animation:none}
 .artwork-group-title{margin:var(--space-10) 0 var(--space-4);font-size:var(--text-body);color:var(--text-primary)}
 .artwork-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--space-5)}
 .artwork-choice{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--text-secondary);font-size:var(--text-meta);cursor:pointer;text-align:left}
@@ -3543,10 +3557,11 @@ body[data-reduce-motion] .welcome-flame{animation:none}
 .setup-personal label{display:flex;flex-direction:column;gap:var(--space-2);font-size:var(--text-meta);font-weight:600;color:var(--text-secondary)}
 .setup-personal input,.setup-personal select{min-height:44px}
 @media (max-width:720px){
-  .auth-card--welcome{grid-template-columns:1fr;gap:var(--space-10);padding:var(--space-12) var(--space-10)}
+  .auth-card--welcome{padding:var(--space-12) var(--space-10)}
+  .auth-stage--welcome{grid-template-columns:1fr;gap:var(--space-10)}
   .auth-welcome-frame{padding:var(--space-4)}
   .auth-welcome-frame .welcome-motif{width:min(46%,160px)}
-  .auth-card--returning{grid-template-columns:1fr}
+  .auth-card--returning .auth-stage--welcome{grid-template-columns:1fr}
   .auth-card--returning .auth-welcome-frame{max-height:30vh}
 }
 
@@ -5336,10 +5351,10 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 .lang-picker{max-width:720px;}
 .lang-picker-search{width:100%;box-sizing:border-box;padding:var(--space-4) var(--space-5);margin:var(--space-4) 0;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);}
 .lang-picker-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--space-3);}
-.lang-picker-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:start;padding:var(--space-4) var(--space-5);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;min-height:44px;}
+.lang-picker-item{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1);text-align:start;padding:var(--space-4) var(--space-5);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;min-height:44px;}
 .lang-picker-item:hover{border-color:var(--border-strong);}
 .lang-picker-item.is-current{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
-.lang-picker-native{font-size:var(--text-title,17px);font-weight:600;line-height:1.5;}
+.lang-picker-native{font-size:var(--text-title);font-weight:600;line-height:1.5;}
 .lang-picker-english{color:var(--text-secondary);font-size:var(--text-sm);}
 .lang-picker-greeting{color:var(--text-secondary);font-size:var(--text-sm);line-height:1.6;}
 .lang-picker-coverage{color:var(--text-tertiary,var(--text-secondary));font-size:var(--text-xs);margin-top:var(--space-2);}

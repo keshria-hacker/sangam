@@ -15,11 +15,12 @@ import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
 import { initDocumentDraftRecovery, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
-import { t } from '../../shared/i18n.js';
 
 console.log('[Module] auth.js loaded');
 
 let elements = {};
+/** P9-FLOW welcome->sign-in stage controls (welcome.js). */
+let _welcomeFlow = null;
 /** @type {AbortController|null} — allows cleanup of popup listeners on re-init */
 let _popupController = null;
 /** @type {Element|null} — stores the element focused before popup opened */
@@ -504,9 +505,14 @@ export async function initializeAuth() {
   elements.authLoadingRetry.classList.add('hidden');
   elements.authOverlay.setAttribute('aria-labelledby', 'authTitle');
   const registering = status.registration_open;
-  // P9-WELCOME: greeting/artwork/language picker before sign-up, so the
-  // first screen already speaks the visitor's language.
-  initWelcomePanel(elements.authForm, { registering });
+  const deviceDetail = window.__sangamDeviceAuthDetail;
+  // P9-FLOW: first screen is pure welcome (artwork, Namaste/shloka,
+  // language, Begin — no fields); click/tap/Enter shows sign-in with
+  // the language carried through. Greeting off = plain sign-in. A
+  // device warning must be seen at once, so it starts at sign-in.
+  _welcomeFlow = initWelcomePanel(elements.authForm, {
+    registering, startAtSignin: Boolean(deviceDetail),
+  });
   const paintAuthWords = () => {
     elements.authTitle.textContent = t(registering ? 'welcome_create_account' : 'welcome_sign_in');
     elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
@@ -531,7 +537,6 @@ export async function initializeAuth() {
   // P7-2b: on a LAN address, pairing is the no-password path in.
   const onLan = !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
   elements.authPairLink?.classList.toggle('hidden', !onLan || registering);
-  const deviceDetail = window.__sangamDeviceAuthDetail;
   if (deviceDetail) {
     const messages = {
       device_revoked: 'This device was revoked on the laptop — pair again from Settings → Devices there.',
@@ -543,10 +548,9 @@ export async function initializeAuth() {
     }
   }
   elements.authForm.classList.remove('hidden');
-  // P9-WELCOME: on narrow screens the artwork/greeting is the first
-  // impression — don't let autofocus scroll straight past it. Desktop
-  // keeps the keyboard-first flow.
-  if (window.innerWidth > 720) elements.authUsername.focus();
+  // Focus lives with the stage (welcome.js): Begin on the welcome
+  // step, username once sign-in shows — never scroll past the art.
+  _welcomeFlow?.present();
 }
 
 /**
@@ -582,6 +586,11 @@ export function setStartApplicationCallback(fn) {
  */
 async function submitAuthForm(event) {
   event.preventDefault();
+  // Enter on the pure-welcome step means "Begin", never a submit.
+  if (elements.authForm.dataset.stage === 'welcome') {
+    _welcomeFlow?.advance();
+    return;
+  }
   const registering = elements.authForm.dataset.mode === 'register';
   const username = elements.authUsername.value.trim();
   const password = elements.authPassword.value;
@@ -648,6 +657,7 @@ async function submitAuthForm(event) {
  */
 function showLoginForm() {
   elements.authForm.classList.remove('hidden');
+  _welcomeFlow?.showSignin();
   elements.authForgotForm.classList.add('hidden');
   elements.authResetForm.classList.add('hidden');
   elements.authForgotError.classList.add('hidden');

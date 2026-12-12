@@ -20,6 +20,13 @@
  * "Welcome greeting" turns the artwork/shloka/greeting off, sign-in is
  * never blocked, and returning users get a brief greeting, not the
  * full ceremony every time.
+ *
+ * P9-FLOW (Abhishek, 2026-12-12): the first screen is pure welcome —
+ * empty chalk scene, artwork, Namaste/shloka, language, one gentle
+ * "Begin", no form fields. Click/tap anywhere sensible (or Enter)
+ * shows sign-in/sign-up with the chosen language carried through;
+ * "Back to welcome" returns. Greeting off = plain sign-in directly.
+ * A live session never sees either step (auth.js goes straight home).
  */
 import { t, setLang, getLang } from '../../shared/i18n.js';
 import { artworkSrcset, artworkUrl } from '../../shared/artwork.js';
@@ -191,7 +198,7 @@ export function diyaLotusSvg() {
  * `root` is the auth <form>; panel markup lives in index.html so the
  * frame is present (and calm) even before JS runs.
  */
-export function initWelcomePanel(root, { registering }) {
+export function initWelcomePanel(root, { registering, startAtSignin = false } = {}) {
   const art = root.querySelector('#authWelcomeArt');
   const greetingEl = root.querySelector('#authWelcomeGreeting');
   const taglineEl = root.querySelector('#authWelcomeTagline');
@@ -267,6 +274,12 @@ export function initWelcomePanel(root, { registering }) {
     }
     const langLabel = root.querySelector('#authWelcomeLangLabel');
     if (langLabel) langLabel.textContent = t('welcome_language');
+    const beginBtn = root.querySelector('#authBegin');
+    if (beginBtn) beginBtn.textContent = t('welcome_begin');
+    const hint = root.querySelector('#authWelcomeHint');
+    if (hint) hint.textContent = t('welcome_tap_hint');
+    const backBtn = root.querySelector('#authBackToWelcome');
+    if (backBtn) backBtn.textContent = `← ${t('welcome_back')}`;
   }
 
   let code = applyWelcomeLang(storedWelcomeLang());
@@ -281,7 +294,83 @@ export function initWelcomePanel(root, { registering }) {
     }));
   });
 
-  return { getLangCode: () => code, render: () => render(code) };
+  // --- P9-FLOW: welcome -> click -> sign-in, and back. ---
+  const welcomeStage = root.querySelector('#authWelcomeStage');
+  const signinStage = root.querySelector('#authSigninStage');
+  const beginBtn = root.querySelector('#authBegin');
+  const backRow = root.querySelector('#authBackRow');
+  const backBtn = root.querySelector('#authBackToWelcome');
+  const overlay = root.closest('#authOverlay');
+  const greetingOn = welcomeGreetingOn();
+  let stage = 'auth';
+
+  function setStage(next, { focus = true } = {}) {
+    stage = next;
+    root.dataset.stage = next;
+    const welcome = next === 'welcome';
+    welcomeStage?.classList.toggle('hidden', !welcome);
+    signinStage?.classList.toggle('hidden', welcome);
+    // Empty chalk scene behind the pure-welcome step only; the plain
+    // (greeting-off) sign-in never fetches it.
+    overlay?.classList.toggle('auth-overlay--welcome-scene', welcome && greetingOn);
+    overlay?.setAttribute('aria-labelledby', welcome ? 'authWelcomeGreeting' : 'authTitle');
+    if (backRow) backRow.classList.toggle('hidden', !greetingOn);
+    // Hidden required fields must not block validation or tab order.
+    for (const el of signinStage?.querySelectorAll('input, button, a[href]') || []) {
+      if ('disabled' in el) el.disabled = welcome;
+    }
+    const shown = welcome ? welcomeStage : signinStage;
+    if (shown && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        && !document.body.hasAttribute('data-reduce-motion')) {
+      shown.classList.remove('auth-stage--enter');
+      void shown.offsetWidth; // restart the gentle fade/rise
+      shown.classList.add('auth-stage--enter');
+    }
+    if (focus) {
+      const target = welcome ? beginBtn : root.querySelector('#authUsername');
+      target?.focus({ preventScroll: welcome });
+    }
+  }
+  const advance = () => { if (stage === 'welcome') setStage('auth'); };
+  const back = () => { if (stage === 'auth' && greetingOn) setStage('welcome'); };
+
+  beginBtn?.addEventListener('click', advance);
+  backBtn?.addEventListener('click', back);
+  // Tap anywhere sensible on the welcome step continues; the language
+  // picker (and its label) stays a picker, never a trap door.
+  welcomeStage?.addEventListener('click', (e) => {
+    if (e.target.closest('select, label, button, a, input')) return;
+    advance();
+  });
+  // Enter continues from anywhere on the welcome step except while
+  // choosing a language (the select keeps its own Enter behaviour).
+  root.addEventListener('keydown', (e) => {
+    if (stage !== 'welcome' || e.key !== 'Enter') return;
+    if (e.target.closest?.('select, button, a')) return;
+    e.preventDefault();
+    advance();
+  });
+
+  // First screen: pure welcome, unless greeting is off (plain sign-in
+  // directly) or auth.js must surface a message on the form at once
+  // (e.g. a revoked paired device) — never trap, never hide a warning.
+  if (greetingOn && !startAtSignin) {
+    setStage('welcome');
+  } else {
+    setStage('auth', { focus: window.innerWidth > 720 });
+  }
+
+  return {
+    getLangCode: () => code,
+    render: () => render(code),
+    advance,
+    back,
+    showSignin: () => setStage('auth'),
+    // auth.js unhides the card after init; focus/animation only take
+    // once it is actually on screen.
+    present: () => setStage(stage, { focus: stage === 'welcome' || window.innerWidth > 720 }),
+    stage: () => stage,
+  };
 }
 
 /** Mirror the Appearance setting to this device so the pre-sign-in

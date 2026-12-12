@@ -627,11 +627,12 @@ if (location.protocol === 'file:') {
     </div>
   </div>
 
-  <!-- Sign-in / register form -->
-  <form class="auth-card auth-card--welcome hidden" id="authForm">
-    <!-- P9-WELCOME: artwork panel — framed painting (Sri Krishna teaching
-         the Bhagavad Gita) is the heart; diya/lotus motif holds the frame
-         until the asset lands (see features/auth/welcome.js). -->
+  <!-- P9-FLOW: two calm steps. First screen is pure welcome (empty chalk
+       scene, framed Krishna artwork, Namaste/shloka, language, one gentle
+       Begin — no form fields). Click/tap/Enter shows sign-in; back returns.
+       Greeting off in Appearance skips straight to the plain sign-in. -->
+  <form class="auth-card auth-card--welcome hidden" id="authForm" data-stage="welcome">
+    <section class="auth-stage auth-stage--welcome" id="authWelcomeStage" aria-labelledby="authWelcomeGreeting">
     <div class="auth-welcome-art" id="authWelcomeArt">
       <figure class="auth-welcome-figure">
         <div class="auth-welcome-frame" id="authWelcomeFrame"></div>
@@ -641,18 +642,24 @@ if (location.protocol === 'file:') {
     </div>
     <div class="auth-welcome-main">
     <p class="auth-welcome-om" aria-hidden="true">ॐ</p>
-    <p class="auth-welcome-greeting" id="authWelcomeGreeting"></p>
+    <p class="auth-welcome-greeting" id="authWelcomeGreeting">नमस्ते · Namaste</p>
+    <p class="auth-welcome-tagline" id="authWelcomeTagline">Sangam means a confluence — many languages, many models, one place.</p>
+    <div class="auth-welcome-langrow">
+      <label for="authWelcomeLang" id="authWelcomeLangLabel">Language</label>
+      <select id="authWelcomeLang" name="welcome_language" aria-label="Language"></select>
+    </div>
+    <button class="auth-submit auth-begin" id="authBegin" type="button">Begin</button>
+    <p class="auth-welcome-hint" id="authWelcomeHint">Tap anywhere or press Enter to continue</p>
+    </div>
+    </section>
+    <section class="auth-stage auth-stage--auth hidden" id="authSigninStage" aria-labelledby="authTitle">
+    <p class="auth-back-row hidden" id="authBackRow"><button type="button" class="auth-link-btn" id="authBackToWelcome">← Back to welcome</button></p>
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
       <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
     </span>
     <p class="auth-kicker" data-i18n="private_workspace">Your private AI workspace</p>
     <h1 id="authTitle">Sign in to Sangam</h1>
     <p id="authDescription">Sign in with your account on this device to pick up your chats.</p>
-    <p class="auth-welcome-tagline" id="authWelcomeTagline">Sangam means a confluence — many languages, many models, one place.</p>
-    <div class="auth-welcome-langrow">
-      <label for="authWelcomeLang" id="authWelcomeLangLabel">Language</label>
-      <select id="authWelcomeLang" name="welcome_language" aria-label="Language"></select>
-    </div>
     <label for="authUsername" data-i18n="username">Username</label>
     <input id="authUsername" name="username" autocomplete="username" minlength="3" required>
     <label for="authPassword" data-i18n="password">Password</label>
@@ -669,7 +676,7 @@ if (location.protocol === 'file:') {
     <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn" data-i18n="forgot_password">Forgot password?</button></p>
     <p class="auth-note" id="authNote" data-i18n="session_on_device">Your session stays on this device.</p>
     <p class="auth-forgot-link hidden" id="authPairLink"><a class="auth-link-btn" href="/pair">Pair this device instead — no password</a></p>
-    </div>
+    </section>
   </form>
 
   <!-- Forgot password form -->
