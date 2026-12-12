@@ -7,7 +7,9 @@ import { showToast, showError } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
-import { initSettingsAccount } from '../../shared/settings_store.js';
+import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';
+import { t } from '../../shared/i18n.js';
+import { initWelcomePanel, markKnownUser, storedWelcomeLang } from './welcome.js';
 import { openSettings } from '../settings/open.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
@@ -461,6 +463,7 @@ export async function initializeAuth() {
     if (response.status !== 401) {
       const { username } = response.data;
       setProfile(username);
+      markKnownUser();
       elements.authOverlay.classList.add('hidden');
       initSettingsAccount(username);
       initDraftRecovery(username);
@@ -480,6 +483,7 @@ export async function initializeAuth() {
       if (response.ok && typeof response.data?.username === 'string' && response.data.username) {
         const { username } = response.data;
         setProfile(username);
+        markKnownUser();
         elements.authOverlay.classList.add('hidden');
         initSettingsAccount(username);
         initDraftRecovery(username);
@@ -500,7 +504,15 @@ export async function initializeAuth() {
   elements.authLoadingRetry.classList.add('hidden');
   elements.authOverlay.setAttribute('aria-labelledby', 'authTitle');
   const registering = status.registration_open;
-  elements.authTitle.textContent = registering ? t('create_account') : t('sign_in');
+  // P9-WELCOME: greeting/artwork/language picker before sign-up, so the
+  // first screen already speaks the visitor's language.
+  initWelcomePanel(elements.authForm, { registering });
+  const paintAuthWords = () => {
+    elements.authTitle.textContent = t(registering ? 'welcome_create_account' : 'welcome_sign_in');
+    elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
+  };
+  elements.authForm.addEventListener('sangam:welcome-lang', paintAuthWords);
+  paintAuthWords();
   elements.authDescription.textContent = registering
     ? 'Create the local account that protects your providers and conversations.'
     : 'Use your local account to access your providers and conversations.';
@@ -514,7 +526,6 @@ export async function initializeAuth() {
   // submit, not discovered from the first failed submit.
   elements.authPasswordRules?.classList.toggle('hidden', !registering);
   elements.authPassword.autocomplete = registering ? 'new-password' : 'current-password';
-  elements.authSubmit.textContent = registering ? t('create_account') : t('sign_in');
   elements.authForm.dataset.mode = registering ? 'register' : 'login';
   elements.authForgotLink.classList.toggle('hidden', registering);
   // P7-2b: on a LAN address, pairing is the no-password path in.
@@ -532,7 +543,10 @@ export async function initializeAuth() {
     }
   }
   elements.authForm.classList.remove('hidden');
-  elements.authUsername.focus();
+  // P9-WELCOME: on narrow screens the artwork/greeting is the first
+  // impression — don't let autofocus scroll straight past it. Desktop
+  // keeps the keyboard-first flow.
+  if (window.innerWidth > 720) elements.authUsername.focus();
 }
 
 /**
@@ -607,8 +621,13 @@ async function submitAuthForm(event) {
 
     localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
     setProfile(data.username);
+    markKnownUser();
     elements.authOverlay.classList.add('hidden');
     initSettingsAccount(data.username);
+    // Carry the welcome language choice into the account when the
+    // settings schema has that option; otherwise it stays stored on
+    // this device until its pack lands (honest, never dropped).
+    setSetting('language', storedWelcomeLang());
     initDraftRecovery(data.username);
     initDocumentDraftRecovery(data.username);
     initTunePresetAccount(data.username);
@@ -620,7 +639,7 @@ async function submitAuthForm(event) {
       [elements.authUsername, elements.authPassword], err.message);
   } finally {
     elements.authSubmit.disabled = false;
-    elements.authSubmit.textContent = registering ? t('create_account') : t('sign_in');
+    elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
   }
 }
 

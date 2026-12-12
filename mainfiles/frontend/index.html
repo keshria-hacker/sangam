@@ -628,13 +628,31 @@ if (location.protocol === 'file:') {
   </div>
 
   <!-- Sign-in / register form -->
-  <form class="auth-card hidden" id="authForm">
+  <form class="auth-card auth-card--welcome hidden" id="authForm">
+    <!-- P9-WELCOME: artwork panel — framed painting (Sri Krishna teaching
+         the Bhagavad Gita) is the heart; diya/lotus motif holds the frame
+         until the asset lands (see features/auth/welcome.js). -->
+    <div class="auth-welcome-art" id="authWelcomeArt">
+      <figure class="auth-welcome-figure">
+        <div class="auth-welcome-frame" id="authWelcomeFrame"></div>
+        <figcaption id="authWelcomeCaption">Sri Krishna teaching the Bhagavad Gita</figcaption>
+      </figure>
+      <div class="auth-welcome-shloka" id="authWelcomeShloka"></div>
+    </div>
+    <div class="auth-welcome-main">
+    <p class="auth-welcome-om" aria-hidden="true">ॐ</p>
+    <p class="auth-welcome-greeting" id="authWelcomeGreeting"></p>
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
       <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
     </span>
     <p class="auth-kicker" data-i18n="private_workspace">Your private AI workspace</p>
     <h1 id="authTitle">Sign in to Sangam</h1>
     <p id="authDescription">Sign in with your account on this device to pick up your chats.</p>
+    <p class="auth-welcome-tagline" id="authWelcomeTagline">Sangam means a confluence — many languages, many models, one place.</p>
+    <div class="auth-welcome-langrow">
+      <label for="authWelcomeLang" id="authWelcomeLangLabel">Language</label>
+      <select id="authWelcomeLang" name="welcome_language" aria-label="Language"></select>
+    </div>
     <label for="authUsername" data-i18n="username">Username</label>
     <input id="authUsername" name="username" autocomplete="username" minlength="3" required>
     <label for="authPassword" data-i18n="password">Password</label>
@@ -651,6 +669,7 @@ if (location.protocol === 'file:') {
     <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn" data-i18n="forgot_password">Forgot password?</button></p>
     <p class="auth-note" id="authNote" data-i18n="session_on_device">Your session stays on this device.</p>
     <p class="auth-forgot-link hidden" id="authPairLink"><a class="auth-link-btn" href="/pair">Pair this device instead — no password</a></p>
+    </div>
   </form>
 
   <!-- Forgot password form -->

@@ -44,6 +44,7 @@ import { renderLanguageSection } from './language_section.js';
 import { t } from '../../shared/i18n.js';
 import { renderShortcutsSection } from './shortcuts.js';
 import { renderThemeTokensSection } from './theme_tokens.js';
+import { renderArtworkSection } from './artwork_section.js';
 import { wireSettingsPortability } from './settings_portability.js';
 import { PRESETS } from '../presets/presets.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
@@ -94,6 +95,9 @@ const CUSTOM_SECTIONS = [
   { id: 'theme-tokens', category: 'appearance', label: 'Appearance', render: renderThemeTokensSection,
     description: 'Colours, corner roundness, preview, saved looks, import and export.',
     terms: 'theme tokens colors accent background radius custom studio preview saved import export' },
+  { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
+    description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
+    terms: 'background artwork chalk scene lotus diya temple devotional hanuman kali saraswati ram krishna wallpaper theme' },
   { id: 'model-catalog', category: 'models', label: 'Model catalog', render: renderModelCatalogSection,
     description: 'Browse connected providers and model capabilities.',
     terms: 'models catalog browse capabilities search available providers' },

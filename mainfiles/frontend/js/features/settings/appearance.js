@@ -12,6 +12,7 @@ import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
 import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
 import { applyI18n, resolveInitialLang, setLang, setLabelOverrides } from '../../shared/i18n.js';
+import { artworkById, backgroundVariant } from '../../shared/artwork.js';
 
 console.log('[Module] settings/appearance.js loaded');
 
@@ -87,10 +88,20 @@ export function applyPreferences() {
   else document.body.style.removeProperty('--font-mono');
   document.body.style.setProperty('--chat-bg-opacity', String(getSetting('chatBackgroundOpacity') ?? 0.35));
   document.body.style.setProperty('--chat-bg-blur', `${Number(getSetting('chatBackgroundBlur')) || 0}px`);
+  // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
+  // fetched only when chosen (this runs after sign-in, never first-load).
+  const art = artworkById(getSetting('chatBackground'));
   const img = String(getSetting('chatBackgroundImage') || '').trim();
-  if (/^(https?:|data:image\/|\/)/.test(img)) {
+  if (art && art.group !== 'welcome') {
+    document.body.style.setProperty('--chat-bg-image', `url("${backgroundVariant(art.id)}")`);
+    document.body.style.setProperty('--chat-bg-position', `${art.focal[0]}% ${art.focal[1]}%`);
+  } else if (/^(https?:|data:image\/|\/)/.test(img)) {
     document.body.style.setProperty('--chat-bg-image', `url("${img.replace(/"/g, '')}")`);
-  } else document.body.style.removeProperty('--chat-bg-image');
+    document.body.style.removeProperty('--chat-bg-position');
+  } else {
+    document.body.style.removeProperty('--chat-bg-image');
+    document.body.style.removeProperty('--chat-bg-position');
+  }
   applyAnnouncementBanner();
   applyPersonalization();
 }
@@ -194,6 +205,7 @@ export function initAppearance() {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (getSetting('theme') === 'system') applyAppearance();
   });
+  window.addEventListener('resize', () => applyPreferences());
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
     applyPreferences();

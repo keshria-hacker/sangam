@@ -3494,6 +3494,59 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-copy-btn:hover{border-color:var(--accent);color:var(--accent)}
 .auth-back-link{margin:0;text-align:center}
 .auth-success{color:var(--success)!important;font-size:var(--text-sm)!important}
+/* P9-WELCOME — artwork is the heart; everything else calm around it.
+   Framed painting panel (4:5 portrait), thin frame + mat, soft shadow.
+   No gradients, no glow. Returning users: smaller frame, no shloka.
+   Greeting off (Appearance): plain 420px sign-in card. */
+.auth-overlay{overflow-y:auto}
+.auth-overlay>*{margin:auto} /* tall welcome card scrolls from its top, never clipped */
+.auth-card--welcome{width:min(100%,980px);display:grid;grid-template-columns:minmax(320px,1.15fr) 1fr;gap:var(--space-14);align-items:start;padding:var(--space-16)}
+.auth-welcome-main{display:flex;flex-direction:column;gap:var(--space-5);min-width:0}
+.auth-welcome-art{display:flex;flex-direction:column;gap:var(--space-8)}
+.auth-welcome-figure{margin:0}
+.auth-welcome-frame{aspect-ratio:3/2;display:flex;align-items:center;justify-content:center;padding:var(--space-10);border:1px solid var(--border);outline:6px solid var(--bg-elevated-2);border-radius:2px;background:var(--surface-raised);box-shadow:var(--shadow-3);color:var(--accent);overflow:hidden}
+.auth-welcome-frame .welcome-motif{width:min(72%,220px);height:auto}
+.auth-welcome-painting{width:100%;height:100%;object-fit:cover;display:block}
+.auth-welcome-figure figcaption{margin-top:var(--space-6);text-align:center;color:var(--text-tertiary);font-size:var(--text-xs);letter-spacing:.02em}
+.auth-welcome-shloka{text-align:center;display:flex;flex-direction:column;gap:var(--space-2)}
+.auth-welcome-shloka p{margin:0}
+.auth-welcome-shloka-dev{color:var(--text-primary);font-size:var(--text-heading);line-height:1.5}
+.auth-welcome-shloka-tr{color:var(--text-tertiary);font-size:var(--text-xs);font-style:italic}
+.auth-welcome-shloka-mean{color:var(--text-secondary);font-size:var(--text-sm);line-height:1.55}
+.auth-welcome-om{margin:0;color:var(--accent);font-size:var(--text-heading);line-height:1}
+.auth-welcome-greeting{margin:0;display:flex;align-items:baseline;gap:var(--space-6);flex-wrap:wrap}
+.auth-welcome-namaste{color:var(--text-primary);font-size:var(--text-display);font-weight:650;letter-spacing:-.01em}
+.auth-welcome-own{color:var(--accent);font-size:var(--text-title)}
+.auth-welcome-tagline{color:var(--text-secondary)}
+.auth-welcome-langrow{display:flex;align-items:center;gap:var(--space-5);margin-top:var(--space-3)}
+.auth-welcome-langrow label{margin:0}
+.auth-welcome-langrow select{flex:1;min-height:44px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--text-primary);padding:var(--space-4) var(--space-5);font:var(--text-body) var(--font-body)}
+.auth-card--welcome input{min-height:44px}
+.auth-card--returning{grid-template-columns:minmax(260px,340px) 1fr;width:min(100%,820px)}
+.auth-card--returning .auth-welcome-shloka,.auth-card--returning .auth-welcome-tagline{display:none}
+.auth-card--plain{grid-template-columns:1fr;width:min(100%,420px)}
+.auth-card--plain .auth-welcome-art,.auth-card--plain .auth-welcome-om,.auth-card--plain .auth-welcome-greeting,.auth-card--plain .auth-welcome-tagline{display:none}
+@keyframes welcomeFlame{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.06)}}
+.welcome-flame{transform-origin:100px 64px;animation:welcomeFlame 3.2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.welcome-flame{animation:none}}
+body[data-reduce-motion] .welcome-flame{animation:none}
+.artwork-group-title{margin:var(--space-10) 0 var(--space-4);font-size:var(--text-body);color:var(--text-primary)}
+.artwork-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--space-5)}
+.artwork-choice{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--text-secondary);font-size:var(--text-meta);cursor:pointer;text-align:left}
+.artwork-choice img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:2px;display:block}
+.artwork-choice[aria-pressed="true"]{border-color:var(--accent);color:var(--text-primary);box-shadow:0 0 0 1px var(--accent)}
+.artwork-choice--none{align-items:center;justify-content:center;min-height:64px}
+.setup-personal{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:end;margin:var(--space-6) 0}
+.setup-personal label{display:flex;flex-direction:column;gap:var(--space-2);font-size:var(--text-meta);font-weight:600;color:var(--text-secondary)}
+.setup-personal input,.setup-personal select{min-height:44px}
+@media (max-width:720px){
+  .auth-card--welcome{grid-template-columns:1fr;gap:var(--space-10);padding:var(--space-12) var(--space-10)}
+  .auth-welcome-frame{padding:var(--space-4)}
+  .auth-welcome-frame .welcome-motif{width:min(46%,160px)}
+  .auth-card--returning{grid-template-columns:1fr}
+  .auth-card--returning .auth-welcome-frame{max-height:30vh}
+}
+
 
 /* ---------- Responsive ---------- */
 @media (max-width:900px){
@@ -4875,6 +4928,11 @@ body[data-pref-chat-background="gradient"] .chat-view::before{background:radial-
 body[data-pref-chat-background="dots"] .chat-view::before{background-image:radial-gradient(var(--border-strong) 1px,transparent 1px);background-size:22px 22px;}
 body[data-pref-chat-background="grid"] .chat-view::before{background-image:linear-gradient(var(--border-soft) 1px,transparent 1px),linear-gradient(90deg,var(--border-soft) 1px,transparent 1px);background-size:28px 28px;}
 body[data-pref-chat-background="image"] .chat-view::before{background-image:var(--chat-bg-image,none);background-size:cover;background-position:center;}
+/* P9-WELCOME artwork backgrounds — hand-drawn chalk, subtle scrim
+   under content, readable in dark and light. Image var is set only
+   after sign-in for the chosen artwork, sized for the viewport. */
+body[data-pref-chat-background^="scene-"] .chat-view::before,
+body[data-pref-chat-background^="god-"] .chat-view::before{background-image:var(--chat-bg-image,none);background-size:cover;background-position:var(--chat-bg-position,center);opacity:calc(var(--chat-bg-opacity) * .55);}
 .announcement-banner{padding:var(--space-4) var(--space-7);font-size:var(--text-sm);text-align:center;background:var(--info-soft);color:var(--text-primary);border-bottom:1px solid var(--border);}
 .announcement-banner[data-type="warning"]{background:var(--warning-soft);}
 .announcement-banner[data-type="success"]{background:var(--success-soft);}

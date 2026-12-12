@@ -83,6 +83,11 @@ export const SETTINGS_SCHEMA = [
     default: '{}', category: 'appearance' },
   { key: 'reduceMotion', label: 'Reduce motion', description: 'Minimize animations.', type: 'boolean',
     default: false, category: 'appearance' },
+  { key: 'welcomeGreeting', label: 'Welcome greeting', description: 'Show the Namaste greeting, artwork and daily shloka on the welcome screen. Turn off for a plain sign-in.', type: 'boolean',
+    default: true, category: 'appearance' },
+  { key: 'welcomeArt', label: 'Welcome artwork', description: 'Artwork in the welcome frame: Sri Krishna teaching the Bhagavad Gita, hand-drawn in dry chalk or oil, or a simple diya motif.', type: 'select',
+    options: [{ v: 'chalk', l: 'Krishna & the Gita — dry chalk' }, { v: 'oil', l: 'Krishna & the Gita — oil' }, { v: 'motif', l: 'Diya motif (simple)' }],
+    default: 'chalk', category: 'appearance' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
@@ -219,7 +224,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'uiScale', label: "UI scale", description: "Scale the whole interface (spacing and icons too), 0.9\u20131.5\u00d7.", type: 'number', default: 1, min: 0.9, max: 1.5, step: 0.05, category: 'appearance' },
   { key: 'customFontFamily', label: "Custom font family", description: "Any installed font name, e.g. Georgia or JetBrains Mono. Empty uses the preset above.", type: 'string', default: '', category: 'appearance' },
   { key: 'monoFontFamily', label: "Code font family", description: "Any installed monospace font name for code. Empty uses the default.", type: 'string', default: '', category: 'appearance' },
-  { key: 'chatBackground', label: "Chat background", description: "Background behind the conversation.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'none', category: 'appearance' },
+  { key: 'chatBackground', label: "Chat background", description: "Hand-drawn chalk artwork behind the conversation. Scenes are the main theme (lotus dawn by default); devotional images are there if you want them. Pick with pictures in Background artwork below.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'scene-lotus-dawn', l: "Lotus at dawn — chalk" }, { v: 'scene-diya', l: "Diya — chalk" }, { v: 'scene-peacock-feather', l: "Peacock feather — chalk" }, { v: 'scene-temple-himalaya', l: "Temple & Himalaya — chalk" }, { v: 'scene-ganga-ghat', l: "Ganga ghat — chalk" }, { v: 'scene-banyan', l: "Banyan tree — chalk" }, { v: 'scene-marigold-bells', l: "Marigold & bells — chalk" }, { v: 'scene-yamuna-flute', l: "Yamuna & flute — chalk" }, { v: 'god-hanuman', l: "Sri Hanuman — chalk" }, { v: 'god-kali', l: "Maa Kali — chalk" }, { v: 'god-saraswati', l: "Maa Saraswati — chalk" }, { v: 'god-shri-ram', l: "Sri Ram — chalk" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'scene-lotus-dawn', category: 'appearance' },
   { key: 'chatBackgroundImage', label: "Chat background image", description: "Image URL used when Chat background is Image.", type: 'string', default: '', category: 'appearance' },
   { key: 'chatBackgroundOpacity', label: "Chat background opacity", description: "How strongly the chat background shows (0\u20131).", type: 'number', default: 0.35, min: 0, max: 1, step: 0.05, category: 'appearance' },
   { key: 'chatBackgroundBlur', label: "Chat background blur", description: "Blur for the chat background image, in pixels.", type: 'number', default: 0, min: 0, max: 24, step: 1, category: 'appearance' },

@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Prepare Sangam artwork variants — perfect sizes for desktop + mobile.
+
+One command (from the repo root, Pillow required):
+
+    python scripts/prepare_artwork.py [--src ~/workspace/sangam-welcome]
+
+Source artwork (originals, never modified) lives in ~/workspace/sangam-welcome/.
+This emits optimized WebP variants into mainfiles/frontend/assets/welcome/
+and regenerates mainfiles/frontend/js/shared/artwork.js (the manifest the
+picker, welcome screen and background applier all read).
+
+Sizing rules (Abhishek, 2026-12-12: remember sizing for Sangam AND mobile,
+convert automatically into perfect format):
+- Welcome artwork: 480 / 768 / 960 px wide (srcset; display ~520 CSS px,
+  mobile ~92vw) — largest variant stays <=200 KB, chalk texture intact.
+- Backgrounds (scenes + devotional): 768 (mobile) / 1280 / 1920 px wide,
+  loaded lazily only when chosen — never in the first-load path.
+- Picker thumbnails: 320 px wide, loading="lazy".
+- No distortion ever: variants keep native aspect; CSS cover-crops with
+  the manifest focal point, so the subject is never cropped out.
+- WebP quality favours the hand-made chalk feeling over aggressive squeeze.
+
+Adding artwork later (Vishnu, Shiv, Ganesh, Durga, Lakshmi, more scenes):
+drop the file in the source folder, add one ARTWORK entry below, re-run.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "mainfiles" / "frontend" / "assets" / "welcome"
+MANIFEST_JS = ROOT / "mainfiles" / "frontend" / "js" / "shared" / "artwork.js"
+
+# id, group, label, source file, focal point % (x, y) for cover crops.
+ARTWORK = [
+    # Welcome heart + alternate.
+    ("welcome-krishna-chalk", "welcome", "Sri Krishna teaching the Bhagavad Gita",
+     "welcome-krishna-gita-chalk.webp", (50, 45)),
+    ("welcome-krishna-oil", "welcome", "Sri Krishna teaching the Bhagavad Gita",
+     "welcome-krishna-gita-oil.webp", (50, 45)),
+    # Scenes — empty chalk backgrounds, the main/default theme.
+    ("scene-lotus-dawn", "scene", "Lotus at dawn", "bg-lotus-dawn-chalk.webp", (50, 72)),
+    ("scene-diya", "scene", "Diya", "bg-diya-chalk.webp", (50, 55)),
+    ("scene-peacock-feather", "scene", "Peacock feather", "bg-peacock-feather-chalk.webp", (50, 50)),
+    ("scene-temple-himalaya", "scene", "Temple & Himalaya", "bg-temple-himalaya-chalk.webp", (50, 55)),
+    ("scene-ganga-ghat", "scene", "Ganga ghat", "bg-ganga-ghat-chalk.webp", (50, 55)),
+    ("scene-banyan", "scene", "Banyan tree", "bg-banyan-chalk.webp", (50, 50)),
+    ("scene-marigold-bells", "scene", "Marigold & bells", "bg-marigold-bells-chalk.webp", (50, 50)),
+    ("scene-yamuna-flute", "scene", "Yamuna & flute", "bg-yamuna-flute-chalk.webp", (50, 55)),
+    # Devotional — God images, secondary option, never the default.
+    ("god-hanuman", "devotional", "Sri Hanuman", "god-hanuman-chalk.webp", (50, 45)),
+    ("god-kali", "devotional", "Maa Kali", "god-kali-chalk.webp", (50, 40)),
+    ("god-saraswati", "devotional", "Maa Saraswati", "god-saraswati-chalk.webp", (50, 40)),
+    ("god-shri-ram", "devotional", "Sri Ram", "god-shri-ram-chalk.webp", (50, 40)),
+]
+
+DEFAULT_BACKGROUND = "scene-lotus-dawn"  # calmest, most readable scene
+
+VARIANTS = {
+    "welcome": [(480, 78), (768, 80), (960, 80)],
+    "scene": [(320, 70), (768, 72), (1280, 72), (1920, 74)],
+    "devotional": [(320, 70), (768, 72), (1280, 72), (1920, 74)],
+}
+
+
+def emit(src_dir: Path) -> list[dict]:
+    OUT.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for art_id, group, label, filename, focal in ARTWORK:
+        src = src_dir / filename
+        if not src.is_file():
+            raise SystemExit(f"missing source artwork: {src}")
+        image = Image.open(src).convert("RGB")
+        widths = []
+        for width, quality in VARIANTS[group]:
+            if width > image.width:
+                continue
+            variant = image.copy()
+            variant.thumbnail((width, width * 4), Image.LANCZOS)
+            out = OUT / f"{art_id}-{width}.webp"
+            variant.save(out, "WEBP", quality=quality, method=6)
+            widths.append(width)
+            rows.append({"id": art_id, "width": variant.width,
+                         "height": variant.height, "kb": out.stat().st_size // 1024,
+                         "file": out.name})
+        print(f"{art_id}: {image.width}x{image.height} -> {widths}")
+    return rows
+
+
+def write_manifest(rows: list[dict]) -> None:
+    widths = {}
+    for r in rows:
+        widths.setdefault(r["id"], []).append(r["width"])
+    entries = ",\n".join(
+        "  { id: %s, group: %s, label: %s, focal: [%d, %d], widths: %s }"
+        % (json.dumps(a), json.dumps(g), json.dumps(label), fx, fy,
+           json.dumps(widths.get(a, [])))
+        for a, g, label, _f, (fx, fy) in ARTWORK)
+    MANIFEST_JS.write_text(f'''/**
+ * Artwork manifest — GENERATED by scripts/prepare_artwork.py.
+ * Do not edit by hand: add the source file to ~/workspace/sangam-welcome/,
+ * add one ARTWORK entry in the script, re-run it. New scenes/devotional
+ * images then appear in the picker with perfect desktop+mobile variants.
+ *
+ * Groups: "welcome" (the framed heart), "scene" (empty chalk backgrounds,
+ * the main theme — {DEFAULT_BACKGROUND} is the default), "devotional"
+ * (God images, a secondary choice, never the default).
+ */
+export const ARTWORK = [
+{entries},
+];
+
+export const DEFAULT_BACKGROUND = '{DEFAULT_BACKGROUND}';
+
+export function artworkById(id) {{
+  return ARTWORK.find((a) => a.id === id) || null;
+}}
+
+/** Variant URL for a display width (responsive, no distortion). */
+export function artworkUrl(id, width) {{
+  return `assets/welcome/${{id}}-${{width}}.webp`;
+}}
+
+export function artworkSrcset(id, widths) {{
+  return widths.map((w) => `${{artworkUrl(id, w)}} ${{w}}w`).join(', ');
+}}
+
+/** Perfect background variant for this viewport (mobile gets 768,
+ *  desktop 1280, large/retina 1920) — fetched only when chosen. */
+export function backgroundVariant(id) {{
+  const art = artworkById(id);
+  const widths = (art?.widths || [768]).filter((w) => w >= 768);
+  const need = Math.ceil(window.innerWidth * (window.devicePixelRatio || 1));
+  const width = widths.find((w) => w >= need) || widths[widths.length - 1];
+  return artworkUrl(id, width);
+}}
+''', encoding="utf-8")
+    print(f"manifest -> {MANIFEST_JS.relative_to(ROOT)}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--src", default=str(Path.home() / "workspace" / "sangam-welcome"))
+    args = parser.parse_args()
+    rows = emit(Path(args.src).expanduser())
+    write_manifest(rows)
+    print(json.dumps(rows, indent=1))
+
+
+if __name__ == "__main__":
+    main()
