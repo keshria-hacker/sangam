@@ -3225,7 +3225,7 @@ Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 **1202 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120 → 1135 → 1163 → 1172 → 1177 → 1185 → 1202, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **107 route
 modules**, **176 tables**, **56 Alembic revisions** (single head
-`p8life1a2b3c`), **376 test files**, **146 frontend JS modules**,
+`p8life1a2b3c`), **377 test files**, **146 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 31 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,

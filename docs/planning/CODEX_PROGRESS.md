@@ -5152,3 +5152,8 @@ Scoped/quarantined/quote-backed memory, project memory, summary/audit/check/swee
 ## Phase 8 P8-LIFE-1 — life/workflow/publish/i18n (2026-12-12; HEAD `c7f14552`)
 
 Evidence `~/workspace/sangam-phase8/evidence/P8-LIFE-1.md`. Alembic rerun 3 passed; routes 1202, tables 176, Alembic 56. Counts 729/4/0.
+
+
+## Phase 8 P8-DESIGN-1 — canvas-first design (2026-12-12; HEAD `5afaed93`)
+
+Evidence `~/workspace/sangam-phase8/evidence/P8-DESIGN-1.md`. Merged 18 passed. Counts 729/4/0.
