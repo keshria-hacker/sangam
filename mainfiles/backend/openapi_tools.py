@@ -38,6 +38,8 @@ import socket
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
 
+from .http_client import async_client  # P9-PERF: shared SSL context
+
 MAX_SPEC_BYTES = 2_000_000
 MAX_OPERATIONS = 200
 MAX_RESPONSE_BYTES = 1_000_000
@@ -293,7 +295,7 @@ async def fetch_spec(url: str, *, allow_private: bool = False) -> Any:
     import httpx  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
     validate_tool_url(url, allow_private=allow_private)
     try:
-        async with httpx.AsyncClient(timeout=FETCH_TIMEOUT, trust_env=False,
+        async with async_client(timeout=FETCH_TIMEOUT, trust_env=False,
                                      follow_redirects=False) as client, client.stream(
                 "GET", url,
                 headers={"Accept": "application/json, application/yaml, text/yaml",
@@ -385,7 +387,7 @@ async def call_operation(server: Any, operation: dict,  # noqa: PLR0912, PLR0915
             query[server.auth_name or "api_key"] = secret
 
     try:
-        async with httpx.AsyncClient(timeout=CALL_TIMEOUT, trust_env=False,
+        async with async_client(timeout=CALL_TIMEOUT, trust_env=False,
                                      follow_redirects=False) as client, client.stream(
                 operation["method"], url, params=query or None,
                 headers=headers,

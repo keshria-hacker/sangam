@@ -74,6 +74,7 @@ from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
     run_crawl,
 )
 from ..database import get_db
+from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..knowledge_graph import build_knowledge_graph
 from ..memory import list_memories
 from ..models import Chat, UploadedFile as UserFile

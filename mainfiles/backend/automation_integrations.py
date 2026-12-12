@@ -44,6 +44,7 @@ from sqlalchemy import LargeBinary, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import AsyncSessionLocal, Base
+from .http_client import async_client  # P9-PERF: shared SSL context
 from .security import decrypt_field, encrypt_field
 
 logger = logging.getLogger("sangam.automation_integrations")
@@ -235,9 +236,8 @@ async def _http_post_default(url: str, json_body: dict,
     failed attempt). The URL is never logged here — for Slack it is
     the credential.
     """
-    import httpx
 
-    async with httpx.AsyncClient(
+    async with async_client(
             timeout=POST_TIMEOUT_SECONDS) as client:
         response = await client.post(
             url, json=json_body, headers=headers or {})

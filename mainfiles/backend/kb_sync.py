@@ -53,6 +53,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
 from .document import PLAIN_TEXT_EXTENSIONS, extract_text
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 # D-P338-5 — pathological-path guards.
 MAX_FILES_PER_SYNC = 1000
@@ -897,7 +898,7 @@ async def _github_get(path: str, token: str, *, accept: str):
     from .ingest_url import BodyTooLarge, read_capped  # noqa: PLC0415
 
     try:
-        async with httpx.AsyncClient(timeout=http_fetch_timeout(),
+        async with async_client(timeout=http_fetch_timeout(),
                                      follow_redirects=False) as client, \
                 client.stream("GET", f"{GITHUB_API_BASE}{path}",
                               headers=headers) as resp:

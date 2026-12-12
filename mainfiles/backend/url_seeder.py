@@ -15,6 +15,8 @@ import re
 from urllib.parse import urlparse
 from xml.etree import ElementTree
 
+from .http_client import async_client  # P9-PERF: shared SSL context
+
 MAX_SITEMAPS = 10
 MAX_URLS = 1000
 MAX_BODY = 2_000_000

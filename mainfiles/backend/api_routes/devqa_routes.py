@@ -21,7 +21,6 @@ import shutil
 import sqlite3
 from datetime import datetime, UTC
 
-import httpx
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -29,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
+from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..jsonutil import loads_or
 from ..models import Workflow, WorkflowRun
 from ..qa import devqa
@@ -364,7 +364,7 @@ async def platform_check_service(service_id: str, user=Depends(get_current_user)
             # trust_env=False: a health probe of a local service must never
             # be routed through an egress proxy (and proxy env parsing
             # must not break the probe).
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False,
+            async with async_client(timeout=10.0, follow_redirects=False,
                                          trust_env=False) as client:
                 resp = await client.get(row["url"], headers={"User-Agent": "Sangam-health/1.0"})
             latency = round((time.monotonic() - start) * 1000, 1)

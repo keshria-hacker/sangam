@@ -16,6 +16,8 @@ from asyncio.subprocess import Process
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..http_client import async_client  # P9-PERF: shared SSL context
+
 logger = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -145,7 +147,7 @@ class MCPClient:
             import httpx  # noqa: PLC0415 - optional dependency, imported only for HTTP transport
         except ImportError as e:
             raise MCPError("httpx is required for the HTTP/SSE MCP transport") from e
-        self._http = httpx.AsyncClient(timeout=self.timeout, headers=self.headers)
+        self._http = async_client(timeout=self.timeout, headers=self.headers)
 
     # ------------------------------------------------------------------ close
     async def close(self) -> None:

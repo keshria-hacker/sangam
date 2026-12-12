@@ -38,6 +38,7 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from .http_client import sync_client  # P9-PERF: shared SSL context
 from .voice_engine import is_local_url, normalize_base_url
 
 #: Provider-job poll cadence / ceiling. Tests shrink these.
@@ -159,7 +160,7 @@ def _headers(cfg: GenConfig) -> dict:
 def _client(transport=None):
     import httpx  # noqa: PLC0415 — lazy: same pattern as voice/image engines
 
-    return httpx.Client(timeout=120, follow_redirects=False,
+    return sync_client(timeout=120, follow_redirects=False,
                         transport=transport)
 
 

@@ -33,6 +33,7 @@ import socket
 from urllib.parse import urlparse
 
 from .config import http_fetch_timeout, settings
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 MAX_BODY_BYTES = 2_000_000
 # SG-0591 (D-CQ-5): the fetch timeout's single home is
@@ -80,7 +81,7 @@ async def get_capped(url: str, *, max_bytes: int,
     import httpx
 
     validate_url(url)
-    async with httpx.AsyncClient(
+    async with async_client(
             timeout=timeout if timeout is not None else http_fetch_timeout(),
             follow_redirects=False) as client, client.stream(
             "GET", url, headers=headers or {}) as resp:

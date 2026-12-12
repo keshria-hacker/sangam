@@ -16,7 +16,6 @@ from fastapi.responses import JSONResponse
 
 # --- Structured Logging (loguru) ---
 from loguru import logger
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from .api import public_router
 from .api import router as api_router
@@ -33,13 +32,20 @@ from .ratelimit import RateLimitMiddleware
 from .security import EncryptionError
 from .skills.api_skills import router as skills_router
 
-# Configure loguru for production-ready structured logs
+# Configure loguru for production-ready structured logs.
+# P9-PERF: enqueue=True moves formatting + sink I/O to loguru's
+# writer thread. Synchronous sinks put two formatted INFO lines
+# (stdout colourised + file) on every request's critical path —
+# measured ~10-16 ms CPU/request on the Phase 9 VM, the single
+# largest per-request cost in the stack. Log content, levels,
+# rotation and redaction are unchanged; only who formats changes.
 logger.remove()
 logger.add(
     sys.stdout,
     format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>",
     level="INFO",
     colorize=True,
+    enqueue=True,
 )
 # Also log to file with rotation for persistence
 logger.add(
@@ -49,6 +55,7 @@ logger.add(
     compression="gz",
     format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line} - {message}",
     level="DEBUG",
+    enqueue=True,
 )
 
 # SG-0543/SG-0582 (decision D-S2): redact secrets + machine-pattern PII at
@@ -146,16 +153,104 @@ def _warm_included_routers(app: FastAPI) -> int:
     return warmed
 
 
-class RequestLoggingMiddleware(BaseHTTPMiddleware):
-    """Log every request/response with timing and request ID for traceability."""
+class RequestLoggingMiddleware:
+    """Log every request/response with timing and request ID for traceability.
+
+    P9-PERF: pure ASGI (was BaseHTTPMiddleware, whose task group +
+    memory streams buffered every streaming body — SSE included —
+    and cost ~1 ms CPU/request/layer on the Phase 9 VM). Log lines,
+    headers and the 500 envelope are unchanged; ``X-Process-Time``
+    now measures to response start instead of to the buffered
+    response object. ``dispatch`` remains for direct unit tests.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = (scope.get("state") or {}).get(
+            "request_id") or uuid.uuid4().hex[:12]
+        method = scope.get("method", "")
+        path = scope.get("path", "")
+        client = (scope.get("client") or ("unknown",))[0]
+        start_time = time.perf_counter()
+        # P9-PERF: started at DEBUG (file sink only). The completed
+        # line carries every field plus status/duration; two INFO
+        # lines per request doubled log formatting + I/O for no
+        # extra signal except hung-request forensics, which the
+        # DEBUG file line preserves.
+        logger.debug(
+            "Request started | method={method} path={path} request_id={request_id} client={client}",
+            method=method, path=path, request_id=request_id, client=client,
+        )
+        started = False
+
+        async def send_with_headers(message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                process_time = time.perf_counter() - start_time
+                logger.info(
+                    "Request completed | method={method} path={path} request_id={request_id} status={status} duration_ms={duration_ms:.2f}",
+                    method=method, path=path, request_id=request_id,
+                    status=message["status"],
+                    duration_ms=process_time * 1000,
+                )
+                headers = [
+                    (k, v) for k, v in message.get("headers", [])
+                    if k.lower() not in (
+                        b"x-request-id", b"x-process-time",
+                        b"x-content-type-options", b"x-xss-protection")
+                ]
+                present = {k.lower() for k, _v in headers}
+                headers += [
+                    (b"x-request-id", request_id.encode("latin-1")),
+                    (b"x-process-time", f"{process_time:.4f}".encode()),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-xss-protection", b"1; mode=block"),
+                ]
+                if b"x-frame-options" not in present:
+                    headers.append((b"x-frame-options", b"DENY"))
+                if b"referrer-policy" not in present:
+                    headers.append(
+                        (b"referrer-policy", b"strict-origin-when-cross-origin"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_headers)
+        except Exception:
+            process_time = time.perf_counter() - start_time
+            logger.exception(
+                "Request failed | method={method} path={path} request_id={request_id} duration_ms={duration_ms:.2f}",
+                method=method, path=path, request_id=request_id,
+                duration_ms=process_time * 1000,
+            )
+            if started:
+                raise
+            # D-STAB7-2: the 500 body comes from the single error
+            # constructor (http_error_body), like every other error
+            # body — the legacy "detail" key plus the pinned envelope,
+            # with request_id/correlation_id as documented aliases.
+            from .contracts import http_error_body
+
+            response = JSONResponse(
+                status_code=500,
+                content=http_error_body(500, "Internal server error",
+                                        correlation_id=request_id),
+            )
+            await response(scope, receive, send)
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Use request ID from RequestIDMiddleware (already in request.state)
         request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:12])
         start_time = time.perf_counter()
 
-        # Log incoming request
-        logger.info(
+        # Log incoming request (DEBUG: see __call__)
+        logger.debug(
             "Request started | method={method} path={path} request_id={request_id} client={client}",
             method=request.method,
             path=request.url.path,
@@ -207,35 +302,22 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
 _FRONTEND_DIR = BASE_DIR / "frontend"
 
 
-def _frontend_file_response(rel_path: str):
+def _frontend_file_response(rel_path: str, request: Request | None = None):
     """Serve one frontend file (or the SPA index) — P7-2b same-origin.
 
-    Path traversal is refused by resolving inside the frontend tree.
-    index.html is no-store (updates visible on reload, pair page
-    never stale); other assets get a short cache the service worker's
-    network-first strategy overrides when online."""
-    from fastapi.responses import FileResponse
+    Delegates to frontend_static (shared with LanGateMiddleware's
+    fast path, P9-PERF gzip); a missing asset is an honest 404."""
+    from .frontend_static import static_file_response
 
-    candidate = (_FRONTEND_DIR / rel_path).resolve()
-    try:
-        candidate.relative_to(_FRONTEND_DIR.resolve())
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Not found") from None
-    if not candidate.is_file():
-        # SPA fallback for extensionless browser paths; a missing
-        # asset (with an extension) is an honest 404.
-        if "." in candidate.name:
-            raise HTTPException(status_code=404, detail="Not found")
-        candidate = _FRONTEND_DIR / "index.html"
-    headers = {}
-    if candidate.name == "index.html":
-        headers["Cache-Control"] = "no-store"
-    elif candidate.name == "sw.js":
-        headers["Cache-Control"] = "no-cache"
-        headers["Service-Worker-Allowed"] = "/"
-    else:
-        headers["Cache-Control"] = "public, max-age=3600"
-    return FileResponse(candidate, headers=headers)
+    response = static_file_response(
+        rel_path,
+        accept_encoding=request.headers.get("accept-encoding") if request else None,
+        if_none_match=request.headers.get("if-none-match") if request else None,
+        query_string=request.url.query if request else "",
+    )
+    if response is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return response
 
 
 def create_app() -> FastAPI:
@@ -529,6 +611,12 @@ def create_app() -> FastAPI:
             logger.warning(f"MCP shutdown skipped: {exc}")
         logger.info("Application shutdown")
 
+    # P9-PERF: exact-match route cache (see route_match_cache.py).
+    # Guarded/idempotent; stock matching if FastAPI internals move.
+    from .route_match_cache import install_route_match_cache
+
+    install_route_match_cache()
+
     app = FastAPI(
         title=settings.APP_NAME,
         debug=settings.DEBUG,
@@ -540,40 +628,68 @@ def create_app() -> FastAPI:
     ]
 
     # Add security headers (applied to every response)
-    class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-        async def dispatch(self, request: Request, call_next: Callable) -> Response:
-            response = await call_next(request)
+    class SecurityHeadersMiddleware:
+        """P9-PERF: pure ASGI (was BaseHTTPMiddleware); same headers.
 
-            # Content Security Policy - strict but allows inline scripts/styles for SPA
-            # 'unsafe-eval' needed for some JS frameworks; 'unsafe-inline' for inline event handlers/styles
-            response.headers.setdefault("Content-Security-Policy", (
-                "default-src 'self'; "
-                "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; "
-                "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
-                "img-src 'self' data: blob:; "
-                "font-src 'self' data:; "
-                "connect-src " + _csp_connect + "; "
-                "object-src 'none'; "
-                "frame-ancestors 'none'; "
-                "base-uri 'self'; "
-                "form-action 'self'"
-            ))
+        The CSP string is built once at app creation instead of on
+        every response. ``setdefault`` headers are only added when
+        absent; forced headers replace any existing value, exactly
+        as the ``response.headers[...] = ...`` assignments did.
+        """
 
-            # Additional security headers
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers.setdefault("X-Frame-Options", "DENY")
-            response.headers["X-XSS-Protection"] = "1; mode=block"
-            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-            response.headers["Permissions-Policy"] = (
-                "accelerometer=(), camera=(), geolocation=(self), gyroscope=(), "
-                "magnetometer=(), microphone=(), payment=(), usb=()"
-            )
+        _CSP = (
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; "
+            "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+            "img-src 'self' data: blob:; "
+            "font-src 'self' data:; "
+            "connect-src " + _csp_connect + "; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'; "
+            "form-action 'self'"
+        ).encode("latin-1")
 
-            # HSTS - only in production
-            if settings.ENV == "production":
-                response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
+        def __init__(self, app) -> None:
+            self.app = app
 
-            return response
+        async def __call__(self, scope, receive, send) -> None:
+            if scope["type"] != "http":
+                await self.app(scope, receive, send)
+                return
+
+            async def send_with_headers(message) -> None:
+                if message["type"] == "http.response.start":
+                    forced = {
+                        b"x-content-type-options": b"nosniff",
+                        b"x-xss-protection": b"1; mode=block",
+                        b"permissions-policy": (
+                            b"accelerometer=(), camera=(), geolocation=(self), "
+                            b"gyroscope=(), magnetometer=(), microphone=(), "
+                            b"payment=(), usb=()"),
+                    }
+                    # HSTS - only in production
+                    if settings.ENV == "production":
+                        forced[b"strict-transport-security"] = (
+                            b"max-age=31536000; includeSubDomains; preload")
+                    headers = [
+                        (k, v) for k, v in message.get("headers", [])
+                        if k.lower() not in forced
+                    ]
+                    present = {k.lower() for k, _v in headers}
+                    headers += list(forced.items())
+                    if b"content-security-policy" not in present:
+                        headers.append((b"content-security-policy", self._CSP))
+                    if b"x-frame-options" not in present:
+                        headers.append((b"x-frame-options", b"DENY"))
+                    if b"referrer-policy" not in present:
+                        headers.append(
+                            (b"referrer-policy",
+                             b"strict-origin-when-cross-origin"))
+                    message = {**message, "headers": headers}
+                await send(message)
+
+            await self.app(scope, receive, send_with_headers)
 
     # Request logging middleware (innermost - runs SECOND on request, after request_id is set)
     app.add_middleware(RequestLoggingMiddleware)
@@ -693,20 +809,35 @@ def create_app() -> FastAPI:
                                     correlation_id=correlation_id_for(request)),
         )
 
-    # Add CSRF validation middleware (after CORS, before protected routes)
-    @app.middleware("http")
-    async def csrf_middleware(request: Request, call_next):
-        try:
-            await verify_csrf(request)
-        except HTTPException as exc:
-            from .contracts import correlation_id_for, http_error_body
+    # Add CSRF validation middleware (after CORS, before protected routes).
+    # P9-PERF: pure ASGI (was @app.middleware("http") = BaseHTTPMiddleware).
+    # verify_csrf reads only method/path/headers/cookies, so a
+    # body-less Request(scope) is exact; stack position is unchanged.
+    class CsrfMiddleware:
+        def __init__(self, app) -> None:
+            self.app = app
 
-            return JSONResponse(
-                status_code=exc.status_code,
-                content=http_error_body(exc.status_code, exc.detail,
-                                        correlation_id=correlation_id_for(request)),
-            )
-        return await call_next(request)
+        async def __call__(self, scope, receive, send) -> None:
+            if scope["type"] != "http":
+                await self.app(scope, receive, send)
+                return
+            request = Request(scope)
+            try:
+                await verify_csrf(request)
+            except HTTPException as exc:
+                from .contracts import correlation_id_for, http_error_body
+
+                response = JSONResponse(
+                    status_code=exc.status_code,
+                    content=http_error_body(
+                        exc.status_code, exc.detail,
+                        correlation_id=correlation_id_for(request)),
+                )
+                await response(scope, receive, send)
+                return
+            await self.app(scope, receive, send)
+
+    app.add_middleware(CsrfMiddleware)
 
 
     # D-P4-E4-1: /health and / are registered BEFORE the included
@@ -796,7 +927,7 @@ def create_app() -> FastAPI:
         # phone opens http://<lan-ip>:8001/). Browsers get the SPA;
         # API clients (Accept without text/html) keep the JSON info.
         if "text/html" in (request.headers.get("accept") or ""):
-            return _frontend_file_response("index.html")
+            return _frontend_file_response("index.html", request)
         return {"app": settings.APP_NAME, "status": "running", "docs": "/docs"}
 
     # Public endpoints first (no auth required)
@@ -837,8 +968,8 @@ def create_app() -> FastAPI:
     # unknown /api paths still 404 as JSON. SPA fallback serves
     # index.html (no-store) for browser paths like /pair.
     @app.get("/pair")
-    async def pair_page():
-        return _frontend_file_response("index.html")
+    async def pair_page(request: Request):
+        return _frontend_file_response("index.html", request)
 
     # Unknown /api paths are 404 JSON for every method, not 405 from
     # the GET SPA fallback below (P7-19 surfaces milestone).
@@ -853,7 +984,7 @@ def create_app() -> FastAPI:
         if full_path.startswith(("api/", "api")) and (
                 full_path == "api" or full_path.startswith("api/")):
             raise HTTPException(status_code=404, detail="Not found")
-        return _frontend_file_response(full_path)
+        return _frontend_file_response(full_path, request)
 
     return app
 

@@ -55,6 +55,7 @@ import httpx
 
 from . import model_fit
 from .config import settings
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 # ------------------------------------------------------------------- specs
 
@@ -371,7 +372,7 @@ async def _probe_one(spec: dict, hardware: dict, timeout: float = 2.5) -> dict:
     models_url = (f"{base}/api/tags" if spec["kind"] == "ollama"
                   else f"{base}/models")
     try:
-        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+        async with async_client(timeout=timeout, trust_env=False) as client:
             resp = await client.get(models_url)
             resp.raise_for_status()
             models = _parse_models(spec, resp.json())
@@ -499,7 +500,7 @@ def recommend_hf_file(files: list[dict]) -> dict | None:
 async def inspect_hf_repo(repo: str, hardware: dict) -> dict:
     repo = validate_repo(repo)
     url = f"{hf_base()}/api/models/{quote(repo, safe='/')}"
-    async with httpx.AsyncClient(timeout=20, follow_redirects=True,
+    async with async_client(timeout=20, follow_redirects=True,
                                  trust_env=not _is_local_url(hf_base())) as client:
         resp = await client.get(url, params={"blobs": "true"}, headers=_hf_headers())
         if resp.status_code == 404:
@@ -753,7 +754,7 @@ class LlamaServerManager:
                 status["health"] = "exited"
                 return status
             try:
-                async with httpx.AsyncClient(timeout=2, trust_env=False) as client:
+                async with async_client(timeout=2, trust_env=False) as client:
                     resp = await client.get(
                         f"http://127.0.0.1:{status['port']}/health")
                     if resp.status_code < 400:

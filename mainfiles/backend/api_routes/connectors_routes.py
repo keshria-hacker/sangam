@@ -57,6 +57,7 @@ from ..connectors import (
 from ..connector_backends import has_live_backend as _has_live_backend
 from ..contracts import redact_error_message
 from ..database import get_db
+from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..models import ProviderKey
 from .common import router
 
@@ -178,7 +179,7 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     from ..config import http_fetch_timeout
 
     try:
-        async with httpx.AsyncClient(timeout=http_fetch_timeout(),
+        async with async_client(timeout=http_fetch_timeout(),
                                      follow_redirects=False) as client:
             if name == "notion":
                 # Notion: HTTP Basic client auth + JSON body.

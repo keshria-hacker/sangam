@@ -51,6 +51,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from backend.research.pipeline_upgrade import extract_schema as _extract_schema
 
 from .database import Base
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 DEFAULT_MAX_DEPTH = 2
 DEFAULT_MAX_PAGES = 20
@@ -378,7 +379,7 @@ async def fetch_page_http(
         try:
             from .ingest_url import BodyTooLarge, read_capped
 
-            async with httpx.AsyncClient(
+            async with async_client(
                 timeout=httpx.Timeout(8.0, connect=5.0),
                 follow_redirects=False,
             ) as client, client.stream(
@@ -398,7 +399,7 @@ async def fetch_page_http(
     from .ingest_url import BodyTooLarge, read_capped
 
     try:
-        async with httpx.AsyncClient(
+        async with async_client(
             timeout=http_fetch_timeout(),
             follow_redirects=False,
         ) as client, client.stream(

@@ -47,6 +47,7 @@ from .. import local_engines as _le
 from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
+from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..model_fit import (
     CATALOGUE,
     ModelBenchmark,
@@ -102,7 +103,7 @@ async def _probe_ollama() -> dict:
     """Is the local Ollama server answering? Plain HTTP probe only —
     never starts Ollama, never guesses."""
     try:
-        async with httpx.AsyncClient(timeout=3) as client:
+        async with async_client(timeout=3) as client:
             resp = await client.get(f"{_ollama_base()}/api/tags")
             resp.raise_for_status()
             tags = resp.json().get("models") or []
@@ -615,7 +616,7 @@ async def local_serve(engine: str, payload: LocalServeIn,
             detail=f"{label} is not applicable on this machine. {hint}")
     started = time.monotonic()
     try:
-        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+        async with async_client(timeout=30, trust_env=False) as client:
             resp = await client.get(f"{base}/models")
             resp.raise_for_status()
             models = [m.get("id") for m in resp.json().get("data") or []
@@ -635,7 +636,7 @@ async def local_serve(engine: str, payload: LocalServeIn,
             detail=f"{label} is not serving {model!r} "
                    f"(loaded: {', '.join(models[:5])}).")
     try:
-        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+        async with async_client(timeout=30, trust_env=False) as client:
             chat = await client.post(f"{base}/chat/completions", json={
                 "model": model,
                 "messages": [{"role": "user", "content": "Say hello in one short sentence."}],

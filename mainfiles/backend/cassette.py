@@ -73,6 +73,8 @@ from urllib.parse import parse_qsl, urlparse
 import httpx
 import yaml
 
+from .http_client import async_client  # P9-PERF: shared SSL context
+
 logger = logging.getLogger(__name__)
 
 CASSETTE_VERSION = 1
@@ -430,6 +432,6 @@ def cassette_async_client(directory: Path | str | None = None,
     """
     mode = mode or cassette_mode()
     if mode == "off" or directory is None:
-        return httpx.AsyncClient(timeout=timeout, **kwargs)
+        return async_client(timeout=timeout, **kwargs)
     transport = CassetteTransport(directory, mode=mode, upstream=upstream)
-    return httpx.AsyncClient(transport=transport, timeout=timeout, **kwargs)
+    return async_client(transport=transport, timeout=timeout, **kwargs)

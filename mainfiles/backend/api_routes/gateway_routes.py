@@ -19,6 +19,7 @@ from .. import llm
 from ..auth import get_current_user
 from ..contracts import redact_error_message
 from ..database import get_db
+from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..models import ProviderKey
 from ..provider_keys import (
     audit_provider_key,
@@ -67,8 +68,7 @@ async def gateway_status(
     model_count = 0
     if has_key:
         try:
-            import httpx
-            async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
+            async with async_client(timeout=5.0, follow_redirects=False) as client:
                 r = await client.get(
                     f"{endpoint}/models",
                     headers={"Authorization": f"Bearer {api_key}"},

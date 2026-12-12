@@ -50,3 +50,14 @@ def async_client(**kwargs: Any) -> httpx.AsyncClient:
     """``httpx.AsyncClient`` without the per-client CA-bundle reload."""
     kwargs.setdefault("verify", shared_ssl_context())
     return httpx.AsyncClient(**kwargs)
+
+
+def sync_client(**kwargs: Any) -> httpx.Client:
+    """``httpx.Client`` without the per-client CA-bundle reload (P9-PERF).
+
+    Same shared context as :func:`async_client`; the synchronous
+    call sites (media/image engines, connector backends) paid the
+    same reload per construction.
+    """
+    kwargs.setdefault("verify", shared_ssl_context())
+    return httpx.Client(**kwargs)

@@ -22,6 +22,8 @@ import time
 from typing import Any
 from urllib.parse import quote
 
+from .http_client import sync_client  # P9-PERF: shared SSL context
+
 MAX_BODY_CHARS = 100_000
 MAX_RESULTS = 25
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/#-]{0,199}$")
@@ -35,10 +37,9 @@ class BackendError(Exception):
 
 
 def _client():
-    import httpx
 
     transport = TRANSPORT_FACTORY() if TRANSPORT_FACTORY else None
-    return httpx.Client(timeout=15.0, follow_redirects=False, transport=transport)
+    return sync_client(timeout=15.0, follow_redirects=False, transport=transport)
 
 
 def _request(method: str, url: str, token: str, **kw: Any) -> Any:

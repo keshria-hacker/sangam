@@ -34,6 +34,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from ..http_client import sync_client  # P9-PERF: shared SSL context
+
 logger = logging.getLogger(__name__)
 
 
@@ -577,10 +579,9 @@ class ComfyUIEngine:
         import time as _time
         import uuid as _uuid
 
-        import httpx
         width, height = _parse_size(size)
         images: list[GeneratedImage] = []
-        with httpx.Client(timeout=60) as client:
+        with sync_client(timeout=60) as client:
             try:
                 checkpoint = self._checkpoint(client, base)
             except RuntimeError:

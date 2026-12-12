@@ -90,6 +90,7 @@ import asyncio
 import json
 import json as _json
 
+from .http_client import async_client  # P9-PERF: shared SSL context
 from .jsonutil import loads_or
 import os
 import re
@@ -748,7 +749,7 @@ async def _run_node(
         seen: set[str] = set()
         queue: list[tuple[str, int]] = [(start, 0)]
         pages: list[dict] = []
-        async with httpx.AsyncClient(timeout=http_fetch_timeout(), follow_redirects=False) as client:
+        async with async_client(timeout=http_fetch_timeout(), follow_redirects=False) as client:
             while queue and len(pages) < max_pages:
                 url, depth = queue.pop(0)
                 if url in seen:

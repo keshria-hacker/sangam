@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 
 from .config import http_fetch_timeout, settings
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 
 @dataclass
@@ -202,7 +203,7 @@ def _search_client(*, timeout: httpx.Timeout) -> httpx.AsyncClient:
     ``_outbound_proxy``), CA bundle from the standard env vars (see
     ``_search_verify``). Search only contacts public search hosts, so
     ignoring ``no_proxy`` bypasses here is inert."""
-    return httpx.AsyncClient(timeout=timeout, trust_env=False,
+    return async_client(timeout=timeout, trust_env=False,
                              proxy=_outbound_proxy(), verify=_search_verify())
 
 

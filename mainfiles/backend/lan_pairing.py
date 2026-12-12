@@ -540,7 +540,16 @@ class LanGateMiddleware:
                 accept = dict(scope.get("headers") or []).get(b"accept", b"").decode(
                     "latin-1", "ignore")
                 if path != "/" or "text/html" in accept:
-                    response = _static_response(path.lstrip("/") or "index.html")
+                    req_headers = dict(scope.get("headers") or [])
+                    response = _static_response(
+                        path.lstrip("/") or "index.html",
+                        accept_encoding=req_headers.get(
+                            b"accept-encoding", b"").decode("latin-1", "ignore"),
+                        if_none_match=req_headers.get(
+                            b"if-none-match", b"").decode("latin-1", "ignore"),
+                        query_string=(scope.get("query_string") or b"").decode(
+                            "latin-1", "ignore"),
+                    )
                     if response is not None:
                         await response(scope, receive, send)
                         return
@@ -581,37 +590,36 @@ class LanGateMiddleware:
 _FRONTEND_DIR = BASE_DIR / "frontend"
 _STATIC_PASSTHROUGH = ("/api", "/v1", "/docs", "/redoc", "/openapi.json", "/health", "/mcp")
 
+_INDEX_CSP = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+    "font-src 'self' data:; connect-src 'self' ws: wss:; "
+    "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; "
+    "form-action 'self'")
 
-def _static_response(rel_path: str):
-    """FileResponse for a frontend path, or None (SPA fallback rules
-    mirror main._frontend_file_response)."""
-    from fastapi.responses import FileResponse
 
-    candidate = (_FRONTEND_DIR / rel_path).resolve()
-    try:
-        candidate.relative_to(_FRONTEND_DIR.resolve())
-    except ValueError:
-        return None
-    if not candidate.is_file():
-        if "." in candidate.name:
-            return None
-        candidate = _FRONTEND_DIR / "index.html"
-        if not candidate.is_file():
-            return None
-    if candidate.name == "index.html":
-        headers = {"Cache-Control": "no-store"}
-    elif candidate.name == "sw.js":
-        headers = {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}
-    else:
-        headers = {"Cache-Control": "public, max-age=3600"}
-    if candidate.name == "index.html":
-        headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-            "font-src 'self' data:; connect-src 'self' ws: wss:; "
-            "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; "
-            "form-action 'self'")
-        headers["X-Frame-Options"] = "DENY"
-    headers["X-Content-Type-Options"] = "nosniff"
-    headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    return FileResponse(candidate, headers=headers)
+def _static_response(rel_path: str, *, accept_encoding: str | None = None,
+                     if_none_match: str | None = None,
+                     query_string: str = ""):
+    """Frontend file response, or None (SPA fallback rules mirror
+    main._frontend_file_response; P9-PERF shared gzip implementation
+    in frontend_static). This fast path bypasses the inner
+    middleware stack, so the security headers it would have added
+    are set here explicitly."""
+    from .frontend_static import static_file_response
+
+    extra = {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+    }
+    response = static_file_response(
+        rel_path, accept_encoding=accept_encoding,
+        if_none_match=if_none_match, query_string=query_string,
+        extra_headers=extra)
+    if response is not None and (
+            rel_path in ("index.html", "") or "." not in rel_path.rsplit("/", 1)[-1]):
+        # SPA document: the CSP/frame headers the bypassed
+        # SecurityHeadersMiddleware would have set.
+        response.headers.setdefault("Content-Security-Policy", _INDEX_CSP)
+        response.headers.setdefault("X-Frame-Options", "DENY")
+    return response

@@ -31,7 +31,8 @@ import re
 import uuid
 from typing import Any
 
-import httpx
+
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 MAX_SUBGRAPH_DEPTH = 4
 MAX_EXTERNAL_NODES = 200
@@ -406,7 +407,7 @@ def validate_external_prompt(prompt: Any) -> dict:
 
 
 def _client(transport: Any = None):
-    return httpx.AsyncClient(timeout=10.0, follow_redirects=False,
+    return async_client(timeout=10.0, follow_redirects=False,
                              transport=transport)
 
 

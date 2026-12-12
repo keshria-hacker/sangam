@@ -21,6 +21,8 @@ import json
 import time
 import uuid
 
+from .http_client import async_client  # P9-PERF: shared SSL context
+
 
 class JupyterError(RuntimeError):
     pass
@@ -82,7 +84,7 @@ async def run_jupyter(code: str, timeout_s: int = 10) -> dict:
     started = time.monotonic()
     kernel_id = None
     try:
-        async with httpx.AsyncClient(timeout=15, headers=headers) as client:
+        async with async_client(timeout=15, headers=headers) as client:
             resp = await client.post(f"{base}/api/kernels",
                                      json={"name": "python3"})
             if resp.status_code in (401, 403):
