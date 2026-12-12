@@ -97,11 +97,16 @@ def test_caldav_report_drops_cross_origin_hrefs():
         "http://169.254.169.254/latest/meta-data/",           # SSRF target
         "https://cal.example.com@attacker.example.net/x.ics",  # userinfo trick
     ), base)
-    hrefs = [o["href"] for o in out]
+    # Merged P9 contract (STRESS flagged+reported, BACKEND origin pin):
+    # cross-origin objects are returned flagged so sync reports them
+    # honestly; they are never stored or credentialed.
+    hrefs = [o["href"] for o in out if not o.get("cross_origin")]
     assert hrefs == [
         "https://cal.example.com/dav/calendars/user/main/a.ics",
         "https://cal.example.com/dav/calendars/user/main/b.ics",
     ]
+    flagged = [o["href"] for o in out if o.get("cross_origin")]
+    assert len(flagged) == 3
 
 
 def test_caldav_same_origin_helper():
