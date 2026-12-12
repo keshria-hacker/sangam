@@ -532,7 +532,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 141 modules total (verified by
+feature owns its own DOM, state, and logic. 142 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1389,7 +1389,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 141 frontend JS files (1 `app.js` + 3 `core/` + 102 `features/` + 28 `shared/` + 7
+all 142 frontend JS files (1 `app.js` + 3 `core/` + 102 `features/` + 29 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -3143,11 +3143,11 @@ Counts stay **729/4/0**; local only, no push. Measured at P7-19b
 **1120 `/api` routes** (§13.2 rows, 904 → 1057 → 1082 → 1093 → 1099 → 1109 → 1120, 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **103 route
 modules**, **163 tables**, **52 Alembic revisions** (single head
-`p8big1a2b3c4`), **369 test files**, **141 frontend JS modules**,
+`p8big1a2b3c4`), **370 test files**, **142 frontend JS modules**,
 27 feature tabs, Work 10 sections, Create 9 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 30 custom sections. P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
-frontend 141/141, fresh-DB 30/30, isolated gates/Alembic/drift/
+frontend 142/142, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
 here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
 deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill

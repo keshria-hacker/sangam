@@ -7,6 +7,7 @@
 
 ### Phase 8 — Close the gaps + UI perfection (2026-12-12; in progress)
 
+- **P8-UI-2 (`b5fbd9b3`):** inside-tab perfection — shared surface layer: one-line explanations + Show details, one main button per panel, duplicate titles removed, designed empty/loading states, calm panel system, mobile task-first. Verified 50-surface Chromium before/after (hint prose −25%, primary above fold 22→39/50), frontend 142/142, slop 0 FAIL.
 - **P8-CODE-1 (`310b106f`):** code-agent depth — typed git tools, Ask/Plan/Bypass modes, workspace explorer/preview/diff with secret guard, worktree task isolation, monorepo scope, review guarantee gate, commit/PR helpers. Routes 1109→1120; verified merged 14 passed + drift 2 passed, Chromium probe 4/4.
 - **P8-CHAT-1 (`31dcf378`):** chat perfection — formatting toolbar, reply versions/edit/restore, side chat, multi-model tabs, txt/PDF/folder export, URL params, citation paragraphs, run-code-block, shortcuts, sampling defaults, avatar photo. Routes 1099→1109; verified merged 20 passed.
 - **P8-PREF-1 (`9416748b`):** Personalization page — variables, task wording, folder defaults, button words, sanitized custom CSS, Urdu RTL foundation, browser voice settings, search provider choice, engine homes, my-data export/import, opt-in coarse location. Routes 1093→1099; verified merged 12 passed.

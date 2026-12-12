@@ -5117,3 +5117,8 @@ Format toolbar, versions/edit/restore, side+multi ask, exports, URL params, cita
 ## Phase 8 P8-CODE-1 — code-agent depth (2026-12-12; HEAD `310b106f`)
 
 Typed git tools, Ask/Plan/Bypass, workspace explorer/preview/diff (secret guard), worktree isolation pinning all tools, monorepo scope, review guarantee gate, commit/PR helpers. Evidence `~/workspace/sangam-phase8/evidence/P8-CODE-1.md` (120 C11 items dispositioned). Merged 14 passed + drift 2 passed; probe 4/4; routes 1120, test files 369. Counts 729/4/0.
+
+
+## Phase 8 P8-UI-2 — inside-tab perfection (2026-12-12; HEAD `b5fbd9b3`)
+
+Shared surface layer: one-line prose + Show details, one primary per panel, duplicate titles gone, designed empty/loading, panel system, mobile task-first. Evidence `~/workspace/sangam-phase8/evidence/P8-UI-2.md` (50-surface Chromium before/after, 0 errors). Merged 6+2 passed; frontend 142/142, slop 0 FAIL, test files 370. Counts 729/4/0.

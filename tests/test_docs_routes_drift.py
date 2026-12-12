@@ -525,7 +525,7 @@ def test_ia_counts_match_architecture():
         # (Profile & password + Retrieval tuning), frontend_js_files
         # 134 -> 137 (composer triggers/ghost + preferences section).
         "settings_custom_sections": 30,
-        "frontend_js_files": 141,
+        "frontend_js_files": 142,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
