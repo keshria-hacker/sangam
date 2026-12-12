@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -33,7 +33,7 @@
 - Web search augmentation (DuckDuckGo out of the box, Tavily/Brave optional). DuckDuckGo tries the Lite POST first and falls back to the HTML endpoint (`html.duckduckgo.com/html/`, `result__a` + `uddg` redirect decoding) when Lite hangs, fails, or returns no parseable results, with a 10-minute per-process cooldown skipping Lite after a Lite failure; search errors chain the cause and name host + kind + status per endpoint attempted (never the query). The search client is proxy-safe (`trust_env=False` + explicit proxy — httpx 0.27.2 cannot parse `[::1]`/`[fd8b:…]` `no_proxy` entries) and honours the standard CA-bundle env vars (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`) as its TLS trust store; it sends browser navigation headers (no `br` — httpx cannot decode brotli) and retries DuckDuckGo's bot-check page (up to 3 attempts, backoff 1 s / 2 s) instead of reporting it as "no results" (OPT-6, 2026-12-08; measured live: research jobs that failed every run now complete with 8 sources / 8 learnings).
 - In-app API key management (no server restarts)
 - Conversation history with bucketed date grouping + rolling cross-session summaries
-- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: all 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 12 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 58 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
+- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: all 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 12 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 94 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
 - Paper / Ink theme system (light / dark / system / high contrast) — monochrome design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #96501A (5.38:1 on paper; the earlier #B8651B was 3.79:1 and failed), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
@@ -164,8 +164,8 @@
 │   │   ├── js/
 │   │   │   ├── app.js          # Main bootstrap
 │   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 27 modules (http, markdown, settings_store, i18n, terminal, …)
-│   │   │   └── features/       # 96 files in 34 feature areas (agents, knowledge, create, …)
+│   │   │   ├── shared/         # 31 modules (http, markdown, settings_store, i18n, terminal, …)
+│   │   │   └── ├── features/       # 113 files in 37 feature areas (agents, knowledge, create, …)
 │   │   ├── assets/logo.png     # Sangam brand logo
 │   │   └── package.json        # {"type": "module"} for node --check
 │   ├── config/
@@ -174,7 +174,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (347 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (403 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -226,7 +226,7 @@ The lifespan handler runs on startup:
 
 On shutdown it terminates an auto-started Ollama child process and closes the rate-limit store.
 
-Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart is slower (deferred imports land there, 2.5–4.2 s vs 1.5 s) — the expected trade. One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged at 1,294. Deferred route registration remains not done: the remaining import cost is the breadth itself (110 route modules, 590 pydantic models, 180 SQLAlchemy tables), and deferring it would move the cost to the first request rather than remove it.
+Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart is slower (deferred imports land there, 2.5–4.2 s vs 1.5 s) — the expected trade. One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged by the cache (1,294 on the P10-PERF branch base; 1,300 after the Phase 10 Wave 1 merges). Deferred route registration remains not done: the remaining import cost is the breadth itself (110 route modules, 590 pydantic models, 180 SQLAlchemy tables), and deferring it would move the cost to the first request rather than remove it.
 
 #### Robustness: corrupt database-stored JSON (stabilisation batch 6, 2026-12-06)
 
@@ -268,7 +268,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 109 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 110 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
@@ -510,7 +510,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | Top-level destination | Opens | Contains |
 |-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
-| **Work** | `work.*` | 10 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Quality & checks. |
+| **Work** | `work.*` | 11 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Automations (P9-EXIST), Quality & checks. |
 | **Create** | `create.*` | 10 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More; P10-DESIGN added Poster): Documents, Image, Voice, Design, Poster, Media, Data, Diagrams, Writing, Motion. |
 | **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
 | **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
@@ -542,7 +542,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 152 modules total (verified by
+feature owns its own DOM, state, and logic. 155 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -564,12 +564,12 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 131 settings) |
+| `settings_schema.js` | Typed settings schema (12 categories, 133 settings) |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
 | `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
 | `focus_trap.js` | Focus trap utility for modals (a11y) |
-| `i18n.js` | `t()` + `setLang()` — English + Hindi UI strings |
+| `i18n.js` | `t()` + `setLang()` — all 22 scheduled Indian languages in the picker (12 + English full core catalogue, 10 core packs with English fallback; further i18n held by owner) |
 
 **Features** (`js/features/`):
 | Module | Responsibility |
@@ -1357,7 +1357,7 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (391 test files: unit,
+The test suite is a single unified tree at `tests/` (403 test files: unit,
 `integration/`, `e2e/`, `manual/`). Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
@@ -1399,7 +1399,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 146 frontend JS files (1 `app.js` + 3 `core/` + 106 `features/` + 29 `shared/` + 7
+all 155 frontend JS files (1 `app.js` + 3 `core/` + 113 `features/` + 31 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -3206,7 +3206,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3336,21 +3336,18 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-13 at Phase 9 close (`scripts/count_docs_numbers.py` +
-live-route walk):
-**1300 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1, P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2), 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **110 route
+2026-12-13 at Phase 10 Wave 1 close, HEAD `13fd0ac4`
+(`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
+1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
+**1300 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2), 0 stale; `/v1/*`
+gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
 `p8agent2a2b3`), **403 test files**, **155 frontend JS modules**,
-28 feature tabs, Work 11 sections, Create 9 sub-views, Knowledge 12,
-2026-12-13 at Phase 10 P10-DESIGN (`scripts/count_docs_numbers.py` +
-live-route walk; Phase 9 close was 1294 routes / 109 modules / 397 test
-files / 151 JS / 28 tabs / Create 9):
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **110 route
-modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **398 test files**, **152 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
-Library 5, Settings 12 categories × 33 custom sections, 133 schema settings. P7-19 part B
+Library 5, Settings 12 categories × 33 custom sections, 133 schema
+settings, 62 agent tools, 44 automation step types. (Historical
+P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
 preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
@@ -3365,7 +3362,7 @@ I18N/WELCOME/FLOW/EXIST/AUTO/AGENT-LIVE/FIX; milestone at `a9d5d81c`
 6,073 passed-equivalent, delta-verified at close: smoke 155, tabs 406,
 fresh-DB 31/31, sweep 52/52+8/8). Welcome-first chalk Krishna artwork,
 paper theme, empty-scene backgrounds default / devotional secondary,
-all 22 scheduled languages (13 full packs; further i18n held by owner),
+all 22 scheduled languages (12 + English full core catalogue, 10 core packs; further i18n held by owner),
 n8n-class automation builder (ideas only), agent-does-everything-live
 (48 tools, any model), non-AI completeness. No packaging — Sangam runs
 from code. Phase 10 P10-AGENT deepens agent-live to **62 tools**: every
@@ -3391,12 +3388,12 @@ history), continue-on-error and error-branch wires
 plain-language gallery (category + needs-AI flag; templates and
 imports start paused/manual), bundle export scrubbing literal
 credentials + plain-JSON import. n8n mechanisms ideas only (A122).
-Counts stay **729/4/0**; local only, no push. Measured at consolidation
-(base `6ede22c9`, `scripts/count_docs_numbers.py` + live-route walk):
-**1082 `/api` routes** (§13.2 rows, pin 1057 → 1082 at P7-19 milestone, 25 added, 0 stale;
-modules**, **158 tables**, **50 Alembic revisions** (single head
-`p717a1b2c3d4`), **362 test files**, **137 frontend JS modules**,
-Library 5, Settings 12 categories × 29 custom sections. P7-18 (new
+Counts stay **729/4/0**; local only, no push. (Historical, measured at
+the Phase 7 consolidation, base `6ede22c9`: **1082 `/api` routes**,
+**158 tables**, **50 Alembic revisions** (single head `p717a1b2c3d4`),
+**362 test files**, **137 frontend JS modules**, Library 5, Settings
+12 categories × 29 custom sections — superseded by the Phase 10 Wave 1
+shape above.) P7-18 (new
 ideas: Proof/Egress ledgers, calibrated abstention extension,
 self-improvement loop) landed at `4120a6a0`. P7-19 milestone suite
 (part A, reconciled 16 isolated sections, 362 files exactly once):

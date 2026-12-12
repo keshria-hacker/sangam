@@ -5370,3 +5370,21 @@ Interleaved A/B (5 pairs): import CPU 5.35→4.32 s (−19%), RSS
 off/on, routes 1,294 unchanged. Tests: new 8, neighbours 28, auth
 88, smoke 154/0/1, tabs 368/0. Deferred registration not done (moves cost to
 first request). Counts 729/4/0, local only.
+
+## Phase 10 P10-DOCS — docs accuracy after Wave 1 (2026-12-13; branch `p10-docs`)
+
+Re-measured every current number at HEAD `13fd0ac4` (1,300 routes /
+110 modules / 180 tables / 61 Alembic / 403 test files / 155 JS /
+29 tabs / Create 10 / 62 tools / 44 step types) and fixed stale
+claims in README, ARCHITECTURE (incl. de-garbling the interleaved
+§15 snapshots), CHANGELOG (Phase 10 headings consolidated),
+ALL_IN_ONE_COVERAGE (rows 8/12/26/31/84; row 84 → shipped, pin
+60/22/3; Phase 10 addendum), OPERATOR_RUNBOOK, DESIGN (Paper
+default, density wired), UI_SIMPLIFICATION, REPO_COVERAGE,
+STUDIO_AUDIT, AUDIT_2026-10-26, TEST_EVIDENCE. i18n corrected to
+12 scheduled + English full / 10 core, held. Flagged decisions
+(voice cloning/FaceSwap/analytics/OS tweaking) stated as
+not-built-awaiting-owner. A122 extension credited
+(THIRD_PARTY_NOTICES Phase 10 row; register 35→44 step types).
+No dead links; `docs/interface.png` unreferenced, left in place.
+Counts 729/4/0, local only, coordinator merges.

@@ -5,22 +5,22 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
-### Phase 10 — Existence depth (2026-12-13; in progress)
+### Phase 10 — Existence depth + automation/agent depth + cold start (2026-12-13; in progress)
+
+Wave 1 merged shape (HEAD `13fd0ac4`, measured): 1,300 `/api` routes,
+110 route modules, 180 tables, 61 Alembic revisions, 403 test files,
+155 frontend JS modules, 29 feature tabs, Create 10 sub-views,
+62 agent tools, 44 automation step types. Per-batch route counts below
+are branch-base counts. Counts stay 729/4/0; i18n held; flagged
+decisions (voice cloning/FaceSwap/own-app analytics/OS tweaking) not built.
 
 - **P10-SHEET:** spreadsheet grid + formulas — editable grid in Create › Documents (keyboard navigation, copy/paste, fill handle and fill down/right, insert/delete rows and columns with formulas following, column widths), a safe formula engine (SUM/AVERAGE/MIN/MAX/COUNT/IF/ROUND and more, cross-sheet references, honest error values, no code evaluation), number/currency (₹)/percent/date formats, multiple sheets, undo, and CSV/Excel import + export round-trip (Excel keeps real formulas). Older CSV spreadsheets open as workbooks. Works fully without AI. Counts stay 729/4/0.
 - **P10-AGENT:** agent-live coverage + reliability — 48→62 tools (all artifact types incl. spreadsheet/slides/chart/react/figure, get/update/delete existing work, automation on/off, projects/goals/tasks; +2 routes DELETE goal/task for real Undo, 1,296 routes); approval-gate consistency (every delete + automation on/off waits for Allow, like publish/spend; email still no send tool); weaker-model robustness (malformed directive/argument repair, compact fallback instruction, one bounded repair round, retry-teaching validation errors, id-tools offered with list companion); undo descriptor for every mutating tool (delete/restore/honest cannot-undo) + elapsed progress on long runs; tool-necessity eval +16 cases (94). Mock/fixture evidence only, no live-provider claim. Counts 729/4/0.
-### Phase 10 — Deepen (2026-12-13; in progress)
-
 - **P10-AUTO:** automation builder depth — 10 new steps (clean up a list, date/time, list/add-to file, my calendar, find notes, my inbox, email draft that never sends, add/list tasks; 44 engine types), retry with exponential backoff + attempt history, continue-on-error and rescue-path wires (only if it fails / only if it works), run-history step inspection + re-run from a step, 16 plain-language templates (category + works-without-AI label; templates/imports start paused), export scrubbing literal credentials and plain-JSON import. Hand-building needs no AI; AI drafting still never auto-activates. Routes 1294→1295. Counts stay 729/4/0.
-### Phase 10 — Existence gaps (2026-12-13; in progress)
-
 - **P10-SLIDES (`c2ffc0d5`):** drag slide editor — slide list (add/duplicate/delete/drag-reorder), 16:9 canvas with draggable/resizable text, picture and shape blocks, 6 layouts, paper/chalkboard/plain looks, speaker notes, Present mode (keyboard + fullscreen). Deck is validated JSON in the existing owner-scoped slides artifact (old markdown decks convert on open); PowerPoint/PDF export is positioned with notes, other formats use the deck's markdown form. Fully usable without AI.
-### Phase 10 — existence gaps (2026-12-13; in progress)
-
 - **P10-DESIGN:** Create → Poster — make a poster by hand, no AI needed: poster/social/print sizes + custom, text/shape/picture layers (your files or Sangam chalk artwork), drag/resize/turn, layer list, undo/redo, starter layouts, save/load with version history, download PNG (1×/2×) or SVG. The agent can create posters too, editable by hand afterwards.
-### Phase 10 — existence depth + refinement (2026-12-13; in progress)
-
 - **P10-PERF:** cold start — shared pydantic TypeAdapter per distinct route-field definition (2,836 fields, 817 distinct; auth header field was rebuilt 1,179×) + typed-signature cache, guarded with kill switch; import CPU 5.35→4.32 s (−19%), RSS −4.8 MB, spawn-to-health 6.34→5.52 s, OpenAPI byte-identical, routes unchanged.
+- **P10-DOCS:** docs accuracy audit after Wave 1 — every current number re-measured (1,300 routes / 110 modules / 180 tables / 29 tabs / Create 10 / 155 JS / 403 test files / 62 tools / 44 step types) and stale claims fixed across README, ARCHITECTURE (incl. the interleaved §15 snapshot paragraphs), capability map (row 84 reclassified shipped, counts 60/22/3, Phase 10 addendum), runbook and design docs; i18n packs corrected to 12 scheduled + English full / 10 core (held); flagged decisions stated as not-built-awaiting-owner, not exclusions; A122 extension credited in THIRD_PARTY_NOTICES. No dead links found; `docs/interface.png` is unreferenced. Counts stay 729/4/0.
 
 ### Phase 9 — Refine more (2026-12-12/13; complete)
 
@@ -33,7 +33,7 @@
 - **P9-EXIST (`f989b0ea`):** documents/diagrams/automation without AI — export PDF/Word/Excel/PowerPoint, spreadsheet/slides, diagram builder, human coding.
 - **P9-FLOW (`fad54941`):** pure welcome first → click → login/sign-up → home.
 - **P9-WELCOME (`58db0a63`):** chalk Krishna Gita welcome, paper theme, empty-scene backgrounds default, devotional secondary, responsive artwork pipeline.
-- **P9-I18N (`b10d6c10`):** all 22 scheduled languages, 13 full packs (further i18n held by owner).
+- **P9-I18N (`b10d6c10`):** all 22 scheduled languages — 12 + English full core catalogue, 10 core packs (further i18n held by owner).
 - **P9-DOCS (`a9d5d81c`):** documentation accuracy vs measured tree.
 - **P9-FUNC (`4cbb8dcc`):** 2,290 controls swept; dead controls fixed.
 - **P9-PERF (`3383ddb8`):** route-match cache, pure-ASGI middleware, static gzip/ETag incl. phone/LAN path, pricing cache; health 18.5→0.75 ms CPU/req, first-load wire −72%, gateway turn 709→96 ms.

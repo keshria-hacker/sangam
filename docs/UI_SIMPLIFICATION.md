@@ -5,6 +5,8 @@
 > **Refresh (2026-12-11, Phase 6 P6-E):** counts in the status note above have moved again — Settings 12 categories × **24** custom sections, Knowledge **12** sections, **25** feature tabs, frontend modules **124**, latest milestone suite **5,619 passed-equivalent / 112 skipped** (Phase 5 P5-D; Phase 6 milestone pending). The Oct-26 record below stays historical.
 >
 > **Refresh (2026-12-12, Phase 9 P9-DOCS):** Settings 12 categories × **31** custom sections, **27** feature tabs, frontend modules **146**, plain-language labels (Activity, Saved outputs, Quality & checks, Tool servers, Appearance), Phase 8 milestone **5,944 passed-equivalent**. The Oct-26 record below stays historical.
+>
+> **Refresh (2026-12-13, Phase 10 P10-DOCS):** Settings 12 categories × **33** custom sections, **29** feature tabs (Automations + Poster), Create **10** sub-views, frontend modules **155**, Phase 9 milestone **6,073 passed-equivalent**. The Oct-26 record below stays historical.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new

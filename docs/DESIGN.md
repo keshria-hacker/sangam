@@ -8,7 +8,7 @@
 
 ## Design Tokens
 
-All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the shared scale, `[data-theme="light"]` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark). Four modes: Dark, Light, System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`) — `mainfiles/frontend/js/features/settings/appearance.js`, setting `theme`, default Dark. The header toggle cycles all four in stored-value order with a toast naming the new theme.
+All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the shared scale, `[data-theme="light"]` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark). Four modes: Dark, Light, System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`) — `mainfiles/frontend/js/features/settings/appearance.js`, setting `theme`, default Paper (light, Phase 9 P9-WELCOME). The header toggle cycles all four in stored-value order with a toast naming the new theme.
 
 ### Overridable tokens (41, Phase 2D FIN-1)
 
@@ -44,7 +44,7 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber �
 - Font scale: 9px to 32px (whole numbers only) — `--text-micro:9px` … `--text-display:24px`, `--text-hero:32px` (`style.css:53-63`)
 - `--font-mono`: Monospace for code
 - System font stack for UI
-- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density comfortable / compact — the setting is stored and applied as `body[data-density]`, but no stylesheet rule reads the attribute yet, so the two steps do not change spacing today (D-FIN9-F-2). A third Roomy step was planned (D-FIN-6) but not implemented in Phase 2D — carried as an open item, not silently dropped. No line-height choice exists yet either (plan §2.1 "if trivial in FIN-2, else carried" — carried, D-FIN-2-7: it needs a new setting + density interplay); code theme auto / github / github-dark (auto follows the effective theme)
+- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density compact / comfortable / roomy — three wired steps applied app-wide via `body[data-density]` (Phase 8/9; the Phase 2D stored-but-unconsumed note is superseded). No line-height choice exists yet either (plan §2.1 "if trivial in FIN-2, else carried" — carried, D-FIN-2-7: it needs a new setting + density interplay); code theme auto / github / github-dark (auto follows the effective theme)
 
 ### Spacing & Radii
 - **2px grid, not 8px:** `--space-N` = N×2px (`--space-1:2px`, `style.css:75`; `--space-16:32px`). The Oct "Consistent 8px grid" line was wrong after the token migration.
