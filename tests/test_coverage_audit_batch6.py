@@ -83,4 +83,7 @@ def test_batch6_coverage_table_accounts_for_85_repos():
     # the helpers (knowledge_routes imports run_crawl from crawl_job.py,
     # which calls score_url / url_allowed_by_filters / parse_links /
     # robots_allowed). Counts were 58/24/3 at the Oct-26 write time.
-    assert shipped == 59 and native == 23 and excluded == 3
+    # P10-DOCS (2026-12-13): row 84 decision-shape native-equivalent ->
+    # shipped (typed decisions + calibrated abstention, Phase 3 P3-68);
+    # pin moves 59/23/3 -> 60/22/3 with the doc correction.
+    assert shipped == 60 and native == 22 and excluded == 3

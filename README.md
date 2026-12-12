@@ -34,8 +34,9 @@ the tooling around them. Everything lives behind one browser-style tab system:
   no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*,
   *Activity*, *Saved outputs*, *Security*, *Engineering*, *Calendar*, *Email*,
   *Quality & checks*, *Documents*, *Diagrams*, *Image*, *Voice*,
-  *Design*, *Media*, *Multi-step media*, *Data*, *Files*, *Research*, *Projects*,
-  *Models*, *Skills*, *Tool servers*, *Extensions*, *Prompts*, *Reference* (27 feature tabs) — each one
+  *Design*, *Poster*, *Video & audio*, *Multi-step media*, *Data*, *Files*, *Research*, *Projects*,
+  *Models*, *Skills*, *Tool servers*, *Extensions*, *Prompts*, *Reference*,
+  *Automations* (29 feature tabs) — each one
   directly, mounted once, state surviving switches. Plus destination pages (Overview, Work,
   Create, Knowledge, Library, Settings) when you want to browse the whole area.
 - **"+" new-tab picker** groups all features by destination, plus destination pages.
@@ -48,8 +49,9 @@ OpenAI-compatible gateway.
 > Honest scope: local-first, with owner-scoped local accounts. Multi-tenant RBAC, OAuth/SCIM, horizontal
 > scaling and public-internet exposure are not design goals today.
 > See [`docs/ALL_IN_ONE_COVERAGE.md`](docs/ALL_IN_ONE_COVERAGE.md) for the verified
-> capability map, including deliberate exclusions (voice cloning, autonomous
-> exploitation, AI-detection evasion — never built).
+> capability map. Autonomous exploitation and AI-detection evasion are never
+> built; voice cloning, FaceSwap, own-app analytics and OS tweaking are not
+> built and stay flagged for the owner's decision.
 
 Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
 [development history](docs/planning/CODEX_PROGRESS.md#working-history) links the
@@ -62,13 +64,13 @@ research, implementation checkpoints, test results, and current handoff.
 | Area | What you get |
 |------|--------------|
 | **Chat** | Token streaming, attachments, RAG, web search, prompt quality controls, per-message writing checks, natural rewrite, Council mode, model compare & Arena, routes/combos |
-| **Agents** | Custom agents with tools, approval policies, cost budgets; multi-agent teams with live per-expert streaming, steering, async approvals; debate mode |
+| **Agents** | Custom agents with tools, approval policies, cost budgets; multi-agent teams with live per-expert streaming, steering, async approvals; debate mode. In chat, any capable model can drive Sangam live through 62 tools (create/read/update/delete your work, automations on/off, projects/goals/tasks) with visible activity, undo, and an approval gate on deletes/publish/spend — email has no send tool |
 | **Code** | Agentic coding (write/edit/run with approvals), TDD mode, deferred approvals, per-run workspace sandbox with verify-style exit gate, code map + BM25 symbol search |
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
 | **Projects** | Separate Chat defaults, memory, linked sources, reusable reply Documents, milestones and resume checkpoints. Version 2 snapshots carry saved source text and project plans. |
-| **Create** | Documents with version history, typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing) |
-| **Workflows** | DAG canvas, typed node catalogue, `human_input` pause/resume, variable-pool validation, cycle detection, retries, dead letters, replay |
+| **Create** | Documents with version history, a spreadsheet grid with formulas (CSV/Excel round-trip), a drag slide editor with Present mode, a poster canvas you design by hand, typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
+| **Workflows** | Plain-language automation builder: 44 step types, DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
 | **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
 | **One Sangam key** | Add provider/local keys once inside Sangam, then use one Sangam key + base URL from other tools: OpenAI-compatible `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, Anthropic-shaped `/v1/messages` (+ `count_tokens`) and Gemini-shaped `/v1beta/models…`, over Sangam models/agents/combos/aliases, budget-checked |
@@ -105,13 +107,26 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 | Output validation | `POST /api/output/validate` | No — API only |
 
 Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
-live real-time voice engine is installed or reachable here. The full endpoint list
-is `ARCHITECTURE.md` §13.2.
+live real-time voice engine is installed or reachable here. The 4 Partial rows are
+SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only) and
+SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,300 `/api` routes).
+
+**Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
+artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional
+artwork a secondary option) → click → sign in. All 22 scheduled Indian languages
+are in the picker: 12 plus English translate the full core catalogue, the other 10
+carry a core pack and fall back to English — further language work is held by the
+owner for now, and coverage is shown honestly in the picker. With no model and no
+keys, Sangam is still useful: documents/spreadsheet/slides/poster/diagrams,
+automations, human coding and photo editing need no AI. One honest leftover:
+poster PNG export uses Pillow's built-in font (font choice shows in the editor
+and in SVG; size/weight/colour/placement are kept in PNG).
 
 ### 🎯 Goals, tasks & project plans
 
 Goals are durable outcomes with tasks under them: `POST /goals`, `GET /goals`,
-`GET /goals/{id}`, `PATCH /goals/{id}`, `POST /goals/{id}/tasks`,
+`GET /goals/{id}`, `PATCH /goals/{id}`, `DELETE /goals/{id}` (tasks detach),
+`DELETE /tasks/{id}`, `POST /goals/{id}/tasks`,
 `GET /goals/{id}/tasks`, plus a cross-goal `GET /tasks` list and per-task
 `GET /tasks/{id}` / `PATCH /tasks/{id}` (status advance). Project plans are the
 per-project equivalent: `GET /projects/{id}/plan`, `POST /projects/{id}/plan`,
@@ -154,8 +169,11 @@ implementation programme is complete (729 of 733 requirements Implemented, 4
 honestly Partially implemented — see the changelog) and the Phase 2–8
 stabilisation, reference-project, perfection, refine/optimize, full-extraction
 (Phase 7: one Sangam key, QR pairing, calendar/email/automations/budgets) and
-gap-closing/UI-perfection (Phase 8) passes are complete. Phase 9 "Refine more"
-is in progress. The gated final white-box/black-box verification still awaits
+gap-closing/UI-perfection (Phase 8) and Phase 9 "Refine more" (welcome screen,
+Indian-language foundation, no-AI completeness, automation builder, agent-live)
+passes are complete. Phase 10 is in progress (spreadsheet grid + formulas, drag
+slide editor, poster canvas, automation depth, 62 agent tools, cold-start
+field-cache). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
@@ -230,7 +248,7 @@ of the document reach the model's context.
 | Conversation | Share or export in Chat History | UTF-8 Markdown or version 1 Sangam JSON. JSON includes ordered messages, model identifiers, timestamps and attachment references. |
 | Message | More message actions, then Download Markdown | UTF-8 Markdown with the saved text. |
 | Project | Projects, then Export project | Versioned JSON. Version 1 includes project settings, plan and linked metadata. Use the source-text option for version 2, which includes supported source excerpts and document content. Import creates a new project. |
-| Saved artifact | Work → Saved outputs, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
+| Saved artifact | Work → Saved outputs, then Download | Documents export to PDF/Word/HTML/Markdown/text and more; spreadsheets to Excel (real formulas kept) or CSV; slides to positioned PowerPoint/PDF; posters to PNG/SVG; source text for code and flow diagrams, SVG for saved SVG diagrams, JSON for charts. The download uses the selected saved revision. |
 | Memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
 | Preferences | Settings, then Export | `sangam-settings.json` is a UTF-8 JSON object keyed by preference name. Import previews differences and applies the reviewed values together. Provider keys and credentials are stored separately. |
 

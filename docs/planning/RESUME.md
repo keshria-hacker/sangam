@@ -5758,8 +5758,9 @@ flagged items untouched, 4 Partials stay Partial.
   3 P2 fixed (dead /user/preferences call, toggle gating nothing, fake toggle state).
 - **P9-DOCS (`a9d5d81c`)**: 123 md audited; README gateway/calendar/email/
   automations coverage added, false TLS claim fixed, counts/labels/credits fixed.
-- **P9-I18N (`b10d6c10`)**: all 22 scheduled languages; 13 full packs (148-key
-  catalogue after welcome merge), 9 core packs honest coverage; RTL, offline
+- **P9-I18N (`b10d6c10`)**: all 22 scheduled languages; 12 scheduled +
+  English full packs (148-key catalogue after welcome merge), 10 core
+  packs honest coverage (count corrected P10-DOCS); RTL, offline
   script fonts, picker. HELD by Abhishek 2026-12-12 23:00: no further i18n
   programme for now; foundation stays.
 - **P9-WELCOME (`58db0a63`+`9ce73942`)**: welcome before sign-up, framed chalk
@@ -5991,3 +5992,36 @@ the breadth itself (110 route modules, 590 pydantic models, 180
 tables, ~1,300 routes ×2 mounts); further cuts need deferred
 registration (architecture change, first-request cost) or fewer
 routes/models, neither disguised as perf here.
+
+## Phase 10 — P10-DOCS docs accuracy (2026-12-13; branch `p10-docs`, base `13fd0ac4`)
+
+Audit of README + ARCHITECTURE + CHANGELOG + docs/ + capability map +
+credits against the running product at Wave 1 close. Measured ground
+truth (`scripts/count_docs_numbers.py` + code counts): 1,300 `/api`
+routes (§13.2 rows, 0 stale), 110 route modules, 180 tables, 61
+Alembic revisions (head `p8agent2a2b3`), 403 test files, 155 frontend
+JS (1+3+113+31+7), 29 feature tabs, Work 11, Create 10 sub-views
+(Create feature tabs stay 9 — different registry), Knowledge 12,
+Library 5, Settings 12×33, 133 schema settings, 62 agent tools,
+44 automation step types. Claims fixed across 14 files (examples:
+README 27→29 tabs + Automations/Poster listed, Phase 9 "in progress"
+→ complete + Phase 10, flagged decisions no longer called deliberate
+exclusions; ARCHITECTURE shared 27→31, features 96→113, §3.4
+109→110 modules, Work 10→11 sections, 152→155 JS, 391→403 tests,
+tool-necessity 58→94 cases, interleaved §15 snapshot paragraphs
+de-garbled to one Wave 1 shape + historical P7-19 note; capability
+map rows 8/12/26/31 evidence refreshed, row 84 decision-shape
+reclassified native-equivalent→shipped (typed decisions P3-68) with
+pin 59/23/3→60/22/3, Phase 10 addendum with no-AI paths, PNG-font
+leftover, held i18n, 4 Partials, flagged decisions; i18n pack
+arithmetic corrected everywhere current: 12 scheduled + English
+full, 10 core — not 13+9; DESIGN default Paper + density wired;
+runbook/UI-simplification/repo-coverage/studio-audit/audit/test-
+evidence refresh notes; CHANGELOG Phase 10 headings consolidated).
+Credits: A122 register step count updated (35→44), THIRD_PARTY_NOTICES
+gains a Phase 10 Wave 1 row (A122 extension; sheet/slides/poster/
+agent/perf Sangam-original, no new dependency/asset). Dead-link scan
+of README/ARCHITECTURE/CHANGELOG/docs: none; `docs/interface.png`
+exists but is unreferenced by any doc (left in place, no claim made).
+Docs-only except the one coverage pin move above. Counts 729/4/0;
+i18n held; flagged items not built; no push; coordinator merges.
