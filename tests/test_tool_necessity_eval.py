@@ -121,22 +121,29 @@ def test_builtin_tool_names_match_the_registered_builtins():
     tests may extend with custom tools)."""
     from backend.capability_orchestration import BUILTIN_TOOL_NAMES
     from backend.tools.builtin import (
+        ask_user_tool,
         calendar_create_event_tool,
         calendar_delete_event_tool,
         calendar_list_events_tool,
         calendar_update_event_tool,
         code_map_tool,
+        diary_write_tool,
         edit_file_tool,
         email_create_draft_tool,
         email_list_messages_tool,
         email_read_message_tool,
         execute_code_tool,
         generate_image_tool,
+        git_commit_tool,
+        git_diff_tool,
+        git_log_tool,
+        git_status_tool,
         list_files_tool,
         programmatic_tools_tool,
         read_file_tool,
         render_motion_scene_tool,
         run_bash_tool,
+        wait_timer_tool,
         web_search_tool,
         write_file_tool,
     )
@@ -148,9 +155,12 @@ def test_builtin_tool_names_match_the_registered_builtins():
         read_file_tool, list_files_tool, execute_code_tool,
         generate_image_tool, render_motion_scene_tool, write_file_tool,
         edit_file_tool, run_bash_tool, code_map_tool,
-        # P7-8 calendar, P7-9 email, P7-10 programmatic (21 total)
+        # P7-8 calendar, P7-9 email, P7-10 programmatic (21)
         calendar_list_events_tool, calendar_create_event_tool,
         calendar_update_event_tool, calendar_delete_event_tool,
         email_list_messages_tool, email_read_message_tool,
         email_create_draft_tool, programmatic_tools_tool,
+        # P8-CODE-1 git x4 + P8-AGENT-2 x3 (28 total)
+        git_status_tool, git_diff_tool, git_log_tool, git_commit_tool,
+        ask_user_tool, wait_timer_tool, diary_write_tool,
     )} == set(BUILTIN_TOOL_NAMES)

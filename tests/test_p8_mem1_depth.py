@@ -42,10 +42,9 @@ def _api_client(tmp_path, monkeypatch):
 
 
 async def _uid(username):
-    from sqlalchemy import select
-
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from sqlalchemy import select
 
     async with AsyncSessionLocal() as db:
         return str(await db.scalar(

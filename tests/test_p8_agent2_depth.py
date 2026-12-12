@@ -44,8 +44,13 @@ def _auth(client, name="p8agent2_user"):
 
 def test_pure_helpers():
     from backend.agent_depth2 import (
-        clean_avatar, clean_timer_seconds, diary_context, freshness_report,
-        parse_axis_verdict, skill_graph, two_axis_review,
+        clean_avatar,
+        clean_timer_seconds,
+        diary_context,
+        freshness_report,
+        parse_axis_verdict,
+        skill_graph,
+        two_axis_review,
     )
 
     shape = clean_avatar("Ada Lovelace", "", "teal", "grid", "en-US-AriaNeural")
@@ -105,12 +110,17 @@ def test_pure_helpers():
 
 def test_catalogues_and_council():
     from backend.agent_templates import (
-        AGENT_TEMPLATES, SPECIALIST_TEMPLATES, get_template, list_templates,
+        AGENT_TEMPLATES,
+        SPECIALIST_TEMPLATES,
+        get_template,
+        list_templates,
         validate_catalogue,
     )
     from backend.council_mode import dry_route_preview, select_panel
     from backend.teams.definitions import (
-        COUNCIL_LENSES, LENS_LIBRARY, get_council_lenses,
+        COUNCIL_LENSES,
+        LENS_LIBRARY,
+        get_council_lenses,
     )
 
     assert len(AGENT_TEMPLATES) == 20  # starter pin untouched
@@ -228,7 +238,7 @@ def test_agent_depth2_api(tmp_path, monkeypatch):
     # Council lenses + dry-route endpoints.
     lenses = client.get("/api/teams/council/lenses", headers=h).json()
     assert len(lenses["lenses"]) == 12
-    assert all(l["blind_spot"] and l["contract"] for l in lenses["lenses"])
+    assert all(lens["blind_spot"] and lens["contract"] for lens in lenses["lenses"])
     route = client.post("/api/teams/council/dry-route", json={
         "question": "Ship the risky change?", "profile": "wide",
         "models": ["m-a", "m-b"]}, headers=h).json()
@@ -264,7 +274,7 @@ def test_ask_user_timer_diary_loop():
         def __init__(self):
             self.turn = 0
 
-        async def complete_with_tools(self, model_id, messages, tools):
+        async def complete_with_tools(self, model_id, messages, tools):  # noqa: ARG002 — fake must keep the real provider signature
             self.turn += 1
             if self.turn == 1:
                 calls = [

@@ -126,7 +126,7 @@ def test_mcp_initialize_and_tools_list_is_exact(tmp_path, monkeypatch):
     assert body["jsonrpc"] == "2.0" and body["id"] == 1
     result = body["result"]
     assert result["protocolVersion"] == "2025-06-18"
-    assert result["capabilities"] == {"tools": {}}
+    assert result["capabilities"] == {"tools": {}, "resources": {}}  # P8-GAP-2 app resource
     assert result["serverInfo"]["name"] == "sangam"
 
     r = _mcp(client, aid, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
@@ -278,8 +278,19 @@ def test_mcp_unknown_method_and_notification(tmp_path, monkeypatch):
     agent = _make_agent(client, h)
     aid = agent["id"]
 
+    # P8-GAP-2: resources/list now serves the agent's ui:// app
+    # resource (advertised in capabilities above).
     r = _mcp(client, aid, {"jsonrpc": "2.0", "id": 9,
                            "method": "resources/list", "params": {}},
+             headers=h)
+    resources = r.json()["result"]["resources"]
+    assert len(resources) == 1
+    assert resources[0]["uri"].startswith("ui://sangam/agent/")
+    assert resources[0]["mimeType"] == "text/html;profile=mcp-app"
+
+    # A genuinely unknown method is still method-not-found.
+    r = _mcp(client, aid, {"jsonrpc": "2.0", "id": 10,
+                           "method": "prompts/list", "params": {}},
              headers=h)
     assert r.json()["error"]["code"] == -32601
 

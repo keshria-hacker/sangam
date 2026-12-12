@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import sys
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -354,7 +353,7 @@ def test_per_automation_budget_daily_cap(tmp_path, monkeypatch):
     auto_id = created.json()["id"]
 
     from backend.database import AsyncSessionLocal
-    from backend.models import Automation, AutomationRun, User
+    from backend.models import AutomationRun, User
     from sqlalchemy import select
 
     async def seed_run():
@@ -404,7 +403,7 @@ def test_email_reconcile_and_server_search(tmp_path, monkeypatch):
     from backend import email_inbox
     monkeypatch.setattr(
         email_inbox, "_resolver",
-        lambda host, port=None: [(2, 1, 6, "", ("93.184.216.34", port or 0))])
+        lambda _host, port=None: [(2, 1, 6, "", ("93.184.216.34", port or 0))])
     state = {"uids": [1, 2]}
 
     def fake_fetch(_acct, _pw, limit):
@@ -417,7 +416,7 @@ def test_email_reconcile_and_server_search(tmp_path, monkeypatch):
 
     monkeypatch.setattr(email_inbox, "_imap_fetch", fake_fetch)
     monkeypatch.setattr(email_inbox, "_imap_search",
-                        lambda _a, _p, folder, criteria, limit: {
+                        lambda _a, _p, folder, _criteria, _limit: {
                             "matched": 1, "messages": [{
                                 "folder": folder, "uid": 99, "seen": False,
                                 "flagged": True,

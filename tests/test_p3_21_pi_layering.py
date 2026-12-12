@@ -944,7 +944,7 @@ def test_skill_index_check_passes():
 
 
 def test_tool_surface_minimalism_check():
-    """D-P321-5: pi ships four built-in tools; Sangam ships 21.
+    """D-P321-5: pi ships four built-in tools; Sangam ships 28.
     No tool is stripped — but the loops' offered sets must stay
     subsets of the registry, and the registry count is recorded
     here so the surface cannot grow silently past review."""
@@ -958,8 +958,14 @@ def test_tool_surface_minimalism_check():
     # ask-tier, deliberately no send tool). Reviewed.
     # P7-10: 20 -> 21 — run_programmatic_tools (sandboxed multi-tool
     # program, safe tools only from a model call). Reviewed P7-19.
+    # P8-CODE-1: 21 -> 25 — typed git_status/git_diff/git_log/
+    # git_commit (argv-only, contained; commit ask-tier).
+    # P8-AGENT-2: 25 -> 28 — ask_user/wait_timer/diary_write
+    # (agent-in-chat; diary ask-tier). Reviewed Phase 8 FIX-1:
+    # result schemas, audit verdicts, capability routing and
+    # permission tiers registered for all seven.
     names = set(default_registry.names())
-    assert len(names) == 21
+    assert len(names) == 28
     assert set(CHAT_AGENT_TOOLS) <= names
     assert set(CODE_AGENT_TOOLS) <= names
     assert set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS) <= names

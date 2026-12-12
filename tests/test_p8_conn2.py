@@ -54,10 +54,9 @@ def _auth(client, username="p8conn2_user"):
 
 def _user_id(username="p8conn2_user"):
     async def _get():
-        from sqlalchemy import select
-
         from backend.database import AsyncSessionLocal
         from backend.models import User
+        from sqlalchemy import select
 
         async with AsyncSessionLocal() as db:
             user = (await db.execute(select(User).where(
@@ -112,12 +111,11 @@ def test_connector_definitions_unconfigured_honest(monkeypatch):
 
 def test_oauth_backends_mock_transport(monkeypatch):
     import httpx
-
     from backend import connector_backends as cb
 
     seen = []
 
-    def handler(request):
+    def handler(request):  # noqa: PLR0911 — mock transport routing one return per backend host
         seen.append((request.method, str(request.url),
                      request.headers.get("authorization", "")))
         url = str(request.url)
@@ -191,7 +189,7 @@ def test_url_seeder_sitemap(monkeypatch):
     import backend.ingest_url as ingest
     from backend.url_seeder import discover_sitemap_urls, parse_sitemap
 
-    monkeypatch.setattr(ingest, "validate_url", lambda url: "example.com")
+    monkeypatch.setattr(ingest, "validate_url", lambda _url: "example.com")
     pages, children = parse_sitemap(
         b'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
         b"<url><loc>https://example.com/a</loc></url></urlset>")
@@ -220,7 +218,9 @@ def test_query_mode_and_grid_ask():
     req = ChatStreamRequest(model="m", answer_mode="query",
                             messages=[{"role": "user", "content": "hi"}])
     assert req.answer_mode == "query"
-    with pytest.raises(Exception):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
         ChatStreamRequest(model="m", answer_mode="bogus",
                           messages=[{"role": "user", "content": "hi"}])
     assert _wants_grid("Where is the red car in this image?")
@@ -231,7 +231,6 @@ def test_query_mode_and_grid_ask():
 
 def test_connectors_api_unconfigured_and_import(tmp_path, monkeypatch):
     import httpx
-
     from backend import connector_backends as cb
 
     client = _client(tmp_path, monkeypatch)
@@ -264,7 +263,7 @@ def test_connectors_api_unconfigured_and_import(tmp_path, monkeypatch):
 
     asyncio.run(_insert())
 
-    def handler(request):
+    def handler(request):  # noqa: PLR0911 — mock transport routing one return per backend host
         if "/export" in str(request.url):
             return httpx.Response(200, text="plan body text")
         if "drive/v3/files/f1" in str(request.url):
@@ -304,7 +303,7 @@ def test_artifact_mcp_binding_and_media_history(tmp_path, monkeypatch):
         text = "live calendar data"
 
     class FakeClient:
-        async def call_tool(self, name, arguments):
+        async def call_tool(self, name, arguments):  # noqa: ARG002 — fake must keep the real MCP client signature
             assert name == "list_events"
             return FakeResult()
 

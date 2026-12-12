@@ -91,7 +91,7 @@ MODEL_A = "openai::gpt-4o-mini"
 MODEL_B = "groq::llama-3.3-70b-versatile"
 MODEL_C = "anthropic::claude-sonnet-4-20250514"
 
-# 29 tools for the non-vacuity selection test: the 21 real
+# 36 tools for the non-vacuity selection test: the 28 real
 # registered tools (P7-8/9/10 added calendar/email/programmatic) + 8 invented
 # ones with clearly distinct descriptions. The query is a web-search
 # prompt, so web_search must rank in and play_music (music, nothing
@@ -117,7 +117,7 @@ def _all_candidates() -> list[dict[str, str]]:
     ]
     cands += [{"name": name, "description": desc}
               for name, desc in _EXTRA_TOOLS]
-    assert len(cands) == 29, f"expected 29 candidates, got {len(cands)}"
+    assert len(cands) == 36, f"expected 36 candidates, got {len(cands)}"  # 28 builtin + 8 extra
     return cands
 
 
@@ -199,8 +199,8 @@ def test_default_cap_is_five():
 
 # ------------------------------------------- select_tools: real embedding
 
-def test_select_tools_real_embedding_29_tools():
-    """NON-VACUITY: a real local ONNX MiniLM match over 29 tools.
+def test_select_tools_real_embedding_36_tools():
+    """NON-VACUITY: a real local ONNX MiniLM match over 36 tools.
     ``web_search`` IS in the top-5 for a web-search prompt and the
     irrelevant ``play_music`` is NOT. A keyword stub could fake the
     ranking; this test only passes if the embedding ranks them."""
@@ -213,7 +213,7 @@ def test_select_tools_real_embedding_29_tools():
     assert "web_search" in result["selected"], result
     assert "play_music" not in result["selected"], result
     assert result["scores"]["web_search"] > result["scores"]["play_music"]
-    # Measured token reduction on this 29-tool turn (chars/4 estimate
+    # Measured token reduction on this 36-tool turn (chars/4 estimate
     # over the real schemas): full set vs selected subset.
     full_tokens = schema_token_estimate(_candidate_schemas(cands))
     selected_tokens = schema_token_estimate(
@@ -225,16 +225,18 @@ def test_select_tools_real_embedding_29_tools():
             if name in result["selected"]])
     assert selected_tokens < full_tokens
     reduction = 100.0 * (1 - selected_tokens / full_tokens)
-    print(f"\n[P3-34] 29-tool turn: schema tokens est. "
+    print(f"\n[P3-34] 36-tool turn: schema tokens est. "
           f"{full_tokens} -> {selected_tokens} ({reduction:.1f}% reduction)")
     assert reduction > 50.0
 
 
 def test_select_tools_real_embedding_code_agent_turn():
-    """Measured reduction on a REAL code-agent turn (8 tools -> 5):
+    """Measured reduction on a REAL code-agent turn (14 tools -> 5):
     the selected tools are the file/code ones, and the schema-token
     estimate drops. This is the number the batch file reports —
-    measured locally, never the source's "up to 80%" claim."""
+    measured locally, never the source's "up to 80%" claim.
+    Order is the hybrid score (cosine + name-token bonus, FIX-1):
+    read/write name-match the prompt, edit_file beats wait_timer."""
     cands = [{"name": name,
               "description": default_registry.definition(name).description}
              for name in CODE_AGENT_TOOLS]
@@ -242,7 +244,7 @@ def test_select_tools_real_embedding_code_agent_turn():
         "Write a Python function that reads a CSV file and plots the "
         "data as a bar chart", cands, max_tools=5)
     assert result["selected"] == [
-        "read_file", "execute_code", "write_file", "list_files",
+        "read_file", "write_file", "execute_code", "list_files",
         "edit_file"], result
     assert "web_search" not in result["selected"]
     full_tokens = schema_token_estimate(default_registry.schemas(CODE_AGENT_TOOLS))
@@ -345,11 +347,11 @@ def _new_session():
 @pytest.mark.asyncio
 async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
         tmp_path, monkeypatch):
-    """NON-VACUITY: with an injected selector picking 2 of the 13 chat
+    """NON-VACUITY: with an injected selector picking 2 of the chat
     tools, the model is sent exactly those 2 schemas, the selection
     is recorded on a run step, and a call to an unselected tool
     (``execute_code``) is refused with the legacy message and never
-    executed — a bypass of the selection seam would send all 13 and
+    executed — a bypass of the selection seam would send all of them and
     execute it."""
     await _setup_db_async(tmp_path, monkeypatch)
     from backend import code_agent
@@ -389,7 +391,7 @@ async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
         f"no selection record on any run step: {[(s.kind, s.content[:60]) for s in steps]}")
     assert "read_file" in selection_steps[0].content
     assert "web_search" in selection_steps[0].content
-    assert "2 of 13" in selection_steps[0].content
+    assert f"2 of {len(CHAT_AGENT_TOOLS)}" in selection_steps[0].content
     assert executed == [], "an unselected tool must never execute"
     refused = [s for s in steps if s.kind == "tool_result"
                and s.content == UNAVAILABLE_DETAIL]

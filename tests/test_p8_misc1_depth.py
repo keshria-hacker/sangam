@@ -11,6 +11,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
 
@@ -127,9 +129,12 @@ def test_hf_licence_from_card():
 def test_image_engines_fake_servers(monkeypatch):
     import httpx
     from backend.config import settings
-    from backend.image_gen.engines import (A1111Engine, ComfyUIEngine,
-                                           PromptControls,
-                                           UnsupportedImageControl)
+    from backend.image_gen.engines import (
+        A1111Engine,
+        ComfyUIEngine,
+        PromptControls,
+        UnsupportedImageControl,
+    )
     png = base64.b64encode(b"\x89PNGfake").decode()
     seen = {}
 
@@ -152,7 +157,7 @@ def test_image_engines_fake_servers(monkeypatch):
         return httpx.Response(404, json={})
 
     transport = httpx.MockTransport(handler)
-    real_post, real_client = httpx.post, httpx.Client
+    real_client = httpx.Client
     def fake_post(url, **kw):
         with real_client(transport=transport) as client:
             return client.post(url, **kw)
@@ -184,9 +189,13 @@ def test_image_engines_fake_servers(monkeypatch):
 
 # ------------------------------------------------------------------- C28
 def test_search_depth_helpers():
-    from backend.search_depth import (frontmatter_matches, fuzzy_matches,
-                                      fuzzy_score, linked_ids,
-                                      parse_frontmatter)
+    from backend.search_depth import (
+        frontmatter_matches,
+        fuzzy_matches,
+        fuzzy_score,
+        linked_ids,
+        parse_frontmatter,
+    )
     assert fuzzy_score("knowledge base", "knowledge") > 0.9
     assert fuzzy_matches("knowledge", "knwldg")
     assert not fuzzy_matches("zebra", "knowledge")
@@ -203,10 +212,9 @@ def test_search_depth_helpers():
 
 def test_deterministic_replay_and_cassette_freeze(tmp_path):
     import random
+
     from backend.cassette import Cassette, load_cassettes, save_cassette
-    from backend.deterministic import (deterministic_replay,
-                                       deterministic_sampling, is_frozen,
-                                       now)
+    from backend.deterministic import deterministic_replay, deterministic_sampling, is_frozen, now
     with deterministic_replay("2026-01-02T03:04:05+00:00", seed=7) as clock:
         assert is_frozen()
         assert now().isoformat() == "2026-01-02T03:04:05+00:00"
@@ -227,8 +235,7 @@ def test_deterministic_replay_and_cassette_freeze(tmp_path):
 
 
 def test_telemetry_contract_conformance():
-    from backend.contracts import (telemetry_json_schema,
-                                   validate_telemetry_conformance)
+    from backend.contracts import telemetry_json_schema, validate_telemetry_conformance
     good = {"provider": "ollama", "model": "llama3.1", "latency_ms": 12.5,
             "input_tokens": 3, "output_tokens": 4}
     assert validate_telemetry_conformance(good)["conformant"]
@@ -275,11 +282,8 @@ def test_lsp_lite(tmp_path):
     assert hints["hints"] and hints["hints"][0]["label"] == "name:"
     diag = code_lsp.diagnostics(tmp_path, "a.py", text="def broken(:\n")
     assert diag["diagnostics"] and diag["diagnostics"][0]["severity"] == "error"
-    try:
+    with pytest.raises(Exception, match=".+"):
         code_lsp.document_symbols(tmp_path, ".env")
-        raise AssertionError("secret read")
-    except Exception:
-        pass
 
 
 def test_lsp_and_acp_stdio_shapes(tmp_path):
@@ -302,7 +306,7 @@ def test_lsp_and_acp_stdio_shapes(tmp_path):
     emitted = []
 
     class FakeClient:
-        def chat(self, prompt, messages=None):
+        def chat(self, prompt, messages=None):  # noqa: ARG002 — fake must keep the real client signature
             return {"text": f"echo:{prompt}", "model": "fake"}
 
     acp = AcpServer(FakeClient(), emitted.append)

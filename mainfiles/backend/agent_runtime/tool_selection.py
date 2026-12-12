@@ -33,6 +33,14 @@ Design (D-P334-2):
   still enforces the ceiling either way).
 - Deterministic: ties break by tool name, so the same prompt +
   tool set always selects the same subset in the same order.
+- Hybrid ranking (Phase 8 milestone FIX-1): the score is the
+  embedding cosine plus a small exact name-token bonus
+  (``_NAME_TOKEN_WEIGHT`` x fraction of the tool's name tokens that
+  appear in the query, lightly stemmed). Pure cosine ranked
+  ``wait_timer`` above ``edit_file`` for a "write a function that
+  reads a CSV file" turn once the P8 tools joined the code set —
+  an exact name word in the request ("file") is a stronger signal
+  than that cosine gap. Standard hybrid retrieval, still local.
 - The source's "up to 80% token reduction" claim is UNVERIFIED and
   is never quoted here; the measured reduction on a real run is
   recorded in the batch file (P3-34 VERIFIED).
@@ -45,6 +53,29 @@ from typing import Any
 #: Default cap N on tools offered per turn (D-P334-2). Recorded here
 #: so the batch file, the loop and the tests all read one number.
 DEFAULT_MAX_TOOLS_PER_TURN = 5
+
+#: Exact name-token bonus weight (see module docstring).
+_NAME_TOKEN_WEIGHT = 0.10
+
+
+def _stem(token: str) -> str:
+    """Light stemming for name-token matching: reads/files -> read/file."""
+    token = token.lower()
+    if len(token) > 3 and token.endswith("s"):
+        token = token[:-1]
+    return token
+
+
+def _name_token_bonus(query: str, name: str) -> float:
+    """Fraction of the tool's name tokens present in the query, weighted."""
+    import re  # noqa: PLC0415 — stdlib, local import keeps the module light
+
+    name_tokens = [_stem(t) for t in name.split("_") if t]
+    if not name_tokens:
+        return 0.0
+    query_tokens = {_stem(t) for t in re.findall(r"[a-z0-9]+", query.lower())}
+    matched = sum(1 for t in name_tokens if t in query_tokens)
+    return _NAME_TOKEN_WEIGHT * matched / len(name_tokens)
 
 
 def _cosine(a: Any, b: Any) -> float:
@@ -89,7 +120,7 @@ def select_tools(
     offered order. Returns::
 
         {"selected": [names, best-first],
-         "scores": {name: cosine score} ({} when nothing was narrowed
+         "scores": {name: hybrid score} ({} when nothing was narrowed
                     or the embedding failed),
          "narrowed": bool, "fallback": bool,
          "offered": [names, offered order]}
@@ -120,7 +151,8 @@ def select_tools(
         vectors = embed_fn(texts)
         query_vec = vectors[0]
         scored = [
-            (name, _cosine(query_vec, vectors[i + 1]))
+            (name, _cosine(query_vec, vectors[i + 1])
+             + _name_token_bonus(str(query or ""), name))
             for i, name in enumerate(offered)
         ]
     except Exception:  # noqa: BLE001 — fail-open: see module docstring

@@ -31,7 +31,7 @@ def test_all_builtin_tools_have_result_schemas():
 
     register_builtin_tools()
     assert set(TOOL_RESULT_SCHEMAS) == set(registry.list_all())
-    assert len(TOOL_RESULT_SCHEMAS) == 21  # P3-41 render_motion_scene; P7-8 calendar x4; P7-9 email x3; P7-10 run_programmatic_tools
+    assert len(TOOL_RESULT_SCHEMAS) == 28  # 21 + P8-CODE-1 git x4 + P8-AGENT-2 ask_user/wait_timer/diary_write
 
 
 def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
@@ -65,6 +65,16 @@ def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
         "email_list_messages": {"messages": [{"message_id": "m1", "subject": "Hi", "sender": "a@example.com"}], "count": 1},
         "email_read_message": {"ok": True, "message": {"id": "m1"}},
         "email_create_draft": {"ok": True, "draft": {"id": "d1"}, "note": "Draft created."},
+        "git_status": {"branch": "main", "upstream": "origin/main", "ahead": 1, "behind": 0,
+                       "clean": False, "scope": ".",
+                       "files": [{"path": "a.py", "state": "modified", "index": ".", "worktree": "M"}]},
+        "git_diff": {"diff": "@@ -1 +1 @@", "truncated": False, "staged": False, "path": ".", "empty": False},
+        "git_log": {"commits": [{"sha": "abc123", "short": "abc", "author": "A",
+                                 "date": "2026-01-01T09:00:00Z", "subject": "init"}], "scope": "."},
+        "git_commit": {"committed": True, "sha": "abc123", "paths": ["a.py"], "output": "[main abc] init"},
+        "ask_user": {"answer": "yes"},
+        "wait_timer": {"ok": True, "waited_seconds": 5, "reason": "settle"},
+        "diary_write": {"ok": True, "diary_entry_id": "d1"},
     }
     for name, result in good.items():
         ok, errors = validate_tool_result_shape(name, result)
@@ -100,6 +110,17 @@ def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():
         "create_bar_chart": {"title": "T", "rows": [{"label": "a", "value": "one"}]},
         # create_line_chart: kind is not "line".
         "create_line_chart": {"title": "T", "rows": [{"label": "a", "value": 1}, {"label": "b", "value": 2}], "kind": "bar"},
+        # git_status: clean is not a boolean.
+        "git_status": {"branch": "main", "upstream": "", "ahead": 0, "behind": 0,
+                       "clean": "yes", "files": [], "scope": "."},
+        # git_commit: committed is not true.
+        "git_commit": {"committed": False, "sha": "abc", "paths": [], "output": ""},
+        # ask_user: answer missing.
+        "ask_user": {"question": "which?"},
+        # wait_timer: waited_seconds is not an integer.
+        "wait_timer": {"ok": True, "waited_seconds": "5", "reason": ""},
+        # diary_write: ok is not true.
+        "diary_write": {"ok": False, "diary_entry_id": "d1"},
     }
     for name, result in bad.items():
         ok, errors = validate_tool_result_shape(name, result)

@@ -18,7 +18,8 @@ validators assume the shape). A shape-valid result proceeds to
 semantic validation unchanged. A validator exception fails open (log
 + proceed as valid) so a validator bug can never crash a turn.
 
-Scope (D-VC-11): the 17 builtin tools (13 + P7-8 calendar x4) registered by
+Scope (D-VC-11): the 28 builtin tools (21 + P8-CODE-1 git x4 +
+P8-AGENT-2 ask_user/wait_timer/diary_write) registered by
 ``register_builtin_tools``. MCP-bridged tools and extension-registered
 tools are out of scope — their result shapes are provider- /
 third-party-defined, not Sangam-defined — and ``validate_tool_result_shape``
@@ -211,6 +212,48 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "draft": _TOOL_RESULT,
         "note": {"type": "string"},
     }, ["ok", "draft", "note"]),
+    # P8-CODE-1 typed git tools (code_workspace return dicts).
+    "git_status": _schema({
+        "branch": {"type": "string"}, "upstream": {"type": "string"},
+        "ahead": {"type": "integer"}, "behind": {"type": "integer"},
+        "clean": {"type": "boolean"},
+        "files": {"type": "array", "items": _schema({
+            "path": {"type": "string"}, "state": {"type": "string"},
+            "index": {"type": "string"}, "worktree": {"type": "string"},
+        }, ["path", "state", "index", "worktree"])},
+        "scope": {"type": "string"},
+    }, ["branch", "upstream", "ahead", "behind", "clean", "files", "scope"]),
+    "git_diff": _schema({
+        "diff": {"type": "string"}, "truncated": {"type": "boolean"},
+        "staged": {"type": "boolean"}, "path": {"type": "string"},
+        "empty": {"type": "boolean"},
+    }, ["diff", "truncated", "staged", "path", "empty"]),
+    "git_log": _schema({
+        "commits": {"type": "array", "items": _schema({
+            "sha": {"type": "string"}, "short": {"type": "string"},
+            "author": {"type": "string"}, "date": {"type": "string"},
+            "subject": {"type": "string"},
+        }, ["sha", "short", "author", "date", "subject"])},
+        "scope": {"type": "string"},
+    }, ["commits", "scope"]),
+    "git_commit": _schema({
+        "committed": {"const": True}, "sha": {"type": "string"},
+        "paths": {"type": "array", "items": {"type": "string"}},
+        "output": {"type": "string"},
+    }, ["committed", "sha", "paths", "output"]),
+    # P8-AGENT-2 agent-in-chat tools (loop-intercepted result dicts;
+    # the registry handlers return {"error": ...} outside a live run,
+    # and error dicts are never shape-validated).
+    "ask_user": _schema({
+        "answer": {"type": "string"},
+    }, ["answer"]),
+    "wait_timer": _schema({
+        "ok": {"const": True}, "waited_seconds": {"type": "integer"},
+        "reason": {"type": "string"},
+    }, ["ok", "waited_seconds", "reason"]),
+    "diary_write": _schema({
+        "ok": {"const": True}, "diary_entry_id": {"type": "string"},
+    }, ["ok", "diary_entry_id"]),
     # P7-10 programmatic tools (ok/result|error/output/tool_calls).
     "run_programmatic_tools": _schema({
         "ok": {"type": "boolean"},

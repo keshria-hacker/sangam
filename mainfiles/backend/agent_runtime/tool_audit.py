@@ -1,9 +1,10 @@
 """agent_runtime/tool_audit.py — pi "four built-in tools only" design check (P3-59).
 
 pi ships exactly four built-in tools (read / bash / edit / write) in
-``pi-coding-agent``; everything else is an extension. Sangam ships 21
+``pi-coding-agent``; everything else is an extension. Sangam ships 28
 registered built-ins (13 at P3-59; P7-8/9/10 added calendar, email
-and programmatic tools) (P3-21 count pin). This module is the design
+and programmatic tools; P8-CODE-1 typed git tools and P8-AGENT-2
+ask_user/wait_timer/diary_write) (P3-21 count pin). This module is the design
 check, not a deletion spree (D-P59-4): it enumerates the registered
 tools, classifies each against pi's four, and returns a per-tool
 verdict — ``keep`` with the reason, or ``flag`` as a candidate for
@@ -65,6 +66,22 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
     "run_programmatic_tools": ("other", "keep",
                                "P7-10 sandboxed multi-tool program, "
                                "safe tools only from a model call"),
+    "git_status": ("read", "keep",
+                   "P8-CODE-1 typed git read — safer than bash git"),
+    "git_diff": ("read", "keep",
+                 "P8-CODE-1 typed git read — safer than bash git"),
+    "git_log": ("read", "keep",
+                "P8-CODE-1 typed git read — safer than bash git"),
+    "git_commit": ("write", "keep",
+                   "P8-CODE-1 typed commit of listed paths only, "
+                   "ask-tier — safer than bash git"),
+    "ask_user": ("other", "keep",
+                 "P8-AGENT-2 ask the user and wait — the user "
+                 "answering is the gate"),
+    "wait_timer": ("other", "keep",
+                   "P8-AGENT-2 bounded pause, no side effects"),
+    "diary_write": ("other", "keep",
+                    "P8-AGENT-2 agent diary write, ask-tier"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "

@@ -95,6 +95,34 @@ EXPLICIT_TOOL_KEYWORDS = {
         "draft an email", "draft a reply", "write an email draft",
         "compose an email",
     ],
+    # P8-CODE-1 typed git tools + P8-AGENT-2 agent-in-chat tools:
+    # explicit phrases only, so signalless prompts offer none of them.
+    "git_status": [
+        "git status", "repo status", "repository status",
+        "uncommitted changes",
+    ],
+    "git_diff": [
+        "git diff", "show the diff", "show me the diff",
+        "diff of my changes",
+    ],
+    "git_log": [
+        "git log", "recent commits", "latest commits", "commit history",
+    ],
+    "git_commit": [
+        "git commit", "commit these changes", "commit the changes",
+        "commit my changes", "make a commit",
+    ],
+    "ask_user": [
+        "ask me a question", "ask the user",
+    ],
+    "wait_timer": [
+        "wait a few seconds", "pause for a few seconds",
+        "wait for a few seconds",
+    ],
+    "diary_write": [
+        "write in your diary", "note in your diary",
+        "save to your diary", "diary entry",
+    ],
 }
 
 # Direct answer triggers - questions that typically have direct answers
@@ -162,7 +190,7 @@ ARTIFACT_NOUNS = [
 # carry the decision; the mode stays a confidence signal, not a gate.
 CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
 
-# The 21 tools registered by tools/builtin.py — the whole vocabulary
+# The 28 tools registered by tools/builtin.py — the whole vocabulary
 # this module's heuristics know. D-AB-1 second amendment: the no-tool
 # branches offer [] for these, but pass through any enabled NON-builtin
 # tool (a custom/skill tool registered into the shared registry). The
@@ -184,6 +212,11 @@ BUILTIN_TOOL_NAMES = frozenset({
     "calendar_update_event", "calendar_delete_event",
     "email_list_messages", "email_read_message", "email_create_draft",
     "run_programmatic_tools",
+    # P8-CODE-1 typed git tools + P8-AGENT-2 agent-in-chat tools —
+    # same leak as P7-19 if omitted: signalless prompts offered them
+    # as "unknown" passthrough tools (Phase 8 milestone group 1).
+    "git_status", "git_diff", "git_log", "git_commit",
+    "ask_user", "wait_timer", "diary_write",
 })
 
 
@@ -562,7 +595,9 @@ def capability_decide(
         explicit_tools.append(tools_by_name["write_file"])
         explicit_tool_names.append("write_file")
     for _name in ("calendar_list_events", "calendar_create_event",
-                  "email_list_messages", "email_create_draft"):
+                  "email_list_messages", "email_create_draft",
+                  "git_status", "git_diff", "git_log", "git_commit",
+                  "ask_user", "wait_timer", "diary_write"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)

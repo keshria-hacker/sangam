@@ -86,10 +86,9 @@ def _auth_other(client, username):
 
 def _user_id(username):
     async def run():
-        from sqlalchemy import select
-
         from backend.database import AsyncSessionLocal
         from backend.models import User
+        from sqlalchemy import select
 
         async with AsyncSessionLocal() as db:
             user = (await db.execute(select(User).where(
@@ -125,7 +124,8 @@ def _stub_catalog(monkeypatch, *, reasoning=False):
     async def fake_default(db, user_id=None):
         return "openai::openai/gpt-4o-mini"
 
-    async def fake_stream(model_id, messages, db, temperature=0.7,
+    async def fake_stream(  # noqa: PLR0917 — fake must keep the real stream signature
+            model_id, messages, db, temperature=0.7,
                           max_tokens=None, reasoning_effort=None, **kwargs):
         calls.append({"model_id": model_id, "messages": messages,
                       "reasoning_effort": reasoning_effort, **kwargs})
@@ -379,7 +379,6 @@ def test_inlet_filter_applies_in_llm_prepare(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_ollama_copy_and_create(tmp_path, monkeypatch):
-    import httpx
     from backend.api_routes import fit_routes
 
     client = _client(tmp_path, monkeypatch)
@@ -469,7 +468,7 @@ def test_exa_and_serper_search(monkeypatch):
             return FakeResp(payloads[key])
 
     monkeypatch.setattr(websearch, "_search_client",
-                        lambda timeout: FakeClient())
+                        lambda **_kw: FakeClient())
     exa = asyncio.run(websearch.web_search("q", provider="exa"))
     assert exa[0].url == "https://e.example" and exa[0].snippet == "snip"
     assert seen["https://api.exa.ai/search"][1]["x-api-key"] == "test-key"
@@ -588,7 +587,7 @@ def test_azure_provider_config(monkeypatch):
 
 def test_watched_web_page_sync(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
-    h = _auth(client)
+    _auth(client)
     me = {"id": _user_id("p8ext1_user")}
 
     async def run():
@@ -609,13 +608,13 @@ def test_watched_web_page_sync(tmp_path, monkeypatch):
             await db.flush()
             first = await _sync_web_source(
                 db, source, index_fn=lambda *a: indexed.append(a) or 1,
-                delete_fn=lambda *a: None, fetch_fn=fake_fetch)
+                delete_fn=lambda *_a: None, fetch_fn=fake_fetch)
             second = await _sync_web_source(
                 db, source, index_fn=lambda *a: indexed.append(a) or 1,
-                delete_fn=lambda *a: None, fetch_fn=fake_fetch)
+                delete_fn=lambda *_a: None, fetch_fn=fake_fetch)
             third = await _sync_web_source(
                 db, source, index_fn=lambda *a: indexed.append(a) or 1,
-                delete_fn=lambda *a: None, fetch_fn=fake_fetch)
+                delete_fn=lambda *_a: None, fetch_fn=fake_fetch)
             await db.commit()
             return first, second, third, indexed
 

@@ -11,6 +11,8 @@ import wave
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 os.environ["TEST_MODE"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
@@ -65,6 +67,7 @@ def test_quick_notes_share_activity_owner_scope(tmp_path, monkeypatch):
     # Other account: 404, no leak.
     # Second account seeded directly (single-user register 403s).
     import secrets as _secrets
+
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User
@@ -162,7 +165,9 @@ def test_folder_knowledge_and_mcp_apps_and_podcast_bed():
 
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:
-        wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(8000)
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(8000)
         wav.writeframes(b"".join(struct.pack("<h", 1000) for _ in range(8000)))
     mixed = mix_music_bed(buf.getvalue(), "calm")
     with wave.open(io.BytesIO(mixed), "rb") as wav:
@@ -183,12 +188,11 @@ ICS_REMOTE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n"
 
 def test_caldav_two_way_sync_and_conflict():
     import httpx
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
     from backend.caldav_sync import CalDavAccount, sync_account
     from backend.calendar_events import CalendarEvent
     from backend.database import Base
     from backend.security import encrypt_field
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     store = {"/cal/remote-1.ics": {"etag": '"e1"', "ics": ICS_REMOTE}}
     base = "http://localhost:5232/cal/"
@@ -268,12 +272,11 @@ def test_caldav_two_way_sync_and_conflict():
 
 def test_telemetry_export_payloads_metadata_only():
     import httpx
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
     from backend.database import Base
     from backend.ledgers import EgressEvent
     from backend.security import encrypt_field
     from backend.telemetry_export import TelemetryConfig, export_now
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     captured = {}
 
@@ -310,10 +313,7 @@ def test_telemetry_export_payloads_metadata_only():
             assert "resourceSpans" in captured["body"]
             assert "api.example.test" in captured["body"]
             cfg.enabled = False
-            try:
+            with pytest.raises(Exception, match="off"):
                 await export_now(db, cfg,
                                  transport=httpx.MockTransport(handler))
-                raise AssertionError("disabled export must refuse")
-            except Exception as exc:
-                assert "off" in str(exc)
     asyncio.run(run())

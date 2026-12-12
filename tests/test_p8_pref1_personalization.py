@@ -102,6 +102,7 @@ def test_personalization_roundtrip_owner_scoped(tmp_path, monkeypatch):
     a = _auth(client, "pref-a")
     # Registration creates only the first account; seed the second.
     import secrets as _secrets
+
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User

@@ -104,7 +104,6 @@ def test_resolve_config_honest_unavailable(monkeypatch):
 
 def test_video_adapter_poll_and_fetch():
     import httpx
-
     from backend import media_gen
 
     seen = []
@@ -138,12 +137,11 @@ def test_video_adapter_poll_and_fetch():
 
 def test_music_adapter_sync_and_job_shapes_and_bad_bytes():
     import httpx
-
     from backend import media_gen
 
     cfg = media_gen.GenConfig("music", "https://music.example.com",
                               "k", "")
-    sync = httpx.MockTransport(lambda req: httpx.Response(
+    sync = httpx.MockTransport(lambda _req: httpx.Response(
         200, content=MP3, headers={"content-type": "audio/mpeg"}))
     data, mime, job = media_gen.run_generation(
         cfg, lambda: media_gen.create_music_job(cfg, prompt="lofi",
@@ -152,7 +150,7 @@ def test_music_adapter_sync_and_job_shapes_and_bad_bytes():
     assert (data, mime, job) == (MP3, "audio/mpeg", None)
 
     # Non-audio bytes are a failure, never saved as music.
-    bad = httpx.MockTransport(lambda req: httpx.Response(
+    bad = httpx.MockTransport(lambda _req: httpx.Response(
         200, content=b"<html>nope</html>",
         headers={"content-type": "audio/mpeg"}))
     try:
@@ -282,19 +280,19 @@ def test_voice_speed_and_language_reach_capable_engines(monkeypatch):
     class FakeTTS:
         name = "fake-tts"
 
-        def synthesize(self, text, voice_id=None, speed=None):
+        def synthesize(self, text, voice_id=None, speed=None):  # noqa: ARG002 — fake must keep the real TTS signature
             calls["speed"] = speed
             return b"RIFFfake", "audio/wav"
 
     class FakeSTT:
         name = "fake-stt"
 
-        def transcribe(self, audio, filename="audio.webm", language=None):
+        def transcribe(self, audio, filename="audio.webm", language=None):  # noqa: ARG002 — fake must keep the real STT signature
             calls["language"] = language
             return "hello"
 
-    monkeypatch.setattr(service, "_tts", lambda: FakeTTS())
-    monkeypatch.setattr(service, "_stt", lambda: FakeSTT())
+    monkeypatch.setattr(service, "_tts", FakeTTS)
+    monkeypatch.setattr(service, "_stt", FakeSTT)
     assert service.tts_speed_supported() is True
     service.synthesize("hi there", speed=1.5)
     assert calls["speed"] == 1.5
@@ -304,10 +302,10 @@ def test_voice_speed_and_language_reach_capable_engines(monkeypatch):
     class PlainTTS:
         name = "plain"
 
-        def synthesize(self, text, voice_id=None):
+        def synthesize(self, text, voice_id=None):  # noqa: ARG002 — fake must keep the real TTS signature
             return b"RIFFfake", "audio/wav"
 
-    monkeypatch.setattr(service, "_tts", lambda: PlainTTS())
+    monkeypatch.setattr(service, "_tts", PlainTTS)
     assert service.tts_speed_supported() is False
     # Speed is dropped for engines without it, never an error/fake.
     assert service.synthesize("hi there", speed=1.5)[1] == "audio/wav"

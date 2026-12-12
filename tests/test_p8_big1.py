@@ -51,7 +51,7 @@ def _auth(client, username):
 # ------------------------------------------------------------- MCP catalogue
 
 def test_mcp_catalogue_add_approve_connect(tmp_path, monkeypatch):
-    import backend.mcp.bridge as bridge
+    from backend.mcp import bridge
 
     connected = {}
 
@@ -268,11 +268,10 @@ def test_opensearch_suggestions_owner_only(tmp_path, monkeypatch):
     assert anon.status_code == 200
     assert anon.json() == ["backup", []]
 
-    h = _auth(client, "searchuser")
-    from sqlalchemy import select
-
+    _auth(client, "searchuser")
     from backend.database import AsyncSessionLocal
     from backend.models import Chat, User
+    from sqlalchemy import select
 
     async def seed_chat():
         async with AsyncSessionLocal() as db:
