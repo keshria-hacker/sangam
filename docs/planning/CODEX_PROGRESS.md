@@ -5137,3 +5137,8 @@ Versioned suites, 13 scorers/blind judge, runs/A-B/offline, regression gate, cal
 ## Phase 8 P8-AGENT-1 — agent/skill depth (2026-12-12; HEAD `6b3e6a43`)
 
 Skill bindings, read-only tier, config versions, bundle import/export, routing, run quality, delegate goal/checklist. Evidence `~/workspace/sangam-phase8/evidence/P8-AGENT-1.md`. Merged 6 passed; routes 1172, tables 174, Alembic 55. Counts 729/4/0.
+
+
+## Phase 8 P8-EXT-1 — extensibility depth (2026-12-12; HEAD `d1a7b915`)
+
+Anthropic Messages inbound + reasoning replay, declarative actions/filters, signed webhook, packages, watched pages, Ollama copy/create, Azure deployments, Exa/Serper, tool HTML embeds. Evidence `~/workspace/sangam-phase8/evidence/P8-EXT-1.md`; credits A121. Merged 13+2 passed; routes 1177, Settings 12×31. Counts 729/4/0.
