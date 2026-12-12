@@ -1479,7 +1479,7 @@ async def test_model_catalog_probes_local_and_cloud_concurrently(auth_client, mo
     monkeypatch.setattr("backend.api_routes.models_routes.read_model_details", AsyncMock(return_value={}))
     response = await asyncio.wait_for(auth_client.get("/api/models"), timeout=3)
     assert response.status_code == 200, response.text
-    assert [model["id"] for model in response.json()] == ["ollama::fixture", "groq::fixture"]
+    assert [m["id"] for m in response.json() if m["provider"] != "auto"] == ["ollama::fixture", "groq::fixture"]  # P7-6 auto entries appended
 
 
 async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected_provider(auth_client, monkeypatch):
@@ -1513,7 +1513,7 @@ async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected
     ))
     origin = {"Origin": "http://localhost:5500"}
     complete = await auth_client.get("/api/models", headers=origin)
-    assert complete.status_code == 200 and len(complete.json()) == 2
+    assert complete.status_code == 200 and len([m for m in complete.json() if m["provider"] != "auto"]) == 2
     assert "x-sangam-incomplete-providers" not in complete.headers
     assert providers.get_catalog_model(first_id) is not None
     stage = "partial"
@@ -1521,14 +1521,14 @@ async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected
     assert partial.status_code == 200
     assert partial.headers["x-sangam-incomplete-providers"] == "openrouter"
     assert "x-sangam-incomplete-providers" in partial.headers["access-control-expose-headers"].lower()
-    assert {model["provider"] for model in partial.json()} == {"openrouter", "groq"}
+    assert {model["provider"] for model in partial.json()} == {"openrouter", "groq", "auto"}
     assert new_id in {model["id"] for model in partial.json()}
     assert providers.get_catalog_model(first_id) is not None
     stage = "rejected"
     rejected = await auth_client.get("/api/models", headers=origin)
     assert rejected.status_code == 200
     assert "x-sangam-incomplete-providers" not in rejected.headers
-    assert {model["provider"] for model in rejected.json()} == {"groq"}
+    assert {model["provider"] for model in rejected.json()} == {"groq", "auto"}
     assert providers.get_catalog_model(first_id) is None
 
 
@@ -1563,11 +1563,11 @@ async def test_model_catalog_cache_ignores_older_refresh(auth_client, monkeypatc
     try:
         await asyncio.wait_for(started.wait(), timeout=10)
         current = await auth_client.get("/api/models")
-        assert [model["id"] for model in current.json()] == [new_id]
+        assert [m["id"] for m in current.json() if m["provider"] != "auto"] == [new_id]
     finally:
         release.set()
         older = await first
-    assert [model["id"] for model in older.json()] == [old_id]
+    assert [m["id"] for m in older.json() if m["provider"] != "auto"] == [old_id]
     assert providers.get_catalog_model(new_id) is not None
     assert providers.get_catalog_model(old_id) is None
 
@@ -1798,9 +1798,13 @@ async def test_claude_native_path_resumes_after_signed_chart_turn(auth_client, m
     requests = []
     monkeypatch.setattr(providers, "resolve_api_key", AsyncMock(return_value="fixture-key"))
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda _: None)
-    monkeypatch.setattr("litellm.acompletion", AsyncMock(
+    # Stub the litellm module itself: importing the real package can
+    # fail in this environment (proxy env breaks its module-level
+    # client), and the point is only that acompletion is never called.
+    from types import SimpleNamespace
+    monkeypatch.setitem(sys.modules, "litellm", SimpleNamespace(acompletion=AsyncMock(
         side_effect=AssertionError("LiteLLM fallback must not run for a native Claude turn"),
-    ))
+    )))
 
     def block_event(index, event, **kwargs):
         return {"type": f"content_block_{event}", "index": index, **kwargs}

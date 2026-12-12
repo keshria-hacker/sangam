@@ -504,7 +504,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 29 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Profile & password + Retrieval tuning (P7-11b), Model Fit, Evaluation tasks, Push notifications, Backups, …; P7-UI-2 decomposed Settings into grouped sections).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 29 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
@@ -530,12 +530,12 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 134 modules total (verified by
+feature owns its own DOM, state, and logic. 137 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
-`features/create/writing_studio.js`; Phase 7 brought the total to 134 —
-1 `app.js` + 3 `core/` + 96 `features/` + 27 `shared/` + 7 `vendor/`, measured 2026-12-12.)
+`features/create/writing_studio.js`; Phase 7 brought the total to 137 —
+1 `app.js` + 3 `core/` + 99 `features/` + 27 `shared/` + 7 `vendor/`, measured 2026-12-12 at the P7-19 milestone.)
 
 **Core** (`js/core/`):
 | Module | Responsibility |
@@ -2590,6 +2590,31 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/ledgers/improvement/proposals/{proposal_id}/apply` | Yes | Apply approved proposal if pinned eval passes (Phase 7 P7-18) |
 | POST | `/api/ledgers/improvement/proposals/{proposal_id}/rollback` | Yes | Roll back applied proposal (Phase 7 P7-18) |
 
+| GET | `/api/knowledge/retrieval-tuning` | Yes | Resolved retrieval tuning values (Phase 7 P7-11b) |
+| POST | `/api/knowledge/retrieval-preview` | Yes | Preview retrieval with candidate tuning (Phase 7 P7-11b) |
+| GET | `/api/ledgers/abstention/calibration` | Yes | Calibrated abstention calibration summary (Phase 7 P7-18) |
+| GET | `/api/ledgers/abstention/decisions` | Yes | Abstention decision records (Phase 7 P7-18) |
+| POST | `/api/ledgers/abstention/check` | Yes | Check a calibrated abstention decision (Phase 7 P7-18) |
+| POST | `/api/ledgers/abstention/{decision_id}/verdict` | Yes | Record a verdict on an abstention decision (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/catalogue` | Yes | Egress catalogue of data-leaving paths (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/events` | Yes | Egress ledger events (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/summary` | Yes | Egress ledger summary (Phase 7 P7-18) |
+| POST | `/api/ledgers/egress/preflight` | Yes | Egress preflight warnings for a planned send (Phase 7 P7-18) |
+| GET | `/api/ledgers/improvement/proposals` | Yes | Self-improvement proposals (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/mine` | Yes | Mine improvement proposals from records (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals` | Yes | Create an improvement proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/apply` | Yes | Apply an approved improvement proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/approve` | Yes | Approve an improvement proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/reject` | Yes | Reject an improvement proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/rollback` | Yes | Roll back an applied improvement proposal (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/message/{message_id}` | Yes | Proof ledger for one message (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/message/{message_id}/export` | Yes | Export a message proof ledger (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/run/{run_id}` | Yes | Proof ledger for one run (Phase 7 P7-18) |
+| GET | `/api/user/profile` | Yes | Display name / bio / avatar + username (Phase 7 P7-11b) |
+| PUT | `/api/user/profile` | Yes | Update profile, settings-backed (Phase 7 P7-11b) |
+| POST | `/api/auth/change-password` | Yes | Change the signed-in account password (Phase 7) |
+| POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title + tags with heuristic fallback (Phase 7 P7-11b) |
+| POST | `/api/composer/complete` | Yes | Ghost Tab completion, model or heuristic (Phase 7 P7-11b) |
 ### 13.3 Database Schema
 
 ┌───────────────────┐       ┌───────────────────┐
@@ -3087,6 +3112,22 @@ here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
 deferred items (CalDAV, OTEL/MCP Apps, egress beyond chat, prompt/skill
 proposals) are the next queue. White-box/black-box, click-to-run and
 push remain gated.
+Counts stay **729/4/0**; local only, no push. Measured at consolidation
+(base `6ede22c9`, `scripts/count_docs_numbers.py` + live-route walk):
+**1082 `/api` routes** (§13.2 rows, pin 1057 → 1082 at P7-19 milestone, 25 added, 0 stale;
+modules**, **158 tables**, **50 Alembic revisions** (single head
+`p717a1b2c3d4`), **362 test files**, **137 frontend JS modules**,
+Library 5, Settings 12 categories × 29 custom sections. P7-18 (new
+ideas: Proof/Egress ledgers, calibrated abstention extension,
+self-improvement loop) landed at `4120a6a0`. P7-19 milestone suite
+(part A, reconciled 16 isolated sections, 362 files exactly once):
+5,768 passed / 68 failed / 112 skipped as-run; 2 failures proven
+split-run artifacts standalone, the other 66 genuine (tool-selection
+leak, privacy wiring, design/docs drift, stale pins) fixed and every
+affected file re-run green — 5,836 passed-equivalent / 0 failed /
+112 skipped effective (file-level re-runs, not a fresh full run;
+evidence `~/workspace/sangam-phase7/evidence/P7-19-suite.md`).
+White-box/black-box, click-to-run and push remain gated.
 
 New subsystems, by batch (landed hashes on `integration/full-program`;
 per-batch evidence `~/workspace/sangam-phase7/evidence/P7-*.md`):

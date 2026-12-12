@@ -789,7 +789,10 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
 
     def test_matrix_covers_registry(self):
         _ensure_initialized()
-        self.assertEqual(set(registry.all_provider_ids()), set(LIVE_MATRIX))
+        # "mock" is the deterministic fixture provider, not a live
+        # provider — it has no live matrix row by design (P7-19).
+        self.assertEqual(set(registry.all_provider_ids()) - {"mock"},
+                         set(LIVE_MATRIX))
 
     def test_matrix_env_keys_match_registry(self):
         _ensure_initialized()

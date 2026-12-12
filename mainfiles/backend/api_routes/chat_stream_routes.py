@@ -917,9 +917,8 @@ async def chat_stream(  # noqa: PLR0912
                 _rag_template = ""
                 _upload_mode = "relevant"
                 try:
-                    from ..models import UserPreference as _UP
                     from ..preferences import resolve_retrieval_tuning as _resolve_tuning
-                    _pref_row = await db.get(_UP, current_user.id)
+                    _pref_row = await get_user_preference(db, current_user.id, request)
                     _blob = json.loads(_pref_row.settings_json) if _pref_row and _pref_row.settings_json else {}
                     if isinstance(_blob, dict):
                         _tuning_top_k = _resolve_tuning(_blob)["retrievalTopK"]
@@ -1502,8 +1501,7 @@ async def chat_stream(  # noqa: PLR0912
     # project > account > chat instructions (inserted after this, so
     # the chat's own instructions are the closest user guidance).
     try:
-        from ..models import UserPreference as _UP2
-        _pref2 = await db.get(_UP2, current_user.id)
+        _pref2 = await get_user_preference(db, current_user.id, request)
         _blob2 = json.loads(_pref2.settings_json) if _pref2 and _pref2.settings_json else {}
         _account_prompt = str(_blob2.get("accountSystemPrompt") or "").strip() \
             if isinstance(_blob2, dict) else ""

@@ -408,10 +408,15 @@ async def test_prompt_create_list_search_category(auth_client):
 @pytest.mark.asyncio
 async def test_prompt_use_increments(auth_client):
     prompt = await _make_prompt(auth_client)
+    # P7-11: /use renders {{variables}}; a missing required variable
+    # is a 422 and does not count as a use.
+    resp = await auth_client.post(f"/api/prompts/{prompt['id']}/use")
+    assert resp.status_code == 422, resp.text
     for expected in (1, 2):
-        resp = await auth_client.post(f"/api/prompts/{prompt['id']}/use")
+        resp = await auth_client.post(
+            f"/api/prompts/{prompt['id']}/use", json={"values": {"code": "x = 1"}})
         assert resp.status_code == 200, resp.text
-        assert resp.json()["body"] == "Review this: {{code}}"
+        assert resp.json()["body"] == "Review this: x = 1"
         assert resp.json()["use_count"] == expected
     resp = await auth_client.get(f"/api/prompts/{prompt['id']}")
     assert resp.json()["use_count"] == 2

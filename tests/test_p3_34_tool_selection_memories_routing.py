@@ -91,8 +91,8 @@ MODEL_A = "openai::gpt-4o-mini"
 MODEL_B = "groq::llama-3.3-70b-versatile"
 MODEL_C = "anthropic::claude-sonnet-4-20250514"
 
-# 21 tools for the non-vacuity selection test: the 13 real
-# registered tools (P3-41 added render_motion_scene) + 8 invented
+# 29 tools for the non-vacuity selection test: the 21 real
+# registered tools (P7-8/9/10 added calendar/email/programmatic) + 8 invented
 # ones with clearly distinct descriptions. The query is a web-search
 # prompt, so web_search must rank in and play_music (music, nothing
 # to do with the web) must rank out — proven by the real embedding,
@@ -117,7 +117,7 @@ def _all_candidates() -> list[dict[str, str]]:
     ]
     cands += [{"name": name, "description": desc}
               for name, desc in _EXTRA_TOOLS]
-    assert len(cands) == 21, f"expected 21 candidates, got {len(cands)}"
+    assert len(cands) == 29, f"expected 29 candidates, got {len(cands)}"
     return cands
 
 
@@ -166,16 +166,16 @@ def test_select_tools_caps_at_n_and_is_deterministic():
 
 
 def test_select_tools_skips_embedding_when_everything_fits():
-    """6 chat tools under a cap of 6: no embedding runs at all (an
-    embed_fn that raises proves it) and all 6 are selected. (Was 5
-    under a cap of 5 before P3-41 added render_motion_scene as the
-    6th chat tool — the cap moves with the set so the premise,
-    "everything fits", still holds.)"""
+    """All chat tools under a cap equal to their count: no embedding
+    runs at all (an embed_fn that raises proves it) and all are
+    selected. (The cap moves with the set — 13 since P7-8/9 added
+    calendar/email chat tools — so the premise, "everything fits",
+    still holds.)"""
     def _boom(_texts):
         raise AssertionError("embedding must not run when nothing narrows")
 
     cands = [{"name": name, "description": "d"} for name in CHAT_AGENT_TOOLS]
-    result = select_tools("anything", cands, max_tools=6, embed_fn=_boom)
+    result = select_tools("anything", cands, max_tools=len(cands), embed_fn=_boom)
     assert result["selected"] == list(CHAT_AGENT_TOOLS)
     assert result["narrowed"] is False and result["fallback"] is False
     assert result["scores"] == {}
@@ -199,8 +199,8 @@ def test_default_cap_is_five():
 
 # ------------------------------------------- select_tools: real embedding
 
-def test_select_tools_real_embedding_21_tools():
-    """NON-VACUITY: a real local ONNX MiniLM match over 21 tools.
+def test_select_tools_real_embedding_29_tools():
+    """NON-VACUITY: a real local ONNX MiniLM match over 29 tools.
     ``web_search`` IS in the top-5 for a web-search prompt and the
     irrelevant ``play_music`` is NOT. A keyword stub could fake the
     ranking; this test only passes if the embedding ranks them."""
@@ -213,7 +213,7 @@ def test_select_tools_real_embedding_21_tools():
     assert "web_search" in result["selected"], result
     assert "play_music" not in result["selected"], result
     assert result["scores"]["web_search"] > result["scores"]["play_music"]
-    # Measured token reduction on this 21-tool turn (chars/4 estimate
+    # Measured token reduction on this 29-tool turn (chars/4 estimate
     # over the real schemas): full set vs selected subset.
     full_tokens = schema_token_estimate(_candidate_schemas(cands))
     selected_tokens = schema_token_estimate(
@@ -225,7 +225,7 @@ def test_select_tools_real_embedding_21_tools():
             if name in result["selected"]])
     assert selected_tokens < full_tokens
     reduction = 100.0 * (1 - selected_tokens / full_tokens)
-    print(f"\n[P3-34] 21-tool turn: schema tokens est. "
+    print(f"\n[P3-34] 29-tool turn: schema tokens est. "
           f"{full_tokens} -> {selected_tokens} ({reduction:.1f}% reduction)")
     assert reduction > 50.0
 
@@ -345,11 +345,11 @@ def _new_session():
 @pytest.mark.asyncio
 async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
         tmp_path, monkeypatch):
-    """NON-VACUITY: with an injected selector picking 2 of the 6 chat
+    """NON-VACUITY: with an injected selector picking 2 of the 13 chat
     tools, the model is sent exactly those 2 schemas, the selection
     is recorded on a run step, and a call to an unselected tool
     (``execute_code``) is refused with the legacy message and never
-    executed — a bypass of the selection seam would send all 6 and
+    executed — a bypass of the selection seam would send all 13 and
     execute it."""
     await _setup_db_async(tmp_path, monkeypatch)
     from backend import code_agent
@@ -389,7 +389,7 @@ async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
         f"no selection record on any run step: {[(s.kind, s.content[:60]) for s in steps]}")
     assert "read_file" in selection_steps[0].content
     assert "web_search" in selection_steps[0].content
-    assert "2 of 6" in selection_steps[0].content
+    assert "2 of 13" in selection_steps[0].content
     assert executed == [], "an unselected tool must never execute"
     refused = [s for s in steps if s.kind == "tool_result"
                and s.content == UNAVAILABLE_DETAIL]

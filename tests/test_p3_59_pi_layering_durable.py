@@ -818,10 +818,10 @@ def test_uninstall_refuses_shipped_pack(tmp_path):
 def test_audit_tool_surface_verdicts():
     audit = audit_tool_surface()
     assert audit["pi_four"] == ["read", "bash", "edit", "write"]
-    assert audit["counts"] == {"registered": 20, "keep": 17, "flag": 3,  # P7-8 calendar x4 + P7-9 email x3 keep
+    assert audit["counts"] == {"registered": 21, "keep": 18, "flag": 3,  # + P7-10 run_programmatic_tools keep
                                "unreviewed": 0}
     by_name = {t["name"]: t for t in audit["tools"]}
-    assert len(by_name) == 20
+    assert len(by_name) == 21
     # pi's four are all keep.
     for name in ("read_file", "list_files", "write_file", "edit_file",
                  "run_bash"):
@@ -854,7 +854,7 @@ def test_audit_tool_surface_unknown_tool_is_unreviewed():
     by_name = {t["name"]: t for t in audit["tools"]}
     assert by_name["mcp_dynamic_tool"]["verdict"] == "unreviewed"
     assert audit["counts"]["unreviewed"] == 1
-    assert audit["counts"]["registered"] == 14
+    assert audit["counts"]["registered"] == 22
 
 
 def test_audit_tool_surface_reflects_registry():
@@ -862,4 +862,4 @@ def test_audit_tool_surface_reflects_registry():
         _restricted_registry_without("read_file"))
     by_name = {t["name"]: t for t in audit["tools"]}
     assert "read_file" not in by_name
-    assert audit["counts"]["registered"] == 12
+    assert audit["counts"]["registered"] == 20

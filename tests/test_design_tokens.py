@@ -416,6 +416,12 @@ def test_spacing_outside_token_blocks_is_token():
             # a var() WITH a literal fallback would leave the literal in
             # `rest` and still fail the check below.
             rest = re.sub(r"var\(--[\w-]+\)", "", value)
+            # env(safe-area-inset-*) is a device inset, not design
+            # spacing (P7-2b mobile checklist) — strip it and the calc
+            # '+' that joins it to a token.
+            if "env(safe-area-inset-" in rest:
+                rest = re.sub(r"env\(safe-area-inset-[\w-]+\)", "", rest)
+                rest = rest.replace("+", " ")
             rest = rest.replace("!important", "")
             if prop == EM_SPACING_PROPERTY:
                 rest = re.sub(r"\d+(?:\.\d+)?em", "", rest)

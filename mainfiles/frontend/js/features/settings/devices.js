@@ -313,7 +313,8 @@ export async function renderDevicesSection(container) {
           <span class="settings-hint">${p.status === 'requested'
             ? `wants to pair${p.requested_ip ? ` from ${escapeHtml(p.requested_ip)}` : ''}${p.requested_ua ? ` · ${escapeHtml(p.requested_ua)}` : ''}`
             : p.status === 'pending'
-              ? 'waiting for the phone to scan the QR / type the code'
+              ? (p.code ? `waiting for the phone to scan the QR / type the code ${escapeHtml(p.code)}`
+                : 'code unavailable after restart — approve by device name')
               : 'approved — waiting for the phone to finish'} · expires ${escapeHtml(fmtTime(p.expires_at))}</span></span>
         <span>
           ${p.status === 'requested'

@@ -31,12 +31,13 @@ async function openSearchOverlay(query, focus) {
   overlay.innerHTML = `
     <div class="auth-card search-overlay-card" role="dialog" aria-modal="true" aria-label="Search results">
       <div style="display:flex;gap:.5rem;align-items:center">
+      <div class="search-overlay-row">
         <input class="provider-key-input" data-search-q value="${escapeHtml(query)}"
-               aria-label="Search query" style="flex:1">
+               aria-label="Search query">
         <button class="btn-primary btn-sm" type="button" data-search-go>Search</button>
         <button class="btn-secondary btn-sm" type="button" data-search-close>Close</button>
       </div>
-      <div data-search-foci role="group" aria-label="Focus preset" style="margin:.6rem 0">
+      <div data-search-foci role="group" aria-label="Focus preset" class="search-overlay-foci">
         ${FOCI.map((f) => `<button type="button" class="btn-secondary btn-sm"
           data-focus="${f}" aria-pressed="${f === focus}">${f}</button>`).join(' ')}
       </div>

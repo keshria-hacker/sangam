@@ -211,6 +211,13 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "draft": _TOOL_RESULT,
         "note": {"type": "string"},
     }, ["ok", "draft", "note"]),
+    # P7-10 programmatic tools (ok/result|error/output/tool_calls).
+    "run_programmatic_tools": _schema({
+        "ok": {"type": "boolean"},
+        "output": {"type": "string"},
+        "tool_calls": {"type": "array"},
+        "duration_ms": {"type": "integer"},
+    }, ["ok", "output", "tool_calls", "duration_ms"]),
 }
 
 

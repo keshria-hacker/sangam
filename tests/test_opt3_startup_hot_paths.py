@@ -114,9 +114,14 @@ async def test_chat_send_reads_user_preferences_once(auth_client, monkeypatch):
           f"{len(pref_reads)} user_preferences SELECT(s)")
     assert len(pref_reads) == 1, [s.split("\n")[0][:100] for s in pref_reads]
     # 17 statements before the fix (6 prefs); 13 measured after (1 pref
-    # + 1 provider_keys that appears on some runs). Bound at 14 so the
-    # provider_keys variance cannot flake the test.
-    assert len(statements) <= 14, [s.split("\n")[0][:100] for s in statements]
+    # + 1 provider_keys that appears on some runs). Phase 7 added 4
+    # intentional statements to a turn (P7-19 milestone, enumerated
+    # from the listener): egress_events INSERT + ledger_state SELECT +
+    # abstention_decisions INSERT (P7-18 ledgers) and a messages COUNT
+    # (P7-11b auto title/tags gate) = 17 measured. Bound at 18 so the
+    # provider_keys variance cannot flake the test; the pref_reads == 1
+    # assertion above is the OPT-3 contract.
+    assert len(statements) <= 18, [s.split("\n")[0][:100] for s in statements]
 
 
 @pytest.mark.asyncio

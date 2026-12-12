@@ -10011,7 +10011,8 @@ def verify_knowledge_state(page, url):
     url_field.press('Enter')
     expect(ingest).to_have_attribute('data-workspace-pending-action', '')
     url_field.fill('https://example.com/latest')
-    a.locator('[data-kn-more]').click(); a.locator('[data-knsection="tools"]').click()  # P7-UI-2 grouped
+    a.locator('[data-kn-more]').click()
+    a.locator('[data-knsection="tools"]').click()  # P7-UI-2 grouped
     extract = a.locator('#memv2ExtractForm')
     text = extract.get_by_role('textbox', name='Text to extract facts from')
     text.fill('Fixture research text')
@@ -10030,7 +10031,8 @@ def verify_knowledge_state(page, url):
     page.evaluate("knowledgeWrites[1].resolve(new Response(JSON.stringify({model_used:false,saved:0})))")
     expect(a.locator('#memv2ExtractResults')).to_contain_text('No model is configured')
     # REF-6: to_have_value needs the field visible — back to the Tools tab.
-    a.locator('[data-kn-more]').click(); a.locator('[data-knsection="tools"]').click()  # P7-UI-2 grouped
+    a.locator('[data-kn-more]').click()
+    a.locator('[data-knsection="tools"]').click()  # P7-UI-2 grouped
     expect(text).to_have_value('Fixture research text')
     extract.get_by_role('button', name='Extract facts').press('Enter')
     page.evaluate('''knowledgeWrites[2].resolve(new Response(JSON.stringify({
@@ -10072,7 +10074,8 @@ def verify_knowledge_state(page, url):
     # is deleted). It drives the same POST /research/jobs + /run flow and
     # the same retry-saved-job behaviour; the question is a textarea, so
     # the test clicks Run research instead of pressing Enter.
-    a.locator('[data-kn-more]').click(); a.locator('[data-knsection="research"]').click()  # P7-UI-2 grouped
+    a.locator('[data-kn-more]').click()
+    a.locator('[data-knsection="research"]').click()  # P7-UI-2 grouped
     question = a.get_by_role('textbox', name='Research question')
     research = a.locator('[data-research-form]')
     # The status line is a sibling of the form, not inside it.
@@ -13225,7 +13228,8 @@ def verify_knowledge_crawl_close(page, url):
     }''')
     body = page.locator('#toolViewBody .knowledge-view')
     # REF-6: the crawl form lives in the Crawl tab, not on the landing view.
-    body.locator('[data-kn-more]').click(); body.locator('[data-knsection="crawl"]').click()  # P7-UI-2 grouped
+    body.locator('[data-kn-more]').click()
+    body.locator('[data-knsection="crawl"]').click()  # P7-UI-2 grouped
     form = body.locator('#knCrawlForm')
     expect(form.get_by_role('textbox', name='Seed URL to crawl')).to_be_visible()
     # Without the approval tick nothing is sent.

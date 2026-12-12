@@ -277,7 +277,8 @@ class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with self.assertRaises(HTTPException) as cm:
-            await chat_stream(payload, self.session)
+            await chat_stream(payload, MagicMock(), self.session,
+                              current_user=MagicMock(id="u1"))
         self.assertEqual(cm.exception.status_code, 400)
         self.assertIn("Unknown model", cm.exception.detail)
 
@@ -945,7 +946,7 @@ class FileUploadTestsCoverage(unittest.TestCase):
                 result = asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
             self.assertEqual(result.preview, "extracted")
             self.assertTrue(result.original_download_available)
-            indexer.assert_called_once_with(result.file_id, "extracted", "test.txt")
+            indexer.assert_called_once_with(result.file_id, "extracted", "test.txt", 500, 100)  # P7-11b chunk tuning defaults
 
 
 class RefreshModelsTestsCoverage(unittest.TestCase):

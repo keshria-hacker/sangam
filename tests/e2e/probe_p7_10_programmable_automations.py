@@ -181,11 +181,10 @@ def main() -> int:
         # failing endpoint for check 3.
         stub = ThreadingHTTPServer(("127.0.0.1", 0), StubHandler)
         threading.Thread(target=stub.serve_forever, daemon=True).start()
-        stub_url = f"http://127.0.0.1:{stub.server_port}/hook"
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             dead_port = sock.getsockname()[1]
-        dead_url = f"http://127.0.0.1:{dead_port}/hook"
+        _ = dead_port  # closed port reserved for the failing-endpoint check
         from http.server import SimpleHTTPRequestHandler
 
         class _Quiet(SimpleHTTPRequestHandler):

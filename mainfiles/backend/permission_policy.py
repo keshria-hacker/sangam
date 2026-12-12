@@ -129,6 +129,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "create_bar_chart": "allow",
     "create_line_chart": "allow",
     "calendar_list_events": "allow",  # P7-8
+    "run_programmatic_tools": "allow",  # P7-10: safe tools only
     # Sensitive / irreversible — ask.
     "write_file": "ask",
     "edit_file": "ask",

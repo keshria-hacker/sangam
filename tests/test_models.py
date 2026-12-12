@@ -146,6 +146,8 @@ class ModelSelectionTests(unittest.TestCase):
                         self._rows = rows
                     def __iter__(self):
                         return iter(self._rows)
+                    def all(self):  # P7-5 list_pool_rows uses .all()
+                        return list(self._rows)
                 return R(self._rows)
 
         class FakeKey:

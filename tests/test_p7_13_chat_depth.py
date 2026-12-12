@@ -354,7 +354,7 @@ def test_deferred_tools_and_steering_in_agent_loop(monkeypatch):
         def __init__(self):
             self.calls = 0
 
-        async def complete_with_tools(self, model_id, messages, tools):
+        async def complete_with_tools(self, model_id, messages, tools):  # noqa: ARG002 — signature mirrors the adapter
             self.calls += 1
             seen_tools.append([t["function"]["name"] for t in tools])
             seen_messages.append([m.get("content", "") for m in messages])

@@ -104,7 +104,9 @@ def _seed_message(client, headers, *, citations, generation=None,
 # ------------------------------------------------------------------- units
 def test_claim_matching_and_proof_ledger():
     from backend.ledgers import (
-        audit_bundle_markdown, build_proof_ledger, bundle_hash,
+        audit_bundle_markdown,
+        build_proof_ledger,
+        bundle_hash,
         split_claims,
     )
 
@@ -141,7 +143,10 @@ def test_claim_matching_and_proof_ledger():
 
 def test_egress_classification_and_preflight():
     from backend.ledgers import (
-        NETWORK_USES, classify_host, classify_provider, preflight_egress,
+        NETWORK_USES,
+        classify_host,
+        classify_provider,
+        preflight_egress,
     )
 
     assert classify_host("localhost") == "local"
@@ -172,7 +177,9 @@ def test_egress_classification_and_preflight():
 
 def test_gates_and_calibration():
     from backend.ledgers import (
-        calibration_report, memory_write_gate, rag_gate,
+        calibration_report,
+        memory_write_gate,
+        rag_gate,
     )
 
     assert rag_gate(grade="strong", top_score=0.8, answered=True,

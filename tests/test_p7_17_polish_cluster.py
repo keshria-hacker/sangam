@@ -78,8 +78,12 @@ def test_pure_helpers():
     from backend.account_security import pat_allows
     from backend.notify_channels import validate_channel
     from backend.polish_cluster import (
-        effective_query, extractive_script, parse_script_reply,
-        speaking_order, validate_participants, validate_speakers,
+        effective_query,
+        extractive_script,
+        parse_script_reply,
+        speaking_order,
+        validate_participants,
+        validate_speakers,
     )
 
     # PAT scope matrix for ingress.
@@ -398,7 +402,7 @@ def test_podcast_studio(tmp_path, monkeypatch):
     import io
     import wave
 
-    import backend.voice as voice
+    from backend import voice
 
     def fake_synthesize(text, voice_id=None):
         buf = io.BytesIO()

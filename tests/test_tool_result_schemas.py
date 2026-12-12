@@ -31,7 +31,7 @@ def test_all_builtin_tools_have_result_schemas():
 
     register_builtin_tools()
     assert set(TOOL_RESULT_SCHEMAS) == set(registry.list_all())
-    assert len(TOOL_RESULT_SCHEMAS) == 20  # P3-41 render_motion_scene; P7-8 calendar x4; P7-9 email x3
+    assert len(TOOL_RESULT_SCHEMAS) == 21  # P3-41 render_motion_scene; P7-8 calendar x4; P7-9 email x3; P7-10 run_programmatic_tools
 
 
 def test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one():

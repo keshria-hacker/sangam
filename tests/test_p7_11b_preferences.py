@@ -106,8 +106,7 @@ def test_sixty_four_keys_in_schema_and_backend_table():
 
 
 def test_title_tags_parsing_and_heuristics():
-    from backend.preferences import (
-        heuristic_tags, heuristic_title, parse_title_tags)
+    from backend.preferences import heuristic_tags, heuristic_title, parse_title_tags
 
     title, tags = parse_title_tags(
         '{"title": "Fixing the retrieval ranker", "tags": ["RAG", "BM25 tuning"]}')

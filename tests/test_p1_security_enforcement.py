@@ -42,7 +42,17 @@ def test_no_email_send_or_payment_integration():
     until the matrix gains a gate entry for it first.
     """
     backend = _ROOT / "mainfiles" / "backend"
-    allowed = {"mainfiles/backend/notify_channels.py: smtplib"}
+    # P7-9 email: email_inbox.py is the sanctioned IMAP/SMTP client
+    # (user-configured account, encrypted secret) and email_routes.py
+    # exposes the user-triggered draft send — both reviewed P7-19.
+    # No agent tool can send (draft-only tool, by design).
+    allowed = {"mainfiles/backend/notify_channels.py: smtplib",
+               "mainfiles/backend/email_inbox.py: smtplib",
+               "mainfiles/backend/api_routes/email_routes.py: send_email",
+               # P7-10 programmatic tools: "smtplib." is a DENYLIST
+               # marker blocking imports in generated tool code,
+               # not an email-send integration.
+               "mainfiles/backend/programmatic_tools.py: smtplib"}
     suspicious = []
     for path in backend.rglob("*.py"):
         text = path.read_text(encoding="utf-8", errors="ignore")

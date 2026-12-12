@@ -77,6 +77,24 @@ EXPLICIT_TOOL_KEYWORDS = {
         "write file", "write a file", "create a file", "create file",
         "save to file", "save it to a file",
     ],
+    # P7-8/P7-9: explicit calendar/email requests offer exactly the
+    # matching tool instead of the whole registry.
+    "calendar_list_events": [
+        "my calendar", "calendar events", "what's on my calendar",
+        "what is on my calendar", "upcoming events", "my schedule",
+    ],
+    "calendar_create_event": [
+        "add to my calendar", "add an event", "create an event",
+        "schedule a meeting", "schedule an event", "book a meeting",
+    ],
+    "email_list_messages": [
+        "my inbox", "check my email", "check my mail", "unread email",
+        "unread mail", "list emails", "list my emails",
+    ],
+    "email_create_draft": [
+        "draft an email", "draft a reply", "write an email draft",
+        "compose an email",
+    ],
 }
 
 # Direct answer triggers - questions that typically have direct answers
@@ -144,7 +162,7 @@ ARTIFACT_NOUNS = [
 # carry the decision; the mode stays a confidence signal, not a gate.
 CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
 
-# The 12 tools registered by tools/builtin.py — the whole vocabulary
+# The 21 tools registered by tools/builtin.py — the whole vocabulary
 # this module's heuristics know. D-AB-1 second amendment: the no-tool
 # branches offer [] for these, but pass through any enabled NON-builtin
 # tool (a custom/skill tool registered into the shared registry). The
@@ -158,6 +176,14 @@ BUILTIN_TOOL_NAMES = frozenset({
     "create_line_chart", "read_file", "list_files", "execute_code",
     "generate_image", "render_motion_scene", "write_file", "edit_file",
     "run_bash", "code_map",
+    # P7-8/P7-9/P7-10: calendar, email and programmatic tools are
+    # built-ins too — without these names the no-tool branches leaked
+    # them into every signalless prompt as "unknown" passthrough tools
+    # (P7-19 milestone suite).
+    "calendar_list_events", "calendar_create_event",
+    "calendar_update_event", "calendar_delete_event",
+    "email_list_messages", "email_read_message", "email_create_draft",
+    "run_programmatic_tools",
 })
 
 
@@ -535,6 +561,11 @@ def capability_decide(
     if signals.get("explicit_write_file") and "write_file" in tools_by_name:
         explicit_tools.append(tools_by_name["write_file"])
         explicit_tool_names.append("write_file")
+    for _name in ("calendar_list_events", "calendar_create_event",
+                  "email_list_messages", "email_create_draft"):
+        if signals.get(f"explicit_{_name}") and _name in tools_by_name:
+            explicit_tools.append(tools_by_name[_name])
+            explicit_tool_names.append(_name)
 
     if explicit_tools:
         # Determine capability type based on which tool was explicitly requested

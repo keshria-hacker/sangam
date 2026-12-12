@@ -318,8 +318,9 @@ def _toast_text(pg):
 # ------------------------------------------------------------------ D-REF-13
 
 
-def test_theme_toggle_cycles_all_four_with_toast(page):
-    """D-REF-13: Dark -> Light -> System -> High contrast, toast each time.
+def test_theme_toggle_cycles_all_five_with_toast(page):
+    """D-REF-13: Dark -> Light -> System -> High contrast -> OLED black
+    (P7-11b added OLED to the cycle), toast each time.
 
     D-SB-2: the sidebar-footer toggle is gone, so the cycle is driven
     through its surviving path — the Ctrl+Shift+T shortcut (same
@@ -329,7 +330,8 @@ def test_theme_toggle_cycles_all_four_with_toast(page):
     _set_setting(page, "theme", "dark")
     page.wait_for_timeout(1200)
     for expected, label in (("light", "Theme: Light"), ("system", "Theme: System"),
-                            ("contrast", "Theme: High contrast"), ("dark", "Theme: Dark")):
+                            ("contrast", "Theme: High contrast"),
+                            ("oled", "Theme: OLED black"), ("dark", "Theme: Dark")):
         page.keyboard.press("Control+Shift+T")
         page.wait_for_timeout(300)
         assert _get_setting(page, "theme") == expected
@@ -353,14 +355,14 @@ def test_theme_toggle_preserves_system_and_high_contrast(page):
     assert _get_setting(page, "theme") == "contrast"
     page.keyboard.press("Control+Shift+T")
     page.wait_for_timeout(300)
-    assert _get_setting(page, "theme") == "dark"
+    assert _get_setting(page, "theme") == "oled"  # P7-11b cycle member
     _set_setting(page, "theme", "contrast")
     page.wait_for_timeout(1200)
     assert page.evaluate(
         "document.documentElement.hasAttribute('data-high-contrast')") is True
     page.keyboard.press("Control+Shift+T")
     page.wait_for_timeout(300)
-    assert _get_setting(page, "theme") == "dark"
+    assert _get_setting(page, "theme") == "oled"
 
 
 # ------------------------------------------------------------------ D-REF-12
@@ -424,15 +426,15 @@ def test_library_capability_rows_are_read_only(page):
     """D-REF-14: capability rows have no toggle; flag-backed rows show
     the enforced On/Off state plus a link to Settings -> Features."""
     _open_library_extensions(page, kind="capability")
-    rows = page.locator(".lib-row")
+    rows = page.locator(".sg-card")  # P7-UI-2 card grid
     assert rows.count() == 7
-    assert page.locator(".lib-row input[data-toggle-ext]").count() == 0
-    voice = page.locator(".lib-row", has_text="capability:voice")
+    assert page.locator(".sg-card input[data-toggle-ext]").count() == 0
+    voice = page.locator(".sg-card", has_text="capability:voice")
     assert voice.locator("[data-capability-flag='voice']").text_content() == "On"
     assert voice.locator("[data-lib-features-link]").count() == 1
     assert voice.locator("[data-lib-features-link]").text_content() == \
-        "Managed in Settings → Features"
-    memory = page.locator(".lib-row", has_text="capability:memory")
+        "Settings → Features"
+    memory = page.locator(".sg-card", has_text="capability:memory")
     assert "Always on" in memory.text_content()
     assert "Not toggleable" in memory.text_content()
     assert memory.locator("[data-lib-features-link]").count() == 0
@@ -451,7 +453,7 @@ def test_library_capability_rows_are_read_only(page):
     page.wait_for_timeout(800)
     assert page.locator("[data-feature='voice']").is_checked() is False
     _open_library_extensions(page, kind="capability")
-    voice = page.locator(".lib-row", has_text="capability:voice")
+    voice = page.locator(".sg-card", has_text="capability:voice")
     assert voice.locator("[data-capability-flag='voice']").text_content() == "Off"
     # Restore Voice so later tests in this module see the default flags.
     _open_settings(page, "agents")
@@ -474,6 +476,9 @@ def test_friendly_editor_only_rows_are_gone(page):
     assert page.locator(".sp-setting-row[data-key='customThemeTokens']").count() == 0
     _open_settings(page, "models")
     assert page.locator(".sp-setting-row[data-key='routingCostCapUsd']").count() == 0
+    # P7-UI-2 grouped settings: routing keys live in the Routing group.
+    page.locator("[data-settings-group='routing']").click()
+    page.wait_for_timeout(600)
     details = page.locator("details.advanced-section")
     assert details.count() == 1
     assert "Advanced: edit as JSON" in details.locator("summary").text_content()

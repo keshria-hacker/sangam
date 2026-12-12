@@ -160,7 +160,8 @@ class ProviderModelIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.headers.get("X-Sangam-Incomplete-Providers"),
                                      None if expected_complete else "ollama")
-                    ids = [model["id"] for model in response.json()]
+                    # P7-6: auto entries appended when a real model exists.
+                    ids = [m["id"] for m in response.json() if m["provider"] != "auto"]
                     self.assertEqual(ids, ["ollama::ollama/fixture-model"] if mode == "installed" else [])
 
     async def test_model_catalog_exposes_verified_provider_metadata(self):

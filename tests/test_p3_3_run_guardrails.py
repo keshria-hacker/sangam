@@ -405,7 +405,7 @@ def test_run_resume_and_cancel(tmp_path, monkeypatch):
     team = _running_run("team work", kind="team")
     asyncio.run(reconcile_interrupted_agent_runs())
     assert client.post(f"/api/runs/{team}/resume", headers=headers).status_code == 422
-    assert client.post("/runs/nope/resume", headers=headers).status_code == 404
+    assert client.post("/api/runs/nope/resume", headers=headers).status_code == 404
 
 
 def test_resume_link_recorded_on_new_run(tmp_path, monkeypatch):
@@ -805,7 +805,7 @@ def test_tool_journal_read_endpoint(tmp_path, monkeypatch):
     assert calls[0]["tool"] == "read_file"
     assert calls[0]["status"] == "started"
     assert calls[0]["args_hash"]  # the hash, never the arguments
-    assert client.get("/runs/nope/tool-journal",
+    assert client.get("/api/runs/nope/tool-journal",
                       headers=headers).status_code == 404
 
 # ---------------------------------------------------------------------------

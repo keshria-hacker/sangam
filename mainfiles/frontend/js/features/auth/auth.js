@@ -526,8 +526,9 @@ export async function initializeAuth() {
       device_expired: "This device's access expired — pair again from Settings → Devices on the laptop.",
       lan_disabled: 'LAN access is off on your laptop — turn it on in Settings → Devices.',
     };
-    elements.authError.textContent = messages[deviceDetail] || '';
-    elements.authError.classList.remove('hidden');
+    if (messages[deviceDetail]) {
+      showAuthError(elements.authError, [elements.authUsername], messages[deviceDetail]);
+    }
   }
   elements.authForm.classList.remove('hidden');
   elements.authUsername.focus();
