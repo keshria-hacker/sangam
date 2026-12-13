@@ -1539,6 +1539,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/code-agent/run` | Yes | Run Code or Design with built-in approval requirements and additional saved or requested review settings (SSE). The stream opens with a `recipient` event (model + provider) before any step (SG-0139) |
 | GET | `/api/designs/{project_id}/{filename}` | Yes | Serve the saved Design file, only to the recorded owner (legacy ownerless projects stay readable by any authenticated account). A project owned by another account answers 404 "Not found", indistinguishable from a missing project (stabilisation batch 7, D-STAB7-4). `preview=1` embeds supported project assets. Adding `inline_assets=1` prepares the preview for the browser's sandboxed iframe with bearer authentication. HEAD checks availability. A regular GET preserves the original bytes. |
 | POST | `/api/designs/{project_id}/claim` | Yes | Claim a legacy (ownerless) Design project for the signed-in account. Returns the owner and whether the project was legacy. A project already owned by another account returns 404 "Design project not found" — indistinguishable from a missing project (stabilisation batch 7, D-STAB7-4) — and its owner is never changed. |
+| POST | `/api/code-agent/plan/decide` | Yes | Decide an annotated plan (Phase 17 P17-PLAN): steps read back from the owner's recorded plan-mode run (other account = 404), per-step edit/comment/skip applied, decision exactly-once and recorded as a `plan_decision` run step; approve returns the execution task (edited steps + guidance + skipped as do-not-do), reject returns none |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/code-agent/debt` | Yes | Read-only `shortcut:` debt scan (.py/.js/.ts/.tsx, rot-first, each with a `resolve_task`) (Phase 3 P3-56) |
 | GET | `/api/code-agent/workspace/tree` | Yes | Bounded workspace file tree with git status overlay; secret-like files listed, never previewed/diffed (Phase 8 P8-CODE-1) |
@@ -3355,13 +3356,14 @@ mobile; Phase 15 close was suite 6,601 passed-equivalent of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1307 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1308 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
 (P15-OFFICE +2: document change review/apply) → 1306
 (P16-LEFTOVERS +1: owner-only media delete) → 1307
-(P16-CAPABILITY +1: local media-edit capabilities), 0 stale; `/v1/*`
+(P16-CAPABILITY +1: local media-edit capabilities) → 1308
+(P17-PLAN +1: inline plan annotation decide), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **63 Alembic revisions** (single head
 `p15perf1a2b3`), **446 test files** (444 collectable), **155 frontend JS modules**,

@@ -351,9 +351,12 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                 append_step(steps, data)
                 # P3-3: checkpoint the durable run every 5 steps and
                 # on error/approval steps (never the composer prompt —
-                # D-P33-1).
+                # D-P33-1). P17-PLAN: also on the plan step, so the
+                # decide endpoint can read it back the moment the
+                # review card appears.
                 if (len(steps) - checkpoint_at >= 5
-                        or data["kind"] in ("error", "approval_needed")):
+                        or data["kind"] in ("error", "approval_needed",
+                                            "plan")):
                     checkpoint_at = len(steps)
                     from backend.run_history import checkpoint_run
 
@@ -412,6 +415,89 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                 float(latest_usage.get("cost_usd") or 0.0))
 
     return StreamingResponse(_stream(), media_type="text/event-stream")
+
+
+class PlanAnnotationIn(BaseModel):
+    step_id: str
+    text: str | None = Field(default=None, max_length=500)
+    comment: str = Field(default="", max_length=500)
+    skipped: bool = False
+
+
+class PlanDecideIn(BaseModel):
+    run_id: str
+    decision: str  # approve | reject
+    annotations: list[PlanAnnotationIn] = Field(
+        default_factory=list, max_length=30)
+
+
+@router.post("/code-agent/plan/decide")
+async def code_agent_plan_decide(payload: PlanDecideIn,
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    """Decide an annotated plan (Phase 17 P17-PLAN).
+
+    The plan steps are read back from the owner's recorded plan-mode
+    run — never trusted from the client — so another account's plan
+    is a uniform 404. The decision applies exactly once and is
+    recorded on the run as a `plan_decision` step. On approve, the
+    response carries the execution task (edited steps + comments as
+    guidance + skipped steps as do-not-do) for the build run; this
+    endpoint itself builds nothing.
+    """
+    from fastapi import HTTPException  # noqa: PLC0415 — local raise sites
+
+    from ..models import AgentRun  # noqa: PLC0415, TID252 — lazy, route-local
+    from ..plan_annotation import apply_annotations  # noqa: PLC0415, TID252
+
+    run = await db.get(AgentRun, (payload.run_id or "").strip())
+    if run is None or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    try:
+        recorded = json.loads(run.steps_json or "[]")
+    except (TypeError, ValueError):
+        recorded = []
+    if not isinstance(recorded, list):
+        recorded = []
+    if any(isinstance(s, dict) and s.get("kind") == "plan_decision"
+           for s in recorded):
+        raise HTTPException(
+            status_code=409,
+            detail="This plan was already decided; decisions apply once. "
+                   "Run Plan mode again for a fresh plan.")
+    plan_step = next(
+        (s for s in reversed(recorded)
+         if isinstance(s, dict) and s.get("kind") == "plan"), None)
+    plan_args = (plan_step or {}).get("tool_args") or {}
+    steps = plan_args.get("steps") if isinstance(plan_args, dict) else None
+    if not steps:
+        raise HTTPException(
+            status_code=404,
+            detail="That run has no annotatable plan. Run it in Plan "
+                   "permission mode first.")
+    if run.status == "running":
+        raise HTTPException(
+            status_code=409,
+            detail="The plan run is still going; wait for it to finish "
+                   "before deciding.")
+    try:
+        result = apply_annotations(
+            task=str(plan_args.get("task") or run.title or ""),
+            steps=steps, decision=payload.decision,
+            annotations=[a.model_dump() for a in payload.annotations])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    recorded.append({
+        "kind": "plan_decision",
+        "content": f"Plan {result['status'].replace('_', ' ')} by the user.",
+        "tool_args": {"status": result["status"],
+                      "steps": result["steps"]},
+    })
+    run.steps_json = json.dumps(recorded)
+    await db.commit()
+    return {"run_id": run.id, "status": result["status"],
+            "steps": result["steps"],
+            "execution_task": result["execution_task"]}
 
 
 @router.get("/code-agent/debt")

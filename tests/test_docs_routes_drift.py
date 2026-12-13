@@ -449,8 +449,10 @@ def test_docs_table_matches_live_routes():
     # (owner-only media delete for agent undo) — pin 1305 -> 1306.
     # P16-CAPABILITY: +1 route — GET /api/media-edit/capabilities
     # (local no-AI editing) — merged pin 1306 -> 1307, row added too.
-    assert len(live) == 1307, f"expected 1307 live routes, found {len(live)}"
-    assert len(table) == 1307, f"expected 1307 §13.2 rows, found {len(table)}"
+    # P17-PLAN: +1 route — POST /api/code-agent/plan/decide (inline
+    # plan annotation) — pin 1307 -> 1308, row added too.
+    assert len(live) == 1308, f"expected 1308 live routes, found {len(live)}"
+    assert len(table) == 1308, f"expected 1308 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

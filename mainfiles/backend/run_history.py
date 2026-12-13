@@ -80,6 +80,11 @@ _RECORDED_STEP_KINDS = frozenset({
     # read back by GET /runs/{id}. A run is "done" only with this
     # step (or an honest "untested" one) before its "done" step.
     "test_gate",
+    # Phase 17 P17-PLAN: the annotatable plan step (parsed steps +
+    # task in tool_args) and the user's decision on it. The decide
+    # endpoint reads the plan back from this record (owner-scoped,
+    # exactly-once), so both kinds must survive recording.
+    "plan", "plan_decision",
 })
 
 _RUNNING = "running"

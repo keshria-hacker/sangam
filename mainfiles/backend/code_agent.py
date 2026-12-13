@@ -1791,7 +1791,13 @@ async def _run_code_agent_impl(task: str, model_id: str, db: Any,
         extra = ("PLAN MODE: explore read-only and produce a written plan "
                  "(files to change, steps, tests, risks). Do NOT edit "
                  "anything — write tools are unavailable in this run. "
-                 "End with the plan for the user to approve.")
+                 # P17-PLAN: the plan is parsed into annotatable steps,
+                 # so ask for the exact shape the parser prefers.
+                 "End your answer with a '## Plan' heading followed by "
+                 "the steps as a numbered list, one step per line, "
+                 "each step a single concrete action. The user will "
+                 "review, edit, comment on, or skip individual steps "
+                 "before anything is built.")
     elif permission_mode == "accept-edits":
         extra = ("ACCEPT-EDITS MODE: workspace file edits are "
                  "auto-approved; commands, code execution and commits "
@@ -1943,6 +1949,23 @@ async def _run_code_agent_impl(task: str, model_id: str, db: Any,
     # "done" can never quietly imply "tested".
     if guarantee:
         done_content = f"{done_content}\n\n{guarantee}"
+    # P17-PLAN: a plan-mode answer becomes annotatable steps. The
+    # `plan` step is recorded on the run (run_history) so the decide
+    # endpoint can verify ownership and apply the decision exactly
+    # once; no parseable list means no plan step — the written plan
+    # above still stands, honestly unannotatable.
+    if permission_mode == "plan" and final_answer:
+        from .plan_annotation import parse_plan_steps
+
+        plan_steps = parse_plan_steps(final_answer)
+        if plan_steps:
+            yield AgentStep(
+                kind="plan",
+                content=(f"Plan ready — {len(plan_steps)} step(s) to "
+                         "review. Edit, comment on, or skip any step, "
+                         "then approve to build it."),
+                tool_args={"steps": plan_steps, "task": task,
+                           "run_id": run_id or ""})
     yield AgentStep(kind="done", content=done_content)
 
 

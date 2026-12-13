@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Phase 17 — P17-PLAN inline plan annotation (2026-12-14)
+
+- Code Agent Plan mode now ends with a reviewable plan: edit,
+  comment on, or skip individual steps inline, then approve,
+  approve with changes, or reject. The annotated plan is what the
+  build run actually receives — edited steps replace the
+  originals, comments ride as guidance, skipped steps are explicit
+  do-not-do items. Decisions are owner-scoped, apply exactly once,
+  and are recorded on the run. Routes 1,307 -> 1,308
+  (`POST /api/code-agent/plan/decide`). Counts 729/4/0; local only.
+
 ### Phase 16 COMPLETE (2026-12-14)
 
 - Six batches merged locally: Tulsi at sandhya artwork (20 images /
