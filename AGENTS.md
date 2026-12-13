@@ -6,4 +6,4 @@ For continuation work, start with [RESUME.md](docs/planning/RESUME.md). Read the
 
 Follow the standing continuation and usage-budget instructions in the handoff when the user says “continue” or “next.”
 
-Preserve existing staged and unstaged work. Keep feature status tied to verified behavior. Update the resume file (`docs/planning/RESUME.md`, ~6,400 lines — the continuation handoff, not a short note) after each verified batch so the next session can continue without reconstructing the previous conversation.
+Preserve existing staged and unstaged work. Keep feature status tied to verified behavior. Update the resume file (`docs/planning/RESUME.md`, ~6,500 lines — the continuation handoff, not a short note) after each verified batch so the next session can continue without reconstructing the previous conversation.

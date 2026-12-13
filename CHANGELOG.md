@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+### Phase 14 — P14-DOCS docs accuracy audit (2026-12-13; base `0f97c889`)
+
+- Every present-tense count/claim re-measured against the tree at
+  the Phase 13 base (`scripts/count_docs_numbers.py --check-arch`
+  exit 0; FEATURE_TRACEABILITY.json verified 729/4/0): 1,302
+  `/api` routes, 110 route modules, 180 tables, 62 Alembic
+  revisions (head `p13perf1a2b3`), 426 test files (424
+  collectable), 155 frontend JS, 29 feature tabs, Work 11 /
+  Create 10 / Knowledge 12 / Library 5, Settings 12x33, 133 schema
+  settings, 62 agent tools, 45 automation step types (46-entry
+  catalogue), 19 artwork images / 64 variants, first-load
+  447,656 B gz (budget <455,000 B), 41 theme tokens, 22 scheduled
+  languages (12 + English full, 10 core; held). Numbers pinned to
+  base; Phase 14 batches landing in parallel are consolidated by
+  the coordinator, not claimed here.
+- Stale claims fixed (16): README palette step count, route count
+  and Phase 13 version-story clause; ARCHITECTURE catalogue row,
+  section 13.3 table count, section 15 heading; capability-map
+  snapshot note + Phase 13 addendum; operator-runbook counts and
+  Alembic head; AGENTS RESUME line count; register A122 step
+  count; CODEX_PROGRESS head Phase 6 -> Phase 13 complete.
+- Credits completeness: the original SangamQR encoder
+  (`js/vendor/qrcode.min.js`) was uncredited — Nayuki's QR Code
+  generator (MIT, reference tables only, no code copied) now
+  credited in THIRD_PARTY_NOTICES.md sections 1+5 and the
+  adapted-code register section 1; notices section 5 gains the
+  Phase 13 A122-extension row. Dependency table verified
+  pin-for-pin against requirements.txt (30 direct, 29 exact +
+  chromadb range); per-skill credits 43 tracked skills (44th
+  SKILL.md is the template scaffold). No dead relative links or
+  reference-project branding in product docs.
+- Verification: doc-pin tests 66 passed / 1 skipped (isolated
+  runner). Historical sections left historical. Counts stay
+  729/4/0; i18n held; flagged decisions untouched; local only.
+
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 

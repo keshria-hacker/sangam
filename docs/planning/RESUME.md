@@ -6509,3 +6509,18 @@ exactly one primary; screenshots internal only).
   raster (language held); global request-body cap still absent for
   ordinary JSON routes; white-box/black-box verification and push
   still gated on Abhishek's approval.
+
+## Phase 14 P14-DOCS — docs accuracy audit (2026-12-13; branch `p14-docs`, base `0f97c889`)
+
+Record: `docs/planning/phase14/P14-DOCS.md`. Every present-tense
+count/claim re-measured at the Phase 13 base (1,302 routes, 110
+modules, 180 tables, Alembic 62 head `p13perf1a2b3`, 155 JS, 426
+test files/424 collectable, 29 tabs, 62 tools, 45 step types/46
+catalogue, 19 artwork/64 variants, first-load 447,656 B gz);
+16 stale claims fixed (README steps/routes/Phase 13 clause,
+ARCHITECTURE catalogue/13.3/section 15, capability-map snapshot +
+Phase 13 addendum, runbook counts/Alembic head, AGENTS line count,
+register A122, CODEX head); credits completed for SangamQR/Nayuki
+(MIT reference tables). Doc-pin tests 66 passed / 1 skipped.
+No Phase 14 result claimed — coordinator consolidates parallel
+batches. Counts 729/4/0, i18n held, flagged untouched, local only.

@@ -1,6 +1,6 @@
 # Sangam persistent implementation checkpoint
 
-Updated 2026-12-11 (Asia/Calcutta; Phase 6 batches landed, milestone pending — §58). Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
+Updated 2026-12-13 (Asia/Calcutta; Phase 13 COMPLETE at `0f97c889` — 6,478 passed-equivalent / 0 genuine / 112 skipped of 6,590, smoke 155, tabs 406, fresh-DB 31/31; shape 1,302 `/api` routes, 110 route modules, 180 tables, Alembic 62, 155 frontend JS, 426 test files, 29 feature tabs, 62 agent tools, 45 automation step types / 46-entry catalogue, first-load 447,656 B gz; P14-DOCS docs audit at that base, coordinator consolidates Phase 14. The dated sections below are the historical record; the latest state is at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
 
 ## Working history
 
@@ -5762,3 +5762,11 @@ schema settings, 62 tools, 45 step types / 46 catalogue, 19
 artwork / 64 variants, first-load 447,656 B gz (budget <455,000).
 Counts 729/4/0 verified, Partials stay, i18n held, flagged
 untouched, local only, no push.
+
+## Phase 14 P14-DOCS — docs accuracy audit (2026-12-13; branch `p14-docs`, base `0f97c889`)
+
+Record: `docs/planning/phase14/P14-DOCS.md`. Present-tense claims
+re-measured at Phase 13 base; 16 stale claims fixed; SangamQR/
+Nayuki credit completed in notices + register; doc-pin tests
+66 passed / 1 skipped. Counts 729/4/0, i18n held, flagged
+untouched, local only, coordinator merges/consolidates Phase 14.

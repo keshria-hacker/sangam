@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-13 (Phase 10 P10-DOCS audit: 29 feature tabs, 1,300 `/api` routes, 61 Alembic revisions, 180 tables). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-13 (Phase 14 P14-DOCS audit at Phase 13 base `0f97c889`: 29 feature tabs, 1,302 `/api` routes, 62 Alembic revisions, 180 tables). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -157,8 +157,8 @@ reverse SQL, preconditions) is `docs/planning/ROLLBACK_PLAN.md` §1.1.
 - The live schema path is startup migration: `init_db` runs
   `Base.metadata.create_all`, then `_add_missing_columns` (ALTERs) and
   `_rebuild_provider_keys_pk`. Startup never runs Alembic.
-- The Alembic chain (`mainfiles/backend/migrations/versions/`, 61 revisions,
-  single head `p8agent2a2b3`) is a verified mirror of the same schema (180 tables).
+- The Alembic chain (`mainfiles/backend/migrations/versions/`, 62 revisions,
+  single head `p13perf1a2b3`) is a verified mirror of the same schema (180 tables).
   `alembic upgrade head` on an empty database must produce exactly the
   `create_all` schema; `alembic stamp head` is the documented way to adopt
   Alembic tracking for a database built by `create_all`.
