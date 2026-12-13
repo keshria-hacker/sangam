@@ -1357,12 +1357,12 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (433 test files, 431 collectable: unit,
-`integration/`, `e2e/`, `manual/`). Latest milestone (Phase 14 close,
-2026-12-13): **6,533 passed-equivalent / 0 genuine
-failures / 112 skipped** of 6,645 collected, reconciled in sections
+The test suite is a single unified tree at `tests/` (440 test files, 438 collectable: unit,
+`integration/`, `e2e/`, `manual/`). Latest milestone (Phase 15 close,
+2026-12-14): **6,601 passed-equivalent / 0 genuine
+failures / 112 skipped** of 6,713 collected, reconciled in sections
 (no single green full run claimed); smoke 155 PASS, tabs 406 PASS,
-fresh-DB 31/31. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+fresh-DB/Chromium probe 17/17. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3359,12 +3359,12 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P15-OFFICE +2: document change review/apply), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **63 Alembic revisions** (single head
-`p15perf1a2b3`), **433 test files** (431 collectable), **155 frontend JS modules**,
+`p15perf1a2b3`), **440 test files** (438 collectable), **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema
 settings, 62 agent tools, 45 automation step types (46-entry
 catalogue), 19 artwork images / 64 variants, first-load text wire
-449,089 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
+451,191 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/

@@ -6094,3 +6094,26 @@ copied, so no per-item licence relied on. Failing-first
 `tests/test_p15_design_refs.py` 3; slop 0 FAIL/1 WARN; FIN4 pins
 re-based +7. Counts 729/4/0, i18n held, flagged untouched, local
 only. Record: `docs/planning/phase15/P15-DESIGN-REFS.md`.
+
+## Phase 15 COMPLETE (2026-12-14)
+
+All 7 batches merged (office `8972e28b`, auto-agent `91d91b13`,
+UI8 `2a2bac24`, perf `07734f22`, stress `8917b201`, capability
+`1d63bd0c`, creative `777ca13c`) + design references `41dd7361`
+(A123–A125) + milestone fixes `74afdcb6`, `c9fb3dc6`, `f0a80745`,
+`7f6a5a70`. Suite reconciled: collect-only 6,713 final (6,710 at
+milestone + 3 design tests); raw sections 6,574 passed / 24 failed /
+112 skipped = 6,710; 11 genuine fixed in `c9fb3dc6` (delta 76
+passed), 10 split-run artifacts proven standalone (108 passed),
+3 genuine fixed in `f0a80745` (delta 50 passed), design batch delta
+27 passed — **6,601 passed-equivalent / 0 genuine / 112 skipped**.
+No single green full run claimed. Smoke 155 PASS, tabs 406 PASS
+(zero uncaught), slop 0 FAIL/1 WARN, gates green (arch, modules
+155/155, anatomy, skills 43, ruff tests zero), fresh-DB/Chromium
+probe 17/17 desktop+mobile 0 page errors/0 API 5xx. Shape: 1,305
+routes, 110 modules, 180 tables, Alembic 63 head `p15perf1a2b3`,
+155 JS, 440 test files (438 collectable), 29 tabs, Settings 12x33,
+133 settings, 62 tools, 45 step types/46 catalogue, 19 artwork/64
+variants, first-load 451,191 B gz. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push. Leftovers recorded in
+RESUME Phase 15 section.

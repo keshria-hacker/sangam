@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-13, Asia/Calcutta (Phase 14 COMPLETE at `c9b5cf0d` + docs close-out: 6,533 passed-equivalent / 0 genuine / 112 skipped of 6,645 collected, smoke 155 PASS, tabs 406 PASS, fresh-DB 31/31, Chromium sweep 22/22 desktop+mobile 0 page errors; shape 1,303 `/api` routes, 110 route modules, 180 tables, Alembic 62 (head `p13perf1a2b3`), 155 frontend JS, 432 test files (430 collectable), 29 feature tabs, 62 agent tools, 45 automation step types / 46-entry catalogue, 19 artwork images / 64 variants, first-load 449,089 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. The dated sections below are the historical record; the latest state is the Phase 14 section at the end of this file.)
+Updated 2026-12-14, Asia/Calcutta (Phase 15 COMPLETE at `7f6a5a70` + docs close-out: 6,601 passed-equivalent / 0 genuine / 112 skipped of 6,713 collected, smoke 155 PASS, tabs 406 PASS, fresh-DB/Chromium probe 17/17 desktop+mobile 0 page errors; shape 1,305 `/api` routes, 110 route modules, 180 tables, Alembic 63 (head `p15perf1a2b3`), 155 frontend JS, 440 test files (438 collectable), 29 feature tabs, 62 agent tools, 45 automation step types / 46-entry catalogue, 19 artwork images / 64 variants, first-load 451,191 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Design references from Abhishek 2026-12-14 (getdesign.md, pixie.haus, loading.io) evaluated live and adapted idea-level, credits A123–A125. The dated sections below are the historical record; the latest state is the Phase 15 section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -6717,3 +6717,77 @@ screenshots internal only).
   owner decision); cold start breadth-bound; other Indian scripts
   system-font in poster raster (language held); white-box/black-box
   verification and push still gated on Abhishek's approval.
+
+## Phase 15 — deepen every area to daily-driver parity (2026-12-13/14)
+
+Abhishek's standing instruction (2026-12-13 ~17:35 IST): "Don't wait
+and ask me what to do, go non stop, you are the engineer, take
+decision." Phase 15 built autonomously; gates unchanged (no push, no
+packaging, white-box/black-box not started, flagged decisions
+untouched, language held). New design references 2026-12-14 ~00:49
+IST ("If you want take idea design") evaluated live the same night.
+
+All 7 batches merged: P15-OFFICE `8972e28b` (track-changes-lite =
+review between saved versions, keep/undo per change, tracked Word
+export w:ins/w:del; routes 1,303 -> 1,305), P15-AUTO-AGENT
+`91d91b13` (stable intent keys; retries/resumes recognise landed
+internal saves, external steps send stable Idempotency-Key, agent
+duplicate creates run once), P15-UI8 `2a2bac24` (repeated card walls
+one Tab stop, named per item), P15-PERF `07734f22` (files/email FTS
+opt-in per surface on measured disk cost — always-on rejected at
++51 MB realistic / +235 MB large; email folder-count index, Alembic
+63), P15-STRESS `8917b201` (DNS-rebinding TOCTOU closed by address
+pinning with Host/SNI preserved), P15-CAPABILITY `1d63bd0c` (diagram
+picker, memory into chosen chat, research/notes/projects/goals/
+calendar search + paging), P15-CREATIVE `777ca13c` (local photo
+finishing, voice/subtitle downloads, poster Ctrl+D, IDE stale-save
+guard). Design references `41dd7361`: root semantic `DESIGN.md`
+guide, calm chalk-arc + diya-flame loading (generic spinners gone),
+local pixel-art edit (grid/palette/transparency, no provider);
+credits A123–A125, no names/branding in UI. Records in
+`docs/planning/phase15/`.
+
+Full isolated suite reconciled in sections: collect-only 6,710 at
+milestone (6,713 final with 3 design tests), browser-live 55 passed,
+raw **6,574 passed / 24 failed / 112 skipped = 6,710**, exactly
+collect-only. Reconciliation: 11 genuine/pin/seam failures fixed in
+`c9fb3dc6` (delta 76 passed), 10 split-run artifacts proven
+standalone (108 passed, mock-provider registry family), 3 genuine
+fixed in `f0a80745` (FTS ready resets with engine, pinned-fetch
+seam, atomic-write test; delta 50 passed), design batch delta 27
+passed. **Effective reconciled suite: 6,601 passed-equivalent /
+0 genuine failures remaining / 112 skipped.** No single green
+full-suite run is claimed. Merge fix `74afdcb6`; smoke/tabs harness
+fix + research run-status selector fix `7f6a5a70` (status messages
+were landing in the jobs-history span).
+
+Milestone checks: app smoke **155 PASS**, workspace tabs **406 PASS**
+(zero uncaught browser errors), design-slop **0 FAIL / 1 WARN**
+(SLOP-07 deliberate), gates green (`--check-arch` exit 0, frontend
+155/155, test-anatomy, skill checks 43, ruff `tests/` clean),
+fresh-DB/Chromium probe **17/17 desktop + mobile, 0 page errors,
+0 API 5xx** (fresh register, document create, files/projects/goals
+search, paged research history, pixel-art API, template wall
+16 actions/1 Tab stop/16 names, chalk-flame loading mark, mobile
+no overflow; screenshots internal only, none sent).
+
+- **Phase 15 COMPLETE (2026-12-14)**: counts **729/4/0** verified
+  unchanged; 4 Partials stay Partial (SG-0095, SG-0184, SG-0189,
+  SG-0676); i18n held; flagged untouched; local only, no push.
+  Final shape measured: 1,305 `/api` routes, 110 route modules, 180
+  tables, Alembic 63 (head `p15perf1a2b3`), 155 frontend JS, 440
+  test files (438 collectable), 29 feature tabs, Work 11, Create 10,
+  Knowledge 12, Library 5, Settings 12x33, 133 schema settings, 62
+  agent tools, 45 automation step types (46-entry catalogue), 19
+  artwork images / 64 variants, first-load 451,191 B gz (budget
+  <455,000 B). Honest leftovers: live legs unexercised (real
+  providers/phone/mailbox/engines, no keys/device); exactly-once
+  impossible for model/voice spend, Gotify, servers ignoring
+  Idempotency-Key, SMTP delivered-but-unrecorded; files/email FTS
+  opt-in is env-only, no Settings toggle; browser-render lane not
+  address-pinned (Chromium resolves itself); calendar search tail
+  past 1,000 series not pageable; Settings memory list first-30;
+  no agent tool for local photo edits (62-tool shape kept); video
+  trim/concat + voice quality provider/device-bound; white-box/
+  black-box verification and push still gated on Abhishek's approval.
+  Next phase dispatches automatically under non-stop mode.

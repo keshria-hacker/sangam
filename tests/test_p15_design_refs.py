@@ -18,7 +18,6 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 import pytest  # noqa: E402
-
 from backend.image_ops import edit_by_instruction, parse_edit_instruction  # noqa: E402
 
 pytest.importorskip("PIL")

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 15 COMPLETE (2026-12-14)
+
+- Seven batches + design-reference batch landed locally: document
+  change review with tracked Word export, automation/agent bounded
+  idempotency, UI round 8 roving card walls, opt-in files/email FTS
+  on measured disk cost, DNS-rebinding pinning, older-things-findable
+  search/paging, local creative finishing, semantic `DESIGN.md`,
+  calm chalk-flame loading, local pixel art. Verification:
+  6,601 passed-equivalent / 0 genuine / 112 skipped of 6,713
+  collected (reconciled sections + delta proofs; no single green
+  full run claimed), smoke 155, tabs 406, slop 0 FAIL/1 WARN,
+  gates green, fresh-DB/Chromium probe 17/17 desktop+mobile.
+  Shape: 1,305 routes, 110 modules, 180 tables, Alembic 63,
+  155 JS, 440 test files (438 collectable), first-load 451,191 B gz.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+
 ### Phase 15 — design references adapted (2026-12-14)
 
 - Three references Abhishek sent were evaluated live (licence/terms
