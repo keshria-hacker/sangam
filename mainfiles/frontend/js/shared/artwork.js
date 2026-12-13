@@ -19,6 +19,7 @@ export const ARTWORK = [
   { id: "scene-banyan", group: "scene", label: "Banyan tree", focal: [50, 50], widths: [320, 768, 1280, 1920] },
   { id: "scene-marigold-bells", group: "scene", label: "Marigold & bells", focal: [50, 50], widths: [320, 768, 1280, 1920] },
   { id: "scene-yamuna-flute", group: "scene", label: "Yamuna & flute", focal: [50, 55], widths: [320, 768, 1280, 1920] },
+  { id: "scene-tulsi-sandhya", group: "scene", label: "Tulsi at sandhya", focal: [25, 70], widths: [320, 768, 1280, 1920] },
   { id: "god-hanuman", group: "devotional", label: "Sri Hanuman", focal: [45, 58], widths: [320, 768, 1280, 1920] },
   { id: "god-kali", group: "devotional", label: "Maa Kali", focal: [50, 40], widths: [320, 768, 1280] },
   { id: "god-saraswati", group: "devotional", label: "Maa Saraswati", focal: [55, 55], widths: [320, 768, 1280] },

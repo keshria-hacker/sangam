@@ -89,12 +89,13 @@ def test_responsive_variants_on_disk():
             assert got_w == width
             # Native portrait aspect kept, never distorted.
             assert abs(got_h / got_w - 1824 / 1376) < 0.01
-    # 49 Phase 9/10 variants + 15 new = 64, no orphans, none missing.
+    # 49 Phase 9/10 variants + 15 P11 + 4 P16-ART (Tulsi) = 68,
+    # no orphans, none missing.
     on_disk = {p.name for p in ASSETS.glob("*.webp")}
     expected = {f"{e[0]}-{w.strip()}.webp"
                 for e in _manifest_entries() for w in e[5].split(",")}
     assert on_disk == expected
-    assert len(on_disk) == 64
+    assert len(on_disk) == 68
 
 
 def test_id_lists_stay_in_sync():
