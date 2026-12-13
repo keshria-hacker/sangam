@@ -715,6 +715,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         : Object.entries(r.node_results || {});
       const nodes = stepRows.map(([nid, nr]) =>
         `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.pinned ? ' (pinned sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(nr.error.slice(0, 120))}` : ''}</summary>`
+        + (nr.interrupted && nr.note ? `<span class="settings-hint">${escapeHtml(nr.note)}<br></span>` : '')
         + `<span class="settings-hint">Saw: ${escapeHtml(JSON.stringify(nr.input ?? {}).slice(0, 400))}<br>Gave: ${escapeHtml(JSON.stringify(nr.output ?? null).slice(0, 400))}</span>`
         + ` <button class="btn-secondary btn-sm wf-rerun-from-btn" type="button" data-run="${escapeHtml(r.id)}" data-node="${escapeHtml(nid)}" title="Re-run this step and everything after it; earlier steps are reused">Re-run from this step</button></details>`).join('');
       const summary = r.summary
@@ -735,6 +736,11 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       }
       if (['paused', 'failed', 'interrupted'].includes(r.status)) {
         controls += ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}">Resume</button>`;
+      }
+      // P12-AUTO-AGENT: a paused or waiting-for-you run can be
+      // cancelled too (it ends now; finished steps are kept).
+      if (['paused', 'awaiting_input'].includes(r.status)) {
+        controls += ` <button class="btn-secondary wf-cancel-btn" data-run="${escapeHtml(r.id)}">Cancel</button>`;
       }
       if (r.status === 'awaiting_input') {
         controls += ` <input type="text" class="provider-key-input wf-human-input flex-1" data-run="${escapeHtml(r.id)}" placeholder="Answer for ${escapeHtml(r.blocked?.node_id || 'blocked node')}" aria-label="Human input for blocked node">`

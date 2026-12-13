@@ -887,10 +887,11 @@ async def rerun_from_step(workflow_id: str, run_id: str,  # noqa: PLR0913,PLR091
 @router.post("/workflows/{workflow_id}/runs/{run_id}/pause", status_code=202)
 async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
-    """Pause a running run (D-WF-4, SG-0635). The pause takes effect
-    at the next node boundary — a node already executing finishes
-    first — and the checkpoint is kept, so the run resumes from
-    there. Returns 202; poll the run until status is ``paused``.
+    """Pause a running run (D-WF-4, SG-0635). P12-AUTO-AGENT: the
+    pause interrupts a long step promptly (Wait/HTTP/loop/agent or a
+    retry backoff) instead of waiting for it to finish; the
+    interrupted step stays pending and re-runs on resume, and the
+    checkpoint is kept. Returns 202; poll until status is ``paused``.
 
     D-OPT6-4: the run is re-read after the request is recorded. If it
     finished in the meantime, the pause arrived too late and this
@@ -907,7 +908,8 @@ async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(ge
     request_workflow_run_pause(run.id)
     await _record_workflow_event(
         db, run, "run.pause_requested",
-        "Pause requested; takes effect at the next node boundary.")
+        "Pause requested; a long step stops promptly and re-runs "
+        "on resume.")
     await db.commit()
     await db.refresh(run)
     if run.status in ("succeeded", "succeeded_with_errors", "failed",
@@ -922,9 +924,13 @@ async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(ge
 @router.post("/workflows/{workflow_id}/runs/{run_id}/cancel", status_code=202)
 async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
-    """Cancel a running or paused run (D-WF-4, SG-0635). Takes effect
-    at the next node boundary; completed node outputs are kept and
-    the run ends ``cancelled``. Returns 202; poll until terminal.
+    """Cancel a running, paused or awaiting-input run (D-WF-4,
+    SG-0635). P12-AUTO-AGENT: a running run's long step is
+    interrupted promptly; a paused/awaiting run has no executor, so
+    it is cancelled here and now (before, cancelling a paused run
+    returned 202 and nothing ever happened, and an awaiting-input
+    run could not be cancelled at all). Completed node outputs are
+    kept and the run ends ``cancelled``. Returns 202.
 
     D-OPT6-4: same late-arrival check as pause — if the run finished
     between the status check and the recorded request, this returns
@@ -937,12 +943,33 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
     (succeeded/failed/interrupted) beat the cancel.
     """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
-    if run.status not in ("running", "paused"):
+    if run.status not in ("running", "paused", "awaiting_input"):
         raise HTTPException(status_code=409, detail=f"run is {run.status}, not cancellable")
     request_workflow_run_cancel(run.id)
     await _record_workflow_event(
         db, run, "run.cancel_requested",
-        "Cancel requested; takes effect at the next node boundary.")
+        "Cancel requested; a long step stops promptly.")
+    if run.status in ("paused", "awaiting_input"):
+        # No executor is running to honour the flag: finalize here.
+        results = loads_or(run.node_results_json, {})
+        if isinstance(results, dict):
+            for result in results.values():
+                if isinstance(result, dict) and result.get(
+                        "status") == "awaiting_input":
+                    result["status"] = "pending"
+                    result["reason"] = "cancelled while waiting for input"
+                    result.pop("prompt", None)
+            run.node_results_json = json.dumps(results)
+        run.status = "cancelled"
+        run.error = None
+        run.finished_at = datetime.now(UTC)
+        clear_workflow_run_controls(run.id)
+        await _record_workflow_event(
+            db, run, "run.cancelled",
+            "Cancelled while paused; completed step outputs kept.")
+        from ..notifications import record_workflow_run_notification
+
+        await record_workflow_run_notification(db, run, wf.name)
     await db.commit()
     await db.refresh(run)
     if run.status in ("succeeded", "succeeded_with_errors", "failed",

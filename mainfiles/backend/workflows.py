@@ -69,8 +69,14 @@ Guarantees, all unit-tested:
   left ``running`` as ``interrupted``; they resume from checkpoint.
 * Pause / cancel / redirect (D-WF-4, SG-0635): in-process flags
   (same pattern as media-job cancel, SG-0429) are checked between
-  nodes; a pause or cancel takes effect at the next node boundary
-  and keeps completed outputs. ``resume_workflow_row`` resumes a
+  nodes AND polled while a node runs (P12-AUTO-AGENT): a pause or
+  cancel interrupts a long Wait/HTTP/loop/agent step or a retry
+  backoff promptly instead of waiting for the node boundary. The
+  interrupted step stays ``pending`` (marked ``interrupted``; steps
+  that may already have applied a side effect say so) and re-runs on
+  resume; completed outputs are kept. Cancellation is cooperative —
+  a step that never yields to the event loop (pure CPU) or shields
+  itself from cancellation still finishes its current await. ``resume_workflow_row`` resumes a
   paused / awaiting_input / failed / interrupted run from its
   checkpoint — succeeded nodes are reused, never re-executed — and
   an ``input_patch`` redirects the remaining nodes' input.
@@ -709,6 +715,107 @@ def clear_workflow_run_controls(run_id: str) -> None:
     """Drop stale control flags for a run (used on resume/replay)."""
     _clear_workflow_run_pause(run_id)
     _clear_workflow_run_cancel(run_id)
+
+
+def workflow_run_stop_probe(run_id: str):
+    """Non-consuming pause/cancel probe for one run (P12-AUTO-AGENT).
+
+    ``execute_definition`` polls this while a step runs; unlike the
+    boundary ``should_stop`` it never clears the flag, so a stop that
+    lands just as a step completes is still honoured at the next
+    boundary. Cancel wins over pause. The executor clears the flags
+    when the run settles.
+    """
+    def probe() -> str | None:
+        if run_id in _CANCELLED_WORKFLOW_RUNS:
+            return "cancel"
+        if run_id in _PAUSED_WORKFLOW_RUNS:
+            return "pause"
+        return None
+
+    return probe
+
+
+# How often a running step is checked for a pause/cancel request.
+# 50 ms keeps the stop feeling instant without busy-polling; the check
+# itself is two set lookups.
+STOP_POLL_SECONDS = 0.05
+
+# Step types whose effect may already have landed before a stop
+# interrupts them (a draft saved, a webhook sent, model budget spent).
+# Their interrupted history record says so plainly, because resume
+# re-runs the step and the effect may happen twice. Read-only steps
+# (http_fetch, crawl, lists/searches, the tool node's read-only
+# allowlist) and pure transforms are not listed.
+MAY_HAVE_APPLIED_NODE_TYPES = frozenset({
+    "memory_save", "llm", "agent", "skill", "http_request", "notify",
+    "calendar_create", "note_create", "email", "file_write",
+    "image_generate", "voice_speak", "file_append", "email_draft",
+    "task_create",
+})
+
+
+class _StopRequested(Exception):
+    """A pause/cancel landed while a step (or its retry backoff) ran."""
+
+    def __init__(self, action: str):
+        super().__init__(action)
+        self.action = action
+
+
+async def _await_or_stop(coro, *, timeout: float | None, stop_probe):
+    """Await ``coro`` under a timeout, interruptible by pause/cancel.
+
+    Replaces ``asyncio.wait_for`` in the engine (P12-AUTO-AGENT): the
+    step runs as a task polled every ``STOP_POLL_SECONDS``; a stop
+    request cancels the task and waits for it to actually settle (no
+    orphan side effects running on behind the checkpoint), then
+    raises ``_StopRequested``. If the step completed cleanly in the
+    same instant the stop landed, its real result wins and the stop
+    is honoured at the next node boundary instead — discarding a
+    finished step would re-run it on resume for nothing. A timeout
+    cancels and settles the same way, then raises ``TimeoutError``
+    (the old ``wait_for`` contract). Outer cancellation cancels the
+    step task too, so nothing is left running behind.
+    """
+    import time as _time
+
+    task = asyncio.ensure_future(coro)
+    deadline = (_time.monotonic() + timeout) if timeout else None
+    try:
+        while True:
+            if task.done():
+                return task.result()
+            slice_seconds = STOP_POLL_SECONDS if stop_probe else None
+            if deadline is not None:
+                remaining = deadline - _time.monotonic()
+                if remaining <= 0:
+                    task.cancel()
+                    await asyncio.wait({task})
+                    if task.done() and not task.cancelled() \
+                            and task.exception() is None:
+                        return task.result()
+                    raise TimeoutError
+                slice_seconds = (remaining if slice_seconds is None
+                                 else min(slice_seconds, remaining))
+            await asyncio.wait({task}, timeout=slice_seconds)
+            if task.done():
+                return task.result()
+            if stop_probe is not None:
+                try:
+                    action = stop_probe()
+                except Exception:  # noqa: BLE001 — a probe bug never kills a run
+                    action = None
+                if action in ("pause", "cancel"):
+                    task.cancel()
+                    await asyncio.wait({task})
+                    if not task.cancelled() and task.exception() is None:
+                        return task.result()
+                    raise _StopRequested(action)
+    except BaseException:
+        if not task.done():
+            task.cancel()
+        raise
 
 
 def run_summary(definition: dict, node_results: dict) -> dict:
@@ -2022,6 +2129,7 @@ async def execute_definition(
     resume_outputs: dict | None = None,
     resume_results: dict | None = None,
     should_stop=None,
+    stop_probe=None,
 ) -> tuple[dict, dict, str | None]:
     """Execute a validated definition.
 
@@ -2038,10 +2146,18 @@ async def execute_definition(
     every other node is (re-)evaluated, so a failed node re-runs and
     ``run_if`` gates are re-checked against the (possibly patched)
     input. ``should_stop`` is called before each node and returns
-    "pause" | "cancel" | None; a stop takes effect at the next node
-    boundary, marks the remaining nodes ``pending`` (not skipped —
-    they have not run yet and may run on resume), and returns
-    ``paused:<node_id>`` / ``cancelled:<node_id>`` as the error.
+    "pause" | "cancel" | None. ``stop_probe`` (P12-AUTO-AGENT) is a
+    non-consuming variant polled *while* a node runs (and during its
+    retry backoff): a stop interrupts the running node promptly
+    instead of waiting for the boundary. Either way the stopped node
+    and the remaining nodes are marked ``pending`` (not skipped —
+    they have not finished and may run on resume; an interrupted node
+    is marked ``interrupted`` with its attempt count and, for steps
+    that may already have applied a side effect, a plain note saying
+    resume may apply it twice), and ``paused:<node_id>`` /
+    ``cancelled:<node_id>`` is returned as the error. ``should_stop``
+    stays boundary-only and is never polled, so counting callers
+    (playground stepping) keep their exact semantics.
     """
     import inspect as _inspect
     import time as _time
@@ -2190,6 +2306,7 @@ async def execute_definition(
         output: Any = None
         attempt_errors: list[str] = []
         retry_delays: list[float] = []
+        interrupted_action: str | None = None
         started_mono = _time.monotonic()
         started_iso = datetime.now(UTC).isoformat()
         for attempt in range(retries + 1):
@@ -2199,10 +2316,17 @@ async def execute_definition(
                     {u: node_outputs[u] for u in upstream[nid]
                      if u in node_outputs}
                     if node["type"] == "merge" else node_outputs)
-                output = await asyncio.wait_for(
-                    _run_node(node, run_input, seen_outputs, db=db, user_id=user_id), timeout=timeout
-                )
+                output = await _await_or_stop(
+                    _run_node(node, run_input, seen_outputs, db=db,
+                              user_id=user_id),
+                    timeout=timeout, stop_probe=stop_probe)
                 last_error = None
+                break
+            except _StopRequested as exc:
+                # P12-AUTO-AGENT: pause/cancel landed mid-step. Not a
+                # failure, never retried, never a phantom success: the
+                # step stays pending and re-runs on resume.
+                interrupted_action = exc.action
                 break
             except HumanInputNeeded as exc:
                 # A pause is not a failure and is never retried: record
@@ -2227,10 +2351,46 @@ async def execute_definition(
                              else 0.05 * (attempt + 1))
                     retry_delays.append(delay)
                     if delay:
-                        await asyncio.sleep(delay)
+                        try:
+                            # A stop during the backoff ends the step
+                            # now — no further attempt is started.
+                            await _await_or_stop(
+                                asyncio.sleep(delay), timeout=None,
+                                stop_probe=stop_probe)
+                        except _StopRequested as exc:
+                            interrupted_action = exc.action
+                            break
         if awaiting_node is not None:
             node_results[nid].update(_timing(started_mono, started_iso))
             outcomes[nid] = "skipped"
+            await _notify(nid, node_results[nid])
+            continue
+        if interrupted_action is not None:
+            stopped = interrupted_action
+            stop_node = nid
+            failure_error = (
+                f"{'paused' if stopped == 'pause' else 'cancelled'}:{nid}")
+            may_have_applied = node["type"] in MAY_HAVE_APPLIED_NODE_TYPES
+            if stopped == "pause":
+                note = ("Paused while this step was running. It will "
+                        "run again when you resume.")
+            else:
+                note = ("Cancelled while this step was running. It "
+                        "did not finish.")
+            if may_have_applied:
+                note += (" It may already have done something (like "
+                         "saving or sending)"
+                         + (", so that may happen twice."
+                            if stopped == "pause" else "."))
+            node_results[nid] = {
+                "status": "pending", "output": None, "error": None,
+                "attempts": attempts, "interrupted": True,
+                "may_have_applied": may_have_applied, "note": note,
+                "reason": f"{stopped} during {nid}",
+                "input": _input_snapshot(nid),
+                "attempt_errors": attempt_errors,
+                "retry_delays": retry_delays,
+                **_timing(started_mono, started_iso)}
             await _notify(nid, node_results[nid])
             continue
         history = {"attempt_errors": attempt_errors,
@@ -2453,26 +2613,38 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
     if kind == "email":
         from .email_inbox import EmailMessageRow
 
-        # P11-AUTO-AGENT: key on the newest message id overall.
-        # Unread count changed when mail was READ, firing a "new
-        # email" flow for the opposite event.
+        # P11-AUTO-AGENT: unread count changed when mail was READ,
+        # firing a "new email" flow for the opposite event.
+        # P12-AUTO-AGENT: message ids are random hex, so max(id) almost
+        # never moved for a genuinely new message (missed trigger) and
+        # moved when the lexicographic-max row was deleted (phantom).
+        # Key on the newest row's creation time instead; the poller
+        # fires only when it advances, so deletions stay silent.
         row = (await db.execute(
-            select(func.count(), func.max(EmailMessageRow.id)).where(
+            select(func.count()).where(
                 EmailMessageRow.user_id == user_id,
                 EmailMessageRow.seen.is_(False))
         )).one()
-        newest_id = (await db.execute(
-            select(func.max(EmailMessageRow.id)).where(
+        total = (await db.execute(
+            select(func.count()).where(
+                EmailMessageRow.user_id == user_id))).scalar()
+        newest_created = (await db.execute(
+            select(func.max(EmailMessageRow.created_at)).where(
                 EmailMessageRow.user_id == user_id))).scalar()
         newest = (await db.execute(
             select(EmailMessageRow).where(
                 EmailMessageRow.user_id == user_id)
-            .order_by(EmailMessageRow.date_at.desc().nulls_last())
+            .order_by(EmailMessageRow.created_at.desc())
             .limit(1))).scalars().first()
         payload = {"unread": row[0],
                    "subject": newest.subject if newest else "",
                    "sender": newest.sender if newest else ""}
-        return f"email:{newest_id or ''}", payload
+        stamp = (newest_created.isoformat()
+                 if isinstance(newest_created, datetime)
+                 else str(newest_created or ""))
+        # Total count breaks same-instant ties; reading mail
+        # changes neither stamp nor total.
+        return f"email:{stamp}|{total or 0}", payload
     if kind == "calendar":
         from .calendar_events import CalendarEvent
 
@@ -2491,13 +2663,17 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
     if kind == "chat":
         from .models import Chat, Message
 
+        # P12-AUTO-AGENT: same random-hex-id trap as email — key on
+        # the newest user message's creation time; the poller fires
+        # only when it advances, so deleting a chat stays silent.
         row = (await db.execute(
-            select(func.count(), func.max(Message.id))
+            select(func.count(), func.max(Message.created_at))
             .join(Chat, Chat.id == Message.chat_id)
             .where(Chat.owner_id == user_id, Message.role == "user")
         )).one()
-        # Newest id only: deleting a chat must not fire "new chat".
-        return f"chat:{row[1] or ''}", {"messages": row[0]}
+        stamp = (row[1].isoformat() if isinstance(row[1], datetime)
+                 else str(row[1] or ""))
+        return f"chat:{stamp}|{row[0]}", {"messages": row[0]}
     if kind == "file":
         path = _workspace_path(str(config.get("path") or ""))
         if path.is_dir():
@@ -2513,6 +2689,43 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
                     {"path": str(config.get("path"))})
         return "file:missing", {"path": str(config.get("path") or "")}
     raise WorkflowError(f"unknown event trigger kind: {kind}")
+
+
+def _trigger_should_fire(kind: str, previous: str,
+                         fingerprint: str) -> bool:
+    """Did a genuinely new event happen, or did state just move?
+
+    Email/chat fingerprints carry the newest row's creation stamp and
+    fire only when it advances (a deletion moves it backwards). A
+    stored stamp that does not parse (pre-P12 random-id fingerprints)
+    is a format change: re-baseline silently. The file trigger fires
+    on appearance/change, never on disappearance. Calendar keeps
+    change semantics (today's set gaining or losing an event).
+    """
+    if kind in ("email", "chat"):
+        def _stamp(value: str):
+            text = value.split(":", 1)[1] if ":" in value else ""
+            stamp_text, _, count_text = text.partition("|")
+            if not stamp_text:
+                return None
+            try:
+                parsed = datetime.fromisoformat(stamp_text)
+                count = int(count_text) if count_text else 0
+            except ValueError:
+                return "unparseable"
+            if not parsed.tzinfo:
+                parsed = parsed.replace(tzinfo=UTC)
+            return (parsed, count)
+
+        before, after = _stamp(previous), _stamp(fingerprint)
+        if before == "unparseable" or after == "unparseable":
+            return False
+        if after is None:
+            return False
+        return before is None or after > before
+    if kind == "file":
+        return fingerprint != "file:missing"
+    return True
 
 
 async def poll_event_triggers(db: Any) -> int:
@@ -2551,6 +2764,13 @@ async def poll_event_triggers(db: Any) -> int:
         await db.commit()
         if previous is None:
             continue  # baseline: enabling never replays history
+        if not _trigger_should_fire(kind, previous, fingerprint):
+            # P12-AUTO-AGENT: the fingerprint moved backwards (the
+            # newest row was deleted), the watched file disappeared,
+            # or the stored state predates the current fingerprint
+            # format — record the new baseline, do not fire a
+            # "new event" flow for a non-event.
+            continue
         try:
             await run_workflow_row(
                 wf, db, {"trigger": kind, **payload})
@@ -2675,12 +2895,63 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     await _record_workflow_event(db, run, "run.started",
                                  f"Workflow {wf.name} started"
                                  + (f" (replay of {replay_of})" if replay_of else ""))
+    # P12-AUTO-AGENT: commit the running row before executing, like
+    # the background path — otherwise a synchronous run is invisible
+    # (unpollable, uncancellable) to every other session until it
+    # finishes, and a crash mid-run leaves no record at all.
+    await db.commit()
+    # Live checkpoint per node, same as the background executor, so
+    # status is readable mid-run and an interrupted step's record is
+    # durable. A caller-supplied on_node_done still runs.
+    checkpoint_results: dict = {}
+    checkpoint_outputs: dict = {}
+
+    async def _persist(nid: str, result: dict) -> None:
+        checkpoint_results[nid] = result
+        if result.get("status") in ("succeeded", "failed_branched",
+                                    "failed_continued"):
+            checkpoint_outputs[nid] = result.get("output")
+        run.node_results_json = _json.dumps(checkpoint_results)
+        run.output_json = _json.dumps(checkpoint_outputs)
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            await db.refresh(run)
+            run.node_results_json = _json.dumps(checkpoint_results)
+            run.output_json = _json.dumps(checkpoint_outputs)
+            await db.commit()
+        if on_node_done is not None:
+            import inspect as _inspect
+
+            outcome = on_node_done(nid, result)
+            if _inspect.isawaitable(outcome):
+                await outcome
+
+    # P12-AUTO-AGENT: synchronous-path runs (scheduler, webhook, event
+    # trigger) honour pause/cancel for their own run id too — before
+    # this only background runs wired the flags, so pressing Cancel on
+    # a scheduled run did nothing until it finished by itself. A
+    # caller-supplied should_stop still wins at boundaries.
+    def _boundary_stop() -> str | None:
+        if should_stop is not None:
+            action = should_stop()
+            if action in ("pause", "cancel"):
+                return action
+        probe_action = workflow_run_stop_probe(run.id)()
+        if probe_action is not None:
+            clear_workflow_run_controls(run.id)
+        return probe_action
+
     try:
         outputs, results, error = await execute_definition(
             definition, run_input, db=db, user_id=wf.user_id,
-            on_node_done=on_node_done, should_stop=should_stop)
+            on_node_done=_persist, should_stop=_boundary_stop,
+            stop_probe=workflow_run_stop_probe(run.id))
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
+    finally:
+        clear_workflow_run_controls(run.id)
     _finalize_run(run, outputs, results, error)
     await _record_workflow_event(
         db, run,
@@ -2764,8 +3035,8 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
 async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
     """Background executor (D-WF-2, SG-0637): runs a pre-created run
     row on its own session, persisting the checkpoint after every
-    node (D-WF-3) and honouring pause/cancel flags between nodes
-    (D-WF-4). Never raises: a failure to load the run is a no-op,
+    node (D-WF-3) and honouring pause/cancel flags between nodes and
+    mid-node (D-WF-4, P12-AUTO-AGENT). Never raises: a failure to load the run is a no-op,
     and an executor crash is recorded on the run row as a failure.
     """
 
@@ -2803,7 +3074,18 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                     checkpoint_outputs[nid] = result.get("output")
                 run.node_results_json = _json.dumps(checkpoint_results)
                 run.output_json = _json.dumps(checkpoint_outputs)
-                await db.commit()
+                try:
+                    await db.commit()
+                except Exception:
+                    # P12-AUTO-AGENT: a step interrupted mid-write can
+                    # leave the session unusable; roll its partial work
+                    # back and persist the checkpoint on a clean
+                    # session instead of losing the whole run record.
+                    await db.rollback()
+                    await db.refresh(run)
+                    run.node_results_json = _json.dumps(checkpoint_results)
+                    run.output_json = _json.dumps(checkpoint_outputs)
+                    await db.commit()
 
             def _should_stop() -> str | None:
                 if is_workflow_run_cancel_requested(run_id):
@@ -2818,6 +3100,7 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                 outputs, results, error = await execute_definition(
                     definition, run_input, db=db, user_id=wf.user_id,
                     on_node_done=_persist, should_stop=_should_stop,
+                    stop_probe=workflow_run_stop_probe(run_id),
                     resume_outputs=resume_outputs or None,
                     resume_results=resume_results or None)
             except WorkflowError as exc:
@@ -2826,6 +3109,29 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                 outputs, results, error = (checkpoint_outputs,
                                            checkpoint_results,
                                            _error_text(exc))
+                try:
+                    await db.rollback()
+                    await db.refresh(run)
+                except Exception:  # noqa: BLE001 — finalize still tries
+                    pass
+            finally:
+                # The probe is non-consuming; once the run settles its
+                # flags must not linger (a resume is a new run id, but
+                # a stale flag would misreport a later control call).
+                clear_workflow_run_controls(run_id)
+            # P12-AUTO-AGENT: a cancel of the just-paused/awaiting run
+            # may have finalized it while this executor was settling;
+            # never overwrite that terminal state with "paused".
+            try:
+                await db.refresh(run)
+            except Exception:  # noqa: BLE001 — finalize still tries
+                pass
+            if run.status == "cancelled" and error and error.startswith(
+                    ("paused:", "awaiting_input:")):
+                run.node_results_json = _json.dumps(results)
+                run.output_json = _json.dumps(outputs)
+                await db.commit()
+                return
             _finalize_run(run, outputs, results, error)
             await _record_workflow_event(
                 db, run,
