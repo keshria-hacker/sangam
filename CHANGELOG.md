@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Phase 17 P17-UI10 — UI round 10 (2026-12-14)
+
+- Every repeated list and toolbar is now one keyboard Tab stop
+  with arrow-key movement: model-fit rows, sharing lists, calendar
+  events/subscriptions/life entries, skill drafts, tool servers,
+  poster toolbars/layers/colours/artwork, and the composer format
+  bar. Published-page actions are named per page, load errors
+  offer Try again, and two places that showed raw JSON now use
+  plain words.
+
 ### Phase 16 COMPLETE (2026-12-14)
 
 - Six batches merged locally: Tulsi at sandhya artwork (20 images /

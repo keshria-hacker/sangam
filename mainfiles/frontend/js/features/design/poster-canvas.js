@@ -22,7 +22,7 @@ import {
 } from '../../shared/http.js';
 import { downloadBlob } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 
@@ -246,7 +246,7 @@ export async function renderPosterSection(bodyEl) {
           <label class="poster-field">Height <input type="number" class="provider-key-input" data-poster-custom-h min="100" max="4000" value="1350" aria-label="Custom height in pixels"></label>
           <button type="button" class="btn-secondary btn-sm" data-poster-custom-apply>Use this size</button>
         </span>
-        <span class="poster-top-actions">
+        <span class="poster-top-actions" role="toolbar" aria-label="Poster actions">
           <button type="button" class="btn-secondary btn-sm" data-poster-undo disabled><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo</button>
           <button type="button" class="btn-secondary btn-sm" data-poster-redo disabled><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Redo</button>
           <button type="button" class="btn-secondary btn-sm" data-poster-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New</button>
@@ -276,7 +276,7 @@ export async function renderPosterSection(bodyEl) {
       <div class="poster-layout">
         <div class="poster-tools">
           <h4 class="poster-tools-title">Add to your poster</h4>
-          <div class="poster-add-row" role="group" aria-label="Add a layer">
+          <div class="poster-add-row" role="toolbar" aria-label="Add a layer" data-poster-toolbar>
             <button type="button" class="btn-secondary btn-sm" data-poster-add-text><i class="fa-solid fa-font" aria-hidden="true"></i> Add text</button>
             <button type="button" class="btn-secondary btn-sm" data-poster-add-shape="rect"><i class="fa-solid fa-square" aria-hidden="true"></i> Add shape</button>
             <button type="button" class="btn-secondary btn-sm" data-poster-add-shape="ellipse"><i class="fa-solid fa-circle" aria-hidden="true"></i> Circle</button>
@@ -296,7 +296,7 @@ export async function renderPosterSection(bodyEl) {
           </details>
           <details class="poster-group">
             <summary>Start from a layout</summary>
-            <div class="poster-add-row">
+            <div class="poster-add-row" role="toolbar" aria-label="Start from a layout" data-poster-toolbar>
               <button type="button" class="btn-secondary btn-sm" data-poster-template="festival">Festival greeting</button>
               <button type="button" class="btn-secondary btn-sm" data-poster-template="birthday">Birthday</button>
               <button type="button" class="btn-secondary btn-sm" data-poster-template="announcement">Announcement</button>
@@ -323,7 +323,7 @@ export async function renderPosterSection(bodyEl) {
           <ol class="poster-layers" data-poster-layers aria-label="Layers, front first"></ol>
         </div>
         <div class="poster-stage-col">
-          <div class="poster-zoom" role="group" aria-label="Zoom">
+          <div class="poster-zoom" role="toolbar" aria-label="Zoom" data-poster-toolbar>
             <button type="button" class="btn-secondary btn-sm" data-poster-zoom-out aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
             <button type="button" class="btn-secondary btn-sm" data-poster-zoom-fit>Fit</button>
             <button type="button" class="btn-secondary btn-sm" data-poster-zoom-in aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
@@ -366,6 +366,11 @@ export async function renderPosterSection(bodyEl) {
       : (dirty ? 'Not saved yet' : '');
     $('[data-poster-undo]').disabled = !history.length;
     $('[data-poster-redo]').disabled = !future.length;
+    // Undo/Redo start disabled: re-sync so enabling them does not
+    // add extra Tab stops to the top toolbar (P17-UI10 probe).
+    const topBar = bodyEl.querySelector('.poster-top-actions');
+    syncRovingTabStops(topBar, 'button',
+      topBar?.contains(document.activeElement) ? document.activeElement : undefined);
     $('[data-poster-delete]').classList.toggle('hidden', !artifactId);
   }
   let savedTitle = title;
@@ -576,6 +581,7 @@ export async function renderPosterSection(bodyEl) {
         if (layer) layer.hidden = !layer.hidden;
       }));
     });
+    syncRovingTabStops(list, 'button');
   }
 
   // ------------------------------------------------------------ props
@@ -805,6 +811,7 @@ export async function renderPosterSection(bodyEl) {
   function renderBackground() {
     const box = $('[data-poster-bg-swatches]');
     box.innerHTML = swatchRow(design.background, 'data-poster-bg');
+    syncRovingTabStops(box, '.poster-swatch');
     box.querySelectorAll('[data-poster-bg]').forEach((btn) => {
       btn.addEventListener('click', () => commit(() => {
         design.background = btn.dataset.posterBg;
@@ -920,6 +927,7 @@ export async function renderPosterSection(bodyEl) {
             </button>`).join('')}
         </div>`
         : '<p class="settings-hint">No pictures in your files yet. Use Add image above, or upload in Knowledge → Files.</p>';
+      syncRovingTabStops(box, '[data-poster-file]');
       box.querySelectorAll('[data-poster-file]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const img = btn.querySelector('img');
@@ -930,7 +938,9 @@ export async function renderPosterSection(bodyEl) {
       });
     } catch {
       if (bodyEl.isConnected) {
-        box.innerHTML = '<p class="settings-hint">Your pictures could not be loaded just now.</p>';
+        box.innerHTML = `<p class="settings-hint" role="alert">Your pictures could not be loaded just now.</p>
+          <button type="button" class="btn-secondary btn-sm" data-poster-files-retry>Try again</button>`;
+        box.querySelector('[data-poster-files-retry]')?.addEventListener('click', refreshFiles);
       }
     }
   }
@@ -942,6 +952,12 @@ export async function renderPosterSection(bodyEl) {
       <img src="${artworkUrl(art.id, 320)}" alt="${escapeHtml(art.label)} — hand-drawn chalk artwork" loading="lazy" decoding="async" style="object-position:${art.focal[0]}% ${art.focal[1]}%">
       <span>${escapeHtml(art.label)}</span>
     </button>`).join('');
+  syncRovingTabStops(artworkBox, '[data-poster-art]');
+  // P17-UI10: poster toolbars are one Tab stop each, arrows move within.
+  bodyEl.querySelectorAll('[data-poster-toolbar]').forEach((bar) => {
+    syncRovingTabStops(bar, 'button');
+  });
+  syncRovingTabStops(bodyEl.querySelector('.poster-top-actions'), 'button');
   artworkBox.querySelectorAll('[data-poster-art]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const img = btn.querySelector('img');

@@ -13,7 +13,7 @@
  */
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] settings/distribution.js loaded');
@@ -36,7 +36,7 @@ export async function renderDistributionSection(container) {
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Sharing &amp; distribution</h3>
     <p class="settings-hint">Publish a page, embed a chat on your own site, share agents, prompts and notebooks as files, and turn your thumbs-up/down corrections into evals. Every public surface is revocable and capped — nothing exposes your account, files or memory.</p>
-    <div class="sp-section-body" data-dist-body><p class="settings-hint">Loading…</p></div>
+    <div class="sp-section-body" data-dist-body><p class="settings-hint" role="status">Loading sharing settings…</p></div>
     <p role="status" data-dist-status></p>`;
   container.appendChild(wrap);
   const body = wrap.querySelector('[data-dist-body]');
@@ -57,7 +57,11 @@ export async function renderDistributionSection(container) {
       apiGet('/agents').then(jsonOrThrow).then((d) => (Array.isArray(d) ? d : [])),
     ]);
   } catch (err) {
-    body.innerHTML = `<p class="settings-hint">Could not load sharing settings: ${escapeHtml(err.message)}</p>`;
+    body.innerHTML = `<p class="settings-hint" role="alert">Could not load sharing settings: ${escapeHtml(err.message)}</p>
+      <button class="btn-secondary btn-sm" type="button" data-dist-retry>Try again</button>`;
+    body.querySelector('[data-dist-retry]')?.addEventListener('click', () => {
+      body.innerHTML = ''; renderDistributionSection(container).then(() => wrap.remove());
+    });
     return;
   }
   if (!wrap.isConnected) return;
@@ -90,9 +94,9 @@ export async function renderDistributionSection(container) {
       <div class="provider-status-row">
         <span class="provider-label">${escapeHtml(p.title)}</span>
         <span class="provider-state">${p.revoked ? 'revoked' : (p.expired ? 'expired' : `live · ${p.view_count} views · expires ${escapeHtml(fmtDate(p.expires_at))}`)}</span>
-        ${p.revoked ? '' : `<button class="btn-secondary btn-sm" data-pub-diff="${escapeHtml(p.id)}">What changed?</button>
-        <button class="btn-secondary btn-sm" data-pub-republish="${escapeHtml(p.id)}">Republish</button>
-        <button class="btn-secondary btn-sm" data-pub-revoke="${escapeHtml(p.id)}">Revoke</button>`}
+        ${p.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-pub-diff="${escapeHtml(p.id)}" aria-label="What changed in published page ${escapeHtml(p.title)}">What changed?</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-pub-republish="${escapeHtml(p.id)}" aria-label="Republish ${escapeHtml(p.title)}">Republish</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-pub-revoke="${escapeHtml(p.id)}" aria-label="Revoke published page ${escapeHtml(p.title)}">Revoke</button>`}
       </div>`).join('') || '<p class="settings-hint">Nothing published yet.</p>'}</div>
 
     <div data-pub-diff-out></div>
@@ -119,9 +123,9 @@ export async function renderDistributionSection(container) {
       <div class="provider-status-row">
         <span class="provider-label">${escapeHtml(w.name)}</span>
         <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} msgs`}</span>
-        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-emb-usage="${escapeHtml(w.id)}" aria-label="Last 7 days for widget ${escapeHtml(w.name)}">Last 7 days</button>
-        <button class="btn-secondary btn-sm" data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}" aria-label="Turn ${w.enabled ? 'off' : 'on'} widget ${escapeHtml(w.name)}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
-        <button class="btn-secondary btn-sm" data-emb-revoke="${escapeHtml(w.id)}" aria-label="Revoke widget ${escapeHtml(w.name)}">Revoke</button>`}
+        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-emb-usage="${escapeHtml(w.id)}" aria-label="Last 7 days for widget ${escapeHtml(w.name)}">Last 7 days</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}" aria-label="Turn ${w.enabled ? 'off' : 'on'} widget ${escapeHtml(w.name)}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-emb-revoke="${escapeHtml(w.id)}" aria-label="Revoke widget ${escapeHtml(w.name)}">Revoke</button>`}
       </div>`).join('') || '<p class="settings-hint">No widgets yet.</p>'}</div>
 
     <h4>Agent &amp; prompt packages</h4>
@@ -143,12 +147,16 @@ export async function renderDistributionSection(container) {
         <span class="provider-label">${escapeHtml(d.name)}</span>
         <span class="provider-state">${d.case_count} cases · ${d.source.up || 0} up / ${d.source.down || 0} down · ${d.approved ? 'approved' : 'not approved'}</span>
         ${d.approved ? `<input data-eval-models="${escapeHtml(d.id)}" placeholder="Model IDs, comma-separated" aria-label="Models to run for dataset ${escapeHtml(d.name)}">
-        <button class="btn-secondary btn-sm" data-eval-run="${escapeHtml(d.id)}" aria-label="Run dataset ${escapeHtml(d.name)}">Run</button>`
-        : `<button class="btn-secondary btn-sm" data-eval-approve="${escapeHtml(d.id)}" aria-label="Approve dataset ${escapeHtml(d.name)}">Approve</button>`}
-        <button class="btn-secondary btn-sm" data-eval-delete="${escapeHtml(d.id)}" aria-label="Delete dataset ${escapeHtml(d.name)}">Delete</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-eval-run="${escapeHtml(d.id)}" aria-label="Run dataset ${escapeHtml(d.name)}">Run</button>`
+        : `<button class="btn-secondary btn-sm" data-dist-action data-eval-approve="${escapeHtml(d.id)}" aria-label="Approve dataset ${escapeHtml(d.name)}">Approve</button>`}
+        <button class="btn-secondary btn-sm" data-dist-action data-eval-delete="${escapeHtml(d.id)}" aria-label="Delete dataset ${escapeHtml(d.name)}">Delete</button>
       </div>`).join('') || '<p class="settings-hint">No datasets yet — rate some replies first.</p>'}</div>
     <div data-eval-result></div>`;
 
+  // P17-UI10: each named list is one Tab stop (arrows move within).
+  for (const sel of ['[data-pub-list]', '[data-emb-list]', '[data-eval-list]']) {
+    syncRovingTabStops(body.querySelector(sel), '[data-dist-action]');
+  }
   const refresh = () => { body.innerHTML = ''; renderDistributionSection(container).then(() => wrap.remove()); };
   const showOnce = (selector, label, text) => {
     body.querySelector(selector).innerHTML =

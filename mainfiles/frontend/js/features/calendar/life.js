@@ -6,7 +6,7 @@
  */
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 
 const KINDS = [
   ['reminder', 'Reminder'], ['expense', 'Money out'], ['income', 'Money in'],
@@ -26,9 +26,9 @@ function entryLine(entry) {
   if (entry.due_at) bits.push(`due ${escapeHtml(new Date(entry.due_at).toLocaleString())}`);
   if (entry.overdue) bits.push('<strong>overdue</strong>');
   return `<li>${entry.done ? '<s>' : ''}${bits.join(' · ')}${entry.done ? '</s>' : ''}
-    <button type="button" class="btn-secondary btn-sm" data-life-done="${escapeHtml(entry.id)}"
+    <button type="button" class="btn-secondary btn-sm" data-life-action data-life-done="${escapeHtml(entry.id)}"
       data-done="${entry.done ? '0' : '1'}" aria-label="Mark ${escapeHtml(entry.title)} ${entry.done ? 'not done' : 'done'}">${entry.done ? 'Reopen' : 'Done'}</button>
-    <button type="button" class="btn-secondary btn-sm" data-life-del="${escapeHtml(entry.id)}" aria-label="Delete ${escapeHtml(entry.title)}">Delete</button></li>`;
+    <button type="button" class="btn-secondary btn-sm" data-life-action data-life-del="${escapeHtml(entry.id)}" aria-label="Delete ${escapeHtml(entry.title)}">Delete</button></li>`;
 }
 
 export async function renderLifeSection(container) {
@@ -38,7 +38,7 @@ export async function renderLifeSection(container) {
     <h4>Your lists &amp; money</h4>
     <p class="settings-hint">Private to your account. Money is what you record
       yourself — Sangam does not connect to your bank, shops or health services.</p>
-    <div data-life-summary><p class="settings-hint">Loading…</p></div>
+    <div data-life-summary><p class="settings-hint" role="status">Loading your lists…</p></div>
     <form data-life-add class="calendar-io">
       <select name="kind" aria-label="Kind">
         ${KINDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
@@ -86,6 +86,7 @@ export async function renderLifeSection(container) {
       listEl.innerHTML = data.entries.length
         ? `<ul>${data.entries.map(entryLine).join('')}</ul>`
         : '<p class="settings-hint">Nothing here yet. Add a reminder, a shopping item, or money in/out above.</p>';
+      syncRovingTabStops(listEl, '[data-life-action]');
       listEl.querySelectorAll('[data-life-done]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           try {
@@ -104,7 +105,9 @@ export async function renderLifeSection(container) {
         });
       });
     } catch (err) {
-      summaryEl.innerHTML = `<p class="settings-hint">Could not load: ${escapeHtml(err.message)}</p>`;
+      summaryEl.innerHTML = `<p class="settings-hint" role="alert">Could not load your lists: ${escapeHtml(err.message)}</p>
+        <button type="button" class="btn-secondary btn-sm" data-life-retry>Try again</button>`;
+      summaryEl.querySelector('[data-life-retry]')?.addEventListener('click', load);
     }
   }
 

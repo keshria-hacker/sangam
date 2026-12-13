@@ -2035,7 +2035,7 @@ async function tidyMemories(bodyEl) {
   return runMemoryAction(bodyEl, memoryCleanup, button, async () => {
     try {
       const data = await (await apiFetch('/memory/consolidate', { method: 'POST' })).json();
-      showToast({ type: 'success', title: 'Memories cleaned up', message: JSON.stringify(data).slice(0, 120) });
+      showToast({ type: 'success', title: 'Memories cleaned up', message: data.removed != null ? `${data.removed} removed.` : 'Done.' });
       if (bodyEl.isConnected) {
         loadMemories(bodyEl);
         loadGraph(bodyEl);

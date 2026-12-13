@@ -9,7 +9,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderLifeSection } from './life.js';
 
@@ -149,6 +149,7 @@ export async function renderCalendarPage(bodyEl) {
             : `${fmtTime(ev.occurrence_start)} – ${fmtTime(ev.occurrence_end)}`}
             ${ev.location ? `· ${escapeHtml(ev.location)}` : ''}</span></div>`;
       }).join('')}</div>`;
+      syncRovingTabStops(body, '[data-cal-event]');
       return;
     }
     const { start } = windowFor();
@@ -173,6 +174,7 @@ export async function renderCalendarPage(bodyEl) {
         .map((d) => `<span>${d}</span>`).join('')}</div>
       <div class="calendar-grid calendar-grid-${state.view}">${cells.join('')}</div>`;
     syncCalendarTabStops();
+    syncRovingTabStops(body, '[data-cal-event]');
   }
 
   // P13-UI6: the month grid is ONE Tab stop, not 42. Arrow keys move
@@ -216,7 +218,8 @@ export async function renderCalendarPage(bodyEl) {
         `/calendar/events?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`)).json();
       state.events = data.events || [];
     } catch (err) {
-      body.innerHTML = `<p class="team-error" role="alert">Could not load events: ${escapeHtml(err?.message || String(err))}</p>`;
+      body.innerHTML = `<p class="team-error" role="alert">Could not load events: ${escapeHtml(err?.message || String(err))}</p>
+        <button type="button" class="btn-secondary btn-sm" data-cal-retry>Try again</button>`;
       return;
     }
     render();
@@ -378,17 +381,21 @@ export async function renderCalendarPage(bodyEl) {
             ${s.last_synced_at ? `· synced ${escapeHtml(new Date(s.last_synced_at).toLocaleString())}` : '· not synced yet'}
             ${s.last_error ? `· error: ${escapeHtml(s.last_error)}` : ''}</span></span>
           <span>
-            <button type="button" class="btn-secondary btn-sm" data-cal-sync="${escapeHtml(s.id)}" aria-label="Sync ${escapeHtml(s.name)} now">Sync now</button>
-            <button type="button" class="btn-secondary btn-sm" data-cal-unsub="${escapeHtml(s.id)}" aria-label="Remove subscription ${escapeHtml(s.name)}">Remove</button>
+            <button type="button" class="btn-secondary btn-sm" data-cal-sub-action data-cal-sync="${escapeHtml(s.id)}" aria-label="Sync ${escapeHtml(s.name)} now">Sync now</button>
+            <button type="button" class="btn-secondary btn-sm" data-cal-sub-action data-cal-unsub="${escapeHtml(s.id)}" aria-label="Remove subscription ${escapeHtml(s.name)}">Remove</button>
           </span>
         </div>`).join('')
         : '<p class="settings-hint">No subscriptions. Paste a private iCal link above to mirror another calendar here.</p>';
+      syncRovingTabStops(wrap, '[data-cal-sub-action]');
     } catch (err) {
-      wrap.innerHTML = `<p class="team-error" role="alert">${escapeHtml(err?.message || String(err))}</p>`;
+      wrap.innerHTML = `<p class="team-error" role="alert">Could not load subscriptions: ${escapeHtml(err?.message || String(err))}</p>
+        <button type="button" class="btn-secondary btn-sm" data-cal-sub-retry>Try again</button>`;
     }
   }
 
   bodyEl.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-cal-retry]')) { await load(); return; }
+    if (e.target.closest('[data-cal-sub-retry]')) { await loadSubscriptions(); return; }
     const viewBtn = e.target.closest('[data-cal-view]');
     if (viewBtn) { state.view = viewBtn.dataset.calView; await load(); return; }
     const moreBtn = e.target.closest('[data-cal-more]');

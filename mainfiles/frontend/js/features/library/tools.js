@@ -12,7 +12,7 @@
  */
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 
 const TIER_LABEL = {
   safe: 'Safe (read-only)',
@@ -32,11 +32,15 @@ export function renderToolsPanel(host) {
         returns a compact result, or import an OpenAPI tool server so its
         operations become tools. The code runs in a sandbox with no
         filesystem or network of its own — tools are its only way out.</p>
-      <div data-tools-body><p class="settings-hint">Loading tools…</p></div>
+      <div data-tools-body><p class="settings-hint" role="status">Loading tools…</p></div>
     </details>`;
   load(host).catch((err) => {
     const body = host.querySelector('[data-tools-body]');
-    if (body) body.innerHTML = `<p class="settings-hint" role="alert">Could not load tools: ${escapeHtml(err?.message || String(err))}</p>`;
+    if (body) {
+      body.innerHTML = `<p class="settings-hint" role="alert">Could not load tools: ${escapeHtml(err?.message || String(err))}</p>
+        <button type="button" class="btn-secondary btn-sm" data-tools-retry>Try again</button>`;
+      body.querySelector('[data-tools-retry]')?.addEventListener('click', () => renderToolsPanel(host));
+    }
   });
 }
 
@@ -114,6 +118,7 @@ result = {"product": a["exact_result"], "quotient": b["exact_result"]}</textarea
       </label>
       <button type="submit" class="btn-primary btn-sm">Import tool server</button>
     </form>`;
+  syncRovingTabStops(body.querySelector('[data-servers]'), '[data-server-action]');
   wire(host, body);
 }
 
@@ -140,8 +145,8 @@ function serverHtml(s) {
         <input type="checkbox" data-server-enabled aria-label="${s.enabled ? 'Disable' : 'Enable'} ${escapeHtml(s.name)}" ${s.enabled ? 'checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
-      <button type="button" class="btn-secondary btn-sm" data-server-test aria-label="Test call to ${escapeHtml(s.name)}">Test call</button>
-      <button type="button" class="btn-secondary btn-sm" data-server-delete aria-label="Delete tool server ${escapeHtml(s.name)}">Delete</button>
+      <button type="button" class="btn-secondary btn-sm" data-server-action data-server-test aria-label="Test call to ${escapeHtml(s.name)}">Test call</button>
+      <button type="button" class="btn-secondary btn-sm" data-server-action data-server-delete aria-label="Delete tool server ${escapeHtml(s.name)}">Delete</button>
       <pre data-server-output aria-live="polite"></pre>
     </div>`;
 }

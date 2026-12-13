@@ -9,7 +9,7 @@
  * report: "unknown" stays "unknown".
  */
 import { apiGet, apiPost, apiDelete } from '../../shared/http.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] create/fit.js loaded');
@@ -55,10 +55,10 @@ function renderCookbookRows(recs) {
       <span class="fit-label ${r.fits ? 'fit-ok' : 'fit-no'}">${escapeHtml(r.fits_label)}</span>
       ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>'
         : r.ollama_model
-          ? `<button class="btn-secondary btn-sm" type="button" data-cookbook-download="${escapeHtml(r.ollama_model)}" aria-label="Download ${escapeHtml(r.name)}">Download</button>
-             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve and test ${escapeHtml(r.name)}">Serve &amp; test</button>
-             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve-engine="lm-studio" aria-label="Serve ${escapeHtml(r.name)} with LM Studio">LM Studio</button>
-             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve-engine="vllm" aria-label="Serve ${escapeHtml(r.name)} with vLLM">vLLM</button>`
+          ? `<button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-download="${escapeHtml(r.ollama_model)}" aria-label="Download ${escapeHtml(r.name)}">Download</button>
+             <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve and test ${escapeHtml(r.name)}">Serve &amp; test</button>
+             <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve-engine="lm-studio" aria-label="Serve ${escapeHtml(r.name)} with LM Studio">LM Studio</button>
+             <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve-engine="vllm" aria-label="Serve ${escapeHtml(r.name)} with vLLM">vLLM</button>`
           : '<span>No one-click download for this model.</span>'}
       <span role="status" data-cookbook-status></span>
     </div>`).join('')}</div>`;
@@ -109,7 +109,7 @@ function renderHfRows(data) {
       <span class="fit-label ${f.fit.mark.startsWith('fits') ? 'fit-ok' : 'fit-no'}">${escapeHtml(fitMarkLabel(f.fit))}</span>
       ${data.recommended_filename === f.filename ? '<span>Recommended for this machine</span>' : ''}
       ${f.fit.notice ? `<span>${escapeHtml(f.fit.notice)}</span>` : ''}
-      <button class="btn-secondary btn-sm" type="button" data-hf-download="${escapeHtml(f.filename)}" data-hf-mark="${escapeHtml(f.fit.mark)}" data-hf-size="${escapeHtml(String(f.size_bytes || ''))}" data-hf-notice="${escapeHtml(f.fit.notice || '')}" aria-label="Download ${escapeHtml(f.filename)}">Download</button>
+      <button class="btn-secondary btn-sm" type="button" data-fit-action data-hf-download="${escapeHtml(f.filename)}" data-hf-mark="${escapeHtml(f.fit.mark)}" data-hf-size="${escapeHtml(String(f.size_bytes || ''))}" data-hf-notice="${escapeHtml(f.fit.notice || '')}" aria-label="Download ${escapeHtml(f.filename)}">Download</button>
       <span role="status" data-hf-row-status></span>
     </div>`).join('')}</div>`;
 }
@@ -439,6 +439,7 @@ export function renderModelFitSection(container) {
         ? `Found ${rows.length} recommended local models.`
         : 'No models match those filters.';
       cookbookOut.innerHTML = rows.length ? renderCookbookRows(rows) : '';
+      syncRovingTabStops(cookbookOut, '[data-fit-action]');
       cookbookRetry.hidden = true;
     } catch (error) {
       if (wrap.isConnected) {
@@ -654,6 +655,7 @@ export function renderModelFitSection(container) {
         ? `${data.files.length} GGUF quant(s) in ${data.repo}. ${data.note}`
         : data.note;
       hfOut.innerHTML = renderHfRows(data);
+      syncRovingTabStops(hfOut, '[data-fit-action]');
     } catch (error) {
       hfStatus.textContent = `Could not inspect ${repo}. ${error.message}`;
       hfOut.innerHTML = '';

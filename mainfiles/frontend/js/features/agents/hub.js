@@ -2105,9 +2105,9 @@ function renderApprovalsView(container) {
     try {
       const r = await (await apiFetch(`/teams/pipeline/${encodeURIComponent(runId)}/lead-report`)).json();
       out.innerHTML = `<p><strong>${escapeHtml(r.headline || '')}</strong></p>
-        <p class="settings-hint">Status ${escapeHtml(r.status || '')} · fix iterations ${r.fix_iterations}/${r.fix_bound} · verdicts ${escapeHtml(JSON.stringify(r.verdicts || {}))}</p>
+        <p class="settings-hint">Status ${escapeHtml(r.status || '')} · fix iterations ${r.fix_iterations}/${r.fix_bound}${Object.keys(r.verdicts || {}).length ? ` · verdicts: ${escapeHtml(Object.entries(r.verdicts).map(([k, v]) => `${k}: ${v}`).join(', '))}` : ''}</p>
         ${(r.findings || []).map((f) => `<p class="settings-hint">${escapeHtml(f.severity || '')} ${escapeHtml(f.summary || '')} (${escapeHtml(f.reviewer_role || '')})</p>`).join('')}
-        ${(r.unmet_goals || []).length ? `<p class="settings-hint">Unmet goals: ${escapeHtml(JSON.stringify(r.unmet_goals))}</p>` : ''}`;
+        ${(r.unmet_goals || []).length ? `<p class="settings-hint">Unmet goals: ${escapeHtml(r.unmet_goals.join('; '))}</p>` : ''}`;
     } catch (err) {
       out.innerHTML = `<p class="team-error">Could not load lead report: ${escapeHtml(err?.message || String(err))}</p>`;
     }

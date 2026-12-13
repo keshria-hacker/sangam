@@ -1032,9 +1032,10 @@ async function renderDrafts(wrap) {
       <p class="lib-desc">${escapeHtml((d.content || '').slice(0, 120))}…</p>
       <div class="lib-card-foot">
         <span class="settings-hint">${escapeHtml((d.savedAt || '').slice(0, 10))}</span>
-        <button class="btn-secondary btn-sm" data-del-draft="${escapeHtml(d.name)}" aria-label="Delete skill draft ${escapeHtml(d.name)}">Delete</button>
+        <button class="btn-secondary btn-sm" data-draft-action data-del-draft="${escapeHtml(d.name)}" aria-label="Delete skill draft ${escapeHtml(d.name)}">Delete</button>
       </div>
     </div>`).join('') || '<p class="settings-hint">No drafts. <button class="btn-secondary btn-sm" type="button" data-lib-import>Use Learn → Import skill</button></p>';
+  syncRovingTabStops(el, '[data-draft-action]');
   wireImportLinks(el);
   el.querySelectorAll('[data-del-draft]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -1063,9 +1064,9 @@ function renderMcp(wrap, state) {
   wrap.innerHTML = `
     <p class="settings-hint">Tool servers give agents extra tools — files, web pages, search and more. (Developers call them MCP servers.)
     Pick one below, or add your own. Nothing runs until you approve exactly what will run on this machine.</p>
-    <div data-mcp-mine><p class="settings-hint">Loading your servers…</p></div>
+    <div data-mcp-mine><p class="settings-hint" role="status">Loading your servers…</p></div>
     <h3 class="lib-subhead">Add a tool server</h3>
-    <div data-mcp-catalogue><p class="settings-hint">Loading catalogue…</p></div>
+    <div data-mcp-catalogue><p class="settings-hint" role="status">Loading catalogue…</p></div>
     <details class="lib-details">
       <summary>Add a custom tool server</summary>
       <form data-mcp-custom class="lib-form">
@@ -1111,11 +1112,12 @@ function renderMcp(wrap, state) {
           </div>
           <span class="lib-status ${srv.connected ? 'on' : 'off'}">${srv.connected ? `Connected · ${srv.tool_count} tools` : srv.enabled ? 'On, not connected' : 'Off'}</span>
           ${srv.enabled
-            ? `<button class="btn-secondary btn-sm" data-mcp-disable="${escapeHtml(srv.id)}" aria-label="Turn off tool server ${escapeHtml(srv.name)}">Turn off</button>`
-            : `<button class="btn-secondary btn-sm" data-mcp-enable="${escapeHtml(srv.id)}" aria-label="Approve and connect tool server ${escapeHtml(srv.name)}">Approve &amp; connect</button>`}
-          <button class="btn-secondary btn-sm" data-mcp-delete="${escapeHtml(srv.id)}" aria-label="Remove tool server ${escapeHtml(srv.name)}">Remove</button>
+            ? `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-disable="${escapeHtml(srv.id)}" aria-label="Turn off tool server ${escapeHtml(srv.name)}">Turn off</button>`
+            : `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-enable="${escapeHtml(srv.id)}" aria-label="Approve and connect tool server ${escapeHtml(srv.name)}">Approve &amp; connect</button>`}
+          <button class="btn-secondary btn-sm" data-mcp-action data-mcp-delete="${escapeHtml(srv.id)}" aria-label="Remove tool server ${escapeHtml(srv.name)}">Remove</button>
         </div>`).join('')}</div>`
         : '<p class="settings-hint">No tool servers added yet.</p>';
+      syncRovingTabStops(mine, '[data-mcp-action]');
       mine.querySelectorAll('[data-mcp-enable]').forEach((b) => b.addEventListener('click', async () => {
         const srv = servers.find((x) => x.id === b.dataset.mcpEnable);
         const ok = await showConfirmDialog({
@@ -1149,7 +1151,9 @@ function renderMcp(wrap, state) {
         refreshMine();
       }));
     } catch (err) {
-      mine.innerHTML = `<p class="settings-hint">Could not load your servers: ${escapeHtml(err?.message || String(err))}</p>`;
+      mine.innerHTML = `<p class="settings-hint" role="alert">Could not load your servers: ${escapeHtml(err?.message || String(err))}</p>
+        <button class="btn-secondary btn-sm" type="button" data-mcp-mine-retry>Try again</button>`;
+      mine.querySelector('[data-mcp-mine-retry]')?.addEventListener('click', refreshMine);
     }
   }
 
@@ -1164,7 +1168,7 @@ function renderMcp(wrap, state) {
             <span class="settings-hint">${escapeHtml(entry.description)}</span>
             <span class="settings-hint"><code>${escapeHtml((entry.command || []).join(' '))}</code></span>
           </div>
-          <button class="btn-secondary btn-sm" data-mcp-add="${escapeHtml(entry.id)}" aria-label="Add ${escapeHtml(entry.name)}">Add</button>
+          <button class="btn-secondary btn-sm" data-mcp-action data-mcp-add="${escapeHtml(entry.id)}" aria-label="Add ${escapeHtml(entry.name)}">Add</button>
         </div>
         <form class="lib-form" data-mcp-add-form="${escapeHtml(entry.id)}" hidden>
           ${(entry.placeholders || []).map((ph) => `
@@ -1174,6 +1178,7 @@ function renderMcp(wrap, state) {
           <button class="btn-primary btn-sm" type="submit">Add ${escapeHtml(entry.name)} (stays off)</button>
           <span class="settings-hint" role="status"></span>
         </form>`).join('')}</div>`;
+      syncRovingTabStops(catalogueEl, '[data-mcp-action]');
       catalogueEl.querySelectorAll('[data-mcp-add]').forEach((b) => b.addEventListener('click', () => {
         const form = catalogueEl.querySelector(`[data-mcp-add-form="${CSS.escape(b.dataset.mcpAdd)}"]`);
         if (form) form.hidden = !form.hidden;
@@ -1198,7 +1203,9 @@ function renderMcp(wrap, state) {
         }
       }));
     } catch (err) {
-      catalogueEl.innerHTML = `<p class="settings-hint">Could not load the catalogue: ${escapeHtml(err?.message || String(err))}</p>`;
+      catalogueEl.innerHTML = `<p class="settings-hint" role="alert">Could not load the catalogue: ${escapeHtml(err?.message || String(err))}</p>
+        <button class="btn-secondary btn-sm" type="button" data-mcp-cat-retry>Try again</button>`;
+      catalogueEl.querySelector('[data-mcp-cat-retry]')?.addEventListener('click', refreshCatalogue);
     }
   }
 

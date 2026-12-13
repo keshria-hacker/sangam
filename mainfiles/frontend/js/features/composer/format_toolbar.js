@@ -8,6 +8,8 @@
  * (or its shortcut) opens it — the composer stays calm by default.
  */
 
+import { syncRovingTabStops } from '../../shared/utils.js';
+
 const ACTIONS = [
   { id: 'bold', label: 'Bold', icon: 'fa-bold', hint: 'Ctrl+B' },
   { id: 'italic', label: 'Italic', icon: 'fa-italic', hint: 'Ctrl+I' },
@@ -86,6 +88,7 @@ export function initFormatToolbar(textarea, signal) {
     button.addEventListener('click', () => run(action.id));
     bar.appendChild(button);
   }
+  syncRovingTabStops(bar, '[data-format-action]');
   const row = composer.querySelector('.composer-row');
   composer.insertBefore(bar, row);
 

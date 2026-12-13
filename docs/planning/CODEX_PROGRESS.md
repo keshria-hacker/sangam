@@ -6226,3 +6226,16 @@ credit, no branding inside, every phase. Reference batches
 (ref-skills `0105064b` done; ref2, ref3-icons running) merge
 after this milestone. Leftovers recorded in RESUME Phase 16
 section.
+
+## Phase 17 P17-UI10 — UI round 10 (2026-12-14, branch phase17/ui10, base 4be7255a)
+
+Closed carried roving: fit, distribution, calendar (chips/subs/
+life), library drafts/MCP, tool servers, poster toolbars/layers/
+swatches/artwork, composer format bar. Named published-page
+actions per item; retry on distribution/calendar/life/MCP/tools/
+poster-files load errors; plain words instead of raw JSON in lead
+report + memory clean-up toast. Probe 15/15 Chromium scratch DB,
+0 page errors; pins test_p17_ui10 6, isolated ui10+ui9+ui8
+20 passed (wider neighbours blocked by full /dev/shm, rerun at
+merge); modules 155/155, slop 0 FAIL/1 WARN. Counts 729/4/0,
+i18n held, local only, no push.

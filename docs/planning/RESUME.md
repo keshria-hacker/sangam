@@ -6981,3 +6981,31 @@ to-MP4 local render. Chatterbox FLAGGED record-only (voice cloning
 not built; upstream retired 2026-08); Ollama/Paperclip already-has
 verdicts; Superpowers sibling-owned. No new routes (1307), counts
 729/4/0, i18n held, local only, no push, coordinator merges.
+
+## Phase 17 P17-UI10 (2026-12-14)
+
+UI round 10 on branch `phase17/ui10` (base `4be7255a`, not merged,
+not pushed): closed round-9 carried roving (fit cookbook/HF rows,
+distribution published/widget/eval lists, calendar event chips +
+subscriptions + life entries, library skill drafts + MCP mine/
+catalogue, OpenAPI tool-server actions) and round-8 carried
+poster/composer toolbar roving (poster top/add/layout/zoom
+toolbars, layers, page-colour swatches, artwork/files grids;
+composer format bar 11 buttons = 1 stop). Fresh-eyes audit fixes:
+published-page What changed/Republish/Revoke were unnamed per item
+(P1, named now); load errors without retry in distribution,
+calendar events/subscriptions, life lists, MCP mine/catalogue,
+tool servers, poster files (P2, plain alert + Try again, loading
+lines role=status); raw JSON shown in lead-report verdicts/unmet
+goals and memory clean-up toast (P2, plain words now). Poster
+Undo/Redo re-sync on enable so the top toolbar stays one stop.
+Probe (real Chromium, scratch DB): 15/15 PASS, 0 page errors.
+Pins `tests/test_p17_ui10.py` 6; isolated runner ui10+ui9+ui8
+20 passed (wider neighbour run blocked by full shared /dev/shm
+from parallel batches — rerun at merge). Modules 155/155 parse +
+link, design-slop 0 FAIL / 1 pre-existing WARN. No shared
+first-load asset touched (utils unchanged; all edited modules are
+lazy sections), budget <455,000 B gz unaffected. Counts 729/4/0;
+i18n held; flagged untouched; screenshots internal only.
+Leftovers: none carried from rounds 8/9; live legs (real
+phone/provider/screen reader) unproven as ever.
