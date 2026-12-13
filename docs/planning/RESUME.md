@@ -6970,3 +6970,14 @@ Deferred with reasons: inline plan annotation, structured
 extraction, live network/perf inspection. Credit A126; no code
 copied; no new routes (pin 1307); counts 729/4/0; i18n held;
 flagged untouched; local only, no push, coordinator merges.
+## Phase 16 P16-REF2 (2026-12-14; branch `phase16/ref2`, base `52b43d73`)
+
+Record: `docs/planning/phase16/P16-REF2.md`. Ten social-post repos
+verified live + judged: built save-from-link (`fetch_url` job,
+external downloader binary only, never bundled), dictation cleanup
++ your-words + focused-field dictation, diagram catalogue 13 -> 25
++ shadow/emoji lint, wider natural-rewrite families, storyboard-
+to-MP4 local render. Chatterbox FLAGGED record-only (voice cloning
+not built; upstream retired 2026-08); Ollama/Paperclip already-has
+verdicts; Superpowers sibling-owned. No new routes (1307), counts
+729/4/0, i18n held, local only, no push, coordinator merges.

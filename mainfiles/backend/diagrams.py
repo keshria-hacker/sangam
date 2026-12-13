@@ -77,6 +77,33 @@ CATALOGUE: list[dict] = [
      "template": _INIT + "timeline\n    title Product history\n    2024 : Launch\n    2025 : Version two"},
     {"id": "sankey", "name": "Sankey diagram", "use": "Flows between stages, sized by volume.",
      "template": _INIT + "sankey-beta\n\n    Source A, Stage One, 10\n    Stage One, Done, 8\n    Source A, Done, 2"},
+    # P16-REF2: wider editorial catalogue (mechanism adapted idea-level
+    # from a 54-type diagram skill, MIT; templates are Sangam's own
+    # Mermaid, one accent, hairlines, no shadows — see lint below).
+    {"id": "architecture", "name": "Architecture", "use": "Parts of a system and how they connect.",
+     "template": _INIT + "flowchart LR\n    title[Architecture]\n    User --> App[App]\n    App --> API[API]\n    API --> DB[(Database)]\n    API --> Cache[(Cache)]"},
+    {"id": "deployment", "name": "Deployment", "use": "Where each part runs.",
+     "template": _INIT + "flowchart TD\n    title[Deployment]\n    subgraph Laptop\n        App[App]\n    end\n    subgraph Server\n        API[API] --> DB[(Database)]\n    end\n    App --> API"},
+    {"id": "dependency", "name": "Dependency graph", "use": "What depends on what.",
+     "template": _INIT + "flowchart TD\n    title[Dependencies]\n    App --> Core\n    App --> UI\n    Core --> Storage\n    UI --> Core"},
+    {"id": "org-chart", "name": "Org chart", "use": "Who reports to whom.",
+     "template": _INIT + "flowchart TD\n    title[Team]\n    Lead --> Maker[Maker]\n    Lead --> Checker[Checker]"},
+    {"id": "swimlane", "name": "Swimlane", "use": "Steps split by who does them.",
+     "template": _INIT + "flowchart LR\n    title[Swimlane]\n    subgraph Person\n        Ask[Ask]\n    end\n    subgraph App\n        Do[Do the work] --> Show[Show result]\n    end\n    Ask --> Do"},
+    {"id": "layer-stack", "name": "Layer stack", "use": "Layers, top to bottom.",
+     "template": _INIT + "flowchart TD\n    title[Layers]\n    Screen[Screen] --> Logic[Logic]\n    Logic --> Data[Data]"},
+    {"id": "tree", "name": "Tree", "use": "One root, branching choices.",
+     "template": _INIT + "flowchart TD\n    title[Tree]\n    Root --> Left\n    Root --> Right\n    Left --> Leaf"},
+    {"id": "nested", "name": "Nested boxes", "use": "What sits inside what.",
+     "template": _INIT + "flowchart TD\n    title[Nested]\n    subgraph Outer[Outer]\n        subgraph Inner[Inner]\n            Core[Core]\n        end\n    end"},
+    {"id": "loop", "name": "Loop", "use": "A cycle that repeats.",
+     "template": _INIT + "flowchart LR\n    title[Loop]\n    Plan --> Make\n    Make --> Check\n    Check --> Plan"},
+    {"id": "kanban", "name": "Kanban board", "use": "Work by stage: to do, doing, done.",
+     "template": _INIT + "kanban\n    Todo[To do]\n        task1[First task]\n    Doing[Doing]\n        task2[Second task]\n    Done[Done]\n        task3[Third task]"},
+    {"id": "fishbone", "name": "Fishbone", "use": "Causes grouped around one effect.",
+     "template": _INIT + "flowchart LR\n    title[Causes]\n    People --> Effect[Effect]\n    Process --> Effect\n    Tools --> Effect\n    Data --> Effect"},
+    {"id": "wardley", "name": "Value map", "use": "Visible to hidden, new to standard.",
+     "template": _INIT + "quadrantChart\n    title Value map\n    x-axis New --> Standard\n    y-axis Hidden --> Visible\n    quadrant-1 Visible and standard\n    \"Your feature\": [0.3, 0.8]"},
 ]
 
 
@@ -116,6 +143,18 @@ def lint_mermaid(mermaid: str) -> list[dict]:
         issues.append({
             "level": "hint", "rule": "missing-title",
             "message": "No title found — add one so the diagram stands alone.",
+        })
+    # P16-REF2: the editorial rules that ARE statically checkable —
+    # no shadows/filters, no emoji decoration in labels.
+    if re.search(r"drop[-]shadow|box[-]shadow|text[-]shadow|filter\s*:", text, re.I):
+        issues.append({
+            "level": "warn", "rule": "shadow-effect",
+            "message": "Shadow or filter effect found; the style guide is flat — hairlines only, no shadows.",
+        })
+    if re.search(r"[\U0001F300-\U0001FAFF☀-➿]", text):
+        issues.append({
+            "level": "warn", "rule": "emoji-label",
+            "message": "Emoji in a label; plain words read better and print cleanly.",
         })
     return issues
 

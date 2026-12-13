@@ -61,6 +61,23 @@
   extraction, live network/perf inspection. No new routes (pin
   1307). Record: `docs/planning/phase16/P16-REF-SKILLS.md`.
   Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+### Phase 16 — P16-REF2 reference batch (2026-12-14; base `52b43d73`)
+
+- Ten repos from a social post verified live (stars/licence/what
+  they do) and judged against Sangam in
+  `docs/planning/phase16/P16-REF2.md`. Genuine gaps built, no new
+  routes (pin 1307): save-from-link as an observable media job via
+  a downloader already installed on this computer (external binary
+  only, never bundled; honest "not installed" degradation; only
+  save media you have the right to save); dictation cleanup with
+  spoken punctuation, filler removal and your-words, plus
+  dictate-into-the-focused-field inside Sangam; diagram catalogue
+  13 -> 25 types with shadow/emoji lint; wider natural-rewrite
+  pattern families (still readability only, no detector claim);
+  storyboard-to-video deterministic local render. Voice cloning
+  stays flagged and was not built; local-model and
+  company-of-agents verdicts recorded as already-has. Counts
+  729/4/0; i18n held; local only, no push.
 
 ### Phase 16 — P16-LEFTOVERS (2026-12-14; base `1f35f0e8`)
 

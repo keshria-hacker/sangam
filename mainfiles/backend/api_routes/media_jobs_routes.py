@@ -47,7 +47,10 @@ logger = logging.getLogger(__name__)
 
 JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
              "video_frames", "video_summary", "motion",
-             "video", "music", "local_edit"}
+             "video", "music", "local_edit",
+             # P16-REF2: save-from-link (external binary only) and a
+             # local storyboard-to-video render. No new routes.
+             "fetch_url", "storyboard_video"}
 # NOTE on naming: the legacy ``dub`` kind voices a script (text -> audio).
 # True dubbing (source audio -> timed segments -> fitted subtitles) is
 # the separate POST /voice/dub route; it is NOT this kind, and docs/UI
@@ -129,6 +132,12 @@ class MediaJobIn(BaseModel):
     media_ids: list[str] | None = Field(default=None, max_length=20)
     edit_options: dict | None = None
     duration_seconds: int | None = Field(default=None, ge=1, le=600)
+    # P16-REF2 fetch_url / storyboard_video inputs (bounded in
+    # backend/media_fetch.py and backend/storyboard_video.py).
+    url: str | None = Field(default=None, max_length=2000)
+    fetch_mode: str | None = Field(default=None, max_length=20)
+    max_height: int | None = None
+    scenes: list[dict] | None = Field(default=None, max_length=30)
 
 
 def _transcribe_job_audio(media_id: str, user_id: str) -> dict:
@@ -642,6 +651,13 @@ async def _execute_media_job(job_id: str, user_id: str,
                 else:
                     result["audio_note"] = ("This video has no audio track, "
                                             "so there is no transcript to summarize.")
+            elif job.kind == "fetch_url":
+                # P16-REF2: external downloader on this computer;
+                # no engine recipient (the link host is the source,
+                # recorded plainly in the result).
+                result = _run_fetch_url(inp, user_id)
+            elif job.kind == "storyboard_video":
+                result = _run_storyboard(inp, user_id)
             elif job.kind == "local_edit":
                 # P16-CAPABILITY: ffmpeg on this computer; no engine
                 # recipient exists and none is recorded.
@@ -784,6 +800,47 @@ def _run_local_edit(inp: dict, user_id: str) -> dict:
 
 
 
+def _run_fetch_url(inp: dict, user_id: str) -> dict:
+    import tempfile
+    from pathlib import Path
+    from urllib.parse import urlparse
+
+    from ..media_fetch import fetch_url
+    from .media_routes import save_media_file
+
+    with tempfile.TemporaryDirectory(prefix="sangam-fetch-") as tmp:
+        done = fetch_url(inp.get("url") or "", Path(tmp),
+                         mode=inp.get("fetch_mode") or "video",
+                         max_height=inp.get("max_height") or 720)
+        att = save_media_file(Path(done["path"]).read_bytes(),
+                              done["filename"], done["mime_type"],
+                              owner_id=user_id)
+    return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
+            "mode": done["mode"], "bytes": done["bytes"],
+            "source_host": urlparse(inp.get("url") or "").hostname,
+            "ran_on": "this computer",
+            "note": "Saved on this computer. Only keep media you "
+                    "have the right to save."}
+
+
+def _run_storyboard(inp: dict, user_id: str) -> dict:
+    import tempfile
+    from pathlib import Path
+
+    from ..storyboard_video import render_storyboard
+    from .media_routes import save_media_file
+
+    with tempfile.TemporaryDirectory(prefix="sangam-storyboard-") as tmp:
+        done = render_storyboard(inp.get("scenes") or [], Path(tmp),
+                                 title=inp.get("title") or "")
+        att = save_media_file(Path(done["path"]).read_bytes(),
+                              done["filename"], done["mime_type"],
+                              owner_id=user_id)
+    return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
+            "scene_count": done["scene_count"], "seconds": done["seconds"],
+            "ran_on": "this computer"}
+
+
 def _validate_motion_payload(payload: MediaJobIn) -> None:
     """P3-41: validate a motion job up front (422, not a job that fails
     later) — the AST gate runs here too so a blocked import never even
@@ -856,6 +913,30 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
             _load_edit_inputs(list(media_ids), payload.operation, user.id)
         except (LocalEditError, RuntimeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.kind == "fetch_url":
+        from ..media_fetch import FetchError, capabilities as _fcaps
+        from ..media_fetch import validate_fetch, validate_fetch_url
+
+        if not (payload.url or "").strip():
+            raise HTTPException(status_code=422, detail="fetch_url needs url")
+        if not _fcaps()["available"]:
+            raise HTTPException(status_code=422, detail=_fcaps()["note"])
+        try:
+            validate_fetch(payload.fetch_mode, payload.max_height)
+            validate_fetch_url(payload.url)
+        except FetchError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.kind == "storyboard_video":
+        from ..storyboard_video import StoryboardError
+        from ..storyboard_video import capabilities as _scaps
+        from ..storyboard_video import validate_scenes
+
+        if not _scaps()["available"]:
+            raise HTTPException(status_code=422, detail=_scaps()["note"])
+        try:
+            validate_scenes(payload.scenes or [])
+        except StoryboardError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.kind in ("video", "music"):
         if not (payload.prompt or "").strip():
             raise HTTPException(
@@ -911,8 +992,11 @@ async def media_gen_status_route(user=Depends(get_current_user)):
 async def media_edit_capabilities_route(user=Depends(get_current_user)):
     """P16-CAPABILITY: honest local-edit availability for the UI."""
     from ..local_media_edit import capabilities
+    from ..media_fetch import capabilities as fetch_capabilities
+    from ..storyboard_video import capabilities as storyboard_capabilities
 
-    return capabilities()
+    return {**capabilities(), "fetch_url": fetch_capabilities(),
+            "storyboard_video": storyboard_capabilities()}
 
 
 @router.get("/media-jobs")

@@ -24,6 +24,7 @@ export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
     <div class="library sg-lane">
       <div data-media-panel="create"></div>
       <div data-media-panel="local-edit"></div>
+      <div data-media-panel="ref2"></div>
       <div data-media-panel="track"></div>
     </div>`;
   const createPanel = bodyEl.querySelector('[data-media-panel="create"]');
@@ -32,6 +33,7 @@ export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
   const goCreate = () => bodyEl.querySelector('#mjText')?.focus();
   renderCreatePanel(bodyEl, createPanel, goGallery);
   renderLocalEditPanel(bodyEl, bodyEl.querySelector('[data-media-panel="local-edit"]'), goGallery);
+  renderRef2Panel(bodyEl, bodyEl.querySelector('[data-media-panel="ref2"]'), goGallery);
   renderTrackPanel(bodyEl, trackPanel, goCreate);
   loadJobs(bodyEl);
   if (initialTab === 'track') goGallery();
@@ -462,4 +464,90 @@ function restoreListFocus(bodyEl, box) {
     || buttons[Math.min(Math.max(index, 0), buttons.length - 1)]
     || bodyEl.querySelector('#mjCreateBtn');
   target?.focus({ preventScroll: true });
+}
+
+// P16-REF2: save from a link + storyboard film. Both run on this
+// computer; when a tool is missing the panel says so plainly and
+// disables that half instead of failing later. No names/branding.
+function renderRef2Panel(bodyEl, panel, goTrack) {
+  panel.innerHTML = `
+      <section class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Save from a link, or make a storyboard film</h3></div>
+        <p class="settings-hint" data-r2-fetch-note>Checking this computer…</p>
+        <label class="settings-hint">Link to a video or audio page
+          <input data-r2-url class="provider-key-input" type="url"
+                 placeholder="https://…" aria-label="Link to save from">
+        </label>
+        <div class="sg-prompt-row">
+          <label class="settings-hint">Save
+            <select data-r2-mode class="provider-key-input" aria-label="Save video or audio only">
+              <option value="video">Video</option><option value="audio">Audio only</option>
+            </select></label>
+          <label class="settings-hint">Tallest picture
+            <select data-r2-height class="provider-key-input" aria-label="Tallest picture">
+              <option value="360">360p</option><option value="480">480p</option>
+              <option value="720" selected>720p</option><option value="1080">1080p</option>
+            </select></label>
+          <button class="btn-primary" data-r2-fetch>Save on this computer</button>
+        </div>
+        <p class="settings-hint" data-r2-story-note></p>
+        <label class="settings-hint">Storyboard — one scene per line: Title | words | seconds
+          <textarea data-r2-scenes class="sg-prompt-box" rows="4"
+            placeholder="Welcome | A calm start. | 3&#10;The idea | One thing at a time. | 4"
+            aria-label="Storyboard scenes"></textarea>
+        </label>
+        <div class="sg-prompt-row">
+          <button class="btn-primary" data-r2-story>Make the film here</button>
+        </div>
+        <div data-r2-status class="settings-hint" role="status"></div>
+      </section>`;
+  const status = panel.querySelector('[data-r2-status]');
+  const fetchBtn = panel.querySelector('[data-r2-fetch]');
+  const storyBtn = panel.querySelector('[data-r2-story]');
+  apiFetch('/media-edit/capabilities').then((r) => r.json()).then((caps) => {
+    if (!panel.isConnected) return;
+    panel.querySelector('[data-r2-fetch-note]').textContent =
+      caps.fetch_url?.note || '';
+    fetchBtn.disabled = !caps.fetch_url?.available;
+    panel.querySelector('[data-r2-story-note]').textContent =
+      caps.storyboard_video?.note || '';
+    storyBtn.disabled = !caps.storyboard_video?.available;
+  }).catch(() => {
+    if (panel.isConnected) status.textContent = 'Could not check this computer.';
+  });
+  const submit = async (payload, label) => {
+    bodyEl.setAttribute('data-workspace-pending-action', '');
+    status.textContent = label;
+    let jobId = null;
+    try {
+      const data = await (await apiPost('/media-jobs', payload)).json();
+      if (!bodyEl.isConnected) return;
+      jobId = data.id || null;
+      status.textContent = `Job ${data.id} created (${data.status}).`;
+      loadJobs(bodyEl); goTrack();
+      if (jobId) watchJob(bodyEl, status, jobId);
+    } catch (err) {
+      status.textContent = `Could not start: ${err?.message || String(err)}`;
+    } finally {
+      if (!jobId) bodyEl.removeAttribute('data-workspace-pending-action');
+    }
+  };
+  fetchBtn.addEventListener('click', () => {
+    const url = panel.querySelector('[data-r2-url]').value.trim();
+    if (!url) { status.textContent = 'Paste a link first.'; return; }
+    submit({ kind: 'fetch_url', url,
+             fetch_mode: panel.querySelector('[data-r2-mode]').value,
+             max_height: Number(panel.querySelector('[data-r2-height]').value) },
+           'Saving on this computer…');
+  });
+  storyBtn.addEventListener('click', () => {
+    const scenes = panel.querySelector('[data-r2-scenes]').value
+      .split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
+        const [title = '', body = '', seconds = '3'] = line.split('|').map((v) => v.trim());
+        return { title, body, seconds: Number(seconds) || 3 };
+      });
+    if (!scenes.length) { status.textContent = 'Write at least one scene.'; return; }
+    submit({ kind: 'storyboard_video', scenes, title: 'storyboard' },
+           'Making the film on this computer…');
+  });
 }

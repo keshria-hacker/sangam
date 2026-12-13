@@ -252,8 +252,15 @@ async def speech_to_text(
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
     language: str | None = Form(default=None),
+    cleanup: bool = Form(default=False),
+    custom_words: str | None = Form(default=None),
 ):
-    """Transcribe an uploaded audio clip (webm/wav/mp3/ogg/m4a)."""
+    """Transcribe an uploaded audio clip (webm/wav/mp3/ogg/m4a).
+
+    P16-REF2: optional dictation cleanup (spoken punctuation, filler
+    removal) and your-words replacements, deterministic on this
+    computer. The raw transcript rides along when cleanup changes
+    anything, so nothing is hidden."""
     _require_voice()
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
     limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -285,8 +292,19 @@ async def speech_to_text(
     await _record_usage(
         db, _uid, modality="voice_stt", provider="voice",
         estimated_cost_usd=None)
-    # Back-compat: the hint key appears only when one was given.
-    return {"text": text, **({"language_hint": hint} if hint else {})}
+    out = {"text": text, **({"language_hint": hint} if hint else {})}
+    if cleanup or custom_words:
+        from ..voice.dictation_cleanup import clean_dictation, parse_custom_words
+
+        try:
+            words = parse_custom_words(custom_words)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        cleaned = clean_dictation(text, custom_words=words)
+        out["text"] = cleaned["text"]
+        if cleaned["changed"]:
+            out["raw_text"] = cleaned["raw_text"]
+    return out
 
 
 @router.post("/voice/notes", status_code=201)
