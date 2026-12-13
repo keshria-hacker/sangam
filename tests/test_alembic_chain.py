@@ -63,10 +63,8 @@ from backend import hunt_campaign, typed_decisions  # noqa: F401
 # registers it explicitly and the builder must too.
 from backend import run_file_snapshots  # noqa: F401
 from backend import calendar_events, email_inbox  # noqa: F401 — P7-8/P7-9 tables
-from backend.database import Base
-from backend.models import message_history_index
+from backend.database import Base, ensure_perf_indexes
 from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.schema import CreateIndex
 
 
 async def _build():
@@ -74,7 +72,9 @@ async def _build():
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
+            # P13-PERF: history/chat-list indexes + messages_fts are
+            # part of the startup schema; the Alembic head must match.
+            await ensure_perf_indexes(conn)
     finally:
         await engine.dispose()
 

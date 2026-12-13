@@ -42,6 +42,17 @@ from backend.database import Base
 target_metadata = Base.metadata
 
 
+def include_object(object, name, type_, reflected, compare_to):
+    # P13-PERF: messages_fts is a derived trigram FTS5 index (plus its
+    # shadow tables), created by ensure_perf_indexes / revision
+    # p13perf1a2b3 and deliberately not an ORM model. Without this,
+    # autogenerate against an upgraded database would propose
+    # dropping it.
+    if type_ == "table" and name.startswith("messages_fts"):
+        return False
+    return True
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -58,6 +69,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        include_object=include_object,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -67,7 +79,8 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata,
+                      include_object=include_object)
 
     with context.begin_transaction():
         context.run_migrations()

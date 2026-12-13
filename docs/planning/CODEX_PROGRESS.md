@@ -5491,3 +5491,33 @@ schema settings, 62 tools, 44 step types / 45 catalogue, 19
 artwork / 64 variants, first-load 447,330 B gz (budget <455,000).
 Counts 729/4/0 verified, Partials stay, i18n held, flagged
 untouched, local only, coordinator merges.
+
+## Phase 13 P13-PERF (2026-12-13, branch `p13-perf`, base `0e00e50c`)
+
+Record: `docs/planning/phase13/P13-PERF.md`. Closes the P12-PERF
+measured-not-landed leftovers. Decisions (delegated): land both
+indexes now that the migration cost is paid once with FTS; chat
+search FTS is a trigram candidate filter verified by the exact LIKE
+predicate (semantics byte-identical, answering P12's objection by
+construction), kill switch `SANGAM_CHAT_FTS=0` drops the derived
+index and restores the LIKE scan; i18n catalogue split NOT landed
+(not genuinely free — synchronous `setLang()` contract — and
+language held; P12 design stands). Seeded 5,000 chats / 60,000
+messages, CPU medians: chat list 1.01 -> 0.14 ms
+(`ix_chats_updated_id`), 10k-message detail page 0.30 -> 0.11 ms and
+history summary 9.58 -> 1.40 ms (covering
+`ix_messages_chat_history` (chat_id, created_at, id), old shape
+upgraded in place at startup), chat search no-match 53.7 -> 2.19 ms
+and rare match 90.7 -> 2.60 ms (trigram `messages_fts` + triggers).
+Honest cost: seeded DB 39 -> 107 MB, one-time 3.9 s CPU backfill at
+60k messages. Alembic 62 revisions, head `p13perf1a2b3`; chain
+equivalence builder runs `ensure_perf_indexes`. Re-measured:
+import CPU 4.31-4.68 s (breadth-bound, no safe lazy win), idle RSS
+145 MB, first load 447,330 B gz (budget <455,000). Gateway/recall
+not re-measured (no provider leg, paths untouched). Counts 729/4/0,
+language held, flagged untouched, local only.
+Tests: new `tests/test_p13_perf.py` 6 failing-first; isolated runs
+p13+p12+alembic 14, performance_cluster+p11 34,
+p8_chat1+fin5+chat_behaviour 40, final p13+alembic+fin5 12 — all
+passed (one combined run disk-full on /dev/shm under parallel
+batches, superseded by split re-runs).

@@ -5,6 +5,20 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 13 — P13-PERF: history indexes + chat-search FTS (2026-12-13)
+
+- **P13-PERF:** long chat lists, long histories and chat search are
+  faster at scale, with search results exactly as before. The chat
+  list ordering and the per-chat history page/summary now use
+  covering indexes (existing databases upgrade in place at startup),
+  and message search narrows candidates through a derived trigram
+  full-text index before verifying with the same substring check as
+  before — seeded at 5,000 chats / 60,000 messages, search drops
+  from ~54–91 ms to ~2–3 ms and the history summary from ~9.6 ms to
+  ~1.4 ms. The derived index costs disk space (about 1.7x the
+  message text); `SANGAM_CHAT_FTS=0` removes it and restores the
+  previous search path. Counts stay 729/4/0.
+
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 
 - **P12-OFFICE:** spreadsheet charts can compare every number column
