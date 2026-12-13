@@ -5,7 +5,10 @@
  * print, or your own), add text, shapes and pictures (your files or
  * Sangam's chalk artwork), drag/resize/turn layers, reorder them,
  * undo/redo, save (a `poster` artifact — owner-scoped and versioned,
- * like documents), and download PNG or SVG. Rendering for export is
+ * like documents), and download PNG, JPG or SVG at 1x/2x/3x. Starter
+ * layouts (festival, birthday, announcement, event, sale, quote,
+ * minimal) mirror backend/poster_design.py starter_layout_design().
+ * Rendering for export is
  * the backend's job (`/posters/export-png|svg`), so the file you
  * download is the design you saved, not a screenshot.
  *
@@ -38,7 +41,7 @@ const PRESETS = [
 const FONTS = [
   { id: 'display', label: 'Heading (Sora)', css: 'var(--font-display)' },
   { id: 'body', label: 'Body (Inter)', css: 'var(--font-body)' },
-  { id: 'serif', label: 'Serif (Georgia)', css: "Georgia, 'Times New Roman', serif" },
+  { id: 'serif', label: 'Serif', css: "'Sangam Serif', Georgia, 'Times New Roman', serif" },
   { id: 'mono', label: 'Mono (JetBrains Mono)', css: 'var(--font-mono)' },
 ];
 
@@ -99,7 +102,71 @@ function starterDesign(kind, preset) {
     h: sh, rotation: 0, opacity: 1, hidden: false, fill, stroke: null,
     stroke_width: 0, radius: 0, ...extra,
   });
-  if (kind === 'announcement') {
+  const artwork = (name, artworkId, x, y, aw, ah, extra = {}) => ({
+    id: newLayerId(), type: 'image', name, x, y, w: aw, h: ah, rotation: 0,
+    opacity: 1, hidden: false,
+    source: { kind: 'artwork', artwork_id: artworkId }, fit: 'cover',
+    radius: 0, ...extra,
+  });
+  const soft = tokenColour('--text-secondary', '#5C5245');
+  const brick = tokenColour('--danger', '#9C3B2E');
+  if (kind === 'festival') {
+    design.layers = [
+      artwork('Artwork', 'scene-marigold-bells', 0, 0, w, h * 0.42),
+      text('Kicker', 'WITH WARM WISHES', w * 0.1, h * 0.47, w * 0.8, h * 0.06,
+        Math.round(w * 0.034), { font: 'body', bold: true, color: accent }),
+      text('Title', 'Happy Diwali', w * 0.08, h * 0.54, w * 0.84, h * 0.16,
+        Math.round(w * 0.1), { bold: true }),
+      shape('Rule', 'line', w * 0.44, h * 0.715, w * 0.12,
+        Math.max(4, w * 0.005), accent),
+      text('Details', 'May your home fill with light,\nhealth and happiness.',
+        w * 0.12, h * 0.76, w * 0.76, h * 0.14, Math.round(w * 0.038),
+        { font: 'body', line_height: 1.45, color: soft }),
+    ];
+  } else if (kind === 'birthday') {
+    design.layers = [
+      artwork('Artwork', 'scene-lotus-dawn', w * 0.22, h * 0.07,
+        w * 0.56, h * 0.32, { radius: Math.round(w * 0.04) }),
+      text('Title', 'Happy birthday!', w * 0.08, h * 0.45, w * 0.84, h * 0.16,
+        Math.round(w * 0.095), { bold: true }),
+      shape('Rule', 'line', w * 0.44, h * 0.625, w * 0.12,
+        Math.max(4, w * 0.005), accent),
+      text('Details', 'Wishing you a year as bright\nas you make every day.',
+        w * 0.12, h * 0.67, w * 0.76, h * 0.14, Math.round(w * 0.038),
+        { font: 'body', line_height: 1.45, color: soft }),
+      text('Sign-off', 'With love, from all of us', w * 0.15, h * 0.86,
+        w * 0.7, h * 0.07, Math.round(w * 0.034),
+        { font: 'serif', italic: true, color: accent }),
+    ];
+  } else if (kind === 'sale') {
+    const badge = Math.min(w * 0.22, h * 0.26);
+    design.layers = [
+      shape('Top band', 'rect', 0, 0, w, h * 0.15, accent),
+      text('Kicker', 'LIMITED TIME', w * 0.1, h * 0.04, w * 0.8, h * 0.07,
+        Math.round(w * 0.04), { color: paper, bold: true, font: 'body' }),
+      text('Title', 'Half price', w * 0.08, h * 0.24, w * 0.84, h * 0.2,
+        Math.round(w * 0.14), { bold: true }),
+      text('Details', 'Everything in the shop,\nthis weekend only.',
+        w * 0.12, h * 0.47, w * 0.76, h * 0.15, Math.round(w * 0.042),
+        { font: 'body', line_height: 1.45, color: soft }),
+      shape('Badge', 'ellipse', (w - badge) / 2, h * 0.66, badge, badge, brick),
+      text('Badge text', '50%\noff', (w - badge) / 2, h * 0.66 + badge * 0.2,
+        badge, badge * 0.6, Math.round(w * 0.052),
+        { color: paper, bold: true, font: 'body', line_height: 1.1 }),
+    ];
+  } else if (kind === 'minimal') {
+    design.layers = [
+      shape('Rule', 'line', w * 0.12, h * 0.2, w * 0.1,
+        Math.max(4, w * 0.006), accent),
+      text('Title', 'Hello.', w * 0.12, h * 0.26, w * 0.76, h * 0.18,
+        Math.round(w * 0.13), { font: 'serif', align: 'left' }),
+      text('Details', 'One clear message,\nwith room to breathe.',
+        w * 0.12, h * 0.48, w * 0.7, h * 0.15, Math.round(w * 0.04),
+        { font: 'body', align: 'left', line_height: 1.5, color: soft }),
+      text('Footer', '— your name here', w * 0.12, h * 0.82, w * 0.6, h * 0.06,
+        Math.round(w * 0.03), { font: 'body', align: 'left', color: accent }),
+    ];
+  } else if (kind === 'announcement') {
     design.layers = [
       shape('Top band', 'rect', 0, 0, w, h * 0.16, accent),
       text('Kicker', 'YOU ARE INVITED', w * 0.1, h * 0.045, w * 0.8, h * 0.07,
@@ -131,9 +198,12 @@ function starterDesign(kind, preset) {
       text('Details', 'Bring family and friends.\nTea and snacks from 6:30.',
         w * 0.16, h * 0.48, w * 0.72, h * 0.16, Math.round(w * 0.04),
         { font: 'body', align: 'left', line_height: 1.45 }),
-      shape('Badge', 'ellipse', w * 0.68, h * 0.72, w * 0.2, w * 0.2, accent),
-      text('Badge text', 'Free\nentry', w * 0.68, h * 0.72 + w * 0.045, w * 0.2,
-        w * 0.12, Math.round(w * 0.04), { color: paper, bold: true, font: 'body' }),
+      shape('Badge', 'ellipse', w * 0.68, Math.min(h * 0.72, h - Math.min(w * 0.2, h * 0.24) - h * 0.04),
+        Math.min(w * 0.2, h * 0.24), Math.min(w * 0.2, h * 0.24), accent),
+      text('Badge text', 'Free\nentry', w * 0.68,
+        Math.min(h * 0.72, h - Math.min(w * 0.2, h * 0.24) - h * 0.04) + Math.min(w * 0.2, h * 0.24) * 0.22,
+        Math.min(w * 0.2, h * 0.24), Math.min(w * 0.2, h * 0.24) * 0.6,
+        Math.round(w * 0.04), { color: paper, bold: true, font: 'body' }),
     ];
   }
   design.layers.forEach((layer) => {
@@ -178,7 +248,15 @@ export async function renderPosterSection(bodyEl) {
           <button type="button" class="btn-secondary btn-sm" data-poster-redo disabled><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Redo</button>
           <button type="button" class="btn-secondary btn-sm" data-poster-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New</button>
           <button type="button" class="btn-primary btn-sm" data-poster-save><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save poster</button>
+          <label class="poster-field">Download size
+            <select class="provider-key-input" data-poster-png-scale aria-label="Download size">
+              <option value="1">Same size (1×)</option>
+              <option value="2">Twice as big (2×)</option>
+              <option value="3">Three times as big (3×, sharpest print)</option>
+            </select>
+          </label>
           <button type="button" class="btn-secondary btn-sm" data-poster-png><i class="fa-solid fa-download" aria-hidden="true"></i> Download PNG</button>
+          <button type="button" class="btn-secondary btn-sm" data-poster-jpg>Download JPG</button>
           <button type="button" class="btn-secondary btn-sm" data-poster-svg>Download SVG</button>
         </span>
       </div>
@@ -216,9 +294,13 @@ export async function renderPosterSection(bodyEl) {
           <details class="poster-group">
             <summary>Start from a layout</summary>
             <div class="poster-add-row">
+              <button type="button" class="btn-secondary btn-sm" data-poster-template="festival">Festival greeting</button>
+              <button type="button" class="btn-secondary btn-sm" data-poster-template="birthday">Birthday</button>
               <button type="button" class="btn-secondary btn-sm" data-poster-template="announcement">Announcement</button>
-              <button type="button" class="btn-secondary btn-sm" data-poster-template="quote">Quote</button>
               <button type="button" class="btn-secondary btn-sm" data-poster-template="event">Event</button>
+              <button type="button" class="btn-secondary btn-sm" data-poster-template="sale">Sale / offer</button>
+              <button type="button" class="btn-secondary btn-sm" data-poster-template="quote">Quote card</button>
+              <button type="button" class="btn-secondary btn-sm" data-poster-template="minimal">Minimal</button>
               <button type="button" class="btn-secondary btn-sm" data-poster-template="blank">Blank page</button>
             </div>
             <p class="settings-hint">A layout replaces what is on the page now. You can undo it.</p>
@@ -257,13 +339,7 @@ export async function renderPosterSection(bodyEl) {
       </div>
       <details class="poster-group poster-notes">
         <summary>Good to know</summary>
-        <p class="settings-hint">PNG downloads at the size you picked (or twice that, if you choose 2× below). PNG words use Sangam's built-in font, so heading/serif/mono choices show fully in the editor and in SVG, while PNG keeps the size, weight, colour and place. SVG keeps font names and embeds pictures, so it opens anywhere. Saved posters live with your documents (Work → Saved outputs) and keep a version history.</p>
-        <label class="poster-field">PNG size
-          <select class="provider-key-input" data-poster-png-scale aria-label="PNG download size">
-            <option value="1">Same size (1×)</option>
-            <option value="2">Twice as big (2×, sharper print)</option>
-          </select>
-        </label>
+        <p class="settings-hint">Downloads use the same fonts you see here, at the size you picked (1×, 2× or 3×). JPG is smaller but cannot be transparent — a clear page becomes white. One honest limit: Sangam's fonts cover English and European letters, so words in Hindi or other Indian scripts (or the ₹ sign) may draw in a plainer font in PNG/JPG, or as boxes if this device has no font for them. SVG keeps font names and embeds pictures, so it opens anywhere. Saved posters live with your documents (Work → Saved outputs) and keep a version history.</p>
       </details>
     </div>`;
 
@@ -318,11 +394,14 @@ export async function renderPosterSection(bodyEl) {
   function layerInner(layer) {
     if (layer.type === 'text') {
       const font = FONTS.find((f) => f.id === layer.font) || FONTS[1];
+      const wrap = layer.wrap !== false;
       return `<div class="poster-layer-text" style="font-family:${font.css};`
         + `font-size:${layer.font_size}px;color:${layer.color};`
         + `font-weight:${layer.bold ? 700 : 400};`
         + `font-style:${layer.italic ? 'italic' : 'normal'};`
-        + `text-align:${layer.align};line-height:${layer.line_height}">`
+        + `text-align:${layer.align};line-height:${layer.line_height};`
+        + (wrap ? '' : 'white-space:pre;overflow-x:visible;overflow-wrap:normal;')
+        + `">`
         + `${escapeHtml(layer.text).replace(/\n/g, '<br>')}</div>`;
     }
     if (layer.type === 'shape') {
@@ -463,7 +542,13 @@ export async function renderPosterSection(bodyEl) {
             <button type="button" class="btn-secondary btn-sm${layer.align === align ? ' is-on' : ''}"
                     data-prop-align="${align}" aria-pressed="${layer.align === align}"
                     aria-label="Align ${align}"><i class="fa-solid fa-align-${align}" aria-hidden="true"></i></button>`).join('')}
-        </div>` : ''}
+        </div>
+        <label class="poster-field">Line spacing <span data-prop-line-label>${layer.line_height}</span>
+          <input type="range" data-prop="line_height" min="0.8" max="2.5" step="0.05" value="${layer.line_height}">
+        </label>
+        <label class="poster-check">
+          <input type="checkbox" data-prop-wrap${layer.wrap !== false ? ' checked' : ''}> Wrap words to fit the box
+        </label>` : ''}
       ${layer.type === 'shape' ? `
         <label class="poster-field">Shape
           <select class="provider-key-input" data-prop="shape">
@@ -531,7 +616,7 @@ export async function renderPosterSection(bodyEl) {
       input.addEventListener('input', () => {
         let value = input.value;
         if (field === 'font_size' || field === 'rotation' || field === 'radius'
-            || field === 'stroke_width') value = Number(value);
+            || field === 'stroke_width' || field === 'line_height') value = Number(value);
         if (field === 'opacity') value = Number(value) / 100;
         // Sliders/typing update live; one history entry on change.
         if (!input.dataset.historyTaken) {
@@ -541,6 +626,9 @@ export async function renderPosterSection(bodyEl) {
         layer[field] = value;
         if (field === 'font_size') {
           box.querySelector('[data-prop-size-label]').textContent = `${value}px`;
+        }
+        if (field === 'line_height') {
+          box.querySelector('[data-prop-line-label]').textContent = value;
         }
         if (field === 'rotation') {
           box.querySelector('[data-prop-turn-label]').textContent = `${value}°`;
@@ -563,6 +651,9 @@ export async function renderPosterSection(bodyEl) {
     });
     box.querySelectorAll('[data-prop-align]').forEach((btn) => {
       btn.addEventListener('click', () => update('align', btn.dataset.propAlign));
+    });
+    box.querySelector('[data-prop-wrap]')?.addEventListener('change', (e) => {
+      update('wrap', e.target.checked);
     });
     box.querySelectorAll('[data-prop-colour]').forEach((btn) => {
       btn.addEventListener('click', () => update(colourField, btn.dataset.propColour));
@@ -643,7 +734,7 @@ export async function renderPosterSection(bodyEl) {
       id: newLayerId(), type: 'text', name: 'Text', ...centreBox(w, 160),
       rotation: 0, opacity: 1, hidden: false, text: 'Your words here',
       font: 'display', font_size: Math.round(design.width * 0.06),
-      bold: true, italic: false, align: 'center',
+      bold: true, italic: false, align: 'center', wrap: true,
       color: tokenColour('--text-primary', '#262019'), line_height: 1.2,
     });
     $('[data-poster-props] [data-prop="text"]')?.select();
@@ -1132,10 +1223,12 @@ export async function renderPosterSection(bodyEl) {
     btn.disabled = true;
     try {
       const payload = { design };
-      if (kind === 'png') {
+      if (kind === 'png' || kind === 'jpg') {
         payload.scale = Number($('[data-poster-png-scale]').value || 1);
+        payload.format = kind;
       }
-      const response = await apiPost(`/posters/export-${kind}`, payload);
+      const response = await apiPost(
+        `/posters/export-${kind === 'svg' ? 'svg' : 'png'}`, payload);
       const blob = await response.blob();
       const name = `${(title.trim() || 'poster').replace(/[^\w-]+/g, '-').toLowerCase()}.${kind}`;
       downloadBlob(blob, name);
@@ -1149,6 +1242,7 @@ export async function renderPosterSection(bodyEl) {
     }
   }
   $('[data-poster-png]').addEventListener('click', (e) => download('png', e.currentTarget));
+  $('[data-poster-jpg]').addEventListener('click', (e) => download('jpg', e.currentTarget));
   $('[data-poster-svg]').addEventListener('click', (e) => download('svg', e.currentTarget));
 
   renderAll();

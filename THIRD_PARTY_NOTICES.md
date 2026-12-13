@@ -39,6 +39,8 @@ location — see §5 and `docs/planning/ADAPTED_CODE_REGISTER.md` rows A1–A5).
 | highlight.js themes | 11.9.0 | `js/vendor/highlight/atom-one-dark.min.css`, `js/vendor/highlight/nord.min.css` | BSD-3-Clause |
 | KaTeX | 0.16.9 | `js/vendor/katex/katex.min.js`, `js/vendor/katex/auto-render.min.js`, `js/vendor/katex/katex.min.css`, `js/vendor/katex/fonts/*` (60 font files) | MIT — the minified KaTeX files carry no in-file banner; the notice is this file + `scripts/vendor_manifest.json` |
 | Mermaid | 10.6.1 | `js/vendor/mermaid.min.js` | MIT — the minified file carries no in-file banner; the notice is this file + `scripts/vendor_manifest.json` |
+| Inter, Sora, JetBrains Mono | variable, latin subsets | `assets/fonts/*.woff2` (browser) + `assets/fonts/*-latin.ttf` (same faces, format-converted by `scripts/convert_poster_fonts.py` for PNG/JPG poster export; no glyphs changed) | SIL Open Font License 1.1 |
+| KaTeX_Main (poster serif) | with KaTeX 0.16.9 | `js/vendor/katex/fonts/KaTeX_Main-*.ttf`, also aliased as the editor's 'Sangam Serif' | MIT (KaTeX, above) |
 
 No other third-party source code, asset or template is copied into Sangam.
 

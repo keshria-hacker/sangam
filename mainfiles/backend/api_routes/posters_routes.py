@@ -2,7 +2,8 @@
 api_routes/posters_routes.py — design-by-hand poster export (P10-DESIGN).
 
 POST /posters/export-svg   design JSON -> standalone SVG (images embedded)
-POST /posters/export-png   design JSON -> PNG at 1x or 2x (Pillow)
+POST /posters/export-png   design JSON -> PNG or JPG (``format``) at
+                           1x/2x/3x (Pillow, vendored fonts)
 
 Saving/loading posters reuses the artifacts API (type ``poster``,
 owner-scoped, versioned); these two routes only render. An image layer
@@ -26,6 +27,7 @@ from ..models import UploadedFile
 from ..poster_design import (
     PosterDesignError,
     export_poster_svg,
+    render_poster_jpeg,
     render_poster_png,
     validate_poster_design,
 )
@@ -35,7 +37,10 @@ from .files_routes import _VIEWABLE_MIME_TYPES, _original_path
 
 class PosterExportIn(BaseModel):
     design: dict
-    scale: int = Field(default=1, ge=1, le=2)
+    scale: int = Field(default=1, ge=1, le=3)
+    # Raster format for /export-png ("jpg" flattens transparency onto
+    # paper white). One route, so the route count does not move.
+    format: str = Field(default="png", pattern="^(png|jpg)$")
 
 
 async def _file_resolver(db: AsyncSession, user_id: str, design: dict):
@@ -103,13 +108,17 @@ async def export_poster_png_endpoint(
         user=Depends(get_current_user)):
     design = _validated(payload)
     resolver = await _file_resolver(db, user.id, design)
+    render = render_poster_jpeg if payload.format == "jpg" \
+        else render_poster_png
     try:
-        png = await run_in_threadpool(
-            render_poster_png, design, payload.scale, resolver)
+        image = await run_in_threadpool(
+            render, design, payload.scale, resolver)
     except PosterDesignError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return Response(
-        content=png, media_type="image/png",
-        headers={"Content-Disposition": 'attachment; filename="poster.png"',
+        content=image,
+        media_type="image/jpeg" if payload.format == "jpg" else "image/png",
+        headers={"Content-Disposition":
+                 f'attachment; filename="poster.{payload.format}"',
                  "Cache-Control": "private, no-store",
                  "X-Content-Type-Options": "nosniff"})

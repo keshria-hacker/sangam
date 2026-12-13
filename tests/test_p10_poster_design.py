@@ -195,8 +195,9 @@ def test_png_export_size_pixels_and_scale(real_pil):
     assert img2.size == (2160, 2700)
     from backend.poster_design import PosterDesignError
 
+    # P11-DESIGN: 3x is a real export scale now; 4x stays refused.
     with pytest.raises(PosterDesignError):
-        render_poster_png(design, scale=3)
+        render_poster_png(design, scale=4)
 
 
 def test_png_export_draws_image_and_text_layers(real_pil):

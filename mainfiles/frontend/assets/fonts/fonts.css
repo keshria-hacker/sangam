@@ -95,3 +95,36 @@
   font-display: swap;
   src: url('Sora-400-latin.woff2') format('woff2');
 }
+
+/* Poster serif (P11-DESIGN): the editor alias for the vendored
+   KaTeX_Main TTFs, so a serif poster layer looks the same in the
+   editor, SVG and PNG/JPG export (which draw those exact files).
+   Downloaded only when a serif layer is on screen. */
+@font-face {
+  font-family: 'Sangam Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../js/vendor/katex/fonts/KaTeX_Main-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Sangam Serif';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../js/vendor/katex/fonts/KaTeX_Main-Bold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Sangam Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../js/vendor/katex/fonts/KaTeX_Main-Italic.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Sangam Serif';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../js/vendor/katex/fonts/KaTeX_Main-BoldItalic.ttf') format('truetype');
+}
