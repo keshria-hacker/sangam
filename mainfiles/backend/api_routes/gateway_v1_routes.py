@@ -966,6 +966,7 @@ async def _prepare_translated(request: Request, db: AsyncSession, user,
                         max_tokens=params["max_tokens"],
                         reasoning_effort=params["reasoning_effort"],
                         user_id=user.id, usage_modality="chat",
+                        tools=translated["tools"],
                         tool_choice=translated["tool_choice"],
                         sampling=params["sampling"]):
                     yield chunk

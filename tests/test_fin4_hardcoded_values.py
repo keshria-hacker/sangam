@@ -103,7 +103,15 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # rgba total still 94, and the only hex/rgba outside these ranges are
 # the waived literals/scrims below — no new hardcoded value). The
 # accent-swatch lines are token definitions (--swatch-color), as before.
-TOKEN_RANGES = [(15, 135), (138, 205), (208, 279), (380, 385), (1682, 1690), (1861, 1878), (4854, 4854)]
+# P10 milestone re-baseline (2026-12-13): Phase 9/10 CSS insertions
+# (welcome/paper theme tokens, sheet/slides/poster surfaces) shifted
+# every block; ranges below are the exact brace spans verified by
+# scanning. Hex total still 138 and the same 11 waived literals;
+# rgba total 94 -> 95 for the one new numeric scrim (slide-present
+# backdrop rgba(0,0,0,.94), P10-SLIDES — theme-independent dimming,
+# same waiver family as the dialog scrims). --radius-10 sites
+# 19 -> 22 (P10 sheet/slides/poster cards, token not literal).
+TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (383, 388), (458, 463), (1685, 1693), (1864, 1882), (5047, 5047)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -178,18 +186,18 @@ def _contrast(a, b):
 # P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
-WAIVED_HEX = [
-    (714, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1725, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1725, "#222"),   # D-FIN-4-1 diagram text
-    (1733, "#222"),   # D-FIN-4-1 diagram text fill
-    (1734, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1734, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1735, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1736, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4072, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4073, "#fff"),   # D-FIN-4-2 React preview frame
-    (4443, "#fff"),   # D-FIN-4-3 QR quiet zone
+WAIVED_HEX = [  # P10 milestone: same 11 literals, line shifts only
+    (717, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1728, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1728, "#222"),   # D-FIN-4-1 diagram text
+    (1736, "#222"),   # D-FIN-4-1 diagram text fill
+    (1737, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1737, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1738, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1739, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (4196, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4197, "#fff"),   # D-FIN-4-2 React preview frame
+    (4635, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -248,24 +256,25 @@ def test_no_hex_outside_token_blocks_except_waived():
 # 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
 # P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
-WAIVED_SCRIMS = [
-    (710, "rgba(0,0,0,.6)"),    # gallery gradient
-    (714, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1030, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1151, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2724, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2904, "rgba(10,10,12,.6)"),  # modal overlay
-    (3045, "rgba(10,10,12,.6)"),  # confirm overlay
-    (3055, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+WAIVED_SCRIMS = [  # P10 milestone: line shifts + slide-present scrim
+    (713, "rgba(0,0,0,.6)"),    # gallery gradient
+    (717, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1033, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1154, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2748, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2928, "rgba(10,10,12,.6)"),  # modal overlay
+    (3069, "rgba(10,10,12,.6)"),  # confirm overlay
+    (3079, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (4187, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 
-def test_rgb_total_is_94():
+def test_rgb_total_is_95():
     # Was 95 at FIN-4; the polish round consolidated one focus rule
     # (background + inset box-shadow rgba -> a single box-shadow rgba),
     # removing 2 token-derived rgba() occurrences. No scrim changed.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 94, f"{total} rgb()/rgba() occurrences (expected 94)"  # P6-B: HC focus ring
+    assert total == 95, f"{total} rgb()/rgba() occurrences (expected 95)"  # P6-B: HC focus ring; P10: slide-present scrim
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():
@@ -290,7 +299,7 @@ def _file_icon_colours():
 
 def _light_text_primary():
     lines = _lines()
-    for i in range(138, 206):  # light theme block (P8-FIX-3 span)
+    for i in range(141, 209):  # light theme block (P10 milestone span)
         m = re.search(r"--text-primary:(#[0-9A-Fa-f]{6})", lines[i - 1])
         if m:
             return m.group(1)
@@ -334,5 +343,5 @@ def test_card_radius_split_distribution_is_pinned():
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
     text = CSS.read_text()
-    assert text.count("var(--radius-10)") == 19  # P7-19: +4; P8: +1 settings-field inputs (token, not a literal)
+    assert text.count("var(--radius-10)") == 22  # P7-19: +4; P8: +1; P10: +3 sheet/slides/poster cards
     assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces

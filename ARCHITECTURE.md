@@ -3336,7 +3336,10 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-13 at Phase 10 Wave 1 close, HEAD `13fd0ac4`
+2026-12-13 at Phase 10 close (milestone-verified on branch
+`p10-milestone`: suite 6,249 passed-equivalent / 0 genuine / 112
+skipped of 6,361 collected, smoke 154/0/1, tabs 368, fresh-DB
+31/31, sweep 51/51+8/8; Wave 1 close was HEAD `13fd0ac4`)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
 **1300 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,

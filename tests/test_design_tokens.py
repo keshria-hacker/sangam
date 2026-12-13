@@ -96,11 +96,12 @@ HEX_ALLOWLIST = {
 }
 
 # Literal rgba() scrims: theme-independent overlay dimming (dialog
-# backdrops, modal scrims, gallery scrim, image fade). All other rgba()
+# backdrops, modal scrims, gallery scrim, image fade, slide-present
+# backdrop P10-SLIDES). All other rgba()
 # literals must be token-derived (rgba(var(--...-rgb), ...)).
 RGBA_ALLOWLIST = {
     "rgba(0,0,0,.5)", "rgba(0,0,0,.55)", "rgba(0,0,0,.6)",
-    "rgba(10,10,12,.6)",
+    "rgba(10,10,12,.6)", "rgba(0,0,0,.94)",
 }
 
 # Border-radius literals allowed outside token blocks: pill (999px),
@@ -445,6 +446,11 @@ def test_spacing_outside_token_blocks_is_token():
             space_multiple = bool(re.search(r"calc\(var\(--space-", value))
             rest2 = re.sub(r"calc\s*\(", "", rest).replace(")", "")
             rest2 = rest2.replace("*", "")
+            # P10-DESIGN: a spacing token divided by a component scale
+            # var (poster canvas zoom) is token-derived too — the value
+            # still comes entirely from the token scale.
+            if re.search(r"calc\(var\(--space-[\w-]+\)\s*/\s*var\(--[\w-]+\)\)", value):
+                rest2 = rest2.replace("/", " ")
             for token in rest2.replace(",", " ").split():
                 if token in {"0", "auto", "-1"}:
                     continue

@@ -115,7 +115,7 @@ class ProviderModelIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fixture['capabilities']['reasoning'])
         self.assertEqual(fixture['capabilities']['reasoning_efforts'], ['high'])
         self.assertTrue(fixture['capabilities']['chat_image_input'])
-        self.assertEqual(fixture['capabilities']['sampling_parameters'], ['top_p', 'top_k', 'repeat_penalty'])
+        self.assertEqual(fixture['capabilities']['sampling_parameters'], ['top_p', 'top_k', 'repeat_penalty', 'seed'])  # seed: P8-MISC-1
 
     async def test_provider_settings_list(self):
         """GET /api/settings/providers returns provider configs."""

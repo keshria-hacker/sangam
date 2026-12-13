@@ -268,6 +268,15 @@ def page(live_app):
             f"{json.dumps(live_app['backend_url'] + '/api')});")
         pg = context.new_page()
         pg.goto(live_app["frontend_url"], wait_until="domcontentloaded", timeout=60000)
+        # P9-FLOW: first screen is pure welcome; Begin reveals sign-in.
+        # Wait for the auth stage to render (welcome or sign-in)
+        # before deciding — checking is_visible() right after goto
+        # races the welcome panel's first paint.
+        pg.locator("#authBegin, #authUsername").first.wait_for(
+            state="visible", timeout=30000)
+        begin = pg.locator("#authBegin")
+        if begin.count() and begin.first.is_visible():
+            begin.first.click()
         pg.locator("#authUsername").fill(username)
         pg.locator("#authPassword").fill(password)
         pg.locator("#authSubmit").click()
