@@ -37,7 +37,7 @@ async function renderCodeAgentView(bodyEl) {
     <div class="code-agent">
       <section class="ca-human" aria-label="Write code yourself">
         <h3>Write code yourself</h3>
-        <p class="settings-hint">No AI needed. Write a file, save it in your workspace, and run it here. Python (.py) and JavaScript (.js) can run; other files can be edited and saved. Click a file in Workspace below to open it here.</p>
+        <p class="settings-hint">No AI needed. Write a file, save it in your workspace, and run it here. Python (.py) and JavaScript (.js) can run; other files can be edited and saved. Click a file in Workspace below to open it here. Shortcuts: Ctrl+S saves, Ctrl+Enter runs, Tab indents.</p>
         <div class="ca-files-controls">
           <input type="text" id="caHumanPath" class="provider-key-input" value="hello.py" aria-label="File name" placeholder="hello.py">
           <button class="btn-secondary btn-sm" id="caHumanOpen" type="button">Open file</button>
@@ -141,6 +141,7 @@ async function renderCodeAgentView(bodyEl) {
         <div class="ca-explorer-grid">
           <div id="caWsTree"></div>
           <div>
+            <button class="btn-secondary btn-sm hidden" id="caWsEdit" type="button">Edit this file above</button>
             <pre class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
             <pre class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
           </div>
@@ -211,17 +212,69 @@ async function renderCodeAgentView(bodyEl) {
     if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
     return data;
   };
+  // P12-CAPABILITY: the human editor used to lose work quietly —
+  // opening another file discarded unsaved edits, saving a large
+  // (truncated-on-open) file overwrote it with only its first part,
+  // and Tab jumped out of the editor. Track dirty/truncated state
+  // and guard both paths; Ctrl+S / Ctrl+Enter / Tab behave as a
+  // person writing code expects.
+  let caHumanSaved = humanCode.value;
+  let caHumanTruncatedPath = '';
+  const caHumanDirty = () => humanCode.value !== caHumanSaved;
+  const caHumanTruncated = () => caHumanTruncatedPath !== ''
+    && humanPath.value.trim() === caHumanTruncatedPath;
+  humanCode.addEventListener('input', () => {
+    if (caHumanDirty()) humanStatus.textContent = 'Unsaved changes';
+  });
+  humanCode.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      bodyEl.querySelector('#caHumanSave').click();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      bodyEl.querySelector('#caHumanRun').click();
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      const { selectionStart, selectionEnd, value } = humanCode;
+      if (e.shiftKey) {
+        const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+        const cut = value.slice(lineStart).match(/^ {1,4}/)?.[0].length || 0;
+        if (cut) {
+          humanCode.setRangeText('', lineStart, lineStart + cut, 'end');
+          humanCode.selectionStart = Math.max(lineStart, selectionStart - cut);
+          humanCode.selectionEnd = Math.max(lineStart, selectionEnd - cut);
+        }
+      } else {
+        humanCode.setRangeText('    ', selectionStart, selectionEnd, 'end');
+      }
+      humanCode.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
   bodyEl.querySelector('#caHumanOpen').addEventListener('click', async () => {
+    if (caHumanDirty() && !await showConfirmDialog({
+      title: 'Discard unsaved changes?',
+      message: 'Your unsaved code will be replaced by the file you open.',
+      confirmLabel: 'Discard and open',
+    })) return;
     try {
       const data = await humanJson(`/code-agent/workspace/preview?path=${encodeURIComponent(humanPath.value.trim())}`);
       if (data.binary) throw new Error('That is a binary file — it cannot be edited here.');
       humanCode.value = data.content || '';
-      humanStatus.textContent = `Opened ${data.path}${data.truncated ? ' (first part only — file is large)' : ''}.`;
+      caHumanSaved = humanCode.value;
+      caHumanTruncatedPath = data.truncated ? humanPath.value.trim() : '';
+      humanStatus.textContent = data.truncated
+        ? `Opened ${data.path} — first part only (file is large). Saving is blocked so the rest is not lost; change the file name to save this part as a copy.`
+        : `Opened ${data.path}.`;
     } catch (err) { humanStatus.textContent = `Could not open: ${err.message}`; }
   });
   const humanSave = async () => {
+    if (caHumanTruncated()) {
+      throw new Error('this file was opened truncated — saving would '
+        + 'delete the rest. Change the file name to save a copy instead.');
+    }
     const data = await humanJson('/code-agent/workspace/file',
       { path: humanPath.value.trim(), content: humanCode.value });
+    caHumanSaved = humanCode.value;
     humanStatus.textContent = `Saved ${data.path} (${data.lines} lines).`;
     return data;
   };
@@ -621,6 +674,27 @@ async function renderCodeAgentView(bodyEl) {
               const preview = await wsJson(`/code-agent/workspace/preview?path=${encodeURIComponent(entry.path)}`);
               wsPreview.dataset.path = entry.path;
               wsPreview.textContent = preview.binary ? 'Binary file — no text preview.' : (preview.content || '(empty file)');
+              // P12-CAPABILITY: the hint above promises clicking a
+              // workspace file opens it in the editor — it only
+              // previewed. Offer the real open, with the same
+              // unsaved-changes and truncated-file guards.
+              const editBtn = bodyEl.querySelector('#caWsEdit');
+              editBtn.classList.toggle('hidden', Boolean(preview.binary));
+              editBtn.onclick = async () => {
+                if (caHumanDirty() && !await showConfirmDialog({
+                  title: 'Discard unsaved changes?',
+                  message: 'Your unsaved code will be replaced by this file.',
+                  confirmLabel: 'Discard and open',
+                })) return;
+                humanPath.value = entry.path;
+                humanCode.value = preview.content || '';
+                caHumanSaved = humanCode.value;
+                caHumanTruncatedPath = preview.truncated ? entry.path : '';
+                humanStatus.textContent = preview.truncated
+                  ? `Opened ${entry.path} — first part only (file is large). Saving is blocked so the rest is not lost.`
+                  : `Opened ${entry.path}.`;
+                humanCode.focus();
+              };
               const diff = await wsJson(`/code-agent/git/diff?path=${encodeURIComponent(entry.path)}`);
               wsDiff.textContent = diff.empty ? 'No git diff for this file.' : diff.diff;
             } catch (err) {

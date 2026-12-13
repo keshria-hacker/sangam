@@ -3,8 +3,9 @@
  * one disclosure) CalDAV sync + opt-in telemetry export. Plain
  * language first; secrets are write-only and never shown back.
  */
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiFetch, apiPatch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml } from '../../shared/utils.js';
 
 console.log('[Module] home/everyday.js loaded');
@@ -20,6 +21,11 @@ export async function renderEverydaySection(container) {
       </div>
       <textarea data-qn-body rows="2" class="sg-prompt-box"
         placeholder="Write it down…" aria-label="Note text"></textarea>
+      <div class="sg-prompt-row">
+        <input type="search" data-qn-search class="provider-key-input"
+          placeholder="Search notes…" aria-label="Search notes">
+      </div>
+      <div data-qn-undo></div>
       <div data-qn-list><p class="settings-hint">Loading notes…</p></div>
       <h3>Recent activity</h3>
       <div data-activity><p class="settings-hint">Loading…</p></div>
@@ -35,31 +41,59 @@ export async function renderEverydaySection(container) {
     </section>`;
   const q = (sel) => container.querySelector(sel);
 
+  // P12-CAPABILITY: notes can be searched, read in full, edited in
+  // place, and a delete can be undone. Before this the card showed
+  // 160 characters with no way to open, edit or recover a note.
+  let noteQuery = '';
   async function loadNotes() {
     try {
-      const data = await (await apiFetch('/quick-notes')).json();
+      const qs = noteQuery ? `?q=${encodeURIComponent(noteQuery)}` : '';
+      const data = await (await apiFetch(`/quick-notes${qs}`)).json();
       const notes = data.notes || [];
       q('[data-qn-list]').innerHTML = notes.length ? notes.map((n) => `
         <div class="home-card" data-note="${escapeHtml(n.id)}">
           <span class="home-card-title">${n.pinned ? 'Pinned · ' : ''}${escapeHtml(n.title)}</span>
-          <span class="home-card-desc">${escapeHtml((n.body || '').slice(0, 160))}</span>
-          <span>
+          <span class="home-card-desc" data-qn-text>${escapeHtml(n.body || '')}</span>
+          <span data-qn-actions>
+            <button type="button" class="btn-secondary btn-sm" data-act="edit">Edit</button>
             <button type="button" class="btn-secondary btn-sm" data-act="pin">${n.pinned ? 'Unpin' : 'Pin'}</button>
             <button type="button" class="btn-secondary btn-sm" data-act="share">${n.shared ? 'Shared — new link' : 'Share link'}</button>
             ${n.shared ? '<button type="button" class="btn-secondary btn-sm" data-act="revoke">Revoke</button>' : ''}
             <button type="button" class="btn-secondary btn-sm" data-act="delete">Delete</button>
           </span>
+          <span data-qn-editor hidden>
+            <input type="text" data-qn-edit-title class="provider-key-input"
+              value="${escapeHtml(n.title)}" aria-label="Note title">
+            <textarea data-qn-edit-body rows="4" class="sg-prompt-box"
+              aria-label="Note text">${escapeHtml(n.body || '')}</textarea>
+            <button type="button" class="btn-primary btn-sm" data-act="save">Save note</button>
+            <button type="button" class="btn-secondary btn-sm" data-act="cancel">Cancel</button>
+          </span>
         </div>`).join('')
-        : '<p class="settings-hint">No notes yet — add your first above.</p>';
+        : `<p class="settings-hint">${noteQuery
+          ? 'No notes match that search.'
+          : 'No notes yet — add your first above.'}</p>`;
       q('[data-qn-list]').querySelectorAll('[data-note]').forEach((card) => {
         const id = card.dataset.note;
+        const note = notes.find((n) => n.id === id);
         card.querySelectorAll('[data-act]').forEach((btn) => {
           btn.addEventListener('click', async () => {
             try {
-              if (btn.dataset.act === 'pin') {
-                const note = notes.find((n) => n.id === id);
-                await apiFetch(`/quick-notes/${id}`, { method: 'PATCH',
-                  body: JSON.stringify({ pinned: !note.pinned }) });
+              if (btn.dataset.act === 'edit') {
+                card.querySelector('[data-qn-editor]').hidden = false;
+                card.querySelector('[data-qn-actions]').hidden = true;
+                card.querySelector('[data-qn-text]').hidden = true;
+                card.querySelector('[data-qn-edit-title]').focus();
+                return;
+              }
+              if (btn.dataset.act === 'cancel') { await loadNotes(); return; }
+              if (btn.dataset.act === 'save') {
+                await apiPatch(`/quick-notes/${id}`, {
+                  title: card.querySelector('[data-qn-edit-title]').value,
+                  body: card.querySelector('[data-qn-edit-body]').value });
+                showToast({ type: 'success', title: 'Note saved' });
+              } else if (btn.dataset.act === 'pin') {
+                await apiPatch(`/quick-notes/${id}`, { pinned: !note.pinned });
               } else if (btn.dataset.act === 'share') {
                 const res = await (await apiPost(`/quick-notes/${id}/share`, { days: 7 })).json();
                 await navigator.clipboard?.writeText(new URL(res.url, location.origin).href).catch(() => {});
@@ -68,7 +102,26 @@ export async function renderEverydaySection(container) {
               } else if (btn.dataset.act === 'revoke') {
                 await apiFetch(`/quick-notes/${id}/share`, { method: 'DELETE' });
               } else if (btn.dataset.act === 'delete') {
+                const ok = await showConfirmDialog({
+                  title: 'Delete this note?',
+                  message: `“${note.title}” will be deleted. You can undo right after.`,
+                  confirmLabel: 'Delete',
+                });
+                if (!ok) return;
                 await apiFetch(`/quick-notes/${id}`, { method: 'DELETE' });
+                const undoBar = q('[data-qn-undo]');
+                undoBar.innerHTML = `<p class="settings-hint">Note deleted.
+                  <button type="button" class="btn-secondary btn-sm"
+                    data-qn-undo-btn>Undo</button></p>`;
+                undoBar.querySelector('[data-qn-undo-btn]')
+                  .addEventListener('click', async () => {
+                    // Undo restores title/body/pin. A share link is NOT
+                    // restored — the old link stays dead, on purpose.
+                    await apiPost('/quick-notes', { title: note.title,
+                      body: note.body, pinned: note.pinned });
+                    undoBar.innerHTML = '';
+                    await loadNotes();
+                  });
               }
               await loadNotes();
             } catch (e) { showToast({ type: 'error', title: 'Note action failed', message: e.message }); }
@@ -77,6 +130,15 @@ export async function renderEverydaySection(container) {
       });
     } catch { q('[data-qn-list]').innerHTML = '<p class="settings-hint">Notes unavailable.</p>'; }
   }
+
+  let noteSearchTimer = null;
+  q('[data-qn-search]').addEventListener('input', (e) => {
+    clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      noteQuery = e.target.value.trim();
+      loadNotes();
+    }, 300);
+  });
 
   q('[data-qn-add]').addEventListener('click', async () => {
     try {

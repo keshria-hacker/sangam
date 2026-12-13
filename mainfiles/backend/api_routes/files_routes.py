@@ -29,6 +29,18 @@ from .projects_routes import lock_owned_project
 
 logger = logging.getLogger(__name__)
 
+# P12-CAPABILITY: plain-language file kinds for the Files filter.
+# Extensions are the upload allow-list's own set, grouped the way a
+# person looks for a file ("show me my photos"), not by MIME type.
+FILE_KINDS: dict[str, tuple[str, ...]] = {
+    "documents": ("pdf", "docx", "txt", "md", "pptx", "html", "xml"),
+    "images": ("png", "jpg", "jpeg", "gif", "webp"),
+    "code": ("py", "java", "js", "c", "cpp", "cs", "go", "rs", "php",
+             "sql", "r"),
+    "data": ("csv", "xlsx", "json"),
+}
+
+
 @router.get("/files")
 async def list_files(
     response: Response,
@@ -37,12 +49,17 @@ async def list_files(
     q: str = Query(default="", max_length=150),
     offset: int = Query(default=0, ge=0),
     project_id: str | None = None,
+    kind: str | None = None,
     cursor_created_at: datetime | None = None,
     cursor_id: str | None = Query(default=None, min_length=1, max_length=12),
 ):
     """List upload metadata, optionally limited to one of the user's projects."""
     if (cursor_created_at is None) != (cursor_id is None) or (offset and cursor_id is not None):
         raise HTTPException(status_code=422, detail="Use an offset or both file cursor fields.")
+    if kind is not None and kind not in FILE_KINDS:
+        raise HTTPException(
+            status_code=422,
+            detail="kind must be one of: " + ", ".join(sorted(FILE_KINDS)))
 
     # SQLite keeps the original date spelling, while cursors carry parsed datetimes.
     stored_stamp = cast(UploadedFile.created_at, String)
@@ -68,6 +85,9 @@ async def list_files(
         query = query.join(ProjectFile, ProjectFile.file_id == UploadedFile.id).where(
             ProjectFile.project_id == project_id,
         )
+    if kind is not None:
+        query = query.where(
+            func.lower(UploadedFile.extension).in_(FILE_KINDS[kind]))
     if name := q.strip():
         # OPT-7 (D-OPT7-3): a search term matches the filename OR the
         # extracted text (already stored on the row) — the same match

@@ -12,7 +12,7 @@ import html as html_lib
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -63,14 +63,18 @@ async def _own_note(db, user, note_id: str) -> QuickNote:
 @router.get("/quick-notes")
 async def list_notes(q: str = "", db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
-    rows = (await db.execute(select(QuickNote).where(
-        QuickNote.user_id == user.id).order_by(
+    # P12-CAPABILITY: filter in SQL *before* the 200-row cap — the old
+    # Python filter ran after LIMIT 200, so search silently missed
+    # every note older than the 200 most recent.
+    stmt = select(QuickNote).where(QuickNote.user_id == user.id)
+    needle = q.strip()
+    if needle:
+        stmt = stmt.where(or_(
+            QuickNote.title.icontains(needle, autoescape=True),
+            QuickNote.body.icontains(needle, autoescape=True)))
+    rows = (await db.execute(stmt.order_by(
         QuickNote.pinned.desc(), QuickNote.updated_at.desc())
         .limit(200))).scalars().all()
-    needle = q.strip().lower()
-    if needle:
-        rows = [n for n in rows
-                if needle in n.title.lower() or needle in n.body.lower()]
     return {"notes": [note_out(n) for n in rows]}
 
 

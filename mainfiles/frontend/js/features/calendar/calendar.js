@@ -57,6 +57,13 @@ export async function renderCalendarPage(bodyEl) {
       </div>
       <p class="settings-hint">Times shown in ${escapeHtml(TZ)}. Reminders notify in-app
         (and by push when switched on in Settings).</p>
+      <form class="calendar-io" data-cal-search-form>
+        <input type="search" data-cal-search placeholder="Search events… (title, place or notes)"
+          aria-label="Search events" maxlength="200">
+        <button type="submit" class="btn-secondary btn-sm">Search</button>
+        <button type="button" class="btn-secondary btn-sm" data-cal-search-clear hidden>Clear search</button>
+      </form>
+      <div data-cal-search-results></div>
       <div data-cal-body><p class="settings-hint">Loading…</p></div>
       <div data-cal-editor></div>
       <section class="calendar-panel">
@@ -156,8 +163,9 @@ export async function renderCalendarPage(bodyEl) {
         <button type="button" class="calendar-daynum" data-cal-day="${day.toISOString()}"
           aria-label="New event on ${escapeHtml(fmtDay(day))}">${day.getDate()}</button>
         ${dayEvents.slice(0, state.view === 'month' ? 3 : 8).map(eventChip).join('')}
-        ${dayEvents.length > 3 && state.view === 'month'
-          ? `<span class="settings-hint">+${dayEvents.length - 3} more</span>` : ''}
+        ${dayEvents.length > (state.view === 'month' ? 3 : 8)
+          ? `<button type="button" class="calendar-more" data-cal-more="${day.toISOString()}"
+              aria-label="Show all ${dayEvents.length} events on ${escapeHtml(fmtDay(day))}">+${dayEvents.length - (state.view === 'month' ? 3 : 8)} more</button>` : ''}
       </div>`);
     }
     body.innerHTML = `
@@ -228,6 +236,7 @@ export async function renderCalendarPage(bodyEl) {
           <button type="button" class="btn-secondary btn-sm" data-cal="cancel">Cancel</button>
           ${ev && rule.freq && occurrenceStart
             ? '<button type="button" class="btn-secondary btn-sm" data-cal="skip">Skip this occurrence</button>' : ''}
+          ${ev ? '<button type="button" class="btn-secondary btn-sm" data-cal="duplicate">Duplicate</button>' : ''}
           ${ev ? '<button type="button" class="btn-secondary btn-sm" data-cal="delete">Delete event</button>' : ''}
         </div>
         <p class="settings-hint" data-cal-form-status role="status"></p>
@@ -283,6 +292,31 @@ export async function renderCalendarPage(bodyEl) {
       closeEditor();
       await load();
     });
+    const duplicateBtn = editorEl.querySelector('[data-cal="duplicate"]');
+    if (duplicateBtn) duplicateBtn.addEventListener('click', async () => {
+      // P12-CAPABILITY: copy the saved event (not unsaved edits) so a
+      // similar event next week is one click, then edit the copy.
+      try {
+        const copy = await (await apiFetch('/calendar/events', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: `${ev.title} (copy)`.slice(0, 200),
+            starts_at: ev.starts_at, ends_at: ev.ends_at,
+            timezone: ev.timezone, all_day: ev.all_day,
+            location: ev.location, description: ev.description,
+            color: ev.color, recurrence: ev.recurrence,
+            reminder_minutes: ev.reminder_minutes,
+          }),
+        })).json();
+        showToast({ type: 'success', title: 'Event duplicated',
+          message: 'You are now editing the copy — change its date and save.' });
+        openEditor(copy, copy.starts_at);
+        await load();
+      } catch (err) {
+        editorEl.querySelector('[data-cal-form-status]').textContent =
+          err?.message || String(err);
+      }
+    });
     const deleteBtn = editorEl.querySelector('[data-cal="delete"]');
     if (deleteBtn) deleteBtn.addEventListener('click', async () => {
       const ok = await showConfirmDialog({
@@ -322,6 +356,15 @@ export async function renderCalendarPage(bodyEl) {
   bodyEl.addEventListener('click', async (e) => {
     const viewBtn = e.target.closest('[data-cal-view]');
     if (viewBtn) { state.view = viewBtn.dataset.calView; await load(); return; }
+    const moreBtn = e.target.closest('[data-cal-more]');
+    if (moreBtn) {
+      // "+N more" used to be dead text — those events were unreachable
+      // from month view. Open that day in agenda view instead.
+      state.anchor = startOfDay(new Date(moreBtn.dataset.calMore));
+      state.view = 'agenda';
+      await load();
+      return;
+    }
     const chip = e.target.closest('[data-cal-event]');
     if (chip) {
       const ev = await (await apiFetch(
@@ -386,6 +429,38 @@ export async function renderCalendarPage(bodyEl) {
       return;
     }
     await load();
+  });
+
+  // P12-CAPABILITY: search across all time, not just the visible
+  // window. Results reuse the agenda rows; clicking opens the editor.
+  const searchResults = bodyEl.querySelector('[data-cal-search-results]');
+  const searchClear = bodyEl.querySelector('[data-cal-search-clear]');
+  bodyEl.querySelector('[data-cal-search-form]')
+    .addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = bodyEl.querySelector('[data-cal-search]').value.trim();
+      if (!q) { searchResults.innerHTML = ''; searchClear.hidden = true; return; }
+      try {
+        const data = await (await apiFetch(
+          `/calendar/events?q=${encodeURIComponent(q)}`)).json();
+        const hits = data.events || [];
+        searchClear.hidden = false;
+        searchResults.innerHTML = hits.length
+          ? `<div class="calendar-agenda"><h4>${data.total} match${data.total === 1 ? '' : 'es'} for “${escapeHtml(q)}”</h4>${
+            hits.map((ev) => `<div class="calendar-agenda-row">${eventChip(ev)}
+              <span class="settings-hint">${escapeHtml(fmtDay(new Date(ev.occurrence_start)))}
+              ${ev.all_day ? '· All day' : `· ${fmtTime(ev.occurrence_start)}`}
+              ${ev.location ? `· ${escapeHtml(ev.location)}` : ''}
+              ${ev.recurring ? '· repeats (series start shown)' : ''}</span></div>`).join('')}</div>`
+          : `<p class="settings-hint">No events match “${escapeHtml(q)}”.</p>`;
+      } catch (err) {
+        searchResults.innerHTML = `<p class="team-error" role="alert">Search failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      }
+    });
+  searchClear.addEventListener('click', () => {
+    bodyEl.querySelector('[data-cal-search]').value = '';
+    searchResults.innerHTML = '';
+    searchClear.hidden = true;
   });
 
   bodyEl.querySelector('[data-cal-import]').addEventListener('change', async (e) => {
