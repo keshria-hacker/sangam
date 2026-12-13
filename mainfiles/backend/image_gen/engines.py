@@ -33,6 +33,7 @@ import base64
 import logging
 from dataclasses import dataclass, field
 from typing import Protocol
+from urllib.parse import urlparse
 
 from ..http_client import sync_client  # P9-PERF: shared SSL context
 
@@ -170,6 +171,71 @@ class ImageEngine(Protocol):
         ...
 
 
+
+_MAX_PROVIDER_IMAGE_BYTES = 32 * 1024 * 1024
+
+
+def _download_provider_image(url: str, base: str) -> tuple[bytes, str]:
+    """Download a provider-returned image URL (P15-STRESS).
+
+    The URL is untrusted provider output: previously it was fetched
+    with no SSRF guard and no size cap, so a provider reply could
+    point Sangam at a LAN/metadata address and stream unbounded
+    bytes into memory. Same-origin as the configured server (a
+    local image server returning its own URLs) is fetched capped;
+    anything off-origin must resolve public-only and is pinned to
+    the validated address. Redirects are not followed."""
+    parsed, base_parsed = urlparse(url), urlparse(base)
+    if parsed.username or parsed.password:
+        raise RuntimeError(
+            "The image provider returned a download address with "
+            "embedded credentials; refusing to fetch it.")
+    same_origin = (parsed.scheme, parsed.hostname, parsed.port) == \
+        (base_parsed.scheme, base_parsed.hostname, base_parsed.port)
+    if not same_origin:
+        from backend.ingest_url import (  # noqa: PLC0415 — lazy: avoids import cycle
+            BodyTooLarge,
+            IngestUrlError,
+            pinned_get_sync,
+        )
+
+        try:
+            status, headers, body = pinned_get_sync(
+                url, timeout=120, max_bytes=_MAX_PROVIDER_IMAGE_BYTES)
+        except IngestUrlError as exc:
+            raise RuntimeError(
+                "The image provider returned a download address that "
+                f"is not a public web address ({exc}); refusing to "
+                "fetch it.") from None
+        except BodyTooLarge:
+            raise RuntimeError(
+                "The image provider returned an image over the size "
+                "limit; nothing was saved.") from None
+        except Exception as exc:  # noqa: BLE001 — transport failure
+            raise RuntimeError(
+                f"Could not download the generated image ({exc}).") from exc
+        if status != 200:
+            raise RuntimeError(
+                f"Downloading the generated image returned HTTP {status}.")
+        mime = (headers.get("content-type") or "image/png").split(";")[0]
+        return body, mime
+    with sync_client(timeout=120, follow_redirects=False) as client, \
+            client.stream("GET", url) as resp:
+        if resp.status_code != 200:
+            raise RuntimeError(
+                "Downloading the generated image returned "
+                f"HTTP {resp.status_code}.")
+        mime = (resp.headers.get("content-type") or "image/png").split(";")[0]
+        body = bytearray()
+        for chunk in resp.iter_bytes():
+            body += chunk
+            if len(body) > _MAX_PROVIDER_IMAGE_BYTES:
+                raise RuntimeError(
+                    "The image provider returned an image over the "
+                    "size limit; nothing was saved.")
+        return bytes(body), mime
+
+
 # --- OpenAI-compatible images API ----------------------------------------------
 
 class OpenAIImagesEngine:
@@ -235,10 +301,8 @@ class OpenAIImagesEngine:
                 raw = base64.b64decode(item["b64_json"])
                 images.append(GeneratedImage(raw, "image/png", str(item.get("revised_prompt", ""))))
             elif item.get("url"):
-                dl = httpx.get(item["url"], timeout=120)
-                dl.raise_for_status()
-                mime = dl.headers.get("content-type", "image/png").split(";")[0]
-                images.append(GeneratedImage(dl.content, mime, str(item.get("revised_prompt", ""))))
+                raw, mime = _download_provider_image(str(item["url"]), base)
+                images.append(GeneratedImage(raw, mime, str(item.get("revised_prompt", ""))))
         if not images:
             raise RuntimeError("Image server returned no images")
         return images
@@ -259,9 +323,9 @@ class OpenAIImagesEngine:
             if item.get("b64_json"):
                 images.append(GeneratedImage(base64.b64decode(item["b64_json"]), "image/png"))
             elif item.get("url"):
-                dl = httpx.get(item["url"], timeout=120)
-                dl.raise_for_status()
-                images.append(GeneratedImage(dl.content, "image/png"))
+                base, _key, _model = self._config()
+                raw, mime = _download_provider_image(str(item["url"]), base)
+                images.append(GeneratedImage(raw, mime))
         if not images:
             raise RuntimeError("Image server returned no images")
         return images

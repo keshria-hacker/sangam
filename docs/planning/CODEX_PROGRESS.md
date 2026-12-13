@@ -5904,3 +5904,30 @@ slop 0 FAIL/1 WARN, gates green. Shape: 1,303 routes, 110 modules,
 29 tabs, 62 tools, 45 step types/46 catalogue, 19 artwork/64
 variants, first-load 449,089 B gz. Counts 729/4/0; i18n held;
 flagged untouched; local only, no push.
+
+## P15-STRESS (Phase 15, branch `p15-stress`, base `d799a663`)
+
+DNS-rebinding TOCTOU (P13/P14 leftover) closed by address pinning:
+`ingest_url.resolve_url` resolves once, checks every address, and
+`pinned_stream`/`pinned_request`/`pinned_get_sync` connect to a
+validated IP with the original name in `Host` + TLS SNI/cert
+verification (`sni_hostname`), next-address retry on connect
+failure, env proxies bypassed (a proxy re-resolves), redirects
+never followed. Pinned: get_capped surfaces, workflow
+crawl/http_request/notify, crawl_job, calendar ICS, OpenAPI tool
+fetch/call (allow-private opt-in preserved). Artifact external
+import was redirect-following urllib (public URL could bounce to
+LAN) — now pinned, redirects refused honestly. CalDAV/telemetry
+re-validate + pin at use time (was save-time only; localhost http
+must still resolve loopback). Provider-returned image/media
+download URLs: same-origin capped, off-origin public-only pinned
+(was unguarded/unbounded for images, name-check-only for media).
+Skill importer reads capped (1/5/16 MiB, 200 files) + ref cannot
+escape the repo path; pack feed capped 2 MiB. User-configured
+provider/MCP/local endpoints unpinned by design (LAN is the
+feature; TLS/localhost rules bound them); browser-render lane
+rebinding remains (scope-pattern bounded). Failing-first 10+2,
+new tests 18 passed incl. real HTTP/HTTPS pinned-socket proofs;
+neighbours green in groups (shared /tmp disk-full artifacts
+re-run). Record `docs/planning/phase15/P15-STRESS.md`. Counts
+729/4/0, language held, flagged untouched, local only, no push.

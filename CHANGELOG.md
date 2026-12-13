@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 15 — P15-STRESS DNS-rebinding pinning (2026-12-13; base `d799a663`)
+
+- Server-side fetches of user-supplied URLs now connect to the
+  validated IP address directly (single DNS resolution, original
+  hostname in `Host` + TLS SNI/certificate check) — the
+  DNS-rebinding window carried since Phase 13 is closed for
+  ingest, crawl, workflow http/crawl/notify, calendar feeds, and
+  OpenAPI tool servers. Artifact external import no longer
+  follows redirects onto unvalidated hosts. CalDAV/telemetry
+  re-validate at use time. Provider-returned image/media download
+  URLs are capped and, off-origin, public-only pinned. Skill
+  import and pack-feed reads bounded. Counts 729/4/0; i18n held;
+  local only, no push.
+
 ### Phase 14 — COMPLETE (2026-12-13)
 
 - Office: slides table block + picture crop, document footnotes
