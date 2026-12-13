@@ -127,6 +127,37 @@ let recordChunks = [];
 let recordTimer = null;
 let recordStart = 0;
 let lastBlob = null; // kept on STT failure for retry
+let dictTarget = null; // P16-REF2: field dictation lands in
+
+/** P16-REF2: dictate into the field you are in (inside Sangam only —
+ * a web app has no system-wide hotkey, and the UI says so). */
+export function dictateIntoFocused() {
+  const el = document.activeElement;
+  const ok = el && (el.tagName === 'TEXTAREA' || el.isContentEditable
+    || (el.tagName === 'INPUT' && ['text', 'search', ''].includes(el.type || '')));
+  dictTarget = ok ? el : document.getElementById('messageInput');
+  toggleRecording();
+}
+
+function insertDictated(el, text) {
+  if (!el || !text) return false;
+  if (el.isContentEditable) {
+    el.focus();
+    if (!document.execCommand('insertText', false, text)) {
+      el.textContent = `${el.textContent || ''} ${text}`.trim();
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+  if ('value' in el) {
+    const needsSpace = el.value && !el.value.endsWith(' ') && !el.value.endsWith('\n');
+    el.value = el.value + (needsSpace ? ' ' : '') + text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.focus();
+    return true;
+  }
+  return false;
+}
 
 
 function setDictState(s) {
@@ -203,6 +234,12 @@ async function sendForTranscription() {
   try {
     const form = new FormData();
     form.append('file', blob, 'dictation.webm');
+    // P16-REF2: cleanup + your words (kept on this device only).
+    form.append('cleanup', 'true');
+    try {
+      const words = localStorage.getItem('sangam.dictation.words');
+      if (words) form.append('custom_words', words);
+    } catch { /* words are optional */ }
     const res = await apiFetch('/voice/stt', { method: 'POST', body: form }, false);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -211,11 +248,9 @@ async function sendForTranscription() {
     const { text } = await res.json();
     lastBlob = null; // success — drop the blob (delete-after-transcribe)
     recordDictationStats(text, (Date.now() - recordStart) / 1000);
-    if (input && text) {
-      const needsSpace = input.value && !input.value.endsWith(' ') && !input.value.endsWith('\n');
-      input.value = input.value + (needsSpace ? ' ' : '') + text;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.focus();
+    const target = (dictTarget && dictTarget.isConnected) ? dictTarget : input;
+    dictTarget = null;
+    if (target && text && insertDictated(target, text)) {
       // P7-11b: auto-send after transcription (opt-in).
       if (getSetting('voiceAutoSend') === true) {
         document.querySelector('[data-chat-field="sendBtn"], #sendBtn')?.click();

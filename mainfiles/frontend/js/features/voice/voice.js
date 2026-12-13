@@ -13,7 +13,7 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import {
   speak, stopSpeaking as controllerStop, stopAllVoice,
-  toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk,
+  toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk, dictateIntoFocused,
 } from './controller.js';
 
 console.log('[Module] voice.js loaded');
@@ -73,6 +73,11 @@ function wireGlobalStops() {
   window.__sangamVoiceStops = true;
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') stopAllVoice();
+    // P16-REF2: dictate into the field you are in (Sangam only).
+    if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
+      e.preventDefault();
+      dictateIntoFocused();
+    }
   });
   document.addEventListener('sangam:before-send', () => stopAllVoice());
   document.addEventListener('sangam:chat-switched', () => stopAllVoice());

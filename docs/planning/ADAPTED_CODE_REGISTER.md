@@ -157,6 +157,8 @@ for every file taken from it before it ships.
 
 | A125 | Calm loading system — hand-drawn chalk-arc + diya-flame auth/pairing mark, same small flame as in-button/in-chip loader (`sg-inline-loader`), staggered uneven skeleton lines; generic spinners removed from UI; reduced-motion freezes the mark (Phase 15 design-reference batch) | loading.io — https://loading.io/ (customisable semantic loading animations, CSS loaders, button loading states) — idea only; no spinner asset, CSS, icon, name or branding copied | Per-item licences (LD-FREE public-domain dedication, LD-BY attribution, LD-PRO paid, LD-AI; pure CSS spinner set CC0; libraries MIT). IDEAS ONLY here: Sangam-original CSS, so no item licence is relied on. | `THIRD_PARTY_NOTICES.md` §5 |
 
+| A126 | Save-from-link job (external downloader), dictation cleanup + your-words + focused-field dictation, 25-type diagram catalogue + flat lint, wider natural-rewrite families, storyboard-to-MP4 local render (Phase 16 P16-REF2) | yt-dlp/yt-dlp, cjpais/Handy, cathrynlavery/diagram-design, blader/humanizer, heygen-com/hyperframes, OpenMontageInc/OpenMontage — ideas/mechanisms only; no code copied or vendored; downloader invoked only if user-installed. Voice cloning (resemble-ai/chatterbox) NOT built — flagged. | Unlicense/GPLv3+ artefacts (external only) / MIT / MIT / MIT / Apache-2.0 / AGPL-3.0 ideas-only | `THIRD_PARTY_NOTICES.md` P16-REF2 row |
+
 ## 3. What "adapted" means here
 
 Each row above is an idea, pattern or API shape that was studied and then

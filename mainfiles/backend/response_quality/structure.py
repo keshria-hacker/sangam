@@ -49,6 +49,16 @@ _LINE_PATTERNS: list[tuple[str, str, str]] = [
     ("formatting-slop-bold-heading",
      r"^\s*#{1,6}\s+\*\*[^*]+\*\*\s*$",
      "A heading is already bold; drop the asterisks."),
+    # P16-REF2: detect-only families a rewrite must not guess at.
+    ("rule-of-three",
+     r"\b\w+(?: \w+)?, \w+(?: \w+)?, and \w+\b",
+     "Three-item lists everywhere read as filler; keep the items that earn their place."),
+    ("false-range",
+     r"\bfrom [^,.;:]{2,40} to [^,.;:]{2,40},",
+     "A 'from X to Y' range with no real scale; name the actual cases."),
+    ("title-case-heading",
+     r"^\s*#{1,6}\s+(?:[A-Z][a-z]+\s+){3,}[A-Z][a-z]+\s*$",
+     "Sentence case headings read plainer than Title Case Every Word."),
 ]
 
 _ENDING_PATTERNS: list[tuple[str, str, str]] = [
@@ -92,6 +102,14 @@ def detect_structure(text: str) -> list[dict]:
         for i, line in enumerate(lines, start=1):
             if rx.search(line):
                 _add(name, i, line, fix)
+    # Excessive hedging: 3+ hedge words in one line.
+    _HEDGES = re.compile(
+        r"\b(may|might|could|perhaps|possibly|potentially|arguably|"
+        r"somewhat|relatively|generally|typically)\b", re.IGNORECASE)
+    for i, line in enumerate(lines, start=1):
+        if len(_HEDGES.findall(line)) >= 3:
+            _add("excessive-hedging", i, line,
+                 "Say it plainly or name the real uncertainty once.")
     # Em-dash clusters: 3+ em dashes on one line.
     for i, line in enumerate(lines, start=1):
         if line.count(_EM_DASH) >= 3:

@@ -72,6 +72,21 @@ _PATTERNS: list[tuple[str, str, str]] = [
     ("game-changer", r"\bgame-?changer\b", "major improvement"),
     ("revolutionize", r"\brevolutioniz\w*\b", "transform"),
     ("cutting-edge", r"\bcutting-?edge\b", "new"),
+    # P16-REF2: further pattern families (idea-level from the public
+    # signs-of-AI-writing catalogue; Sangam's own rules/wording).
+    ("chatbot-closing", r"\bi hope this helps!?\s*", ""),
+    ("chatbot-closing", r"\blet me know if you (?:have|need)[^.!?]*[.!?]?\s*", ""),
+    ("chatbot-closing", r"\bfeel free to (?:ask|reach out)[^.!?]*[.!?]?\s*", ""),
+    ("knowledge-cutoff", r"\bas of my last (?:update|training)[^,.]*,?\s*", ""),
+    ("knowledge-cutoff", r"\bmy training data (?:only )?(?:goes|extends)[^.!?]*[.!?]?\s*", ""),
+    ("copula-avoidance", r"\bserves as\b", "is"),
+    ("copula-avoidance", r"\bstands as\b", "is"),
+    ("copula-avoidance", r"\bfunctions as\b", "is"),
+    ("significance-puffery", r"\bplays a (?:crucial|vital|key|pivotal) role in\b", "matters for"),
+    ("significance-puffery", r"\bmarks a (?:pivotal|significant|key) moment\b", "matters"),
+    ("promotional", r"\bworld-class\b", "good"),
+    ("promotional", r"\bstate-of-the-art\b", "current"),
+    ("promotional", r"\bseamless(?:ly)?\b", "smooth"),
 ]
 
 # Leading openers stripped only at the very start of the text.
