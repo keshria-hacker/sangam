@@ -352,6 +352,8 @@ export async function renderEmailPage(bodyEl) {
           <button type="button" class="btn-primary btn-sm"
             data-draft-send="${d.id}">Send…</button>` : ''}
           <button type="button" class="btn-secondary btn-sm"
+            data-draft-duplicate="${d.id}">Copy</button>
+          <button type="button" class="btn-secondary btn-sm"
             data-draft-delete="${d.id}">Delete</button>
         </span>
       </div>`).join('')
@@ -363,6 +365,24 @@ export async function renderEmailPage(bodyEl) {
     wrap.querySelectorAll('[data-draft-send]').forEach((btn) => {
       btn.addEventListener('click', () => sendDraft(
         state.drafts.find((d) => d.id === btn.dataset.draftSend)));
+    });
+    wrap.querySelectorAll('[data-draft-duplicate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        // P13-CAPABILITY: copy to reuse — the copy is a fresh draft,
+        // never sent; open it so it can be edited right away.
+        btn.disabled = true;
+        try {
+          const copy = await post(
+            `/email/drafts/${encodeURIComponent(btn.dataset.draftDuplicate)}/duplicate`, {});
+          showToast({ type: 'success', title: 'Draft copied',
+            message: 'The copy is a new draft. Nothing was sent.' });
+          await loadDrafts();
+          openEditor(copy);
+        } catch (err) {
+          showToast({ type: 'error', title: err?.message || String(err) });
+          btn.disabled = false;
+        }
+      });
     });
     wrap.querySelectorAll('[data-draft-delete]').forEach((btn) => {
       btn.addEventListener('click', async () => {

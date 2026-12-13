@@ -2450,8 +2450,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/research/search-provider` | Yes | Effective search provider and the account's web-search preference |
 | GET | `/api/research/source-plugins` | Yes | Registered research-source plugins with their status (Phase 3 P3-8; federated scholar MCP is a follow-up, listed as planned) |
 | POST | `/api/research/jobs` | Yes | Create a deep-research job (Batch 9) |
-| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account |
+| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account (`q=` searches the question, P13-CAPABILITY) |
 | GET | `/api/research/jobs/{id}` | Yes | Research job state (Batch 9) |
+| DELETE | `/api/research/jobs/{id}` | Yes | Delete own research job + ledger row (P13-CAPABILITY) |
 | POST | `/api/research/jobs/{id}/run` | Yes | Run a research job (Batch 9) |
 | POST | `/api/research/jobs/{id}/report` | Yes | Cited report (422 on uncited claims) (Batch 9) |
 | POST | `/api/research/pixel-read` | Yes | Render a page to screenshot tiles and read them with the configured vision model; honest statuses when no model / render fails; requires `pixelRagEnabled` (Phase 3 P3-27) |
@@ -2703,6 +2704,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/email/drafts` | Yes | Create email draft (Phase 7 P7-9) |
 | DELETE | `/api/email/drafts/{draft_id}` | Yes | Delete email draft (Phase 7 P7-9) |
 | PUT | `/api/email/drafts/{draft_id}` | Yes | Update email draft (Phase 7 P7-9) |
+| POST | `/api/email/drafts/{draft_id}/duplicate` | Yes | Copy a draft to reuse it; copy is a fresh draft, never sent, threading dropped (P13-CAPABILITY) |
 | POST | `/api/email/drafts/{draft_id}/send` | Yes | Explicit user send. Requires confirm=true (UI confirm dialog). (Phase 7 P7-9) |
 | GET | `/api/email/folders` | Yes | List email folders (Phase 7 P7-9) |
 | GET | `/api/email/messages` | Yes | List email messages (Phase 7 P7-9) |
@@ -3343,8 +3345,9 @@ skipped of 6,447 collected, smoke 154/0/1, tabs 368, fresh-DB
 passed-equivalent of 6,361)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1300 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
-P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2), 0 stale; `/v1/*`
+**1302 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
+(P13-CAPABILITY +2: research-job delete, draft duplicate), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
 `p8agent2a2b3`), **413 test files** (411 collectable), **155 frontend JS modules**,

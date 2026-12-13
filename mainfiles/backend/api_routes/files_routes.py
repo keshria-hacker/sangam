@@ -41,6 +41,9 @@ FILE_KINDS: dict[str, tuple[str, ...]] = {
 }
 
 
+FILE_SORTS = ("newest", "oldest", "name", "largest", "smallest")
+
+
 @router.get("/files")
 async def list_files(
     response: Response,
@@ -50,16 +53,31 @@ async def list_files(
     offset: int = Query(default=0, ge=0),
     project_id: str | None = None,
     kind: str | None = None,
+    sort: str = "newest",
     cursor_created_at: datetime | None = None,
     cursor_id: str | None = Query(default=None, min_length=1, max_length=12),
 ):
-    """List upload metadata, optionally limited to one of the user's projects."""
+    """List upload metadata, optionally limited to one of the user's projects.
+
+    P13-CAPABILITY: ``sort`` is newest (default, cursor paging),
+    oldest, name (A-Z, case-insensitive), largest or smallest
+    (offset paging; ties break by name then id so pages are stable).
+    """
     if (cursor_created_at is None) != (cursor_id is None) or (offset and cursor_id is not None):
         raise HTTPException(status_code=422, detail="Use an offset or both file cursor fields.")
     if kind is not None and kind not in FILE_KINDS:
         raise HTTPException(
             status_code=422,
             detail="kind must be one of: " + ", ".join(sorted(FILE_KINDS)))
+    if sort not in FILE_SORTS:
+        raise HTTPException(
+            status_code=422,
+            detail="sort must be one of: " + ", ".join(FILE_SORTS))
+    if cursor_id is not None and sort != "newest":
+        raise HTTPException(
+            status_code=422,
+            detail="File cursors only work with sort=newest; "
+                   "use offset for other sorts.")
 
     # SQLite keeps the original date spelling, while cursors carry parsed datetimes.
     stored_stamp = cast(UploadedFile.created_at, String)
@@ -107,8 +125,17 @@ async def list_files(
         query = query.where(
             (sort_stamp < cursor_stamp) | ((sort_stamp == cursor_stamp) & (UploadedFile.id > cursor_id))
         )
+    order = {
+        "newest": (sort_stamp.desc(), UploadedFile.id),
+        "oldest": (sort_stamp.asc(), UploadedFile.id),
+        "name": (func.lower(UploadedFile.filename), UploadedFile.id),
+        "largest": (UploadedFile.size_bytes.desc(),
+                    func.lower(UploadedFile.filename), UploadedFile.id),
+        "smallest": (UploadedFile.size_bytes.asc(),
+                     func.lower(UploadedFile.filename), UploadedFile.id),
+    }[sort]
     rows = (await db.execute(query.order_by(
-        sort_stamp.desc(), UploadedFile.id,
+        *order,
     ).offset(offset).limit(51))).mappings().all()
     response.headers["Cache-Control"] = "private, no-store"
     return {"files": [dict(row) for row in rows[:50]], "has_more": len(rows) > 50}

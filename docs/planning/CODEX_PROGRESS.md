@@ -5491,3 +5491,43 @@ schema settings, 62 tools, 44 step types / 45 catalogue, 19
 artwork / 64 variants, first-load 447,330 B gz (budget <455,000).
 Counts 729/4/0 verified, Partials stay, i18n held, flagged
 untouched, local only, coordinator merges.
+
+## Phase 13 P13-CAPABILITY (2026-12-13, branch `p13-capability`, base `0e00e50c`)
+
+Daily-driver gaps outside office/automation, no-AI first, failing-first
+(`tests/test_p13_capability.py`, 6 tests, all failed before, 6 passed
+after): (1) Files sort newest/oldest/name/largest/smallest
+(`GET /files?sort=`, composes with kind/search; cursor paging stays
+newest-only, other sorts offset-page; unknown sort / cursor+sort are
+422) + Sort-by select. (2) Research jobs: `GET /research/jobs?q=`
+searches the question before the 50 cap (case-insensitive, wildcards
+literal, >200 chars 422); `DELETE /research/jobs/{id}` deletes job +
+ledger, owner-scoped 404; UI search box + delete-with-confirm.
+(3) Email `POST /email/drafts/{id}/duplicate`: copy is a fresh draft,
+never sent, reply threading dropped; Copy button opens the copy.
+(4) Calendar search: recurring series resolve to next occurrence (or
+last when finished) via `next_or_last_occurrence` (exdate-aware,
+bounded) and order by that date; UI says "repeats (next time shown)".
+(5) Memory edit in place in Settings (PUT existed, no UI); the PUT
+path now runs the create defense scan — secret-shaped 422
+`memory_defense_block`, PII redacted, blank 422 (was silent keep).
+
+Delegated decisions (recorded per standing delegation): copying a
+*sent* draft is allowed (that is how the same letter is sent again,
+after edit + explicit confirm — send path unchanged); copy drops
+threading so it cannot thread by accident; finished series show
+their last occurrence rather than vanishing from search; file
+cursors remain newest-only instead of inventing per-sort cursors.
+Routes 1,300 -> 1,302 (ARCHITECTURE §13.2 rows + drift pin updated
+in-batch; coordinator reconciles across Phase 13 branches).
+Verified: new 6 passed; related p12-capability + p7-8 calendar +
+docs-routes-drift 13 passed; p7-9 email + opt7 files 14 passed;
+p8-mem1 + batch9 memory/research 22 passed; frontend 155/155 parse
++ link; slop 0 FAIL / 1 WARN (deliberate). Two early runs hit
+/dev/shm disk-full from parallel batches (discarded, re-run green).
+Counts 729/4/0 unchanged; i18n held; flagged (voice cloning/
+FaceSwap/analytics/OS tweaking) untouched; email never auto-sends;
+local only, coordinator merges. Leftovers: diagram save-as-new
+still open (no persisted diagram entity to copy — own design);
+research search matches question only, not report text; file sort
+has no name-descending; memory edit does not change kind/scope.

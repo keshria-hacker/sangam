@@ -436,8 +436,11 @@ def test_docs_table_matches_live_routes():
     # 904 -> 1057 too.
     # P7-19: the 25 P7-11b/P7-18 rows landed, table pin 1057 -> 1082.
 
-    assert len(live) == 1300, f"expected 1300 live routes, found {len(live)}"
-    assert len(table) == 1300, f"expected 1300 §13.2 rows, found {len(table)}"
+    # P13-CAPABILITY (2026-12-13): +2 routes — DELETE
+    # /api/research/jobs/{id} and POST /api/email/drafts/{draft_id}/duplicate
+    # — pin moves 1300 -> 1302; table rows added in the same batch.
+    assert len(live) == 1302, f"expected 1302 live routes, found {len(live)}"
+    assert len(table) == 1302, f"expected 1302 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

@@ -10,6 +10,7 @@
  * Talks to the memory API:
  *   GET    /api/memory?q=&scope=&status=   search / list
  *   POST   /api/memory                     save one yourself
+ *   PUT    /api/memory/{id}                edit one in place (P13)
  *   POST   /api/memory/{id}/review         approve / reject pending
  *   DELETE /api/memory/{id}                forget one memory
  *   GET    /api/memory/stats|summary|audit counts / summary / audit
@@ -17,7 +18,7 @@
  *   POST   /api/memory/consolidate         decay + prune pass
  */
 
-import { apiFetch, apiDelete, apiPost } from '../../shared/http.js';
+import { apiFetch, apiDelete, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 console.log('[Module] memory-ui.js loaded');
@@ -71,6 +72,7 @@ export function renderMemorySection(host) {
   let listRequest = 0;
   let statsRequest = 0;
   const deletionIds = new Set();
+  const contentById = new Map();
 
   const updatePending = () => host.toggleAttribute(
     'data-workspace-pending-action', tidy.disabled || deletionIds.size > 0,
@@ -89,6 +91,7 @@ export function renderMemorySection(host) {
         ${scope}
         <span class="memory-text">${escapeHtml(m.content)}${quote}</span>
         ${review}
+        <button class="btn-secondary btn-sm" type="button" data-mem-edit>Edit</button>
         <button class="memory-del" type="button" title="Forget this memory" aria-label="Forget this memory"${deletionIds.has(m.id) ? ' disabled' : ''}>&times;</button>
       </div>`;
   }
@@ -112,6 +115,8 @@ export function renderMemorySection(host) {
             : 'Nothing remembered yet. Sangam will remember facts, preferences, and corrections automatically.'}</div>`;
         return;
       }
+      contentById.clear();
+      memories.forEach((m) => contentById.set(m.id, m.content));
       list.innerHTML = memories.map(rowHtml).join('');
     } catch {
       if (!isCurrent()) return;
@@ -190,6 +195,44 @@ export function renderMemorySection(host) {
     const row = event.target.closest('.memory-row');
     const id = row?.dataset.id;
     if (!id) return;
+    // P13-CAPABILITY: edit a memory in place — fixing a wrong fact
+    // should not mean forget + re-teach (which loses its history).
+    if (event.target.closest('[data-mem-edit]')) {
+      const text = row.querySelector('.memory-text');
+      if (!text || row.querySelector('[data-mem-edit-box]')) return;
+      const box = document.createElement('span');
+      box.className = 'memory-text';
+      box.innerHTML = `<textarea class="provider-key-input" rows="2" data-mem-edit-box
+          aria-label="Edit memory"></textarea>
+        <button class="btn-primary btn-sm" type="button" data-mem-edit-save>Save</button>
+        <button class="btn-secondary btn-sm" type="button" data-mem-edit-cancel>Cancel</button>`;
+      const area = box.querySelector('[data-mem-edit-box]');
+      area.value = contentById.get(id) || '';
+      text.replaceWith(box);
+      area.focus();
+      box.querySelector('[data-mem-edit-cancel]').addEventListener('click', () => {
+        renderList(search.value.trim());
+      });
+      box.querySelector('[data-mem-edit-save]').addEventListener('click', async (ev) => {
+        const content = area.value.trim();
+        if (!content) {
+          showToast({ type: 'error', title: 'Memory text must not be empty',
+            message: 'Use Forget (×) to remove it instead.' });
+          return;
+        }
+        ev.target.disabled = true;
+        try {
+          await apiPut(`/memory/${encodeURIComponent(id)}`, { content });
+          showToast({ type: 'success', title: 'Memory updated' });
+          refresh();
+        } catch (err) {
+          showToast({ type: 'error', title: 'Not saved',
+            message: err?.message || 'Could not update that memory.' });
+          ev.target.disabled = false;
+        }
+      });
+      return;
+    }
     const reviewBtn = event.target.closest('[data-mem-approve], [data-mem-reject]');
     if (reviewBtn) {
       reviewBtn.disabled = true;

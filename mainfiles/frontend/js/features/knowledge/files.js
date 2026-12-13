@@ -25,6 +25,15 @@ export async function renderFilesWorkspace(body) {
             <option value="data">Data (CSV, Excel, JSON)</option>
           </select>
         </label>
+        <label>Sort by
+          <select class="provider-key-input" data-file-sort>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="name">Name (A to Z)</option>
+            <option value="largest">Largest first</option>
+            <option value="smallest">Smallest first</option>
+          </select>
+        </label>
         <button class="btn-secondary" type="button" data-project-refresh>Refresh files</button>
       </div>
       <p class="settings-hint" aria-live="polite" data-project-status></p>
@@ -62,6 +71,7 @@ export async function renderFilesWorkspace(body) {
   const input = form.querySelector('input');
   const scope = body.querySelector('[data-file-scope]');
   const kind = body.querySelector('[data-file-kind]');
+  const sort = body.querySelector('[data-file-sort]');
   const projectStatus = body.querySelector('[data-project-status]');
   const fileRefresh = body.querySelector('[data-project-refresh]');
   const upload = body.querySelector('[data-file-upload]');
@@ -86,6 +96,7 @@ export async function renderFilesWorkspace(body) {
   let activeQuery = '';
   let confirmedPage = 0;
   let requestedPage = 0;
+  let hasNextPage = false;
   const pageStarts = [null];
   let load;
 
@@ -466,7 +477,12 @@ export async function renderFilesWorkspace(body) {
     const page = requestedPage;
     const projectId = scope.value;
     const params = new URLSearchParams({ q: activeQuery });
-    if (page > 0) {
+    // P13-CAPABILITY: cursor paging is newest-only; other sorts page
+    // by offset (50 per page, the server page size).
+    if (sort.value !== 'newest') {
+      params.set('sort', sort.value);
+      params.set('offset', String(page * 50));
+    } else if (page > 0) {
       const { created_at, id } = pageStarts[page];
       params.set('cursor_created_at', created_at);
       params.set('cursor_id', id);
@@ -503,13 +519,14 @@ export async function renderFilesWorkspace(body) {
         // searches. The scope ("Searches filenames and file text.") stays
         // as the hint under the search form, not in the empty state.
         : activeQuery ? searchNoResults(activeQuery) : projectId ? 'No files linked to this project.' : 'No uploaded files.';
+      hasNextPage = Boolean(data.has_more);
       previous.disabled = page === 0;
-      next.disabled = !pageStarts[page + 1];
+      next.disabled = sort.value === 'newest' ? !pageStarts[page + 1] : !hasNextPage;
       // R-55: no pager for an empty list.
       // D-P4-A3 (F-P2-17): no pager on a single page either — page 0
       // with no next page known. Later pages keep Previous; a next page
       // keeps Next.
-      previous.closest('nav').hidden = count === 0 || (page === 0 && !pageStarts[page + 1]);
+      previous.closest('nav').hidden = count === 0 || (page === 0 && next.disabled);
       if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
         (list.querySelector('summary') || input).focus();
       }
@@ -554,6 +571,7 @@ export async function renderFilesWorkspace(body) {
     browse();
   });
   kind.addEventListener('change', () => browse());
+  sort.addEventListener('change', () => browse());
   upload.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (uploadButton.disabled || accountSignal?.aborted) return;
@@ -628,7 +646,7 @@ export async function renderFilesWorkspace(body) {
     void showFiles();
   });
   next.addEventListener('click', () => {
-    if (list.hasAttribute('aria-busy') || !pageStarts[confirmedPage + 1]) return;
+    if (list.hasAttribute('aria-busy') || next.disabled) return;
     requestedPage = confirmedPage + 1;
     void showFiles();
   });

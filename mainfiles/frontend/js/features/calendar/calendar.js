@@ -451,7 +451,7 @@ export async function renderCalendarPage(bodyEl) {
               <span class="settings-hint">${escapeHtml(fmtDay(new Date(ev.occurrence_start)))}
               ${ev.all_day ? '· All day' : `· ${fmtTime(ev.occurrence_start)}`}
               ${ev.location ? `· ${escapeHtml(ev.location)}` : ''}
-              ${ev.recurring ? '· repeats (series start shown)' : ''}</span></div>`).join('')}</div>`
+              ${ev.recurring ? '· repeats (next time shown)' : ''}</span></div>`).join('')}</div>`
           : `<p class="settings-hint">No events match “${escapeHtml(q)}”.</p>`;
       } catch (err) {
         searchResults.innerHTML = `<p class="team-error" role="alert">Search failed: ${escapeHtml(err?.message || String(err))}</p>`;

@@ -5,6 +5,21 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 13 — Capability daily-driver gaps (2026-12-13; P13-CAPABILITY batch)
+
+- **P13-CAPABILITY:** files can be sorted (newest/oldest/name/largest/
+  smallest — was newest only); past research can be searched by
+  question and a research job deleted (asks first); an email draft
+  can be copied to reuse it (the copy is a fresh draft, nothing is
+  sent, reply threading is dropped); calendar search shows a
+  repeating event's next time (or its last, when finished) instead
+  of the day the series started; a memory can be edited in place in
+  Settings, and editing now runs the same safety check as saving
+  (secret-shaped text refused, private numbers hidden, blank
+  refused). All of it works with no AI and no provider. Routes
+  1,300 → 1,302. Counts stay 729/4/0; language held; flagged
+  decisions untouched; local only.
+
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 
 - **P12-OFFICE:** spreadsheet charts can compare every number column

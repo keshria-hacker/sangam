@@ -432,11 +432,39 @@ async def create_research_job(payload: ResearchJobIn,
 
 
 @router.get("/research/jobs")
-async def list_research_jobs(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    rows = (await db.scalars(select(ResearchJob).where(
-        ResearchJob.user_id == _uid(user)
-    ).order_by(ResearchJob.updated_at.desc(), ResearchJob.id).limit(50))).all()
+async def list_research_jobs(q: str = "", db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Recent jobs, newest first. P13-CAPABILITY: ``q`` searches the
+    question text (case-insensitive, wildcards literal) before the
+    50-row cap, so an old job is findable by what it asked."""
+    needle = q.strip()
+    if len(needle) > 200:
+        raise HTTPException(status_code=422,
+                            detail="Search text is too long (200 max)")
+    query = select(ResearchJob).where(ResearchJob.user_id == _uid(user))
+    if needle:
+        query = query.where(
+            ResearchJob.question.icontains(needle, autoescape=True))
+    rows = (await db.scalars(query.order_by(
+        ResearchJob.updated_at.desc(), ResearchJob.id).limit(50))).all()
     return {"jobs": [{"id": job.id, "question": job.question, "status": job.status} for job in rows]}
+
+
+@router.delete("/research/jobs/{job_id}")
+async def delete_research_job(job_id: str,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    """P13-CAPABILITY: delete one of your research jobs and its ledger
+    row. Another account's job is the same 404 as a missing one."""
+    from backend.research.deep_research import ResearchRunLedger
+
+    job = await _get_job(db, _uid(user), job_id)
+    ledger = await db.get(ResearchRunLedger, job.id)
+    if ledger is not None:
+        await db.delete(ledger)
+    await db.delete(job)
+    await db.commit()
+    return {"ok": True, "id": job_id}
 
 
 @router.get("/research/jobs/{job_id}")
