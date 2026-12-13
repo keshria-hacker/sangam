@@ -5,11 +5,12 @@ A deck lives as JSON in the existing owner-scoped ``slides`` artifact
 
     {"sangam_slides": 1, "theme": "paper", "slides": [
         {"id", "layout", "notes", "blocks": [
-            {"id", "kind": "text|image|shape",
+            {"id", "kind": "text|image|shape|table",
              "x", "y", "w", "h",          # percent of the slide, 0-100
              "text", "size", "bold", "align", "color",
              "shape": "rect|ellipse|line", "fill",
-             "src", "alt"}]}]}
+             "src", "alt", "crop": {"l","t","r","b"},   # fractions cut off
+             "rows": [[cell, ...], ...], "header": bool}]}]}
 
 Old markdown decks (``# Title`` / ``- point`` / ``---``) still open:
 ``markdown_to_deck`` converts them, and ``deck_to_markdown`` converts
@@ -37,7 +38,10 @@ THEMES = ("paper", "chalk", "plain")
 LAYOUTS = ("title", "title-points", "two-columns", "picture-right",
            "picture-left", "big-words", "section", "quote",
            "comparison", "blank")
-_KINDS = ("text", "image", "shape")
+_KINDS = ("text", "image", "shape", "table")
+MAX_TABLE_ROWS = 12
+MAX_TABLE_COLS = 8
+MAX_CELL = 200
 _SHAPES = ("rect", "ellipse", "line")
 _ALIGNS = ("left", "center", "right")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -89,13 +93,38 @@ def _unique_id(candidate: str, seen: set[str]) -> str:
     return unique
 
 
-def _block(raw, index: int) -> dict:
+def _table_rows(rows) -> list[list[str]]:
+    """Validated table cells, padded to one honest rectangle."""
+    if not isinstance(rows, list) or not rows or len(rows) > MAX_TABLE_ROWS:
+        raise SlideDeckError(f"A table holds 1 to {MAX_TABLE_ROWS} rows.")
+    cleaned = []
+    for row in rows:
+        if not isinstance(row, list) or not row or len(row) > MAX_TABLE_COLS:
+            raise SlideDeckError(
+                f"A table row holds 1 to {MAX_TABLE_COLS} cells.")
+        cells = []
+        for value in row:
+            if isinstance(value, bool) or value is None:
+                text = ""
+            elif isinstance(value, (int, float)):
+                text = str(value)
+            else:
+                text = value
+            if not isinstance(text, str) or len(text) > MAX_CELL:
+                raise SlideDeckError("A table cell is too long.")
+            cells.append(text)
+        cleaned.append(cells)
+    width = max(len(row) for row in cleaned)
+    return [row + [""] * (width - len(row)) for row in cleaned]
+
+
+def _block(raw, index: int) -> dict:  # noqa: PLR0912 — one branch per block kind
     if not isinstance(raw, dict):
         raise SlideDeckError(f"Block {index} on a slide is not an object.")
     kind = raw.get("kind")
     if kind not in _KINDS:
         raise SlideDeckError(
-            "A slide block must be text, a picture or a shape.")
+            "A slide block must be text, a picture, a shape or a table.")
     block = {
         "id": str(raw.get("id") or f"b{index}")[:40],
         "kind": kind,
@@ -128,6 +157,12 @@ def _block(raw, index: int) -> dict:
         if raw.get("fill") is not None and fill != raw.get("fill"):
             raise SlideDeckError("A shape colour must look like #8A4B12.")
         block.update({"shape": raw.get("shape", "rect"), "fill": fill})
+    elif kind == "table":
+        block.update({
+            "rows": _table_rows(raw.get("rows")),
+            "header": raw.get("header") is not False,
+            "size": _num(raw.get("size"), 10, 48, 18),
+        })
     else:  # image
         src = raw.get("src", "")
         if not isinstance(src, str) or len(src) > MAX_IMAGE_CHARS:
@@ -137,6 +172,18 @@ def _block(raw, index: int) -> dict:
             raise SlideDeckError(
                 "A picture must be an uploaded image or an http(s) link.")
         block.update({"src": src, "alt": str(raw.get("alt") or "")[:200]})
+        crop = raw.get("crop")
+        if isinstance(crop, dict):
+            # Fractions cut off each edge (P14-OFFICE). Clamped like
+            # geometry, so a visible slice always remains; an all-zero
+            # crop is omitted, keeping old decks' exact shape.
+            left = _num(crop.get("l"), 0, 0.9, 0)
+            top = _num(crop.get("t"), 0, 0.9, 0)
+            right = _num(crop.get("r"), 0, 0.94 - left, 0)
+            bottom = _num(crop.get("b"), 0, 0.94 - top, 0)
+            if left or top or right or bottom:
+                block["crop"] = {"l": left, "t": top,
+                                 "r": right, "b": bottom}
     return block
 
 
@@ -250,25 +297,67 @@ def layout_blocks(layout: str, title: str = "", points: str = "") -> list[dict]:
             _text_block("b2", 6, 26, 88, 64, points, 20)]
 
 
-def markdown_to_deck(content: str) -> dict:
+def _md_row(line: str) -> list[str]:
+    """One Markdown table row -> cells (\\| stays a literal pipe)."""
+    cells, cur, i = [], "", 0
+    body = line.strip().strip("|")
+    while i < len(body):
+        if body[i] == "\\" and i + 1 < len(body) and body[i + 1] in "|\\":
+            cur += body[i + 1]
+            i += 2
+        elif body[i] == "|":
+            cells.append(cur.strip())
+            cur = ""
+            i += 1
+        else:
+            cur += body[i]
+            i += 1
+    cells.append(cur.strip())
+    return cells
+
+
+def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points/tables in one pass
     """Convert an old markdown deck so it opens in the drag editor."""
     parts = re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content or "")
     slides = []
     for part in parts:
-        head, points = "", []
-        for line in part.splitlines():
-            s = line.strip()
+        head, points, tables = "", [], []
+        lines = part.splitlines()
+        i = 0
+        while i < len(lines):
+            s = lines[i].strip()
+            # A Markdown table becomes a real table block (P14-OFFICE),
+            # so deck -> Markdown -> deck keeps the table a table.
+            if (s.startswith("|") and i + 1 < len(lines)
+                    and re.match(r"^\|[\s:|-]+\|$", lines[i + 1].strip())):
+                rows = [_md_row(s)]
+                i += 2
+                while i < len(lines) and lines[i].strip().startswith("|"):
+                    rows.append(_md_row(lines[i].strip()))
+                    i += 1
+                tables.append(rows[:MAX_TABLE_ROWS])
+                continue
             if s.startswith("#") and not head:
                 head = s.lstrip("#").strip()
             elif re.match(r"^[-*+]\s+", s):
                 points.append("• " + re.sub(r"^[-*+]\s+(\[[ xX]\]\s+)?", "", s))
             elif s:
                 points.append(s)
-        if head or points:
-            layout = "title" if not slides and not points else "title-points"
+            i += 1
+        if head or points or tables:
+            layout = ("title" if not slides and not points and not tables
+                      else "title-points")
+            blocks = layout_blocks(layout, head, "\n".join(points))
+            for rows in tables:
+                width = min(MAX_TABLE_COLS, max(len(r) for r in rows))
+                blocks.append({
+                    "id": f"b{len(blocks) + 1}", "kind": "table",
+                    "x": 6, "y": 46 if points else 26, "w": 88, "h": 44,
+                    "rows": [[c[:MAX_CELL] for c in
+                              (row + [""] * width)[:width]] for row in rows],
+                    "header": True, "size": 18})
             slides.append({"id": f"s{len(slides) + 1}", "layout": layout,
-                           "notes": "",
-                           "blocks": layout_blocks(layout, head, "\n".join(points))})
+                           "notes": "", "blocks": blocks})
     if len(slides) > MAX_SLIDES:
         raise SlideDeckError(
             f"A presentation has at most {MAX_SLIDES} slides — "
@@ -303,6 +392,16 @@ def deck_to_markdown(deck: dict) -> str:
                         lines.append(f"- {line[2:]}")
                     else:
                         lines.append(line)
+            elif block["kind"] == "table":
+                def cell(text):
+                    return (str(text).replace("\\", "\\\\")
+                            .replace("|", "\\|")
+                            .replace("\r", " ").replace("\n", " "))
+                rows = block["rows"]
+                lines.append("| " + " | ".join(cell(c) for c in rows[0]) + " |")
+                lines.append("|" + " --- |" * len(rows[0]))
+                for row in rows[1:]:
+                    lines.append("| " + " | ".join(cell(c) for c in row) + " |")
             elif block["kind"] == "image":
                 # Alt text is user words, not markdown: brackets or
                 # newlines in it must not inject links/images into

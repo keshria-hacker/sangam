@@ -90,6 +90,101 @@ def _clean_inline(text: str) -> str:
     return text.strip()
 
 
+# ------------------------------------------------- P14-OFFICE footnotes
+# The preview already renders Markdown footnotes ([^label] references,
+# [^label]: definitions — shared/markdown.js parseWithFootnotes); the
+# exporters used to leak the raw syntax. Mirroring the preview exactly:
+# first definition wins, notes number by first reference, an undefined
+# reference stays literal, an unreferenced definition is dropped, and
+# code fences are never touched. References become a [[FNn]] token the
+# per-format writers turn into a real Word footnote, a linked HTML
+# superscript, or a plain [n]; Markdown export keeps the native syntax.
+_FOOTNOTE_DEF = re.compile(
+    r"^ {0,3}\[\^([\w-]+)\]:[ \t]*([^\n]*(?:\n(?: {4}|\t)[^\n]*)*)",
+    re.MULTILINE)
+_FOOTNOTE_REF = re.compile(r"\[\^([\w-]+)\]")
+_FOOTNOTE_TOKEN = re.compile(r"\[\[FN(\d+)\]\]")
+
+
+def _footnote_parts(content: str) -> list[tuple[bool, str]]:
+    """(is_code_fence, text) segments, fences kept verbatim."""
+    parts, buf, in_fence = [], [], False
+    for line in content.replace("\r\n", "\n").split("\n"):
+        if line.strip().startswith("```"):
+            if buf:
+                parts.append((in_fence, "\n".join(buf)))
+            buf, in_fence = [line], not in_fence
+            if not in_fence:  # closing fence ends the code segment
+                parts.append((True, "\n".join(buf)))
+                buf = []
+            continue
+        buf.append(line)
+    if buf:
+        parts.append((in_fence, "\n".join(buf)))
+    return parts
+
+
+def _extract_footnotes(content: str) -> tuple[str, list[str]]:
+    """(content with [[FNn]] tokens, note texts in number order)."""
+    if "[^" not in content:
+        return content, []
+    parts = _footnote_parts(content)
+    definitions: dict[str, str] = {}
+    for is_code, text in parts:
+        if is_code:
+            continue
+        for label, body in _FOOTNOTE_DEF.findall(text):
+            definitions.setdefault(
+                label, " ".join(body.replace("\n    ", " ")
+                                .replace("\n\t", " ").split()))
+    if not definitions:
+        return content, []
+    numbers: dict[str, int] = {}
+
+    def reference(match: re.Match) -> str:
+        label = match.group(1)
+        if label not in definitions:
+            return match.group(0)
+        if label not in numbers:
+            numbers[label] = len(numbers) + 1
+        return f"[[FN{numbers[label]}]]"
+
+    out = []
+    for is_code, segment in parts:
+        if is_code:
+            out.append(segment)
+            continue
+        body = _FOOTNOTE_DEF.sub("", segment)
+        out.append(_FOOTNOTE_REF.sub(reference, body))
+    notes = [""] * len(numbers)
+    for label, number in numbers.items():
+        notes[number - 1] = _clean_inline(definitions[label])
+    return "\n".join(out), notes
+
+
+def _footnote_brackets(text: str) -> str:
+    return _FOOTNOTE_TOKEN.sub(r"[\1]", text)
+
+
+def _split_table_row(line: str) -> list[str]:
+    """Table row cells; \\| is a literal pipe inside a cell."""
+    cells, cur, i = [], "", 0
+    body = line.strip().strip("|")
+    while i < len(body):
+        if body[i] == "\\" and i + 1 < len(body) and body[i + 1] in "|\\":
+            cur += body[i + 1]
+            i += 2
+        elif body[i] == "|":
+            cells.append(cur.strip())
+            cur = ""
+            i += 1
+        else:
+            cur += body[i]
+            i += 1
+    cells.append(cur.strip())
+    return cells
+
+
 def _blocks(content: str) -> list[tuple[str, object]]:
     """Markdown-ish blocks: (heading|para|bullet|number|code|table|rule, payload)."""
     blocks: list[tuple[str, object]] = []
@@ -107,10 +202,10 @@ def _blocks(content: str) -> list[tuple[str, object]]:
             blocks.append(("code", "\n".join(code)))
             continue
         if stripped.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|$", lines[i + 1].strip()):
-            rows = [[_clean_inline(c) for c in stripped.strip("|").split("|")]]
+            rows = [[_clean_inline(c) for c in _split_table_row(stripped)]]
             i += 2
             while i < len(lines) and lines[i].strip().startswith("|"):
-                rows.append([_clean_inline(c) for c in lines[i].strip().strip("|").split("|")])
+                rows.append([_clean_inline(c) for c in _split_table_row(lines[i].strip())])
                 i += 1
             blocks.append(("table", rows))
             continue
@@ -188,7 +283,8 @@ def _slides(content: str, title: str) -> list[tuple[str, list[str]]]:
     return slides or [(title, [])]
 
 
-def _to_pdf(title: str, content: str, artifact_type: str) -> tuple[bytes, str]:
+def _to_pdf(title: str, content: str, artifact_type: str,
+            notes: list[str] | None = None) -> tuple[bytes, str]:
     lines: list[tuple[int, str]] = []  # (font size, text)
     if artifact_type == "slides":
         for head, bullets in _slides(content, title):
@@ -210,6 +306,10 @@ def _to_pdf(title: str, content: str, artifact_type: str) -> tuple[bytes, str]:
                 lines.append((12, ""))
             else:
                 lines.append(({"h1": 20, "h2": 16, "h3": 14}.get(kind, 12), str(payload)))
+    lines = [(size, _footnote_brackets(text)) for size, text in lines]
+    if notes:
+        lines.append((14, "Notes"))
+        lines += [(11, f"{i}. {note}") for i, note in enumerate(notes, 1)]
     if not lines:
         lines = [(18, title)]
     replaced = 0
@@ -272,17 +372,93 @@ def _wrap(text: str, width: int) -> list[str]:
     return out or [""]
 
 
-def _to_docx(title: str, content: str, artifact_type: str) -> bytes:
+def _docx_add_footnotes(doc, notes: list[str]) -> None:
+    """Real Word footnotes part (P14-OFFICE): separator entries 0/1,
+    then one footnote per note at id = number + 1."""
+    from docx.opc.constants import CONTENT_TYPE as CT  # noqa: PLC0415
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT  # noqa: PLC0415
+    from docx.opc.packuri import PackURI  # noqa: PLC0415
+    from docx.opc.part import XmlPart  # noqa: PLC0415
+    from docx.oxml import parse_xml  # noqa: PLC0415
+    from docx.oxml.ns import nsdecls  # noqa: PLC0415
+
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+    entries = [
+        '<w:footnote w:type="separator" w:id="0"><w:p><w:r>'
+        "<w:separator/></w:r></w:p></w:footnote>",
+        '<w:footnote w:type="continuationSeparator" w:id="1"><w:p><w:r>'
+        "<w:continuationSeparator/></w:r></w:p></w:footnote>",
+    ]
+    for i, note in enumerate(notes, 1):
+        text = html_lib.escape(xml_safe(note))
+        entries.append(
+            f'<w:footnote w:id="{i + 1}"><w:p><w:r><w:t xml:space="preserve">'
+            f"{text}</w:t></w:r></w:p></w:footnote>")
+    element = parse_xml(
+        f'<w:footnotes {nsdecls("w")}>{"".join(entries)}</w:footnotes>')
+    part = XmlPart(PackURI("/word/footnotes.xml"), CT.WML_FOOTNOTES,
+                   element, doc.part.package)
+    doc.part.relate_to(part, RT.FOOTNOTES)
+
+
+def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
+    """Paragraph text with [[FNn]] tokens as footnote references."""
+    if not notes or "[[FN" not in text:
+        paragraph.add_run(_footnote_brackets(text))
+        return
+    from docx.oxml import parse_xml  # noqa: PLC0415
+    from docx.oxml.ns import nsdecls  # noqa: PLC0415
+
+    pos = 0
+    for match in _FOOTNOTE_TOKEN.finditer(text):
+        if match.start() > pos:
+            paragraph.add_run(text[pos:match.start()])
+        run = paragraph.add_run()
+        run._r.append(parse_xml(
+            f'<w:rPr {nsdecls("w")}><w:vertAlign w:val="superscript"/></w:rPr>'))
+        run._r.append(parse_xml(
+            f'<w:footnoteReference {nsdecls("w")} '
+            f'w:id="{int(match.group(1)) + 1}"/>'))
+        pos = match.end()
+    if pos < len(text):
+        paragraph.add_run(text[pos:])
+
+
+def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per block kind/format
+             notes: list[str] | None = None) -> bytes:
     from docx import Document
 
     from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
     title, content = xml_safe(title), xml_safe(content)
     doc = Document()
+    notes = notes or []
+    if notes:
+        _docx_add_footnotes(doc, notes)
     if artifact_type == "slides":
-        for head, bullets in _slides(content, title):
-            doc.add_heading(head, level=1)
-            for b in bullets:
-                doc.add_paragraph(b, style="List Bullet")
+        # Per-slide blocks (not flattened bullets) so a table block
+        # stays a real Word table (P14-OFFICE).
+        for part in re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content):
+            blocks = _blocks(part)
+            if not blocks:
+                continue
+            headed = False
+            if not any(k.startswith("h") for k, _ in blocks):
+                _docx_fill(doc.add_heading(level=1), title, notes)
+                headed = True
+            for kind, payload in blocks:
+                if kind.startswith("h") and not headed:
+                    _docx_fill(doc.add_heading(level=1), str(payload), notes)
+                    headed = True
+                elif kind == "table":
+                    rows = payload  # type: ignore[assignment]
+                    table = doc.add_table(rows=0, cols=len(rows[0]))
+                    for r in rows:
+                        cells = table.add_row().cells
+                        for i, val in enumerate(r):
+                            _docx_fill(cells[i].paragraphs[0], val, notes)
+                elif kind in ("bullet", "number", "para"):
+                    _docx_fill(doc.add_paragraph(style="List Bullet"),
+                               str(payload), notes)
     elif artifact_type == "sheet":
         doc.add_heading(title, level=1)
         rows = _rows(content, artifact_type)
@@ -309,17 +485,21 @@ def _to_docx(title: str, content: str, artifact_type: str) -> bytes:
                 for r in rows:
                     cells = table.add_row().cells
                     for i, val in enumerate(r):
-                        cells[i].text = val
+                        _docx_fill(cells[i].paragraphs[0], val, notes)
             elif kind.startswith("h"):
-                doc.add_heading(str(payload), level=int(kind[1]))
+                _docx_fill(doc.add_heading(level=int(kind[1])),
+                           str(payload), notes)
             elif kind == "bullet":
-                doc.add_paragraph(str(payload), style="List Bullet")
+                _docx_fill(doc.add_paragraph(style="List Bullet"),
+                           str(payload), notes)
             elif kind == "number":
-                doc.add_paragraph(str(payload), style="List Number")
+                _docx_fill(doc.add_paragraph(style="List Number"),
+                           str(payload), notes)
             elif kind == "code":
-                doc.add_paragraph(str(payload), style="Intense Quote")
+                doc.add_paragraph(_footnote_brackets(str(payload)),
+                                  style="Intense Quote")
             elif kind == "para":
-                doc.add_paragraph(str(payload))
+                _docx_fill(doc.add_paragraph(), str(payload), notes)
     buf = io.BytesIO(); doc.save(buf); return buf.getvalue()
 
 
@@ -362,7 +542,8 @@ def _num(value: str):
     return number if math.isfinite(number) else value
 
 
-def _to_pptx(title: str, content: str, artifact_type: str) -> bytes:
+def _to_pptx(title: str, content: str, artifact_type: str,
+             notes: list[str] | None = None) -> bytes:
     from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
     slides = _slides(xml_safe(content), xml_safe(title))
     if len(slides) > 200:
@@ -377,15 +558,23 @@ def _to_pptx(title: str, content: str, artifact_type: str) -> bytes:
     layout = prs.slide_layouts[1]
     for head, bullets in slides:
         slide = prs.slides.add_slide(layout)
-        slide.shapes.title.text = head
+        slide.shapes.title.text = _footnote_brackets(head)
         body = slide.placeholders[1].text_frame
-        body.text = bullets[0] if bullets else ""
+        body.text = _footnote_brackets(bullets[0]) if bullets else ""
         for b in bullets[1:]:
-            body.add_paragraph().text = b
+            body.add_paragraph().text = _footnote_brackets(b)
+    if notes:
+        slide = prs.slides.add_slide(layout)
+        slide.shapes.title.text = "Notes"
+        body = slide.placeholders[1].text_frame
+        body.text = f"1. {notes[0]}"
+        for i, note in enumerate(notes[1:], 2):
+            body.add_paragraph().text = f"{i}. {note}"
     buf = io.BytesIO(); prs.save(buf); return buf.getvalue()
 
 
-def _to_html(title: str, content: str, artifact_type: str) -> bytes:
+def _to_html(title: str, content: str, artifact_type: str,
+             notes: list[str] | None = None) -> bytes:
     if artifact_type == "html":
         return content.encode()
     parts = []
@@ -435,12 +624,28 @@ def _to_html(title: str, content: str, artifact_type: str) -> bytes:
                 parts.append(f"<pre>{html_lib.escape(str(payload))}</pre>")
             elif kind == "para":
                 parts.append(f"<p>{html_lib.escape(str(payload))}</p>")
+    if notes:
+        items = "".join(
+            f'<li id="fn-{i}">{html_lib.escape(note)} '
+            f'<a href="#fnref-{i}" aria-label="Back to note {i} reference">\u21a9</a></li>'
+            for i, note in enumerate(notes, 1))
+        parts.append(f"<section><h2>Notes</h2><ol>{items}</ol></section>")
+    seen_refs: dict[str, int] = {}
+
+    def _ref_html(match: re.Match) -> str:
+        number = match.group(1)
+        seen_refs[number] = seen_refs.get(number, 0) + 1
+        suffix = "" if seen_refs[number] == 1 else f"-{seen_refs[number]}"
+        return (f'<sup><a href="#fn-{number}" id="fnref-{number}{suffix}" '
+                f'aria-label="Footnote {number}">{number}</a></sup>')
+
+    body_html = _FOOTNOTE_TOKEN.sub(_ref_html, "\n".join(parts))
     doc = ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
            f"<title>{html_lib.escape(title)}</title>"
            "<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;"
            "padding:0 20px;line-height:1.6}table{border-collapse:collapse}"
            "td{border:1px solid #ccc;padding:6px 10px}</style></head><body>"
-           + "\n".join(parts) + "</body></html>")
+           + body_html + "</body></html>")
     return doc.encode()
 
 
@@ -481,7 +686,7 @@ def _image_bytes(src: str) -> bytes | None:
         return None
 
 
-def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:
+def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — one branch per block kind
     from pptx import Presentation
     from pptx.dml.color import RGBColor
     from pptx.enum.shapes import MSO_SHAPE
@@ -524,13 +729,38 @@ def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:
                 shape.fill.fore_color.rgb = RGBColor.from_string(b["fill"].lstrip("#"))
                 shape.line.fill.background()
                 shape.shadow.inherit = False
+            elif b["kind"] == "table":
+                from .spreadsheet import xml_safe  # noqa: PLC0415
+                rows = b["rows"]
+                shape = slide.shapes.add_table(
+                    len(rows), len(rows[0]), x, y, w, h)
+                table = shape.table
+                for r, row in enumerate(rows):
+                    for c, value in enumerate(row):
+                        cell = table.cell(r, c)
+                        cell.text = xml_safe(value)
+                        cell.fill.solid()
+                        cell.fill.fore_color.rgb = RGBColor.from_string(
+                            "E8DCC4" if r == 0 and b["header"] else bg)
+                        for para in cell.text_frame.paragraphs:
+                            for run in para.runs:
+                                run.font.size = Pt(b["size"])
+                                run.font.bold = bool(r == 0 and b["header"])
+                                run.font.color.rgb = RGBColor.from_string(ink)
             else:  # image
                 raw = _image_bytes(b["src"])
                 if raw is None:
                     skipped += 1
                     continue
                 try:
-                    slide.shapes.add_picture(io.BytesIO(raw), x, y, w, h)
+                    picture = slide.shapes.add_picture(
+                        io.BytesIO(raw), x, y, w, h)
+                    crop = b.get("crop")
+                    if crop:  # native PowerPoint crop (P14-OFFICE)
+                        picture.crop_left = crop["l"]
+                        picture.crop_top = crop["t"]
+                        picture.crop_right = crop["r"]
+                        picture.crop_bottom = crop["b"]
                 except Exception:
                     skipped += 1
         if slide_data["notes"].strip():
@@ -646,7 +876,7 @@ def _rgb(hex_colour: str) -> tuple[float, float, float]:
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))  # type: ignore[return-value]
 
 
-def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,
+def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,  # noqa: PLR0912,PLR0915 — one branch per block kind
                 xobjects: list) -> list[bytes]:
     """PDF drawing commands for one slide in 960x540 space (shared by
     the slide PDF and the handout, which scales it onto A4)."""
@@ -695,6 +925,35 @@ def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,
                         b"BT /%s %.1f Tf %.3f %.3f %.3f rg %.1f %.1f Td (%s) Tj ET"
                         % (b"F2" if b["bold"] else b"F1", size, r, g, bl, tx, yy, esc))
                     yy -= size * 1.25
+        elif b["kind"] == "table":
+            rows = b["rows"]
+            cols = len(rows[0])
+            cell_w, cell_h = w / cols, h / len(rows)
+            size = b["size"] * 0.75
+            for r, row in enumerate(rows):
+                row_top = top - r * cell_h
+                if r == 0 and b["header"]:
+                    stream.append(b"0.910 0.863 0.769 rg %.1f %.1f %.1f %.1f re f"
+                                  % (x, row_top - cell_h, w, cell_h))
+                for c, value in enumerate(row):
+                    cx = x + c * cell_w
+                    stream.append(
+                        b"0.725 0.659 0.533 RG %.1f %.1f %.1f %.1f re S"
+                        % (cx, row_top - cell_h, cell_w, cell_h))
+                    text = str(value)
+                    room = max(4, int((cell_w - 8) / (size * 0.52)))
+                    if len(text) > room:
+                        text = text[:max(1, room - 3)] + "..."
+                    enc = text.encode("latin-1", "replace")
+                    stats["replaced"] += enc.count(b"?") - text.count("?")
+                    esc = enc.replace(b"\\", b"\\\\").replace(
+                        b"(", b"\\(").replace(b")", b"\\)")
+                    ir, ig, ib = _rgb(f"#{ink}")
+                    stream.append(
+                        b"BT /%s %.1f Tf %.3f %.3f %.3f rg %.1f %.1f Td (%s) Tj ET"
+                        % (b"F2" if r == 0 and b["header"] else b"F1",
+                           size, ir, ig, ib, cx + 4,
+                           row_top - cell_h / 2 - size / 3, esc))
         else:  # image: embed stdlib-only (JPEG direct, PNG decoded)
             embedded = _pdf_image(b["src"])
             if embedded is None:
@@ -707,8 +966,21 @@ def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,
                          b"/Filter /%s /Length %d >>\nstream\n%s\nendstream"
                          % (iw, ih, filt, len(data), data))
             xobjects.append((name, img_id))
-            stream.append(b"q %.1f 0 0 %.1f %.1f %.1f cm /%s Do Q"
-                          % (w, h, x, top - h, name))
+            crop = b.get("crop")
+            if crop:
+                # Clip to the block and scale the whole picture up so
+                # only the uncropped slice shows (P14-OFFICE).
+                full_w = w / (1 - crop["l"] - crop["r"])
+                full_h = h / (1 - crop["t"] - crop["b"])
+                stream.append(
+                    b"q %.1f %.1f %.1f %.1f re W n "
+                    b"%.1f 0 0 %.1f %.1f %.1f cm /%s Do Q"
+                    % (x, top - h, w, h, full_w, full_h,
+                       x - crop["l"] * full_w,
+                       top - h - crop["b"] * full_h, name))
+            else:
+                stream.append(b"q %.1f 0 0 %.1f %.1f %.1f cm /%s Do Q"
+                              % (w, h, x, top - h, name))
     return stream
 
 
@@ -1319,20 +1591,26 @@ def export_document(title: str, content: str, artifact_type: str,
     if deck is not None:
         from .slide_deck import deck_to_markdown
         content = deck_to_markdown(deck)
+    # Footnotes (P14-OFFICE): every format but Markdown (native syntax)
+    # and the sheet formats turns [^label] into numbered notes.
+    notes: list[str] = []
+    if fmt in ("pdf", "docx", "pptx", "html", "txt") \
+            and artifact_type not in ("sheet", "html"):
+        content, notes = _extract_footnotes(content)
     if fmt == "pdf":
         wb = _sheet_workbook(content, artifact_type)
         if wb is not None:
             data, note = _sheet_pdf(title, wb)
         else:
-            data, note = _to_pdf(title, content, artifact_type)
+            data, note = _to_pdf(title, content, artifact_type, notes)
     elif fmt == "docx":
-        data = _to_docx(title, content, artifact_type)
+        data = _to_docx(title, content, artifact_type, notes)
     elif fmt == "xlsx":
         data = _to_xlsx(title, content, artifact_type)
     elif fmt == "pptx":
-        data = _to_pptx(title, content, artifact_type)
+        data = _to_pptx(title, content, artifact_type, notes)
     elif fmt == "html":
-        data = _to_html(title, content, artifact_type)
+        data = _to_html(title, content, artifact_type, notes)
     elif fmt == "csv":
         wb = _sheet_workbook(content, artifact_type)
         if wb is not None:
@@ -1352,10 +1630,15 @@ def export_document(title: str, content: str, artifact_type: str,
         if artifact_type == "sheet":
             data = "\n".join("  ".join(r) for r in _rows(content, artifact_type)).encode()
         else:
-            data = "\n".join(
+            text = "\n".join(
                 "  ".join(r) if k == "table" else str(p)
                 for k, p in _blocks(content) for r in ([p] if k != "table" else p)  # type: ignore[union-attr]
-            ).encode()
+            )
+            text = _footnote_brackets(text)
+            if notes:
+                text += "\n\nNotes\n" + "\n".join(
+                    f"{i}. {note}" for i, note in enumerate(notes, 1))
+            data = text.encode()
     else:  # md
         if _sheet_workbook(content, artifact_type) is not None:
             rows = _rows(content, artifact_type)

@@ -5770,3 +5770,12 @@ re-measured at Phase 13 base; 16 stale claims fixed; SangamQR/
 Nayuki credit completed in notices + register; doc-pin tests
 66 passed / 1 skipped. Counts 729/4/0, i18n held, flagged
 untouched, local only, coordinator merges/consolidates Phase 14.
+## P14-OFFICE (Phase 14, branch `p14-office`, base `0f97c889`)
+
+Slides table block + picture crop + document footnotes; record
+`docs/planning/phase14/P14-OFFICE.md`. Failing-first 10/10, then
+10 passed; + export cluster 34 passed; neighbours 194 passed
+(3 /dev/shm disk-full artifacts re-run green standalone).
+Frontend 155/155, slop 0 FAIL/1 WARN, ruff at/below base.
+Track-changes-lite deferred honestly (recorded). Counts 729/4/0,
+local only, not merged/pushed by this batch.

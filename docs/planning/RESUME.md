@@ -6524,3 +6524,14 @@ register A122, CODEX head); credits completed for SangamQR/Nayuki
 (MIT reference tables). Doc-pin tests 66 passed / 1 skipped.
 No Phase 14 result claimed — coordinator consolidates parallel
 batches. Counts 729/4/0, i18n held, flagged untouched, local only.
+- **P14-OFFICE (Phase 14, branch `p14-office`, base `0f97c889`)**:
+  slides table block (12x8, header, Add table + double-click typing
+  + row/column tools; native PPTX table, PDF/handout grid, Word
+  table, Markdown round-trip), picture crop (`crop:{l,t,r,b}`
+  fractions, sliders + reset, native PPTX crop, PDF clip+scale),
+  document footnotes exported honestly (real Word footnotes,
+  linked HTML notes, PDF/text/PPTX numbered notes, Markdown keeps
+  native syntax; mirrors preview semantics). Track-changes-lite
+  deferred with recorded reason (diff model + accept/reject +
+  w:ins/w:del sprawl; version history covers change review).
+  Record: `docs/planning/phase14/P14-OFFICE.md`. Counts 729/4/0.
