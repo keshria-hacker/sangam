@@ -91,3 +91,210 @@ export function wireRevisionDiff(panel, artifact) {
     }
   });
 }
+
+// P15-OFFICE track-changes-lite: review what changed between an older
+// saved version and the version open in the editor. Each change can be
+// kept or undone; "Use reviewed text as draft" hands the result to the
+// editor as an unsaved draft (with undo) — saving makes a new version,
+// history is never rewritten. Plain words first: Keep / Undo, not
+// accept/reject jargon, though the Word download uses real tracked
+// changes Word itself can accept or reject.
+export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
+  const base = `/artifacts/${encodeURIComponent(artifact.id)}`;
+  panel.innerHTML = `
+    <div class="change-review-head">
+      <strong>Review changes</strong>
+      <label class="settings-hint">Compare version ${artifact.version} with
+        <select class="provider-key-input" data-review-from aria-label="Older version to compare with"></select>
+      </label>
+      <button type="button" class="btn-secondary btn-sm" data-review-close>Close</button>
+    </div>
+    <p class="settings-hint" role="status" data-review-status>Loading saved versions…</p>
+    <div class="change-review-actions" hidden>
+      <button type="button" class="btn-secondary btn-sm" data-review-all="keep">Keep all</button>
+      <button type="button" class="btn-secondary btn-sm" data-review-all="undo">Undo all</button>
+      <span class="settings-hint" data-review-count></span>
+    </div>
+    <div class="change-review-list"></div>
+    <div class="change-review-actions" hidden>
+      <button type="button" class="btn-primary btn-sm" data-review-use>Use reviewed text as draft</button>
+      <button type="button" class="btn-secondary btn-sm" data-review-word>Download Word with these changes marked</button>
+    </div>
+    <p class="settings-hint">Keeping or undoing here changes nothing until you use the reviewed text and save it as a new version. Older versions stay as they are.</p>`;
+  const status = panel.querySelector('[data-review-status]');
+  const choice = panel.querySelector('[data-review-from]');
+  const list = panel.querySelector('.change-review-list');
+  const count = panel.querySelector('[data-review-count]');
+  const actionRows = panel.querySelectorAll('.change-review-actions');
+  let changes = [];
+  let decisions = new Map();
+  let fromVersion = null;
+  let request = 0;
+
+  const syncCount = () => {
+    const undone = [...decisions.values()].filter((d) => d === 'undo').length;
+    count.textContent = changes.length
+      ? `${changes.length - undone} kept · ${undone} undone` : '';
+    list.querySelectorAll('[data-change]').forEach((card) => {
+      const decision = decisions.get(Number(card.dataset.change)) || 'keep';
+      card.dataset.decision = decision;
+      card.querySelectorAll('[data-decide]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.decide === decision));
+      });
+    });
+  };
+
+  function renderChanges() {
+    list.replaceChildren();
+    for (const change of changes) {
+      const card = document.createElement('div');
+      card.className = 'change-review-card';
+      card.dataset.change = String(change.id);
+      const label = { added: 'Added', removed: 'Removed', changed: 'Changed' }[change.kind] || 'Changed';
+      const head = document.createElement('div');
+      head.className = 'change-review-card-head';
+      const title = document.createElement('strong');
+      title.textContent = label;
+      head.append(title);
+      for (const [value, text] of [['keep', 'Keep this change'], ['undo', 'Undo this change']]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-secondary btn-sm';
+        btn.dataset.decide = value;
+        btn.textContent = text;
+        btn.addEventListener('click', () => {
+          decisions.set(change.id, value);
+          syncCount();
+        });
+        head.append(btn);
+      }
+      const body = document.createElement('p');
+      body.className = 'change-review-text';
+      if (!change.segments.length) {
+        body.textContent = '(blank line)';
+      }
+      for (const segment of change.segments) {
+        const node = segment.kind === 'added'
+          ? document.createElement('ins')
+          : segment.kind === 'removed'
+            ? document.createElement('del')
+            : document.createElement('span');
+        node.textContent = segment.text;
+        body.append(node);
+      }
+      card.append(head, body);
+      list.append(card);
+    }
+    actionRows.forEach((row) => { row.hidden = changes.length === 0; });
+    syncCount();
+  }
+
+  async function loadChanges() {
+    const mine = ++request;
+    const from = choice.value;
+    if (!from) return;
+    status.textContent = 'Reading the changes…';
+    try {
+      const query = new URLSearchParams({
+        from_revision_id: from, to_revision_id: artifact.revisionId,
+      });
+      const data = await (await apiFetch(`${base}/changes?${query}`)).json();
+      if (mine !== request || !panel.isConnected) return;
+      changes = data.changes || [];
+      decisions = new Map(changes.map((c) => [c.id, 'keep']));
+      fromVersion = data.from_version;
+      status.textContent = data.identical
+        ? `Version ${data.from_version} and version ${data.to_version} have the same text.`
+        : `${data.counts.total} change${data.counts.total === 1 ? '' : 's'} from version ${data.from_version} to version ${data.to_version}: `
+          + `${data.counts.added} added, ${data.counts.removed} removed, ${data.counts.changed} changed.`;
+      renderChanges();
+    } catch (error) {
+      if (mine !== request || !panel.isConnected) return;
+      changes = [];
+      renderChanges();
+      status.textContent = `Could not read the changes. ${error?.message || String(error)}`;
+    }
+  }
+
+  panel.querySelector('[data-review-close]').addEventListener('click', () => {
+    panel.hidden = true;
+  });
+  choice.addEventListener('change', loadChanges);
+  panel.querySelectorAll('[data-review-all]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      decisions = new Map(changes.map((c) => [c.id, btn.dataset.reviewAll]));
+      syncCount();
+    });
+  });
+  panel.querySelector('[data-review-use]').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      const data = await (await apiFetch(`${base}/changes/apply`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from_revision_id: choice.value,
+          to_revision_id: artifact.revisionId,
+          decisions: Object.fromEntries(decisions),
+        }),
+      })).json();
+      if (!panel.isConnected) return;
+      await onUseDraft?.(data);
+    } catch (error) {
+      status.textContent = `Could not prepare the reviewed text. ${error?.message || String(error)}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  panel.querySelector('[data-review-word]').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await apiFetch(`${base}/export`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          format: 'docx', tracked_from_revision_id: choice.value,
+          tracked_to_revision_id: artifact.revisionId,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Export failed (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const name = (res.headers.get('Content-Disposition') || '')
+        .match(/filename="([^"]+)"/)?.[1] || 'document-tracked.docx';
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = name; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = `Downloaded ${name}. Word can accept or reject each marked change.`;
+    } catch (error) {
+      status.textContent = `Could not download the Word file. ${error?.message || String(error)}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  (async () => {
+    try {
+      const { versions } = await (await apiFetch(`${base}/versions`)).json();
+      if (!panel.isConnected) return;
+      const older = versions.filter(({ revision_id }) =>
+        revision_id !== artifact.revisionId && validArtifactRevisionId(revision_id));
+      for (const version of older) {
+        choice.add(new Option(`Version ${version.version}`, version.revision_id));
+      }
+      if (!older.length) {
+        status.textContent = 'There is no older saved version yet. Save a new version, then review what changed.';
+        choice.disabled = true;
+        return;
+      }
+      await loadChanges();
+    } catch (error) {
+      if (!panel.isConnected) return;
+      status.textContent = `Could not load saved versions. ${error?.message || String(error)}`;
+    }
+  })();
+  return { get fromVersion() { return fromVersion; } };
+}

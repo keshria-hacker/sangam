@@ -4174,6 +4174,22 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .revision-diff [role="status"]{margin:var(--space-4) 0; overflow-wrap:anywhere;}
 .revision-diff [role="status"]:empty{display:none;}
 .revision-diff pre{margin:var(--space-4) 0 0; max-block-size:24rem; min-inline-size:0; overflow:auto; padding:var(--space-4); background:var(--surface);}
+/* P15-OFFICE review changes: calm paper cards, added green / removed red. */
+.change-review{border:1px solid var(--border-soft); border-radius:var(--radius-10); background:var(--surface-raised); padding:var(--space-5) var(--space-6); display:flex; flex-direction:column; gap:var(--space-4);}
+.change-review[hidden]{display:none;}
+.change-review-head{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
+.change-review-head label{display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap;}
+.change-review-actions{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
+.change-review-actions[hidden]{display:none;}
+.change-review-list{display:flex; flex-direction:column; gap:var(--space-4); max-block-size:26rem; overflow:auto;}
+.change-review-card{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5); background:var(--surface);}
+.change-review-card[data-decision="undo"]{opacity:.65;}
+.change-review-card-head{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
+.change-review-card-head strong{margin-inline-end:auto; font-size:var(--text-meta);}
+.change-review-card-head [aria-pressed="true"]{border-color:var(--accent); color:var(--accent);}
+.change-review-text{margin:var(--space-3) 0 0; line-height:1.7; overflow-wrap:anywhere; white-space:pre-wrap;}
+.change-review-text ins{background:var(--success-soft); color:var(--success); text-decoration:underline; border-radius:2px;}
+.change-review-text del{background:var(--danger-soft); color:var(--danger-strong); text-decoration:line-through; border-radius:2px;}
 .create-ed-title{flex:1; font-size:var(--text-base); font-weight:600;}
 .create-ver-wrap{position:relative;}
 .create-ed-tools{display:flex; flex-wrap:wrap; gap:var(--space-6); align-items:center;}

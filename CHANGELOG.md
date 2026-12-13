@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Phase 15 — P15-OFFICE track-changes-lite (2026-12-13; base `d799a663`)
+
+- Review changes between saved document versions: readable
+  Added/Removed/Changed cards with word-level marks, keep or undo
+  each change (or all), reviewed text lands as a draft with undo —
+  saving makes a new version, history never rewritten. Word export
+  can mark the same changes as real tracked changes (w:ins/w:del)
+  for Accept/Reject in Word. Documents/specs only; routes
+  1,303 -> 1,305. Document editor gains a live word count.
+  Record: `docs/planning/phase15/P15-OFFICE.md`. Counts 729/4/0;
+  i18n held; flagged untouched; local only, no push.
+
 ### Phase 14 — COMPLETE (2026-12-13)
 
 - Office: slides table block + picture crop, document footnotes

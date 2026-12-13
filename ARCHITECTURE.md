@@ -1710,7 +1710,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/artifacts/{artifact_id}/mcp/call` | Yes | Artifact MCP call, bound tools only (Phase 8 P8-CONN-2) |
 | POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too (Phase 9 P9-EXIST) |
 | POST | `/api/artifacts/import-sheet` | Yes | Import a CSV/Excel file as an owner-scoped spreadsheet — formulas, formats, widths, all sheets (Phase 10 P10-SHEET) |
-| POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too; drag-editor decks export positioned PowerPoint/PDF with speaker notes (Phase 9 P9-EXIST, Phase 10 P10-SLIDES) |
+| POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too; drag-editor decks export positioned PowerPoint/PDF with speaker notes (Phase 9 P9-EXIST, Phase 10 P10-SLIDES); Word export can mark tracked changes (real w:ins/w:del) against a saved revision (P15-OFFICE) |
 | POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
 | GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
 | GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
@@ -2120,6 +2120,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/artifacts/{id}` | Yes | Delete artifact |
 | GET | `/api/artifacts/{id}/versions` | Yes | Version history |
 | GET | `/api/artifacts/{id}/diff` | Yes | Compare source from two saved revisions of the same artifact |
+| GET | `/api/artifacts/{id}/changes` | Yes | Review changes between two saved document versions: readable added/removed/changed hunks with word segments (P15-OFFICE track-changes-lite; documents/specs only, owner-scoped 404) |
+| POST | `/api/artifacts/{id}/changes/apply` | Yes | Apply keep/undo decisions per change, returning reviewed text as a draft only — nothing saved, history never rewritten (P15-OFFICE) |
 | POST | `/api/artifacts/{id}/signed-url` | Yes | Create a 15-minute download link, optionally pinned to the saved revision |
 | GET | `/api/artifacts/download` | No | Download an artifact revision with a valid signed token |
 | POST | `/api/artifacts/retention/prune` | Yes | Delete stale artifacts, explicit only (Phase 1) |
@@ -3350,10 +3352,11 @@ Phase 12 close was suite 6,411 passed-equivalent of 6,523,
 Phase 11 close 6,335 of 6,447, Phase 10 close 6,249 of 6,361)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1303 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1305 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
-(P14-CAPABILITY +1: artifact duplicate/save-as-new), 0 stale; `/v1/*`
+(P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
+(P15-OFFICE +2: document change review/apply), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **62 Alembic revisions** (single head
 `p13perf1a2b3`), **432 test files** (430 collectable), **155 frontend JS modules**,
