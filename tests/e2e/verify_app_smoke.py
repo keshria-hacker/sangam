@@ -5282,7 +5282,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(automation).to_have_count(0)
             expect(work_tab).not_to_have_attribute('data-unsaved-workspace', '')
             automation_card = work.locator('.hub-card').filter(has_text='Draft reminder')
-            automation_card.get_by_role('button', name='Edit').click()
+            automation_card.get_by_role('button', name='Edit automation Draft reminder').click()
             expect(automation_message).to_have_value('A newer fixture message')
             expect(automation.get_by_role('checkbox', name=re.compile('Enabled'))).not_to_be_checked()
             assert page.evaluate("localStorage.getItem('sangam:automation-configs')") is None
@@ -5291,7 +5291,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             pending_run = []
             page.route(run_route, _route_collector(pending_run))
             try:
-                run_automation = automation_card.get_by_role('button', name='Run now')
+                run_automation = automation_card.get_by_role('button', name='Run automation Draft reminder now')
                 with page.expect_request(run_route):
                     run_automation.click()
                 expect(run_automation).to_be_disabled()

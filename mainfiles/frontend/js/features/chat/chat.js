@@ -1282,7 +1282,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           <span class="file-chip-name">${escapeHtml(f.name)}</span>
           <span class="file-chip-size">${f.uploading ? (f.isAudio ? 'Transcribing…' : 'Uploading…') : formatBytes(f.size)}</span>
         </span>
-        <button type="button" class="file-chip-remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        <button type="button" class="file-chip-remove" aria-label="Remove ${escapeHtml(f.name)}" title="Remove ${escapeHtml(f.name)}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       `;
 
       const removeButton = chip.querySelector('.file-chip-remove');

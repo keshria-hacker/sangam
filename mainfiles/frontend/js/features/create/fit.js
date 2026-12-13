@@ -55,10 +55,10 @@ function renderCookbookRows(recs) {
       <span class="fit-label ${r.fits ? 'fit-ok' : 'fit-no'}">${escapeHtml(r.fits_label)}</span>
       ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>'
         : r.ollama_model
-          ? `<button class="btn-secondary btn-sm" type="button" data-cookbook-download="${escapeHtml(r.ollama_model)}">Download</button>
-             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve="${escapeHtml(r.ollama_model)}">Serve &amp; test</button>
-             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve-engine="lm-studio">LM Studio</button>
-             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve-engine="vllm">vLLM</button>`
+          ? `<button class="btn-secondary btn-sm" type="button" data-cookbook-download="${escapeHtml(r.ollama_model)}" aria-label="Download ${escapeHtml(r.name)}">Download</button>
+             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve and test ${escapeHtml(r.name)}">Serve &amp; test</button>
+             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve-engine="lm-studio" aria-label="Serve ${escapeHtml(r.name)} with LM Studio">LM Studio</button>
+             <button class="btn-secondary btn-sm" type="button" data-cookbook-serve-engine="vllm" aria-label="Serve ${escapeHtml(r.name)} with vLLM">vLLM</button>`
           : '<span>No one-click download for this model.</span>'}
       <span role="status" data-cookbook-status></span>
     </div>`).join('')}</div>`;
@@ -109,7 +109,7 @@ function renderHfRows(data) {
       <span class="fit-label ${f.fit.mark.startsWith('fits') ? 'fit-ok' : 'fit-no'}">${escapeHtml(fitMarkLabel(f.fit))}</span>
       ${data.recommended_filename === f.filename ? '<span>Recommended for this machine</span>' : ''}
       ${f.fit.notice ? `<span>${escapeHtml(f.fit.notice)}</span>` : ''}
-      <button class="btn-secondary btn-sm" type="button" data-hf-download="${escapeHtml(f.filename)}" data-hf-mark="${escapeHtml(f.fit.mark)}" data-hf-size="${escapeHtml(String(f.size_bytes || ''))}" data-hf-notice="${escapeHtml(f.fit.notice || '')}">Download</button>
+      <button class="btn-secondary btn-sm" type="button" data-hf-download="${escapeHtml(f.filename)}" data-hf-mark="${escapeHtml(f.fit.mark)}" data-hf-size="${escapeHtml(String(f.size_bytes || ''))}" data-hf-notice="${escapeHtml(f.fit.notice || '')}" aria-label="Download ${escapeHtml(f.filename)}">Download</button>
       <span role="status" data-hf-row-status></span>
     </div>`).join('')}</div>`;
 }

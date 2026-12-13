@@ -6821,3 +6821,10 @@ Settings 133 -> 135, test files 440 -> 441. Evidence: new
 32 + 51 + 94 passed, frontend 155/155, `--check-arch` exit 0, ruff
 new tests clean / no new backend findings. Counts 729/4/0; i18n
 held; flagged untouched; local only, no push, coordinator merges.
+## Phase 16 P16-UI9 (2026-12-14)
+
+UI round 9 landed on branch `phase16/ui9` (base `1f35f0e8`, not
+merged, not pushed): data-filled lists named per item, roving,
+one primary; error+retry; attachment remove named. Probe 13/13,
+targeted 87 passed. Full record:
+docs/planning/phase16/P16-UI9.md. Counts 729/4/0; i18n held.

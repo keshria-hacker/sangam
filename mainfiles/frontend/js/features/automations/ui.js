@@ -11,7 +11,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] automations/ui.js loaded');
@@ -159,12 +159,13 @@ async function loadTriggers(bodyEl) {
           <span title="Next fire"><i class="fa-solid fa-clock"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-primary btn-sm" data-act="fire"><i class="fa-solid fa-play"></i> Run now</button>
-          <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run trigger ${escapeHtml(t.name)} now"><i class="fa-solid fa-play"></i> Run now</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>`;
     }).join('');
+    syncRovingTabStops(wrap, '[data-auto-action]');
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const trigger = triggers.find((x) => x.id === id);
@@ -356,15 +357,16 @@ async function loadAutomations(bodyEl) {
           <span title="Next run"><i class="fa-solid fa-clock"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-primary btn-sm" data-act="run"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play"></i> Run now</button>
-          ${a.action === 'briefing' ? '<button class="btn-secondary btn-sm" data-act="briefings"><i class="fa-solid fa-newspaper"></i> Deliveries</button>' : ''}
-          <button class="btn-secondary btn-sm" data-act="history"><i class="fa-solid fa-list"></i> History</button>
-          <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run automation ${escapeHtml(a.name)} now"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play"></i> Run now</button>
+          ${a.action === 'briefing' ? `<button class="btn-secondary btn-sm" data-act="briefings" data-auto-action aria-label="Deliveries for ${escapeHtml(a.name)}"><i class="fa-solid fa-newspaper"></i> Deliveries</button>` : ''}
+          <button class="btn-secondary btn-sm" data-act="history" data-auto-action aria-label="History for ${escapeHtml(a.name)}"><i class="fa-solid fa-list"></i> History</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit automation ${escapeHtml(a.name)}"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>`;
     }).join('');
 
+    syncRovingTabStops(wrap, '[data-auto-action]');
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const auto = autos.find((x) => x.id === id);
@@ -856,12 +858,13 @@ async function loadIntegrations(bodyEl) {
         </div>
         <div class="auto-runs" data-attempts><p class="settings-hint">Loading attempts…</p></div>
         <div class="hub-actions">
-          <button class="btn-primary btn-sm" data-act="test"><i class="fa-solid fa-vial"></i> Test</button>
-          <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test integration ${escapeHtml(it.name)}"><i class="fa-solid fa-vial"></i> Test</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit integration ${escapeHtml(it.name)}"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>`;
     }).join('');
+    syncRovingTabStops(wrap, '[data-auto-action]');
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const integration = integrations.find((x) => x.id === id);

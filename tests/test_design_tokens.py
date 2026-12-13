@@ -111,6 +111,10 @@ RGBA_ALLOWLIST = {
 RADIUS_ALLOWLIST = {
     "0", "1px", "2px", "3px", "4px", "7px", "10px", "11px", "12px",
     "13px", "14px", "18px", "50%", "999px",
+    # P16-UI9: the hand-drawn chalk-arc / diya-flame loading mark
+    # (P15 design refs) is an uneven blob shape, not a corner radius;
+    # these percentages are the shape itself and cannot be a token.
+    "38%", "45%", "46%", "48%", "52%", "54%", "55%", "62%", "/",
 }
 
 HEX_RE = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b")

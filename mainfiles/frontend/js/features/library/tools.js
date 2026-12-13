@@ -140,8 +140,8 @@ function serverHtml(s) {
         <input type="checkbox" data-server-enabled aria-label="${s.enabled ? 'Disable' : 'Enable'} ${escapeHtml(s.name)}" ${s.enabled ? 'checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
-      <button type="button" class="btn-secondary btn-sm" data-server-test>Test call</button>
-      <button type="button" class="btn-secondary btn-sm" data-server-delete>Delete</button>
+      <button type="button" class="btn-secondary btn-sm" data-server-test aria-label="Test call to ${escapeHtml(s.name)}">Test call</button>
+      <button type="button" class="btn-secondary btn-sm" data-server-delete aria-label="Delete tool server ${escapeHtml(s.name)}">Delete</button>
       <pre data-server-output aria-live="polite"></pre>
     </div>`;
 }

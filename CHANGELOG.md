@@ -15,6 +15,20 @@
   send tool). Routes 1,305 -> 1,306, settings 133 -> 135, tools
   62 -> 63. Record: `docs/planning/phase16/P16-LEFTOVERS.md`.
   Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+### Phase 16 — UI round 9: the data-filled lists (2026-12-14)
+
+- Lists that only exist with data (automations, email drafts, quick
+  notes, notebooks, watched folders, calendar lists, model-fit rows,
+  tool servers, saved themes, memory, distribution) now name every
+  action per item, rove as one Tab stop where they are walls, and
+  never repeat the primary button per card (Run now / Send /
+  Approve & connect demoted; confirm dialogs still gate). Load
+  errors offer Try again in plain words; loading lines announce.
+  Attachment remove gained a name and a 32px hit area. The shared
+  roving helper no longer bails when a list renders hidden. P15
+  flame-loader CSS made token-clean (2 design-token tests were red
+  at base). Probe 13/13, targeted 87 passed, slop 0 FAIL/1 WARN.
+  Counts 729/4/0; i18n held; local only, no push.
 
 ### Phase 15 COMPLETE (2026-12-14)
 

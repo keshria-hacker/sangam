@@ -371,7 +371,14 @@ export function syncRovingTabStops(container, selector, preferred) {
   if (!container) return;
   const items = () => [...container.querySelectorAll(selector)]
     .filter((el) => !el.disabled && el.getClientRects().length > 0);
-  const list = items();
+  const visible = items();
+  // P16-UI9: a list can render while its panel is still hidden
+  // (notebooks load before the section shows). Bailing then left
+  // every action a Tab stop once shown. Assign stops from all
+  // enabled matches in that case — hidden controls are not tabbable
+  // anyway — and still wire the listeners below.
+  const list = visible.length ? visible
+    : [...container.querySelectorAll(selector)].filter((el) => !el.disabled);
   if (!list.length) return;
   const active = preferred && list.includes(preferred) ? preferred : list[0];
   list.forEach((el) => { el.tabIndex = el === active ? 0 : -1; });

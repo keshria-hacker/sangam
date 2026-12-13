@@ -27,8 +27,8 @@ function entryLine(entry) {
   if (entry.overdue) bits.push('<strong>overdue</strong>');
   return `<li>${entry.done ? '<s>' : ''}${bits.join(' · ')}${entry.done ? '</s>' : ''}
     <button type="button" class="btn-secondary btn-sm" data-life-done="${escapeHtml(entry.id)}"
-      data-done="${entry.done ? '0' : '1'}">${entry.done ? 'Reopen' : 'Done'}</button>
-    <button type="button" class="btn-secondary btn-sm" data-life-del="${escapeHtml(entry.id)}">Delete</button></li>`;
+      data-done="${entry.done ? '0' : '1'}" aria-label="Mark ${escapeHtml(entry.title)} ${entry.done ? 'not done' : 'done'}">${entry.done ? 'Reopen' : 'Done'}</button>
+    <button type="button" class="btn-secondary btn-sm" data-life-del="${escapeHtml(entry.id)}" aria-label="Delete ${escapeHtml(entry.title)}">Delete</button></li>`;
 }
 
 export async function renderLifeSection(container) {

@@ -6,7 +6,7 @@
 import { apiFetch, apiPatch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 
 console.log('[Module] home/everyday.js loaded');
 
@@ -26,7 +26,7 @@ export async function renderEverydaySection(container) {
           placeholder="Search notes…" aria-label="Search notes">
       </div>
       <div data-qn-undo></div>
-      <div data-qn-list><p class="settings-hint">Loading notes…</p></div>
+      <div data-qn-list><p class="settings-hint" role="status">Loading notes…</p></div>
       <h3>Recent activity</h3>
       <div data-activity><p class="settings-hint">Loading…</p></div>
       <details class="sg-panel sg-panel-collapse">
@@ -55,24 +55,25 @@ export async function renderEverydaySection(container) {
           <span class="home-card-title">${n.pinned ? 'Pinned · ' : ''}${escapeHtml(n.title)}</span>
           <span class="home-card-desc" data-qn-text>${escapeHtml(n.body || '')}</span>
           <span data-qn-actions>
-            <button type="button" class="btn-secondary btn-sm" data-act="edit">Edit</button>
-            <button type="button" class="btn-secondary btn-sm" data-act="pin">${n.pinned ? 'Unpin' : 'Pin'}</button>
-            <button type="button" class="btn-secondary btn-sm" data-act="share">${n.shared ? 'Shared — new link' : 'Share link'}</button>
-            ${n.shared ? '<button type="button" class="btn-secondary btn-sm" data-act="revoke">Revoke</button>' : ''}
-            <button type="button" class="btn-secondary btn-sm" data-act="delete">Delete</button>
+            <button type="button" class="btn-secondary btn-sm" data-act="edit" data-qn-action aria-label="Edit note ${escapeHtml(n.title)}">Edit</button>
+            <button type="button" class="btn-secondary btn-sm" data-act="pin" data-qn-action aria-label="${n.pinned ? 'Unpin' : 'Pin'} note ${escapeHtml(n.title)}">${n.pinned ? 'Unpin' : 'Pin'}</button>
+            <button type="button" class="btn-secondary btn-sm" data-act="share" data-qn-action aria-label="Share link for note ${escapeHtml(n.title)}">${n.shared ? 'Shared — new link' : 'Share link'}</button>
+            ${n.shared ? `<button type="button" class="btn-secondary btn-sm" data-act="revoke" data-qn-action aria-label="Revoke share link for note ${escapeHtml(n.title)}">Revoke</button>` : ''}
+            <button type="button" class="btn-secondary btn-sm" data-act="delete" data-qn-action aria-label="Delete note ${escapeHtml(n.title)}">Delete</button>
           </span>
           <span data-qn-editor hidden>
             <input type="text" data-qn-edit-title class="provider-key-input"
               value="${escapeHtml(n.title)}" aria-label="Note title">
             <textarea data-qn-edit-body rows="4" class="sg-prompt-box"
               aria-label="Note text">${escapeHtml(n.body || '')}</textarea>
-            <button type="button" class="btn-primary btn-sm" data-act="save">Save note</button>
-            <button type="button" class="btn-secondary btn-sm" data-act="cancel">Cancel</button>
+            <button type="button" class="btn-primary btn-sm" data-act="save" aria-label="Save note ${escapeHtml(n.title)}">Save note</button>
+            <button type="button" class="btn-secondary btn-sm" data-act="cancel" aria-label="Cancel editing note ${escapeHtml(n.title)}">Cancel</button>
           </span>
         </div>`).join('')
         : `<p class="settings-hint">${noteQuery
           ? 'No notes match that search.'
           : 'No notes yet — add your first above.'}</p>`;
+      syncRovingTabStops(q('[data-qn-list]'), '[data-qn-action]');
       q('[data-qn-list]').querySelectorAll('[data-note]').forEach((card) => {
         const id = card.dataset.note;
         const note = notes.find((n) => n.id === id);
@@ -128,7 +129,12 @@ export async function renderEverydaySection(container) {
           });
         });
       });
-    } catch { q('[data-qn-list]').innerHTML = '<p class="settings-hint">Notes unavailable.</p>'; }
+    } catch {
+      const list = q('[data-qn-list]');
+      list.innerHTML = `<p class="settings-hint" role="alert">Notes could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-qn-retry>Try again</button></p>`;
+      list.querySelector('[data-qn-retry]')?.addEventListener('click', () => loadNotes());
+    }
   }
 
   let noteSearchTimer = null;
@@ -167,8 +173,8 @@ export async function renderEverydaySection(container) {
       host.innerHTML = `<h4>CalDAV calendar sync</h4>` + (accounts.map((a) => `
         <p>${escapeHtml(a.name)} · ${escapeHtml(a.username)} @ ${escapeHtml(a.collection_url)}
           ${a.last_error ? `<span class="settings-hint">Last error: ${escapeHtml(a.last_error)}</span>` : ''}
-          <button type="button" class="btn-secondary btn-sm" data-sync="${escapeHtml(a.id)}">Sync now</button>
-          <button type="button" class="btn-secondary btn-sm" data-del="${escapeHtml(a.id)}">Remove</button></p>`).join('')
+          <button type="button" class="btn-secondary btn-sm" data-sync="${escapeHtml(a.id)}" aria-label="Sync ${escapeHtml(a.name)} now">Sync now</button>
+          <button type="button" class="btn-secondary btn-sm" data-del="${escapeHtml(a.id)}" aria-label="Remove CalDAV account ${escapeHtml(a.name)}">Remove</button></p>`).join('')
         || '<p class="settings-hint">No CalDAV calendar connected.</p>') + `
         <div class="sg-prompt-row">
           <input type="url" data-cd-url class="provider-key-input" placeholder="https://server/calendars/you/personal/" aria-label="CalDAV collection URL">
