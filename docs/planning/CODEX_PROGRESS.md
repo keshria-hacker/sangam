@@ -5855,3 +5855,34 @@ before buffering (`iter_bounded_lines`; SSE + Ollama + NVIDIA),
 deeply nested JSON 422 not 500. Failing-first 12; new 14 passed.
 Record `docs/planning/phase14/P14-STRESS.md`. Counts 729/4/0,
 language held, flagged untouched, local only.
+## Phase 14 P14-CAPABILITY (2026-12-13, branch `p14-capability`, base `0f97c889`)
+
+Record: `docs/planning/phase14/P14-CAPABILITY.md`. Failing-first
+`tests/test_p14_capability.py` (6 tests, all failed before):
+(1) Diagram save-as-new — DECIDED no new persisted diagram entity
+(a saved diagram already is a versioned type=diagram artifact; a
+separate table would duplicate ownership/versions/export/search).
+Real gaps closed: `POST /artifacts/{id}/duplicate` (latest version
+as the copy's v1, type/language kept, "<title> copy" or given name,
+blank 422, history/manifest/render-check/share links do not carry
+over, owner-scoped 404; documents/sheets/slides/posters get it
+too) + Diagrams tab name field, Save updates the opened diagram
+(expected_version guard), Save as new, Open/Copy saved picker
+(template/import clears the opened link; brand-apply keeps it).
+Agent tools already cover save-as-new (create/list/get/update
+artifact); no new tool. (2) Research `q=` also matches report,
+learnings, sources. (3) Files `sort=name_desc` + Z-to-A option.
+(4) Memory PUT kind/scope with create-rule validation (owned
+project / visible chat / personal clears project; unknown values
+422, never coerced) + plain-language pickers in Settings.
+(5) Next verified gap: email draft search `GET /email/drafts?q=`
+(subject/body/recipients) + search box; never sends. Checked not
+gaps: file rename/move, quick-note copy/pin/search, calendar
+duplicate/search, email message search. Routes 1,302 -> 1,303
+(ARCHITECTURE row + drift pin in-batch). Verified: new 6 +
+P13-CAPABILITY + drift 14 passed; neighbours 77 passed (29 + 48;
+one combined run timed out at 540 s under parallel load, 36 dots
+no failures, discarded and re-run green); frontend 155/155;
+slop 0 FAIL / 1 WARN (deliberate); ruff clean on new tests
+(backend backlog pre-existing). Counts 729/4/0, i18n held,
+flagged untouched, local only, coordinator merges.

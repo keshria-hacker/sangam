@@ -65,7 +65,7 @@ from backend.research.pipeline_upgrade import (
 )
 from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import websearch
@@ -436,15 +436,21 @@ async def list_research_jobs(q: str = "", db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     """Recent jobs, newest first. P13-CAPABILITY: ``q`` searches the
     question text (case-insensitive, wildcards literal) before the
-    50-row cap, so an old job is findable by what it asked."""
+    50-row cap, so an old job is findable by what it asked.
+    P14-CAPABILITY: the report, learnings and sources match too —
+    people remember a finding or a source, not the exact question."""
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,
                             detail="Search text is too long (200 max)")
     query = select(ResearchJob).where(ResearchJob.user_id == _uid(user))
     if needle:
-        query = query.where(
-            ResearchJob.question.icontains(needle, autoescape=True))
+        query = query.where(or_(
+            ResearchJob.question.icontains(needle, autoescape=True),
+            ResearchJob.report_md.icontains(needle, autoescape=True),
+            ResearchJob.learnings_json.icontains(needle, autoescape=True),
+            ResearchJob.sources_json.icontains(needle, autoescape=True),
+        ))
     rows = (await db.scalars(query.order_by(
         ResearchJob.updated_at.desc(), ResearchJob.id).limit(50))).all()
     return {"jobs": [{"id": job.id, "question": job.question, "status": job.status} for job in rows]}

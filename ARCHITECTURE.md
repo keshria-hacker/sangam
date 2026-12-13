@@ -1823,7 +1823,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/memory/entities/extract` | Yes | LLM extraction + entity/relation upsert, heuristic fallback without a model (Batch 4); the response names the provider recipient (`recipient`, null on the heuristic fallback) (SG-0139) |
 | POST | `/api/memory/transcripts` | Yes | Store a verbatim transcript message, no cap (Batch 4) |
 | GET | `/api/memory/transcripts` | Yes | List transcripts, newest first (Batch 4) |
-| PUT | `/api/memory/{id}` | Yes | Update the supplied fields of a visible memory |
+| PUT | `/api/memory/{id}` | Yes | Update the supplied fields of a visible memory, including kind and scope (project scope needs an owned project, chat scope a visible chat; P14-CAPABILITY) |
 | POST | `/api/memory/reflect` | Yes | Read-only reflection over visible account memories and entity timelines, with 503 when unavailable |
 | POST | `/api/notebooks` | Yes | Create a notebook (Batch 4) |
 | GET | `/api/notebooks` | Yes | List notebooks (Batch 4) |
@@ -2116,6 +2116,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/artifacts` | Yes | Create artifact |
 | GET | `/api/artifacts/{id}` | Yes | Get artifact |
 | PUT | `/api/artifacts/{id}` | Yes | Update artifact (new version) |
+| POST | `/api/artifacts/{id}/duplicate` | Yes | Save-as-new copy of the latest version as its own version 1; type/language kept, history/manifest/share links do not carry over; owner-scoped 404 (P14-CAPABILITY — a saved diagram is an artifact, no separate diagram entity) |
 | DELETE | `/api/artifacts/{id}` | Yes | Delete artifact |
 | GET | `/api/artifacts/{id}/versions` | Yes | Version history |
 | GET | `/api/artifacts/{id}/diff` | Yes | Compare source from two saved revisions of the same artifact |
@@ -2454,7 +2455,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/research/search-provider` | Yes | Effective search provider and the account's web-search preference |
 | GET | `/api/research/source-plugins` | Yes | Registered research-source plugins with their status (Phase 3 P3-8; federated scholar MCP is a follow-up, listed as planned) |
 | POST | `/api/research/jobs` | Yes | Create a deep-research job (Batch 9) |
-| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account (`q=` searches the question, P13-CAPABILITY) |
+| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account (`q=` searches question, report, learnings and sources, P13/P14-CAPABILITY) |
 | GET | `/api/research/jobs/{id}` | Yes | Research job state (Batch 9) |
 | DELETE | `/api/research/jobs/{id}` | Yes | Delete own research job + ledger row (P13-CAPABILITY) |
 | POST | `/api/research/jobs/{id}/run` | Yes | Run a research job (Batch 9) |
@@ -2704,7 +2705,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | PUT | `/api/email/accounts/{account_id}` | Yes | Update email account (Phase 7 P7-9) |
 | POST | `/api/email/accounts/{account_id}/sync` | Yes | Sync email account (Phase 7 P7-9) |
 | POST | `/api/email/accounts/{account_id}/test` | Yes | Test email account (Phase 7 P7-9) |
-| GET | `/api/email/drafts` | Yes | List email drafts (Phase 7 P7-9) |
+| GET | `/api/email/drafts` | Yes | List email drafts; `q=` searches subject/body/recipients (Phase 7 P7-9, P14-CAPABILITY) |
 | POST | `/api/email/drafts` | Yes | Create email draft (Phase 7 P7-9) |
 | DELETE | `/api/email/drafts/{draft_id}` | Yes | Delete email draft (Phase 7 P7-9) |
 | PUT | `/api/email/drafts/{draft_id}` | Yes | Update email draft (Phase 7 P7-9) |
@@ -3349,12 +3350,13 @@ Phase 12 close was suite 6,411 passed-equivalent of 6,523,
 Phase 11 close 6,335 of 6,447, Phase 10 close 6,249 of 6,361)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1302 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1303 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
-(P13-CAPABILITY +2: research-job delete, draft duplicate), 0 stale; `/v1/*`
+(P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
+(P14-CAPABILITY +1: artifact duplicate/save-as-new), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **62 Alembic revisions** (single head
-`p13perf1a2b3`), **426 test files** (424 collectable), **155 frontend JS modules**,
+`p13perf1a2b3`), **427 test files** (425 collectable), **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema
 settings, 62 agent tools, 45 automation step types (46-entry

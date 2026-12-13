@@ -260,6 +260,13 @@ class MemoryUpdateIn(BaseModel):
     importance: float | None = Field(default=None, ge=0.0, le=1.0)
     room: str | None = Field(default=None, max_length=64)
     drawer: str | None = Field(default=None, max_length=64)
+    # P14-CAPABILITY: kind/scope are editable (they were create-only,
+    # so a mis-filed memory meant forget + re-teach). Literal types
+    # 422 unknown values instead of silently coercing them.
+    kind: Literal["episodic", "semantic", "procedural"] | None = None
+    scope: Literal["personal", "project", "chat"] | None = None
+    project_id: str | None = Field(default=None, max_length=32)
+    chat_id: str | None = Field(default=None, max_length=64)
 
 
 @router.put("/memory/{memory_id}")
@@ -273,8 +280,55 @@ async def update_memory_endpoint(
     create (P8-MEM-1) — this path used to bypass it, so a secret
     could be edited into a memory that create would have refused.
     Blank content is a 422, not a silent keep-the-old-text.
+
+    P14-CAPABILITY: kind and scope can change too. Scope is a
+    privacy boundary, so the create rules apply unchanged: project
+    scope needs a project the caller owns (else the same 404 as a
+    missing project), chat scope needs a chat the caller can see
+    (missing chat_id 422, invisible chat 404), and moving to
+    personal clears the project link. Nothing is widened silently:
+    the new scope is exactly the one the caller asked for.
     """
-    await require_visible_memory(db, user.id, memory_id)
+    current = await require_visible_memory(db, user.id, memory_id)
+    if payload.scope == "project":
+        project_id = payload.project_id or current.project_id
+        from sqlalchemy import select as _select
+
+        from ..models import Project
+
+        owned = await db.scalar(_select(Project.id).where(
+            Project.id == project_id, Project.user_id == user.id))
+        if not owned:
+            raise HTTPException(status_code=404, detail="Project not found")
+    if payload.scope == "chat" or payload.chat_id:
+        # A supplied chat_id is validated even without a scope
+        # change: pointing a memory at an invisible chat would make
+        # it unreachable, never a silent side effect.
+        chat_id = payload.chat_id or current.chat_id
+        if not chat_id:
+            raise HTTPException(
+                status_code=422,
+                detail="chat scope needs a chat_id")
+        from sqlalchemy import select as _select
+
+        from ..models import Chat
+
+        visible = await db.scalar(_select(Chat.id).where(
+            Chat.id == chat_id, Chat.visible_to(user.id)))
+        if not visible:
+            raise HTTPException(status_code=404, detail="Chat not found")
+    elif payload.project_id and payload.scope is None \
+            and current.scope == "project":
+        # Re-pointing a project memory at another project obeys the
+        # same ownership rule even when scope itself is unchanged.
+        from sqlalchemy import select as _select
+
+        from ..models import Project
+
+        owned = await db.scalar(_select(Project.id).where(
+            Project.id == payload.project_id, Project.user_id == user.id))
+        if not owned:
+            raise HTTPException(status_code=404, detail="Project not found")
     content = payload.content
     if content is not None:
         if not content.strip():
@@ -294,7 +348,9 @@ async def update_memory_endpoint(
         content = scan["redacted_text"]
     updated = await update_memory(
         memory_id, content=content, importance=payload.importance,
-        room=payload.room, drawer=payload.drawer)
+        room=payload.room, drawer=payload.drawer, kind=payload.kind,
+        scope=payload.scope, project_id=payload.project_id,
+        chat_id=payload.chat_id)
     if updated is None:
         raise HTTPException(status_code=500, detail="Could not update memory")
     return {
@@ -303,6 +359,7 @@ async def update_memory_endpoint(
         "chat_id": updated.chat_id, "access_count": updated.access_count,
         "created_at": updated.created_at.isoformat(),
         "room": updated.room, "drawer": updated.drawer,
+        "scope": updated.scope, "project_id": updated.project_id,
     }
 
 

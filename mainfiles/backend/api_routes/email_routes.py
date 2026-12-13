@@ -423,10 +423,25 @@ async def _make_draft(  # noqa: PLR0913 — draft fields
 
 
 @router.get("/email/drafts")
-async def list_email_drafts(db: AsyncSession = Depends(get_db),
+async def list_email_drafts(q: str = "", db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
-    rows = (await db.execute(select(EmailDraft).where(
-        EmailDraft.user_id == user.id).order_by(
+    """P14-CAPABILITY: ``q`` searches subject, body and recipients
+    (case-insensitive, wildcards literal) — drafts had no search at
+    all, so an old draft meant scrolling the whole list. Searching
+    never sends anything."""
+    needle = q.strip()
+    if len(needle) > 200:
+        raise HTTPException(status_code=422,
+                            detail="Search text is too long (200 max)")
+    stmt = select(EmailDraft).where(EmailDraft.user_id == user.id)
+    if needle:
+        stmt = stmt.where(or_(
+            EmailDraft.subject.icontains(needle, autoescape=True),
+            EmailDraft.body.icontains(needle, autoescape=True),
+            EmailDraft.to_json.icontains(needle, autoescape=True),
+            EmailDraft.cc_json.icontains(needle, autoescape=True),
+        ))
+    rows = (await db.execute(stmt.order_by(
         EmailDraft.updated_at.desc()))).scalars().all()
     return {"drafts": [draft_out(d) for d in rows]}
 

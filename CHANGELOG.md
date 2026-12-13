@@ -109,6 +109,15 @@
   lines are bounded before buffering; deeply nested JSON is an
   honest 422 instead of a 500. Counts stay 729/4/0; language held;
   local only.
+### Phase 14 — P14-CAPABILITY capability leftovers (2026-12-13; base `0f97c889`)
+
+- Diagram save-as-new without a new diagram entity (decided: a saved
+  diagram already is a versioned artifact): artifact duplicate
+  endpoint + named Save/Save-as-new/Open/Copy in the Diagrams tab.
+  Research search matches report/learnings/sources; files gain
+  name Z-to-A sort; memory edit changes kind/scope with the create
+  privacy rules; email drafts gain search. Routes 1,302 -> 1,303.
+  Counts stay 729/4/0; language held; flagged untouched; local only.
 
 ### Phase 13 — Milestone verification (2026-12-13; complete)
 

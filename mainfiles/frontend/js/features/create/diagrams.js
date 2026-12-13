@@ -12,7 +12,7 @@
  * checkable (accent count, node count, label length, title). Overlap and
  * clipping checks are visual. Import is best-effort (see backend).
  */
-import { apiGet, apiPost } from '../../shared/http.js';
+import { apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -187,7 +187,19 @@ export async function renderDiagramsSection(bodyEl) {
             <div data-diag-tweaks></div>
           </div>
           <div class="diagrams-editor-actions">
+            <input type="text" class="provider-key-input" data-diag-name
+              placeholder="Diagram name, e.g. Checkout flow" aria-label="Diagram name" maxlength="200">
+          </div>
+          <div class="diagrams-editor-actions">
+            <select class="provider-key-input" data-diag-saved aria-label="Saved diagrams">
+              <option value="">Open a saved diagram…</option>
+            </select>
+            <button class="btn-secondary btn-sm" type="button" data-diag-open>Open</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-copy>Copy</button>
+          </div>
+          <div class="diagrams-editor-actions">
             <button class="btn-primary btn-sm" type="button" data-diag-save>Save diagram</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-save-as-new>Save as new</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
@@ -215,6 +227,13 @@ export async function renderDiagramsSection(bodyEl) {
   const brandAccent = brandForm.querySelector('[data-diag-brand-accent]');
   const brandCreate = brandForm.querySelector('[data-diag-brand-create]');
   let savedSource = '';
+  // P14-CAPABILITY: the saved diagram being edited, if any. Save
+  // updates it (a new version); Save as new always starts a fresh
+  // saved diagram. Before this, every Save created another
+  // indistinguishable "My diagram" and none could be reopened here.
+  let openedId = null;
+  let openedTitle = '';
+  let openedVersion = null;
   let savedBrand = JSON.stringify(['', '']);
   let sourceRevision = 0;
   let brandRevision = 0;
@@ -285,19 +304,102 @@ export async function renderDiagramsSection(bodyEl) {
     if (!from || !to) { showToast({ type: 'info', title: 'Type both box names first' }); return; }
     appendLine(`${nodeId(from)}[${from}] --> ${nodeId(to)}[${to}]`);
   });
-  bodyEl.querySelector('[data-diag-save]').addEventListener('click', async (e) => {
-    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); return; }
-    const saveBtn = e.currentTarget;
-    saveBtn.disabled = true;
+  const nameInput = bodyEl.querySelector('[data-diag-name]');
+  const savedSel = bodyEl.querySelector('[data-diag-saved]');
+
+  async function refreshSaved() {
     try {
-      await post('/artifacts', { title: 'My diagram', type: 'diagram', content: editor.value });
+      const data = await (await apiGet('/artifacts?type=diagram&limit=50')).json();
+      if (!bodyEl.isConnected) return;
+      const previous = savedSel.value;
+      savedSel.innerHTML = '<option value="">Open a saved diagram…</option>'
+        + (data.artifacts || []).map((a) =>
+          `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('');
+      if ([...savedSel.options].some((o) => o.value === previous)) {
+        savedSel.value = previous;
+      }
+    } catch { /* Saved list unavailable; making diagrams still works. */ }
+  }
+
+  async function saveDiagram(asNew, btn) {
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); return; }
+    let name = nameInput.value.trim() || openedTitle || 'Untitled diagram';
+    if (asNew && openedId && name === openedTitle) name = `${name} copy`;
+    btn.disabled = true;
+    try {
+      if (!asNew && openedId) {
+        const data = await (await apiPut(`/artifacts/${encodeURIComponent(openedId)}`, {
+          title: name, content: editor.value,
+          ...(openedVersion ? { expected_version: openedVersion } : {}),
+        })).json();
+        openedVersion = data.version || openedVersion;
+      } else {
+        const data = await post('/artifacts',
+          { title: name, type: 'diagram', content: editor.value });
+        openedId = data.id;
+        openedVersion = data.version || 1;
+      }
+      openedTitle = name;
+      nameInput.value = name;
       savedSource = editor.value; syncSource();
-      showToast({ type: 'success', title: 'Diagram saved', message: 'Find it in Create → Documents and Work → Saved outputs.' });
+      showToast({ type: 'success',
+        title: asNew ? 'Saved as a new diagram' : 'Diagram saved',
+        message: 'Find it under "Open a saved diagram" here, and in Create → Documents.' });
+      await refreshSaved();
+      if (openedId) savedSel.value = openedId;
     } catch (err) {
       showToast({ type: 'error', title: 'Could not save diagram', message: err?.message || String(err) });
-    } finally { saveBtn.disabled = false; }
+    } finally { btn.disabled = false; }
+  }
+  bodyEl.querySelector('[data-diag-save]').addEventListener('click',
+    (e) => { void saveDiagram(false, e.currentTarget); });
+  bodyEl.querySelector('[data-diag-save-as-new]').addEventListener('click',
+    (e) => { void saveDiagram(true, e.currentTarget); });
+
+  bodyEl.querySelector('[data-diag-open]').addEventListener('click', async (e) => {
+    const id = savedSel.value;
+    if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); return; }
+    if (!(await confirmReplace())) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const data = await (await apiGet(`/artifacts/${encodeURIComponent(id)}`)).json();
+      if (!bodyEl.isConnected) return;
+      replaceSource(data.content || '');
+      openedId = data.id;
+      openedTitle = data.title || '';
+      openedVersion = data.version || null;
+      nameInput.value = openedTitle;
+      savedSource = editor.value; syncSource();
+      showToast({ type: 'success', title: `Opened "${openedTitle}"` });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not open diagram', message: err?.message || String(err) });
+    } finally { btn.disabled = false; }
   });
-  function replaceSource(value) {
+
+  bodyEl.querySelector('[data-diag-copy]').addEventListener('click', async (e) => {
+    const id = savedSel.value;
+    if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); return; }
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      // Copy the saved diagram as-is; the editor is untouched.
+      const copy = await post(`/artifacts/${encodeURIComponent(id)}/duplicate`, {});
+      showToast({ type: 'success', title: `Copied as "${copy.title}"`,
+        message: 'Open the copy to edit it. Nothing here changed.' });
+      await refreshSaved();
+      savedSel.value = copy.id;
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not copy diagram', message: err?.message || String(err) });
+    } finally { btn.disabled = false; }
+  });
+
+  function replaceSource(value, keepOpened = false) {
+    if (!keepOpened) {
+      openedId = null;
+      openedTitle = '';
+      openedVersion = null;
+    }
     editor.value = value;
     sourceChanged();
   }
@@ -468,7 +570,7 @@ export async function renderDiagramsSection(bodyEl) {
     try {
       const data = await post('/diagrams/brands/apply', { template: editor.value, brand_id: brandId });
       if (!bodyEl.isConnected || revision !== sourceRevision) return;
-      replaceSource(data.mermaid || editor.value);
+      replaceSource(data.mermaid || editor.value, true);
       showToast({ type: 'success', title: 'Brand applied' });
     } catch (err) {
       if (bodyEl.isConnected && revision === sourceRevision) {
@@ -617,7 +719,7 @@ export async function renderDiagramsSection(bodyEl) {
     }).catch(() => { /* Tweaks panel unavailable; preview works without it. */ });
   }
 
-  await Promise.all([renderCatalogue(), renderIrTypes(), refreshBrands().catch(() => {
+  await Promise.all([renderCatalogue(), renderIrTypes(), refreshSaved(), refreshBrands().catch(() => {
     if (bodyEl.isConnected) showToast({ type: 'error', title: 'Could not load brands' });
   })]);
 }

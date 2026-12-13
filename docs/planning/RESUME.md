@@ -6632,3 +6632,26 @@ batches. Counts 729/4/0, i18n held, flagged untouched, local only.
   JSON 422 instead of 500. Failing-first 12, new tests 14 passed.
   Record: `docs/planning/phase14/P14-STRESS.md`. Counts 729/4/0,
   language held, flagged untouched, local only, no push.
+- **Phase 14 P14-CAPABILITY (2026-12-13, branch `p14-capability`,
+  base `0f97c889`):** recorded capability leftovers closed, no-AI
+  first. Diagram save-as-new DECIDED: no new persisted diagram
+  entity — a saved diagram already is a versioned artifact
+  (type=diagram); the gaps were behaviour (every Save made another
+  indistinguishable "My diagram", no name/reopen/copy). Closed with
+  `POST /artifacts/{id}/duplicate` (latest version as copy's v1,
+  history/manifest/share links do not carry over, owner 404) +
+  Diagrams tab name field, Save updates the opened diagram,
+  Save as new, Open/Copy saved picker. Research search now matches
+  report/learnings/sources, not question only. Files sort gains
+  `name_desc` (Z to A). Memory edit changes kind/scope (project
+  scope needs owned project 404, chat scope needs visible chat,
+  personal clears project link; plain Fact/Event/How-to +
+  Everywhere/One project pickers in Settings). Next verified gap:
+  email drafts had no search — `GET /email/drafts?q=` subject/body/
+  recipients + search box (never sends). Routes 1,302 -> 1,303
+  (row + drift pin in-batch). Record:
+  `docs/planning/phase14/P14-CAPABILITY.md`. Counts 729/4/0, i18n
+  held, flagged untouched, local only, coordinator merges.
+  Leftovers: saved-diagram picker 50 most recent; moving a memory
+  into a chosen chat from Settings not offered (backend accepts a
+  visible chat_id).

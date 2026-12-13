@@ -30,6 +30,7 @@ export async function renderFilesWorkspace(body) {
             <option value="newest">Newest first</option>
             <option value="oldest">Oldest first</option>
             <option value="name">Name (A to Z)</option>
+            <option value="name_desc">Name (Z to A)</option>
             <option value="largest">Largest first</option>
             <option value="smallest">Smallest first</option>
           </select>

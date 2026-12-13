@@ -262,6 +262,49 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
     return {"id": art.id, "version": ver.version}
 
 
+class ArtifactDuplicateIn(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/artifacts/{artifact_id}/duplicate", status_code=201)
+async def duplicate_artifact(artifact_id: str,
+                             payload: ArtifactDuplicateIn | None = None,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """P14-CAPABILITY save-as-new. DECIDED (recorded in
+    docs/planning/phase14/P14-CAPABILITY.md): no separate persisted
+    diagram entity — a saved diagram already is a versioned artifact
+    (type=diagram), so save-as-new is artifact duplication, which
+    documents/sheets/slides/posters get for free too. The copy
+    carries the LATEST version's content as its own version 1, keeps
+    type/language, and is titled "<title> copy" unless a name is
+    given (blank name 422). Version history, reproduce manifest,
+    render-check verdict and share links do NOT carry over — the
+    copy is a new document, not a second handle on the old one.
+    Another account's artifact is the same 404 as a missing one."""
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    title = (payload.title if payload else None)
+    if title is not None:
+        title = title.strip()
+        if not title:
+            raise HTTPException(
+                status_code=422, detail="Give the copy a name, or leave "
+                                       "the name out for '<title> copy'.")
+    else:
+        title = f"{art.title} copy"[:200]
+    latest = (await db.execute(
+        _artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
+    copy, ver = stage_artifact(db, user.id, ArtifactIn(
+        title=title, type=art.type,
+        content=latest.content if latest else "",
+        language=art.language))
+    await db.commit()
+    return {"id": copy.id, "title": copy.title, "type": copy.type,
+            "version": ver.version}
+
+
 class ChartRowIn(BaseModel):
     label: str = Field(min_length=1, max_length=160)
     value: float
