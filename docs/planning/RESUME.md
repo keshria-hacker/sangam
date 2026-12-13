@@ -7146,3 +7146,50 @@ with no card (never faked steps); very long runs can truncate the
 recorded steps_json past the plan step, in which case decide
 honestly 404s; no live-model or browser probe in this batch
 (mock/fixture evidence only).
+## Phase 17 P17-EXTRACT structured web extraction (2026-12-14; branch `phase17/extract`, base `4be7255a`)
+
+Deferred in P16-REF, now built local + provider-free. Credit A128
+(firecrawl mechanism idea only, AGPL-3.0 upstream, no code/API/
+branding; THIRD_PARTY_NOTICES row added).
+`backend/web_extract.py`: stdlib HTML parsing — main-content
+selection (article/main scoring, boilerplate/hidden removal),
+Markdown (headings, emphasis, links, images, lists, quotes, code,
+tables), headings outline, links/images/tables, metadata
+(author/published/description/site/language/canonical), word count,
+reading time. Fetching reuses the existing SSRF machinery only:
+`ingest_url.resolve_url` + `pinned_stream` for page, robots.txt and
+every redirect hop (max 3, each re-validated + robots-checked via
+`crawl_job.robots_allowed`, fail-open on robots fetch only), shared
+2 MB mid-stream cap + `http_fetch_timeout`. Honest failures with
+plain language + stable kinds: paywall, js_only, empty, blocked,
+robots, not_found, rate_limited, unsupported_type, too_large,
+private/invalid — never invented content.
+Three surfaces: (1) UI — Knowledge > Files > Add from URL gains
+"Read page" preview (title, meta line, outline, clean text as text
+not markup) + "Save to Knowledge"; existing Add page flow kept.
+(2) Agent tool `extract_web_page` (read-only, allow-tier, owner
+required, Markdown capped 12k with truncation stated) — 64 tools.
+(3) Automation step `web_extract` / "Read a web page" (Do group,
+catalogue + keywords + canvas default) — 46 step types / 47-entry
+catalogue. Route `POST /knowledge/extract` (+1 = 1,308 routes;
+`save:true` stores Markdown owner-scoped, deduped by slug against
+the caller's own copy only, indexed). Pins moved honestly (routes,
+tools x6 files + audit counts, step types, palette counts,
+candidates 72). Counts 729/4/0; i18n held; flagged untouched;
+local only, no push, coordinator merges.
+Evidence: `tests/test_p17_extract.py` 15 tests (fixtures + fake
+fetch seam, no live network: structured article, boilerplate
+removal, base-href, paywall/JS/empty errors, robots, redirect,
+status mapping, plain text, private refusal, route preview/save/
+dedupe/owner-scope, tool + automation step). Neighbours: p17 +
+palette + result-schemas + docs-drift 29 passed; permission-matrix
++ capability + graph-canvas + phase2 + p9/p10-agent first run
+91 passed / 7 failed (6 `/dev/shm` disk-full artifacts from
+parallel batches + 1 genuine audit-count pin, fixed), rerun of the
+failed files 38 passed; opt6 palette pin + p17 green. JS
+`node --check` clean on 3 changed files; ruff clean on new module
++ tests. Leftovers: no JS rendering (JS-only pages fail honestly —
+browser-driver extraction is a possible later batch); save
+refetches the page (preview content is never trusted from the
+client); live-network leg unexercised (no live fetch in tests by
+design).

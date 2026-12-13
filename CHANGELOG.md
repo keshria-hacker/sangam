@@ -52,6 +52,21 @@
   do-not-do items. Decisions are owner-scoped, apply exactly once,
   and are recorded on the run. Routes 1,307 -> 1,308
   (`POST /api/code-agent/plan/decide`). Counts 729/4/0; local only.
+### Phase 17 — P17-EXTRACT structured web extraction (2026-12-14)
+
+- Paste a link, read the page cleanly: title, main text as
+  Markdown, headings outline, links, images, tables, author/date/
+  description where the page states them, word count and reading
+  time — local and provider-free (stdlib parsing over Sangam's
+  SSRF-pinned, robots-respecting fetcher; redirects re-validated
+  per hop, 2 MB cap). Knowledge > Files > Add from URL gains
+  "Read page" preview + "Save to Knowledge" (owner-scoped,
+  deduped, indexed). Any model can use the read-only
+  `extract_web_page` agent tool (64 tools); automations gain the
+  "Read a web page" step (46 step types / 47-entry catalogue).
+  Routes 1,308. Paywalled, JavaScript-only, blocked or
+  robots-disallowed pages fail in plain language — never invented
+  content. Counts 729/4/0; i18n held; local only, no push.
 
 ### Phase 16 COMPLETE (2026-12-14)
 

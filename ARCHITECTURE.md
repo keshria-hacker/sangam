@@ -1873,6 +1873,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/knowledge/retrieve` | Yes | Hybrid retrieval over documents (Phase 2) |
 | GET | `/api/knowledge/documents/{file_id}/structure` | Yes | Parsed document structure: sections + elements with `belongs_to` chains, table interpretations, LaTeX equations, image nodes with caption status (Phase 3 P3-25) |
 | POST | `/api/knowledge/ingest-url` | Yes | Ingest a public page as a document (Phase 2) |
+| POST | `/api/knowledge/extract` | Yes | Read one public page as clean structured content (title, Markdown, headings, links, images, tables, metadata); `save:true` stores it owner-scoped in Knowledge (P17-EXTRACT) |
 | POST | `/api/workflows` | Yes | Create a DAG workflow (Phase 3) |
 | POST | `/api/workflows/preview` | Yes | Validate a draft workflow and list nodes in execution order |
 | GET | `/api/workflows` | Yes | List workflows (Phase 3) |
@@ -3364,13 +3365,15 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P16-LEFTOVERS +1: owner-only media delete) → 1307
 (P16-CAPABILITY +1: local media-edit capabilities) → 1308
 (P17-PLAN +1: inline plan annotation decide), 0 stale; `/v1/*`
+(P17-EXTRACT +1: structured web page read), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **63 Alembic revisions** (single head
 `p15perf1a2b3`), **446 test files** (444 collectable), **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 135 schema
-settings, 63 agent tools, 45 automation step types (46-entry
-catalogue), 20 artwork images / 68 variants, first-load text wire
+settings, 64 agent tools (P17-EXTRACT extract_web_page), 46 automation
+step types (47-entry catalogue, P17 web_extract), 20 artwork images /
+68 variants, first-load text wire
 451,896 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,

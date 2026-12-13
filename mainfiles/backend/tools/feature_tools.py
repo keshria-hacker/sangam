@@ -911,6 +911,64 @@ edit_photo_tool = ToolDefinition(
     requires_confirmation=True)
 
 
+async def extract_web_page_handler(url: str) -> dict[str, Any]:
+    """Read one public web page as clean structured content
+    (P17-EXTRACT): title, Markdown, headings, links, images, tables,
+    metadata, word count, reading time. Local and provider-free;
+    the fetch is SSRF-pinned and robots-respecting. Read-only —
+    nothing is saved; a paywalled or JavaScript-only page is an
+    honest error, never invented content. Markdown is capped for
+    the model's context with the truncation stated."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not (url or "").strip():
+        return {"error": "url is required"}
+    from ..web_extract import ExtractError, extract_url
+
+    try:
+        result = await extract_url(url.strip())
+    except ExtractError as exc:
+        return {"error": str(exc), "kind": exc.kind}
+    markdown = result["markdown"]
+    truncated = result["truncated"] or len(markdown) > 12000
+    return {
+        "ok": True,
+        "url": result["url"],
+        "title": result["title"],
+        "markdown": markdown[:12000],
+        "headings": result["headings"][:50],
+        "links": result["links"][:30],
+        "images": result["images"][:20],
+        "tables": result["tables"][:5],
+        "metadata": result["metadata"],
+        "word_count": result["word_count"],
+        "reading_time_minutes": result["reading_time_minutes"],
+        "truncated": truncated,
+    }
+
+
+extract_web_page_tool = ToolDefinition(
+    name="extract_web_page",
+    description=(
+        "Read one public web page and return its clean structured "
+        "content: title, main text as Markdown, headings outline, "
+        "links, images, tables, author/date/description where the "
+        "page states them, word count and reading time. Use it when "
+        "the user gives a link or asks what a page says. Local and "
+        "free; private addresses are refused and robots.txt is "
+        "respected. A paywalled or JavaScript-only page returns an "
+        "honest error instead of invented content. Read-only: "
+        "nothing is saved."),
+    parameters={"type": "object", "properties": {
+        "url": {"type": "string", "maxLength": 2048,
+                "description": "The public http(s) page address to read"}},
+        "required": ["url"], "additionalProperties": False},
+    handler=extract_web_page_handler, capabilities=["web_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
 async def publish_artifact_handler(artifact_id: str,
                                    expires_in_hours: int = 168) -> dict[str, Any]:
     owner_id = _owner()
@@ -1588,4 +1646,6 @@ FEATURE_TOOLS = [
     create_task_tool, update_task_status_tool,
     # P16-LEFTOVERS: local photo finishing live via a tool.
     edit_photo_tool,
+    # P17-EXTRACT: structured web page reading live via a tool.
+    extract_web_page_tool,
 ]

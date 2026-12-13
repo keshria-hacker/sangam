@@ -978,7 +978,7 @@ def test_tool_surface_minimalism_check():
     # (ask-tier, original kept, undo deletes the copy; email still
     # has no send tool). Reviewed.
     names = set(default_registry.names())
-    assert len(names) == 63
+    assert len(names) == 64
     assert set(CHAT_AGENT_TOOLS) <= names
     assert set(CODE_AGENT_TOOLS) <= names
     assert set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS) <= names

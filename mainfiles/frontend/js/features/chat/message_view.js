@@ -434,6 +434,7 @@ const TOOL_ACTIVITY = {
   create_task: ['Adding your task', 'home'],
   update_task_status: ['Updating your task', 'home'],
   edit_photo: ['Editing your photo', 'create.image'],
+  extract_web_page: ['Reading that web page', 'knowledge.files'],
 };
 
 export function toolActivityLabel(name) {
@@ -508,6 +509,8 @@ export function toolResultCard(toolCall) {
       return card('Speech saved to your media');
     case 'edit_photo':
       return card('Edited photo saved — original unchanged');
+    case 'extract_web_page':
+      return card(data.title ? `Read: ${data.title}` : 'Read that web page');
     case 'email_create_draft':
       return card('Email draft saved — review and send it yourself');
     // P10-AGENT result cards.

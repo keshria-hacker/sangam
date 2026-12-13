@@ -451,6 +451,9 @@ def test_docs_table_matches_live_routes():
     # (local no-AI editing) — merged pin 1306 -> 1307, row added too.
     # P17-PLAN: +1 route — POST /api/code-agent/plan/decide (inline
     # plan annotation) — pin 1307 -> 1308, row added too.
+    # P17-EXTRACT: +1 route — POST /api/knowledge/extract
+    # (structured web page read, optional owner-scoped save) —
+    # pin 1307 -> 1308, row added too.
     assert len(live) == 1308, f"expected 1308 live routes, found {len(live)}"
     assert len(table) == 1308, f"expected 1308 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"

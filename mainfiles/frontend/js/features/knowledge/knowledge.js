@@ -188,12 +188,14 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe" aria-hidden="true"></i> Add from URL</h3>
-        <p class="settings-hint">Add a public web page to your knowledge. Private addresses are refused.</p>
+        <p class="settings-hint">Read a public web page as clean text first, then save it to your knowledge if it is useful. Private addresses are refused.</p>
         <form class="kn-mem-controls" id="knIngestForm">
           <input type="url" id="knIngestUrl" class="provider-key-input flex-1" placeholder="https://example.com/article" aria-label="Web page address to add" required>
+          <button type="button" class="btn-secondary" id="knExtractBtn">Read page</button>
           <button type="submit" class="btn-secondary" id="knIngestBtn">Add page</button>
         </form>
         <div id="knIngestStatus" class="settings-hint" role="status"></div>
+        <div id="knExtractPreview"></div>
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe" aria-hidden="true"></i> Crawl a site into Knowledge</h3>
@@ -2209,14 +2211,85 @@ async function retrieveDocuments(bodyEl) {
   }
 }
 
-/** Phase 2 remainder: ingest a public page as a document. */
+/** Phase 2 remainder: ingest a public page as a document.
+ * P17-EXTRACT: "Read page" previews the clean structured result
+ * (title, outline, text, counts) before anything is saved; the
+ * preview's Save button stores it in Knowledge. Errors are the
+ * backend's plain-language reasons (paywall, JavaScript-only,
+ * blocked) — never a fake preview. */
 function wirePageIngestion(bodyEl) {
   const form = bodyEl.querySelector('#knIngestForm');
   const input = form.querySelector('#knIngestUrl');
   const button = form.querySelector('#knIngestBtn');
+  const readButton = form.querySelector('#knExtractBtn');
   const status = bodyEl.querySelector('#knIngestStatus');
+  const preview = bodyEl.querySelector('#knExtractPreview');
   const updateDraft = () => setWorkspaceDraftStatus(form, Boolean(input.value.trim()));
   input.addEventListener('input', updateDraft);
+  readButton?.addEventListener('click', async () => {
+    const url = input.value.trim();
+    if (readButton.disabled || !url) {
+      if (!url) status.textContent = 'Paste a web page address first.';
+      return;
+    }
+    readButton.disabled = true;
+    status.textContent = 'Reading page…';
+    try {
+      const data = await (await apiFetch('/knowledge/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      })).json();
+      if (!form.isConnected) return;
+      status.textContent = '';
+      const meta = data.metadata || {};
+      const metaBits = [meta.author, meta.published ? String(meta.published).slice(0, 10) : '',
+        `${data.word_count} words`, `about ${data.reading_time_minutes} min to read`,
+        `${(data.links || []).length} links`, `${(data.images || []).length} images`,
+        `${(data.tables || []).length} tables`].filter(Boolean);
+      const outline = (data.headings || []).slice(0, 30)
+        .map((h) => `<li>${escapeHtml(h.text)}</li>`).join('');
+      preview.innerHTML = `<div class="kn-extract-preview">
+          <h4>${escapeHtml(data.title || 'Untitled page')}</h4>
+          <p class="settings-hint">${escapeHtml(metaBits.join(' · '))}</p>
+          ${meta.description ? `<p class="settings-hint">${escapeHtml(meta.description)}</p>` : ''}
+          ${outline ? `<ul class="kn-extract-outline">${outline}</ul>` : ''}
+          <p class="kn-extract-text"></p>
+          <button type="button" class="btn-secondary" id="knExtractSaveBtn">Save to Knowledge</button>
+        </div>`;
+      // Page text goes in as text, never markup.
+      preview.querySelector('.kn-extract-text').textContent = data.markdown || '';
+      const saveButton = preview.querySelector('#knExtractSaveBtn');
+      saveButton.addEventListener('click', async () => {
+        if (saveButton.disabled) return;
+        saveButton.disabled = true;
+        status.textContent = 'Saving page…';
+        try {
+          const saved = await (await apiFetch('/knowledge/extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, save: true }),
+          })).json();
+          if (!form.isConnected) return;
+          showToast({ type: 'success', title: 'Page saved' });
+          status.textContent = saved.saved?.deduped
+            ? 'This page is already in your knowledge.'
+            : `Added ${saved.saved?.filename || 'the page'} to your knowledge.`;
+          if (input.value.trim() === url) input.value = '';
+          updateDraft();
+          loadGraph(bodyEl);
+        } catch (err) {
+          if (form.isConnected) status.textContent = `Could not save that page: ${err?.message || String(err)}`;
+        } finally {
+          saveButton.disabled = false;
+        }
+      });
+    } catch (err) {
+      if (form.isConnected) status.textContent = `Could not read that page: ${err?.message || String(err)}`;
+    } finally {
+      readButton.disabled = false;
+    }
+  });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const url = input.value.trim();
