@@ -5,7 +5,7 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
-### Phase 10 — Existence depth + automation/agent depth + cold start (2026-12-13; in progress)
+### Phase 10 — Existence depth + automation/agent depth + cold start (2026-12-13; complete)
 
 Wave 1 merged shape (HEAD `13fd0ac4`, measured): 1,300 `/api` routes,
 110 route modules, 180 tables, 61 Alembic revisions, 403 test files,
@@ -14,12 +14,24 @@ Wave 1 merged shape (HEAD `13fd0ac4`, measured): 1,300 `/api` routes,
 are branch-base counts. Counts stay 729/4/0; i18n held; flagged
 decisions (voice cloning/FaceSwap/own-app analytics/OS tweaking) not built.
 
+- **P10-MILESTONE:** full-suite verification in reconciled sections
+  (6,361 tests: raw 6,214 passed / 28 failed / 7 errors / 112
+  skipped; 13 split-run artifacts proven standalone; 15 genuine
+  failures + 7 errors fixed — agent tool stickiness so the loop
+  guardrail sees repeated calls, gateway caller-tools pass-through
+  for Responses/Gemini/Ollama inbound, complete 44-type node
+  catalogue, measured pin re-bases, harness fixes) → 6,249
+  passed-equivalent / 0 genuine remaining. Smoke 154/0/1, workspace
+  tabs 368, fresh-DB 31/31, Chromium sweep 51/51 desktop + 8/8
+  mobile with 0 page errors. **Phase 10 complete.** Counts stay
+  729/4/0; i18n held; flagged decisions untouched; local only.
+
 - **P10-STRESS:** stress/edge + everything-functional sweep over the new surfaces — formula bombs (`=9^9^9`, concat doubling, deep nesting) are honest `#VALUE!` cells in both engines; XLSX zip bombs and oversized CSVs refused without silent truncation; poster PNG layer-pixel budget; markdown-deck/PPTX and PDF-image export bounds; workflow bundle scrubbing covers URL/header/JSON-body credentials; agent artifact create/update validates sheet/slides/poster like HTTP and locks before versioning; tool-schema bounds enforced; directive flood capped. Two-account owner probes + save-concurrency verified; headless sweep clicked 154 controls with 0 page errors. Counts stay 729/4/0.
-### Phase 10 — UI perfection round 3 (2026-12-13; in progress)
+### Phase 10 — UI perfection round 3 (2026-12-13; complete)
 
 - **P10-UI:** fresh-eyes audit of every surface (desktop + mobile, empty + filled + error + keyboard). Fixed a missing CSS brace that had trapped Calendar/Email styles inside a mobile query since Phase 7 (desktop calendar grid collapsed), overlapping Automations header/empty text, centred briefing checkboxes, duplicate sub-tab headings, and too-small tap targets; plain names first on Saved outputs and Extensions (exact names kept), poster/sheet intros de-duplicated, poster canvas first on phones. Counts stay 729/4/0.
 
-### Phase 10 — Existence depth (2026-12-13; in progress)
+### Phase 10 — Existence depth (2026-12-13; complete)
 
 - **P10-SHEET:** spreadsheet grid + formulas — editable grid in Create › Documents (keyboard navigation, copy/paste, fill handle and fill down/right, insert/delete rows and columns with formulas following, column widths), a safe formula engine (SUM/AVERAGE/MIN/MAX/COUNT/IF/ROUND and more, cross-sheet references, honest error values, no code evaluation), number/currency (₹)/percent/date formats, multiple sheets, undo, and CSV/Excel import + export round-trip (Excel keeps real formulas). Older CSV spreadsheets open as workbooks. Works fully without AI. Counts stay 729/4/0.
 - **P10-AGENT:** agent-live coverage + reliability — 48→62 tools (all artifact types incl. spreadsheet/slides/chart/react/figure, get/update/delete existing work, automation on/off, projects/goals/tasks; +2 routes DELETE goal/task for real Undo, 1,296 routes); approval-gate consistency (every delete + automation on/off waits for Allow, like publish/spend; email still no send tool); weaker-model robustness (malformed directive/argument repair, compact fallback instruction, one bounded repair round, retry-teaching validation errors, id-tools offered with list companion); undo descriptor for every mutating tool (delete/restore/honest cannot-undo) + elapsed progress on long runs; tool-necessity eval +16 cases (94). Mock/fixture evidence only, no live-provider claim. Counts 729/4/0.

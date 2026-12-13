@@ -5414,3 +5414,18 @@ canvas-first, Delete demoted, shortcut hint size. Neighbour pin
 drift (5, proven on base) corrected. Tests: new 6 failing-first →
 pass, UI neighbours 25 pass, P10 neighbours 61+14 pass, slop
 0 FAIL/1 WARN, frontend 155/155. Counts 729/4/0, local only.
+## Phase 10 milestone + COMPLETE (2026-12-13, branch `p10-milestone`)
+
+Suite reconciled 12 sections + browser-live standalone: raw 6,214
+passed / 28 failed / 7 errors / 112 skipped = 6,361 collect-only.
+13 artifacts proven standalone; 15 genuine + 7 errors fixed in
+P10-FIX-1/2/3 (`25d2263b`/`eab71b99`/`5fe26330`: tool stickiness,
+gateway tools pass-through, node catalogue 44, pin re-bases,
+settings order, audit regen, harness loops/locators) and
+delta-verified (201 + ref4 10 passed) → **6,249 passed-equivalent /
+0 genuine / 112 skipped**. Smoke 154/0/1, tabs 368, slop 0 FAIL/1
+WARN, gates 7, fresh-DB 31/31, frontend 155/155, sweep 51/51+8/8
+0 errors. Shape: 1,300 routes, 110 modules, 180 tables, Alembic 61,
+155 JS, 403 test files, 29 tabs, Settings 12×33, 62 tools, 44 step
+types. Counts 729/4/0, Partials stay, i18n held, flagged untouched,
+local only, coordinator merges.

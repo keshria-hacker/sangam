@@ -6136,3 +6136,56 @@ bigger design call), Library Skills/Reference stay dense developer
 catalogues by design, chat background artwork is busy under text
 (owner's empty-background default is a settings choice, not changed
 here), template-create dialog previews raw CSV for sheets.
+## Phase 10 — MILESTONE verification + COMPLETE (2026-12-13; branch `p10-milestone`, base `ba1e571d`)
+
+Full isolated suite reconciled in sections: 403 collectable test
+files dealt interleaved into 12 sections (sg0654/sg0655 browser-live
+files run standalone — they hang in-section on TestClient loop state,
+37 passed alone; section 9 split in two after /dev/shm filled, its
+first attempt discarded as disk-full-invalid). Raw total **6,214
+passed / 28 failed / 7 errors / 112 skipped = 6,361**, exactly the
+collect-only count. Every failing file re-run standalone: **13
+split-run artifacts proven** (mock-registry family: batch4, sg0139×3,
+advisor, ref11×2, p3_28, p7_11, p7_9; browser-judge, p8_big1,
+opt3). **15 genuine failures + 7 errors, all fixed failing-first**
+in P10-FIX-1/2/3 (`25d2263b`, `eab71b99`, `5fe26330`): tool
+stickiness in the agent loop (per-turn re-ranking crowded out the
+in-use tool and starved the loop-trip guardrail), gateway
+Responses/Gemini/Ollama inbound now passes caller tools through
+(pre-existing drop), dev-QA node catalogue completed to all 44 step
+types, fin4/accent/gzip pins re-based with measured values, settings
+theme option order aligned paper-first, duplication audit
+regenerated, ref4 welcome-Begin + p7-13 TestClient-loop harness
+fixes, smoke/tabs harness locators follow P10-UI plain names + the
+29th (poster) tab, saved-outputs type filter lists all 12 artifact
+types. Delta verification: genuine-fix files 201 passed + ref4
+10 passed. **Effective reconciled suite: 6,249 passed-equivalent /
+0 genuine failures remaining / 112 skipped.** No single green
+full-suite run is claimed.
+
+Browser/API milestone checks: app smoke **154 PASS / 0 FAIL /
+1 SKIP**, workspace tabs **368 PASS** (exit 0), design-slop
+**0 FAIL / 1 WARN** (SLOP-07 deliberate), gates **7 passed**,
+fresh-DB walkthrough **31/31 PASS**, frontend **155/155 parse +
+link**, `--check-arch` OK, data-filled Chromium sweep **51/51
+desktop + 8/8 mobile, 0 page errors, 0 API 5xx** (screenshots
+internal only).
+
+- **Phase 10 COMPLETE (2026-12-13)**: existence gaps closed by hand
+  without AI (poster canvas, spreadsheet grid + formulas, drag slide
+  editor), automation depth (44 step types, retries, error branches,
+  run-history inspection), agent-live 62 tools with undo + approval
+  consistency, UI round 3, cold-start import −19%, stress/docs.
+  Counts **729/4/0**; the 4 Partials stay Partial (SG-0095,
+  SG-0184, SG-0189, SG-0676); i18n expansion held by owner; flagged
+  decisions (voice cloning/FaceSwap/own-app analytics/OS tweaking)
+  untouched; local only, no push; coordinator merges. Final shape:
+  1,300 `/api` routes, 110 route modules, 180 tables, Alembic 61,
+  155 frontend JS, 403 collectable test files (405 incl. extras),
+  29 feature tabs, Work 11, Create 10, Knowledge 12, Library 5,
+  Settings 12×33, 133 schema settings, 62 agent tools, 44 automation
+  step types. Honest leftovers: live legs unexercised (real
+  providers/phone/mailbox/engines, no keys/device); browser-live
+  tests hang in-section (standalone-green, recorded above);
+  white-box/black-box verification and push still gated on
+  Abhishek's approval.
