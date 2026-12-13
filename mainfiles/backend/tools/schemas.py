@@ -1,6 +1,7 @@
 """Tool schema definitions and validation."""
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable
 from typing import Any
@@ -169,8 +170,10 @@ def tool_definition_to_anthropic_tool(definition: ToolDefinition) -> dict[str, A
 # P10-AGENT weaker-model argument repair.
 #
 # Small/local models routinely emit almost-right arguments: numbers as
-# strings ("5"), booleans as "true", a single value where a list is
-# expected, enum values with wrong case, and invented extra keys that
+# strings ("5"), booleans as "true"/1/"on", a single value where a list
+# is expected, JSON-stringified lists/objects, nested objects with the
+# same mistakes, argument names with wrong case, null optionals, enum
+# values with wrong case/spacing, and invented extra keys that
 # additionalProperties=False then rejects wholesale. Repair coerces
 # only unambiguous cases and drops unknown keys, reporting every
 # change; anything ambiguous is left untouched for validation to
@@ -179,16 +182,29 @@ def tool_definition_to_anthropic_tool(definition: ToolDefinition) -> dict[str, A
 # a value's meaning.
 # ---------------------------------------------------------------------------
 
-def _coerce_value(  # noqa: PLR0912 — one branch per JSON type
+def _enum_match(schema: dict[str, Any], value: str) -> str | None:
+    """Enum option matching ignoring case and space/hyphen/underscore
+    spelling ("In Progress" -> "in_progress"), else None."""
+    def norm(text: str) -> str:
+        return "".join(ch for ch in text.strip().lower()
+                       if ch.isalnum())
+    wanted = norm(value)
+    return next((option for option in schema.get("enum") or []
+                 if isinstance(option, str) and norm(option) == wanted),
+                None)
+
+
+def _coerce_value(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per JSON type
         schema: dict[str, Any], value: Any) -> tuple[Any, str | None]:
     """(value, repair-note-or-None) for one argument."""
     schema_type = schema.get("type")
     if schema_type == "integer" and isinstance(value, str):
+        cleaned = value.strip().replace(",", "")
         try:
-            return int(value.strip()), "string to integer"
+            return int(cleaned), "string to integer"
         except ValueError:
             try:
-                as_float = float(value.strip())
+                as_float = float(cleaned)
             except ValueError:
                 return value, None
             if as_float.is_integer():
@@ -199,28 +215,48 @@ def _coerce_value(  # noqa: PLR0912 — one branch per JSON type
         return int(value), "number to integer"
     if schema_type == "number" and isinstance(value, str):
         try:
-            return float(value.strip()), "string to number"
+            return float(value.strip().replace(",", "")), "string to number"
         except ValueError:
             return value, None
     if schema_type == "boolean" and isinstance(value, str):
         lowered = value.strip().lower()
-        if lowered in ("true", "yes", "1"):
+        if lowered in ("true", "yes", "1", "on"):
             return True, "string to boolean"
-        if lowered in ("false", "no", "0"):
+        if lowered in ("false", "no", "0", "off"):
             return False, "string to boolean"
         return value, None
+    if schema_type == "boolean" and isinstance(value, int) \
+            and not isinstance(value, bool) and value in (0, 1):
+        return bool(value), "0/1 to boolean"
     if schema_type == "string" and isinstance(value, (int, float)) \
             and not isinstance(value, bool):
         return str(value), "number to string"
     if schema_type == "string" and isinstance(value, str) \
             and "enum" in schema and value not in schema["enum"]:
-        match = next((option for option in schema["enum"]
-                      if isinstance(option, str)
-                      and option.lower() == value.strip().lower()), None)
+        match = _enum_match(schema, value)
         if match is not None:
-            return match, "enum case corrected"
+            return match, "enum spelling corrected"
         return value, None
+    if schema_type == "array" and isinstance(value, str):
+        # A JSON-stringified list is unambiguous; a plain string is
+        # wrapped (never comma-split — an item may contain a comma).
+        text = value.strip()
+        if text.startswith("["):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, list):
+                items = schema.get("items") or {}
+                return ([_coerce_value(items, item)[0]
+                         for item in parsed],
+                        "JSON string to list")
+        items = schema.get("items") or {}
+        coerced, _ = _coerce_value(items, value)
+        return [coerced], "single value wrapped in a list"
     if schema_type == "array" and not isinstance(value, list):
+        if value is None:
+            return value, None  # null is not a one-item list
         items = schema.get("items") or {}
         coerced, _ = _coerce_value(items, value)
         return [coerced], "single value wrapped in a list"
@@ -232,28 +268,66 @@ def _coerce_value(  # noqa: PLR0912 — one branch per JSON type
             out.append(coerced)
             changed = changed or note is not None
         return out, ("list items coerced" if changed else None)
+    if schema_type == "object" and isinstance(value, str):
+        text = value.strip()
+        if text.startswith("{"):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict):
+                repaired, _notes = repair_tool_arguments(schema, parsed)
+                return repaired, "JSON string to object"
+        return value, None
+    if schema_type == "object" and isinstance(value, dict):
+        # Nested objects get the same repair as top-level arguments.
+        repaired, notes = repair_tool_arguments(schema, value)
+        return repaired, ("nested object repaired" if notes else None)
     return value, None
 
 
 def repair_tool_arguments(
         parameters: dict[str, Any],
         arguments: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """Repair unambiguous argument mistakes; return (args, notes)."""
+    """Repair unambiguous argument mistakes; return (args, notes).
+
+    P11-AUTO-AGENT additions: an argument name with the wrong case
+    (``Title`` for ``title``) is renamed, not dropped — dropping a
+    required argument the model plainly supplied wasted the round;
+    a null optional argument is dropped (models emit nulls for
+    "not provided"); nested objects and JSON-stringified
+    arrays/objects are repaired like top-level ones. A null required
+    argument and anything ambiguous stay untouched for validation
+    to reject honestly.
+    """
     if not isinstance(arguments, dict):
         return {}, ["arguments were not an object"]
     properties = parameters.get("properties") or {}
+    required = set(parameters.get("required") or [])
     strict = parameters.get("additionalProperties") is False
+    by_lower = {name.lower(): name for name in properties}
     repaired: dict[str, Any] = {}
     notes: list[str] = []
     for key, value in arguments.items():
-        if key not in properties:
+        name = key
+        if key not in properties and isinstance(key, str) \
+                and key.lower() in by_lower:
+            name = by_lower[key.lower()]
+            if name in arguments:
+                notes.append(f"dropped duplicate argument {key!r}")
+                continue
+            notes.append(f"argument {key!r} renamed to {name!r}")
+        if name not in properties:
             if strict:
                 notes.append(f"dropped unknown argument {key!r}")
                 continue
             repaired[key] = value
             continue
-        coerced, note = _coerce_value(properties[key], value)
-        repaired[key] = coerced
+        if value is None and name not in required:
+            notes.append(f"{name}: null optional argument dropped")
+            continue
+        coerced, note = _coerce_value(properties[name], value)
+        repaired[name] = coerced
         if note:
-            notes.append(f"{key}: {note}")
+            notes.append(f"{name}: {note}")
     return repaired, notes

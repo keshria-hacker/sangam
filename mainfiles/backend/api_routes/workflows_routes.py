@@ -68,7 +68,8 @@ from ..workflows import (
 from .common import public_router, router
 
 #: All run statuses (used to validate the ?status= filter).
-RUN_STATUSES = {"pending", "running", "succeeded", "failed",
+RUN_STATUSES = {"pending", "running", "succeeded",
+                "succeeded_with_errors", "failed",
                 "awaiting_input", "paused", "cancelled", "interrupted"}
 
 
@@ -564,11 +565,26 @@ async def run_workflow(workflow_id: str, payload: RunIn,
     Returns 202 with the run row immediately — a slow node never
     blocks the response — and the run completes in the background;
     poll ``GET /workflows/{id}/runs/{run_id}`` (or the Activity feed)
-    for live status. An idempotency key that matches a finished run
+    for live status. An idempotency key that matches a finished or in-flight run
     returns that run without re-executing.
     """
     wf = await _get_owned_workflow(db, user, workflow_id)
     definition = _definition_of(wf)
+    # P11-AUTO-AGENT: idempotency first — a replay (including one
+    # still running) returns the existing run; it must neither
+    # execute twice nor 429 against the daily cap it already used.
+    if payload.idempotency_key:
+        existing = (await db.execute(
+            select(WorkflowRun).where(
+                WorkflowRun.workflow_id == wf.id,
+                WorkflowRun.idempotency_key == payload.idempotency_key,
+                WorkflowRun.status.in_(
+                    ["succeeded", "succeeded_with_errors", "failed",
+                     "running", "paused", "awaiting_input"]),
+            )
+        )).scalars().first()
+        if existing:
+            return _run_out(existing, definition)
     cap = (definition.get("settings") or {}).get("max_runs_per_day")
     if isinstance(cap, int) and cap > 0:
         from sqlalchemy import func as _func
@@ -584,16 +600,6 @@ async def run_workflow(workflow_id: str, payload: RunIn,
                 status_code=429,
                 detail=f"This automation already ran {count} time(s) "
                        f"today (its daily cap is {cap}).")
-    if payload.idempotency_key:
-        existing = (await db.execute(
-            select(WorkflowRun).where(
-                WorkflowRun.workflow_id == wf.id,
-                WorkflowRun.idempotency_key == payload.idempotency_key,
-                WorkflowRun.status.in_(["succeeded", "failed"]),
-            )
-        )).scalars().first()
-        if existing:
-            return _run_out(existing, definition)
     run = await _queue_background_run(
         db, wf, payload.input, background_tasks, user,
         idempotency_key=payload.idempotency_key)
@@ -904,7 +910,8 @@ async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(ge
         "Pause requested; takes effect at the next node boundary.")
     await db.commit()
     await db.refresh(run)
-    if run.status in ("succeeded", "failed", "cancelled", "interrupted"):
+    if run.status in ("succeeded", "succeeded_with_errors", "failed",
+                      "cancelled", "interrupted"):
         clear_workflow_run_controls(run.id)
         raise HTTPException(
             status_code=409,
@@ -938,7 +945,8 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
         "Cancel requested; takes effect at the next node boundary.")
     await db.commit()
     await db.refresh(run)
-    if run.status in ("succeeded", "failed", "interrupted"):
+    if run.status in ("succeeded", "succeeded_with_errors", "failed",
+                      "interrupted"):
         clear_workflow_run_controls(run.id)
         raise HTTPException(
             status_code=409,
