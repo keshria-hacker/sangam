@@ -353,3 +353,52 @@ export function unlockBodyScroll() {
     document.body.style.overflow = '';
   }
 }
+
+/**
+ * P15-UI8: a repeated card wall (skill-card buttons, template grids,
+ * saved-prompt actions) is ONE Tab stop, not one per card — the same
+ * pattern the switch list (P13-UI6) and Extensions card links
+ * (P14-UI7) already use, shared so every wall behaves identically.
+ * Arrow keys move within the group (Right/Down forward, Left/Up
+ * back), Home/End jump, Enter/Space still activate the focused
+ * control, and every control stays clickable. Clicking or focusing a
+ * control makes it the Tab stop, so Tab returns there. Hidden
+ * (filtered-out) and disabled controls never join the group; call
+ * again after re-rendering or filtering to re-sync.
+ */
+const _rovingGroups = new WeakMap();
+export function syncRovingTabStops(container, selector, preferred) {
+  if (!container) return;
+  const items = () => [...container.querySelectorAll(selector)]
+    .filter((el) => !el.disabled && el.getClientRects().length > 0);
+  const list = items();
+  if (!list.length) return;
+  const active = preferred && list.includes(preferred) ? preferred : list[0];
+  list.forEach((el) => { el.tabIndex = el === active ? 0 : -1; });
+  let wired = _rovingGroups.get(container);
+  if (!wired) { wired = new Set(); _rovingGroups.set(container, wired); }
+  if (wired.has(selector)) return;
+  wired.add(selector);
+  container.addEventListener('keydown', (e) => {
+    const current = e.target.closest?.(selector);
+    if (!current || !container.contains(current)) return;
+    const group = items();
+    const index = group.indexOf(current);
+    if (index < 0) return;
+    const target = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? group[index + 1]
+      : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? group[index - 1]
+      : e.key === 'Home' ? group[0]
+      : e.key === 'End' ? group.at(-1)
+      : null;
+    if (!target) return;
+    e.preventDefault();
+    syncRovingTabStops(container, selector, target);
+    target.focus();
+  });
+  container.addEventListener('focusin', (e) => {
+    const current = e.target.closest?.(selector);
+    if (current && container.contains(current)) {
+      syncRovingTabStops(container, selector, current);
+    }
+  });
+}

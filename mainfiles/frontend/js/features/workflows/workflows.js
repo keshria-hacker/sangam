@@ -13,7 +13,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] workflows.js loaded');
@@ -309,6 +309,7 @@ async function loadTemplates(bodyEl) {
         <p class="settings-hint">${escapeHtml(t.category || 'Starters')} · ${(t.definition.nodes || []).length} steps · ${t.needs_ai ? 'needs a model' : 'works without AI'}${t.definition.subgraphs ? ' · subgraph' : ''}</p>
         <button class="btn-secondary btn-sm" type="button" data-template="${escapeHtml(t.id)}" aria-label="Use template: ${escapeHtml(t.name)}">Use template</button>
       </div>`).join('') || '<p class="settings-hint">No templates available.</p>';
+    syncRovingTabStops(box, '[data-template]');
     box.querySelectorAll('[data-template]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
