@@ -6285,7 +6285,7 @@ def verify_settings_memory_browser(page, url):
     assert page.evaluate('memorySearches[3].query') == 'retry me'
     page.evaluate("memorySearches[3].finish('Recovered search')")
     expect(host.get_by_text('Recovered search')).to_be_visible()
-    forget = host.get_by_role('button', name='Forget this memory')
+    forget = host.get_by_role('button', name='Forget memory: Recovered search')
     forget.click()
     expect(forget).to_be_disabled()
     tidy = host.get_by_role('button', name='Tidy up')
@@ -14690,7 +14690,7 @@ def verify_scheduled_briefings(page, url):
         expect(deliveries).to_contain_text('Briefing: Morning brief')
         print('PASS: a briefing automation lists its deliveries with an open-chat action')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations/auto-1/run')):
-            card.get_by_role('button', name='Run now').click()
+            card.get_by_role('button', name='Run automation Morning brief now').click()
         print('PASS: Run now delivers a scheduled briefing')
         root.get_by_role('button', name='New automation').click()
         form = root.locator('#autoForm')
