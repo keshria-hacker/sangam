@@ -2312,7 +2312,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/image/describe` | Yes | Describe an image via a vision chat model; 503 with no model (Batch 7) |
 | POST | `/api/image/analyze` | Yes | Deterministic local image analysis (P1 vision cluster, SG-0688/0689/0694): format, dimensions, brightness, contrast, dominant colours, EXIF subset, plus optional DOM UI inventory, diagram validation, chart CSV preview; facts about pixels only, never a description of what the image depicts |
 | POST | `/api/image/caption` | Yes | Caption one image via the configured vision model; returns the P3-25 node shape, `awaiting_vision_model` when no model is configured (Phase 3 P3-27) |
-| POST | `/api/image/edit` | Yes | Instruction-driven local image editing (P1 vision cluster, SG-0692): rotate/flip/grayscale/crop/resize via Pillow, no engine; unmapped instructions are 422 (general instruction-driven editing is provider-dependent) |
+| POST | `/api/image/edit` | Yes | Instruction-driven local image editing (P1 vision cluster, SG-0692): rotate/flip/grayscale/crop/resize plus P15-CREATIVE local finishing (brightness/contrast/colour/sharpness ±%, blur, aspect crop, convert jpg/png/webp, EXIF orientation, 40MP bound) via Pillow, no engine; unmapped instructions are 422 (general instruction-driven editing is provider-dependent) |
 | GET | `/api/code-graph/find-code` | Yes | symbol-search layer-style code search, lexical + PageRank re-rank (Deep-read Wave-2) |
 | GET | `/api/code-graph/file-api` | Yes | File-scoped code API (Deep-read Wave-2) |
 | GET | `/api/code-graph/find-all` | Yes | Find all symbols matching a pattern (Deep-read Wave-2) |

@@ -9,13 +9,14 @@ tree (so the user sees they exist) but never previewed or diffed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
-import sys
-import tempfile
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -137,7 +138,14 @@ def file_preview(root: Path, rel: str) -> dict[str, Any]:
         raise WorkspaceError("secret-like files are never previewed")
     if not target.is_file():
         raise WorkspaceError(f"not a file: {rel}")
-    raw = target.read_bytes()[: MAX_PREVIEW_CHARS * 2]
+    # Hash only files small enough to edit here anyway (write cap is
+    # 500k chars); a huge file previews truncated and cannot be saved
+    # over from the editor, so it needs no stale-save proof.
+    size = target.stat().st_size
+    full = target.read_bytes() if size <= 2_000_000 else None
+    raw = (full if full is not None
+           else target.read_bytes()[: MAX_PREVIEW_CHARS * 2])[
+        : MAX_PREVIEW_CHARS * 2]
     if b"\x00" in raw[:8192]:
         return {"path": rel, "binary": True, "content": "",
                 "size": target.stat().st_size}
@@ -146,7 +154,11 @@ def file_preview(root: Path, rel: str) -> dict[str, Any]:
             "content": text[:MAX_PREVIEW_CHARS],
             "truncated": len(text) > MAX_PREVIEW_CHARS,
             "size": target.stat().st_size,
-            "lines": text.count("\n") + (1 if text else 0)}
+            "lines": text.count("\n") + (1 if text else 0),
+            # P15-CREATIVE: lets the editor prove the file has not
+            # changed since it was opened before overwriting it.
+            "sha256": (hashlib.sha256(full).hexdigest()
+                       if full is not None else None)}
 
 
 # ---------------------------------------------------------------- typed git
@@ -517,8 +529,16 @@ MAX_RUN_OUTPUT_CHARS = 20_000
 RUNNABLE = {".py": "python", ".js": "javascript", ".mjs": "javascript"}
 
 
-def write_workspace_file(root: Path, rel: str, content: str) -> dict[str, Any]:
-    """Create or overwrite a text file inside the workspace (atomic)."""
+def write_workspace_file(root: Path, rel: str, content: str,
+                         expected_sha256: str | None = None) -> dict[str, Any]:
+    """Create or overwrite a text file inside the workspace (atomic).
+
+    P15-CREATIVE stale-save guard: when the caller passes the sha256
+    it saw on open, a file changed since then (another tab, the agent,
+    an external editor) is refused instead of silently overwritten —
+    the caller's text stays in the editor to copy or re-open against.
+    No expectation (new file / older caller) keeps the old behaviour.
+    """
     target = resolve_contained(root, rel)
     if target == Path(root).resolve():
         raise WorkspaceError("give the file a name, e.g. hello.py")
@@ -530,6 +550,14 @@ def write_workspace_file(root: Path, rel: str, content: str) -> dict[str, Any]:
         raise WorkspaceError("file is too large to save here (500,000 characters max)")
     if "\x00" in (content or ""):
         raise WorkspaceError("only text files can be edited here")
+    if expected_sha256 and target.is_file():
+        current = hashlib.sha256(target.read_bytes()).hexdigest()
+        if current != expected_sha256:
+            raise WorkspaceError(
+                "this file changed since you opened it, so saving would "
+                "overwrite the newer version. Your text is still here — "
+                "copy it, re-open the file to see the current version, "
+                "then save again.")
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".sangam-edit-")
     try:
@@ -543,7 +571,9 @@ def write_workspace_file(root: Path, rel: str, content: str) -> dict[str, Any]:
             pass
         raise
     return {"path": rel_of(root, target), "size": target.stat().st_size,
-            "lines": (content or "").count("\n") + (1 if content else 0)}
+            "lines": (content or "").count("\n") + (1 if content else 0),
+            "sha256": hashlib.sha256(
+                (content or "").encode("utf-8")).hexdigest()}
 
 
 def run_workspace_file(root: Path, rel: str, timeout: float = 15.0) -> dict[str, Any]:

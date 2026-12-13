@@ -6045,3 +6045,32 @@ flagged untouched, local only, coordinator merges. Record:
 search tail past 1,000 matching series not pageable (total exact);
 Settings memory list first-30 (Chroma post-filter paging recorded,
 not faked).
+
+## Phase 15 P15-CREATIVE (2026-12-13, branch `p15-creative`, base `d799a663`)
+
+Local creative finishing, no-AI first. Photo: instruction vocabulary
+gains brighter/darker, more/less contrast, vivid colour, sharpen,
+blur a little, brightness/contrast/colour/sharpness ±N% (-90..+200),
+crop to square/16:9, convert to jpg/png/webp with quality (JPG
+flattens clear areas on white, stated; PNG/WebP keep transparency;
+saved-file extension now matches mime, webp included); EXIF
+orientation applied (phone photos upright); alpha flattened on
+white not black; 40MP bound on source + resize (resize was
+unbounded). Plain buttons added. Voice studio: spoken audio
+downloadable (extension from returned type), transcript editable +
+Copy + Download .txt. Video subtitles: SRT/VTT/ASS download buttons
+(panel promised export, showed text only, ASS hidden). Poster:
+Ctrl+D duplicates selected layer. Human coding: stale-save guard —
+preview/write carry sha256, saving over a file changed since open
+refuses with plain recovery copy (no expectation = old behaviour).
+Audit verdicts: poster (undo/redo/templates/place/duplicate/export
+already daily-driver), diagrams (save-as-new P14, export/lint/brands
+present), video generation + voice engines provider/device-bound,
+not faked. Tests: `tests/test_p15_creative.py` 7, failing-first
+7/7 -> 7/7; neighbours vision+p9-exist+p8-media1 45 passed,
+p12-poster+batch7+batch11 49 passed; frontend 155/155 parse+link;
+ruff new tests clean, touched backend 18 vs 20 baseline. No new
+route/tool/table; counts 729/4/0; i18n held; flagged (voice
+cloning/FaceSwap/own-app analytics/OS tweaking) untouched; local
+only. Record: `docs/planning/phase15/P15-CREATIVE.md`.
+

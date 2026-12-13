@@ -494,7 +494,8 @@ def _save_op_images(results, method: str, owner_id: str, *,  # noqa: PLR0913 —
                        if source_bytes else None))
     attachments = []
     for i, img in enumerate(results):
-        ext = "png" if "png" in img.mime_type else "jpg"
+        ext = {"image/png": "png", "image/webp": "webp"}.get(
+            img.mime_type, "jpg")
         attachments.append(save_media_file(
             img.data, f"op_{i + 1}.{ext}", img.mime_type,
             owner_id=owner_id, recipe=recipe))
@@ -748,7 +749,10 @@ async def edit_image_endpoint(payload: ImageEditIn, current_user=Depends(get_cur
     """Instruction-driven local image editing (D-VIS-3).
 
     The instruction maps to one Pillow op — rotate N degrees, flip
-    horizontal/vertical, black and white, crop to WxH, resize to WxH.
+    horizontal/vertical, black and white, crop to WxH / 16:9 / square,
+    resize to WxH, brighter/darker, more contrast, vivid colour,
+    sharpen, blur a little, brightness/contrast/colour/sharpness ±N%,
+    convert to jpg/png/webp (P15-CREATIVE). EXIF orientation applied.
     Anything else is a 422: general instruction-driven editing needs a
     generation provider and is never faked locally.
     """

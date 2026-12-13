@@ -220,6 +220,9 @@ async function renderCodeAgentView(bodyEl) {
   // person writing code expects.
   let caHumanSaved = humanCode.value;
   let caHumanTruncatedPath = '';
+  // P15-CREATIVE stale-save guard: remember the opened file's hash so
+  // saving refuses to overwrite a version changed since opening.
+  let caHumanOpened = { path: '', sha256: null };
   const caHumanDirty = () => humanCode.value !== caHumanSaved;
   const caHumanTruncated = () => caHumanTruncatedPath !== ''
     && humanPath.value.trim() === caHumanTruncatedPath;
@@ -261,6 +264,7 @@ async function renderCodeAgentView(bodyEl) {
       if (data.binary) throw new Error('That is a binary file — it cannot be edited here.');
       humanCode.value = data.content || '';
       caHumanSaved = humanCode.value;
+      caHumanOpened = { path: humanPath.value.trim(), sha256: data.sha256 || null };
       caHumanTruncatedPath = data.truncated ? humanPath.value.trim() : '';
       humanStatus.textContent = data.truncated
         ? `Opened ${data.path} — first part only (file is large). Saving is blocked so the rest is not lost; change the file name to save this part as a copy.`
@@ -272,9 +276,14 @@ async function renderCodeAgentView(bodyEl) {
       throw new Error('this file was opened truncated — saving would '
         + 'delete the rest. Change the file name to save a copy instead.');
     }
-    const data = await humanJson('/code-agent/workspace/file',
-      { path: humanPath.value.trim(), content: humanCode.value });
+    const savePath = humanPath.value.trim();
+    const data = await humanJson('/code-agent/workspace/file', {
+      path: savePath, content: humanCode.value,
+      ...(caHumanOpened.path === savePath && caHumanOpened.sha256
+        ? { expected_sha256: caHumanOpened.sha256 } : {}),
+    });
     caHumanSaved = humanCode.value;
+    caHumanOpened = { path: savePath, sha256: data.sha256 || null };
     humanStatus.textContent = `Saved ${data.path} (${data.lines} lines).`;
     return data;
   };
@@ -689,6 +698,7 @@ async function renderCodeAgentView(bodyEl) {
                 humanPath.value = entry.path;
                 humanCode.value = preview.content || '';
                 caHumanSaved = humanCode.value;
+                caHumanOpened = { path: entry.path, sha256: preview.sha256 || null };
                 caHumanTruncatedPath = preview.truncated ? entry.path : '';
                 humanStatus.textContent = preview.truncated
                   ? `Opened ${entry.path} — first part only (file is large). Saving is blocked so the rest is not lost.`
