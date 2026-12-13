@@ -104,7 +104,10 @@ def test_chalk_backgrounds_lazy_and_optional():
     for art_id in ("scene-lotus-dawn", "scene-diya", "scene-peacock-feather",
                    "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan",
                    "scene-marigold-bells", "scene-yamuna-flute",
-                   "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram"):
+                   "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram",
+                   # P11-ART additions (pinned in detail by test_p11_artwork).
+                   "god-vishnu", "god-shiv", "god-ganesh", "god-durga",
+                   "god-lakshmi"):
         assert art_id in manifest
         for width in (320, 768):
             assert (FE / "assets" / "welcome" / f"{art_id}-{width}.webp").is_file()

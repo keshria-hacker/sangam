@@ -740,7 +740,7 @@ export async function renderPosterSection(bodyEl) {
   artworkBox.innerHTML = ARTWORK.map((art) => `
     <button type="button" class="poster-artwork" data-poster-art="${escapeHtml(art.id)}"
             title="${escapeHtml(art.label)}">
-      <img src="${artworkUrl(art.id, 320)}" alt="" loading="lazy" decoding="async">
+      <img src="${artworkUrl(art.id, 320)}" alt="${escapeHtml(art.label)} — hand-drawn chalk artwork" loading="lazy" decoding="async">
       <span>${escapeHtml(art.label)}</span>
     </button>`).join('');
   artworkBox.querySelectorAll('[data-poster-art]').forEach((btn) => {

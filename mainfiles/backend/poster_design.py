@@ -71,6 +71,7 @@ ARTWORK_IDS = frozenset({
     "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan",
     "scene-marigold-bells", "scene-yamuna-flute",
     "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram",
+    "god-vishnu", "god-shiv", "god-ganesh", "god-durga", "god-lakshmi",
 })
 
 FONT_ROLES = ("display", "body", "serif", "mono")
