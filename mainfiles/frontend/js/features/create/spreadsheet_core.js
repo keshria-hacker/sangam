@@ -917,20 +917,19 @@ export function sortRange(wb, sheetIdx, rangeText, keyCol,
   };
   const rows = [];
   for (let r = first; r <= b.row; r += 1) rows.push(r);
-  const ordered = [...rows].sort((x, y) => {
+  // Stable in both directions: descending inverts the comparison,
+  // never the list, so equal keys keep their original order and
+  // blanks stay last either way (mirrors backend sort_range).
+  const finalOrder = [...rows].sort((x, y) => {
     if (isBlank(x) !== isBlank(y)) return isBlank(x) ? 1 : -1;
     const kx = sortKeyOf(values[makeRef(x, keyCol)]);
     const ky = sortKeyOf(values[makeRef(y, keyCol)]);
     for (let i = 0; i < 3; i += 1) {
-      if (kx[i] < ky[i]) return -1;
-      if (kx[i] > ky[i]) return 1;
+      if (kx[i] < ky[i]) return descending ? 1 : -1;
+      if (kx[i] > ky[i]) return descending ? -1 : 1;
     }
     return x - y;
   });
-  const finalOrder = descending
-    ? [...ordered.filter((r) => !isBlank(r)).reverse(),
-      ...ordered.filter(isBlank)]
-    : ordered;
   const rowMap = new Map(finalOrder.map((old, i) => [old, first + i]));
   if (rows.every((r) => rowMap.get(r) === r)) return book;
   const movedCells = {};
@@ -948,10 +947,18 @@ export function sortRange(wb, sheetIdx, rangeText, keyCol,
     return rowMap.has(row) && col >= a.col && col <= b.col
       ? `${m[1]}${m[2]}${m[3]}${rowMap.get(row)}` : ref;
   };
-  const pattern = /"(?:[^"]|"")*"|'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!|(\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})|(\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()/g;
+  // A sheet qualifier is part of the reference: =Other!A2 must never
+  // follow this sheet's sort; =Main!A2 on Main follows like a bare ref.
+  const pattern = /"(?:[^"]|"")*"|('(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?(\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})|('(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?(\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()/g;
   Object.values(sheet.cells).forEach((cell) => {
     if (!cell.v.startsWith('=')) return;
-    cell.v = cell.v.replace(pattern, (whole, span, ref) => {
+    cell.v = cell.v.replace(pattern, (whole, spanSheet, span, refSheet, ref) => {
+      const qualifier = spanSheet || refSheet || '';
+      if (qualifier) {
+        let name = qualifier.slice(0, -1);
+        if (name.startsWith("'")) name = name.slice(1, -1).replace(/''/g, "'");
+        if (name.toLowerCase() !== sheet.name.toLowerCase()) return whole;
+      }
       if (span) {
         const [x, y] = span.split(':');
         const pa = parseRef(x); const pb = parseRef(y);
@@ -959,11 +966,11 @@ export function sortRange(wb, sheetIdx, rangeText, keyCol,
           && rowMap.has(pa.row) && rowMap.has(pb.row)) {
           const lo = Math.min(rowMap.get(pa.row), rowMap.get(pb.row));
           const hi = Math.max(rowMap.get(pa.row), rowMap.get(pb.row));
-          if (hi - lo === Math.abs(pb.row - pa.row)) return span;
+          if (hi - lo === Math.abs(pb.row - pa.row)) return whole;
         }
-        return `${follow(x)}:${follow(y)}`;
+        return `${qualifier}${follow(x)}:${follow(y)}`;
       }
-      return ref ? follow(ref) : whole;
+      return ref ? qualifier + follow(ref) : whole;
     });
   });
   return normalizeWorkbook(book);

@@ -998,7 +998,11 @@ const PALETTE_RECENT_MAX = 6;
 function paletteRecentTypes() {
   try {
     const raw = JSON.parse(localStorage.getItem(PALETTE_RECENT_KEY) || '[]');
-    return Array.isArray(raw) ? raw.filter((t) => typeof t === 'string') : [];
+    if (!Array.isArray(raw)) return [];
+    // Tampered/oversized storage must not duplicate rows or make the
+    // palette walk an unbounded list on every render.
+    return [...new Set(raw.filter((t) => typeof t === 'string'))]
+      .slice(0, PALETTE_RECENT_MAX);
   } catch { return []; }
 }
 
@@ -1011,7 +1015,10 @@ function paletteRememberType(type) {
 }
 
 function paletteMatches(entry, query) {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  // Cap the query: a pasted megabyte must not become 100k search
+  // terms re-checked against every step on every keystroke.
+  const terms = query.slice(0, 80).toLowerCase().split(/\s+/)
+    .filter(Boolean).slice(0, 8);
   if (!terms.length) return true;
   const haystack = [entry.label, entry.description, entry.type, entry.category,
     ...(entry.keywords || [])].join(' ').toLowerCase();
@@ -1146,7 +1153,7 @@ async function openCanvas(bodyEl, workflowId) {
     const searching = Boolean(paletteQuery.trim());
     if (!groups.length) {
       return `<div class="wf-palette-empty">
-        <p>No step matches “${escapeHtml(paletteQuery.trim())}”.</p>
+        <p>No step matches “${escapeHtml(paletteQuery.trim().slice(0, 80))}”.</p>
         <p class="settings-hint">Try a plainer word — like email, file, wait or picture — or clear the search to see every step.</p>
         <button class="btn-secondary" type="button" id="wfPaletteClear">Clear search</button>
       </div>`;
@@ -1185,7 +1192,7 @@ async function openCanvas(bodyEl, workflowId) {
       </div>
       <input type="search" id="wfPaletteSearch" class="provider-key-input wf-palette-search"
         placeholder="Search steps — try email, file, wait…" aria-label="Search steps"
-        autocomplete="off" value="${escapeHtml(paletteQuery)}">
+        autocomplete="off" maxlength="80" value="${escapeHtml(paletteQuery)}">
       <p class="settings-hint wf-palette-status" id="wfPaletteStatus" role="status">${escapeHtml(paletteStatusText())}</p>
       <div id="wfPaletteGroups">${paletteGroupsHtml()}</div>
     </div>`;
