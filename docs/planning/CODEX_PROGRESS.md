@@ -6335,7 +6335,7 @@ untouched; local only, no push.
 
 Branch `phase17/extract` (base `4be7255a`), local only, no push.
 Built the P16-REF-deferred structured extraction, local and
-provider-free, credit A128 (mechanism idea only, no branding):
+provider-free, credit A129 (renumbered at merge; mechanism idea only, no branding):
 `backend/web_extract.py` (stdlib parser; main-content Markdown +
 headings/links/images/tables/metadata/word-count/reading-time;
 SSRF-pinned + robots-respecting fetch reused from `ingest_url`/

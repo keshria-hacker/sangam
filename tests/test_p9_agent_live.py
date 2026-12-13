@@ -138,8 +138,7 @@ def test_feature_tools_registered_everywhere():
 
     names = set(registry.list_all())
     assert names >= NEW_TOOLS
-    assert len(names) == 64  # 28 + P9 20 + P10 14 + P16 edit_photo + P17 extract_web_page
-    assert len(names) == 64  # 28 + P9 20 + P10 14 + P16 edit_photo + P17 everyday_tool
+    assert len(names) == 65  # 28 + P9 20 + P10 14 + P16 edit_photo + P17 extract_web_page + everyday_tool
     # Every surface knows every tool — no passthrough leak, no missing tier.
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names

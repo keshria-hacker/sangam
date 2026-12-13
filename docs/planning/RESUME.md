@@ -7148,7 +7148,7 @@ honestly 404s; no live-model or browser probe in this batch
 (mock/fixture evidence only).
 ## Phase 17 P17-EXTRACT structured web extraction (2026-12-14; branch `phase17/extract`, base `4be7255a`)
 
-Deferred in P16-REF, now built local + provider-free. Credit A128
+Deferred in P16-REF, now built local + provider-free. Credit A129 (renumbered at merge; A128 = P17-PLAN)
 (firecrawl mechanism idea only, AGPL-3.0 upstream, no code/API/
 branding; THIRD_PARTY_NOTICES row added).
 `backend/web_extract.py`: stdlib HTML parsing — main-content

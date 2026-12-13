@@ -454,12 +454,10 @@ def test_docs_table_matches_live_routes():
     # P17-EXTRACT: +1 route — POST /api/knowledge/extract
     # (structured web page read, optional owner-scoped save) —
     # pin 1307 -> 1308, row added too.
-    assert len(live) == 1308, f"expected 1308 live routes, found {len(live)}"
-    assert len(table) == 1308, f"expected 1308 §13.2 rows, found {len(table)}"
     # P17-CAPABILITY: +8 routes — /everyday/pdf|format|password|split
-    # + habits CRUD — pin 1307 -> 1315, rows added too.
-    assert len(live) == 1315, f"expected 1315 live routes, found {len(live)}"
-    assert len(table) == 1315, f"expected 1315 §13.2 rows, found {len(table)}"
+    # + habits CRUD. Merged Phase 17 pin: 1307 +1 +1 +8 = 1317.
+    assert len(live) == 1317, f"expected 1317 live routes, found {len(live)}"
+    assert len(table) == 1317, f"expected 1317 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

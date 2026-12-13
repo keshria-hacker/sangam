@@ -3392,38 +3392,27 @@ mobile; Phase 15 close was suite 6,601 passed-equivalent of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1308 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
-**1315 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1317 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
 (P15-OFFICE +2: document change review/apply) → 1306
 (P16-LEFTOVERS +1: owner-only media delete) → 1307
 (P16-CAPABILITY +1: local media-edit capabilities) → 1308
-(P17-PLAN +1: inline plan annotation decide), 0 stale; `/v1/*`
-(P17-EXTRACT +1: structured web page read), 0 stale; `/v1/*`
-gateway and `/mcp/*` sit outside `/api` by design), **110 route
-modules**, **180 tables**, **63 Alembic revisions** (single head
-`p15perf1a2b3`), **446 test files** (444 collectable), **155 frontend JS modules**,
-(P16-CAPABILITY +1: local media-edit capabilities) → 1315
-(P17-CAPABILITY +8: everyday PDF/format/password/split/habits), 0 stale; `/v1/*`
-gateway and `/mcp/*` sit outside `/api` by design), **111 route
+(P17-PLAN +1: inline plan annotation decide) → 1309
+(P17-EXTRACT +1: structured web page read) → 1317
+(P17-CAPABILITY +8: everyday PDF/format/password/split/habits), 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **64 Alembic revisions** (single head
-`p17cap1a2b3c`), **450 test files**, **155 frontend JS modules**,
-29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
-Library 5, Settings 12 categories × 33 custom sections, 135 schema
-settings, 64 agent tools (P17-EXTRACT extract_web_page), 46 automation
-step types (47-entry catalogue, P17 web_extract), 20 artwork images /
-68 variants, first-load text wire
-451,896 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
-`p15perf1a2b3`), **449 test files** (447 collectable), **155 frontend JS modules**,
-29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
-Library 5, Settings 12 categories × 33 custom sections, 135 schema
-settings, 63 agent tools, 45 automation step types (46-entry
-catalogue), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, first-load text wire
-452,049 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`
-and `tests/test_p14_perf.py`). (Historical
+`p17cap1a2b3c`), **455 test files** (453 collectable), **155 frontend JS
+modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
+Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
+135 schema settings, 65 agent tools (P17 extract_web_page +
+everyday_tool), 46 automation step types (47-entry catalogue, P17
+web_extract), 20 artwork images / 68 variants, 179 named subset icons,
+46 indexed skills, first-load text wire 452,049 B gzipped at Phase 17
+base (budget <455,000 B, pinned by `tests/test_p12_perf.py` and
+`tests/test_p14_perf.py`; re-measured at Phase 17 milestone). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
