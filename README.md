@@ -64,7 +64,7 @@ research, implementation checkpoints, test results, and current handoff.
 | Area | What you get |
 |------|--------------|
 | **Chat** | Token streaming, attachments, RAG, web search, prompt quality controls, per-message writing checks, natural rewrite, Council mode, model compare & Arena, routes/combos |
-| **Agents** | Custom agents with tools, approval policies, cost budgets; multi-agent teams with live per-expert streaming, steering, async approvals; debate mode. In chat, any capable model can drive Sangam live through 62 tools (create/read/update/delete your work, automations on/off, projects/goals/tasks) with visible activity, undo, and an approval gate on deletes/publish/spend — email has no send tool |
+| **Agents** | Custom agents with tools, approval policies, cost budgets; multi-agent teams with live per-expert streaming, steering, async approvals; debate mode. In chat, any capable model can drive Sangam live through 63 tools (create/read/update/delete your work, automations on/off, projects/goals/tasks) with visible activity, undo, and an approval gate on deletes/publish/spend — email has no send tool |
 | **Code** | Agentic coding (write/edit/run with approvals), TDD mode, deferred approvals, per-run workspace sandbox with verify-style exit gate, code map + BM25 symbol search |
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |

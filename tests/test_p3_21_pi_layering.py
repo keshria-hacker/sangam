@@ -944,7 +944,7 @@ def test_skill_index_check_passes():
 
 
 def test_tool_surface_minimalism_check():
-    """D-P321-5: pi ships four built-in tools; Sangam ships 62.
+    """D-P321-5: pi ships four built-in tools; Sangam ships 63.
     No tool is stripped — but the loops' offered sets must stay
     subsets of the registry, and the registry count is recorded
     here so the surface cannot grow silently past review."""
@@ -974,8 +974,11 @@ def test_tool_surface_minimalism_check():
     # delete existing work, automation on/off, projects/goals/
     # tasks); deletes ask-tier + chat-approval-gated, undo spec for
     # every mutating tool. Reviewed.
+    # P16-LEFTOVERS: 62 -> 63 — edit_photo, local photo finishing
+    # (ask-tier, original kept, undo deletes the copy; email still
+    # has no send tool). Reviewed.
     names = set(default_registry.names())
-    assert len(names) == 62
+    assert len(names) == 63
     assert set(CHAT_AGENT_TOOLS) <= names
     assert set(CODE_AGENT_TOOLS) <= names
     assert set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS) <= names

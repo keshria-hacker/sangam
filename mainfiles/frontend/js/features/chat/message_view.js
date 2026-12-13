@@ -433,6 +433,7 @@ const TOOL_ACTIVITY = {
   create_goal: ['Setting your goal', 'home'],
   create_task: ['Adding your task', 'home'],
   update_task_status: ['Updating your task', 'home'],
+  edit_photo: ['Editing your photo', 'create.image'],
 };
 
 export function toolActivityLabel(name) {
@@ -505,6 +506,8 @@ export function toolResultCard(toolCall) {
       return card(`${data.eval_task?.name || 'Eval task'} (not approved yet)`);
     case 'speak_text':
       return card('Speech saved to your media');
+    case 'edit_photo':
+      return card('Edited photo saved — original unchanged');
     case 'email_create_draft':
       return card('Email draft saved — review and send it yourself');
     // P10-AGENT result cards.

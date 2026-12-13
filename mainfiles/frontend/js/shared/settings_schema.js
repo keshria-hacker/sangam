@@ -219,6 +219,14 @@ export const SETTINGS_SCHEMA = [
   // control; the key and stored value are unchanged, only the grouping.
   { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys.', type: 'boolean',
     default: false, category: 'privacy' },
+  // P16-LEFTOVERS: files/email fast search was env-only (P15-PERF
+  // measured always-on disk cost too high for a weak laptop). These
+  // toggles build/drop the same derived index on save; results are
+  // identical either way, only speed on a large library changes.
+  { key: 'filesFastSearch', label: 'Faster file search', description: 'Builds a search index of your files’ names and text on this computer, so searching a large library is near-instant. It uses extra disk — measured about 16 MB for 500 files, roughly as much again as the text it indexes — so it is off by default. Turning it on indexes once (a few seconds on a large library); turning it off removes the index. Search results are the same either way. Advanced: the SANGAM_FILES_FTS environment setting does the same thing and wins when set.', type: 'boolean',
+    default: false, category: 'privacy' },
+  { key: 'emailFastSearch', label: 'Faster email search', description: 'Builds a search index of your email subjects, senders and message text on this computer, so searching a large mailbox is near-instant. It uses extra disk — measured about 36 MB for 5,000 emails, roughly as much again as the text it indexes — so it is off by default. Turning it on indexes once (a few seconds on a large mailbox); turning it off removes the index. Search results are the same either way. Advanced: the SANGAM_EMAIL_FTS environment setting does the same thing and wins when set.', type: 'boolean',
+    default: false, category: 'privacy' },
 
   // ---- P7-11b preferences completeness (64 keys) ----
   { key: 'uiScale', label: "UI scale", description: "Scale the whole interface (spacing and icons too), 0.9\u20131.5\u00d7.", type: 'number', default: 1, min: 0.9, max: 1.5, step: 0.05, category: 'appearance' },

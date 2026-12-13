@@ -445,8 +445,10 @@ def test_docs_table_matches_live_routes():
     # P15-OFFICE (2026-12-13): +2 routes — GET
     # /api/artifacts/{id}/changes and POST .../changes/apply
     # (track-changes-lite) — pin 1303 -> 1305.
-    assert len(live) == 1305, f"expected 1305 live routes, found {len(live)}"
-    assert len(table) == 1305, f"expected 1305 §13.2 rows, found {len(table)}"
+    # P16-LEFTOVERS: +1 route — DELETE /api/media/{media_id}
+    # (owner-only media delete for agent undo) — pin 1305 -> 1306.
+    assert len(live) == 1306, f"expected 1306 live routes, found {len(live)}"
+    assert len(table) == 1306, f"expected 1306 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

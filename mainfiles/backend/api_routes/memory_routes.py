@@ -10,7 +10,7 @@ import json
 from collections.abc import Iterator
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +31,7 @@ from ..memory import (
     save_memory,
 )
 from ..memory.entities import prune_entity_links_for_memory
-from ..memory.store import memory_export_pages, update_memory
+from ..memory.store import list_memories_page, memory_export_pages, update_memory
 from .common import router
 from .memory_access import require_visible_memory, visible_memory_filters
 
@@ -97,9 +97,11 @@ class MemoryOut(BaseModel):
 
 @router.get("/memory", response_model=list[MemoryOut])
 async def search_memories(
+    response: Response,
     q: str = "",
     kind: Literal["episodic", "semantic", "procedural"] | None = None,
     limit: int = 20,
+    offset: int = 0,
     scope_filter: Literal["personal", "project", "chat", "all"] = Query(
         default="all", alias="scope"),
     project_id: str = "",
@@ -107,30 +109,64 @@ async def search_memories(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Search memories (q) or list recent ones. Ranked best-first on search."""
+    """Search memories (q) or list recent ones. Ranked best-first on search.
+
+    P16-LEFTOVERS: ``offset`` pages both paths (Settings showed only
+    the first 30). The list shape is unchanged for existing callers;
+    paging truth rides in headers — ``X-Sangam-Total`` (exact on the
+    list path; a ranked search has no honest total, so it is absent
+    there) and ``X-Sangam-Has-More``.
+    """
+    if offset < 0:
+        raise HTTPException(status_code=422,
+                            detail="offset must not be negative")
     limit = min(max(1, limit), 100)
     kinds = [MemoryKind(kind)] if kind else None
     scope = await visible_memory_filters(db, user.id)
     if q.strip():
         # Management search sees every scope the caller owns when
         # scope=all (default): recall per scope and merge by score.
+        # Fetch one past the page to know has_more; a status filter
+        # post-filters, so widen the fetch until the page fills or
+        # recall stops returning more (bounded).
         wanted = (["personal", "project", "chat"]
                   if scope_filter == "all" else [scope_filter])
-        merged: list[MemoryRecord] = []
-        for one in wanted:
-            merged += await recall(
-                q, top_k=limit, kinds=kinds, touch=False, scope=one,
-                project_id=project_id,
-                include_pending=status in (None, "pending"), **scope)
-        merged.sort(key=lambda r: r.score, reverse=True)
-        records = merged[:limit]
-        if status is not None:
-            records = [r for r in records if r.status == status]
+        fetch_k = offset + limit + 1
+        while True:
+            merged: list[MemoryRecord] = []
+            saturated = False
+            for one in wanted:
+                found = await recall(
+                    q, top_k=fetch_k, kinds=kinds, touch=False, scope=one,
+                    project_id=project_id,
+                    include_pending=status in (None, "pending"), **scope)
+                saturated = saturated or len(found) >= fetch_k
+                merged += found
+            merged.sort(key=lambda r: (r.score, r.id), reverse=True)
+            seen: set[str] = set()
+            ranked = []
+            for record in merged:
+                if record.id not in seen:
+                    seen.add(record.id)
+                    ranked.append(record)
+            if status is not None:
+                ranked = [r for r in ranked if r.status == status]
+            if (len(ranked) > offset + limit or not saturated
+                    or fetch_k >= 1000):
+                break
+            fetch_k = min(1000, fetch_k * 2)
+        records = ranked[offset:offset + limit]
+        response.headers["X-Sangam-Has-More"] = (
+            "true" if len(ranked) > offset + limit else "false")
         return [MemoryOut.from_record(r, with_score=True) for r in records]
-    records = await list_memories(
+    records, total = await list_memories_page(
         kind=MemoryKind(kind) if kind else None, limit=limit,
+        offset=offset,
         scope=None if scope_filter == "all" else scope_filter,
         project_id=project_id or None, status=status, **scope)
+    response.headers["X-Sangam-Total"] = str(total)
+    response.headers["X-Sangam-Has-More"] = (
+        "true" if offset + len(records) < total else "false")
     return [MemoryOut.from_record(r) for r in records]
 
 
