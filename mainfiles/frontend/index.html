@@ -766,9 +766,10 @@ if (location.protocol === 'file:') {
   </div>
 </div>
 
-<!-- Libraries (vendored — stabilisation batch 8, no CDN dependency) -->
+<!-- Libraries (vendored — stabilisation batch 8, no CDN dependency).
+     highlight.js is lazy-loaded by shared/markdown.js on first code
+     block (P11-PERF ensureHighlight), not fetched on first load. -->
 <script defer src="js/vendor/marked.min.js"></script>
-<script defer src="js/vendor/highlight.min.js"></script>
 <script src="js/vendor/purify.min.js"></script>
 
 <!-- Global DOM helpers (needed by all ES modules) -->

@@ -28,6 +28,7 @@ const KATEX_CSS_INTEGRITY = 'sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+Wdt
 
 let mermaidPromise = null;
 let katexPromise = null;
+let highlightPromise = null;
 
 function loadScript(src, { integrity } = {}) {
   return new Promise((resolve, reject) => {
@@ -90,6 +91,23 @@ export function ensureKaTeX() {
       .catch((err) => { katexPromise = null; throw err; });
   }
   return katexPromise;
+}
+
+/** Load vendored highlight.js on first use; resolves once `window.hljs` exists.
+ * P11-PERF: it was the last eager vendor script in index.html (127 KB raw /
+ * 43 KB gzipped on every first load) although most first paints contain no
+ * code block. Code stays plain until the load lands, and stays plain if it
+ * fails — the same degradation highlightElement always had without hljs. */
+export function ensureHighlight() {
+  if (window.hljs?.highlightElement) return Promise.resolve();
+  if (!highlightPromise) {
+    highlightPromise = loadScript(vendorUrl('js/vendor/highlight.min.js'))
+      .then(() => {
+        if (!window.hljs?.highlightElement) throw new Error('highlight.js did not initialise.');
+      })
+      .catch((err) => { highlightPromise = null; throw err; });
+  }
+  return highlightPromise;
 }
 
 let footnoteRenderId = 0;
@@ -915,9 +933,10 @@ function numberedCodeLines(block) {
  * Should be called after markdown rendering is complete.
  */
 export function enhanceCodeBlocks(container) {
+  const pendingHighlight = [];
   // Process all pre code blocks
   container.querySelectorAll('pre code').forEach((block) => {
-    highlightElement(block);
+    if (highlightElement(block) === 'pending') pendingHighlight.push(block);
 
     const pre = block.parentElement;
     if (!pre) return;
@@ -1003,6 +1022,19 @@ export function enhanceCodeBlocks(container) {
       codeBlock.prepend(controls);
     }
   });
+  if (pendingHighlight.length) {
+    // highlight.js loads on first code block (P11-PERF): upgrade in place
+    // once it lands. A failed load leaves plain code — the old fallback.
+    // A block the reader already switched to line numbers is left alone:
+    // highlighting would flatten the numbered lines they asked for.
+    ensureHighlight().then(() => {
+      for (const block of pendingHighlight) {
+        if (block.isConnected && !block.querySelector('.code-line')) {
+          highlightElement(block);
+        }
+      }
+    }).catch(() => {});
+  }
 }
 
 function makeButton(text, onClick) {
@@ -2406,25 +2438,30 @@ function enhanceDiagrams(container) {
  * Apply syntax highlighting to a single code block element.
  */
 export function highlightElement(element) {
+  // Returns 'pending' when the block is highlightable but highlight.js
+  // has not loaded yet (P11-PERF lazy load); undefined otherwise.
   // Get the language class from the parent <pre> element
   const pre = element.parentElement;
-  if (!pre) return;
+  if (!pre) return undefined;
 
   // Extract language from class (e.g., "language-javascript" -> "javascript")
   const languageMatch = (element.className + ' ' + pre.className).match(/language-(\w+)/);
-  if (!languageMatch) return;
+  if (!languageMatch) return undefined;
 
   const language = languageMatch[1];
   const normalizedLanguage = LANGUAGE_ALIASES[language] || language;
 
   // Only highlight if the language is supported by highlight.js
-  if (SUPPORTED_LANGUAGES.has(normalizedLanguage)) {
-    // Use highlight.js to highlight the code block
-    if (typeof window !== 'undefined' && window.hljs && !element.dataset.highlighted) {
+  if (SUPPORTED_LANGUAGES.has(normalizedLanguage)
+      && !element.dataset.highlighted) {
+    if (typeof window !== 'undefined' && window.hljs) {
       element.classList.add(`language-${normalizedLanguage}`);
       window.hljs.highlightElement(element);
+    } else {
+      return 'pending';
     }
   }
+  return undefined;
 }
 
 /**
