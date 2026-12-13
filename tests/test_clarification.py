@@ -3884,7 +3884,8 @@ async def test_message_history_index_upgrades_existing_sqlite_database(monkeypat
         await database.init_db()
         async with engine.connect() as conn:
             columns = await conn.execute(text("PRAGMA index_info(ix_messages_chat_history)"))
-            assert [row[2] for row in columns] == ["chat_id", "created_at"]
+            # P13-PERF covering index: (chat_id, created_at, id).
+            assert [row[2] for row in columns] == ["chat_id", "created_at", "id"]
             assert await conn.scalar(text("SELECT id FROM messages WHERE chat_id = 'c1'")) == "m1"
             uploaded = await conn.execute(text("SELECT filename, owner_id, deletion_pending FROM uploaded_files WHERE id = 'legacy'"))
             assert tuple(uploaded.one()) == ("preserved.txt", None, False)

@@ -32,9 +32,9 @@ from urllib.parse import urlparse
 # (workflows.NODE_TYPES, including the Batch 12 human_input node, the
 # skills-cluster skill node and the P8-LIFE-1 note node). It does not invent node types:
 # fan-out is already expressible as DAG edges (one node feeding
-# several downstream nodes), and a sub-flow is a workflow run
-# referenced by id — both are documented in the catalogue notes rather
-# than added as fake executable types.
+# several downstream nodes) rather than added as a fake executable
+# type; a sub-flow became a real executable type in P13-AUTO-AGENT
+# (the "workflow" step, owner-scoped by id).
 
 NODE_CATALOGUE: dict[str, dict] = {
     "text": {"inputs": ["template"], "outputs": ["text"],
@@ -136,6 +136,11 @@ NODE_CATALOGUE: dict[str, dict] = {
                     "desc": "Create a task."},
     "task_list": {"inputs": ["status?", "limit?"], "outputs": ["tasks"],
                   "desc": "List tasks, optionally by status."},
+    # P13-AUTO-AGENT sub-workflow step (45th executable type).
+    "workflow": {"inputs": ["workflow_id", "input?"], "outputs": ["outputs"],
+                 "desc": "Run another saved workflow of the owner as one step "
+                         "(disabled child stays off; cycles refused; nesting "
+                         "capped at 3)."},
 }
 
 

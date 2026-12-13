@@ -628,7 +628,11 @@ async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str
     rows = await db.stream(select(
         Message.id, Message.role, Message.content, Message.model, Message.created_at,
         Message.file_ids, Message.media_json,
-    ).where(Message.chat_id == chat.id).order_by(Message.created_at).execution_options(yield_per=200))
+    # Same-timestamp messages keep insertion order (rowid): the P13-PERF
+    # covering index (chat_id, created_at, id) would otherwise return
+    # them in random-id order and scramble imported transcripts.
+    ).where(Message.chat_id == chat.id).order_by(
+        Message.created_at, text("rowid")).execution_options(yield_per=200))
 
     async def body():
         chunk = bytearray((json.dumps(metadata, ensure_ascii=False)[:-1] + ',"messages":[').encode("utf-8"))
