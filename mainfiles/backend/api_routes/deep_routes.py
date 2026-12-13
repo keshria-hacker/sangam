@@ -725,7 +725,11 @@ def _draft_dir(name: str) -> Path:
 class CreatorDraftIn(BaseModel):
     name: str
     description: str
-    body: str
+    body: str = ""
+    # P16-REF: paste a program's --help output and Sangam drafts the
+    # skill body from it (draft only; publish gate unchanged).
+    cli_help: str = ""
+    program: str = ""
     category: str = "misc"
     invocation: str = "both"
     model_invocation: bool = True
@@ -737,7 +741,15 @@ class CreatorDraftIn(BaseModel):
 async def creator_draft(payload: CreatorDraftIn, user: Any = Depends(get_current_user)):
     from ..skills.creator import draft_skill
 
-    path = draft_skill(_draft_dir(payload.name), payload.name, payload.description, payload.body,
+    body = payload.body
+    if payload.cli_help.strip():
+        from ..skills.cli_draft import body_from_cli_help  # noqa: PLC0415
+
+        body = body_from_cli_help(payload.program.strip() or payload.name,
+                                  payload.cli_help)
+    if not body.strip():
+        raise HTTPException(422, "Give the skill a body, or paste a program's help text.")
+    path = draft_skill(_draft_dir(payload.name), payload.name, payload.description, body,
                        category=payload.category, invocation=payload.invocation,
                        model_invocation=payload.model_invocation, tags=payload.tags, triggers=payload.triggers)
     return {"name": payload.name, "dir": str(path)}

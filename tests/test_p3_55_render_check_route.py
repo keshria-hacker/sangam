@@ -98,8 +98,8 @@ def test_service_clean_html_is_done_on_first_round():
     assert outcome["verdict"] == "passed"
     assert outcome["rounds"] == 1
     assert outcome["failing_rules"] == []
-    assert outcome["report"]["counts"] == {"PASS": 30, "WARN": 0, "FAIL": 0}
-    assert len(outcome["report"]["table"]) == 30
+    assert outcome["report"]["counts"] == {"PASS": 45, "WARN": 0, "FAIL": 0}  # P16-REF: 9 rules
+    assert len(outcome["report"]["table"]) == 45
 
 
 def test_service_planted_html_blocks_done_as_not_converged():
@@ -244,8 +244,8 @@ def test_route_clean_html_returns_report_and_done(tmp_path, monkeypatch):
     assert data["verdict"] == "passed"
     assert data["rounds"] == 1
     assert data["failing_rules"] == []
-    assert data["report"]["counts"] == {"PASS": 30, "WARN": 0, "FAIL": 0}
-    assert len(data["report"]["table"]) == 30
+    assert data["report"]["counts"] == {"PASS": 45, "WARN": 0, "FAIL": 0}  # P16-REF: 9 rules
+    assert len(data["report"]["table"]) == 45
     assert data["render_check"]["verdict"] == "passed"
     assert data["render_check"]["version"] == 1
     detail = client.get(f"/api/artifacts/{artifact_id}", headers=headers)

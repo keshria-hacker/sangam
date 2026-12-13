@@ -6,7 +6,7 @@ scratch DB (no live keys, no user data):
 1. CHECK 1 — generate an HTML artifact via the UI (HTML starter), click
    "Render check" in the artifact editor, and verify the report +
    verdict in the UI: "Render check passed — this page is done", a
-   per-width/per-rule table with 30 PASS cells, and the stored record
+   per-width/per-rule table with 45 PASS cells, and the stored record
    surfaced by GET /api/artifacts/{id}. The route response is also
    asserted directly (report table 30 rows, done True).
 2. CHECK 2 — plant a violation (via a test artifact carrying five
@@ -225,8 +225,8 @@ def _probe(frontend_url, backend_url) -> int:
             result_text = page.locator("#ceRenderCheckResult").inner_text()
             print(f"  UI verdict: {result_text}")
             assert "this page is done" in result_text
-            assert "30 PASS" in result_text
-            expect(page.locator(".render-check-table td[data-status='PASS']")).to_have_count(30)
+            assert "45 PASS" in result_text
+            expect(page.locator(".render-check-table td[data-status='PASS']")).to_have_count(45)
             expect(page.locator(".render-check-table td[data-status='FAIL']")).to_have_count(0)
 
             listed = _api_get(page, "/artifacts?type=html")

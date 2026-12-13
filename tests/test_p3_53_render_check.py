@@ -69,16 +69,17 @@ def _planted(**overrides):
 def test_clean_page_passes_every_rule_at_every_width():
     report = check_render(_snapshots(), label="clean")
     assert report["verdict"] == "passed"
-    assert report["counts"] == {"PASS": 30, "WARN": 0, "FAIL": 0}
+    assert report["counts"] == {"PASS": 45, "WARN": 0, "FAIL": 0}  # P16-REF: 9 rules
     assert report["failing_rules"] == []
-    assert len(report["table"]) == 30  # 6 rules x 5 widths
+    assert len(report["table"]) == 45  # 9 rules x 5 widths (P16-REF +3 reflex)
     assert {(row["rule"], row["width"]) for row in report["table"]} == {
         (rule, width) for rule in
         ("EMPTY-VISUAL", "BROKEN-SHADER", "CONTRAST-DROP",
-         "MISALIGNED-COLUMNS", "PLACEHOLDER-TEXT", "INVENTED-DATA")
+         "MISALIGNED-COLUMNS", "PLACEHOLDER-TEXT", "INVENTED-DATA",
+         "EYEBROW-OVERUSE", "ACCENT-WORD", "FAKE-FORM")  # P16-REF reflex
         for width in WIDTHS}
     text = format_report_text(report)
-    assert "PASSED" in text and "30 PASS" in text
+    assert "PASSED" in text and "45 PASS" in text
 
 
 def test_empty_visual_fails_at_each_width():
@@ -115,7 +116,7 @@ def test_failed_image_with_designed_fallback_is_warn_not_fail():
          "natural_w": 0, "natural_h": 0, "has_fallback": True,
          "blank": False}]))
     assert report["verdict"] == "passed"
-    assert report["counts"] == {"PASS": 25, "WARN": 5, "FAIL": 0}
+    assert report["counts"] == {"PASS": 40, "WARN": 5, "FAIL": 0}
 
 
 def test_broken_shader_fails_at_each_width():

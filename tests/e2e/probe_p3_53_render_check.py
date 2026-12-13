@@ -427,12 +427,13 @@ def _probe(frontend_url, backend_url) -> int:
             assert report["verdict"] == "passed", (
                 f"UI-generated artifact failed the render check: "
                 f"{report['failing_rules']}")
-            assert len(report["table"]) == 30, (
-                f"report must list 6 rules x 5 widths, got {len(report['table'])}")
+            assert len(report["table"]) == 45, (
+                f"report must list 9 rules x 5 widths, got {len(report['table'])}")
             assert {(row["rule"], row["width"]) for row in report["table"]} == {
                 (rule, width) for rule in
                 ("EMPTY-VISUAL", "BROKEN-SHADER", "CONTRAST-DROP",
-                 "MISALIGNED-COLUMNS", "PLACEHOLDER-TEXT", "INVENTED-DATA")
+                 "MISALIGNED-COLUMNS", "PLACEHOLDER-TEXT", "INVENTED-DATA",
+                 "EYEBROW-OVERUSE", "ACCENT-WORD", "FAKE-FORM")
                 for width in WIDTHS}
 
             # ---- CHECK 2: planted violation — the gate must hold, then release
