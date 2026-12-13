@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Phase 14 — COMPLETE (2026-12-13)
+
+- Office: slides table block + picture crop, document footnotes
+  exported honestly (real Word footnotes, linked HTML notes);
+  track-changes-lite deferred with recorded reason.
+- Automation/agent: resume-after-edit no longer reuses stale
+  checkpoint results; retry duplication labelled; weaker-model
+  repair depth. Email still has no send tool.
+- Capability: diagram save-as-new (artifact duplicate, routes
+  1,302 -> 1,303), research/files/memory leftovers, draft search.
+- Stress: global request-body cap tiers (8 MiB ordinary / 40 MiB
+  large / multipart upload+1 MiB, plain 413), share-token log
+  redaction, bounded provider lines, nested-JSON 422.
+- UI round 7: right primary per screen, Extensions tab stops cut,
+  plain first lines. Perf: Font Awesome fonts 299,320 -> 23,820 B,
+  chat-search no-match 204 -> 2.3 ms at 60k messages.
+- Docs accuracy audit (16 stale claims, SangamQR/Nayuki credit).
+- Milestone: suite reconciled 6,517 passed / 16 failed / 112
+  skipped of 6,645 collected; 11 artifacts proven standalone,
+  5 genuine fixed (P14-FIX/P14-FIX-2) -> 6,533 passed-equivalent;
+  smoke 155, tabs 406, fresh-DB 31/31, Chromium 22/22 desktop +
+  mobile, slop 0 FAIL/1 WARN. Counts 729/4/0; i18n held; flagged
+  untouched; local only, no push.
+
 ### Phase 14 — P14-DOCS docs accuracy audit (2026-12-13; base `0f97c889`)
 
 - Every present-tense count/claim re-measured against the tree at

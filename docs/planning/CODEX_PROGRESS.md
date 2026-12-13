@@ -5886,3 +5886,21 @@ no failures, discarded and re-run green); frontend 155/155;
 slop 0 FAIL / 1 WARN (deliberate); ruff clean on new tests
 (backend backlog pre-existing). Counts 729/4/0, i18n held,
 flagged untouched, local only, coordinator merges.
+
+## Phase 14 — COMPLETE (2026-12-13)
+
+Autonomous non-stop phase per Abhishek ~17:35 IST ("don't wait and
+ask me... you are the engineer, take decision"); gates unchanged.
+7 batches merged (docs `6893dbd3`, office `8a1d0256`, auto-agent
+`318f1c8d`, ui7 `ff0a995c`, perf `74b413d6`, stress `80c56411`,
+capability `f1054666`; merge `423efe97`), records in
+`docs/planning/phase14/`. Milestone: collect-only 6,645; raw
+reconciled 6,517 passed / 16 failed / 112 skipped; 11 artifacts
+proven standalone; 5 genuine fixed P14-FIX `27da2191` + P14-FIX-2
+`c9b5cf0d` -> **6,533 passed-equivalent / 0 genuine / 112 skipped**;
+smoke 155, tabs 406, fresh-DB 31/31, Chromium 22/22 desktop+mobile,
+slop 0 FAIL/1 WARN, gates green. Shape: 1,303 routes, 110 modules,
+180 tables, Alembic 62, 155 JS, 432 test files (430 collectable),
+29 tabs, 62 tools, 45 step types/46 catalogue, 19 artwork/64
+variants, first-load 449,089 B gz. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push.

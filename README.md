@@ -109,7 +109,7 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
 live real-time voice engine is installed or reachable here. The 4 Partial rows are
 SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only) and
-SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,302 `/api` routes).
+SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,303 `/api` routes).
 
 **Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
 artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional
@@ -185,9 +185,12 @@ pause/cancel, bundled Devanagari poster fonts, UI round 5, first-load
 447,330 B gzipped) and Phase 13 is complete (office depth, measured
 performance with exact-semantics chat-search FTS, automation/agent
 reliability with the sub-workflow step, capability gaps, UI round 6,
-stress bounds, docs accuracy; shape 1,302 `/api` routes, 110 route
+stress bounds, docs accuracy) and Phase 14 is complete (slides
+table/crop, document footnotes, diagram save-as-new, global request-body
+cap, resume-after-edit honesty, UI round 7, Font Awesome font subsets,
+chat-search clause shape; shape 1,303 `/api` routes, 110 route
 modules, 180 tables, Alembic 62, 155 frontend JS, 29 feature tabs,
-first-load 447,656 B gzipped). The gated final white-box/black-box verification still awaits
+first-load 449,089 B gzipped). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to

@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-13, Asia/Calcutta (Phase 13 COMPLETE at `ad8493ef` + docs close-out: 6,478 passed-equivalent / 0 genuine / 112 skipped of 6,590 collected, smoke 155 PASS, tabs 406 PASS, fresh-DB 31/31, sweep 14/14 desktop + 3/3 mobile 0 page errors; shape 1,302 `/api` routes, 110 route modules, 180 tables, Alembic 62 (head `p13perf1a2b3`), 155 frontend JS, 426 test files (424 collectable), 29 feature tabs, 62 agent tools, 45 automation step types / 46-entry catalogue, 19 artwork images / 64 variants, first-load 447,656 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 13 section at the end of this file.)
+Updated 2026-12-13, Asia/Calcutta (Phase 14 COMPLETE at `c9b5cf0d` + docs close-out: 6,533 passed-equivalent / 0 genuine / 112 skipped of 6,645 collected, smoke 155 PASS, tabs 406 PASS, fresh-DB 31/31, Chromium sweep 22/22 desktop+mobile 0 page errors; shape 1,303 `/api` routes, 110 route modules, 180 tables, Alembic 62 (head `p13perf1a2b3`), 155 frontend JS, 432 test files (430 collectable), 29 feature tabs, 62 agent tools, 45 automation step types / 46-entry catalogue, 19 artwork images / 64 variants, first-load 449,089 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. The dated sections below are the historical record; the latest state is the Phase 14 section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -6655,3 +6655,65 @@ batches. Counts 729/4/0, i18n held, flagged untouched, local only.
   Leftovers: saved-diagram picker 50 most recent; moving a memory
   into a chosen chat from Settings not offered (backend accepts a
   visible chat_id).
+
+## Phase 14 — MILESTONE verification + COMPLETE (2026-12-13; base `0f97c889`, merged `423efe97`)
+
+Abhishek's standing instruction (2026-12-13 ~17:35 IST): "Don't wait
+and ask me what to do, go non stop, you are the engineer, take
+decision." Phase 14 built autonomously; gates unchanged (no push, no
+packaging, white-box/black-box not started, flagged decisions
+untouched, language held).
+
+All 7 batches merged: P14-DOCS `6893dbd3` (16 stale claims fixed,
+SangamQR/Nayuki credit), P14-OFFICE `8a1d0256` (slides table block +
+picture crop, document footnotes; track-changes-lite deferred with
+recorded reason), P14-AUTO-AGENT `318f1c8d` (resume-after-edit
+honesty, retry duplicate note, weaker-model repair), P14-UI7
+`ff0a995c` (right primary, Extensions 94->6 probe tab stops, plain
+first lines), P14-PERF `74b413d6` (Font Awesome fonts 299,320 ->
+23,820 B, chat-search FTS clause 204 -> 2.3 ms no-match at 60k
+messages, project search shares predicate), P14-STRESS `80c56411`
+(global request-body cap tiers, share-token log redaction, bounded
+provider lines, nested-JSON 422), P14-CAPABILITY `f1054666` (diagram
+save-as-new via artifact duplicate, routes 1,302 -> 1,303, research/
+files/memory leftovers, draft search). Records in
+`docs/planning/phase14/`.
+
+Full isolated suite reconciled in sections: 430 collectable test
+files (432 test files; manual + fixture excluded) — browser-live
+5 files standalone (48 passed), remaining 425 dealt interleaved into
+24 sections. Collect-only **6,645**. Raw **6,517 passed / 16 failed /
+112 skipped = 6,645**, exactly collect-only. Every failing file
+re-run standalone: **11 split-run artifacts proven** (mock-provider
+registry/ordering family). **5 genuine failures, all fixed** in
+P14-FIX `27da2191` (fin4 pins re-based after UI7/office CSS shifts,
+slide-table spacing token, ref11 body-cap message pin) + P14-FIX-2
+`c9b5cf0d` (tabs harness copy). **Effective reconciled suite: 6,533
+passed-equivalent / 0 genuine failures remaining / 112 skipped.** No
+single green full-suite run is claimed.
+
+Milestone checks: app smoke **155 PASS**, workspace tabs **406 PASS**
+(zero uncaught browser errors), design-slop **0 FAIL / 1 WARN**
+(SLOP-07 deliberate), gates green (`--check-arch` exit 0, frontend
+155/155, test-anatomy, skill checks 43, ruff `tests/` clean),
+fresh-DB walkthrough **31/31 PASS**, data-filled Chromium sweep
+**22/22 desktop + mobile, 0 page errors, 0 API 5xx** (body-cap 413,
+10 MiB upload OK / 26 MiB 413, footnotes docx, slides pptx table +
+crop, diagram save-as-new, Extensions card links 1 Tab stop;
+screenshots internal only).
+
+- **Phase 14 COMPLETE (2026-12-13)**: counts **729/4/0** verified
+  unchanged; 4 Partials stay Partial (SG-0095, SG-0184, SG-0189,
+  SG-0676); i18n held; flagged untouched; local only, no push.
+  Final shape measured: 1,303 `/api` routes, 110 route modules, 180
+  tables, Alembic 62 (head `p13perf1a2b3`), 155 frontend JS, 432
+  test files (430 collectable), 29 feature tabs, Work 11, Create 10,
+  Knowledge 12, Library 5, Settings 12x33, 133 schema settings, 62
+  agent tools, 45 automation step types (46-entry catalogue), 19
+  artwork images / 64 variants, first-load 449,089 B gz (budget
+  <455,000 B). Honest leftovers: live legs unexercised (real
+  providers/phone/mailbox/engines, no keys/device); track-changes-
+  lite deferred; files/email FTS measured-not-landed (+172 MB disk,
+  owner decision); cold start breadth-bound; other Indian scripts
+  system-font in poster raster (language held); white-box/black-box
+  verification and push still gated on Abhishek's approval.
