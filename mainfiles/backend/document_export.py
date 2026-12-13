@@ -424,6 +424,142 @@ def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
         paragraph.add_run(text[pos:])
 
 
+def _tracked_line(line: str) -> tuple[str | None, str]:
+    """(paragraph style, cleaned text) for one Markdown source line."""
+    stripped = line.strip()
+    m = re.match(r"^(#{1,6})\s+(.*)$", stripped)
+    if m:
+        return f"Heading {min(len(m.group(1)), 3)}", _clean_inline(m.group(2))
+    if re.match(r"^[-*+]\s+", stripped):
+        return "List Bullet", _clean_inline(
+            re.sub(r"^[-*+]\s+(\[[ xX]\]\s+)?", "", stripped))
+    if re.match(r"^\d+[.)]\s+", stripped):
+        return "List Number", _clean_inline(
+            re.sub(r"^\d+[.)]\s+", "", stripped))
+    return None, _clean_inline(stripped.lstrip("> "))
+
+
+def export_tracked_docx(title: str, old: str, new: str) -> ExportResult:  # noqa: PLR0912,PLR0915 — one branch per change kind
+    """Word file with real tracked changes (P15-OFFICE): added text in
+    w:ins, removed text in w:del/w:delText, so Word's own Accept/Reject
+    works on it. Line-based like the in-app review; tables and code are
+    plain lines in this review copy, and footnote markers stay as
+    written — both stated in the result note, never silent."""
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from docx import Document  # noqa: PLC0415
+    from docx.oxml import OxmlElement, parse_xml  # noqa: PLC0415
+    from docx.oxml.ns import nsdecls, qn  # noqa: PLC0415
+
+    from .spreadsheet import xml_safe  # noqa: PLC0415
+    from .track_changes import (  # noqa: PLC0415
+        TrackChangesError,
+        change_opcodes,
+        word_segments,
+    )
+
+    title = (title or "Untitled").strip() or "Untitled"
+    try:
+        old_lines, new_lines, opcodes = change_opcodes(
+            xml_safe(old or ""), xml_safe(new or ""))
+    except TrackChangesError as exc:
+        raise DocumentExportError(str(exc)) from exc
+    doc = Document()
+    # Ask Word to show the markup (and keep tracking further edits).
+    settings_el = doc.settings.element
+    settings_el.insert(0, parse_xml(f'<w:trackRevisions {nsdecls("w")}/>'))
+    stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    counter = iter(range(1, 10 ** 9))
+
+    def marked(paragraph, kind: str, text: str) -> None:
+        if not text:
+            return
+        el = OxmlElement(f"w:{kind}")
+        el.set(qn("w:id"), str(next(counter)))
+        el.set(qn("w:author"), "Sangam")
+        el.set(qn("w:date"), stamp)
+        run = OxmlElement("w:r")
+        node = OxmlElement("w:delText" if kind == "del" else "w:t")
+        node.set(qn("xml:space"), "preserve")
+        node.text = text
+        run.append(node)
+        el.append(run)
+        paragraph._p.append(el)
+
+    def paragraph_mark(paragraph, kind: str) -> None:
+        # Whole-paragraph insertion/deletion, so Accept/Reject in Word
+        # removes the paragraph itself, not just its words.
+        p_pr = paragraph._p.get_or_add_pPr()
+        r_pr = OxmlElement("w:rPr")
+        el = OxmlElement(f"w:{kind}")
+        el.set(qn("w:id"), str(next(counter)))
+        el.set(qn("w:author"), "Sangam")
+        el.set(qn("w:date"), stamp)
+        r_pr.append(el)
+        p_pr.append(r_pr)
+
+    def emit(line: str, kind: str | None) -> None:
+        style, text = _tracked_line(line)
+        if not text:
+            return
+        paragraph = doc.add_paragraph(style=style)
+        if kind is None:
+            paragraph.add_run(text)
+        else:
+            paragraph_mark(paragraph, kind)
+            marked(paragraph, kind, text)
+
+    def emit_changed(old_line: str, new_line: str) -> None:
+        style, old_text = _tracked_line(old_line)
+        _style, new_text = _tracked_line(new_line)
+        if not old_text and not new_text:
+            return
+        if not old_text:
+            emit(new_line, "ins")
+            return
+        if not new_text:
+            emit(old_line, "del")
+            return
+        paragraph = doc.add_paragraph(style=style)
+        for segment in word_segments(old_text, new_text):
+            if segment["kind"] == "equal":
+                paragraph.add_run(segment["text"])
+            elif segment["kind"] == "added":
+                marked(paragraph, "ins", segment["text"])
+            else:
+                marked(paragraph, "del", segment["text"])
+
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag == "equal":
+            for line in old_lines[i1:i2]:
+                emit(line, None)
+        elif tag == "insert":
+            for line in new_lines[j1:j2]:
+                emit(line, "ins")
+        elif tag == "delete":
+            for line in old_lines[i1:i2]:
+                emit(line, "del")
+        elif i2 - i1 == j2 - j1:
+            for old_line, new_line in zip(old_lines[i1:i2],
+                                          new_lines[j1:j2], strict=True):
+                emit_changed(old_line, new_line)
+        else:
+            for line in old_lines[i1:i2]:
+                emit(line, "del")
+            for line in new_lines[j1:j2]:
+                emit(line, "ins")
+    if not doc.paragraphs:
+        doc.add_paragraph()
+    buf = io.BytesIO()
+    doc.save(buf)
+    return ExportResult(
+        data=buf.getvalue(), filename=_safe_name(f"{title} tracked", "docx"),
+        media_type=_MEDIA["docx"],
+        note="Word file with tracked changes marked - accept or reject "
+             "them in Word. Tables and code appear as plain lines in "
+             "this review copy; footnote markers stay as written.")
+
+
 def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per block kind/format
              notes: list[str] | None = None) -> bytes:
     from docx import Document

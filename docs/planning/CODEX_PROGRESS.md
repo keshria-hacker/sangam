@@ -5904,3 +5904,19 @@ slop 0 FAIL/1 WARN, gates green. Shape: 1,303 routes, 110 modules,
 29 tabs, 62 tools, 45 step types/46 catalogue, 19 artwork/64
 variants, first-load 449,089 B gz. Counts 729/4/0; i18n held;
 flagged untouched; local only, no push.
+
+## P15-OFFICE (Phase 15, branch `p15-office`, base `d799a663`)
+
+Track-changes-lite DECIDED as review between saved versions (versions
+are immutable snapshots; no in-editor suggestion model — recorded in
+`docs/planning/phase15/P15-OFFICE.md`). Readable Added/Removed/Changed
+cards with word segments, keep/undo per change or all (byte-exact
+keep-all/undo-all), reviewed text as draft with undo, Save = new
+version, history never rewritten; Word export with real w:ins/w:del +
+trackRevisions (line-based review copy, limits in export note);
+doc/spec only, diff bounds reused. Extra gap: live document word
+count. Routes 1,303 -> 1,305 (ARCH rows + drift pin). Failing-first
+9/9, then 9 passed; neighbours 12 + 56 passed; frontend 155/155,
+slop 0 FAIL/1 WARN, check-arch exit 0, ruff clean on new code.
+Counts 729/4/0, i18n held, flagged untouched, local only, not
+merged/pushed by this batch; coordinator consolidates RESUME.

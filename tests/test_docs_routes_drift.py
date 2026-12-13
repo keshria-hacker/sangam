@@ -442,8 +442,11 @@ def test_docs_table_matches_live_routes():
     # P14-CAPABILITY (2026-12-13): +1 route — POST
     # /api/artifacts/{id}/duplicate (save-as-new) — pin 1302 -> 1303;
     # coordinator reconciles across Phase 14 branches.
-    assert len(live) == 1303, f"expected 1303 live routes, found {len(live)}"
-    assert len(table) == 1303, f"expected 1303 §13.2 rows, found {len(table)}"
+    # P15-OFFICE (2026-12-13): +2 routes — GET
+    # /api/artifacts/{id}/changes and POST .../changes/apply
+    # (track-changes-lite) — pin 1303 -> 1305.
+    assert len(live) == 1305, f"expected 1305 live routes, found {len(live)}"
+    assert len(table) == 1305, f"expected 1305 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

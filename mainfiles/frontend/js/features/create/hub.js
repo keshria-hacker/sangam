@@ -24,7 +24,7 @@ import { renderDataChart } from '../chat/data_chart.js';
 import { attachArtifactKV, buildArtifactSrcdoc, newKVNonce } from '../../shared/artifact_kv_bridge.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
-import { wireRevisionDiff } from './revision_diff.js';
+import { wireChangeReview, wireRevisionDiff } from './revision_diff.js';
 import { mountSlideEditor } from './slide_editor.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { mountSpreadsheet } from './spreadsheet.js';
@@ -609,8 +609,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <button type="button" class="btn-secondary btn-sm" id="ceRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Restore source as draft</button>
           <button class="btn-secondary btn-sm" id="ceBackToCurrent">Back to current</button></div>` : ''}
         ${a.restoreUndo && !viewVersion ? `<div class="create-ver-banner" data-restore-draft>
-          <span>Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.</span>
-          <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Undo restore</button></div>` : ''}
+          <span>${escapeHtml(a.restoreUndo.label || `Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.`)}</span>
+          <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>${a.restoreUndo.label ? 'Undo' : 'Undo restore'}</button></div>` : ''}
         ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
         ${['doc', 'spec'].includes(a.type) ? `
         <div class="create-ed-tools" role="toolbar" aria-label="Document tools">
@@ -629,9 +629,14 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               <option value="18mm">Normal</option><option value="10mm">Narrow</option><option value="25mm">Wide</option>
             </select></label>
           <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
+          <span class="slide-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="btn-secondary btn-sm" data-doc-review aria-expanded="false">Review changes</button>
+          <span class="settings-hint" data-doc-word-count role="status"></span>
         </div>` : ''}
         ${['doc', 'spec'].includes(a.type)
           ? '<nav class="create-doc-outline" data-doc-outline-nav hidden aria-label="Document contents"></nav>' : ''}
+        ${['doc', 'spec'].includes(a.type)
+          ? '<section class="change-review" data-change-review hidden aria-label="Review changes"></section>' : ''}
         ${a.type === 'sheet' ? `
         <div id="ceSheetGrid" class="create-sheet-grid-host"></div>
         <textarea id="ceContent" hidden spellcheck="false"
@@ -770,10 +775,18 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       updatePreview(a.type, renderedContent, preview, renderedLanguage, a.id);
     };
     const doPreview = debounce(refreshPreview, 250);
+    const wordCount = wrap.querySelector('[data-doc-word-count]');
+    const syncWordCount = () => {
+      if (!wordCount) return;
+      const words = (textarea.value.match(/\S+/g) || []).length;
+      wordCount.textContent = `${words} word${words === 1 ? '' : 's'}`;
+    };
+    syncWordCount();
     textarea.addEventListener('input', () => {
       if (viewVersion) return;
       editing.content = textarea.value;
       markDirty();
+      syncWordCount();
       doPreview();
     });
     textarea.addEventListener('keydown', (event) => {
@@ -964,6 +977,45 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     });
 
     wireVersionsMenu(wrap);
+    // P15-OFFICE: review changes between an older saved version and the
+    // version on screen; the reviewed text lands as a draft with undo.
+    const reviewBtn = wrap.querySelector('[data-doc-review]');
+    const reviewPanel = wrap.querySelector('[data-change-review]');
+    let reviewWired = false;
+    reviewBtn?.addEventListener('click', () => {
+      const opening = reviewPanel.hidden;
+      reviewPanel.hidden = !opening;
+      reviewBtn.setAttribute('aria-expanded', String(opening));
+      if (!opening || reviewWired) return;
+      reviewWired = true;
+      wireChangeReview(reviewPanel, {
+        id: a.id,
+        version: viewVersion ? viewVersion.version : a.version,
+        revisionId: viewVersion ? viewVersion.revisionId : a.revisionId,
+      }, {
+        onUseDraft: async (data) => {
+          if (pendingSaves.has(a.id) || editing !== a) return;
+          if (a.dirty) {
+            const approved = await showConfirmDialog({
+              title: 'Replace unsaved draft?',
+              message: 'Your unsaved draft will be replaced with the reviewed text. You can undo this until you save or type.',
+              confirmLabel: 'Use reviewed text',
+            });
+            if (!approved) return;
+          }
+          a.restoreUndo = {
+            content: a.content, dirty: a.dirty,
+            label: `Reviewed text is in the draft (${data.kept} change${data.kept === 1 ? '' : 's'} kept, ${data.undone} undone, version ${data.from_version} to ${data.to_version}). Save to keep it as a new version.`,
+          };
+          a.content = data.content;
+          viewVersion = null;
+          a.dirty = true;
+          revision += 1;
+          renderEditor();
+          wrap.querySelector('#ceContent').focus();
+        },
+      });
+    });
     // P3-48: Reproduce — re-run the recorded recipe and report whether
     // the rebuild matches the stored artifact (never claims a match
     // that did not happen). Read-only: no new version is created.

@@ -759,6 +759,88 @@ async def compare_artifact_revisions(
     }, headers={"Cache-Control": "no-store"})
 
 
+# ------------------------------------------- P15-OFFICE review changes
+# Track-changes-lite: versions are immutable snapshots, so review is a
+# readable diff between two saved versions of a document. Keeping or
+# undoing changes produces a draft; saving it creates a new version.
+# History is never rewritten and no suggestion markup lives in content.
+async def _review_pair(db, user, artifact_id, from_revision_id,
+                       to_revision_id):
+    rows = await db.execute(
+        select(Artifact.type, ArtifactVersion.id, ArtifactVersion.version,
+               ArtifactVersion.content)
+        .join(Artifact, Artifact.id == ArtifactVersion.artifact_id)
+        .where(Artifact.id == artifact_id, Artifact.user_id == user.id,
+               ArtifactVersion.id.in_((from_revision_id, to_revision_id)))
+    )
+    revisions = {row.id: row for row in rows}
+    original = revisions.get(from_revision_id)
+    target = revisions.get(to_revision_id)
+    if original is None or target is None:
+        raise HTTPException(status_code=404,
+                            detail="Artifact or revision not found")
+    if original.type not in ("doc", "spec"):
+        raise HTTPException(
+            status_code=422,
+            detail="Review changes is for documents — open a document "
+                   "to keep or undo changes between its versions.")
+    return original, target
+
+
+@router.get("/artifacts/{artifact_id}/changes")
+async def review_artifact_changes(
+    artifact_id: str,
+    from_revision_id: str = Query(min_length=1, max_length=64),
+    to_revision_id: str = Query(min_length=1, max_length=64),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    from ..track_changes import TrackChangesError, review_changes  # noqa: PLC0415,TID252
+
+    original, target = await _review_pair(
+        db, user, artifact_id, from_revision_id, to_revision_id)
+    try:
+        result = review_changes(original.content or "",
+                                target.content or "")
+    except TrackChangesError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return JSONResponse({
+        "from_revision_id": original.id, "from_version": original.version,
+        "to_revision_id": target.id, "to_version": target.version,
+        **result,
+    }, headers={"Cache-Control": "no-store"})
+
+
+class ChangeDecisionsIn(BaseModel):
+    from_revision_id: str = Field(min_length=1, max_length=64)
+    to_revision_id: str = Field(min_length=1, max_length=64)
+    decisions: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/artifacts/{artifact_id}/changes/apply")
+async def apply_artifact_change_decisions(
+    artifact_id: str, payload: ChangeDecisionsIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Reviewed text as a draft only — nothing is saved here. The
+    editor puts it in the draft (with undo); Save makes a new version."""
+    from ..track_changes import TrackChangesError, apply_decisions  # noqa: PLC0415,TID252
+
+    original, target = await _review_pair(
+        db, user, artifact_id, payload.from_revision_id,
+        payload.to_revision_id)
+    try:
+        content, kept, undone = apply_decisions(
+            original.content or "", target.content or "", payload.decisions)
+    except TrackChangesError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "content": content, "kept": kept, "undone": undone,
+        "from_version": original.version, "to_version": target.version,
+    }
+
+
 @router.delete("/artifacts/{artifact_id}")
 async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
@@ -842,14 +924,29 @@ class ExportIn(BaseModel):
     # a save first. Owner check still applies to the artifact.
     content: str | None = None
     title: str | None = None
+    # P15-OFFICE: export Word with real tracked changes against this
+    # saved revision (the exported text is the draft/latest above).
+    tracked_from_revision_id: str | None = Field(
+        default=None, min_length=1, max_length=64)
+    # Exact newer side of the reviewed pair; without it the draft/latest
+    # text above is the newer side.
+    tracked_to_revision_id: str | None = Field(
+        default=None, min_length=1, max_length=64)
 
 
-def _export_response(title, content, artifact_type, fmt):
+def _export_response(title, content, artifact_type, fmt, tracked_from=None):
     from fastapi.responses import Response
 
-    from ..document_export import DocumentExportError, export_document
+    from ..document_export import (  # noqa: PLC0415,TID252
+        DocumentExportError,
+        export_document,
+        export_tracked_docx,
+    )
     try:
-        result = export_document(title, content or "", artifact_type, fmt)
+        if tracked_from is not None:
+            result = export_tracked_docx(title, tracked_from, content or "")
+        else:
+            result = export_document(title, content or "", artifact_type, fmt)
     except DocumentExportError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     headers = {"Content-Disposition": f'attachment; filename="{result.filename}"',
@@ -875,9 +972,39 @@ async def export_artifact(artifact_id: str, payload: ExportIn,
     else:
         latest = await db.scalar(_artifact_versions(artifact_id).limit(1))
         content = latest.content if latest else ""
+    tracked_from = None
+    if payload.tracked_from_revision_id is not None:
+        if (payload.format or "").strip().lower().lstrip(".") != "docx":
+            raise HTTPException(
+                status_code=422,
+                detail="Tracked changes can only be marked in a Word "
+                       "(.docx) file — choose Word, or export without "
+                       "tracked changes.")
+        if art.type not in ("doc", "spec"):
+            raise HTTPException(
+                status_code=422,
+                detail="Tracked changes are for documents — open a "
+                       "document to export it with changes marked.")
+        base = await db.scalar(
+            select(ArtifactVersion).where(
+                ArtifactVersion.id == payload.tracked_from_revision_id,
+                ArtifactVersion.artifact_id == artifact_id))
+        if base is None:
+            raise HTTPException(status_code=404,
+                                detail="Artifact or revision not found")
+        tracked_from = base.content or ""
+        if payload.tracked_to_revision_id is not None:
+            target = await db.scalar(
+                select(ArtifactVersion).where(
+                    ArtifactVersion.id == payload.tracked_to_revision_id,
+                    ArtifactVersion.artifact_id == artifact_id))
+            if target is None:
+                raise HTTPException(status_code=404,
+                                    detail="Artifact or revision not found")
+            content = target.content or ""
     return await run_in_threadpool(
         _export_response, payload.title or art.title, content, art.type,
-        payload.format)
+        payload.format, tracked_from)
 
 
 # ------------------------------------------------- P10-SHEET import
