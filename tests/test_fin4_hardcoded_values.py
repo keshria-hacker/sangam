@@ -111,7 +111,12 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # backdrop rgba(0,0,0,.94), P10-SLIDES — theme-independent dimming,
 # same waiver family as the dialog scrims). --radius-10 sites
 # 19 -> 22 (P10 sheet/slides/poster cards, token not literal).
-TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (383, 388), (458, 463), (1685, 1693), (1864, 1882), (5103, 5103)]
+# P12 milestone re-baseline: Phase 12 CSS insertions shifted the
+# high-contrast block (1685-1693 -> 1692-1700), accent/font blocks
+# (1864-1882 -> 1882-1899) and the OLED token line (5103 -> 5142);
+# ranges are the exact brace spans verified by scanning. Hex total
+# still 138, rgba total still 95, same 11 waived literals / 9 scrims.
+TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (383, 388), (458, 463), (1692, 1700), (1882, 1899), (5142, 5142)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -186,18 +191,18 @@ def _contrast(a, b):
 # P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
-WAIVED_HEX = [  # P11 milestone: same 11 literals, line shifts only (preview +2, QR +56)
+WAIVED_HEX = [  # P12 milestone: same 11 literals, line shifts only (diagram +7, preview +31, QR +31)
     (717, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1728, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1728, "#222"),   # D-FIN-4-1 diagram text
-    (1736, "#222"),   # D-FIN-4-1 diagram text fill
-    (1737, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1737, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1738, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1739, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4198, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4199, "#fff"),   # D-FIN-4-2 React preview frame
-    (4691, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (1735, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1735, "#222"),   # D-FIN-4-1 diagram text
+    (1743, "#222"),   # D-FIN-4-1 diagram text fill
+    (1744, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1744, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1745, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1746, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (4229, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4230, "#fff"),   # D-FIN-4-2 React preview frame
+    (4722, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -256,16 +261,16 @@ def test_no_hex_outside_token_blocks_except_waived():
 # 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
 # P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
-WAIVED_SCRIMS = [  # P10 milestone: line shifts + slide-present scrim
+WAIVED_SCRIMS = [  # P12 milestone: same 9 scrims, line shifts only
     (713, "rgba(0,0,0,.6)"),    # gallery gradient
     (717, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1033, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1154, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2748, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2928, "rgba(10,10,12,.6)"),  # modal overlay
-    (3069, "rgba(10,10,12,.6)"),  # confirm overlay
-    (3079, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (4189, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
+    (1037, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1158, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2766, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2946, "rgba(10,10,12,.6)"),  # modal overlay
+    (3087, "rgba(10,10,12,.6)"),  # confirm overlay
+    (3097, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (4220, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 
@@ -343,5 +348,5 @@ def test_card_radius_split_distribution_is_pinned():
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
     text = CSS.read_text()
-    assert text.count("var(--radius-10)") == 24  # P7-19: +4; P8: +1; P10: +3; P11: +2 palette/office cards
+    assert text.count("var(--radius-10)") == 25  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1
     assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces

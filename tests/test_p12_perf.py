@@ -141,7 +141,7 @@ def _reference_bm25(query, documents):
         for term in set(toks):
             df[term] = df.get(term, 0) + 1
     scores = []
-    for toks, doc_len in zip(tokenized, doc_lens):
+    for toks, doc_len in zip(tokenized, doc_lens, strict=True):
         tf: dict[str, int] = {}
         for t in toks:
             tf[t] = tf.get(t, 0) + 1
@@ -175,7 +175,7 @@ def test_bm25_scores_identical_to_reference():
         expected = _reference_bm25(query, docs)
         actual = bm25_scores(query, docs)
         assert len(actual) == len(expected)
-        for a, e in zip(actual, expected):
+        for a, e in zip(actual, expected, strict=True):
             assert math.isclose(a, e, rel_tol=0, abs_tol=1e-12), \
                 (query, docs, actual, expected)
         # Pre-tokenized path stays identical too.

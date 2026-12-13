@@ -1845,7 +1845,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .artifact-meta{white-space:nowrap;}
 /* P12-UI5: long file names truncate; the size stays readable. */
-.files-workspace summary{min-height:36px; cursor:pointer; line-height:36px;}
+.files-workspace summary{min-height:36px; cursor:pointer; line-height:var(--space-18);}
 .file-row-name{display:inline-block; max-width:calc(100% - 9rem); vertical-align:bottom;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .file-row-size{color:var(--text-tertiary); font-size:var(--text-meta); white-space:nowrap;}

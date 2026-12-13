@@ -5,6 +5,64 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
+
+- **P12-OFFICE:** spreadsheet charts can compare every number column
+  (multi-series bar/line with legend, gaps never plotted as zero;
+  pie stays single-series and older charts keep their meaning;
+  native Excel multi-series round-trip), the row filter and print
+  area now save with the sheet (print/PDF hide filtered rows and say
+  so, exports keep every row), documents gain a Contents list with
+  jump links in the editor and HTML export.
+- **P12-AUTO-AGENT:** Pause/Cancel now interrupt a running automation
+  step promptly instead of waiting for it to finish; the interrupted
+  step is marked honestly and may run again on resume (it may
+  already have done something, and the run history says so).
+  Cancelling a paused or waiting run works; scheduled/webhook runs
+  are visible and cancellable; email/chat triggers fire on new
+  events, not deletes; weaker-model argument repair understands
+  hyphen/camelCase spellings.
+- **P12-DESIGN:** Hindi/₹ poster text renders from bundled Noto
+  Devanagari fonts (SIL OFL) in the editor and PNG/JPG downloads —
+  no system font needed; other Indian scripts still use a system
+  font. Layers snap with guide lines while dragging, Place on page
+  buttons, and Fit words to the box in one tap.
+- **P12-UI5:** a long chat history is one Tab stop (arrow keys move,
+  Home/End jump), rows are a comfortable 36 px, off-screen rows and
+  messages render lazily for weak laptops, saved-output/file names
+  truncate calmly, the offline banner on this computer tells the
+  truth (online providers unreachable, local work fine), and capped
+  counts read "100+ … in view" instead of pretending to be totals.
+- **P12-PERF:** first load ships a Font Awesome subset (182 icons;
+  the full sheet loads only if a message uses other icons) —
+  447,330 B gzipped measured at the milestone, pinned under a
+  455 KB budget; search scoring (BM25) ~1.9x faster with identical
+  scores.
+- **P12-STRESS:** behaviour changes — diagram import/export, document
+  extraction, calendar import/subscription, settings data-import
+  and distribution import now refuse honestly past their caps
+  instead of hanging, truncating silently, or deleting past-cap
+  synced events; a file that is not an iCalendar refuses by name;
+  corrupt deep-nested JSON degrades instead of crashing; long-history
+  data export streams; calendar import/export errors show a toast
+  and the file picker resets.
+- **P12-CAPABILITY:** quick notes can be read in full, edited,
+  searched (including old notes) and delete-undone; calendar search
+  across all time, "+N more" opens the day, Duplicate event; email
+  search understands `from:`/`subject:`/`unseen` and friends, Load
+  more, Unread-only, bulk mark read/unread (sending still always
+  asks first); files upload several at once with per-file results
+  and a Kind filter; human coding warns on unsaved changes and
+  refuses to overwrite a large file with its truncated preview.
+- **P12-MILESTONE:** full-suite verification in reconciled sections
+  (6,523 tests: raw 6,385 passed / 26 failed / 112 skipped; 14
+  split-run artifacts proven standalone; 12 genuine failures fixed,
+  plus the sweep-found non-iCalendar refusal) -> 6,411
+  passed-equivalent / 0 genuine remaining. Smoke 154/0/1, workspace
+  tabs 368, fresh-DB 31/31, Chromium sweep 11/11 desktop + 6/6
+  mobile with 0 page errors. **Phase 12 complete.** Counts stay
+  729/4/0; i18n held; flagged decisions untouched; local only.
+
 ### Phase 11 — Artwork, palette, office/poster depth, reliability, performance, UI round 4 (2026-12-13; complete)
 
 - **P11-ART:** Shiv ji, Ganesh ji, Maa Durga, Maa Lakshmi and Vishnu

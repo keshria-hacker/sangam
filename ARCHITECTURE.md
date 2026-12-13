@@ -3583,6 +3583,50 @@ lines and JSON bodies.
   P11-UI4 modal welcome/login inert shell, artwork focal/clamp,
   plain-first copy. No new routes/tables; counts stay **729/4/0**;
   i18n held; milestone record in RESUME.md.
+- **Phase 12 (2026-12-13; complete):** daily-driver depth, no new
+  routes/tables/migrations (1,300 `/api` routes, 110 route modules,
+  180 tables, Alembic 61, 155 frontend JS, 29 feature tabs).
+  P12-OFFICE: opt-in multi-series sheet charts (`"multi": true`,
+  max 8 series, gaps never zero, pie/legacy single; grid/print/
+  HTML/PDF legends, native XLSX multi-series round-trip), saved
+  filter + print area on the sheet (structural-edit follow, print
+  hides filtered rows with a note, data exports keep every row,
+  XLSX auto-filter/print-area round-trip), document Contents
+  (editor outline + HTML `#part-N` anchors). P12-AUTO-AGENT:
+  `execute_definition` gains a non-consuming `stop_probe` polled
+  every 50 ms mid-step and in retry backoff — pause/cancel interrupt
+  promptly, the step stays `pending`/`interrupted` with
+  `may_have_applied` on side-effecting node types, resume re-runs
+  it; paused/awaiting cancel finalizes in the route; synchronous
+  runs commit + checkpoint live and honour their own run id;
+  email/chat trigger fingerprints key on newest creation stamp +
+  count (fire on new, not delete/read); argument repair renames
+  hyphen/camelCase spellings when unambiguous. P12-DESIGN: bundled
+  Noto Sans/Serif Devanagari subsets (SIL OFL 1.1, full licence
+  beside the files; TTF export + unicode-range-lazy woff2, never
+  first-load), per-run mixed-script raster rendering with
+  conjunct-safe breaking, snap/alignment guides, place-on-page,
+  fit-words-to-box. P12-UI5: roving-tabindex history (one Tab stop,
+  36 px rows), `content-visibility` on rows/messages, truthful
+  loopback offline banner, honest capped-count chips. P12-PERF:
+  Font Awesome subset on first load (182 icons, 23,310 B raw /
+  4,245 B gz; `ensureFullFontAwesome()` lazy-loads the full sheet
+  when message HTML names an fa-* class; drift-pinned generator
+  `scripts/subset_fontawesome.py`), first-load text wire 447,330 B
+  gz measured, budget-pinned <455,000 B; BM25 counts query terms
+  only (~1.9x, identical scores pinned). P12-STRESS: honest import
+  bounds (diagram 1,000 nodes/2M chars/64 MP export, extraction
+  2M chars/64 MB zip/64 MP OCR, calendar 2,000-event whole refusal
+  + non-iCalendar refusal, settings data-import caps, distribution
+  drops reported), deep-nesting JSON guards, backup-manifest path
+  safety, streaming long-history data export. P12-CAPABILITY:
+  search semantics through existing routes (notes SQL filter before
+  cap, calendar `q=` all-time, email syntax parse with 422 on
+  malformed dates, files `kind=`), multi-file upload with per-file
+  results, quick-notes edit/search/undo, calendar overflow/
+  duplicate, email load-more/bulk mark (never auto-sends), human
+  coding unsaved/truncated-save guards. Counts stay **729/4/0**;
+  i18n held; milestone record in RESUME.md.
 - **P10-UI round 3 (2026-12-13):** fresh-eyes audit of every surface
   (29 features + 6 destinations + chat/welcome/auth, empty + filled +
   error, desktop + mobile, keyboard). P0: Calendar/Email/pairing base

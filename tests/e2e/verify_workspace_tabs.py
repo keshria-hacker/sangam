@@ -1360,7 +1360,9 @@ def verify_offline_banner(page, url):
     page.context.set_offline(True)
     page.wait_for_timeout(100)
     expect(banner).to_be_visible()
-    expect(banner).to_have_text('You are offline — the backend is unreachable. Provider calls are paused until the connection returns.')
+    # P12-UI5: on loopback the banner tells the local truth (the
+    # translated LAN/phone copy stays in index.html for that case).
+    expect(banner).to_have_text('You are offline — online AI providers cannot be reached. Everything on this computer still works.')
     expect(banner).to_have_attribute('role', 'status')
     page.context.set_offline(False)
     page.wait_for_timeout(100)
@@ -2758,7 +2760,7 @@ def verify_files_recovery(page, url):
     scope = files.get_by_role('combobox', name='File scope')
     expect(scope).to_contain_text('A' * 80)
     expect(files.get_by_role('button', name='Refresh files')).to_be_focused()
-    files.get_by_text('Upload a file', exact=True).click()
+    files.get_by_text('Upload files', exact=True).click()  # P12-CAPABILITY multi-upload
     oversized = page.evaluate('''() => [...document.querySelectorAll('#files-test *')]
         .filter(el => el.getBoundingClientRect().right > innerWidth)
         .map(el => [el.tagName, el.getAttribute('class'), Math.round(el.getBoundingClientRect().right)])''')
@@ -2774,13 +2776,13 @@ def verify_files_recovery(page, url):
     expect(status).to_have_text('No results for "latest.txt".')
     destination = files.get_by_role('combobox', name='Upload destination')
     expect(destination).to_have_value('project')
-    document = files.get_by_label('Choose a document')
+    document = files.get_by_label('Choose files')
     document.set_input_files({'name': 'destination.txt', 'mimeType': 'text/plain', 'buffer': b'destination test'})
     scope.select_option('')
     page.wait_for_function('fileCalls.length === 11')
     page.evaluate("finishRead(10, {files:[],has_more:false})")
     expect(destination).to_have_value('project')
-    button = files.get_by_role('button', name='Upload document')
+    button = files.get_by_role('button', name='Upload', exact=True)
     button.press('Enter')
     assert page.evaluate("fileCalls[11].method === 'POST' && fileCalls[11].url.searchParams.get('project_id') === 'project'")
     expect(destination).to_be_disabled()
