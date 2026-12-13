@@ -311,6 +311,9 @@ input[type="checkbox"],input[type="radio"]{
   background:none; border:none; padding:0; width:16px; height:16px; accent-color:var(--accent); flex:none;
 }
 input[type="range"],input[type="color"]{background:none; border:none; padding:0; width:auto;}
+/* P14-UI7 comfort floor: sliders measured 16px tall — a thumb-sized
+   target needs 32px even though the track stays slim. */
+input[type="range"]{min-height:32px;}
 input:focus,select:focus,textarea:focus{outline:none; border-color:var(--accent);}
 a{color:var(--accent);}
 ::selection{background:rgba(var(--accent-rgb),.3);}
@@ -368,6 +371,7 @@ a{color:var(--accent);}
 [data-accent-derived]{display:flex; flex-wrap:wrap; gap:var(--space-3);}
 .derived-chip{display:inline-flex; align-items:center; gap:var(--space-2); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-pill); padding:var(--space-1) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
 .derived-chip code{font-family:var(--font-mono); color:var(--text-primary);}
+.studio-preview-btn{display:inline-flex; align-items:center;}
 .studio-preview-badge{background:var(--accent); color:var(--on-accent); border-radius:var(--radius-pill); padding:var(--space-2) var(--space-4); font-size:var(--text-sm); font-weight:600;}
 .studio-warning{color:var(--warning); font-weight:600;}
 /* FIN-3 (D-FIN-3-1/2): the Accent section — free picker + hex/rgb field
@@ -1052,7 +1056,7 @@ button[data-notifications-bell]{position:relative;}
   overflow-x:auto; scrollbar-width:thin; position:relative;
 }
 .tab{
-  display:flex; align-items:center; gap:var(--space-4); max-width:180px;
+  display:flex; align-items:center; gap:var(--space-4); max-width:180px; min-height:32px;
   padding:var(--space-5) var(--space-7); font-size:var(--text-sm); font-weight:500; color:var(--text-secondary);
   background:transparent; border:none; border-radius:var(--radius-sm) var(--radius-sm) 0 0;
   cursor:pointer; white-space:nowrap; position:relative;

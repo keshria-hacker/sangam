@@ -1055,13 +1055,13 @@ async function mcpJson(promise) {
 function renderMcp(wrap, state) {
   const envServers = state.extensions.filter((e) => e.kind === 'mcp_server');
   wrap.innerHTML = `
-    <p class="settings-hint">MCP servers give agents extra tools — files, web pages, search and more.
+    <p class="settings-hint">Tool servers give agents extra tools — files, web pages, search and more. (Developers call them MCP servers.)
     Pick one below, or add your own. Nothing runs until you approve exactly what will run on this machine.</p>
     <div data-mcp-mine><p class="settings-hint">Loading your servers…</p></div>
-    <h3 class="lib-subhead">Add a server</h3>
+    <h3 class="lib-subhead">Add a tool server</h3>
     <div data-mcp-catalogue><p class="settings-hint">Loading catalogue…</p></div>
     <details class="lib-details">
-      <summary>Add a custom server</summary>
+      <summary>Add a custom tool server</summary>
       <form data-mcp-custom class="lib-form">
         <label>Name <input name="name" required maxlength="48" placeholder="my-server"></label>
         <label>How it runs
@@ -1093,7 +1093,7 @@ function renderMcp(wrap, state) {
     try {
       const data = await mcpJson(apiGet('/mcp-servers'));
       const servers = data.servers || [];
-      mine.innerHTML = servers.length ? `<h3 class="lib-subhead">Your servers</h3>
+      mine.innerHTML = servers.length ? `<h3 class="lib-subhead">Your tool servers</h3>
         <div class="lib-list">${servers.map((srv) => `
         <div class="lib-row" data-mcp-row="${escapeHtml(srv.id)}">
           <i class="fa-solid fa-plug lib-row-icon"></i>
@@ -1109,7 +1109,7 @@ function renderMcp(wrap, state) {
             : `<button class="btn-primary btn-sm" data-mcp-enable="${escapeHtml(srv.id)}">Approve &amp; connect</button>`}
           <button class="btn-secondary btn-sm" data-mcp-delete="${escapeHtml(srv.id)}">Remove</button>
         </div>`).join('')}</div>`
-        : '<p class="settings-hint">No servers added yet.</p>';
+        : '<p class="settings-hint">No tool servers added yet.</p>';
       mine.querySelectorAll('[data-mcp-enable]').forEach((b) => b.addEventListener('click', async () => {
         const srv = servers.find((x) => x.id === b.dataset.mcpEnable);
         const ok = await showConfirmDialog({
@@ -1158,7 +1158,7 @@ function renderMcp(wrap, state) {
             <span class="settings-hint">${escapeHtml(entry.description)}</span>
             <span class="settings-hint"><code>${escapeHtml((entry.command || []).join(' '))}</code></span>
           </div>
-          <button class="btn-secondary btn-sm" data-mcp-add="${escapeHtml(entry.id)}">Add</button>
+          <button class="btn-secondary btn-sm" data-mcp-add="${escapeHtml(entry.id)}" aria-label="Add ${escapeHtml(entry.name)}">Add</button>
         </div>
         <form class="lib-form" data-mcp-add-form="${escapeHtml(entry.id)}" hidden>
           ${(entry.placeholders || []).map((ph) => `
@@ -1248,7 +1248,7 @@ function capabilityControl(ext, state) {
   if (FEATURE_MANAGED_CAPABILITIES.has(flag)) {
     const on = Boolean(state.features?.[flag]);
     return `<span class="lib-status ${on ? 'on' : 'off'}" data-capability-flag="${escapeHtml(flag)}">${on ? 'On' : 'Off'}</span>
-      <button type="button" class="btn-secondary btn-sm" data-lib-features-link>Settings → Features</button>`;
+      <button type="button" class="btn-secondary btn-sm" data-lib-features-link data-card-link aria-label="Manage ${escapeHtml(plainExtensionName(ext.name))} in Settings, Features">Settings → Features</button>`;
   }
   return `<span class="lib-status on">Always on</span>
     <span class="settings-hint">Not toggleable</span>`;
@@ -1270,8 +1270,40 @@ function refreshCapabilityStatuses(wrap, state) {
 
 /** REF-7: a skill row in Extensions is a link to its one home (Skills),
  * never a second toggle. */
-function skillListLink() {
-  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link>View in Skills</button>`;
+function skillListLink(ext) {
+  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link data-card-link aria-label="View ${escapeHtml(plainExtensionName(ext.name))} in Skills">View in Skills</button>`;
+}
+
+// P14-UI7: repeated card links (View in Skills x12, Settings ->
+// Features x5) are one Tab stop with arrow keys, like the switch
+// list (P13-UI6) — Extensions measured 94 Tab stops before this.
+function syncCardLinkTabStops(wrap, preferred) {
+  const links = [...wrap.querySelectorAll('[data-card-link]')].filter((b) => !b.disabled);
+  if (!links.length) return;
+  const active = preferred && links.includes(preferred) ? preferred : links[0];
+  links.forEach((b) => { b.tabIndex = b === active ? 0 : -1; });
+  if (!wrap.dataset.cardLinkKeys) {
+    wrap.dataset.cardLinkKeys = '1';
+    wrap.addEventListener('keydown', (e) => {
+      const current = e.target.closest?.('[data-card-link]');
+      if (!current) return;
+      const list = [...wrap.querySelectorAll('[data-card-link]')].filter((b) => !b.disabled);
+      const index = list.indexOf(current);
+      const target = e.key === 'ArrowDown' ? list[index + 1]
+        : e.key === 'ArrowUp' ? list[index - 1]
+        : e.key === 'Home' ? list[0]
+        : e.key === 'End' ? list.at(-1)
+        : null;
+      if (!target) return;
+      e.preventDefault();
+      syncCardLinkTabStops(wrap, target);
+      target.focus();
+    });
+    wrap.addEventListener('focusin', (e) => {
+      const current = e.target.closest?.('[data-card-link]');
+      if (current) syncCardLinkTabStops(wrap, current);
+    });
+  }
 }
 
 function renderExtensions(wrap, state) {
@@ -1298,8 +1330,8 @@ function renderExtensions(wrap, state) {
           <div class="lib-exact-name">${escapeHtml(e.name)}</div>
           <p class="sg-card-text" title="${escapeHtml(e.description || '')}">${escapeHtml(e.description || 'No description.')}</p>
           <div class="sg-card-foot">
-            <span class="settings-hint">v${escapeHtml(e.version || '?')}</span>
-            ${e.kind === 'capability' ? capabilityControl(e, state) : e.kind === 'skill' ? skillListLink() : toggleSwitch(e)}
+            <span class="settings-hint">Version ${escapeHtml(e.version || '?')}</span>
+            ${e.kind === 'capability' ? capabilityControl(e, state) : e.kind === 'skill' ? skillListLink(e) : toggleSwitch(e)}
           </div>
         </article>`).join('')
         || '<div class="sg-empty"><p>No extensions match. Clear the search or pick another kind.</p></div>'}
@@ -1331,6 +1363,7 @@ function renderExtensions(wrap, state) {
     });
   });
   wireToggles(wrap);
+  syncCardLinkTabStops(wrap);
   refreshCapabilityStatuses(wrap, state);
   // P7-12: Tools panel (programmatic calling + OpenAPI import) lives
   // under the Extensions list — same destination, no new tab.

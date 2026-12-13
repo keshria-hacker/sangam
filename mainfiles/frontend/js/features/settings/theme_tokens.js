@@ -136,7 +136,7 @@ export function renderThemeTokensSection(container) {
     ${disclosureHtml({ summary: 'accepted colour formats',
       bodyHtml: '<p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Corner roundness: px or rem. Clearing a value restores the preset.</p>' })}
     <div class="studio-preview" data-studio-preview aria-label="Theme preview">
-      <button type="button" class="btn-primary">Accent button</button>
+      <span class="btn-primary studio-preview-btn" aria-hidden="true">Accent button</span>
       <div class="studio-preview-card">Card <span class="studio-preview-muted">muted text</span></div>
       <div class="studio-preview-bubble">Chat bubble</div>
       <pre class="studio-preview-code">code block</pre>

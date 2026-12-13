@@ -6568,3 +6568,16 @@ batches. Counts 729/4/0, i18n held, flagged untouched, local only.
   an edit (deliberate); retry duplication is labelled, not
   prevented (exactly-once needs per-surface idempotency keys);
   live legs unexercised.
+- **Phase 14 P14-UI7 (2026-12-13, branch `p14-ui7`, base
+  `0f97c889`)**: UI round 7 — surface rescue promotes creation
+  verbs only and sees plain `.btn` (Security primary is now step-1
+  "Add target"; Activity/Saved outputs/Skills calmly have none);
+  Extensions developer Tools panel collapsed + card links roving
+  (94 → 6 Tab stops); Studio one primary; Tool servers one plain
+  name; Activity/Data plain first lines; Settings saved not shown
+  before a change; template buttons named; dead accent-preview
+  button removed; slider/tab 32px floors. Probe 19/19, pins
+  `tests/test_p14_ui_round7.py` 10, targeted 78 passed, frontend
+  155/155, slop 0 FAIL/1 WARN. Counts 729/4/0, i18n held, flagged
+  untouched, local only, no push. Record
+  `docs/planning/phase14/P14-UI7.md`.

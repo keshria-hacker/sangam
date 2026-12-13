@@ -465,6 +465,14 @@ function renderSaveStatus() {
   const status = document.getElementById('spSaveStatus');
   if (!status) return;
   const state = getSettingsSaveState();
+  // P14-UI7: a save that finished before Settings opened (login sync)
+  // is not news — "Settings saved." showed before any change. Only a
+  // save the user watches happen earns the line; saving/failed on
+  // open still show, they need attention.
+  if (!status.dataset.spSaveArmed) {
+    status.dataset.spSaveArmed = '1';
+    if (state === 'saved') { status.textContent = ''; return; }
+  }
   status.textContent = SAVE_STATUS[state] || '';
   document.getElementById('spRetrySave').hidden = state !== 'failed';
 }
