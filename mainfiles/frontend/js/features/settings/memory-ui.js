@@ -20,7 +20,7 @@
 
 import { apiFetch, apiDelete, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 console.log('[Module] memory-ui.js loaded');
 
 const KIND_LABEL = { episodic: 'episodic', semantic: 'semantic', procedural: 'procedural' };
@@ -83,17 +83,18 @@ export function renderMemorySection(host) {
     const quote = m.source_quote && m.source_quote !== m.content
       ? `<span class="memory-quote">You said: &ldquo;${escapeHtml(m.source_quote)}&rdquo;</span>` : '';
     const scope = `<span class="memory-kind">${escapeHtml(SCOPE_LABEL[m.scope] || 'Personal')}</span>`;
+    const snippet = escapeHtml((m.content || '').slice(0, 60));
     const review = m.status === 'pending'
-      ? `<button class="btn-secondary btn-sm" type="button" data-mem-approve>Use it</button>
-         <button class="btn-secondary btn-sm" type="button" data-mem-reject>Not this</button>` : '';
+      ? `<button class="btn-secondary btn-sm" type="button" data-mem-approve data-mem-action aria-label="Use memory: ${snippet}">Use it</button>
+         <button class="btn-secondary btn-sm" type="button" data-mem-reject data-mem-action aria-label="Do not use memory: ${snippet}">Not this</button>` : '';
     return `
       <div class="memory-row" data-id="${escapeHtml(m.id)}">
         <span class="memory-kind ${escapeHtml(m.kind)}">${escapeHtml(m.kind)}</span>
         ${scope}
         <span class="memory-text">${escapeHtml(m.content)}${quote}</span>
         ${review}
-        <button class="btn-secondary btn-sm" type="button" data-mem-edit>Edit</button>
-        <button class="memory-del" type="button" title="Forget this memory" aria-label="Forget this memory"${deletionIds.has(m.id) ? ' disabled' : ''}>&times;</button>
+        <button class="btn-secondary btn-sm" type="button" data-mem-edit data-mem-action aria-label="Edit memory: ${snippet}">Edit</button>
+        <button class="memory-del" type="button" data-mem-action title="Forget memory: ${snippet}" aria-label="Forget memory: ${snippet}"${deletionIds.has(m.id) ? ' disabled' : ''}>&times;</button>
       </div>`;
   }
 
@@ -101,7 +102,7 @@ export function renderMemorySection(host) {
     if (!host.isConnected) return;
     const request = ++listRequest;
     const isCurrent = () => host.isConnected && listRequest === request;
-    list.innerHTML = '<div class="memory-empty">Loading&hellip;</div>';
+    list.innerHTML = '<div class="memory-empty" role="status">Loading memories&hellip;</div>';
     try {
       const params = new URLSearchParams({ limit: '30' });
       if (query) params.set('q', query);
@@ -123,6 +124,7 @@ export function renderMemorySection(host) {
         memoryById.set(m.id, m);
       });
       list.innerHTML = memories.map(rowHtml).join('');
+      syncRovingTabStops(list, '[data-mem-action]');
     } catch {
       if (!isCurrent()) return;
       list.innerHTML = `<div class="memory-empty" role="status">Could not load memories.

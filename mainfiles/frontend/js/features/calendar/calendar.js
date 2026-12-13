@@ -378,8 +378,8 @@ export async function renderCalendarPage(bodyEl) {
             ${s.last_synced_at ? `· synced ${escapeHtml(new Date(s.last_synced_at).toLocaleString())}` : '· not synced yet'}
             ${s.last_error ? `· error: ${escapeHtml(s.last_error)}` : ''}</span></span>
           <span>
-            <button type="button" class="btn-secondary btn-sm" data-cal-sync="${escapeHtml(s.id)}">Sync now</button>
-            <button type="button" class="btn-secondary btn-sm" data-cal-unsub="${escapeHtml(s.id)}">Remove</button>
+            <button type="button" class="btn-secondary btn-sm" data-cal-sync="${escapeHtml(s.id)}" aria-label="Sync ${escapeHtml(s.name)} now">Sync now</button>
+            <button type="button" class="btn-secondary btn-sm" data-cal-unsub="${escapeHtml(s.id)}" aria-label="Remove subscription ${escapeHtml(s.name)}">Remove</button>
           </span>
         </div>`).join('')
         : '<p class="settings-hint">No subscriptions. Paste a private iCal link above to mirror another calendar here.</p>';

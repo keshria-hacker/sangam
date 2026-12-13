@@ -9,7 +9,7 @@
 // sources are refused by the backend honestly (no live bucket source
 // configured). Folders must live inside the workspace root.
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 
 async function asJson(value) {
   if (value && typeof value.json === 'function') return value.json();
@@ -37,10 +37,10 @@ function sourceCard(source) {
     <p class="settings-hint" data-wf-card-status>${escapeHtml(statusLine(source))}</p>
     <p class="settings-hint">Files mirrored: ${source.files_count ?? 0} · ${source.enabled ? 'Enabled' : 'Disabled'} · kind: ${escapeHtml(source.kind || 'folder')}${source.source_ref ? ` · ${escapeHtml(source.source_ref)}` : ''}${source.remote_path ? ` · folder: ${escapeHtml(source.remote_path)}` : ''}${source.has_token ? ' · token saved' : ''} · auto-poll: ${source.poll_interval_minutes ? `every ${source.poll_interval_minutes} min` : 'off'}</p>
     ${source.stale ? `<p class="settings-hint" data-wf-stale role="status">Stale: ${source.stale_count} file(s) added, changed or vanished since the last sync. Re-sync to update Knowledge.</p>` : ''}
-    <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" ${source.enabled ? '' : 'disabled'}>${source.stale ? 'Re-sync' : 'Sync now'}</button>
-    <button type="button" class="btn-secondary btn-sm" data-wf-check="${escapeHtml(source.id)}">Check for changes</button>
-    <button type="button" class="btn-secondary btn-sm" data-wf-toggle="${escapeHtml(source.id)}">${source.enabled ? 'Disable' : 'Enable'}</button>
-    <button type="button" class="btn-secondary btn-sm" data-wf-delete="${escapeHtml(source.id)}">Delete</button>
+    <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" data-wf-action aria-label="${source.stale ? 'Re-sync' : 'Sync'} ${escapeHtml(source.name || source.path)}" ${source.enabled ? '' : 'disabled'}>${source.stale ? 'Re-sync' : 'Sync now'}</button>
+    <button type="button" class="btn-secondary btn-sm" data-wf-check="${escapeHtml(source.id)}" data-wf-action aria-label="Check ${escapeHtml(source.name || source.path)} for changes">Check for changes</button>
+    <button type="button" class="btn-secondary btn-sm" data-wf-toggle="${escapeHtml(source.id)}" data-wf-action aria-label="${source.enabled ? 'Disable' : 'Enable'} watched folder ${escapeHtml(source.name || source.path)}">${source.enabled ? 'Disable' : 'Enable'}</button>
+    <button type="button" class="btn-secondary btn-sm" data-wf-delete="${escapeHtml(source.id)}" data-wf-action aria-label="Delete watched folder ${escapeHtml(source.name || source.path)}">Delete</button>
   </article>`;
 }
 
@@ -90,7 +90,7 @@ export async function renderWatchedFoldersWorkspace(body) {
         <button type="submit" class="btn-secondary">Watch source</button>
       </form>
       <p role="status" data-wf-status></p>
-      <div data-wf-list><p class="settings-hint">Loading watched folders…</p></div>
+      <div data-wf-list><p class="settings-hint" role="status">Loading watched folders…</p></div>
     </section>`;
 
   const listEl = body.querySelector('[data-wf-list]');
@@ -119,8 +119,11 @@ export async function renderWatchedFoldersWorkspace(body) {
       listEl.innerHTML = sources.length
         ? sources.map(sourceCard).join('')
         : '<p class="settings-hint">No watched folders yet. Add one above.</p>';
+      syncRovingTabStops(listEl, '[data-wf-action]');
     } catch (err) {
-      listEl.innerHTML = `<p class="team-error" role="alert">Could not load watched folders: ${escapeHtml(err?.message || String(err))}</p>`;
+      listEl.innerHTML = `<p class="team-error" role="alert">Watched folders could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-wf-retry>Try again</button></p>`;
+      listEl.querySelector('[data-wf-retry]')?.addEventListener('click', () => refresh());
     }
   }
 

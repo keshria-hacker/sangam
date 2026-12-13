@@ -8,7 +8,7 @@
  * the object form showToast({ message }).
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
 
@@ -136,7 +136,7 @@ async function loadNotebooks(bodyEl) {
   const box = el(bodyEl, 'nbList');
   if (!box?.isConnected) return;
   const isCurrent = beginRead(box);
-  box.innerHTML = '<p class="settings-hint">Loading notebooks…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading notebooks…</p>';
   try {
     const data = await (await apiFetch('/notebooks')).json();
     if (!isCurrent()) return;
@@ -149,9 +149,10 @@ async function loadNotebooks(bodyEl) {
       <div class="nb-row">
         <strong>${escapeHtml(n.name)}</strong>
         <span class="settings-hint">${escapeHtml(n.description || '')}</span>
-        <button class="btn-secondary btn-sm" data-nb-open="${escapeHtml(n.id)}">Open</button>
-        <button class="icon-btn" data-nb-del="${escapeHtml(n.id)}" title="Delete notebook" aria-label="Delete notebook"><i class="fa-solid fa-trash"></i></button>
+        <button class="btn-secondary btn-sm" data-nb-open="${escapeHtml(n.id)}" data-nb-action aria-label="Open notebook ${escapeHtml(n.name)}">Open</button>
+        <button class="icon-btn" data-nb-del="${escapeHtml(n.id)}" data-nb-action title="Delete notebook ${escapeHtml(n.name)}" aria-label="Delete notebook ${escapeHtml(n.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
+    syncRovingTabStops(box, '[data-nb-action]');
     box.querySelectorAll('[data-nb-open]').forEach((btn) => {
       btn.addEventListener('click', () => openNotebook(bodyEl, btn.dataset.nbOpen));
     });
@@ -186,7 +187,11 @@ async function loadNotebooks(bodyEl) {
       });
     });
   } catch {
-    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+    if (isCurrent()) {
+      box.innerHTML = `<p class="settings-hint" role="alert">Notebooks could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-nb-retry>Try again</button></p>`;
+      box.querySelector('[data-nb-retry]')?.addEventListener('click', () => loadNotebooks(bodyEl));
+    }
   }
 }
 
@@ -410,13 +415,17 @@ async function loadNotes(panel, path) {
       <div class="nb-row">
         <strong>${escapeHtml(n.title)}</strong>
         <span class="kn-mem-content">${escapeHtml((n.content || '').slice(0, 120))}</span>
-        <button class="btn-secondary btn-sm" data-nb-note-view="${escapeHtml(n.id)}">View</button>
+        <button class="btn-secondary btn-sm" data-nb-note-view="${escapeHtml(n.id)}" aria-label="View note ${escapeHtml(n.title)}">View</button>
       </div>`).join('') : '<p class="settings-hint">No notes yet.</p>';
     box.querySelectorAll('[data-nb-note-view]').forEach((btn) => {
       btn.addEventListener('click', () => viewNote(panel, path, btn.dataset.nbNoteView));
     });
   } catch {
-    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load notes.</p>';
+    if (isCurrent()) {
+      box.innerHTML = `<p class="settings-hint" role="alert">Notes could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-nb-notes-retry>Try again</button></p>`;
+      box.querySelector('[data-nb-notes-retry]')?.addEventListener('click', () => loadNotes(panel, path));
+    }
   }
 }
 
@@ -632,7 +641,7 @@ async function loadTransformLibrary(panel, path) {
         <strong>${escapeHtml(t.name)}</strong>
         <span class="kn-mem-content">${escapeHtml((t.prompt || '').slice(0, 120))}</span>
         ${savedId
-          ? `<button class="btn-secondary btn-sm" data-nb-library-run="${escapeHtml(savedId)}" data-nb-library-name="${escapeHtml(t.name)}">Run</button>`
+          ? `<button class="btn-secondary btn-sm" data-nb-library-run="${escapeHtml(savedId)}" data-nb-library-name="${escapeHtml(t.name)}" aria-label="Run transform ${escapeHtml(t.name)}">Run</button>`
           : '<span class="settings-hint">Seed built-ins to run</span>'}
       </div>`;
     }).join('') : '<p class="settings-hint">No built-in transforms.</p>';

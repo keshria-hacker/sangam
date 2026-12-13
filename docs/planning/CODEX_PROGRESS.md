@@ -6117,3 +6117,16 @@ routes, 110 modules, 180 tables, Alembic 63 head `p15perf1a2b3`,
 variants, first-load 451,191 B gz. Counts 729/4/0; i18n held;
 flagged untouched; local only, no push. Leftovers recorded in
 RESUME Phase 15 section.
+
+## Phase 16 P16-UI9 (2026-12-14, branch phase16/ui9, base 1f35f0e8)
+
+UI round 9 — the data-filled lists earlier rounds saw empty:
+per-item accessible names + roving walls + no repeated primaries
+(automations, drafts, quick notes, notebooks, watched folders,
+calendar, fit, tool servers, themes, memory, distribution),
+error+retry, attachment-remove named/32px, roving helper
+hidden-render fix, flame-loader token pins. Probe 13/13 seeded
+Chromium, pins 5 failing-first, targeted 87 passed, modules
+155/155, slop 0 FAIL/1 WARN. Record:
+docs/planning/phase16/P16-UI9.md. Counts 729/4/0; i18n held;
+local only, no push, no merge.

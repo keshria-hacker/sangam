@@ -119,9 +119,9 @@ export async function renderDistributionSection(container) {
       <div class="provider-status-row">
         <span class="provider-label">${escapeHtml(w.name)}</span>
         <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} msgs`}</span>
-        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-emb-usage="${escapeHtml(w.id)}">Last 7 days</button>
-        <button class="btn-secondary btn-sm" data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
-        <button class="btn-secondary btn-sm" data-emb-revoke="${escapeHtml(w.id)}">Revoke</button>`}
+        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-emb-usage="${escapeHtml(w.id)}" aria-label="Last 7 days for widget ${escapeHtml(w.name)}">Last 7 days</button>
+        <button class="btn-secondary btn-sm" data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}" aria-label="Turn ${w.enabled ? 'off' : 'on'} widget ${escapeHtml(w.name)}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
+        <button class="btn-secondary btn-sm" data-emb-revoke="${escapeHtml(w.id)}" aria-label="Revoke widget ${escapeHtml(w.name)}">Revoke</button>`}
       </div>`).join('') || '<p class="settings-hint">No widgets yet.</p>'}</div>
 
     <h4>Agent &amp; prompt packages</h4>
@@ -142,10 +142,10 @@ export async function renderDistributionSection(container) {
       <div class="provider-status-row">
         <span class="provider-label">${escapeHtml(d.name)}</span>
         <span class="provider-state">${d.case_count} cases · ${d.source.up || 0} up / ${d.source.down || 0} down · ${d.approved ? 'approved' : 'not approved'}</span>
-        ${d.approved ? `<input data-eval-models="${escapeHtml(d.id)}" placeholder="Model IDs, comma-separated" aria-label="Models to run">
-        <button class="btn-secondary btn-sm" data-eval-run="${escapeHtml(d.id)}">Run</button>`
-        : `<button class="btn-secondary btn-sm" data-eval-approve="${escapeHtml(d.id)}">Approve</button>`}
-        <button class="btn-secondary btn-sm" data-eval-delete="${escapeHtml(d.id)}">Delete</button>
+        ${d.approved ? `<input data-eval-models="${escapeHtml(d.id)}" placeholder="Model IDs, comma-separated" aria-label="Models to run for dataset ${escapeHtml(d.name)}">
+        <button class="btn-secondary btn-sm" data-eval-run="${escapeHtml(d.id)}" aria-label="Run dataset ${escapeHtml(d.name)}">Run</button>`
+        : `<button class="btn-secondary btn-sm" data-eval-approve="${escapeHtml(d.id)}" aria-label="Approve dataset ${escapeHtml(d.name)}">Approve</button>`}
+        <button class="btn-secondary btn-sm" data-eval-delete="${escapeHtml(d.id)}" aria-label="Delete dataset ${escapeHtml(d.name)}">Delete</button>
       </div>`).join('') || '<p class="settings-hint">No datasets yet — rate some replies first.</p>'}</div>
     <div data-eval-result></div>`;
 

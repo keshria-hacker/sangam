@@ -6791,3 +6791,11 @@ no overflow; screenshots internal only, none sent).
   trim/concat + voice quality provider/device-bound; white-box/
   black-box verification and push still gated on Abhishek's approval.
   Next phase dispatches automatically under non-stop mode.
+
+## Phase 16 P16-UI9 (2026-12-14)
+
+UI round 9 landed on branch `phase16/ui9` (base `1f35f0e8`, not
+merged, not pushed): data-filled lists named per item, roving,
+one primary; error+retry; attachment remove named. Probe 13/13,
+targeted 87 passed. Full record:
+docs/planning/phase16/P16-UI9.md. Counts 729/4/0; i18n held.

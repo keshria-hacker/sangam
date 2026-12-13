@@ -8,7 +8,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] email/email.js loaded');
@@ -96,7 +96,7 @@ export async function renderEmailPage(bodyEl) {
         <label>Search drafts <input type="search" class="provider-key-input"
           data-draft-search maxlength="200"
           placeholder="Search subject, text, or recipient…"></label>
-        <div data-email-drafts><p class="settings-hint">Loading drafts…</p></div>
+        <div data-email-drafts><p class="settings-hint" role="status">Loading drafts…</p></div>
         <div data-email-editor></div>
       </section>
     </div>`;
@@ -343,29 +343,40 @@ export async function renderEmailPage(bodyEl) {
   async function loadDrafts() {
     // P14-CAPABILITY: search drafts by subject, text, or recipient.
     const q = ($('[data-draft-search]')?.value || '').trim();
-    const data = await json(q
-      ? `/email/drafts?q=${encodeURIComponent(q)}` : '/email/drafts');
-    state.drafts = data.drafts || [];
     const wrap = $('[data-email-drafts]');
+    let data;
+    try {
+      data = await json(q
+        ? `/email/drafts?q=${encodeURIComponent(q)}` : '/email/drafts');
+    } catch {
+      if (wrap) {
+        wrap.innerHTML = `<p class="settings-hint" role="alert">Drafts could not be loaded just now.
+          <button type="button" class="btn-secondary btn-sm" data-draft-retry>Try again</button></p>`;
+        wrap.querySelector('[data-draft-retry]')?.addEventListener('click', () => loadDrafts());
+      }
+      return;
+    }
+    state.drafts = data.drafts || [];
     wrap.innerHTML = state.drafts.length ? state.drafts.map((d) => `
       <div class="email-draft-row">
         <span><strong>${escapeHtml(d.subject || '(no subject)')}</strong>
           <span class="settings-hint">to ${escapeHtml((d.to || []).join(', ') || '—')}
           · ${escapeHtml(d.status)} · ${escapeHtml(d.source)}</span></span>
         <span class="email-nav">
-          ${d.status !== 'sent' ? `<button type="button" class="btn-secondary btn-sm"
-            data-draft-edit="${d.id}">Edit</button>
-          <button type="button" class="btn-primary btn-sm"
-            data-draft-send="${d.id}">Send…</button>` : ''}
-          <button type="button" class="btn-secondary btn-sm"
-            data-draft-duplicate="${d.id}">Copy</button>
-          <button type="button" class="btn-secondary btn-sm"
-            data-draft-delete="${d.id}">Delete</button>
+          ${d.status !== 'sent' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
+            data-draft-edit="${d.id}" aria-label="Edit draft ${escapeHtml(d.subject || '(no subject)')}">Edit</button>
+          <button type="button" class="btn-secondary btn-sm" data-draft-action
+            data-draft-send="${d.id}" aria-label="Send draft ${escapeHtml(d.subject || '(no subject)')}">Send…</button>` : ''}
+          <button type="button" class="btn-secondary btn-sm" data-draft-action
+            data-draft-duplicate="${d.id}" aria-label="Copy draft ${escapeHtml(d.subject || '(no subject)')}">Copy</button>
+          <button type="button" class="btn-secondary btn-sm" data-draft-action
+            data-draft-delete="${d.id}" aria-label="Delete draft ${escapeHtml(d.subject || '(no subject)')}">Delete</button>
         </span>
       </div>`).join('')
       : `<p class="settings-hint">${($('[data-draft-search]')?.value || '').trim()
         ? 'No drafts match that search.'
         : 'No drafts yet. Compose or reply to create one.'}</p>`;
+    syncRovingTabStops(wrap, '[data-draft-action]');
     wrap.querySelectorAll('[data-draft-edit]').forEach((btn) => {
       btn.addEventListener('click', () => openEditor(
         state.drafts.find((d) => d.id === btn.dataset.draftEdit)));

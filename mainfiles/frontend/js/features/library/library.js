@@ -1032,7 +1032,7 @@ async function renderDrafts(wrap) {
       <p class="lib-desc">${escapeHtml((d.content || '').slice(0, 120))}…</p>
       <div class="lib-card-foot">
         <span class="settings-hint">${escapeHtml((d.savedAt || '').slice(0, 10))}</span>
-        <button class="btn-secondary btn-sm" data-del-draft="${escapeHtml(d.name)}">Delete</button>
+        <button class="btn-secondary btn-sm" data-del-draft="${escapeHtml(d.name)}" aria-label="Delete skill draft ${escapeHtml(d.name)}">Delete</button>
       </div>
     </div>`).join('') || '<p class="settings-hint">No drafts. <button class="btn-secondary btn-sm" type="button" data-lib-import>Use Learn → Import skill</button></p>';
   wireImportLinks(el);
@@ -1111,9 +1111,9 @@ function renderMcp(wrap, state) {
           </div>
           <span class="lib-status ${srv.connected ? 'on' : 'off'}">${srv.connected ? `Connected · ${srv.tool_count} tools` : srv.enabled ? 'On, not connected' : 'Off'}</span>
           ${srv.enabled
-            ? `<button class="btn-secondary btn-sm" data-mcp-disable="${escapeHtml(srv.id)}">Turn off</button>`
-            : `<button class="btn-primary btn-sm" data-mcp-enable="${escapeHtml(srv.id)}">Approve &amp; connect</button>`}
-          <button class="btn-secondary btn-sm" data-mcp-delete="${escapeHtml(srv.id)}">Remove</button>
+            ? `<button class="btn-secondary btn-sm" data-mcp-disable="${escapeHtml(srv.id)}" aria-label="Turn off tool server ${escapeHtml(srv.name)}">Turn off</button>`
+            : `<button class="btn-secondary btn-sm" data-mcp-enable="${escapeHtml(srv.id)}" aria-label="Approve and connect tool server ${escapeHtml(srv.name)}">Approve &amp; connect</button>`}
+          <button class="btn-secondary btn-sm" data-mcp-delete="${escapeHtml(srv.id)}" aria-label="Remove tool server ${escapeHtml(srv.name)}">Remove</button>
         </div>`).join('')}</div>`
         : '<p class="settings-hint">No tool servers added yet.</p>';
       mine.querySelectorAll('[data-mcp-enable]').forEach((b) => b.addEventListener('click', async () => {

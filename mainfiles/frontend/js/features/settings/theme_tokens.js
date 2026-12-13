@@ -58,7 +58,7 @@ import {
   themeExportObject,
   validateSavedThemes,
 } from '../../shared/saved_themes.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { disclosureHtml } from '../../shared/disclosure.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -359,18 +359,18 @@ export function renderThemeTokensSection(container) {
       const nameCell = isRenaming
         ? `<input type="text" data-rename-input="${escapeHtml(theme.id)}" value="${escapeHtml(theme.name)}"
              aria-label="Rename theme ${escapeHtml(theme.name)}" class="provider-key-input studio-name-input">
-           <button type="button" class="btn-secondary btn-sm" data-rename-save="${escapeHtml(theme.id)}">Save name</button>
-           <button type="button" class="btn-secondary btn-sm" data-rename-cancel="${escapeHtml(theme.id)}">Cancel</button>`
+           <button type="button" class="btn-secondary btn-sm" data-rename-save="${escapeHtml(theme.id)}" aria-label="Save name for theme ${escapeHtml(theme.name)}">Save name</button>
+           <button type="button" class="btn-secondary btn-sm" data-rename-cancel="${escapeHtml(theme.id)}" aria-label="Cancel renaming theme ${escapeHtml(theme.name)}">Cancel</button>`
         : `<strong>${escapeHtml(theme.name)}</strong>
            <span class="settings-hint">${escapeHtml(THEME_MODE_LABELS[theme.theme] || theme.theme)} · ${tokenCount(theme.tokens)} ${tokenCount(theme.tokens) === 1 ? 'override' : 'overrides'}</span>`;
       return `<div class="sp-setting-row" data-saved-row="${escapeHtml(theme.id)}">
         <div class="sp-setting-info">${nameCell}</div>
         <div class="sp-setting-right studio-actions">
-          <button type="button" class="btn-secondary btn-sm" data-saved-apply="${escapeHtml(theme.id)}">Apply</button>
-          <button type="button" class="btn-secondary btn-sm" data-saved-duplicate="${escapeHtml(theme.id)}">Duplicate</button>
-          <button type="button" class="btn-secondary btn-sm" data-saved-export="${escapeHtml(theme.id)}">Export</button>
-          <button type="button" class="btn-secondary btn-sm" data-saved-rename="${escapeHtml(theme.id)}">Rename</button>
-          <button type="button" class="btn-secondary btn-sm" data-saved-delete="${escapeHtml(theme.id)}">Delete</button>
+          <button type="button" class="btn-secondary btn-sm" data-saved-apply="${escapeHtml(theme.id)}" data-saved-action aria-label="Apply theme ${escapeHtml(theme.name)}">Apply</button>
+          <button type="button" class="btn-secondary btn-sm" data-saved-duplicate="${escapeHtml(theme.id)}" data-saved-action aria-label="Duplicate theme ${escapeHtml(theme.name)}">Duplicate</button>
+          <button type="button" class="btn-secondary btn-sm" data-saved-export="${escapeHtml(theme.id)}" data-saved-action aria-label="Export theme ${escapeHtml(theme.name)}">Export</button>
+          <button type="button" class="btn-secondary btn-sm" data-saved-rename="${escapeHtml(theme.id)}" data-saved-action aria-label="Rename theme ${escapeHtml(theme.name)}">Rename</button>
+          <button type="button" class="btn-secondary btn-sm" data-saved-delete="${escapeHtml(theme.id)}" data-saved-action aria-label="Delete theme ${escapeHtml(theme.name)}">Delete</button>
         </div>
       </div>`;
     }).join('');
@@ -384,6 +384,7 @@ export function renderThemeTokensSection(container) {
         <button type="button" class="btn-secondary btn-sm" data-saved-create>Save current theme</button>
       </div>
       <p class="settings-hint" data-saved-error role="status" hidden></p>`;
+    syncRovingTabStops(savedEl, '[data-saved-action]');
     const savedErrorEl = savedEl.querySelector('[data-saved-error]');
     const showSavedError = (message) => {
       savedErrorEl.hidden = !message;
