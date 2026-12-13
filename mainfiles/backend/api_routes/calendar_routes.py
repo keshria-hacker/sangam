@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -59,9 +59,45 @@ async def _own_subscription(db, user, sub_id: str) -> CalendarSubscription:
 
 @router.get("/calendar/events")
 async def list_calendar_events(start: str | None = None, end: str | None = None,
+                               q: str | None = None,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
-    """Expanded occurrences overlapping [start, end) (default: next 30d)."""
+    """Expanded occurrences overlapping [start, end) (default: next 30d).
+
+    With ``q`` (P12-CAPABILITY): search the owner's events by title,
+    location or description across all time — "when was the dentist?"
+    should not depend on which month is on screen. Upcoming matches
+    come first (soonest first), then past ones (most recent first).
+    Recurring series match once, at their series start, flagged
+    ``recurring`` so the UI can say so honestly.
+    """
+    needle = (q or "").strip()
+    if needle:
+        if len(needle) > 200:
+            raise HTTPException(status_code=422,
+                                detail="Search text is too long (200 max)")
+        rows = (await db.execute(select(CalendarEvent).where(
+            CalendarEvent.user_id == user.id,
+            or_(CalendarEvent.title.icontains(needle, autoescape=True),
+                CalendarEvent.location.icontains(needle, autoescape=True),
+                CalendarEvent.description.icontains(needle,
+                                                    autoescape=True)),
+        ).order_by(CalendarEvent.starts_at.desc()).limit(200))
+        ).scalars().all()
+        now = datetime.now(UTC).replace(tzinfo=None)
+        upcoming = sorted((e for e in rows if e.ends_at >= now),
+                          key=lambda e: e.starts_at)
+        past = sorted((e for e in rows if e.ends_at < now),
+                      key=lambda e: e.starts_at, reverse=True)
+        ordered = (upcoming + past)[:50]
+        return {"events": [{
+            "event_id": ev.id, "title": ev.title,
+            "location": ev.location, "all_day": bool(ev.all_day),
+            "color": ev.color,
+            "occurrence_start": iso_utc(ev.starts_at),
+            "occurrence_end": iso_utc(ev.ends_at),
+            "recurring": bool(ev.recurrence_json),
+        } for ev in ordered], "total": len(rows), "search": needle}
     try:
         window_start = parse_instant(start) if start else datetime.now(UTC)
         window_end = (parse_instant(end) if end

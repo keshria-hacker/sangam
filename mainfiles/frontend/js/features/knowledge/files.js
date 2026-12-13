@@ -16,6 +16,15 @@ export async function renderFilesWorkspace(body) {
         <label>File scope
           <select class="provider-key-input" data-file-scope><option value="">All uploads</option></select>
         </label>
+        <label>Kind
+          <select class="provider-key-input" data-file-kind>
+            <option value="">All kinds</option>
+            <option value="documents">Documents</option>
+            <option value="images">Images</option>
+            <option value="code">Code</option>
+            <option value="data">Data (CSV, Excel, JSON)</option>
+          </select>
+        </label>
         <button class="btn-secondary" type="button" data-project-refresh>Refresh files</button>
       </div>
       <p class="settings-hint" aria-live="polite" data-project-status></p>
@@ -25,16 +34,16 @@ export async function renderFilesWorkspace(body) {
       </form>
       <p class="settings-hint">Searches filenames and file text.</p>
       <details>
-        <summary>Upload a file</summary>
+        <summary>Upload files</summary>
         <form class="artifact-pages" data-file-upload>
-          <label>Choose a document <input type="file" required
+          <label>Choose files <input type="file" required multiple
             accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r,.md,.png,.jpg,.jpeg,.gif,.webp"></label>
           <label>Upload destination
             <select class="provider-key-input" data-upload-project aria-describedby="${destinationHintId}">
               <option value="">No project</option>
             </select>
           </label>
-          <button class="btn-secondary" type="submit" disabled>Upload document</button>
+          <button class="btn-secondary" type="submit" disabled>Upload</button>
         </form>
         <p id="${destinationHintId}" class="settings-hint" data-upload-destination aria-live="polite"></p>
         <p aria-live="polite" data-upload-status></p>
@@ -52,6 +61,7 @@ export async function renderFilesWorkspace(body) {
   const form = body.querySelector('[data-file-search]');
   const input = form.querySelector('input');
   const scope = body.querySelector('[data-file-scope]');
+  const kind = body.querySelector('[data-file-kind]');
   const projectStatus = body.querySelector('[data-project-status]');
   const fileRefresh = body.querySelector('[data-project-refresh]');
   const upload = body.querySelector('[data-file-upload]');
@@ -455,6 +465,7 @@ export async function renderFilesWorkspace(body) {
       params.set('cursor_id', id);
     } else params.set('offset', '0');
     if (projectId) params.set('project_id', projectId);
+    if (kind.value) params.set('kind', kind.value);
     previous.setAttribute('aria-disabled', 'true');
     next.setAttribute('aria-disabled', 'true');
     fileRetry.setAttribute('aria-disabled', 'true');
@@ -535,40 +546,56 @@ export async function renderFilesWorkspace(body) {
     syncWorkspace();
     browse();
   });
+  kind.addEventListener('change', () => browse());
   upload.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (uploadButton.disabled || accountSignal?.aborted) return;
-    const data = new FormData();
-    data.set('file', fileInput.files[0]);
+    // P12-CAPABILITY: upload every chosen file, one by one, and say
+    // plainly which ones failed — before, only the first file went up
+    // and the rest were silently ignored.
+    const chosen = [...fileInput.files];
     const id = uploadProject.value;
     const projectName = projectNames.get(id);
     uploadTarget = { id, name: projectName };
     uploading = true;
     syncWorkspace();
-    uploadStatus.textContent = id ? `Uploading to ${projectName}…` : 'Uploading…';
-    try {
-      const path = id ? `/files?project_id=${encodeURIComponent(id)}` : '/files';
-      const file = await (await apiPostForm(path, data)).json();
-      if (!section.isConnected || accountSignal?.aborted) return;
-      const restoreFocus = document.activeElement === uploadButton || document.activeElement === document.body;
+    const done = [];
+    const failed = [];
+    let projectGone = false;
+    for (const [index, chosenFile] of chosen.entries()) {
+      uploadStatus.textContent = chosen.length > 1
+        ? `Uploading ${index + 1} of ${chosen.length}: ${chosenFile.name}…`
+        : `Uploading ${chosenFile.name}…`;
+      const data = new FormData();
+      data.set('file', chosenFile);
+      try {
+        const path = id ? `/files?project_id=${encodeURIComponent(id)}` : '/files';
+        const file = await (await apiPostForm(path, data)).json();
+        done.push(file.filename);
+      } catch (error) {
+        failed.push(`${chosenFile.name} (${error.message || 'failed'})`);
+        if (id && error.status === 404) { projectGone = true; break; }
+      }
+      if (accountSignal?.aborted) return;
+    }
+    const restoreFocus = document.activeElement === uploadButton || document.activeElement === document.body;
+    uploading = false;
+    if (!failed.length) {
       upload.reset();
       uploadTarget = null;
       refreshUploadOptions();
-      uploadStatus.textContent = id ? `${file.filename} uploaded to ${projectName}.` : `${file.filename} uploaded.`;
-      if (restoreFocus) {
-        fileInput.disabled = false;
-        fileInput.focus();
-      }
-      if ((!scope.value || scope.value === id) && requestedPage === 0) showFiles();
-    } catch (error) {
-      if (section.isConnected && !accountSignal?.aborted) {
-        uploadStatus.textContent = error.message;
-        if (id && error.status === 404) await loadProjects();
-      }
-    } finally {
-      uploading = false;
-      syncWorkspace();
     }
+    uploadStatus.textContent = [
+      done.length ? `${done.join(', ')} uploaded${id ? ` to ${projectName}` : ''}.` : '',
+      failed.length ? `Could not upload: ${failed.join('; ')}.` : '',
+    ].filter(Boolean).join(' ');
+    syncWorkspace();
+    if (restoreFocus && !failed.length) {
+      fileInput.disabled = false;
+      fileInput.focus();
+    }
+    if (done.length && (!scope.value || scope.value === id) && requestedPage === 0) showFiles();
+    if (projectGone) await loadProjects();
   });
   fileInput.addEventListener('change', () => {
     if (fileInput.files.length && !uploadTarget) {

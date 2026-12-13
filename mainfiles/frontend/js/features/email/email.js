@@ -41,6 +41,7 @@ export async function renderEmailPage(bodyEl) {
     accounts: [], guidance: '', folders: [], messages: [],
     accountId: '', folder: 'INBOX', q: '', category: '',
     selected: null, drafts: [], editingDraft: null,
+    total: 0, unreadOnly: false, checked: new Set(),
   };
   bodyEl.innerHTML = `
     <div class="email-page">
@@ -69,8 +70,22 @@ export async function renderEmailPage(bodyEl) {
               <option value="">All categories</option>
               ${CATEGORIES.map((c) => `<option value="${c}">${c.replace('_', ' ')}</option>`).join('')}
             </select>
+            <label class="settings-hint"><input type="checkbox"
+              data-email-unread> Unread only</label>
+          </div>
+          <div class="email-filters" data-email-bulk hidden>
+            <span class="settings-hint" data-email-bulk-count></span>
+            <button type="button" class="btn-secondary btn-sm"
+              data-email-bulk-read>Mark read</button>
+            <button type="button" class="btn-secondary btn-sm"
+              data-email-bulk-unread>Mark unread</button>
+            <button type="button" class="btn-secondary btn-sm"
+              data-email-bulk-clear>Clear selection</button>
           </div>
           <div data-email-list><p class="settings-hint">Loading…</p></div>
+          <p class="settings-hint" data-email-count></p>
+          <button type="button" class="btn-secondary btn-sm"
+            data-email="load-more" hidden>Load more messages</button>
         </section>
         <section class="email-reader" data-email-reader aria-label="Message">
           <p class="settings-hint">Select a message to read it.</p>
@@ -101,7 +116,7 @@ export async function renderEmailPage(bodyEl) {
       const btn = bodyEl.querySelector(`[data-email="${action}"]`);
       if (btn) btn.disabled = !hasAccount;
     }
-    for (const sel of ['[data-email-folder]', '[data-email-q]', '[data-email-category]']) {
+    for (const sel of ['[data-email-folder]', '[data-email-q]', '[data-email-category]', '[data-email-unread]']) {
       const el = bodyEl.querySelector(sel);
       if (el) el.disabled = !hasAccount;
     }
@@ -134,42 +149,101 @@ export async function renderEmailPage(bodyEl) {
       : '<option value="INBOX">INBOX</option>';
   }
 
-  async function loadMessages() {
-    const params = new URLSearchParams({ limit: '50' });
+  // P12-CAPABILITY: the list used to stop at the newest 50 with no
+  // way further, no unread-only view, and no bulk mark read/unread.
+  // The API already returned total/offset and an unread filter.
+  function syncBulkBar() {
+    const bar = $('[data-email-bulk]');
+    bar.hidden = state.checked.size === 0;
+    $('[data-email-bulk-count]').textContent =
+      `${state.checked.size} selected`;
+  }
+
+  async function loadMessages({ append = false } = {}) {
+    const offset = append ? state.messages.length : 0;
+    if (!append) state.checked.clear();
+    const params = new URLSearchParams({ limit: '50', offset: String(offset) });
     if (state.accountId) params.set('account_id', state.accountId);
     if (state.folder) params.set('folder', state.folder);
     if (state.q) params.set('q', state.q);
     if (state.category) params.set('category', state.category);
+    if (state.unreadOnly) params.set('unread', 'true');
     const data = await json(`/email/messages?${params}`);
-    state.messages = data.messages || [];
+    state.total = data.total || 0;
+    state.messages = append
+      ? [...state.messages, ...(data.messages || [])]
+      : (data.messages || []);
     const list = $('[data-email-list]');
+    const countEl = $('[data-email-count]');
+    const moreBtn = bodyEl.querySelector('[data-email="load-more"]');
+    syncBulkBar();
     if (!state.accounts.length) {
       list.innerHTML = `<p class="settings-hint">Connect an account to
         see your inbox here.</p>`;
+      countEl.textContent = '';
+      moreBtn.hidden = true;
       return;
     }
     if (!state.messages.length) {
-      list.innerHTML = `<p class="settings-hint">No messages. Press
-        Sync to fetch the latest mail.</p>`;
+      list.innerHTML = `<p class="settings-hint">${state.unreadOnly
+        ? 'No unread messages here.'
+        : 'No messages. Press Sync to fetch the latest mail.'}</p>`;
+      countEl.textContent = '';
+      moreBtn.hidden = true;
       return;
     }
     list.innerHTML = state.messages.map((m) => `
-      <button type="button" class="email-row${m.seen ? '' : ' email-unread'}"
-        data-email-open="${m.id}">
-        <span class="email-row-top">
-          <strong>${escapeHtml(m.sender_name || m.sender || '(unknown)')}</strong>
-          <span class="settings-hint">${escapeHtml(fmtDate(m.date_at))}</span>
-        </span>
-        <span class="email-row-subject">${escapeHtml(m.subject || '(no subject)')}</span>
-        <span class="email-row-snippet">${escapeHtml(m.triage?.summary || m.snippet || '')}</span>
-        ${m.triage?.category ? `<span class="email-badge email-badge-${escapeHtml(m.triage.priority || 'normal')}">${
-          escapeHtml(m.triage.category.replace('_', ' '))} · ${
-          escapeHtml(m.triage.priority || '')} · ${
-          escapeHtml(m.triage.source || '')}</span>` : ''}
-      </button>`).join('');
+      <div class="email-row-wrap">
+        <input type="checkbox" data-email-check="${m.id}"
+          ${state.checked.has(m.id) ? 'checked' : ''}
+          aria-label="Select message: ${escapeHtml(m.subject || '(no subject)')}">
+        <button type="button" class="email-row${m.seen ? '' : ' email-unread'}"
+          data-email-open="${m.id}">
+          <span class="email-row-top">
+            <strong>${escapeHtml(m.sender_name || m.sender || '(unknown)')}</strong>
+            <span class="settings-hint">${escapeHtml(fmtDate(m.date_at))}</span>
+          </span>
+          <span class="email-row-subject">${escapeHtml(m.subject || '(no subject)')}</span>
+          <span class="email-row-snippet">${escapeHtml(m.triage?.summary || m.snippet || '')}</span>
+          ${m.triage?.category ? `<span class="email-badge email-badge-${escapeHtml(m.triage.priority || 'normal')}">${
+            escapeHtml(m.triage.category.replace('_', ' '))} · ${
+            escapeHtml(m.triage.priority || '')} · ${
+            escapeHtml(m.triage.source || '')}</span>` : ''}
+        </button>
+      </div>`).join('');
     list.querySelectorAll('[data-email-open]').forEach((btn) => {
       btn.addEventListener('click', () => openMessage(btn.dataset.emailOpen));
     });
+    list.querySelectorAll('[data-email-check]').forEach((box) => {
+      box.addEventListener('change', () => {
+        if (box.checked) state.checked.add(box.dataset.emailCheck);
+        else state.checked.delete(box.dataset.emailCheck);
+        syncBulkBar();
+      });
+    });
+    countEl.textContent =
+      `Showing ${state.messages.length} of ${state.total} messages`;
+    moreBtn.hidden = state.messages.length >= state.total;
+  }
+
+  async function bulkSetSeen(seen) {
+    const ids = [...state.checked];
+    if (!ids.length) return;
+    let done = 0;
+    for (const id of ids) {
+      try {
+        await post(`/email/messages/${encodeURIComponent(id)}/flags`,
+          { seen });
+        done += 1;
+      } catch { /* counted below; one failure must not stop the rest */ }
+    }
+    showToast(done === ids.length
+      ? { type: 'success',
+          title: `${done} message${done === 1 ? '' : 's'} marked ${seen ? 'read' : 'unread'}` }
+      : { type: 'error',
+          title: `Only ${done} of ${ids.length} could be updated` });
+    await loadFolders();
+    await loadMessages();
   }
 
   async function openMessage(id) {
@@ -493,6 +567,23 @@ export async function renderEmailPage(bodyEl) {
   $('[data-email-category]').addEventListener('change', async (e) => {
     state.category = e.target.value;
     await loadMessages();
+  });
+  $('[data-email-unread]').addEventListener('change', async (e) => {
+    state.unreadOnly = e.target.checked;
+    await loadMessages();
+  });
+  bodyEl.querySelector('[data-email="load-more"]')
+    .addEventListener('click', () => loadMessages({ append: true }));
+  $('[data-email-bulk-read]').addEventListener('click',
+    () => bulkSetSeen(true));
+  $('[data-email-bulk-unread]').addEventListener('click',
+    () => bulkSetSeen(false));
+  $('[data-email-bulk-clear]').addEventListener('click', () => {
+    state.checked.clear();
+    bodyEl.querySelectorAll('[data-email-check]').forEach((box) => {
+      box.checked = false;
+    });
+    syncBulkBar();
   });
   bodyEl.querySelector('[data-email="connect"]')
     .addEventListener('click', openConnect);

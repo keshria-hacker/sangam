@@ -7,6 +7,8 @@ there is no auto-send path and no model send tool.
 from __future__ import annotations
 
 import json
+import re
+from datetime import datetime
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -244,14 +246,66 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
         stmt = stmt.where(EmailMessageRow.triage_category == category)
     if unread:
         stmt = stmt.where(EmailMessageRow.seen.is_(False))
-    if q:
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(
-            EmailMessageRow.subject.ilike(like),
-            EmailMessageRow.sender.ilike(like),
-            EmailMessageRow.sender_name.ilike(like),
-            EmailMessageRow.body_text.ilike(like),
-            EmailMessageRow.snippet.ilike(like)))
+    if q and q.strip():
+        # P12-CAPABILITY: local search speaks the same syntax the UI
+        # placeholder (and server search) promise — from:, subject:,
+        # text:, unseen/seen, flagged, since:/before:YYYY-MM-DD. The
+        # old code matched the whole string literally, so "from:alice"
+        # found nothing locally. Bare words still match anywhere.
+        bare: list[str] = []
+        for token in re.findall(r'\S+:"[^"]*"|\S+', q.strip()):
+            low = token.lower()
+            if low in ("unseen", "unread"):
+                stmt = stmt.where(EmailMessageRow.seen.is_(False))
+            elif low == "seen":
+                stmt = stmt.where(EmailMessageRow.seen.is_(True))
+            elif low == "flagged":
+                stmt = stmt.where(EmailMessageRow.flagged.is_(True))
+            elif ":" in token and low.split(":", 1)[0] in (
+                    "from", "subject", "text", "since", "before"):
+                key, _, value = token.partition(":")
+                key = key.lower()
+                value = value.strip().strip('"')
+                if not value:
+                    raise HTTPException(
+                        status_code=422, detail=f"{key}: needs a value.")
+                if key in ("since", "before"):
+                    try:
+                        day = datetime.strptime(value, "%Y-%m-%d")
+                    except ValueError:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"{key}: needs a date like 2026-12-01."
+                        ) from None
+                    stmt = stmt.where(
+                        EmailMessageRow.date_at >= day if key == "since"
+                        else EmailMessageRow.date_at < day)
+                elif key == "from":
+                    stmt = stmt.where(or_(
+                        EmailMessageRow.sender.icontains(
+                            value, autoescape=True),
+                        EmailMessageRow.sender_name.icontains(
+                            value, autoescape=True)))
+                elif key == "subject":
+                    stmt = stmt.where(EmailMessageRow.subject.icontains(
+                        value, autoescape=True))
+                else:  # text:
+                    stmt = stmt.where(or_(
+                        EmailMessageRow.subject.icontains(
+                            value, autoescape=True),
+                        EmailMessageRow.body_text.icontains(
+                            value, autoescape=True)))
+            else:
+                bare.append(token)
+        if bare:
+            needle = " ".join(bare)
+            stmt = stmt.where(or_(
+                EmailMessageRow.subject.icontains(needle, autoescape=True),
+                EmailMessageRow.sender.icontains(needle, autoescape=True),
+                EmailMessageRow.sender_name.icontains(needle,
+                                                      autoescape=True),
+                EmailMessageRow.body_text.icontains(needle, autoescape=True),
+                EmailMessageRow.snippet.icontains(needle, autoescape=True)))
     total = await db.scalar(select(func.count()).select_from(
         stmt.subquery()))
     rows = (await db.execute(stmt.order_by(
