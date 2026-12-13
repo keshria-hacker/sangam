@@ -2782,7 +2782,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | GET | `/api/tools/programmatic/catalog` | Yes | Programmatic catalog (Phase 7 P7-12) |
 | POST | `/api/tools/programmatic/run` | Yes | Programmatic run (Phase 7 P7-12) |
 | GET | `/api/tools/search` | Yes | Deferred tool search (Phase 7 P7-13) |
-| GET | `/api/workflows/catalog` | Yes | Typed node catalogue (45 entries: 44 builder steps + Subgraph, each with plain-language search keywords) the grouped, searchable canvas palette/forms render from. (Phase 7 P7-15, Phase 11 P11-PALETTE) |
+| GET | `/api/workflows/catalog` | Yes | Typed node catalogue (46 entries: 45 builder steps + Subgraph, each with plain-language search keywords) the grouped, searchable canvas palette/forms render from. (Phase 7 P7-15, Phase 11 P11-PALETTE) |
 | PUT | `/api/workflows/external/config` | Yes | Save (or clear, with an empty URL) the caller's graph server. (Phase 7 P7-15) |
 | GET | `/api/workflows/external/jobs/{prompt_id}` | Yes | Poll one queued prompt on the caller's graph server. (Phase 7 P7-15) |
 | GET | `/api/workflows/external/status` | Yes | Honest state of the user-run graph-server lane. (Phase 7 P7-15) |
@@ -2955,7 +2955,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 ```
 
 
-> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 133 tables.
+> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 180 tables.
 
 | Table | Defined in |
 | --- | --- |
@@ -3212,7 +3212,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 

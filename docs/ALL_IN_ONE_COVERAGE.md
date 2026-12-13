@@ -1,6 +1,6 @@
 # ALL_IN_ONE_COVERAGE.md — Verified capability map (85 entries)
 
-> **Snapshot note (refreshed 2026-12-13, Phase 10 P10-DOCS):** the 85-row map below was re-verified 2026-12-07; Phase 3–10 added many capabilities that are not rows here (one Sangam key gateway, QR pairing, calendar/email/automations/budgets, ledgers, plain-language labels, welcome + Indian-language foundation, spreadsheet/slides/poster, 62 agent tools, 44 automation step types). Rows whose evidence went stale were corrected in place (8, 12, 26, 31, 84) and a Phase 10 addendum sits below the table. Treat rows as the Dec-7 verified map plus those corrections, not an exhaustive current feature list — current state is `docs/planning/RESUME.md` (729/4/0) and `ARCHITECTURE.md`.
+> **Snapshot note (refreshed 2026-12-13, Phase 14 P14-DOCS at Phase 13 base `0f97c889`):** the 85-row map below was re-verified 2026-12-07; Phase 3–13 added many capabilities that are not rows here (one Sangam key gateway, QR pairing, calendar/email/automations/budgets, ledgers, plain-language labels, welcome + Indian-language foundation, spreadsheet/slides/poster, 62 agent tools, 45 automation step types). Rows whose evidence went stale were corrected in place (8, 12, 26, 31, 84) and Phase 10/12/13 addenda sit below the table. Treat rows as the Dec-7 verified map plus those corrections, not an exhaustive current feature list — current state is `docs/planning/RESUME.md` (729/4/0) and `ARCHITECTURE.md`.
 
 **Date:** 2026-12-07 (re-verified row-by-row against the current tree — stabilisation batch 13, D-STAB13-5; originally 2026-10-26) · **Branch:** `integration/full-program`
 
@@ -173,6 +173,26 @@ filter/print area, document Contents, prompt automation pause/cancel,
 bundled Devanagari poster fonts, UI round 5, Font Awesome subset first
 load, honest import caps, notes/calendar/email/files/code capability).
 Counts stay 729/4/0; i18n held; flagged decisions not built.
+
+## Phase 13 addendum (2026-12-13, P14-DOCS — not part of the 85-row count)
+
+Phase 13 is complete. Measured shape at Phase 13 close (base
+`0f97c889`): 1,302 `/api` routes, 110 route modules, 180 tables,
+62 Alembic revisions (head `p13perf1a2b3`), 426 test files
+(424 collectable), 155 frontend JS modules, 29 feature tabs,
+Work 11 / Create 10 / Knowledge 12 / Library 5, Settings 12
+categories x 33 custom sections, 133 schema settings, 62 agent
+tools, 45 automation step types (46-entry palette catalogue),
+19 artwork images / 64 variants, first-load 447,656 B gzipped
+(budget <455,000 B). Phase 13 added office depth (picked chart
+columns, multi-column filter, multiple print areas, sheet find &
+replace), measured performance (covering indexes, exact-semantics
+chat-search FTS), automation/agent reliability (missed-run honesty,
+sub-workflow step), capability gaps (files/research/email/calendar/
+memory), UI round 6 and stress bounds. Milestone: 6,478
+passed-equivalent / 0 genuine / 112 skipped of 6,590 collected,
+smoke 155, tabs 406, fresh-DB 31/31. Counts stay 729/4/0; i18n
+held; flagged decisions not built; local only.
 
 ## Corrections log (audit trail)
 
