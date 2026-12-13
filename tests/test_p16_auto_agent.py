@@ -282,11 +282,11 @@ def test_agent_empty_choices_and_list_content_do_not_crash(
     from backend.database import AsyncSessionLocal
 
     class _EmptyAdapter:
-        async def complete_with_tools(self, model_id, messages, tools):
+        async def complete_with_tools(self, _model_id, _messages, _tools):
             return SimpleNamespace(choices=[], usage=None)
 
     class _ListContentAdapter:
-        async def complete_with_tools(self, model_id, messages, tools):
+        async def complete_with_tools(self, _model_id, _messages, _tools):
             msg = SimpleNamespace(
                 content=[{"type": "text", "text": "hello from parts"}],
                 tool_calls=[])

@@ -336,10 +336,13 @@ async def test_app_oversize_ordinary_route_413_and_large_tier_not(client):
     assert resp.status_code != 413
 
 
-async def test_app_deeply_nested_webhook_json_422_not_500(client):
+async def test_app_deeply_nested_webhook_json_400_not_500(client):
     nested = ("[" * 20000 + "]" * 20000).encode()
     resp = await client.post(
         "/api/workflows/nope/webhook", content=nested,
         headers={"content-type": "application/json"})
-    assert resp.status_code == 422
-    assert "nested" in resp.json()["detail"].lower()
+    # P16-STRESS: the webhook parses the body itself, so deep nesting
+    # is its honest 400 parse error (same as invalid JSON), not a 500
+    # and not the body-limit middleware's 422.
+    assert resp.status_code == 400
+    assert "invalid json" in resp.json()["detail"].lower()

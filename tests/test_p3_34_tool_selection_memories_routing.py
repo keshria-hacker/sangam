@@ -117,7 +117,7 @@ def _all_candidates() -> list[dict[str, str]]:
     ]
     cands += [{"name": name, "description": desc}
               for name, desc in _EXTRA_TOOLS]
-    assert len(cands) == 70, f"expected 70 candidates, got {len(cands)}"  # 62 builtin (P10-AGENT +14) + 8 extra
+    assert len(cands) == 71, f"expected 71 candidates, got {len(cands)}"  # 63 builtin (P16-LEFTOVERS edit_photo) + 8 extra
     return cands
 
 
@@ -200,7 +200,7 @@ def test_default_cap_is_five():
 # ------------------------------------------- select_tools: real embedding
 
 def test_select_tools_real_embedding_36_tools():
-    """NON-VACUITY: a real local ONNX MiniLM match over 70 tools.
+    """NON-VACUITY: a real local ONNX MiniLM match over 71 tools.
     ``web_search`` IS in the top-5 for a web-search prompt and the
     irrelevant ``play_music`` is NOT. A keyword stub could fake the
     ranking; this test only passes if the embedding ranks them."""
