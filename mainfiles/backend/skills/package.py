@@ -373,9 +373,22 @@ def install_package_archive(archive: Path | str,
     with tempfile.TemporaryDirectory(prefix="sangam-package-") as tmp:
         tmp_path = Path(tmp)
         with zipfile.ZipFile(path) as zf:
-            for member in zf.infolist():
+            members = zf.infolist()
+            # P13-STRESS: refuse import bombs from the central
+            # directory, before any extraction fills the disk.
+            if len(members) > 5000:
+                raise ValueError(
+                    f"package archive has too many files "
+                    f"({len(members)}; at most 5000)")
+            total_uncompressed = sum(m.file_size for m in members)
+            if total_uncompressed > 128 * 1024 * 1024:
+                raise ValueError(
+                    "package archive expands to more than 128 MB; "
+                    "refusing to extract it")
+            for member in members:
                 name = member.filename
                 if not name or name.startswith("/") \
+                        or "\\" in name \
                         or ".." in Path(name).parts:
                     raise ValueError(
                         f"unsafe archive member: {name!r}")

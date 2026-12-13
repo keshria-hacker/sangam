@@ -117,6 +117,112 @@ RESOURCE_LIMITS: tuple[dict[str, str], ...] = (
 )
 
 
+#: P13-STRESS: a user-authored regex (automation extract step / check
+#: extract) runs against untrusted text; a catastrophic pattern such as
+#: ``(a+)+$`` must fail honestly within this budget instead of hanging
+#: the event loop (asyncio timeouts cannot interrupt CPU-bound re).
+USER_REGEX_TIMEOUT_SECONDS: float = 2.0
+USER_REGEX_MAX_PATTERN_CHARS: int = 1000
+USER_REGEX_MAX_TEXT_CHARS: int = 2_000_000
+USER_REGEX_MAX_MATCHES: int = 10_000
+
+
+class UserRegexError(ValueError):
+    """A user pattern was invalid, oversized, or too slow."""
+
+
+def _user_regex_run(  # noqa: PLR0912, PLR0915 — two engines, one contract
+        pattern: str, text: str, *, find_all: bool, flags: int):
+    """Run one bounded user regex; returns match data or raises.
+
+    Prefers the ``regex`` engine's real timeout when it is installed;
+    otherwise runs stdlib ``re`` on a daemon thread and abandons it at
+    the budget (the caller stays responsive; the abandoned thread is
+    the honest cost of a pattern with no interruptible engine).
+    """
+    import re as _re  # noqa: PLC0415 — leaf module stays import-light
+
+    if len(pattern) > USER_REGEX_MAX_PATTERN_CHARS:
+        raise UserRegexError(
+            f"pattern is too long (at most "
+            f"{USER_REGEX_MAX_PATTERN_CHARS} characters)")
+    if len(text) > USER_REGEX_MAX_TEXT_CHARS:
+        raise UserRegexError(
+            f"text is too large to search with a pattern (at most "
+            f"{USER_REGEX_MAX_TEXT_CHARS:,} characters)")
+    timeout = USER_REGEX_TIMEOUT_SECONDS
+    try:
+        import regex as _regex_engine  # noqa: PLC0415 — optional engine
+    except ImportError:
+        _regex_engine = None
+    if _regex_engine is not None:
+        try:
+            compiled = _regex_engine.compile(pattern, flags)
+            if find_all:
+                matches = []
+                for match in compiled.finditer(text, timeout=timeout):
+                    matches.append(match.groupdict())
+                    if len(matches) > USER_REGEX_MAX_MATCHES:
+                        raise UserRegexError(  # noqa: TRY301 — cap is the contract
+                            f"pattern matched more than "
+                            f"{USER_REGEX_MAX_MATCHES:,} times")
+                return matches
+            match = compiled.search(text, timeout=timeout)
+        except TimeoutError:
+            raise UserRegexError(
+                "pattern took too long to run — simplify it") from None
+        except Exception as exc:  # invalid pattern in either engine
+            raise UserRegexError(f"pattern is invalid: {exc}") from None
+        if match is None:
+            return None
+        return match.group(1) if match.groups() else match.group(0)
+    import threading  # noqa: PLC0415 — fallback path only
+
+    outcome: dict = {}
+
+    def _run() -> None:
+        try:
+            compiled = _re.compile(pattern, flags)
+            if find_all:
+                matches = []
+                for match in compiled.finditer(text):
+                    matches.append(match.groupdict())
+                    if len(matches) > USER_REGEX_MAX_MATCHES:
+                        raise UserRegexError(  # noqa: TRY301 — cap is the contract
+                            f"pattern matched more than "
+                            f"{USER_REGEX_MAX_MATCHES:,} times")
+                outcome["value"] = matches
+            else:
+                match = compiled.search(text)
+                outcome["value"] = (
+                    None if match is None else
+                    match.group(1) if match.groups() else match.group(0))
+        except BaseException as exc:  # noqa: BLE001 — relayed to caller
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise UserRegexError("pattern took too long to run — simplify it")
+    if "error" in outcome:
+        error = outcome["error"]
+        if isinstance(error, UserRegexError):
+            raise error
+        raise UserRegexError(f"pattern is invalid: {error}") from None
+    return outcome.get("value")
+
+
+def user_regex_search(pattern: str, text: str, *, flags: int = 0):
+    """First match's group 1 (or whole match), None, or UserRegexError."""
+    return _user_regex_run(pattern, text, find_all=False, flags=flags)
+
+
+def user_regex_find_all(pattern: str, text: str, *, flags: int = 0):
+    """All matches as groupdicts (bounded), or UserRegexError."""
+    return _user_regex_run(pattern, text, find_all=True, flags=flags)
+
+
 def truncate_text(value: str, limit: int) -> str:
     """Truncate ``value`` to at most ``limit`` chars (exact slice, no marker).
 

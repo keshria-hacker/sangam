@@ -83,6 +83,13 @@ MAX_BODY_CHARS = 100_000
 MAX_ATTACHMENT_BYTES = 2_000_000
 MAX_DRAFT_ATTACHMENT_TOTAL = 3_000_000
 MAX_RECIPIENTS = 50
+# P13-STRESS: MIME structure bounds. Nested multipart recursed in
+# the stdlib parser (RecursionError + seconds per poison message,
+# re-paid every sync); thousands of parts / a huge address header
+# were quadratic in policy.default header handling.
+MAX_MULTIPART_DECLARATIONS = 32
+MAX_MIME_PARTS = 500
+MAX_HEADER_CHARS = 8192
 TIMEOUT_SECONDS = 30
 IMAP_PORTS = (143, 993)
 SMTP_PORTS = (25, 465, 587, 2525)
@@ -443,27 +450,57 @@ def draft_out(draft: EmailDraft) -> dict:
 def _decode_header_value(value: Any) -> str:
     if value is None:
         return ""
+    text = str(value)[:MAX_HEADER_CHARS]
     try:
-        return str(make_header(decode_header(str(value)))).strip()
+        decoded = str(make_header(decode_header(text))).strip()
     except Exception:  # noqa: BLE001 — malformed header: keep raw, bounded
-        return str(value).strip()[:500]
+        return text.strip()[:500]
+    return re.sub(r"[\r\n\t]+", " ", decoded)
 
 
 def parse_raw_message(raw: bytes) -> dict:
-    """Parse one RFC822 message into bounded stored fields."""
+    """Parse one RFC822 message into bounded stored fields.
+
+    Raises ValueError for structurally abusive MIME (nested-multipart
+    or part floods) so sync can skip-and-count it honestly instead of
+    recursing / grinding on it every run (P13-STRESS).
+    """
     raw = raw[:MAX_RAW_BYTES]
-    msg = BytesParser(policy=policy.default).parsebytes(raw)
-    sender_name, sender = parseaddr(_decode_header_value(msg.get("From")))
-    recipients = [a for _n, a in getaddresses(
-        [_decode_header_value(msg.get("To"))]) if a]
-    cc = [a for _n, a in getaddresses(
-        [_decode_header_value(msg.get("Cc"))]) if a]
+    if len(re.findall(rb"(?im)^content-type:\s*multipart/", raw)) \
+            > MAX_MULTIPART_DECLARATIONS:
+        raise ValueError(
+            "Message has too many nested multipart sections "
+            f"(over {MAX_MULTIPART_DECLARATIONS}); skipped.")
+    if len(re.findall(rb"(?m)^--[^\s]", raw)) > MAX_MIME_PARTS:
+        raise ValueError(
+            f"Message has too many MIME parts (over {MAX_MIME_PARTS}); "
+            "skipped.")
+    try:
+        msg = BytesParser(policy=policy.default).parsebytes(raw)
+    except RecursionError:
+        raise ValueError(
+            "Message MIME nesting is too deep; skipped.") from None
+    # Raw header strings, never str(header-object): policy.default
+    # headerregistry parsing of a huge To/Cc is quadratic, and every
+    # stored field is capped far below MAX_HEADER_CHARS anyway.
+    raw_headers: dict[str, str] = {}
+    for name, value in msg.raw_items():
+        raw_headers.setdefault(str(name).lower(), str(value))
+
+    def _addresses(header: str) -> list[str]:
+        text = _decode_header_value(raw_headers.get(header))
+        return [a for _n, a in getaddresses([text]) if a]
+
+    sender_name, sender = parseaddr(
+        _decode_header_value(raw_headers.get("from")))
+    recipients = _addresses("to")
+    cc = _addresses("cc")
     date_at = None
     try:
-        parsed = parsedate_to_datetime(str(msg.get("Date") or ""))
+        parsed = parsedate_to_datetime(raw_headers.get("date") or "")
         if parsed is not None:
             date_at = parsed.astimezone(UTC).replace(tzinfo=None)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         date_at = None
     body_text, attachments = "", []
     if msg.is_multipart():
@@ -474,6 +511,8 @@ def parse_raw_message(raw: bytes) -> dict:
             if disp == "attachment" or (part.get_filename()
                                         and ctype not in
                                         ("text/plain", "text/html")):
+                if len(attachments) >= 20:
+                    continue  # stored cap; do not decode the rest
                 try:
                     payload = part.get_payload(decode=True) or b""
                 except Exception:  # noqa: BLE001
@@ -499,12 +538,14 @@ def parse_raw_message(raw: bytes) -> dict:
     headers = {}
     for name in ("List-Unsubscribe", "Precedence", "X-Priority",
                  "Importance", "Auto-Submitted"):
-        if msg.get(name):
-            headers[name.lower()] = str(msg.get(name))[:300]
+        value = raw_headers.get(name.lower())
+        if value:
+            headers[name.lower()] = re.sub(
+                r"[\r\n\t]+", " ", value).strip()[:300]
     snippet = re.sub(r"\s+", " ", body_text)[:300]
     return {
-        "message_id": str(msg.get("Message-ID") or "")[:500],
-        "subject": _decode_header_value(msg.get("Subject"))[:500],
+        "message_id": (raw_headers.get("message-id") or "").strip()[:500],
+        "subject": _decode_header_value(raw_headers.get("subject"))[:500],
         "sender": sender[:320], "sender_name": sender_name[:200],
         "recipients": recipients[:MAX_RECIPIENTS],
         "cc": cc[:MAX_RECIPIENTS], "date_at": date_at,
@@ -633,7 +674,7 @@ async def sync_account(db: Any, acct: EmailAccount, *,
         acct.last_error = f"IMAP sync failed: {type(exc).__name__}: {exc}"[:300]
         await db.commit()
         raise EmailError(acct.last_error) from None
-    created, updated = await _upsert_messages(
+    created, updated, skipped = await _upsert_messages(
         db, acct, result.get("messages", []))
     removed = await _reconcile_deletions(db, acct, result.get("folder_uids"))
     acct.last_synced_at = _now()
@@ -642,17 +683,24 @@ async def sync_account(db: Any, acct: EmailAccount, *,
     return {"folders": result.get("folders", []), "fetched":
             len(result.get("messages", [])), "created": created,
             "updated": updated, "removed": removed,
+            "skipped_malformed": skipped,
             "limit_per_folder": limit}
 
 async def _upsert_messages(db: Any, acct: EmailAccount,
-                           items: list[dict]) -> tuple[int, int]:
-    """Upsert fetched messages by (account, folder, uid)."""
-    created = updated = 0
+                           items: list[dict]) -> tuple[int, int, int]:
+    """Upsert fetched messages by (account, folder, uid).
+
+    Returns (created, updated, skipped_malformed) — a malformed
+    message is counted and reported, never silently dropped
+    (P13-STRESS).
+    """
+    created = updated = skipped = 0
     for item in items:
         try:
             parsed = parse_raw_message(item["raw"])
         except Exception:  # noqa: BLE001 — one malformed message must
-            continue  # not abort the whole sync (P9-STRESS)
+            skipped += 1  # not abort the whole sync (P9-STRESS)
+            continue
         existing = (await db.execute(select(EmailMessageRow).where(
             EmailMessageRow.account_id == acct.id,
             EmailMessageRow.folder == item["folder"],
@@ -692,7 +740,7 @@ async def _upsert_messages(db: Any, acct: EmailAccount,
                 filename=att["filename"], content_type=att["content_type"],
                 size=att["size"], stored=att["content"] is not None,
                 content=att["content"]))
-    return created, updated
+    return created, updated, skipped
 
 
 async def _reconcile_deletions(db: Any, acct: EmailAccount,
@@ -856,7 +904,7 @@ async def search_account(db: Any, acct: EmailAccount, query: str,
     except Exception as exc:  # noqa: BLE001 — honest, sanitised
         raise EmailError(
             f"IMAP search failed: {type(exc).__name__}: {exc}"[:300]) from None
-    created, updated = await _upsert_messages(
+    created, updated, skipped = await _upsert_messages(
         db, acct, result.get("messages", []))
     await db.commit()
     uids = [item["uid"] for item in result.get("messages", [])]
@@ -870,6 +918,7 @@ async def search_account(db: Any, acct: EmailAccount, query: str,
         ).scalars().all()
     return {"folder": folder, "matched": result.get("matched", len(uids)),
             "fetched": len(uids), "created": created, "updated": updated,
+            "skipped_malformed": skipped,
             "messages": [message_out(r) for r in rows]}
 
 
