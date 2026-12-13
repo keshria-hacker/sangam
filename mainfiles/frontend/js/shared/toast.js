@@ -42,12 +42,12 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
     // polite via the container's role="status".
     ...(type === 'error' ? { role: 'alert' } : {}),
   }, `
-    <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}"></i></span>
+    <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}" aria-hidden="true"></i></span>
     <div class="toast-text">
       ${title ? `<strong>${escapeHtml(title)}</strong>` : ''}
       ${message ? `<span>${escapeHtml(message)}</span>` : ''}
     </div>
-    <button class="toast-close" type="button" aria-label="Dismiss notification"><i class="fa-solid fa-xmark"></i></button>
+    <button class="toast-close" type="button" aria-label="Dismiss notification"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     <div class="toast-bar"></div>
   `);
 

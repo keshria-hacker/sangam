@@ -781,6 +781,12 @@ a{color:var(--accent);}
 .icon-btn.ghost:hover{background:var(--bg-hover);}
 .icon-btn.ghost:active{background:var(--bg-active);}
 
+/* Icon family contract (P16-REF3, DESIGN.md "Icons"): glyphs keep
+   their natural box inside flex rows — a squeezed icon reads as a
+   different, heavier glyph beside its siblings. Size and colour
+   come from the surrounding text tokens, never utilities/inline. */
+i.fa-solid,i.fa-regular,i.fa-brands{flex:none;}
+
 /* Touch-friendly active states */
 button:active, .model-option:active, .suggestion-card:active,
 .skill-card:active, .filter-tab:active, .chat-item:active,
@@ -911,6 +917,7 @@ button:active, .model-option:active, .suggestion-card:active,
   color:var(--text-tertiary); padding:var(--space-7) var(--space-4) var(--space-3);
 }
 .chat-history-label:first-child{padding-top:var(--space-2);}
+.chat-history-label i{font-size:var(--text-micro); margin-right:var(--space-2);}
 
 /* Sidebar tools nav — grouped feature entry points (Skills, Teams, Learn, Analytics) */
 .tools-nav{
@@ -3951,6 +3958,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   color:var(--text-secondary); background:var(--bg-elevated); border:1px solid var(--border-soft);
   padding:var(--space-2) var(--space-5); border-radius:var(--radius-pill);}
 .kn-chip i{font-size:var(--text-micro); color:var(--chip-color, var(--text-tertiary));}
+.kn-type-dot{font-size:var(--text-micro); color:var(--chip-color, var(--text-tertiary));}
 .kn-toggle{display:flex; align-items:center; gap:var(--space-4); font-size:var(--text-sm); color:var(--text-secondary); cursor:pointer;}
 .kn-graph-row{display:flex; gap:var(--space-7); margin-bottom:var(--space-10);}
 .kn-graph-wrap{position:relative; flex:1; min-width:0; background:var(--surface-raised);

@@ -61,37 +61,37 @@ export async function renderHome(bodyEl) {
       <div id="homeSetup" class="home-setup"></div>
       <div id="homeEveryday"></div>
       <section class="home-section">
-        <h3><i class="fa-solid fa-clock-rotate-left"></i> Continue where you left off</h3>
+        <h3><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Continue where you left off</h3>
         <div id="homeRecent" class="home-recent"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
-        <h3><i class="fa-solid fa-list-check"></i> Needs attention</h3>
+        <h3><i class="fa-solid fa-list-check" aria-hidden="true"></i> Needs attention</h3>
         <div id="homeSuggestions" class="home-recent"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
-        <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Suggested starts</h3>
+        <h3><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Suggested starts</h3>
         <div id="homeStarts" class="home-cards"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
-        <h3><i class="fa-solid fa-table-cells-large"></i> Everything in Sangam</h3>
+        <h3><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i> Everything in Sangam</h3>
         <p class="settings-hint">One place for writing, code, images, video, voice, design and documents. Cards marked “Works without AI” are fully useful with no key and no local model.</p>
         <div class="home-cards" id="homeCapabilities"></div>
       </section>
       <section class="home-section">
-        <h3><i class="fa-solid fa-compass"></i> Explore Sangam</h3>
+        <h3><i class="fa-solid fa-compass" aria-hidden="true"></i> Explore Sangam</h3>
         <div class="home-cards">
           <button type="button" class="home-card" data-explore="knowledge">
-            <i class="fa-solid fa-book-open"></i>
+            <i class="fa-solid fa-book-open" aria-hidden="true"></i>
             <span class="home-card-title">Knowledge</span>
             <span class="home-card-desc">Files, memories, research and notes in one place.</span>
           </button>
           <button type="button" class="home-card" data-explore="library">
-            <i class="fa-solid fa-layer-group"></i>
+            <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
             <span class="home-card-title">Library</span>
             <span class="home-card-desc">Skills, prompts, templates and automations.</span>
           </button>
           <button type="button" class="home-card" data-explore="settings">
-            <i class="fa-solid fa-gear"></i>
+            <i class="fa-solid fa-gear" aria-hidden="true"></i>
             <span class="home-card-title">Settings</span>
             <span class="home-card-desc">Providers, appearance, privacy and themes.</span>
           </button>
@@ -110,7 +110,7 @@ export async function renderHome(bodyEl) {
   const visible = SUGGESTED_STARTS.filter((s) => !s.feature || features[s.feature]);
   startsEl.innerHTML = visible.map((s) => `
     <button type="button" class="home-card" data-start="${s.id}">
-      <i class="fa-solid ${s.icon}"></i>
+      <i class="fa-solid ${s.icon}" aria-hidden="true"></i>
       <span class="home-card-title">${escapeHtml(s.title)}</span>
       <span class="home-card-desc">${escapeHtml(s.desc)}</span>
     </button>`).join('');
@@ -151,7 +151,7 @@ export async function renderHome(bodyEl) {
   const capEl = bodyEl.querySelector('#homeCapabilities');
   capEl.innerHTML = CAPABILITIES.map(([title, desc, icon, tool, noAi], i) => `
     <button type="button" class="home-card" data-capability="${i}">
-      <i class="fa-solid ${icon}"></i>
+      <i class="fa-solid ${icon}" aria-hidden="true"></i>
       <span class="home-card-title">${escapeHtml(title)}</span>
       <span class="home-card-desc">${escapeHtml(desc)}</span>
       <span class="settings-hint">${noAi ? 'Works without AI' : 'Needs a model or key'}</span>
@@ -179,13 +179,13 @@ export async function renderHome(bodyEl) {
 
   const chatRows = chats.slice(0, 3).map((c) => `
     <button type="button" class="home-row" data-chat="${escapeHtml(String(c.id))}">
-      <i class="fa-regular fa-message"></i>
+      <i class="fa-regular fa-message" aria-hidden="true"></i>
       <span class="home-row-title">${escapeHtml(c.title || 'Untitled chat')}</span>
       <span class="home-row-meta">${c.updated_at ? timeAgo(new Date(c.updated_at).getTime()) : ''}</span>
     </button>`).join('');
   const jobRows = jobs.map((j) => `
     <button type="button" class="home-row" data-job="runs" aria-label="Open Activity">
-      <i class="fa-solid ${jobStatusIcon(j.status)}"></i>
+      <i class="fa-solid ${jobStatusIcon(j.status)}" aria-hidden="true"></i>
       <span class="home-row-title">${escapeHtml(j.title || j.kind || 'Job')}</span>
       <span class="home-row-meta">${escapeHtml(j.status)} · ${timeAgo(j.startedAt)}</span>
     </button>`).join('');
@@ -238,7 +238,7 @@ export async function renderHome(bodyEl) {
     } else {
       suggestionsEl.innerHTML = visible.map((s) => `
         <div class="home-row" data-suggestion="${escapeHtml(s.id)}">
-          <i class="fa-solid ${s.kind === 'workflow_attention' ? 'fa-diagram-project' : s.kind === 'eval_awaiting_approval' ? 'fa-clipboard-check' : 'fa-list-check'}"></i>
+          <i class="fa-solid ${s.kind === 'workflow_attention' ? 'fa-diagram-project' : s.kind === 'eval_awaiting_approval' ? 'fa-clipboard-check' : 'fa-list-check'}" aria-hidden="true"></i>
           <span class="home-row-title">${escapeHtml(s.title)}</span>
           <span class="home-row-meta">${escapeHtml(s.detail || '')}</span>
           <button type="button" class="btn-secondary btn-sm" data-suggestion-open>Open</button>
@@ -284,7 +284,7 @@ export async function renderHome(bodyEl) {
     if (!linked.length) {
       setupEl.innerHTML = `
         <div class="home-setup-banner">
-          <i class="fa-solid fa-plug-circle-exclamation"></i>
+          <i class="fa-solid fa-plug-circle-exclamation" aria-hidden="true"></i>
           <div>
             <strong>No AI model connected yet.</strong>
             <span>Chat and generation need a key or a local model — everything else in Sangam still works: write, code, design, documents, calendar, email drafts and your files. On a small laptop, pick a small local model or skip AI entirely.</span>
@@ -419,7 +419,7 @@ export async function renderDoctor(bodyEl) {
   checksEl.setAttribute('aria-busy', 'false');
   checksEl.innerHTML = checks.map((c) => `
     <div class="doc-check">
-      <i class="fa-solid ${c.status === 'ok' ? 'fa-circle-check doc-ic-ok' : c.status === 'warn' ? 'fa-triangle-exclamation doc-ic-warn' : 'fa-circle-xmark doc-ic-fail'}"></i>
+      <i class="fa-solid ${c.status === 'ok' ? 'fa-circle-check doc-ic-ok' : c.status === 'warn' ? 'fa-triangle-exclamation doc-ic-warn' : 'fa-circle-xmark doc-ic-fail'}" aria-hidden="true"></i>
       <div class="doc-check-body">
         <div class="doc-check-head"><strong>${escapeHtml(c.name)}</strong>${pill(c.status)}</div>
         <p class="doc-check-detail">${escapeHtml(c.detail)}</p>

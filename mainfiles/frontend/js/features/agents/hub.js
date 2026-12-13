@@ -366,15 +366,15 @@ export async function renderAgentHub(bodyEl) {
   bodyEl.innerHTML = `
     <div class="agent-hub">
       <div class="hub-header">
-        <button class="btn-primary btn-sm" id="hubNew"><i class="fa-solid fa-plus"></i> New agent</button>
-        <button class="btn-secondary btn-sm" id="hubBuild4"><i class="fa-solid fa-wand-magic-sparkles"></i> Build in 4 steps</button>
+        <button class="btn-primary btn-sm" id="hubNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New agent</button>
+        <button class="btn-secondary btn-sm" id="hubBuild4"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Build in 4 steps</button>
       </div>
       <p class="settings-hint" id="hubSetupPresetNote" hidden></p>
       <div class="sp-custom-section" id="hubRuntime">
         <p class="settings-hint" id="hubRunShapeNote">Run shape: Single agent. Open Advanced below to change how a run is shaped.</p>
         <details class="advanced-section">
           <summary>Advanced: run shape</summary>
-        <h3 class="sp-section-title"><i class="fa-solid fa-diagram-project"></i> Run mode &amp; task plan</h3>
+        <h3 class="sp-section-title"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Run mode &amp; task plan</h3>
         <p class="settings-hint">Previewing a plan runs no agent — it only shows the order.</p>
         <label class="settings-hint">Run mode
           <select id="hubRunMode" class="provider-key-input">
@@ -387,7 +387,7 @@ export async function renderAgentHub(bodyEl) {
         <label class="settings-hint">Tasks (one per line, use "A &gt; B" to mean B waits for A)
           <textarea id="hubFlowTasks" class="provider-key-input" rows="3" placeholder="Research&#10;Draft > Research&#10;Review > Draft"></textarea>
         </label>
-        <button class="btn-secondary btn-sm" id="hubFlowPreview"><i class="fa-solid fa-list-check"></i> Preview plan</button>
+        <button class="btn-secondary btn-sm" id="hubFlowPreview"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Preview plan</button>
         <div id="hubFlowResult"><p class="settings-hint">No plan previewed yet. Enter tasks and preview to see the run order.</p></div>
         </details>
       </div>
@@ -516,10 +516,10 @@ export async function renderAgentHub(bodyEl) {
   const bi = bodyEl.querySelector('#hubBuiltins');
   bi.innerHTML = BUILTINS.map((b) => `
     <div class="hub-card">
-      <div class="hub-card-head"><i class="fa-solid ${b.icon}"></i><strong>${escapeHtml(b.name)}</strong></div>
+      <div class="hub-card-head"><i class="fa-solid ${b.icon}" aria-hidden="true"></i><strong>${escapeHtml(b.name)}</strong></div>
       <p>${escapeHtml(b.desc)}</p>
       <div class="hub-tools">${b.tools.map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
-      <button class="btn-secondary btn-sm" data-builtin="${b.id}" data-builtin-action aria-label="Run ${escapeHtml(b.name)}"><i class="fa-solid fa-play"></i> Run</button>
+      <button class="btn-secondary btn-sm" data-builtin="${b.id}" data-builtin-action aria-label="Run ${escapeHtml(b.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run</button>
     </div>`).join('');
   syncRovingTabStops(bi, '[data-builtin-action]');
   bi.querySelectorAll('[data-builtin]').forEach((btn) => {
@@ -632,11 +632,11 @@ async function loadTemplates(bodyEl) {
     }
     wrap.innerHTML = templates.map((t) => `
       <div class="hub-card" data-template-slug="${escapeHtml(t.slug)}">
-        <div class="hub-card-head"><i class="fa-solid fa-id-card"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <div class="hub-card-head"><i class="fa-solid fa-id-card" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <p>${escapeHtml(t.tagline || '')}</p>
         <div class="settings-hint">${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-template-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus"></i> Use template</button>
+          <button class="btn-secondary btn-sm" data-template-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Use template</button>
         </div>
       </div>`).join('');
     syncRovingTabStops(wrap, '[data-template-instantiate]');
@@ -670,11 +670,11 @@ async function loadRepoTemplates(bodyEl) {
     const templates = await (await apiFetch('/repo-agent-templates')).json();
     wrap.innerHTML = templates.map((t) => `
       <div class="hub-card" data-repo-slug="${escapeHtml(t.slug)}">
-        <div class="hub-card-head"><i class="fa-solid fa-code-branch"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <div class="hub-card-head"><i class="fa-solid fa-code-branch" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <p>${escapeHtml(t.tagline || '')}</p>
         <div class="settings-hint">Output waits for your click · asks before every tool call</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-repo-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus"></i> Use template</button>
+          <button class="btn-secondary btn-sm" data-repo-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Use template</button>
         </div>
       </div>`).join('');
     syncRovingTabStops(wrap, '[data-repo-instantiate]');
@@ -705,11 +705,11 @@ async function loadRoutineTemplates(bodyEl) {
     const templates = await (await apiFetch('/routine-templates')).json();
     wrap.innerHTML = templates.map((t) => `
       <div class="hub-card" data-routine-slug="${escapeHtml(t.slug)}">
-        <div class="hub-card-head"><i class="fa-solid fa-calendar-week"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <div class="hub-card-head"><i class="fa-solid fa-calendar-week" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <p>${escapeHtml(t.description || '')}</p>
         <div class="settings-hint">${escapeHtml(t.note || '')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine: ${escapeHtml(t.name)} (starts disabled)"><i class="fa-solid fa-plus"></i> Add routine (disabled)</button>
+          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine: ${escapeHtml(t.name)} (starts disabled)"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add routine (disabled)</button>
         </div>
       </div>`).join('');
     syncRovingTabStops(wrap, '[data-routine-instantiate]');
@@ -835,8 +835,8 @@ async function loadMine(bodyEl) {
         <div class="settings-hint" data-agent-stats></div>
         ${(a.suggested_prompts || []).map((s) => `<button class="btn-secondary btn-sm" data-suggested="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join(' ')}
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="run" data-agent-action aria-label="Run ${escapeHtml(a.name)}"><i class="fa-solid fa-play"></i> Run</button>
-          <button class="btn-secondary btn-sm" data-act="edit" data-agent-action aria-label="Edit ${escapeHtml(a.name)}"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-secondary btn-sm" data-act="run" data-agent-action aria-label="Run ${escapeHtml(a.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-agent-action aria-label="Edit ${escapeHtml(a.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
           <button class="btn-secondary btn-sm" data-act="duplicate" data-agent-action aria-label="Duplicate ${escapeHtml(a.name)}">Duplicate</button>
           <button class="btn-secondary btn-sm" data-act="export" data-agent-action aria-label="Export ${escapeHtml(a.name)}">Export</button>
           <button class="btn-secondary btn-sm" data-act="history" data-agent-action aria-label="History ${escapeHtml(a.name)}">History</button>
@@ -1360,11 +1360,11 @@ async function openRunPanel(bodyEl, target) {
   const needsTools = runTools.length > 0;
   wrap.innerHTML = `
     <div class="hub-run">
-      <h4><i class="fa-solid fa-play"></i> Run: ${escapeHtml(target.name)}</h4>
+      <h4><i class="fa-solid fa-play" aria-hidden="true"></i> Run: ${escapeHtml(target.name)}</h4>
       <div class="hub-run-input">
         <input type="text" id="hubTask" class="provider-key-input" placeholder="Describe the task…" aria-label="Task" value="${escapeHtml(target.task || '')}">
         <button class="btn-primary btn-sm" id="hubRunBtn">Run</button>
-        <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop"></i> Stop</button>
+        <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
       </div>
       <label class="settings-hint">Model
         <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run">
@@ -1606,7 +1606,7 @@ export async function renderAgentsPage(bodyEl) {
         ${AGENT_SUBVIEWS.map((t, i) => `
           <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
             data-agentsub="${t.id}" aria-selected="${i === 0}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <div class="agents-subbody" id="agentsSubBody"></div>
@@ -1683,14 +1683,14 @@ const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked',
 async function renderTasksView(container) {
   container.innerHTML = `
     <div class="hub-tasks">
-      <h3 class="sp-section-title"><i class="fa-solid fa-list-check"></i> Tasks</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Tasks</h3>
       <p class="settings-hint">Your tasks across goals and projects. Changing a status here updates the task itself — it never starts a run.</p>
       <label>Search goals and tasks
         <input type="search" class="provider-key-input" data-goal-task-search
           placeholder="Search by title or description…" maxlength="200">
       </label>
       <div class="hub-goals">
-        <h3 class="sp-section-title"><i class="fa-solid fa-bullseye"></i> Goals</h3>
+        <h3 class="sp-section-title"><i class="fa-solid fa-bullseye" aria-hidden="true"></i> Goals</h3>
         <p class="settings-hint">Goals group your tasks. Select a goal to see only its tasks.</p>
         <form class="lib-prompt-controls" data-goal-create>
           <label>New goal
@@ -2022,31 +2022,31 @@ to block inside the chat stream. */
 function renderApprovalsView(container) {
   container.innerHTML = `
     <div class="sp-custom-section">
-      <h3 class="sp-section-title"><i class="fa-solid fa-shield-halved"></i> Approval policy</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Approval policy</h3>
       <p class="settings-hint">When an agent wants to use a gated tool, it pauses and asks
         you to approve inline in the run. Configure which tools need approval in
         Settings → Agents &amp; Safety.</p>
       <div class="sp-section-body" data-approval-policy><p class="settings-hint">Loading…</p></div>
     </div>
     <div class="sp-custom-section">
-      <h3 class="sp-section-title"><i class="fa-solid fa-bell"></i> Needs you</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-bell" aria-hidden="true"></i> Needs you</h3>
       <p class="settings-hint">Risky calls waiting for a decision. The run keeps working on
         independent tasks while these wait — approving here (or from a paired device)
         releases exactly one waiting call.</p>
       <div data-approval-tray><p class="settings-hint">Loading tray…</p></div>
-      <button class="btn-secondary btn-sm" data-tray-refresh><i class="fa-solid fa-rotate"></i> Refresh tray</button>
+      <button class="btn-secondary btn-sm" data-tray-refresh><i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh tray</button>
     </div>
     <div class="sp-custom-section">
-      <h3 class="sp-section-title"><i class="fa-solid fa-circle-check"></i> Always allowed</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Always allowed</h3>
       <p class="settings-hint">Tools you chose "Always" for in the approval strip. Revoking returns the tool to asking. Denied-by-rule calls stay denied either way.</p>
       <div data-always-list><p class="settings-hint">Loading…</p></div>
     </div>
     <div class="sp-custom-section">
-      <h3 class="sp-section-title"><i class="fa-solid fa-chart-simple"></i> Insights</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Insights</h3>
       <div data-insights><p class="settings-hint">Loading…</p></div>
     </div>
     <div class="sp-custom-section">
-      <h3 class="sp-section-title"><i class="fa-solid fa-users"></i> Team lead report</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-users" aria-hidden="true"></i> Team lead report</h3>
       <p class="settings-hint">One consolidated report for a team run: verdicts, findings, unmet goals.</p>
       <label class="settings-hint">Team run id <input class="provider-key-input" data-lead-run-id></label>
       <button class="btn-secondary btn-sm" data-lead-load>Load lead report</button>
@@ -2091,7 +2091,7 @@ function renderApprovalsView(container) {
   import('../../shared/settings_store.js').then(({ getSetting }) => {
     const req = getSetting('requireApproval') || [];
     body.innerHTML = req.length
-      ? `<ul class="lib-risks">${req.map((t) => `<li><i class="fa-solid fa-check"></i> ${escapeHtml(t)}</li>`).join('')}</ul>`
+      ? `<ul class="lib-risks">${req.map((t) => `<li><i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t)}</li>`).join('')}</ul>`
       : '<p class="settings-hint">No tools require approval right now.</p>';
   }).catch(() => {
     body.innerHTML = '<p class="settings-hint">Could not load policy.</p>';

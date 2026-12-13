@@ -305,13 +305,13 @@ function showContextMenu(chatId, x, y, trigger) {
   const archive = !archivedView;
   _contextMenuEl.innerHTML = [
     '<button data-action="open-tab"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i> Open in new Chat tab</button>',
-    '<button data-action="rename"><i class="fa-solid fa-pen"></i> Rename</button>',
+    '<button data-action="rename"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</button>',
     '<button data-action="group"><i class="fa-solid fa-folder" aria-hidden="true"></i> Move to group</button>',
     '<button data-action="share"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i> Share or export</button>',
     `<button data-action="archive"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> ${archive ? 'Archive' : 'Restore from archive'}</button>`,
-    '<button data-action="pin"><i class="fa-solid fa-thumbtack"></i> ' + (isPinned ? 'Unpin' : 'Pin') + '</button>',
+    '<button data-action="pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i> ' + (isPinned ? 'Unpin' : 'Pin') + '</button>',
     '<div class="ctx-menu-divider"></div>',
-    '<button data-action="delete" class="ctx-menu-danger"><i class="fa-solid fa-trash"></i> Delete</button>'
+    '<button data-action="delete" class="ctx-menu-danger"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>'
   ].join('');
   _contextMenuEl.classList.add('show');
   _contextMenuEl.style.left = Math.max(8, Math.min(x, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
@@ -508,7 +508,7 @@ export function renderChatHistory(filter) {
   if (pinnedChats.length) {
     var pinLabel = document.createElement('div');
     pinLabel.className = 'chat-history-label';
-    pinLabel.innerHTML = '<i class="fa-solid fa-thumbtack" style="font-size:var(--text-micro);margin-right:var(--space-2)"></i> Pinned';
+    pinLabel.innerHTML = '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i> Pinned';
     container.appendChild(pinLabel);
     pinnedChats.forEach(function(chat) { container.appendChild(buildChatItem(chat, true)); });
   }
@@ -848,10 +848,10 @@ function buildChatItem(chat, isPinned) {
     ? '<span class="chat-item-summary">' + escapeHtml(chat.summary.slice(0, 80)) + (chat.summary.length > 80 ? '…' : '') + '</span>'
     : '';
   item.innerHTML = [
-    '<i class="' + iconClass + ' chat-icon"></i>',
+    '<i class="' + iconClass + ' chat-icon" aria-hidden="true"></i>',
     '<span>' + escapeHtml(chat.title) + '</span>',
     summaryHtml,
-    '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack"></i></span>',
+    '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></span>',
     '<button type="button" class="chat-item-menu-btn" tabindex="-1" title="More actions" aria-label="More actions"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
   ].join('');
 

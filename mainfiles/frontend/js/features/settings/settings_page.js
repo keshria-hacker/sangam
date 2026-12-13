@@ -421,7 +421,7 @@ function settingRow(def, opts = {}) {
   resetBtn.type = 'button';
   resetBtn.title = `Reset "${def.label}" to default`;
   resetBtn.setAttribute('aria-label', resetBtn.title);
-  resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i> Reset';
+  resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset';
   resetBtn.addEventListener('click', () => {
     resetSetting(def.key);
     refreshRowControl(row, def);
@@ -493,7 +493,7 @@ export function renderSettingsPage(bodyEl) {
     <div class="sp-page">
       <aside class="sp-sidebar">
         <div class="sp-search">
-          <i class="fa-solid fa-magnifying-glass"></i>
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
         </div>
         <nav class="sp-cats" id="spCats" aria-label="Settings categories"></nav>
@@ -502,10 +502,10 @@ export function renderSettingsPage(bodyEl) {
         <div class="sp-header">
           <h2 id="spTitle">General</h2>
           <div class="sp-actions">
-            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download settings as JSON"><i class="fa-solid fa-download"></i> Export</button>
-            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Import settings from JSON"><i class="fa-solid fa-upload"></i> Import</button>
+            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download settings as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export</button>
+            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Import settings from JSON"><i class="fa-solid fa-upload" aria-hidden="true"></i> Import</button>
             <input type="file" id="spImportFile" accept="application/json" hidden>
-            <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left"></i> Reset all settings</button>
+            <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset all settings</button>
           </div>
         </div>
         <div class="sp-save-row">
@@ -567,7 +567,7 @@ export function renderSettingsPage(bodyEl) {
         // shortcut names itself so the nav never reads as a duplicate.
         b.setAttribute('aria-label', `${link.label} (most used)`);
         if (link.section === activeSection) b.setAttribute('aria-current', 'page');
-        b.innerHTML = `<i class="fa-solid ${escapeHtml(link.icon)}"></i><span>${escapeHtml(link.label)}</span>`;
+        b.innerHTML = `<i class="fa-solid ${escapeHtml(link.icon)}" aria-hidden="true"></i><span>${escapeHtml(link.label)}</span>`;
         b.addEventListener('click', () => showCategory(target.category, target.id));
         catsEl.appendChild(b);
         if (focusedQuick === link.section) b.focus({ preventScroll: true });
@@ -596,7 +596,7 @@ export function renderSettingsPage(bodyEl) {
       // D-P4-A3 (F-P2-05): the count is settings changed from their
       // defaults in this category (e.g. 1 after switching theme) — say
       // so in the tooltip and the button's accessible name, not just "1".
-      b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}"></i><span>${escapeHtml(catLabel(c.id))}</span>`
+      b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}" aria-hidden="true"></i><span>${escapeHtml(catLabel(c.id))}</span>`
         + (n ? `<span class="sp-cat-count" title="${n} setting${n === 1 ? '' : 's'} changed from default">${n}</span>` : '');
       if (n) b.setAttribute('aria-label', `${c.label} — ${n} setting${n === 1 ? '' : 's'} changed from default`);
       b.addEventListener('click', () => showCategory(c.id));

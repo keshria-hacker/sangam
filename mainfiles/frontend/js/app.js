@@ -422,8 +422,8 @@ function initGlobalListeners() {
     const expanded = detail.classList.toggle('expanded');
     elements.errorDetailToggle.setAttribute('aria-expanded', String(expanded));
     elements.errorDetailToggle.innerHTML = expanded
-      ? `<i class="fa-solid fa-chevron-up"></i> Hide details`
-      : `<i class="fa-solid fa-chevron-down"></i> Show details`;
+      ? `<i class="fa-solid fa-chevron-up" aria-hidden="true"></i> Hide details`
+      : `<i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Show details`;
   });
 
   // (Footer Settings button removed in Phase 8 B1; the sidebar rail that
@@ -634,7 +634,7 @@ export async function startApplication() {
     elements.backendDownState.classList.remove('hidden');
     elements.backendDownState.innerHTML = `
       <div class="backend-down-header">
-        <i class="fa-solid fa-plug-circle-xmark"></i>
+        <i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i>
         <strong>Sangam is not responding</strong>
       </div>
       <p>This page loaded, but chat and models need Sangam itself running (expected at ${getApiBaseUrl()}). Start it with:</p>

@@ -40,10 +40,10 @@ export function renderLearnTab(bodyEl) {
         <input id="learnTopic" class="provider-key-input" maxlength="500" placeholder="What do you want to learn? Type @ to scope the lesson to a folder or file." aria-label="Topic" autocomplete="off">
         <button class="btn-primary" id="learnStart" type="button" data-study-action>Start lesson</button>
         <button class="btn-secondary" id="learnOutline" type="button" data-study-action title="Generate editable outline">
-          <i class="fa-solid fa-list"></i> Outline
+          <i class="fa-solid fa-list" aria-hidden="true"></i> Outline
         </button>
         <button class="btn-secondary" id="learnImportSkill" type="button" title="Import a SKILL.md">
-          <i class="fa-solid fa-file-import"></i> Import skill
+          <i class="fa-solid fa-file-import" aria-hidden="true"></i> Import skill
         </button>
       </div>
       <div class="learn-mention-list hidden" id="learnMentionList" role="listbox" aria-label="Knowledge scopes"></div>
@@ -352,7 +352,7 @@ function renderScopeChip(root) {
   }
   chip.classList.remove('hidden');
   chip.innerHTML = `Scoped to <strong>${escapeHtml(state.scopeLabel || `@${state.scope}`)}</strong>
-    <button class="icon-btn" type="button" data-clear-scope aria-label="Clear scope"><i class="fa-solid fa-xmark"></i></button>`;
+    <button class="icon-btn" type="button" data-clear-scope aria-label="Clear scope"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
   chip.querySelector('[data-clear-scope]').addEventListener('click', () => {
     state.scope = '';
     state.scopeLabel = '';
@@ -652,7 +652,7 @@ function outlineRow(section = {}) {
     <textarea rows="3" data-points aria-label="Key points">${escapeHtml(points.join('\n'))}</textarea>
     <div class="learn-outline-meta">
       <label>Minutes <input type="number" data-duration value="${minutes}" min="1" max="60" class="learn-duration-input"></label>
-      <button class="icon-btn" type="button" data-del aria-label="Remove section"><i class="fa-solid fa-trash"></i></button>
+      <button class="icon-btn" type="button" data-del aria-label="Remove section"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
     </div>
   </div>`;
 }
@@ -825,8 +825,8 @@ export function openSkillImporter(hostEl) {
   modal.innerHTML = `
     <div class="modal skill-import-modal" role="dialog" aria-label="Import skill" aria-modal="true">
       <div class="modal-header">
-        <h3><i class="fa-solid fa-file-import"></i> Import skill</h3>
-        <button class="icon-btn" data-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+        <h3><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import skill</h3>
+        <button class="icon-btn" data-close aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
       <div class="modal-body">
         <label class="settings-label">From URL <span class="settings-hint">(best effort — some sites block cross-origin fetch)</span></label>
@@ -895,7 +895,7 @@ export function openSkillImporter(hostEl) {
     }
     const name = parseSkillName(content) || '(unnamed skill)';
     const lines = content.split('\n').length;
-    previewEl.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i>
+    previewEl.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
       <strong>${escapeHtml(name)}</strong>
       <span class="settings-hint">${lines} lines · ${content.length} chars</span>`;
     previewEl.classList.remove('hidden');
@@ -935,7 +935,7 @@ export function openSkillImporter(hostEl) {
     const riskEl = modal.querySelector('#skillRisk');
     const risks = content.length >= 20 ? scanRisks(content) : [];
     if (risks.length) {
-      riskEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i>
+      riskEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
         <strong>Security risks detected:</strong>
         <ul>${risks.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul>`;
       riskEl.classList.remove('hidden');
@@ -946,7 +946,7 @@ export function openSkillImporter(hostEl) {
     const verEl = modal.querySelector('#skillVersion');
     const version = content.length >= 20 ? parseVersion(content) : null;
     if (version) {
-      verEl.innerHTML = `<i class="fa-solid fa-tag"></i> Version <strong>${escapeHtml(version)}</strong> detected — will be pinned.`;
+      verEl.innerHTML = `<i class="fa-solid fa-tag" aria-hidden="true"></i> Version <strong>${escapeHtml(version)}</strong> detected — will be pinned.`;
       verEl.classList.remove('hidden');
     } else {
       verEl.classList.add('hidden');

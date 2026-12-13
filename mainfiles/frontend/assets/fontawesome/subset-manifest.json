@@ -189,9 +189,9 @@
     62491,
     62991
    ],
-   "bytes": 1552,
+   "bytes": 1564,
    "full_bytes": 117372,
-   "sha256": "2abace50d54f0fa1f8b0d20dbda3a5651283cabf8094d88b8815a62f02e89947"
+   "sha256": "f0b54d3e74f343b81d8f3ed741569ecc9e26a8bd25a86e5066d1c0d921d87c0f"
   },
   "fa-regular-400": {
    "codepoints": [
@@ -243,9 +243,9 @@
     62146,
     62248
    ],
-   "bytes": 5808,
+   "bytes": 5812,
    "full_bytes": 25452,
-   "sha256": "4835faed145358139f15d5f78591aae21bf94dadb5ce8e192bacf89b104b7e6f"
+   "sha256": "48f90eb3605b9755b3c3da8e5ad5129a7e44b786eaf1ce3c13c895c8cabb2490"
   },
   "fa-solid-900": {
    "codepoints": [
@@ -427,7 +427,7 @@
    ],
    "bytes": 16336,
    "full_bytes": 156496,
-   "sha256": "ddaf6207db3652767b1283c131ca735387d3a74c0d5746e80c482e97722f1186"
+   "sha256": "4ae88d863733736652bb69cc3015ab74724d933ceaa46f2b1ae4a235127f7d5b"
   }
  }
 }

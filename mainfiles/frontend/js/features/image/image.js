@@ -81,7 +81,7 @@ function renderGallery(bodyEl, hostedGallery) {
       <img ${/^[a-f0-9]{12}$/.test(img.id) ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}">
       <div class="gallery-item-actions">
         ${/^[a-f0-9]{12}$/.test(img.id) ? '<button class="icon-btn" data-act="attach" title="Attach to main Chat" aria-label="Attach to main Chat"><i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i></button>' : ''}
-        <button class="icon-btn" data-act="download" title="Download" aria-label="Download"><i class="fa-solid fa-download"></i></button>
+        <button class="icon-btn" data-act="download" title="Download" aria-label="Download"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
       </div>
     </div>`).join('');
   grid.querySelectorAll('.gallery-item').forEach((el) => {

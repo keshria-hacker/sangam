@@ -79,6 +79,27 @@
   company-of-agents verdicts recorded as already-has. Counts
   729/4/0; i18n held; local only, no push.
 
+### Phase 16 — P16-REF3 icon design reference (2026-12-14; base `52b43d73`)
+
+- Jaksenc/icon-design (MIT agent skill, 741 stars) used as a
+  builder skill: its host-first discipline adapted, not its
+  greenfield stroke set — Sangam keeps the vendored Font Awesome
+  subset. New icon family contract in DESIGN.md ("Icons": one
+  weight per row, one canonical name per concept, size/colour
+  from text tokens, named-or-hidden) enforced by the native
+  `scripts/audit_icons.py`. Baseline audit found 222 findings,
+  all fixed: 217 decorative glyphs gained `aria-hidden`, alias
+  names canonicalised (`fa-times`→`fa-xmark`,
+  `fa-history`→`fa-clock-rotate-left`), inline icon size/colour
+  moved to token CSS, glyphs no longer squeeze in flex rows.
+  Subset regenerated — the manifest was stale at base
+  (`fa-spinner` kept unused, P14 pin red); solid subset font
+  16,456→16,336 B. First load 451,907→452,049 B gz (budget
+  <455,000). Credit in THIRD_PARTY_NOTICES.md §5; no branding in
+  UI. Record: `docs/planning/phase16/P16-REF3-ICONS.md`.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no
+  push.
+
 ### Phase 16 — P16-LEFTOVERS (2026-12-14; base `1f35f0e8`)
 
 - Phase 15 recorded leftovers closed: files/email fast search is a

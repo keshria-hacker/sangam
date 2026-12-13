@@ -756,7 +756,7 @@ export function initAuth() {
     try {
       await navigator.clipboard.writeText(elements.authTokenText.textContent);
       const original = elements.authCopyToken.innerHTML;
-      elements.authCopyToken.innerHTML = '<i class="fa-solid fa-check"></i> Copied!';
+      elements.authCopyToken.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Copied!';
       setTimeout(() => { elements.authCopyToken.innerHTML = original; }, 2000);
     } catch {
       // Fallback: select the text

@@ -98,7 +98,7 @@ export async function renderKnowledgeTab(bodyEl) {
     <div class="knowledge-view">
       <div class="kn-header">
         <div class="kn-search-wrap">
-          <i class="fa-solid fa-magnifying-glass"></i>
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input type="search" id="knSearch" placeholder="Search knowledge…" maxlength="200" autocomplete="off" aria-label="Search knowledge (memories, documents, chats)" aria-controls="knSearchResults">
           <div class="kn-search-results hidden" id="knSearchResults" role="region" aria-label="Knowledge search results"></div>
         </div>
@@ -148,7 +148,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </div>
       <div id="knTeachPanel" class="kn-teach-panel hidden" role="region" aria-label="Graph teaching panel"></div>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-brain"></i> Memories</h3>
+        <h3><i class="fa-solid fa-brain" aria-hidden="true"></i> Memories</h3>
         <div class="kn-mem-controls">
           <select id="knMemView" class="provider-key-input" aria-label="Memory view">
             <option value="list">List</option>
@@ -160,7 +160,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="semantic">Facts</option>
             <option value="procedural">How-tos</option>
           </select>
-          <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom"></i> Clean up old memories</button>
+          <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom" aria-hidden="true"></i> Clean up old memories</button>
           <button class="btn-secondary" id="knExport" type="button" aria-label="Export memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
@@ -174,7 +174,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="knPinned" class="kn-mem-list"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-magnifying-glass"></i> Ask your documents</h3>
+        <h3><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Ask your documents</h3>
         <p class="settings-hint">Searches your documents by meaning and by exact words, with citations.</p>
         <div class="kn-mem-controls">
           <input type="text" id="knRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about your documents…" aria-label="Ask your documents">
@@ -183,11 +183,11 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="knRetrieveResults" class="kn-mem-list"></div>
       </section>
       <section class="kn-section" data-study-section>
-        <h3><i class="fa-solid fa-graduation-cap"></i> Learn</h3>
+        <h3><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Learn</h3>
         <div id="knStudyBody"><p class="settings-hint">Loading…</p></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-globe"></i> Add from URL</h3>
+        <h3><i class="fa-solid fa-globe" aria-hidden="true"></i> Add from URL</h3>
         <p class="settings-hint">Add a public web page to your knowledge. Private addresses are refused.</p>
         <form class="kn-mem-controls" id="knIngestForm">
           <input type="url" id="knIngestUrl" class="provider-key-input flex-1" placeholder="https://example.com/article" aria-label="Web page address to add" required>
@@ -196,7 +196,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="knIngestStatus" class="settings-hint" role="status"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-globe"></i> Crawl a site into Knowledge</h3>
+        <h3><i class="fa-solid fa-globe" aria-hidden="true"></i> Crawl a site into Knowledge</h3>
         <p class="settings-hint">Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Activity.</p>
         <form class="kn-mem-controls" id="knCrawlForm">
           <input type="url" id="knCrawlUrl" class="provider-key-input flex-1" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" required>
@@ -207,7 +207,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="knCrawlStatus" class="settings-hint" role="status"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-book"></i> Notebooks</h3>
+        <h3><i class="fa-solid fa-book" aria-hidden="true"></i> Notebooks</h3>
         <p class="settings-hint">Retrieval honours each source's context mode.</p>
         <div class="kn-mem-controls">
           <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name">
@@ -218,7 +218,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="nbDetail"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-brain"></i> Memory tools</h3>
+        <h3><i class="fa-solid fa-brain" aria-hidden="true"></i> Memory tools</h3>
         <p class="settings-hint">AI tools need a configured model.</p>
         <h4 class="kn-mem-label">Extract facts</h4>
         <form class="kn-mem-controls" id="memv2ExtractForm">
@@ -259,7 +259,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </form>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-flask"></i> Memory &amp; Research</h3>
+        <h3><i class="fa-solid fa-flask" aria-hidden="true"></i> Memory &amp; Research</h3>
         <p class="settings-hint">Consolidated beliefs backed by evidence, research jobs with cited reports, workspace packs, and memory notes. Nothing here installs or runs remote code on its own.</p>
         <h4>Observations</h4>
         <p class="settings-hint">A belief with its evidence attached. Contradictions weaken it, never erase it.</p>
@@ -1001,7 +1001,7 @@ function renderStats(bodyEl) {
       : capped ? ` title="Showing the first ${GRAPH_CAPS[t]} — you may have more"` : '';
     return `
     <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}"${title}>
-      <i class="fa-solid fa-circle"></i> ${label}
+      <i class="fa-solid fa-circle" aria-hidden="true"></i> ${label}
     </span>`;
   }).join('');
 }
@@ -1592,7 +1592,7 @@ function renderDetail(bodyEl) {
   panel.innerHTML = `
     <div class="kn-detail-head">
       <span class="kn-chip" style="--chip-color:${TYPE_COLORS[nd.type] || '#888'}">
-        <i class="fa-solid fa-circle"></i> ${escapeHtml(nd.type || '')}
+        <i class="fa-solid fa-circle" aria-hidden="true"></i> ${escapeHtml(nd.type || '')}
       </span>
       <button class="icon-btn" id="knDetailClose" aria-label="Close details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
@@ -1602,7 +1602,7 @@ function renderDetail(bodyEl) {
     ${related.length ? `<h5>Related (${related.length})</h5>
       <ul class="kn-related">${related.slice(0, 12).map((r) => `
         <li><button class="kn-related-btn" data-id="${escapeHtml(r.id)}">
-          <i class="fa-solid fa-circle" style="color:${TYPE_COLORS[r.type] || '#888'}"></i>
+          <i class="fa-solid fa-circle kn-type-dot" style="--chip-color:${TYPE_COLORS[r.type] || '#888'}" aria-hidden="true"></i>
           ${escapeHtml((r.label || r.id).slice(0, 40))}
           <small>${escapeHtml(r.edgeType || '')}</small>
         </button></li>`).join('')}</ul>` : '<p class="settings-hint">No connections.</p>'}
@@ -1762,7 +1762,7 @@ function loadMcp(bodyEl) {
   // canonical home in Library. The button keeps its id.
   box.innerHTML = `Tool servers are managed in Library.
     <button class="btn-secondary btn-sm" id="knMcpOpenLibrary" type="button">
-    <i class="fa-solid fa-plug"></i> Open Tool servers in Library
+    <i class="fa-solid fa-plug" aria-hidden="true"></i> Open Tool servers in Library
   </button>`;
   box.querySelector('#knMcpOpenLibrary').addEventListener('click', () => {
     import('../tabs/tabs.js').then((m) => m.showToolSection('library', 'mcp')).catch(() => {});
@@ -1810,9 +1810,9 @@ async function loadMemories(bodyEl) {
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
         ${m.room && m.room !== 'default' ? `<span class="kn-mem-room" title="Group / folder">${escapeHtml(m.room)}/${escapeHtml(m.drawer || 'general')}</span>` : ''}
         ${m.importance != null ? `<span class="kn-mem-imp" title="Importance">${Number(m.importance).toFixed(2)}</span>` : ''}
-        <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen"></i></button>
-        <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory"><i class="fa-solid fa-folder-open"></i></button>
-        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash"></i></button>
+        <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
     box.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
       btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
@@ -1842,9 +1842,9 @@ async function loadPinnedFacts(bodyEl) {
       <div class="kn-mem" data-id="${escapeHtml(m.id)}">
         <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">pinned</span>
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
-        <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact"><i class="fa-solid fa-pen"></i></button>
-        <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact"><i class="fa-solid fa-thumbtack"></i></button>
-        <button class="icon-btn kn-pin-del" title="Forget" aria-label="Forget pinned fact"><i class="fa-solid fa-trash"></i></button>
+        <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-del" title="Forget" aria-label="Forget pinned fact"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
     box.querySelectorAll('.kn-pin-edit').forEach((btn, i) => {
       btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
@@ -1952,7 +1952,7 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
     box.innerHTML = rooms.map((room) => `
       <details class="kn-room" ${room.name === 'default' ? 'open' : ''}>
         <summary>
-          <i class="fa-solid fa-folder"></i>
+          <i class="fa-solid fa-folder" aria-hidden="true"></i>
           <strong>${escapeHtml(room.name)}</strong>
           <span class="kn-room-count">${room.total} memories</span>
         </summary>
@@ -1960,7 +1960,7 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
           ${room.drawers.map((d) => `
             <details class="kn-drawer">
               <summary>
-                <i class="fa-solid fa-folder-open"></i>
+                <i class="fa-solid fa-folder-open" aria-hidden="true"></i>
                 ${escapeHtml(d.name)}
                 <span class="kn-room-count">${d.count}</span>
               </summary>
@@ -1993,8 +1993,8 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
             <div class="kn-mem" data-id="${escapeHtml(m.id)}">
               <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">${escapeHtml(kindLabel(m.kind))}</span>
               <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 120))}</span>
-              <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen"></i></button>
-              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash"></i></button>
+              <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
             </div>`).join('');
           memsEl.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
             btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory({

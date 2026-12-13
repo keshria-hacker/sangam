@@ -988,25 +988,25 @@ export function enhanceCodeBlocks(container) {
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
       copyBtn.className = 'copy-code-btn';
-      copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i>';
+      copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
       copyBtn.setAttribute('aria-label', 'Copy code');
 
       copyBtn.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(source);
-          copyBtn.innerHTML = '<i class="fa-solid fa-check"></i>';
+          copyBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
           copyBtn.setAttribute('aria-label', 'Copied!');
 
           setTimeout(() => {
-            copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i>';
+            copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
             copyBtn.setAttribute('aria-label', 'Copy code');
           }, 1600);
         } catch (err) {
-          copyBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
+          copyBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
           copyBtn.setAttribute('aria-label', 'Copy failed');
 
           setTimeout(() => {
-            copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i>';
+            copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
             copyBtn.setAttribute('aria-label', 'Copy code');
           }, 1600);
         }
