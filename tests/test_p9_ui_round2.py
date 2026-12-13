@@ -21,7 +21,9 @@ def _read(rel):
 
 
 def test_every_icon_class_exists_in_vendored_fontawesome():
-    css = _read("assets/fontawesome/css-all.min.css")
+    # P12-PERF: first load ships the generated subset; every icon the
+    # UI names must exist in THAT sheet, not only the full one.
+    css = _read("assets/fontawesome/css-subset.min.css")
     have = set(re.findall(r"\.(fa-[a-z0-9-]+):before", css))
     assert have, "vendored Font Awesome css not parsed"
     used = {}

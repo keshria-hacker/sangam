@@ -131,7 +131,8 @@ def test_first_load_text_budget_and_wave1_assets_stay_lazy():
         assert not any(lazy in name for name in names), lazy
     files = list(seen) + [FRONTEND / rel for rel in (
         "index.html", "css/style.css", "assets/fonts/fonts.css",
-        "assets/fontawesome/css-all.min.css", "js/vendor/marked.min.js",
+        # P12-PERF: generated FA subset on first load (full sheet lazy).
+        "assets/fontawesome/css-subset.min.css", "js/vendor/marked.min.js",
         "js/vendor/purify.min.js",
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total_gz = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,

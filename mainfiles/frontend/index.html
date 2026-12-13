@@ -9,8 +9,11 @@
 <!-- Fonts (self-hosted — no CDN dependency) -->
 <link rel="stylesheet" href="assets/fonts/fonts.css">
 
-<!-- Icons (self-hosted Font Awesome 6.5.1 — no CDN dependency) -->
-<link rel="stylesheet" href="assets/fontawesome/css-all.min.css">
+<!-- Icons (self-hosted Font Awesome 6.5.1 — no CDN dependency).
+     P12-PERF: generated subset with every icon the UI names
+     (scripts/subset_fontawesome.py); the full sheet lazy-loads only
+     if message HTML uses fa-* classes (shared/markdown.js). -->
+<link rel="stylesheet" href="assets/fontawesome/css-subset.min.css">
 
 <!-- Highlight.js theme (base — swapped dynamically via data-code-theme) -->
 <!-- Vendored (stabilisation batch 8): highlight.js 11.11.0, no CDN dependency -->
