@@ -5491,3 +5491,50 @@ schema settings, 62 tools, 44 step types / 45 catalogue, 19
 artwork / 64 variants, first-load 447,330 B gz (budget <455,000).
 Counts 729/4/0 verified, Partials stay, i18n held, flagged
 untouched, local only, coordinator merges.
+
+## Phase 13 P13-DOCS — docs accuracy audit (2026-12-13, branch `p13-docs`, base `0e00e50c`)
+
+Reasoning: present-tense claims only; dated/history sections (CHANGELOG
+phase entries, RESUME/CODEX dated sections, ARCHITECTURE dated
+snapshots) left as the record, with current-shape snapshots advanced
+to Phase 12 close. Every number re-measured at base, not copied from
+prior docs: `scripts/count_docs_numbers.py --check-arch` (exit 0,
+section 3.4 covers all 110 route modules) gives routes 1,300
+(section 13.2 rows = live walk, drift test green), tables 180,
+Alembic 61, test files 420, frontend JS 155 (113 features / 31 shared /
+3 core / 7 vendor + app.js), tabs 29, destinations 5, Work 11,
+Create 10, Knowledge 12, Library 5, Settings 12 categories x 33 custom
+sections, skill files 44. Direct code counts: NODE_TYPES 44,
+node_catalog() 45 (subgraph extra), templates() 16, SETTINGS_TABLE
+133, THEME_TOKENS 41, artwork manifest 19 images / 64 width variants,
+first-load re-measured with the test_p12_perf method at exactly
+447,330 B gz (FA subset 182 icons), agent tools 62 (test pins),
+i18n 22 scheduled (12 full + English, 10 core; held), APP_VERSION
+1.0.0, ports 5500/8001, FastAPI 0.141.1 pin, Python >=3.11.
+FEATURE_TRACEABILITY.json counted directly: 729 Implemented /
+4 Partially implemented / 0 Not implemented of 733 — unchanged.
+
+14 stale/false present-tense claims fixed across README,
+ARCHITECTURE, capability map, DESIGN, RESUME head and AGENTS (list in
+CHANGELOG Phase 13 entry). Credits: Font Awesome Free 6.5.1 vendored
+assets were uncredited in THIRD_PARTY_NOTICES section 1 and
+ADAPTED_CODE_REGISTER section 1 — added with CC BY 4.0 / SIL OFL 1.1 /
+MIT split and the generated-subset note; register section 1 also now
+names Inter/Sora/JetBrains Mono + Noto Devanagari; notices dependency
+count 29 (28 exact) -> 30 (29 exact, SBOM.json checks agree) and
+playwright 1.64.0 row added to section 2 (was the missing 30th).
+Branding sweep of product-facing docs: no reference-project names
+(only legitimate provider names in README); reference names stay in
+credits/register/planning. Relative-link check over product docs: no
+dead links (`docs/interface.png` remains unreferenced, known leftover).
+
+Verification: isolated runner, docs-drift + coverage-audit +
+cluster-D records + P11 palette + P12 perf = 25 passed / 1 skipped.
+Leftovers: ARCHITECTURE section 15 interleaves dated snapshots (kept,
+labelled historical where superseded); RESUME dated section headings
+saying IN PROGRESS are historical records superseded by later
+complete sections (head now states this); other Indian scripts still
+system-font dependent in poster raster (language held). Numbers
+pinned to base `0e00e50c` — coordinator re-consolidates after later
+Phase 13 batches land. Counts 729/4/0; i18n held; flagged untouched;
+local only, coordinator merges.

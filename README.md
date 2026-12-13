@@ -70,7 +70,7 @@ research, implementation checkpoints, test results, and current handoff.
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
 | **Projects** | Separate Chat defaults, memory, linked sources, reusable reply Documents, milestones and resume checkpoints. Version 2 snapshots carry saved source text and project plans. |
 | **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
-| **Workflows** | Plain-language automation builder: 44 step types in a grouped, searchable palette (try "sleep", "picture", "mail"), DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
+| **Workflows** | Plain-language automation builder: 45 steps in a grouped, searchable palette (44 engine step types plus the subgraph step) (try "sleep", "picture", "mail"), DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
 | **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
 | **One Sangam key** | Add provider/local keys once inside Sangam, then use one Sangam key + base URL from other tools: OpenAI-compatible `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, Anthropic-shaped `/v1/messages` (+ `count_tokens`) and Gemini-shaped `/v1beta/models…`, over Sangam models/agents/combos/aliases, budget-checked |
@@ -121,9 +121,10 @@ carry a core pack and fall back to English — further language work is held by 
 owner for now, and coverage is shown honestly in the picker. With no model and no
 keys, Sangam is still useful: documents/spreadsheet/slides/poster/diagrams,
 automations, human coding and photo editing need no AI. Poster PNG/JPG export
-draws the real vendored fonts (Sora/Inter/JetBrains Mono/serif); one honest
-limit: those faces are latin subsets, so lines in other scripts fall back to a
-system font when present in raster export (SVG keeps font names).
+draws the real vendored fonts (Sora/Inter/JetBrains Mono/serif, plus bundled
+Noto Devanagari so Hindi/₹ lines render properly); one honest limit: scripts
+other than latin/Devanagari still fall back to a system font when present in
+raster export (SVG keeps font names).
 
 ### 🎯 Goals, tasks & project plans
 
@@ -176,9 +177,12 @@ gap-closing/UI-perfection (Phase 8) and Phase 9 "Refine more" (welcome screen,
 Indian-language foundation, no-AI completeness, automation builder, agent-live)
 passes are complete. Phase 10 is complete (spreadsheet grid + formulas, drag
 slide editor, poster canvas, automation depth, 62 agent tools, cold-start
-field-cache) and Phase 11 wave 1 is landing (more devotional artwork, poster
+field-cache), Phase 11 is complete (more devotional artwork, poster
 fonts/layouts/JPG, sheet charts/sort/templates, slide handout, grouped
-automation palette). The gated final white-box/black-box verification still awaits
+automation palette) and Phase 12 is complete (daily-driver depth: multi-series
+sheet charts, saved filter/print area, document Contents, prompt automation
+pause/cancel, bundled Devanagari poster fonts, UI round 5, first-load
+447,330 B gzipped). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to

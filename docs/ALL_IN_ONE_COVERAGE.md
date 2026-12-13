@@ -20,7 +20,7 @@ left unaccounted for.
 
 **Dec-6 platform surfaces not in this map:** this map's scope is the Oct-2026 reference-derived capability set (85 rows, enforced by `tests/test_coverage_audit_batch6.py`). The Dec-6 platform surfaces — voice VAD/summarize/detect-language/ask, image analyze/edit, connectors, notifications, skills discovery/provenance, compare analysis, structured-output repair, output validation, goals/tasks — are documented in the README Dec-6 section and `ARCHITECTURE.md` §13.2, not by renumbering this map.
 
-**Destinations:** Chat (pinned, never closes) / Home / Work / Create / Knowledge /
+**Destinations:** Chat (pinned, never closes) / Overview / Work / Create / Knowledge /
 Library / Settings, plus independent feature tabs for every tool section
 (frontend `js/features/tabs/`), "+" new-tab picker, mount-once state.
 
@@ -137,13 +137,14 @@ Measured shape at Wave 1 close (HEAD `13fd0ac4`): 1,300 `/api` routes,
   two-slides-per-page handout with speaker notes. No AI needed.
 - **Poster canvas (P10-DESIGN, P11-DESIGN):** design by hand, SVG +
   PNG/JPG (1×/2×/3×) export in the real vendored fonts, seven starter
-  layouts. Honest limit: the vendored faces are latin subsets, so
-  other-script lines fall back to a system font in raster export.
+  layouts. Hindi/Devanagari lines render from bundled Noto Devanagari
+  (P12-DESIGN); honest limit: other scripts still fall back to a system
+  font in raster export.
 - **Artwork + palette (P11-ART, P11-PALETTE):** 19 chalk images / 64
   responsive variants (empty scenes default, devotional secondary,
   lazy); the automation step palette is grouped, collapsible and
   plain-language searchable with recently-used and drag-to-canvas.
-- **Automation depth (P10-AUTO):** 44 step types, retry/backoff,
+- **Automation depth (P10-AUTO):** 44 engine step types (45-entry palette catalogue with the subgraph step), retry/backoff,
   error-branch wires, re-run-from-step, 16 templates starting paused.
   Hand-building needs no AI; AI drafting never auto-activates.
 - **Agent-live (P10-AGENT):** 62 tools, approval gate on every delete +
@@ -157,6 +158,21 @@ Measured shape at Wave 1 close (HEAD `13fd0ac4`): 1,300 `/api` routes,
   core catalogue, 10 core packs); flagged decisions (voice cloning,
   FaceSwap, own-app analytics, OS tweaking) not built; no packaging;
   white-box/black-box + push gated on the owner's instruction.
+
+## Phase 12 addendum (2026-12-13, P13-DOCS — not part of the 85-row count)
+
+Phase 11 and Phase 12 are complete. Measured shape at Phase 12 close
+(base `0e00e50c`): 1,300 `/api` routes, 110 route modules, 180 tables,
+61 Alembic revisions, 420 test files (418 collectable), 155 frontend JS
+modules, 29 feature tabs, Work 11 / Create 10 / Knowledge 12 / Library 5,
+Settings 12 categories x 33 custom sections, 133 schema settings, 62 agent
+tools, 44 automation step types (45-entry palette catalogue), 19 artwork
+images / 64 variants, first-load 447,330 B gzipped (budget <455,000 B).
+Phase 12 added daily-driver depth (multi-series sheet charts, saved
+filter/print area, document Contents, prompt automation pause/cancel,
+bundled Devanagari poster fonts, UI round 5, Font Awesome subset first
+load, honest import caps, notes/calendar/email/files/code capability).
+Counts stay 729/4/0; i18n held; flagged decisions not built.
 
 ## Corrections log (audit trail)
 

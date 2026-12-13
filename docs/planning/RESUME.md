@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-12, Asia/Calcutta (Phase 7 "Full extraction of the big ones" batches P7-1…P7-18 + P7-11b + P7-UI-1/2 landed on Phase 6 base `cd5181ab`, HEAD `4120a6a0` before P7-19 surfaces milestone; P7-19 part B (surfaces+docs) verified — smoke 154/0/1, tabs 368, slop 0 FAIL, fresh-DB 30/30; full-suite part A separate, no suite total claimed here — see the Phase 7 section at the end of this file. Counts 729/4/0, local only, no push.)
+Updated 2026-12-13, Asia/Calcutta (Phase 12 COMPLETE at base `0e00e50c`: 6,411 passed-equivalent / 0 genuine / 112 skipped, smoke 154/0/1, tabs 368, fresh-DB 31/31, sweep 11/11+6/6; shape 1,300 `/api` routes, 110 route modules, 180 tables, Alembic 61, 155 frontend JS, 420 test files, 29 feature tabs, 62 agent tools, 44 automation step types / 45-entry catalogue, 19 artwork images / 64 variants, first-load 447,330 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 12 section at the end of this file. Numbers here are pinned to base `0e00e50c`; later Phase 13 batches are re-consolidated by the coordinator at close-out.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 

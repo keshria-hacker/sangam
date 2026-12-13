@@ -54,7 +54,7 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber �
 ### Gates
 - Deterministic design-slop checker `scripts/design-slop-check.py` (rules SLOP-01…SLOP-09 — SLOP-08 gradient text and SLOP-09 diagram style added by the 2026-12-09 self-review polish round; exit 0 clean / 2 findings / 1 unscannable or stale waiver; waivers in `scripts/design-slop-waivers.json`, max 15 with a reason).
 - Rendered multi-viewport checker `tests/e2e/verify_responsive.py` (30 surfaces + project-delete dialog at 1280/768/390, dark + fresh-light render).
-- Ten-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10; item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 9–10, rendered polish check + tinted-surface contrast, added by the polish round; max 3 rounds, waivers carry reasons).
+- Thirteen-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10; item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 9–10, rendered polish check + tinted-surface contrast, added by the polish round; items 11–13 added by Phase 3 P3-44; max 3 rounds, waivers carry reasons).
 
 ## Components
 

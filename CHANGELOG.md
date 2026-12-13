@@ -5,6 +5,44 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 13 — P13-DOCS docs accuracy audit (2026-12-13; base `0e00e50c`)
+
+- Every present-tense count/claim re-measured against the tree at base
+  `0e00e50c` (`scripts/count_docs_numbers.py --check-arch` exit 0;
+  FEATURE_TRACEABILITY.json verified 729/4/0): 1,300 `/api` routes,
+  110 route modules, 180 tables, 61 Alembic revisions, 420 test files
+  (418 collectable), 155 frontend JS, 29 feature tabs, Work 11 /
+  Create 10 / Knowledge 12 / Library 5, Settings 12x33, 133 schema
+  settings, 62 agent tools, 44 automation step types (45-entry palette
+  catalogue), 19 artwork images / 64 variants, first-load 447,330 B gz
+  (budget <455,000 B), 41 theme tokens, 22 scheduled languages
+  (12 + English full, 10 core; held). Numbers pinned to base; later
+  Phase 13 batches re-consolidated by the coordinator at close-out.
+- Stale claims fixed (14): README palette step count, Phase 11
+  "landing" -> Phase 11+12 complete, poster latin-only limit ->
+  bundled Devanagari; ARCHITECTURE test-file counts (403 -> 420),
+  section 15 heading/TOC, Phase 10 "in progress" -> complete, current
+  shape snapshot Phase 11 -> Phase 12, section 12 latest milestone;
+  capability map destination name (Home -> Overview), poster limit,
+  automation wording, Phase 12 addendum; DESIGN finish gate ten ->
+  thirteen items; RESUME head Phase 7 -> Phase 12 complete; AGENTS
+  RESUME line count.
+- Credits completeness: Font Awesome Free 6.5.1 (vendored
+  `assets/fontawesome/`, generated 182-icon subset) was missing from
+  THIRD_PARTY_NOTICES.md section 1 and the adapted-code register
+  section 1 — both now credit it (CC BY 4.0 / SIL OFL 1.1 / MIT);
+  register also now names the Inter/Sora/JetBrains Mono and Noto
+  Devanagari fonts; notices direct-dependency count corrected
+  29/28 -> 30/29 exact pins and the missing playwright 1.64.0 row
+  added to section 2. No reference-project branding found in
+  product-facing docs (README, capability map, DESIGN, runbook,
+  SECURITY); names remain only in credits/register/planning records.
+  No dead relative links in product docs.
+- Verification: docs-drift + coverage + cluster-D + palette + perf
+  gate tests 25 passed / 1 skipped (isolated runner). Historical
+  sections left historical. Counts stay 729/4/0; i18n held; flagged
+  decisions untouched; local only.
+
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 
 - **P12-OFFICE:** spreadsheet charts can compare every number column
