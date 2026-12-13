@@ -753,6 +753,12 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
             lines[-1] += raw[1:]
         elif raw.strip():
             lines.append(raw)
+    if "BEGIN:VCALENDAR" not in lines:
+        # P12 milestone: a wrong/malformed file used to import as a
+        # successful zero events. It is not a calendar; say so.
+        raise CalendarError(
+            "That file is not an iCalendar (.ics) file — "
+            "no BEGIN:VCALENDAR was found in it.")
     events: list[dict] = []
     skipped = 0
     unsupported: list[str] = []

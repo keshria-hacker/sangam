@@ -314,6 +314,21 @@ def test_parse_ics_event_count_cap():
         parse_ics(text)
 
 
+def test_parse_ics_rejects_non_calendar_text():
+    # P12 milestone sweep: picking a wrong/malformed file reported
+    # "Import complete: 0 new" — a success toast for a file that is
+    # not a calendar at all. Refuse honestly; an empty but real
+    # calendar (BEGIN:VCALENDAR, no events) still imports as zero.
+    from backend.calendar_events import CalendarError, parse_ics
+
+    with pytest.raises(CalendarError):
+        parse_ics("this is not a calendar at all {{{")
+    with pytest.raises(CalendarError):
+        parse_ics("")
+    empty = parse_ics("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR")
+    assert empty["events"] == [] and empty["skipped"] == 0
+
+
 def test_calendar_import_oversized_body_is_413(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     headers, _ = _auth(client, "p12_cal")
