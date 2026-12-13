@@ -137,6 +137,10 @@ def _validate_json_schema(instance: dict[str, Any], schema: dict[str, Any]) -> N
             raise ValueError(f"Expected array, got {type(instance).__name__}")
         if "maxItems" in schema and len(instance) > schema["maxItems"]:
             raise ValueError(f"Array longer than maxItems {schema['maxItems']}")
+        # P13-AUTO-AGENT: minItems was declared (chart rows) but never
+        # enforced, so an empty chart sailed through validation.
+        if "minItems" in schema and len(instance) < schema["minItems"]:
+            raise ValueError(f"Array shorter than minItems {schema['minItems']}")
         items_schema = schema.get("items")
         if items_schema:
             for item in instance:
@@ -307,6 +311,20 @@ def repair_tool_arguments(
     if not isinstance(arguments, dict):
         return {}, ["arguments were not an object"]
     properties = parameters.get("properties") or {}
+    # P13-AUTO-AGENT: weaker models wrap the real arguments one level
+    # deep ({"arguments": {...}} / {"input": {...}}). Unwrap only when
+    # it is unambiguous: exactly one wrapper key, holding an object,
+    # and no real argument supplied beside it. A wrapper next to real
+    # arguments stays unknown and drops as before — never guessed.
+    wrapper_notes: list[str] = []
+    if len(arguments) == 1:
+        (only_key, only_value), = arguments.items()
+        if only_key in ("arguments", "input", "params", "parameters") \
+                and only_key not in properties \
+                and isinstance(only_value, dict):
+            wrapper_notes.append(
+                f"arguments unwrapped from {only_key!r}")
+            arguments = only_value
     required = set(parameters.get("required") or [])
     strict = parameters.get("additionalProperties") is False
     # P12-AUTO-AGENT: weaker models also spell argument names with
@@ -322,7 +340,7 @@ def repair_tool_arguments(
         key_norm = _norm(prop)
         by_norm[key_norm] = prop if key_norm not in by_norm else None
     repaired: dict[str, Any] = {}
-    notes: list[str] = []
+    notes: list[str] = list(wrapper_notes)
     for key, value in arguments.items():
         name = key
         if key not in properties and isinstance(key, str) \
@@ -344,6 +362,15 @@ def repair_tool_arguments(
             repaired[key] = value
             continue
         if value is None and name not in required:
+            notes.append(f"{name}: null optional argument dropped")
+            continue
+        # P13-AUTO-AGENT: "null"/"none"/"" for an optional non-string
+        # argument is a weaker model spelling "not provided". Drop it
+        # like a real null. A required argument, and any string-typed
+        # argument (where "null" may be the literal text), is untouched.
+        if name not in required and isinstance(value, str) \
+                and value.strip().lower() in ("null", "none", "") \
+                and (properties[name] or {}).get("type") not in (None, "string"):
             notes.append(f"{name}: null optional argument dropped")
             continue
         coerced, note = _coerce_value(properties[name], value)

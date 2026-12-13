@@ -985,6 +985,7 @@ const CANVAS_NODE_TYPES = {
   email_draft: { to: '', subject: '{{input.subject}}', body: '{{input.text}}' },
   task_create: { title: '{{input.title}}', priority: 'medium' },
   task_list: { status: '', limit: 20 },
+  workflow: { workflow_id: '', input: {} },
 };
 
 // P11-PALETTE: calm, grouped, searchable step palette. Plain language
