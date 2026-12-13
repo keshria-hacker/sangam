@@ -158,8 +158,16 @@ def test_font_weights_share_one_url_per_family():
     import re
 
     urls = re.findall(r"url\('([^']+)'\)", css)
-    assert len(urls) == 13  # 13 @font-face rules kept
+    # 13 woff2 rules (one URL per family) + 4 poster-serif rules
+    # (P11-DESIGN: 'Sangam Serif' aliases the vendored KaTeX_Main
+    # TTFs; regular/bold/italic/bold-italic are genuinely different
+    # files, fetched only when a serif poster layer is on screen).
+    assert len(urls) == 17
     assert sorted(set(urls)) == [
+        "../../js/vendor/katex/fonts/KaTeX_Main-Bold.ttf",
+        "../../js/vendor/katex/fonts/KaTeX_Main-BoldItalic.ttf",
+        "../../js/vendor/katex/fonts/KaTeX_Main-Italic.ttf",
+        "../../js/vendor/katex/fonts/KaTeX_Main-Regular.ttf",
         "Inter-400-latin.woff2",
         "JetBrainsMono-400-latin.woff2",
         "Sora-400-latin.woff2",

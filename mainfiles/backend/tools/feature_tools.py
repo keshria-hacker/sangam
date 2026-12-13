@@ -386,11 +386,11 @@ async def create_artifact_handler(title: str, content: str,
 
 create_artifact_tool = ToolDefinition(
     name="create_artifact",
-    description="Create a saved document, spreadsheet, slides, diagram (Mermaid), design (HTML), poster (design JSON: canvas width/height, background hex or null, layers of text/shape/image — editable by hand in Create > Poster, exportable as PNG/SVG), chart, code file, web page or spec for the user. Requires user approval.",
+    description="Create a saved document, spreadsheet, slides, diagram (Mermaid), design (HTML), poster (editable by hand in Create > Poster, exportable as PNG/JPG at 1x/2x/3x or SVG), chart, code file, web page or spec for the user. Requires user approval. Poster content is either a layout shortcut {layout: festival|birthday|announcement|event|sale|quote|minimal, preset: instagram-square|instagram-portrait|story|facebook-post|presentation|a4-poster|a5-flyer, texts: {layer name: words}} or full design JSON {version:1, width, height, background hex or null, layers:[...]}. Text layers: {id, type:'text', name, x, y, w, h, text, font: display (Sora heading)|body (Inter sans)|serif|mono, font_size, bold, italic, align: left|center|right, wrap (words fit the box; false keeps typed lines whole), line_height, color hex, rotation, opacity, hidden}. Shape layers: shape rect|ellipse|triangle|line, fill/stroke hex, stroke_width, radius. Image layers: source {kind:'artwork', artwork_id} for Sangam chalk artwork, {kind:'file', file_id} for the user's files, or small {kind:'data', data_url}; fit cover|contain|fill. Layers draw back-to-front in list order.",
     parameters={"type": "object", "properties": {
         "title": {"type": "string"},
         "content": {"type": "string",
-                    "description": "Full content: Markdown for doc/spec (tables as | a | b | rows), CSV rows or workbook JSON {sangam_sheet:1, sheets:[{name, cells:{A1:{v,fmt}}, freeze_rows, charts:[{kind:bar|line|pie,title,range}]}]} for sheet, '# Title' + '- point' + '---' between slides or deck JSON {sangam_slides:1, theme, slides:[{layout, notes, blocks}]} for slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart, design JSON for poster"},
+                    "description": "Full content: Markdown for doc/spec (tables as | a | b | rows), CSV rows or workbook JSON {sangam_sheet:1, sheets:[{name, cells:{A1:{v,fmt}}, freeze_rows, charts:[{kind:bar|line|pie,title,range}]}]} for sheet, '# Title' + '- point' + '---' between slides or deck JSON {sangam_slides:1, theme, slides:[{layout, notes, blocks}]} for slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart, layout shortcut or design JSON for poster (see tool description)"},
         "type": {"type": "string", "enum": list(_ARTIFACT_TOOL_TYPES),
                  "default": "doc"},
         "language": {"type": "string"}},
@@ -1014,7 +1014,7 @@ async def update_artifact_handler(artifact_id: str,
 
 update_artifact_tool = ToolDefinition(
     name="update_artifact",
-    description="Update one of the user's saved documents/spreadsheets/slides/diagrams/designs: saves a new version (the old one is kept). Requires user approval.",
+    description="Update one of the user's saved documents/spreadsheets/slides/diagrams/designs/posters: saves a new version (the old one is kept). Requires user approval.",
     parameters={"type": "object", "properties": {
         "artifact_id": {"type": "string"},
         "content": {"type": "string",

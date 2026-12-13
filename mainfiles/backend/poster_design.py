@@ -24,12 +24,20 @@ of SSRF-shaped inputs.
 
 Export mirrors the diagram precedent (``diagram_import.py``): a
 standalone SVG with concrete values and images embedded as data URIs,
-and a PNG rendered with Pillow (declared dependency, lazy import so the
-test OCR stub never binds). One validated model feeds both, so the two
-exports cannot disagree about geometry. Honest limit: PNG text uses
-Pillow's built-in font (Sangam ships only woff2 webfonts, which Pillow
-cannot read), so font *roles* shape the editor and the SVG, while PNG
-keeps size/weight/colour/placement. The UI says so.
+and PNG/JPG rendered with Pillow (declared dependency, lazy import so
+the test OCR stub never binds) at 1x/2x/3x. One validated model feeds
+every export, so they cannot disagree about geometry.
+
+Raster text uses the same vendored faces as the editor (P11-DESIGN):
+display = Sora, body = Inter, mono = JetBrains Mono (variable TTFs
+converted from the shipped woff2 by ``scripts/convert_poster_fonts.py``
+— bold is a real weight-axis instance), serif = the already-vendored
+KaTeX_Main TTFs (real bold/italic files; the other families get a
+synthesised oblique for italic). Honest limit: the vendored faces are
+latin subsets, so a line with characters they lack (₹, Devanagari, …)
+falls back to a system font when one is present, else those glyphs
+draw as boxes. The UI says so; SVG keeps font names, so a viewer with
+full fonts renders those lines properly.
 
 Colours are concrete hex in the document: the editor offers swatches
 read from the live theme tokens, but a saved poster must not change
@@ -39,6 +47,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import html as _html
 import io
 import json
@@ -78,9 +87,14 @@ FONT_ROLES = ("display", "body", "serif", "mono")
 _FONT_STACKS = {
     "display": "'Sora', ui-sans-serif, system-ui, sans-serif",
     "body": "'Inter', ui-sans-serif, system-ui, sans-serif",
-    "serif": "Georgia, 'Times New Roman', serif",
+    # 'Sangam Serif' is the editor's @font-face alias for the vendored
+    # KaTeX_Main TTFs (assets/fonts/fonts.css) — same face in the
+    # editor, SVG (when Sangam fonts are installed) and PNG/JPG.
+    "serif": "'Sangam Serif', Georgia, 'Times New Roman', serif",
     "mono": "'JetBrains Mono', ui-monospace, monospace",
 }
+EXPORT_SCALES = (1, 2, 3)
+EXPORT_FORMATS = ("png", "jpg")
 SHAPE_KINDS = ("rect", "ellipse", "triangle", "line")
 IMAGE_FITS = ("cover", "contain", "fill")
 ALIGNS = ("left", "center", "right")
@@ -201,6 +215,9 @@ def _validate_layer(raw, canvas_w: float, canvas_h: float) -> dict:
             "bold": bool(raw.get("bold", False)),
             "italic": bool(raw.get("italic", False)),
             "align": _choice(raw.get("align"), "Align", ALIGNS, "left"),
+            # Wrap words to the box width (default) or keep each
+            # typed line on one line, however wide it runs.
+            "wrap": bool(raw.get("wrap", True)),
             "color": _colour(raw.get("color", "#262019"), "Text colour"),
             "line_height": _num(
                 raw.get("line_height", 1.2), "Line height", 0.8, 3),
@@ -265,9 +282,238 @@ def parse_poster_content(content: str) -> dict:
 
 
 def canonical_poster_content(content: str) -> str:
-    """Canonical stored form: validated, compact, stable key order."""
+    """Canonical stored form: validated, compact, stable key order.
+
+    Also accepts the agent layout shortcut — ``{"layout": "festival",
+    "preset": "story", "texts": {"Title": "Happy Diwali"}}`` — and
+    expands it to the full design, so what is stored is always the
+    complete, hand-editable document (P11-DESIGN agent parity)."""
+    if (content or "").strip():
+        try:
+            raw = json.loads(content)
+        except (ValueError, RecursionError):
+            raw = None
+        if isinstance(raw, dict) and "layout" in raw:
+            design = _expand_layout_shortcut(raw)
+            return json.dumps(design, ensure_ascii=False,
+                              separators=(",", ":"))
     return json.dumps(parse_poster_content(content),
                       ensure_ascii=False, separators=(",", ":"))
+
+
+# --------------------------------------------------------- starter layouts
+# Mirrors the editor's starterDesign() in poster-canvas.js (same ids,
+# layer names and geometry; the editor reads colours from the live
+# theme, here the paper-theme defaults are concrete). Keep in sync —
+# tests/test_p11_poster_design.py pins the shared ids.
+
+STARTER_LAYOUTS: list[dict] = [
+    {"id": "festival", "label": "Festival greeting"},
+    {"id": "birthday", "label": "Birthday"},
+    {"id": "announcement", "label": "Announcement"},
+    {"id": "event", "label": "Event"},
+    {"id": "sale", "label": "Sale / offer"},
+    {"id": "quote", "label": "Quote card"},
+    {"id": "minimal", "label": "Minimal"},
+]
+
+_PAPER, _INK, _ACCENT, _SOFT, _BRICK = (
+    "#F3EDE0", "#262019", "#8A4B12", "#5C5245", "#9C3B2E")
+
+
+def starter_layout_design(  # noqa: PLR0912, PLR0913 — layout table
+        kind: str, preset_id: str = "instagram-portrait",
+                          *, width=None, height=None, texts=None,
+                          background=_PAPER) -> dict:
+    """A validated starter design for ``kind`` at a preset (or explicit)
+    size. ``texts`` overrides text layers by layer name."""
+    if kind not in {entry["id"] for entry in STARTER_LAYOUTS}:
+        raise PosterDesignError(
+            "Layout must be one of: "
+            + ", ".join(entry["id"] for entry in STARTER_LAYOUTS) + ".")
+    if width is None or height is None:
+        preset = next((p for p in POSTER_PRESETS
+                       if p["id"] == preset_id), None)
+        if preset is None:
+            raise PosterDesignError(
+                "Size preset must be one of: "
+                + ", ".join(p["id"] for p in POSTER_PRESETS) + ".")
+        width, height = preset["width"], preset["height"]
+    w, h = float(width), float(height)
+    seq = [0]
+
+    def layer_id() -> str:
+        seq[0] += 1
+        return f"layer-{seq[0]}"
+
+    def text(name, value, x, y, tw, th, size, **extra):  # noqa: PLR0913, PLR0917
+        return {"id": layer_id(), "type": "text", "name": name,
+                "x": x, "y": y, "w": tw, "h": th, "text": value,
+                "font": "display", "font_size": round(size),
+                "align": "center", "color": _INK, "line_height": 1.2,
+                **extra}
+
+    def shape(name, shape_kind, x, y, sw, sh, fill, **extra):  # noqa: PLR0913, PLR0917
+        return {"id": layer_id(), "type": "shape", "name": name,
+                "shape": shape_kind, "x": x, "y": y, "w": sw, "h": sh,
+                "fill": fill, **extra}
+
+    def artwork(name, artwork_id, x, y, aw, ah, **extra):  # noqa: PLR0913, PLR0917
+        return {"id": layer_id(), "type": "image", "name": name,
+                "x": x, "y": y, "w": aw, "h": ah,
+                "source": {"kind": "artwork", "artwork_id": artwork_id},
+                "fit": "cover", **extra}
+
+    if kind == "festival":
+        layers = [
+            artwork("Artwork", "scene-marigold-bells", 0, 0, w, h * 0.42),
+            text("Kicker", "WITH WARM WISHES", w * 0.1, h * 0.47,
+                 w * 0.8, h * 0.06, w * 0.034,
+                 font="body", bold=True, color=_ACCENT),
+            text("Title", "Happy Diwali", w * 0.08, h * 0.54,
+                 w * 0.84, h * 0.16, w * 0.1, bold=True),
+            shape("Rule", "line", w * 0.44, h * 0.715, w * 0.12,
+                  max(4, w * 0.005), _ACCENT),
+            text("Details",
+                 "May your home fill with light,\nhealth and happiness.",
+                 w * 0.12, h * 0.76, w * 0.76, h * 0.14, w * 0.038,
+                 font="body", line_height=1.45, color=_SOFT),
+        ]
+    elif kind == "birthday":
+        layers = [
+            artwork("Artwork", "scene-lotus-dawn", w * 0.22, h * 0.07,
+                    w * 0.56, h * 0.32, radius=round(w * 0.04)),
+            text("Title", "Happy birthday!", w * 0.08, h * 0.45,
+                 w * 0.84, h * 0.16, w * 0.095, bold=True),
+            shape("Rule", "line", w * 0.44, h * 0.625, w * 0.12,
+                  max(4, w * 0.005), _ACCENT),
+            text("Details",
+                 "Wishing you a year as bright\nas you make every day.",
+                 w * 0.12, h * 0.67, w * 0.76, h * 0.14, w * 0.038,
+                 font="body", line_height=1.45, color=_SOFT),
+            text("Sign-off", "With love, from all of us", w * 0.15,
+                 h * 0.86, w * 0.7, h * 0.07, w * 0.034,
+                 font="serif", italic=True, color=_ACCENT),
+        ]
+    elif kind == "sale":
+        badge = min(w * 0.22, h * 0.26)  # stay on wide pages too
+        layers = [
+            shape("Top band", "rect", 0, 0, w, h * 0.15, _ACCENT),
+            text("Kicker", "LIMITED TIME", w * 0.1, h * 0.04,
+                 w * 0.8, h * 0.07, w * 0.04,
+                 color=_PAPER, bold=True, font="body"),
+            text("Title", "Half price", w * 0.08, h * 0.24,
+                 w * 0.84, h * 0.2, w * 0.14, bold=True),
+            text("Details", "Everything in the shop,\nthis weekend only.",
+                 w * 0.12, h * 0.47, w * 0.76, h * 0.15, w * 0.042,
+                 font="body", line_height=1.45, color=_SOFT),
+            shape("Badge", "ellipse", (w - badge) / 2, h * 0.66,
+                  badge, badge, _BRICK),
+            text("Badge text", "50%\noff", (w - badge) / 2,
+                 h * 0.66 + badge * 0.2, badge, badge * 0.6, w * 0.052,
+                 color=_PAPER, bold=True, font="body", line_height=1.1),
+        ]
+    elif kind == "minimal":
+        layers = [
+            shape("Rule", "line", w * 0.12, h * 0.2, w * 0.1,
+                  max(4, w * 0.006), _ACCENT),
+            text("Title", "Hello.", w * 0.12, h * 0.26, w * 0.76,
+                 h * 0.18, w * 0.13, font="serif", align="left"),
+            text("Details", "One clear message,\nwith room to breathe.",
+                 w * 0.12, h * 0.48, w * 0.7, h * 0.15, w * 0.04,
+                 font="body", align="left", line_height=1.5, color=_SOFT),
+            text("Footer", "— your name here", w * 0.12, h * 0.82,
+                 w * 0.6, h * 0.06, w * 0.03,
+                 font="body", align="left", color=_ACCENT),
+        ]
+    elif kind == "quote":
+        layers = [
+            shape("Diya dot", "ellipse", w * 0.465, h * 0.14,
+                  w * 0.07, w * 0.07, _ACCENT),
+            text("Quote",
+                 "“Do your work,\nand let the result\n"
+                 "take care of itself.”",
+                 w * 0.1, h * 0.3, w * 0.8, h * 0.34, w * 0.062,
+                 font="serif", line_height=1.35),
+            text("Source", "— Bhagavad Gita, in plain words",
+                 w * 0.15, h * 0.7, w * 0.7, h * 0.08, w * 0.032,
+                 font="body", color=_SOFT),
+        ]
+    elif kind == "event":
+        badge = min(w * 0.2, h * 0.24)
+        badge_y = min(h * 0.72, h - badge - h * 0.04)
+        layers = [
+            shape("Side band", "rect", 0, 0, w * 0.09, h, _ACCENT),
+            text("Title", "Music evening", w * 0.16, h * 0.12,
+                 w * 0.76, h * 0.18, w * 0.095, bold=True, align="left"),
+            text("When", "Friday · 7 pm onwards", w * 0.16, h * 0.34,
+                 w * 0.76, h * 0.08, w * 0.045,
+                 font="body", align="left", color=_ACCENT, bold=True),
+            text("Details",
+                 "Bring family and friends.\nTea and snacks from 6:30.",
+                 w * 0.16, h * 0.48, w * 0.72, h * 0.16, w * 0.04,
+                 font="body", align="left", line_height=1.45),
+            shape("Badge", "ellipse", w * 0.68, badge_y,
+                  badge, badge, _ACCENT),
+            text("Badge text", "Free\nentry", w * 0.68,
+                 badge_y + badge * 0.22, badge, badge * 0.6, w * 0.04,
+                 color=_PAPER, bold=True, font="body"),
+        ]
+    else:  # announcement
+        layers = [
+            shape("Top band", "rect", 0, 0, w, h * 0.16, _ACCENT),
+            text("Kicker", "YOU ARE INVITED", w * 0.1, h * 0.045,
+                 w * 0.8, h * 0.07, w * 0.038,
+                 color=_PAPER, bold=True, font="body"),
+            text("Title", "Spring fair", w * 0.08, h * 0.26,
+                 w * 0.84, h * 0.2, w * 0.11, bold=True),
+            shape("Rule", "line", w * 0.42, h * 0.47, w * 0.16,
+                  max(4, w * 0.006), _ACCENT),
+            text("Details",
+                 "Saturday, 10 in the morning\n"
+                 "Community hall — all are welcome",
+                 w * 0.12, h * 0.53, w * 0.76, h * 0.16, w * 0.04,
+                 font="body", line_height=1.45),
+        ]
+    for layer in layers:
+        for field in ("x", "y", "w", "h"):
+            layer[field] = round(layer[field], 2)
+    if texts:
+        if not isinstance(texts, dict):
+            raise PosterDesignError(
+                "Layout texts must map layer names to words.")
+        by_name = {layer["name"]: layer for layer in layers
+                   if layer["type"] == "text"}
+        for name, value in texts.items():
+            if name not in by_name:
+                raise PosterDesignError(
+                    f"This layout has no text layer called '{name}'. "
+                    "Its text layers are: "
+                    + ", ".join(by_name) + ".")
+            if not isinstance(value, str) \
+                    or len(value) > MAX_TEXT_CHARS:
+                raise PosterDesignError(
+                    f"Text for '{name}' must be at most "
+                    f"{MAX_TEXT_CHARS} characters.")
+            by_name[name]["text"] = value
+    return validate_poster_design({
+        "version": 1, "width": width, "height": height,
+        "background": background, "layers": layers})
+
+
+def _expand_layout_shortcut(raw: dict) -> dict:
+    allowed = {"layout", "preset", "width", "height", "texts",
+               "background"}
+    unknown = sorted(set(raw) - allowed)
+    if unknown:
+        raise PosterDesignError(
+            "A layout poster takes layout, preset (or width/height), "
+            f"texts and background — not: {', '.join(unknown)}.")
+    return starter_layout_design(
+        raw.get("layout"), raw.get("preset", "instagram-portrait"),
+        width=raw.get("width"), height=raw.get("height"),
+        texts=raw.get("texts"),
+        background=raw.get("background", _PAPER))
 
 
 def artwork_bytes(artwork_id: str) -> tuple[bytes, str] | None:
@@ -312,9 +558,14 @@ def _resolve(layer: dict, resolve_image) -> tuple[bytes, str]:
 
 # --------------------------------------------------------------------- SVG
 
-def _wrap_text(text: str, font_size: float, width: float) -> list[str]:
+def _wrap_text(text: str, font_size: float, width: float,
+               wrap: bool = True) -> list[str]:
     """Greedy wrap by estimated glyph width (SVG has no layout engine
-    we can ask; 0.52em average is close for the bundled sans faces)."""
+    we can ask; 0.52em average is close for the bundled sans faces).
+    A single word longer than the box breaks across lines rather than
+    running off the page; wrap=False keeps typed lines whole."""
+    if not wrap:
+        return (text or "").split("\n")
     max_chars = max(1, int(width / max(1.0, font_size * 0.52)))
     lines: list[str] = []
     for paragraph in (text or "").split("\n"):
@@ -322,9 +573,17 @@ def _wrap_text(text: str, font_size: float, width: float) -> list[str]:
         if not words:
             lines.append("")
             continue
-        line = words[0]
-        for word in words[1:]:
-            if len(line) + 1 + len(word) <= max_chars:
+        line = ""
+        for word in words:
+            while len(word) > max_chars:  # break the long word itself
+                if line:
+                    lines.append(line)
+                    line = ""
+                lines.append(word[:max_chars])
+                word = word[max_chars:]  # noqa: PLW2901 — remainder
+            if not line:
+                line = word
+            elif len(line) + 1 + len(word) <= max_chars:
                 line = f"{line} {word}"
             else:
                 lines.append(line)
@@ -383,7 +642,7 @@ def _svg_layer(layer: dict, resolve_image) -> str:
                 f'href="{href}" preserveAspectRatio="{preserve}"/></g>')
     # text
     size = layer["font_size"]
-    lines = _wrap_text(layer["text"], size, w)
+    lines = _wrap_text(layer["text"], size, w, layer.get("wrap", True))
     anchor = {"left": "start", "center": "middle", "right": "end"}[layer["align"]]
     tx = {"left": x, "center": cx, "right": x + w}[layer["align"]]
     weight = ' font-weight="700"' if layer["bold"] else ""
@@ -493,51 +752,234 @@ def _draw_layer(layer: dict, scale: int, resolve_image):
                 fill=255)
             fitted.putalpha(mask)
         return fitted
-    return _draw_text_layer(layer, overlay, scale)
+    return _draw_text_layer(layer, scale)
 
 
-def _draw_text_layer(layer: dict, overlay, scale: int):
-    """Text on its overlay: wrap by measured width, honour
-    align/bold/colour/size (font role is editor/SVG-only — see doc)."""
-    from PIL import ImageDraw, ImageFont  # noqa: PLC0415
+# ------------------------------------------------------------- raster fonts
+# Vendored faces for PNG/JPG (P11-DESIGN). The three variable TTFs are
+# converted from the shipped woff2 (scripts/convert_poster_fonts.py);
+# serif reuses the KaTeX_Main TTFs. Coverage ranges are the faces' real
+# cmaps (latin subsets) — a line outside them falls back per line.
 
-    w = overlay.width
-    draw = ImageDraw.Draw(overlay)
-    size = max(8, round(layer["font_size"] * scale))
-    font = ImageFont.load_default(size=size)
-    stroke = max(1, size // 24) if layer["bold"] else 0
+_FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
+_FONT_FILES = {
+    # role -> (path, variable-weight axis?) ; serif picks by style below
+    "display": (_FRONTEND / "assets/fonts/Sora-latin.ttf", True),
+    "body": (_FRONTEND / "assets/fonts/Inter-latin.ttf", True),
+    "mono": (_FRONTEND / "assets/fonts/JetBrainsMono-latin.ttf", True),
+}
+_SERIF_FILES = {
+    (False, False): "KaTeX_Main-Regular.ttf",
+    (True, False): "KaTeX_Main-Bold.ttf",
+    (False, True): "KaTeX_Main-Italic.ttf",
+    (True, True): "KaTeX_Main-BoldItalic.ttf",
+}
+_LATIN_COVERAGE = ((32, 126), (160, 255), (8211, 8212), (8216, 8218),
+                   (8220, 8222), (8226, 8226), (8230, 8230),
+                   (8364, 8364), (8482, 8482))
+_FONT_COVERAGE = {
+    "display": _LATIN_COVERAGE, "body": _LATIN_COVERAGE,
+    "mono": _LATIN_COVERAGE,
+    "serif": ((32, 95), (97, 126), (160, 160), (163, 163), (167, 168),
+              (176, 177), (198, 198), (215, 216), (223, 223),
+              (230, 230), (247, 248), (338, 339), (8211, 8212),
+              (8216, 8217), (8220, 8221), (8224, 8225), (8230, 8230)),
+    # KaTeX_Main-Italic/BoldItalic are narrower (no $ < > \ { | }).
+    "serif-italic": ((32, 35), (37, 59), (61, 61), (63, 91), (93, 95),
+                     (97, 122), (126, 126), (160, 160), (198, 198),
+                     (216, 216), (223, 223), (230, 230), (248, 248),
+                     (338, 339), (8211, 8212), (8216, 8217),
+                     (8220, 8221)),
+}
+# Last-resort faces for lines the latin subsets cannot draw (₹,
+# Devanagari, …): well-known system locations, first hit wins. Absent
+# everywhere -> the chosen face draws boxes for those glyphs (the UI
+# note says so); nothing is fetched, offline-first holds.
+_SYSTEM_FALLBACKS = (
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+     "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),
+    ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+    ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+    ("/System/Library/Fonts/Helvetica.ttc", None),
+)
+_DEVANAGARI_FALLBACKS = (
+    ("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf"),
+    ("C:/Windows/Fonts/mangal.ttf", "C:/Windows/Fonts/mangalb.ttf"),
+) + _SYSTEM_FALLBACKS
+
+_font_cache: dict = {}
+
+
+def _load_font(path, size: int, weight: int | None = None):
+    """Cached Pillow font; variable faces get a real weight instance."""
+    key = (str(path), size, weight)
+    if key not in _font_cache:
+        from PIL import ImageFont  # noqa: PLC0415
+
+        font = ImageFont.truetype(str(path), size)
+        if weight is not None:
+            # Fixed face / old FreeType: keep the default instance.
+            with contextlib.suppress(Exception):
+                font.set_variation_by_axes([weight])
+        _font_cache[key] = font
+    return _font_cache[key]
+
+
+def _covered(text: str, coverage) -> bool:
+    return all(any(lo <= ord(ch) <= hi for lo, hi in coverage)
+               for ch in text if ch not in "\n\t")
+
+
+def _system_fallback_font(text: str, size: int, bold: bool):
+    candidates = (_DEVANAGARI_FALLBACKS
+                  if any(0x900 <= ord(ch) <= 0x97F for ch in text)
+                  else _SYSTEM_FALLBACKS)
+    for regular, bold_path in candidates:
+        path = bold_path if bold and bold_path else regular
+        if Path(path).is_file():
+            try:
+                return _load_font(path, size), bool(bold and not bold_path)
+            except Exception:
+                continue
+    return None, False
+
+
+def _line_font(layer: dict, line: str, size: int):
+    """(font, stroke_for_bold, synthesise_oblique) for one line."""
+    role, bold, italic = layer["font"], layer["bold"], layer["italic"]
+    if role == "serif":
+        coverage = _FONT_COVERAGE["serif-italic" if italic else "serif"]
+        if _covered(line, coverage):
+            path = (_FRONTEND / "js/vendor/katex/fonts"
+                    / _SERIF_FILES[(bold, italic)])
+            if path.is_file():
+                return _load_font(path, size), False, False
+        elif italic and _covered(line, _FONT_COVERAGE["serif"]):
+            # Upright serif beats boxes for $ < > etc. in italic.
+            path = (_FRONTEND / "js/vendor/katex/fonts"
+                    / _SERIF_FILES[(bold, False)])
+            if path.is_file():
+                return _load_font(path, size), False, False
+    elif _covered(line, _FONT_COVERAGE[role]):
+        path, variable = _FONT_FILES[role]
+        if path.is_file():
+            weight = 700 if bold else 400
+            return (_load_font(path, size, weight if variable else None),
+                    False, italic)
+    fallback, stroke = _system_fallback_font(line, size, bold)
+    if fallback is not None:
+        return fallback, stroke, italic
+    # Nothing can draw this line fully: chosen face, boxes and all,
+    # rather than Pillow's built-in (which lacks even é/—).
+    if role == "serif":
+        path = (_FRONTEND / "js/vendor/katex/fonts"
+                / _SERIF_FILES[(bold, italic)])
+        return _load_font(path, size), False, False
+    path, _variable = _FONT_FILES[role]
+    return _load_font(path, size, 700 if bold else 400), False, italic
+
+
+def _measured_lines(layer: dict, width: int, size: int,
+                    measure) -> list[str]:
+    """Wrap by measured glyph width; long words break by character."""
+    if not layer.get("wrap", True):
+        return (layer["text"] or "").split("\n")
     lines: list[str] = []
     for paragraph in (layer["text"] or "").split("\n"):
         words = paragraph.split()
         if not words:
             lines.append("")
             continue
-        line = words[0]
-        for word in words[1:]:
-            trial = f"{line} {word}"
-            if draw.textlength(trial, font=font) <= w or line == "":
-                line = trial
+        line = ""
+        for word in words:
+            while measure(word) > width and len(word) > 1:
+                if line:
+                    lines.append(line)
+                    line = ""
+                cut = max(1, len(word) - 1)
+                while cut > 1 and measure(word[:cut]) > width:
+                    cut -= 1
+                lines.append(word[:cut])
+                word = word[cut:]  # noqa: PLW2901 — remainder
+            if not line:
+                line = word
+            elif measure(f"{line} {word}") <= width:
+                line = f"{line} {word}"
             else:
                 lines.append(line)
                 line = word
         lines.append(line)
+    return lines
+
+
+def _draw_text_layer(layer: dict, scale: int):
+    """Text on its overlay in the chosen vendored face: measured wrap
+    (or typed lines whole, running past the box), align, line-height,
+    real bold, italic (real serif files, synthesised oblique else).
+
+    The overlay is padded symmetrically when a line is wider than the
+    box (wrap off) or italic shear needs room, so the caller's
+    centre-based placement and rotation stay exact."""
+    from PIL import Image, ImageDraw  # noqa: PLC0415
+
+    w = max(1, round(layer["w"] * scale))
+    h = max(1, round(layer["h"] * scale))
+    size = max(8, round(layer["font_size"] * scale))
+    base_font, _stroke, _obl = _line_font(layer, layer["text"], size)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    lines = _measured_lines(
+        layer, w, size, lambda s: probe.textlength(s, font=base_font))
+    widest = max((probe.textlength(line, font=base_font)
+                  for line in lines if line), default=0)
+    pad = max(0, math.ceil(widest) - w)
+    if layer["italic"]:
+        pad = max(pad, math.ceil(0.22 * size * 1.35) + 2)
+    # A line wider than the widest canvas cannot be seen anyway; cap
+    # the overlay so one nowrap layer cannot allocate without bound.
+    pad = min(pad, max(0, MAX_CANVAS * scale - w))
+    overlay = Image.new("RGBA", (w + 2 * pad, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
     line_px = size * layer["line_height"]
     colour = _hex_rgb(layer["color"]) + (255,)
+    anchor_x = {"left": (pad, "l"), "center": (pad + w / 2, "m"),
+                "right": (pad + w, "r")}[layer["align"]]
     for i, line in enumerate(lines):
         if not line:
             continue
-        text_w = draw.textlength(line, font=font)
-        tx = {"left": 0, "center": (w - text_w) / 2,
-              "right": w - text_w}[layer["align"]]
-        draw.text((tx, i * line_px), line, font=font, fill=colour,
-                  stroke_width=stroke, stroke_fill=colour)
+        font, stroke_bold, oblique = _line_font(layer, line, size)
+        stroke = max(1, size // 24) if stroke_bold else 0
+        y = i * line_px
+        if not oblique:
+            draw.text((anchor_x[0], y), line, font=font, fill=colour,
+                      anchor=f"{anchor_x[1]}a",
+                      stroke_width=stroke, stroke_fill=colour)
+            continue
+        # Synthesised oblique: draw the line on a strip, shear it.
+        shear = 0.22
+        strip_h = max(1, round(size * 1.35))
+        strip_pad = math.ceil(shear * strip_h) + 2
+        strip = Image.new(
+            "RGBA", (overlay.width + 2 * strip_pad, strip_h), (0, 0, 0, 0))
+        ImageDraw.Draw(strip).text(
+            (anchor_x[0] + strip_pad, 0), line, font=font, fill=colour,
+            anchor=f"{anchor_x[1]}a", stroke_width=stroke,
+            stroke_fill=colour)
+        strip = strip.transform(
+            strip.size, Image.AFFINE,
+            (1, shear, -shear * strip_h, 0, 1, 0),
+            resample=Image.BICUBIC)
+        overlay.alpha_composite(strip, (-strip_pad, round(y)))
     return overlay
 
 
-def render_poster_png(design: dict, scale: int = 1, resolve_image=None) -> bytes:
-    """PNG at 1x or 2x the design size, drawn with Pillow."""
-    if scale not in (1, 2):
-        raise PosterDesignError("PNG scale must be 1 or 2.")
+def _render_canvas(design: dict, scale: int, resolve_image=None):
+    """The poster as a Pillow RGBA image at ``scale`` (1x/2x/3x)."""
+    if scale not in EXPORT_SCALES:
+        raise PosterDesignError("Export scale must be 1, 2 or 3.")
     width = round(design["width"] * scale)
     height = round(design["height"] * scale)
     if width * height > MAX_EXPORT_PIXELS:
@@ -580,6 +1022,27 @@ def render_poster_png(design: dict, scale: int = 1, resolve_image=None) -> bytes
             overlay,
             (round(centre[0] - overlay.width / 2),
              round(centre[1] - overlay.height / 2)))
+    return canvas
+
+
+def render_poster_png(design: dict, scale: int = 1,
+                      resolve_image=None) -> bytes:
+    """PNG at 1x, 2x or 3x the design size (exact preset dimensions
+    times the scale), drawn with Pillow in the vendored faces."""
     buf = io.BytesIO()
-    canvas.save(buf, format="PNG")
+    _render_canvas(design, scale, resolve_image).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def render_poster_jpeg(design: dict, scale: int = 1, resolve_image=None,
+                       quality: int = 92) -> bytes:
+    """JPG at 1x, 2x or 3x. JPG has no transparency: a transparent
+    page flattens onto paper white, a coloured page onto its colour."""
+    from PIL import Image  # noqa: PLC0415
+
+    canvas = _render_canvas(design, scale, resolve_image)
+    flat = Image.new("RGB", canvas.size, (255, 255, 255))
+    flat.paste(canvas, mask=canvas.getchannel("A"))
+    buf = io.BytesIO()
+    flat.save(buf, format="JPEG", quality=max(1, min(100, quality)))
     return buf.getvalue()
