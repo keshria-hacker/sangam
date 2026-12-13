@@ -87,7 +87,7 @@ chaos, and plain buttons ("Brighter", "Pixel art") before jargon.
 ## Icons
 
 Sangam has one icon family: the vendored Font Awesome subset
-(182 named icons on first load, full sheet lazy-loaded for message
+(179 named icons on first load, full sheet lazy-loaded for message
 HTML and custom CSS). New icons join that family — never a second
 set, an emoji, or a one-off drawing that shouts beside its
 neighbours. Before adding or changing a glyph, look at the row it

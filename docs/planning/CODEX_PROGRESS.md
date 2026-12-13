@@ -6226,3 +6226,19 @@ credit, no branding inside, every phase. Reference batches
 (ref-skills `0105064b` done; ref2, ref3-icons running) merge
 after this milestone. Leftovers recorded in RESUME Phase 16
 section.
+
+## Phase 17 P17-DOCS-REFS (2026-12-14; base `4be7255a`)
+
+Docs-only. Shape re-measured post-reference-merges: 1,307 routes,
+110 modules, 180 tables, Alembic 63, 155 JS, 449 test files
+(447 collectable), 29 tabs, 135 settings, 63 tools, 45/46 steps,
+20 artwork/68 variants, 179 icons, 46 skills, first-load
+452,049 B gz. Stale current claims fixed (README routes/artwork/
+shape/themes, ARCH §1/§4.5/§12.1/§15, DESIGN icons, docs/DESIGN
+modes+tokens, ALL_IN_ONE snapshot, RESUME head); history
+untouched. @leadgenman post's remaining teams UNVERIFIED from
+public sources (profile no post list, IG search 0, other "30
+skills" lists are a different list and were not imported);
+nothing invented, no new credit. Record:
+`docs/planning/phase17/P17-DOCS-REFS.md`. Counts 729/4/0; i18n
+held; flagged untouched; local only, no push.
