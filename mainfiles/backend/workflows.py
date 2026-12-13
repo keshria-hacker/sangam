@@ -2607,7 +2607,11 @@ def plan_partial_rerun(definition: dict, old_results: dict) -> dict:
     definition = _expanded(definition)
     order = validate_definition(definition)
     by_id = {n["id"]: n for n in definition["nodes"]}
-    old_results = old_results or {}
+    # P17-AUTO-AGENT: corrupt stored history (non-object top level or
+    # entries) degrades to "nothing reusable", like
+    # plan_rerun_from_step — it used to crash the rerun endpoints.
+    if not isinstance(old_results, dict):
+        old_results = {}
     fingerprints_missing = any(
         isinstance(old_results.get(nid), dict)
         and old_results[nid].get("status") == "succeeded"
@@ -2627,7 +2631,9 @@ def plan_partial_rerun(definition: dict, old_results: dict) -> dict:
     reuse: list[str] = []
     rerun_set: set[str] = set()
     for nid in order:
-        old = old_results.get(nid) or {}
+        old = old_results.get(nid)
+        if not isinstance(old, dict):
+            old = {}
         changed = (
             old.get("status") != "succeeded"
             or not old.get("fingerprint")

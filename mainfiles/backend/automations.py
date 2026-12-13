@@ -727,7 +727,8 @@ async def execute_automation(auto: Any, db: Any,
         """Stamp last/next run; disable when a cap is now reached."""
         target.last_run = datetime.now(UTC)
         max_runs = config.get("max_runs")
-        if isinstance(max_runs, int) and (target.total_runs or 0) >= max_runs:
+        if isinstance(max_runs, int) and not isinstance(max_runs, bool) \
+                and (target.total_runs or 0) >= max_runs:
             target.enabled = False
             target.next_run = None
         else:
@@ -823,7 +824,8 @@ async def execute_automation(auto: Any, db: Any,
                     f"({expires_at.isoformat()}) and was disabled. "
                     "It did not run."))
     max_runs_cap = config.get("max_runs")
-    if isinstance(max_runs_cap, int) and (auto.total_runs or 0) >= max_runs_cap:
+    if isinstance(max_runs_cap, int) and not isinstance(max_runs_cap, bool) \
+            and (auto.total_runs or 0) >= max_runs_cap:
         return await _finish_early(
             "capped", ok=True, disable=True, count_run=False, notify=True,
             detail=(f"'{auto_name}' reached its run cap "
@@ -863,6 +865,7 @@ async def execute_automation(auto: Any, db: Any,
             # Changed: caps + budget gate BEFORE any model spend.
             max_model_cap = config.get("max_model_runs")
             if auto_action == "agent" and isinstance(max_model_cap, int) \
+                    and not isinstance(max_model_cap, bool) \
                     and (auto.model_runs or 0) >= max_model_cap:
                 return await _finish_early(
                     "capped", ok=True, disable=True, notify=True,
@@ -940,6 +943,22 @@ async def execute_automation(auto: Any, db: Any,
             steps = []
             async for step in run_agent(task, model_id, db, user_id=user_id, max_iterations=5):
                 steps.append({"kind": step.kind, "content": step.content[:500]})
+            # P17-AUTO-AGENT: run_agent reports provider/budget/loop
+            # failures as error steps, not exceptions — recording
+            # those as "completed" was fake success in run history
+            # (success notification, check state advanced so a
+            # detected change was lost). No answer = the task did
+            # not finish: raise so the failure path records it,
+            # counts the model spend, and retries a pending change.
+            # An answer after a recovered error still completes.
+            if not any(s["kind"] == "answer" for s in steps):
+                errors = [s["content"] for s in steps
+                          if s["kind"] == "error" and s["content"]]
+                raise RuntimeError(
+                    errors[-1] if errors else
+                    "The agent run ended without an answer "
+                    "(it may have run out of steps), so the task "
+                    "did not finish.")
             result = {"ok": True, "steps": len(steps)}
         elif auto.action == "chat":
             # Chat action: deliver the message as a real chat (with

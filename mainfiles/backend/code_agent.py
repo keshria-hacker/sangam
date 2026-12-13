@@ -255,20 +255,33 @@ class ToolArgumentsError(ValueError):
 
 
 def parse_tool_arguments(raw: Any) -> dict:
-    """Parse a tool call's arguments string strictly.
+    """Parse a tool call's arguments strictly, tolerating weak shapes.
 
-    Returns the parsed object, which must be a dict. Raises
-    :class:`ToolArgumentsError` on unparseable JSON, non-object JSON,
-    or a non-string input — the caller must fail the call and tell the
-    model to re-issue it with complete arguments.
+    Returns the parsed object, which must be a dict. Complete-but-
+    wrapped arguments from weaker/local providers are unwrapped
+    (P17-AUTO-AGENT): an already-parsed dict, a markdown-fenced JSON
+    object, and a double-encoded JSON object string. Raises
+    :class:`ToolArgumentsError` on unparseable/truncated JSON,
+    non-object JSON, or other types — the caller must fail the call
+    and tell the model to re-issue it; never execute degraded ``{}``.
     """
+    if isinstance(raw, dict):
+        return dict(raw)
     if not isinstance(raw, str):
         raise ToolArgumentsError(
             f"Tool arguments are not a string (got {type(raw).__name__}). "
             "Re-issue the call with complete JSON arguments.")
+    text = raw.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 2 and lines[-1].strip() == "```":
+            text = "\n".join(lines[1:-1]).strip()
     try:
-        parsed = json.loads(raw or "{}")
-    except json.JSONDecodeError as exc:
+        parsed = json.loads(text or "{}")
+        if isinstance(parsed, str):
+            # Double-encoded: the arguments JSON was itself quoted.
+            parsed = json.loads(parsed)
+    except (json.JSONDecodeError, ValueError) as exc:
         raise ToolArgumentsError(
             f"Tool arguments could not be parsed ({exc}); the output may "
             "have been truncated. Do NOT execute with partial arguments — "
@@ -278,6 +291,42 @@ def parse_tool_arguments(raw: Any) -> dict:
             "Tool arguments must be a JSON object. Re-issue the call with "
             "complete object arguments.")
     return parsed
+
+
+def _normalise_tool_calls(tool_calls: list) -> list[dict]:
+    """Normalise weak-provider tool calls to one shape (P17-AUTO-AGENT).
+
+    Accepts the OpenAI shape (``function.name``/``arguments``), the
+    legacy ``function_call`` key, and flat ``name``/``arguments`` at
+    the top level; ids/names are coerced to strings (an unhashable
+    id used to crash the loop, a non-string name burned every
+    iteration on refusals). Arguments pass through untouched —
+    :func:`parse_tool_arguments` validates them strictly.
+    """
+    normalised = []
+    for tc in tool_calls:
+        fn = _field(tc, "function", None) or _field(tc, "function_call", None)
+        name = _field(fn, "name", None) if fn is not None else None
+        if not isinstance(name, str) or not name:
+            name = _field(tc, "name", "")
+        arguments = _field(fn, "arguments", None) if fn is not None else None
+        if arguments is None:
+            arguments = _field(tc, "arguments", None)
+        if arguments is None:
+            arguments = _field(tc, "args", None)
+        call_id = _field(tc, "id", "")
+        if not isinstance(call_id, str):
+            call_id = str(call_id) if isinstance(
+                call_id, (int, float)) else ""
+        normalised.append({
+            "id": call_id,
+            "type": "function",
+            "function": {
+                "name": name if isinstance(name, str) else "",
+                "arguments": "{}" if arguments is None else arguments,
+            },
+        })
+    return normalised
 
 
 def _field(obj: Any, name: str, default: Any = None) -> Any:
@@ -770,7 +819,6 @@ async def run_agent(task: str, model_id: str, db: Any,
     breaker = CircuitBreaker(max_tokens=max_tokens,
                              max_cost_usd=max_cost_usd,
                              error_storm_limit=error_storm_limit)
-    loop_detector = breaker._loop_detector
     touched_files: list[str] = []
     last_text = ""
     budget_warned = False
@@ -983,6 +1031,8 @@ async def run_agent(task: str, model_id: str, db: Any,
                         "arguments": json.dumps(directive["arguments"]),
                     },
                 } for index, directive in enumerate(_directives)]
+        if tool_calls:
+            tool_calls = _normalise_tool_calls(tool_calls)
         finish_reason = _field(choice, "finish_reason")
         # Real provider usage — never the old len(text)//4 estimate.
         latest_known = meter.add(extract_usage(resp))
@@ -999,6 +1049,17 @@ async def run_agent(task: str, model_id: str, db: Any,
             except Exception:
                 pass
 
+        if not tool_calls and not text.strip():
+            # P17-AUTO-AGENT: an empty reply is a weak-provider
+            # failure, not the answer "Done." — say so honestly
+            # instead of recording a fake success.
+            yield AgentStep(
+                kind="error",
+                content="The model returned an empty reply (no text "
+                        "and no tool calls), so the run stopped "
+                        "instead of guessing. Try again or pick "
+                        "another model.")
+            return
         if text:
             last_text = text
             yield AgentStep(kind="thought", content=text)
@@ -1021,7 +1082,7 @@ async def run_agent(task: str, model_id: str, db: Any,
                             "learning. Record an override "
                             "(POST /api/learnings/overrides) and re-run.")
                 return
-            yield AgentStep(kind="answer", content=text or "Done.")
+            yield AgentStep(kind="answer", content=text)
             # Phase 3 P3-60: the run-completion contract (D-P60-2).
             # Only for runs whose system prompt carries the contract
             # (code agent) — chat turns keep the plain prompt and
@@ -1144,8 +1205,19 @@ async def run_agent(task: str, model_id: str, db: Any,
                     "role": "tool", "tool_call_id": _field(tc, "id", ""),
                     "name": fname, "content": json.dumps({"error": detail}),
                 })
+                # P17-AUTO-AGENT: repeated identical refused calls
+                # are a loop too — trip instead of burning every
+                # iteration and ending "done" at max steps.
+                trip = breaker.record_tool_call(
+                    fname, {"_refused": str(
+                        _field(fn, "arguments"))[:200]})
+                if trip is not None:
+                    yield AgentStep(kind="error", content=trip)
+                    return
                 continue
-            raw_args = _field(fn, "arguments") or "{}"
+            raw_args = _field(fn, "arguments")
+            if raw_args is None:
+                raw_args = "{}"
             try:
                 fargs = parse_tool_arguments(raw_args)
             except ToolArgumentsError as exc:
@@ -1157,8 +1229,25 @@ async def run_agent(task: str, model_id: str, db: Any,
                     "name": fname,
                     "content": json.dumps({"error": str(exc)}),
                 })
-                loop_detector.record(fname, {"_unparseable": str(raw_args)[:200]})
+                # P17-AUTO-AGENT: identical malformed calls trip
+                # the loop breaker (the count was recorded before
+                # but its trip was never checked).
+                trip = breaker.record_tool_call(
+                    fname, {"_unparseable": str(raw_args)[:200]})
+                if trip is not None:
+                    yield AgentStep(kind="error", content=trip)
+                    return
                 continue
+            # Loop detection (P3-3 circuit breaker): 5 identical
+            # consecutive calls stop the run and ask the user — never
+            # auto-retry with a new strategy. P17-AUTO-AGENT: checked
+            # BEFORE the intercepted tools too, so repeated identical
+            # diary_write/wait_timer/ask_user calls trip instead of
+            # writing/pausing/asking forever.
+            trip = breaker.record_tool_call(fname, fargs)
+            if trip is not None:
+                yield AgentStep(kind="error", content=trip)
+                return
             # P8-AGENT-2 agent-in-chat tools, intercepted by the loop:
             # ask_user needs a live gate the UI answers, wait_timer is
             # a bounded pause, diary_write needs the running agent's
@@ -1217,6 +1306,83 @@ async def run_agent(task: str, model_id: str, db: Any,
                                         tool_name=fname)
                         _tool_reply({"error": "title is required"})
                         continue
+                    # P17-AUTO-AGENT: diary_write is ask-tier in the
+                    # permission matrix, but interception before the
+                    # policy gate meant it never actually asked (the
+                    # P11 DEFAULT_APPROVAL_TOOLS fix could not reach
+                    # it). Evaluate the same policy here: stored
+                    # deny blocks, ask gates, automatic allows.
+                    _stored = None
+                    if db is not None and user_id:
+                        try:
+                            from .permission_policy import load_tool_choice
+
+                            _stored = await load_tool_choice(
+                                db, user_id, fname)
+                        except Exception:  # noqa: BLE001 — matrix default
+                            _stored = None
+                    _decision = DEFAULT_POLICY.evaluate(
+                        fname, fargs, approval_policy=approval_policy,
+                        require_approval=require_approval,
+                        stored_choice=_stored)
+                    if _decision.decision == "deny":
+                        detail = _decision.reason
+                        yield AgentStep(
+                            kind="tool_result",
+                            content=json.dumps({"error": detail}),
+                            tool_name=fname)
+                        _tool_reply({"error": detail})
+                        continue
+                    if _decision.decision == "ask":
+                        approval_id = f"appr-{_uuid.uuid4().hex[:12]}"
+                        gate = create_approval_gate(
+                            approval_id, owner_id=user_id)
+                        try:
+                            if db is not None:
+                                await record_approval_row(
+                                    db, approval_id, fname, fargs,
+                                    run_id=run_id)
+                            yield AgentStep(
+                                kind="approval_needed",
+                                content=f"Approval needed: diary_write({title})",
+                                tool_name=fname, tool_args=fargs,
+                                approval_id=approval_id)
+                            await _asyncio.wait_for(
+                                gate["event"].wait(),
+                                timeout=approval_timeout)
+                        except _asyncio.TimeoutError:
+                            if db is not None:
+                                await transition_approval_row(
+                                    db, approval_id, "timeout",
+                                    "Approval timed out (not a refusal)")
+                            yield AgentStep(
+                                kind="error",
+                                content="Approval timed out for "
+                                        "diary_write (not a refusal) "
+                                        "— skipped.",
+                                approval_id=approval_id)
+                            _tool_reply({"error": "Approval timed out "
+                                         "(not a refusal). Tool skipped."})
+                            continue
+                        except (_asyncio.CancelledError, GeneratorExit):
+                            raise
+                        finally:
+                            _approval_gates.pop(approval_id, None)
+                        if not gate["decision"]:
+                            reason = gate.get("reason") or "denied by user"
+                            if db is not None:
+                                await transition_approval_row(
+                                    db, approval_id, "denied", reason)
+                            yield AgentStep(
+                                kind="tool_result",
+                                content=f"Denied by user: {reason}",
+                                tool_name=fname)
+                            _tool_reply({"error": "User denied this "
+                                         f"action: {reason}"})
+                            continue
+                        if db is not None:
+                            await transition_approval_row(
+                                db, approval_id, "approved")
                     yield AgentStep(kind="tool_call",
                                     content=f"diary_write({title})",
                                     tool_name=fname, tool_args=fargs)
@@ -1293,13 +1459,6 @@ async def run_agent(task: str, model_id: str, db: Any,
                 if fname not in _used_tools:
                     _used_tools.append(fname)
                 continue
-            # Loop detection (P3-3 circuit breaker): 5 identical
-            # consecutive calls stop the run and ask the user — never
-            # auto-retry with a new strategy.
-            trip = breaker.record_tool_call(fname, fargs)
-            if trip is not None:
-                yield AgentStep(kind="error", content=trip)
-                return
             # P3-3 shell guard: classify the command BEFORE the policy
             # evaluation. A `block` verdict is never executed and never
             # gated, under ANY policy. The policy-deny branch below

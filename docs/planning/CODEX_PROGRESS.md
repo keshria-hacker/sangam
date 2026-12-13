@@ -6239,3 +6239,61 @@ report + memory clean-up toast. Probe 15/15 Chromium scratch DB,
 20 passed (wider neighbours blocked by full /dev/shm, rerun at
 merge); modules 155/155, slop 0 FAIL/1 WARN. Counts 729/4/0,
 i18n held, local only, no push.
+## Phase 17 P17-AUTO-AGENT (2026-12-14; branch `phase17/auto`, base `4be7255a`)
+
+Automation + agent reliability hunt, failing-first
+(`tests/test_p17_auto_agent.py`, 14 tests; 12 failed before the
+fix, 2 guard tests passed). Bugs found and fixed:
+
+- **HIGH — fake success in automation history:** an agent
+  automation whose run ended in an error step (provider failure,
+  budget, loop trip) or ran out of steps with no answer was
+  recorded `completed` with a success notification, and a detected
+  check change was consumed. Now no-answer raises into the recorded
+  failure path (failed run row + failure notification, model spend
+  counted, check state not advanced so the change retries); an
+  answer after a recovered error still completes.
+- **HIGH — fake answer:** a weak model returning an empty/
+  whitespace reply with no tool calls became the answer "Done.".
+  Now an honest error step.
+- **MED — approval gate bypass:** `diary_write` is ask-tier (and in
+  DEFAULT_APPROVAL_TOOLS since P11) but loop interception before
+  the policy gate meant it never asked. It now evaluates the same
+  policy (stored deny blocks, ask gates with timeout/denial
+  handling, automatic allows); the P8 diary test approves the gate.
+- **MED — AI draft auto-activation:** `create_automation` with
+  `enabled=true` turned an agent-drafted automation on immediately.
+  Agent-created automations are now always saved off as drafts
+  (enabled=true ignored and noted); turning on stays the separate
+  approved `set_automation_enabled` path.
+- **MED — weak-provider tool-call shapes:** an unhashable call id
+  crashed the loop with TypeError; flat `name`/`arguments` and
+  legacy `function_call` wrappers, dict arguments, fenced JSON and
+  double-encoded JSON arguments were refused and burned every
+  iteration. Calls are normalised, complete-but-wrapped arguments
+  unwrapped (truncated/non-object still refused, never degraded
+  `{}`), and garbage planner inputs fall back to original order
+  instead of raising.
+- **MED — loop detection gaps:** repeated identical refused,
+  malformed, and intercepted (diary/wait/ask) calls never tripped
+  loop detection; they now trip at 5 like normal calls.
+- **LOW — corrupt history/caps:** `plan_partial_rerun` crashed on
+  corrupt checkpoint entries/top level (its sibling already
+  degraded); now re-runs honestly. A corrupt boolean
+  `max_runs`/`max_model_runs` counted as a cap of 1; booleans are
+  no longer caps.
+
+Email still has NO send tool. No shape change (no new
+routes/tools/tables; ARCHITECTURE.md untouched). Counts 729/4/0;
+i18n held; flagged untouched; local only, no push. Evidence: new
+file 14 passed; neighbours P11–P16 auto/agent + P10 auto + agent
+engine + deep agent core 114 passed with 2 scratch-disk
+("No space left on device") failures in permission-matrix/P8
+proven standalone (10 passed); P9/P10 agent-live + rerun-plan
+files + agents + P17 file 81 passed; ruff `tests/` clean on
+touched files. Leftovers: stored `deny_always` for the allow-tier
+intercepted `wait_timer`/`ask_user` still bypasses (ask_user is
+its own gate; wait is a bounded pause); huge tool arguments have
+no size cap beyond schema validation; idempotency remains
+check-then-insert (no unique constraint — resume-scope keys are
+deliberately reused); live legs unexercised (no keys/devices).
