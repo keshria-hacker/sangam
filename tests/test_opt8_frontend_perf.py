@@ -147,13 +147,16 @@ def test_serve_frontend_honours_if_modified_since():
 
 def test_serve_frontend_small_files_not_compressed():
     # Files under 1 KB are not worth the CPU: served identity.
-    # (js/shared/offline.js is 731 B; manifest.json is 1,032 B, so it
+    # (js/features/settings/open.js is 497 B. The old fixture,
+    # js/shared/offline.js, grew past 1 KB in P12-UI5 and now
     # correctly compresses — do not use it as the small fixture.)
     with _LiveServer() as port:
-        resp, body = _get(port, "/js/shared/offline.js", {"Accept-Encoding": "gzip"})
+        resp, body = _get(port, "/js/features/settings/open.js",
+                          {"Accept-Encoding": "gzip"})
         assert resp.status == 200
         assert resp.getheader("Content-Encoding") is None
-        assert body == (FRONTEND / "js" / "shared" / "offline.js").read_bytes()
+        assert body == (FRONTEND / "js" / "features" / "settings"
+                        / "open.js").read_bytes()
 
 
 # ---------------------------------------------------------------------------
