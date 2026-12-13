@@ -750,7 +750,10 @@ async def test_double_pause_posts_are_idempotent(aclient, monkeypatch):
     assert r2.status_code == 202, r2.text
     paused = await _apoll_run(aclient, wid, run_id, h, want=("paused",))
     assert paused["status"] == "paused"
-    assert paused["summary"]["pending"] == 1
+    # P12-AUTO-AGENT: the pause interrupts slow node b, so b and c
+    # are both pending (b marked interrupted, re-runs on resume).
+    assert paused["summary"]["pending"] == 2
+    assert paused["node_results"]["b"]["interrupted"] is True
     events = (await aclient.get(
         f"/api/workflows/{wid}/runs/{run_id}/events", headers=h)).json()["events"]
     assert [e["event"] for e in events] == [

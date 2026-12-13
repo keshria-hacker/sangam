@@ -263,9 +263,11 @@ def test_event_fingerprints_ignore_reads_and_empty_midnight(
 
     email_fp, chat_fp, cal_fp = _run(_probe())
     # Fingerprint carries no volatile count/date that changes without
-    # a genuinely new event.
-    assert email_fp.count(":") == 1  # email:<newest id>
-    assert chat_fp.count(":") == 1
+    # a genuinely new event. P12-AUTO-AGENT: email/chat key on the
+    # newest row's creation stamp + total (ids are random hex, so
+    # max(id) missed new rows and moved on deletes); empty here.
+    assert email_fp == "email:|0"
+    assert chat_fp == "chat:|0"
     assert datetime.now(UTC).date().isoformat() not in cal_fp
 
 

@@ -293,7 +293,11 @@ def repair_tool_arguments(
 
     P11-AUTO-AGENT additions: an argument name with the wrong case
     (``Title`` for ``title``) is renamed, not dropped — dropping a
-    required argument the model plainly supplied wasted the round;
+    required argument the model plainly supplied wasted the round.
+    P12-AUTO-AGENT: hyphen/space/camelCase spellings (``max-results``,
+    ``maxResults``) rename the same way when unambiguous, and a second
+    spelling of an already-supplied argument is dropped with a note
+    instead of silently overwriting the first;
     a null optional argument is dropped (models emit nulls for
     "not provided"); nested objects and JSON-stringified
     arrays/objects are repaired like top-level ones. A null required
@@ -305,18 +309,34 @@ def repair_tool_arguments(
     properties = parameters.get("properties") or {}
     required = set(parameters.get("required") or [])
     strict = parameters.get("additionalProperties") is False
-    by_lower = {name.lower(): name for name in properties}
+    # P12-AUTO-AGENT: weaker models also spell argument names with
+    # hyphens/spaces or camelCase ("max-results", "maxResults").
+    # Match on alphanumerics only, but only when exactly one real
+    # property normalises that way — an ambiguous spelling is never
+    # guessed (it drops/rejects honestly like any unknown argument).
+    def _norm(text: str) -> str:
+        return "".join(ch for ch in text.lower() if ch.isalnum())
+
+    by_norm: dict[str, str | None] = {}
+    for prop in properties:
+        key_norm = _norm(prop)
+        by_norm[key_norm] = prop if key_norm not in by_norm else None
     repaired: dict[str, Any] = {}
     notes: list[str] = []
     for key, value in arguments.items():
         name = key
         if key not in properties and isinstance(key, str) \
-                and key.lower() in by_lower:
-            name = by_lower[key.lower()]
-            if name in arguments:
+                and by_norm.get(_norm(key)) is not None:
+            name = by_norm[_norm(key)]
+            if name in arguments or name in repaired:
                 notes.append(f"dropped duplicate argument {key!r}")
                 continue
             notes.append(f"argument {key!r} renamed to {name!r}")
+        elif name in repaired:
+            # Two spellings of one argument ("Title" + "TITLE"): the
+            # first wins; never silently overwrite with the second.
+            notes.append(f"dropped duplicate argument {key!r}")
+            continue
         if name not in properties:
             if strict:
                 notes.append(f"dropped unknown argument {key!r}")

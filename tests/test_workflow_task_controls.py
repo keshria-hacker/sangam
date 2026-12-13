@@ -374,9 +374,10 @@ async def _start_slow_run(aclient, h, monkeypatch):
 
 async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypatch):
     """SG-0634 + SG-0635: live node status is readable mid-flight;
-    pause takes effect at the next node boundary, keeps the
-    checkpoint, and resume does NOT re-execute succeeded nodes (the
-    slow fetch ran exactly once across both runs)."""
+    P12-AUTO-AGENT: pause interrupts the slow fetch promptly (it
+    stays pending, marked interrupted), keeps the checkpoint, and
+    resume re-runs only the interrupted node — succeeded nodes are
+    never re-executed."""
     h = await _aauth(aclient)
     wid, run_id, _, task = await _start_slow_run(aclient, h, monkeypatch)
     await asyncio.sleep(1.0)
@@ -393,9 +394,11 @@ async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypa
     paused = r.json()
     assert paused["status"] == "paused"
     assert paused["node_results"]["a"]["status"] == "succeeded"
-    assert paused["node_results"]["b"]["status"] == "succeeded"  # finished its unit
+    # Interrupted mid-fetch: pending, honestly marked, not succeeded.
+    assert paused["node_results"]["b"]["status"] == "pending"
+    assert paused["node_results"]["b"]["interrupted"] is True
     assert paused["node_results"]["c"]["status"] == "pending"  # never ran
-    assert paused["summary"]["pending"] == 1
+    assert paused["summary"]["pending"] == 2
     r = await aclient.post(f"/api/workflows/{wid}/runs/{run_id}/resume", json={}, headers=h)
     assert r.status_code == 202, r.text
     new_id = r.json()["id"]
@@ -403,17 +406,19 @@ async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypa
     done = await _apoll_run(aclient, wid, new_id, h)
     assert done["status"] == "succeeded"
     assert done["output"]["c"] == "done Ada Hello Ada"
-    assert _SlowClient.calls == 1, "node b re-ran on resume; checkpoint was not reused"
+    # b was interrupted, so resume re-runs it exactly once more;
+    # succeeded node a is reused from the checkpoint.
+    assert _SlowClient.calls == 2, "interrupted node b should re-run once on resume"
     events = (await aclient.get(f"/api/workflows/{wid}/runs/{run_id}/events", headers=h)).json()["events"]
     assert [e["event"] for e in events] == ["run.started", "run.pause_requested", "run.paused"]
     resumed_events = (await aclient.get(
         f"/api/workflows/{wid}/runs/{new_id}/events", headers=h)).json()["events"]
     assert resumed_events[0]["event"] == "run.resumed"
-    assert "2 node(s) reused" in resumed_events[0]["detail"]
+    assert "1 node(s) reused" in resumed_events[0]["detail"]
 
 
 async def test_cancel_keeps_completed_outputs(aclient, monkeypatch):
-    """SG-0635: cancel stops at the next node boundary; completed
+    """SG-0635: cancel interrupts the slow step promptly; completed
     node outputs are kept and the run ends cancelled."""
     h = await _aauth(aclient)
     wid, run_id, _, task = await _start_slow_run(aclient, h, monkeypatch)
@@ -425,6 +430,8 @@ async def test_cancel_keeps_completed_outputs(aclient, monkeypatch):
     done = r.json()
     assert done["status"] == "cancelled"
     assert done["output"]["a"] == "Hello Ada"
+    assert done["node_results"]["b"]["status"] == "pending"
+    assert done["node_results"]["b"]["interrupted"] is True
     assert done["node_results"]["c"]["status"] == "pending"
     events = (await aclient.get(f"/api/workflows/{wid}/runs/{run_id}/events", headers=h)).json()["events"]
     assert [e["event"] for e in events] == ["run.started", "run.cancel_requested", "run.cancelled"]
