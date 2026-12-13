@@ -6314,3 +6314,20 @@ edit zip-bomb guard (64 MiB/2,000 members). Tests: new
 `test_p17_perf_stress.py` 10 passed failing-first; neighbours 41 +
 67 passed. No routes/tables/frontend; counts 729/4/0; i18n held;
 local only, no push.
+## Phase 17 P17-PLAN — inline plan annotation (2026-12-14)
+
+Branch `phase17/plan`, base `4be7255a`. Plan mode's written plan is
+now annotatable: `backend/plan_annotation.py` parses the `## Plan`
+list into steps, the run records a `plan` step, the Code Agent tab
+shows a "Review the plan" card (edit / comment / skip per step,
+approve / approve-with-changes / reject, keyboard-accessible, one
+primary action), and `POST /api/code-agent/plan/decide` (routes
+1,307 -> 1,308) applies the annotations owner-scoped and
+exactly-once, returning the execution task the build run actually
+receives (edited steps, comments as guidance, skipped as
+do-not-do). Credit A128, mechanism only, no UI branding. Tests:
+`tests/test_p17_plan.py` 9 passed failing-first; + docs-drift and
+P8-CODE-1 neighbours 20 passed; opt5 standalone 18 passed after a
+transient /dev/shm-full neighbour run; frontend 155/155 parse +
+link; `--check-arch` exit 0. Counts 729/4/0; i18n held; flagged
+untouched; local only, no push.

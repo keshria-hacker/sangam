@@ -87,7 +87,7 @@ async function renderCodeAgentView(bodyEl) {
           <label class="ca-mode">Permission
             <select id="caPermission" class="provider-key-input" aria-label="Permission mode">
               <option value="ask" selected>Ask — approve edits &amp; commands</option>
-              <option value="plan">Plan — read-only, written plan only</option>
+              <option value="plan">Plan — read-only, review each step before building</option>
               <option value="accept-edits">Accept edits — edits auto, commands ask</option>
               <option value="auto">Auto — safe actions auto, rest ask</option>
               <option value="bypass">Bypass — no approval prompts this run</option>
@@ -457,6 +457,114 @@ async function renderCodeAgentView(bodyEl) {
   });
   let abort = null;
 
+  // P17-PLAN: inline plan annotation. A plan-mode run ends with a
+  // structured plan step; the user edits / comments on / skips each
+  // step here, then approves (the annotated plan becomes the build
+  // run's task) or rejects (nothing is built). One primary action;
+  // every control is a native, labelled input for keyboard use.
+  const renderPlanCard = (planStep) => {
+    const steps = Array.isArray(planStep.tool_args?.steps) ? planStep.tool_args.steps : [];
+    const runId = planStep.tool_args?.run_id || '';
+    if (!steps.length || !runId) return;
+    const card = document.createElement('section');
+    card.className = 'ca-plan-card';
+    card.setAttribute('aria-label', 'Review the plan');
+    const heading = document.createElement('h4');
+    heading.textContent = 'Review the plan';
+    const hint = document.createElement('p');
+    hint.className = 'settings-hint';
+    hint.textContent = 'Edit any step, add a note for the agent, or skip a step. Approving builds exactly this version — skipped steps are not done.';
+    const list = document.createElement('ol');
+    list.className = 'ca-plan-steps';
+    const rows = steps.map((step, i) => {
+      const li = document.createElement('li');
+      li.className = 'ca-plan-step';
+      const textLabel = document.createElement('label');
+      textLabel.textContent = `Step ${i + 1}`;
+      const text = document.createElement('textarea');
+      text.rows = 2;
+      text.value = step.text || '';
+      text.setAttribute('aria-label', `Step ${i + 1} text`);
+      textLabel.append(text);
+      const comment = document.createElement('input');
+      comment.type = 'text';
+      comment.placeholder = 'Note for the agent (optional)';
+      comment.setAttribute('aria-label', `Comment on step ${i + 1}`);
+      const skipLabel = document.createElement('label');
+      skipLabel.className = 'ca-plan-skip';
+      const skip = document.createElement('input');
+      skip.type = 'checkbox';
+      skipLabel.append(skip, document.createTextNode(' Skip this step'));
+      li.append(textLabel, comment, skipLabel);
+      list.append(li);
+      return { step, text, comment, skip };
+    });
+    const status = document.createElement('p');
+    status.className = 'settings-hint';
+    status.setAttribute('role', 'status');
+    const actions = document.createElement('div');
+    actions.className = 'ca-plan-actions';
+    const approveBtn = document.createElement('button');
+    approveBtn.type = 'button';
+    approveBtn.className = 'btn-primary';
+    approveBtn.textContent = 'Approve and build';
+    const rejectBtn = document.createElement('button');
+    rejectBtn.type = 'button';
+    rejectBtn.className = 'btn-secondary';
+    rejectBtn.textContent = 'Reject plan';
+    actions.append(approveBtn, rejectBtn);
+    const isChanged = () => rows.some(({ step, text, comment, skip }) => skip.checked
+      || text.value.trim() !== (step.text || '') || comment.value.trim());
+    const syncLabel = () => {
+      approveBtn.textContent = isChanged()
+        ? 'Approve with changes and build' : 'Approve and build';
+    };
+    card.addEventListener('input', syncLabel);
+    card.addEventListener('change', syncLabel);
+    const decide = async (decision) => {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      status.textContent = decision === 'approve' ? 'Approving…' : 'Rejecting…';
+      try {
+        const annotations = rows
+          .filter(({ step, text, comment, skip }) => skip.checked
+            || text.value.trim() !== (step.text || '') || comment.value.trim())
+          .map(({ step, text, comment, skip }) => ({
+            step_id: step.id, text: text.value, comment: comment.value,
+            skipped: skip.checked,
+          }));
+        const res = await apiPost('/code-agent/plan/decide', {
+          run_id: runId, decision, annotations,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (data.status === 'rejected') {
+          status.textContent = 'Plan rejected. Nothing was built.';
+          card.querySelectorAll('textarea, input').forEach((el) => { el.disabled = true; });
+          return;
+        }
+        // The annotated plan IS the build task; permission returns to
+        // Ask so edits/commands still need approval during the build.
+        taskEl.value = data.execution_task || '';
+        const permissionEl = bodyEl.querySelector('#caPermission');
+        if (permissionEl) permissionEl.value = 'ask';
+        status.textContent = 'Approved — building the plan you reviewed.';
+        syncDraft();
+        runBtn.click();
+      } catch (err) {
+        status.textContent = `Could not decide: ${err?.message || err} You can fix it and try again.`;
+        approveBtn.disabled = false;
+        rejectBtn.disabled = false;
+      }
+    };
+    approveBtn.addEventListener('click', () => decide('approve'));
+    rejectBtn.addEventListener('click', () => decide('reject'));
+    card.append(heading, hint, list, actions, status);
+    logEl.append(card);
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  };
+
   runBtn.addEventListener('click', async () => {
     if (abort) return;
     const task = taskEl.value.trim();
@@ -507,6 +615,7 @@ async function renderCodeAgentView(bodyEl) {
       let completed = false;
       let ended = false;
       let lastError = '';
+      let planStep = null;
       for await (const { event, data } of parseSSE(res.body)) {
         if (event === 'error') throw new Error(data);
         if (!data) continue;
@@ -516,6 +625,7 @@ async function renderCodeAgentView(bodyEl) {
           break;
         }
         if (step.kind === 'done') completed = true;
+        if (step.kind === 'plan') planStep = step;
         if (step.kind === 'error') lastError = step.content || '';
         stepCount += 1;
         if (step.kind === 'tool_call') {
@@ -561,10 +671,11 @@ async function renderCodeAgentView(bodyEl) {
         setPhase(`Failed: ${message.slice(0, 120)}`);
         jobsMod.finishJob(jobId, 'failed', message);
       } else {
-        setPhase('Done', { progress: 1 });
+        setPhase(planStep ? 'Plan ready for your review' : 'Done', { progress: 1 });
         jobsMod.finishJob(jobId, 'done');
         completedSignature = submittedSignature;
         syncDraft();
+        if (planStep) renderPlanCard(planStep);
       }
     } catch (err) {
       if (controller.signal.aborted) {

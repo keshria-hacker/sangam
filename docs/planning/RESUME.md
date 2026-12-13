@@ -7096,3 +7096,53 @@ route/table/frontend change; counts 729/4/0; i18n held; flagged
 untouched; local only, no push, coordinator merges. Leftovers:
 analytics parse-bound, memory paging re-recalls (once), kb external
 same-total swap, monthly/yearly calendar walk (≤0.9 ms/century).
+## Phase 17 P17-PLAN — inline plan annotation (2026-12-14; branch `phase17/plan`, base `4be7255a`)
+
+Deferred in P16-REF, now built. Extended the existing plan surface
+instead of a parallel system: Code Agent Plan permission mode
+(P8-CODE-1) already explored read-only and ended with a written
+plan, but the user could only read it. Now the plan-mode prompt asks
+for a `## Plan` numbered list, `backend/plan_annotation.py` parses
+it into steps, and the run yields a recorded `plan` step
+(`run_history` keeps `plan`/`plan_decision`; the route checkpoints
+on the plan step so the card can decide immediately). The Code
+Agent tab shows a "Review the plan" card: each step is editable,
+takes an optional comment for the agent, and can be skipped — all
+native labelled controls, one primary action ("Approve and build",
+becoming "Approve with changes and build" once anything changes),
+plus "Reject plan". `POST /api/code-agent/plan/decide` (routes
+1,307 -> 1,308, §13.2 row + pin updated) reads the steps back from
+the owner's recorded run (another account = uniform 404), applies
+annotations honestly (edited text replaces the step, comments ride
+as guidance, skipped steps become explicit do-not-do items;
+unknown/duplicate ids, empty edits, and approve-with-everything-
+skipped are 422s), records the decision on the run exactly once
+(second decision = 409), and returns the execution task; approving
+in the UI starts the real build run with that task in Ask
+permission mode, rejecting builds nothing. Status
+approved/approved_with_changes is computed from what actually
+changed, never the client's label. Credit A128 +
+THIRD_PARTY_NOTICES P17-PLAN row (mechanism only, no branding in
+UI). Counts 729/4/0; i18n held; flagged untouched; local only, no
+push, coordinator merges.
+
+Verification: failing-first `tests/test_p17_plan.py` (9 tests:
+parse, edit/skip/comment execution task, approve-all/reject,
+honest errors, decide endpoint owner-scope + exactly-once +
+reject/unknown, plan-mode structured step, frontend card labels);
+with neighbours `test_docs_routes_drift.py` +
+`test_p8_code1_workspace.py` 20 passed; `test_p3_56_ponytail.py`
+in the combined neighbour run 34 passed with 7 opt5 setup errors
+from a transient full /dev/shm (parallel batches) —
+`test_opt5_functional_fixes.py` re-run standalone 18 passed.
+Frontend modules 155/155 parse + link; `node --check` clean;
+ruff clean on new files/tests (route file keeps its pre-existing
+backlog, no new errors); `--check-arch` exit 0.
+
+Honest leftovers: annotation covers Code Agent plan mode only
+(lifecycle plan stage and chat agent plans are not annotatable
+yet); a plan answer with no parseable list stays a written plan
+with no card (never faked steps); very long runs can truncate the
+recorded steps_json past the plan step, in which case decide
+honestly 404s; no live-model or browser probe in this batch
+(mock/fixture evidence only).
