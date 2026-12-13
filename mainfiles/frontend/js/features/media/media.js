@@ -23,6 +23,7 @@ export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
   bodyEl.innerHTML = `
     <div class="library sg-lane">
       <div data-media-panel="create"></div>
+      <div data-media-panel="local-edit"></div>
       <div data-media-panel="track"></div>
     </div>`;
   const createPanel = bodyEl.querySelector('[data-media-panel="create"]');
@@ -30,6 +31,7 @@ export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
   const goGallery = () => trackPanel.scrollIntoView({ block: 'start' });
   const goCreate = () => bodyEl.querySelector('#mjText')?.focus();
   renderCreatePanel(bodyEl, createPanel, goGallery);
+  renderLocalEditPanel(bodyEl, bodyEl.querySelector('[data-media-panel="local-edit"]'), goGallery);
   renderTrackPanel(bodyEl, trackPanel, goCreate);
   loadJobs(bodyEl);
   if (initialTab === 'track') goGallery();
@@ -117,6 +119,119 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
     }
   });
 }
+
+// P16-CAPABILITY: everyday video/audio editing on this computer.
+// No AI, no key, no cost — the system ffmpeg does the work and the
+// files never leave this machine. When ffmpeg is missing the panel
+// says so plainly and disables itself instead of failing later.
+const LOCAL_EDIT_FIELDS = {
+  video_trim: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, blank = to the end)', '']],
+  audio_trim: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, blank = to the end)', '']],
+  video_to_gif: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, max 60s of GIF)', 5],
+                 ['width', 'Width (pixels)', 480], ['fps', 'Frames per second', 12]],
+  video_speed: [['speed', 'Speed (0.25 slow – 4 fast)', 2]],
+  audio_speed: [['speed', 'Speed (0.25 slow – 4 fast)', 1.5]],
+  video_shrink: [['max_height', 'Tallest picture (pixels, e.g. 480)', 480]],
+  video_poster: [['at_s', 'Moment (seconds)', 1]],
+  audio_join: [['gap_s', 'Quiet gap between (seconds)', 0.5]],
+  audio_volume_fade: [['volume_db', 'Volume change (dB, + louder)', 0],
+                      ['fade_in_s', 'Fade in (seconds)', 0], ['fade_out_s', 'Fade out (seconds)', 0]],
+};
+const LOCAL_EDIT_FORMAT_OPS = new Set(['video_extract_audio', 'audio_trim', 'audio_join',
+  'audio_clean', 'audio_even_volume', 'audio_cut_silence', 'audio_speed', 'audio_volume_fade']);
+
+function renderLocalEditPanel(bodyEl, panel, goTrack) {
+  panel.innerHTML = `
+      <section class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Edit video or audio on this computer</h3></div>
+        <p class="settings-hint" data-le-note>Trim, join, make a GIF, clean up a voice
+          recording and more. Runs here — no AI, no key, no cost, nothing leaves this machine.</p>
+        <div class="sg-prompt-row">
+          <select data-le-op class="provider-key-input" aria-label="Edit to do"></select>
+        </div>
+        <label class="settings-hint">Media ID(s) — one, or several separated by commas for joining
+          <input data-le-ids class="provider-key-input" type="text"
+                 placeholder="e.g. a1b2c3d4e5f6" aria-label="Media IDs to edit">
+        </label>
+        <div data-le-fields></div>
+        <div class="sg-prompt-row">
+          <label class="settings-hint" data-le-format-wrap hidden>Save sound as
+            <select data-le-format class="provider-key-input" aria-label="Sound format">
+              <option value="mp3">MP3 (smaller)</option><option value="wav">WAV (exact)</option>
+            </select></label>
+          <label class="settings-hint" data-le-fast-wrap hidden>
+            <input data-le-fast type="checkbox"> Fast trim (cut may land on a nearby keyframe)</label>
+          <button class="btn-primary" data-le-run>Edit on this computer</button>
+        </div>
+        <div data-le-status class="settings-hint" role="status"></div>
+      </section>`;
+  const opSel = panel.querySelector('[data-le-op]');
+  const fieldsBox = panel.querySelector('[data-le-fields]');
+  const status = panel.querySelector('[data-le-status]');
+  const runBtn = panel.querySelector('[data-le-run]');
+  const syncFields = () => {
+    const fields = LOCAL_EDIT_FIELDS[opSel.value] || [];
+    fieldsBox.innerHTML = fields.map(([key, label, value]) =>
+      `<label class="settings-hint">${escapeHtml(label)}
+         <input class="provider-key-input" type="number" step="any" min="0"
+                data-le-field="${key}" value="${value}" aria-label="${escapeHtml(label)}">
+       </label>`).join('');
+    panel.querySelector('[data-le-format-wrap]').hidden = !LOCAL_EDIT_FORMAT_OPS.has(opSel.value);
+    panel.querySelector('[data-le-fast-wrap]').hidden = opSel.value !== 'video_trim';
+    const note = opSel.selectedOptions[0]?.dataset.note;
+    if (note) status.textContent = note;
+  };
+  opSel.addEventListener('change', syncFields);
+  apiFetch('/media-edit/capabilities').then((r) => r.json()).then((caps) => {
+    if (!panel.isConnected) return;
+    opSel.innerHTML = (caps.operations || []).map((op) =>
+      `<option value="${escapeHtml(op.id)}" data-note="${escapeHtml(op.note)}">${escapeHtml(op.label)}</option>`).join('');
+    if (!caps.available) {
+      runBtn.disabled = true;
+      panel.querySelector('[data-le-note]').textContent = caps.note;
+    }
+    syncFields();
+  }).catch(() => { if (panel.isConnected) status.textContent = 'Could not check local editing on this computer.'; });
+  runBtn.addEventListener('click', async () => {
+    if (runBtn.disabled) return;
+    const mediaIds = panel.querySelector('[data-le-ids]').value
+      .split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
+    if (!mediaIds.length) { status.textContent = 'Enter the media ID to edit.'; return; }
+    const editOptions = {};
+    fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
+      if (input.value !== '') editOptions[input.dataset.leField] = Number(input.value);
+    });
+    if (LOCAL_EDIT_FORMAT_OPS.has(opSel.value)) {
+      editOptions.format = panel.querySelector('[data-le-format]').value;
+    }
+    if (opSel.value === 'video_trim' && panel.querySelector('[data-le-fast]').checked) {
+      editOptions.fast = true;
+    }
+    runBtn.disabled = true;
+    bodyEl.setAttribute('data-workspace-pending-action', '');
+    status.textContent = 'Editing on this computer…';
+    let createdJobId = null;
+    try {
+      const data = await (await apiPost('/media-jobs', {
+        kind: 'local_edit', operation: opSel.value,
+        media_ids: mediaIds, edit_options: editOptions,
+      })).json();
+      if (!bodyEl.isConnected) return;
+      createdJobId = data.id || null;
+      status.textContent = `Job ${data.id} created (${data.status}).`;
+      showToast({ type: 'success', title: 'Local edit started' });
+      loadJobs(bodyEl);
+      goTrack();
+      if (createdJobId) watchJob(bodyEl, status, createdJobId);
+    } catch (err) {
+      status.textContent = `Could not start: ${err?.message || String(err)}`;
+    } finally {
+      runBtn.disabled = false;
+      if (!createdJobId) bodyEl.removeAttribute('data-workspace-pending-action');
+    }
+  });
+}
+
 
 function renderTrackPanel(bodyEl, panel, goCreate) {
   panel.innerHTML = `
@@ -272,7 +387,17 @@ async function loadJobs(bodyEl) {
       const r = j.result || {};
       let resultHtml = '';
       if (j.status === 'succeeded' && r.text) resultHtml = `<br>${escapeHtml(r.text.slice(0, 300))}`;
-      if (j.status === 'succeeded' && r.url) resultHtml = `<br><audio controls src="${escapeHtml(r.url)}"></audio>`;
+      if (j.status === 'succeeded' && r.url) {
+        // P16-CAPABILITY: render by the real type — a trimmed video
+        // is a video player, a GIF/poster is a picture, sound is audio.
+        const mime = r.mime_type || '';
+        if (mime.startsWith('video/')) resultHtml = `<br><video controls src="${escapeHtml(r.url)}" style="max-width:100%"></video>`;
+        else if (mime.startsWith('image/')) resultHtml = `<br><img src="${escapeHtml(r.url)}" alt="Edited picture" class="media-result-img">`;
+        else resultHtml = `<br><audio controls src="${escapeHtml(r.url)}"></audio>`;
+        if (r.operation_label) resultHtml += `<br>${escapeHtml(r.operation_label)} — done on this computer.`;
+        if (r.note) resultHtml += `<br>${escapeHtml(r.note)}`;
+        resultHtml += `<br><a href="${escapeHtml(r.url)}" download>Download result</a>`;
+      }
       if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<br><img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
       if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
       if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;

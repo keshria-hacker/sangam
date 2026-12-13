@@ -6791,3 +6791,12 @@ no overflow; screenshots internal only, none sent).
   trim/concat + voice quality provider/device-bound; white-box/
   black-box verification and push still gated on Abhishek's approval.
   Next phase dispatches automatically under non-stop mode.
+
+- **Phase 16 P16-CAPABILITY (branch `phase16/capability`, base
+  `1f35f0e8`)**: local no-AI video/audio editing via system ffmpeg
+  (`backend/local_media_edit.py`, `local_edit` media-job kind,
+  `GET /media-edit/capabilities`, Media-tab plain-language panel,
+  MOV/MKV/FLAC upload). Video trim/join/GIF/extract/mute/speed/
+  shrink/poster; audio trim/join/clean (not-AI labelled)/even-
+  volume/cut-silence/speed/volume-fade. Missing ffmpeg degrades
+  plainly. Counts unchanged 729/4/0; not merged/pushed by batch.

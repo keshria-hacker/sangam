@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Phase 16 — P16-CAPABILITY local video/audio editing (2026-12-14)
+
+- Daily-driver editing with no AI, no key, no cost: the system
+  ffmpeg (verified 8.1.2 here) now powers a `local_edit` media-job
+  kind — video trim (exact or fast keyframe), join mixed clips,
+  GIF, extract sound, mute, speed, shrink for sharing, poster
+  picture; audio trim, join with gap, clean up a voice recording
+  (rumble/hiss/loudness, plainly labelled not-AI), even volume,
+  cut end silence, speed, volume+fades. Plain-language panel in
+  the Media tab, results render as video/picture/audio with a
+  download link, MOV/MKV/FLAC uploads accepted, and a missing
+  ffmpeg degrades plainly (capabilities route + 422, no fake job).
+  Closes the recorded "video trim/concat + voice quality
+  provider/device-bound" leftover for machines with ffmpeg.
+
 ### Phase 15 COMPLETE (2026-12-14)
 
 - Seven batches + design-reference batch landed locally: document

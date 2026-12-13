@@ -446,4 +446,6 @@ within third-party archives.
 
 | Phase 15 design references (credits A123–A125) | Semantic DESIGN.md guide idea from getdesign.md (public collection MIT; brand files not copied), grid/palette pixel-art mechanism from pixie.haus (proprietary service; ideas only), calm semantic loading/button-state idea from loading.io (per-item LD-FREE/LD-BY/LD-PRO/LD-AI licences; no asset/CSS copied). Sangam-original guide, Pillow pixel-art op, and chalk-flame CSS; no names/branding in product. | Ideas only. |
 
+| FFmpeg / ffprobe (system binaries, not bundled) | Invoked as separate programs already installed on the user's machine for local video/audio editing and frame inventory (P16-CAPABILITY); Sangam ships no FFmpeg code or binary and links nothing. Build licence depends on the user's distribution (LGPL-2.1-or-later, or GPL when built with GPL components). | External tool; see the installed build's licence. |
+
 Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md`.
