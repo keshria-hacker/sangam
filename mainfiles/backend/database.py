@@ -739,6 +739,11 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
 def reset_engine_for_testing():
     """Reset the engine for testing (creates new engine with current settings)."""
     global _engine
+    # The next engine may point at a different database; FTS existence
+    # was verified against the old one, so searches must fall back to
+    # LIKE until ensure_perf_indexes runs against the new database.
+    for key in _fts_ready:
+        _set_fts_ready(key, False)
     if _engine is not None:
         import asyncio
         try:

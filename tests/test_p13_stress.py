@@ -400,6 +400,9 @@ def test_file_write_is_atomic_on_failure(tmp_path, monkeypatch):
         raise OSError("No space left on device")
 
     monkeypatch.setattr(os, "replace", disk_full)
+    # Different bytes: P15-AUTO-AGENT makes a same-bytes rewrite a
+    # recognised no-op, which would never reach os.replace.
+    definition["nodes"][0]["config"]["content"] = "replacement-2"
     _outputs, results, error = asyncio.run(
         execute_definition(definition, {}))
     assert error and results["w"]["status"] == "failed"
