@@ -57,7 +57,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     # shared/tweaks.js. The drift test pins the two sides.
     "surfaceTweaks": {"type": "string", "default": "{}"},
     "theme": {"type": "select", "default": "light",
-              "options": ["dark", "light", "system", "contrast", "oled"]},
+              "options": ["light", "dark", "system", "contrast", "oled"]},  # P9 paper-first, mirrors settings_schema.js
     "density": {"type": "select", "default": "comfortable",
                 "options": ["comfortable", "compact", "roomy"]},
     "accentColor": {"type": "select", "default": "amber",

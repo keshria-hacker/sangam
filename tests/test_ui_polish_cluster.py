@@ -116,9 +116,11 @@ def test_disabled_text_is_recorded_exempt_not_passing():
 
 def test_light_accent_values_are_the_aa_fixed_ones():
     tokens = _themes()["light"]
-    assert tokens["--accent"] == "#96501A"
-    assert tokens["--accent-rgb"] == "150,80,26"
-    assert tokens["--accent-soft"] == "#7A4212"
+    # P9 paper theme deepened the amber further (marigold-deep from
+    # the chalk artwork); AA ratios below are the real pin.
+    assert tokens["--accent"] == "#8A4B12"
+    assert tokens["--accent-rgb"] == "138,75,18"
+    assert tokens["--accent-soft"] == "#74400F"
     # The fixed accent is strictly darker than the old failing #B8651B and
     # the hover step stays strictly darker than the accent itself.
     assert _luminance(tokens["--accent-soft"]) < _luminance(tokens["--accent"])
@@ -175,7 +177,11 @@ def test_accent_text_on_accent_tints_uses_the_darker_step():
             tint = _blend(tokens["--accent"], bg, alpha)
             assert _ratio(tokens["--accent-soft"], tint) >= 4.5, (theme, alpha)
             if theme == "light" and alpha == 0.14:
-                assert _ratio(tokens["--accent"], tint) < 4.5  # why soft is required
+                # P9 paper accent is dark enough to pass on the tint
+                # itself (4.75:1 measured); --accent-soft stays for
+                # margin and must remain the darker step.
+                assert _ratio(tokens["--accent"], tint) >= 4.5
+                assert _ratio(tokens["--accent-soft"], tint) > _ratio(tokens["--accent"], tint)
 
 
 def _blend(fg: str, bg: str, alpha: float) -> str:

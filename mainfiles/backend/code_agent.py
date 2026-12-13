@@ -738,6 +738,13 @@ async def run_agent(task: str, model_id: str, db: Any,
                 str(_skill_field(s, "name", "?")) for s in fired_skills))
 
     tools_executed = 0
+    # P10 milestone fix: tools already used in this run stay offered
+    # on later turns (stickiness). Per-turn relevance re-ranking can
+    # otherwise drop the very tool the model is mid-workflow with
+    # (new note tools crowded out read_file after one read), which
+    # also starved the loop-trip guardrail of the repeated calls it
+    # exists to catch.
+    _used_tools: list[str] = []
     # Price the run from the provider price table when no explicit
     # flat rate was given. Before this, no production caller passed a
     # price, so every saved agent cost_budget was unenforceable and
@@ -872,6 +879,17 @@ async def run_agent(task: str, model_id: str, db: Any,
                 _selection = {"selected": _selected, "scores": {},
                               "narrowed": False, "fallback": True,
                               "offered": list(allowed_tools)}
+            if _used_tools and _selection.get("narrowed"):
+                _scores_all = _selection.get("scores") or {}
+                for _used in _used_tools:
+                    if _used in allowed_tools and _used not in _selected:
+                        _swappable = [n for n in _selected
+                                      if n not in _used_tools]
+                        if not _swappable:
+                            break
+                        _drop = min(_swappable,
+                                    key=lambda n: _scores_all.get(n, 0.0))
+                        _selected[_selected.index(_drop)] = _used
             tools = core.registry.schemas(_selected)
             core.begin_turn(allowed_tools, selected=_selected)
             if _selection.get("narrowed"):
@@ -1153,6 +1171,8 @@ async def run_agent(task: str, model_id: str, db: Any,
                                     content=json.dumps(result), tool_name=fname)
                     _tool_reply(result)
                     tools_executed += 1
+                    if fname not in _used_tools:
+                        _used_tools.append(fname)
                     continue
                 if fname == "diary_write":
                     if diary_writer is None:
@@ -1187,6 +1207,8 @@ async def run_agent(task: str, model_id: str, db: Any,
                                     content=json.dumps(result), tool_name=fname)
                     _tool_reply(result)
                     tools_executed += 1
+                    if fname not in _used_tools:
+                        _used_tools.append(fname)
                     continue
                 # ask_user: park on the approval gate; the answer rides
                 # back as the decision's edited_instruction (or reason).
@@ -1246,6 +1268,8 @@ async def run_agent(task: str, model_id: str, db: Any,
                                 content=json.dumps(result), tool_name=fname)
                 _tool_reply(result)
                 tools_executed += 1
+                if fname not in _used_tools:
+                    _used_tools.append(fname)
                 continue
             # Loop detection (P3-3 circuit breaker): 5 identical
             # consecutive calls stop the run and ask the user — never
@@ -1556,6 +1580,8 @@ async def run_agent(task: str, model_id: str, db: Any,
                         logger.warning("tool-call journal complete failed for %s",
                                        journal_entry_key, exc_info=True)
             tools_executed += 1
+            if fname not in _used_tools:
+                _used_tools.append(fname)
             if fname in ("write_file", "edit_file") and result.get("ok"):
                 path = fargs.get("path")
                 if isinstance(path, str) and path:

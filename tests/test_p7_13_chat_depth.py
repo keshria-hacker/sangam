@@ -36,7 +36,13 @@ def _api_client(tmp_path, monkeypatch):
             await conn.run_sync(Base.metadata.create_all)
 
     asyncio.run(_create_all())
-    return TestClient(create_app())
+    # Enter the client so its portal loop stays alive between
+    # requests: background-turn pump tasks are scheduled on the
+    # request loop, and a bare TestClient closes that loop after
+    # each request, silently killing the pump (turn stuck queued).
+    client = TestClient(create_app())
+    client.__enter__()
+    return client
 
 
 def _auth(client, username):
