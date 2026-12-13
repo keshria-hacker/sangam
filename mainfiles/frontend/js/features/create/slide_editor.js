@@ -10,6 +10,7 @@
  */
 import { escapeHtml } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 
 const THEMES = {
   paper: { label: 'Paper', bg: '#F3EDE0', ink: '#262019', accent: '#8A4B12' },
@@ -21,6 +22,10 @@ const LAYOUTS = [
   ['title-points', 'Title and points'],
   ['two-columns', 'Two columns'],
   ['picture-right', 'Words and picture'],
+  ['picture-left', 'Picture and words'],
+  ['section', 'New part'],
+  ['quote', 'Quote'],
+  ['comparison', 'Compare two ways'],
   ['big-words', 'Big words'],
   ['blank', 'Blank'],
 ];
@@ -46,6 +51,27 @@ function layoutBlocks(layout, title = '', points = '') {
   if (layout === 'picture-right') {
     return [textBlock(6, 6, 88, 14, title || 'Title', 32, true),
       textBlock(6, 26, 52, 64, points, 20)];
+  }
+  if (layout === 'picture-left') {
+    return [textBlock(6, 6, 88, 14, title || 'Title', 32, true),
+      textBlock(42, 26, 52, 64, points, 20)];
+  }
+  if (layout === 'section') {
+    return [{ id: nextId('b'), kind: 'shape', shape: 'rect', x: 0, y: 38,
+      w: 100, h: 24, fill: '#8A4B12' },
+    { ...textBlock(8, 43, 84, 16, title || 'Next part', 40, true, 'center'), color: '#FFF7E8' }];
+  }
+  if (layout === 'quote') {
+    return [textBlock(12, 26, 76, 36,
+      points || '“A line worth remembering.”', 32, false, 'center'),
+    textBlock(20, 66, 60, 10, title || '— Who said it', 18, false, 'center')];
+  }
+  if (layout === 'comparison') {
+    return [textBlock(6, 6, 88, 14, title || 'Compare', 32, true),
+      textBlock(6, 24, 42, 10, 'This way', 22, true),
+      textBlock(6, 36, 42, 54, points, 20),
+      textBlock(52, 24, 42, 10, 'That way', 22, true),
+      textBlock(52, 36, 42, 54, '', 20)];
   }
   if (layout === 'big-words') return [textBlock(10, 30, 80, 40, title || 'One big idea', 54, true, 'center')];
   if (layout === 'blank') return [];
@@ -127,6 +153,11 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         <span class="slide-toolbar-sep" aria-hidden="true"></span>
         <button type="button" class="btn-secondary btn-sm" data-act="add-text" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-font" aria-hidden="true"></i> Add text</button>
         <button type="button" class="btn-secondary btn-sm" data-act="add-picture" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-image" aria-hidden="true"></i> Add picture</button>
+        <label class="settings-hint">Sangam artwork
+          <select class="provider-key-input" data-artwork-picker ${readOnly ? 'disabled' : ''}>
+            ${ARTWORK.map((a) => `<option value="${a.id}">${escapeHtml(a.label)}</option>`).join('')}
+          </select></label>
+        <button type="button" class="btn-secondary btn-sm" data-act="add-artwork" ${readOnly ? 'disabled' : ''}>Add artwork</button>
         <label class="settings-hint">Shape
           <select class="provider-key-input" data-shape-picker ${readOnly ? 'disabled' : ''}>
             <option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="line">Line</option>
@@ -382,10 +413,45 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       } else if (act === 'add-picture') {
         container.querySelector('[data-picture-file]').click();
         return;
+      } else if (act === 'add-artwork') {
+        addArtwork(container.querySelector('[data-artwork-picker]').value);
+        return;
       }
       render(); emit();
     });
   });
+
+  async function addArtwork(id) {
+    const art = ARTWORK.find((a) => a.id === id);
+    if (!art) return;
+    try {
+      // Same-origin Sangam artwork, stored in the deck as a picture so
+      // PowerPoint/PDF exports embed it like an uploaded photo.
+      const width = art.widths.includes(768) ? 768 : art.widths[0];
+      const res = await fetch(artworkUrl(id, width));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const url = URL.createObjectURL(await res.blob());
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width; canvas.height = img.height;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        const block = { id: nextId('b'), kind: 'image', x: 58, y: 18,
+          w: 36, h: 56, src: canvas.toDataURL('image/jpeg', 0.85),
+          alt: art.label };
+        slide().blocks.push(block); selectedId = block.id;
+        render(); emit();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        showToast({ type: 'error', title: 'That artwork could not be read' });
+      };
+      img.src = url;
+    } catch {
+      showToast({ type: 'error', title: 'That artwork could not be added' });
+    }
+  }
 
   container.querySelector('[data-picture-file]').addEventListener('change', (event) => {
     const file = event.target.files?.[0];

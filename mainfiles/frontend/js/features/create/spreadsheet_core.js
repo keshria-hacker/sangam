@@ -50,8 +50,44 @@ export function makeRef(row, col) {
 }
 
 function emptySheet(name = 'Sheet1') {
-  return { name, cells: {}, col_widths: {}, rows: 50, cols: 12 };
+  return { name, cells: {}, col_widths: {}, rows: 50, cols: 12,
+    freeze_rows: 0, freeze_cols: 0, charts: [] };
 }
+
+export const CHART_KINDS = ['bar', 'line', 'pie'];
+
+export function cleanRange(text) {
+  const [start, end] = String(text || '').trim().split(':');
+  try {
+    const a = parseRef(start);
+    const b = end ? parseRef(end) : a;
+    if (Math.min(a.row, b.row) < 1 || Math.max(a.row, b.row) > MAX_ROWS
+      || Math.min(a.col, b.col) < 1 || Math.max(a.col, b.col) > MAX_COLS) return null;
+    return `${makeRef(Math.min(a.row, b.row), Math.min(a.col, b.col))}:${
+      makeRef(Math.max(a.row, b.row), Math.max(a.col, b.col))}`;
+  } catch { return null; }
+}
+
+function cleanCharts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const charts = [];
+  raw.slice(0, 12).forEach((item, i) => {
+    if (!item || !CHART_KINDS.includes(item.kind)) return;
+    const range = cleanRange(item.range);
+    if (!range) return;
+    let id = String(item.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)
+      || `chart${i + 1}`;
+    while (seen.has(id)) id = `${id}x`;
+    seen.add(id);
+    charts.push({ id, kind: item.kind,
+      title: String(item.title || '').slice(0, 80), range });
+  });
+  return charts;
+}
+
+const cleanFreeze = (v) => (Number.isInteger(v)
+  ? Math.max(0, Math.min(50, v)) : 0);
 
 function cleanName(name, fallback) {
   const text = String(name || '').replace(/[[\]:*?/\\]/g, ' ').trim().slice(0, 31);
@@ -94,6 +130,9 @@ export function normalizeWorkbook(data) {
       name, cells, col_widths: widths,
       rows: Math.max(50, Math.min(MAX_ROWS, raw?.rows || 50), maxRow),
       cols: Math.max(12, Math.min(MAX_COLS, raw?.cols || 12), maxCol),
+      freeze_rows: cleanFreeze(raw?.freeze_rows),
+      freeze_cols: cleanFreeze(raw?.freeze_cols),
+      charts: cleanCharts(raw?.charts),
     };
   });
   const active = Number.isInteger(data.active) ? data.active : 0;
@@ -402,13 +441,22 @@ class Evaluator {
     if (op === '&') return guard(valueToText(left) + valueToText(right));
     if (['=', '<>', '<', '<=', '>', '>='].includes(op)) {
       let a; let b;
-      if (typeof left === 'string' && typeof right === 'string') {
-        a = left.toLowerCase(); b = right.toLowerCase();
-      } else if (left instanceof Date && right instanceof Date) {
-        a = left.getTime(); b = right.getTime();
-      } else if (typeof left === 'boolean' || typeof right === 'boolean') {
-        a = toBool(left); b = toBool(right);
-      } else { a = toNumber(left); b = toNumber(right); }
+      let l = left; let r = right;
+      if (l === null || l === undefined) l = typeof r === 'string' ? '' : 0;
+      if (r === null || r === undefined) r = typeof l === 'string' ? '' : 0;
+      if ((typeof l === 'string') !== (typeof r === 'string')
+        && typeof l !== 'boolean' && typeof r !== 'boolean') {
+        a = typeof l === 'string' ? 1 : 0;
+        b = typeof r === 'string' ? 1 : 0;
+        if (op === '=') return false;
+        if (op === '<>') return true;
+      } else if (typeof l === 'string' && typeof r === 'string') {
+        a = l.toLowerCase(); b = r.toLowerCase();
+      } else if (l instanceof Date && r instanceof Date) {
+        a = l.getTime(); b = r.getTime();
+      } else if (typeof l === 'boolean' || typeof r === 'boolean') {
+        a = toBool(l); b = toBool(r);
+      } else { a = toNumber(l); b = toNumber(r); }
       return { '=': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[op];
     }
     const day = 86400000;
@@ -659,6 +707,27 @@ function structural(wb, sheetIdx, opts) {
     if (spot) widths[colToLetters(spot.col)] = px;
   }
   sheet.col_widths = widths;
+  sheet.charts = (sheet.charts || []).flatMap((chart) => {
+    const [start, end] = chart.range.split(':');
+    const a = parseRef(start); const b = parseRef(end || start);
+    const ma = moved(a.row, a.col); const mb = moved(b.row, b.col);
+    if (!ma && !mb) return [];
+    let rowsKept = [ma?.row, mb?.row].filter((v) => v !== undefined);
+    let colsKept = [ma?.col, mb?.col].filter((v) => v !== undefined);
+    if (opts.deleteRow && a.row < opts.deleteRow && opts.deleteRow < b.row) {
+      rowsKept = [a.row, b.row - 1];
+    }
+    if (opts.deleteCol && a.col < opts.deleteCol && opts.deleteCol < b.col) {
+      colsKept = [a.col, b.col - 1];
+    }
+    return [{ ...chart, range: `${makeRef(Math.min(...rowsKept),
+      Math.min(...colsKept))}:${makeRef(Math.max(...rowsKept),
+      Math.max(...colsKept))}` }];
+  });
+  if (opts.insertRow && opts.insertRow <= sheet.freeze_rows) sheet.freeze_rows += 1;
+  if (opts.insertCol && opts.insertCol <= sheet.freeze_cols) sheet.freeze_cols += 1;
+  if (opts.deleteRow && opts.deleteRow <= sheet.freeze_rows) sheet.freeze_rows -= 1;
+  if (opts.deleteCol && opts.deleteCol <= sheet.freeze_cols) sheet.freeze_cols -= 1;
   if (opts.insertRow) sheet.rows = Math.min(MAX_ROWS, sheet.rows + 1);
   if (opts.insertCol) sheet.cols = Math.min(MAX_COLS, sheet.cols + 1);
   return normalizeWorkbook(book);
@@ -699,4 +768,262 @@ export function fillRange(wb, sheetIdx, sourceRef, targetRange) {
     }
   }
   return normalizeWorkbook(book);
+}
+
+// ------------------------------------------------------ charts/sort (P11)
+/** Labels + numbers a chart draws, read live from its range (mirrors
+ * backend chart_data): labels in the first column, numbers in the last,
+ * a heading row is skipped and names the chart when it has no title. */
+export function chartData(wb, sheetIdx, chart) {
+  const book = normalizeWorkbook(wb);
+  const range = cleanRange(chart?.range);
+  if (!range || !CHART_KINDS.includes(chart?.kind)) {
+    throw new Error('That chart is not readable.');
+  }
+  const [start, end] = range.split(':');
+  const a = parseRef(start); const b = parseRef(end);
+  const values = evaluateWorkbook(book)[sheetIdx];
+  let title = String(chart.title || '');
+  const labels = []; const numbers = [];
+  for (let row = a.row; row <= b.row; row += 1) {
+    const label = b.col > a.col
+      ? valueToText(values[makeRef(row, a.col)]) : String(row - a.row + 1);
+    const value = values[makeRef(row, b.col)];
+    if (row === a.row && typeof value !== 'number') {
+      if (!title) title = valueToText(value) || label;
+      continue;
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      labels.push(label || String(labels.length + 1));
+      numbers.push(value);
+    }
+    if (numbers.length >= 100) break;
+  }
+  return { id: chart.id || '', kind: chart.kind, title: title || 'Chart',
+    range, labels, values: numbers };
+}
+
+const CHART_COLOURS = ['#8A4B12', '#2E6B4F', '#33526B', '#9C3B2E', '#6B5B95',
+  '#B07D2B', '#3E7C7B', '#7A4A6B', '#556B2F', '#A0522D'];
+const escSvg = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const shortLabel = (t) => (String(t).length > 14
+  ? `${String(t).slice(0, 13)}…` : String(t));
+
+/** A calm paper-toned SVG for a chart — used in the grid, the print
+ * view and the HTML export. Pure string building, labels escaped. */
+export function chartSvg(data, { width = 560, height = 300 } = {}) {
+  const { kind, title, labels } = data;
+  let { values } = data;
+  let names = labels;
+  if (kind === 'pie') {
+    const kept = values.map((v, i) => [v, labels[i]]).filter(([v]) => v > 0);
+    values = kept.map(([v]) => v);
+    names = kept.map(([, l]) => l);
+  }
+  const head = `<svg viewBox="0 0 ${width} ${height}" role="img" `
+    + `aria-label="${escSvg(title)} chart" xmlns="http://www.w3.org/2000/svg" `
+    + 'style="max-width:100%;height:auto;background:#FBF7EE;border:1px solid #E3D9C6;border-radius:10px">';
+  const titleSvg = `<text x="${width / 2}" y="24" text-anchor="middle" `
+    + `font-size="15" font-weight="600" fill="#262019">${escSvg(title)}</text>`;
+  if (!values.length) {
+    return `${head}${titleSvg}<text x="${width / 2}" y="${height / 2}" `
+      + 'text-anchor="middle" font-size="13" fill="#6B5D4F">'
+      + 'Add numbers in the chart range and it will draw itself.</text></svg>';
+  }
+  if (kind === 'pie') {
+    const total = values.reduce((x, y) => x + y, 0);
+    const cx = width * 0.36; const cy = height / 2 + 12;
+    const r = Math.min(width, height) * 0.34;
+    let angle = -Math.PI / 2; let slices = ''; let legend = '';
+    values.forEach((v, i) => {
+      const sweep = (v / total) * Math.PI * 2;
+      const x1 = cx + r * Math.cos(angle); const y1 = cy + r * Math.sin(angle);
+      angle += sweep;
+      const x2 = cx + r * Math.cos(angle); const y2 = cy + r * Math.sin(angle);
+      const colour = CHART_COLOURS[i % CHART_COLOURS.length];
+      slices += values.length === 1
+        ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${colour}"/>`
+        : `<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} `
+          + `A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" `
+          + `fill="${colour}" stroke="#FBF7EE" stroke-width="2"/>`;
+      const ly = 52 + i * 20;
+      if (ly < height - 8) {
+        legend += `<rect x="${width * 0.66}" y="${ly - 10}" width="11" height="11" fill="${colour}"/>`
+          + `<text x="${width * 0.66 + 17}" y="${ly}" font-size="12" fill="#262019">`
+          + `${escSvg(shortLabel(names[i]))} — ${formatValue(v, 'number')} `
+          + `(${((v / total) * 100).toFixed(1)}%)</text>`;
+      }
+    });
+    return `${head}${titleSvg}${slices}${legend}</svg>`;
+  }
+  const left = 56; const right = width - 16;
+  const top = 42; const bottom = height - 42;
+  const max = Math.max(...values, 0); const min = Math.min(...values, 0);
+  const span = (max - min) || 1;
+  const y = (v) => bottom - ((v - min) / span) * (bottom - top);
+  let body = `<line x1="${left}" y1="${y(0)}" x2="${right}" y2="${y(0)}" stroke="#B9A888"/>`
+    + `<text x="${left - 6}" y="${y(max) + 4}" text-anchor="end" font-size="11" fill="#6B5D4F">${escSvg(formatValue(max, 'number'))}</text>`
+    + (min < 0 ? `<text x="${left - 6}" y="${y(min) + 4}" text-anchor="end" font-size="11" fill="#6B5D4F">${escSvg(formatValue(min, 'number'))}</text>` : '');
+  const step = (right - left) / values.length;
+  if (kind === 'bar') {
+    values.forEach((v, i) => {
+      const bw = Math.min(56, step * 0.62);
+      const x = left + step * i + (step - bw) / 2;
+      body += `<rect x="${x.toFixed(1)}" y="${Math.min(y(v), y(0)).toFixed(1)}" `
+        + `width="${bw.toFixed(1)}" height="${Math.abs(y(0) - y(v)).toFixed(1)}" `
+        + `fill="${CHART_COLOURS[i % CHART_COLOURS.length]}" rx="3"/>`;
+    });
+  } else {
+    const pts = values.map((v, i) => `${(left + step * (i + 0.5)).toFixed(1)},${y(v).toFixed(1)}`);
+    body += `<polyline points="${pts.join(' ')}" fill="none" stroke="#8A4B12" stroke-width="2.5"/>`
+      + pts.map((p) => `<circle cx="${p.split(',')[0]}" cy="${p.split(',')[1]}" r="3.5" fill="#8A4B12"/>`).join('');
+  }
+  const every = Math.ceil(values.length / 12);
+  values.forEach((v, i) => {
+    if (i % every !== 0) return;
+    body += `<text x="${(left + step * (i + 0.5)).toFixed(1)}" y="${bottom + 18}" `
+      + `text-anchor="middle" font-size="11" fill="#6B5D4F">${escSvg(shortLabel(names[i]))}</text>`;
+  });
+  return `${head}${titleSvg}${body}</svg>`;
+}
+
+function sortKeyOf(value) {
+  if (typeof value === 'boolean') return [2, value ? 1 : 0, ''];
+  if (typeof value === 'number') return [0, value, ''];
+  if (value instanceof Date) return [0, value.getTime(), ''];
+  return [1, 0, valueToText(value).toLowerCase()];
+}
+
+/** Sort a range's rows by one column (mirrors backend sort_range):
+ * formulas referencing moved cells follow them, blanks stay last. */
+export function sortRange(wb, sheetIdx, rangeText, keyCol,
+  { descending = false, hasHeader = true } = {}) {
+  const book = normalizeWorkbook(JSON.parse(JSON.stringify(wb)));
+  const sheet = book.sheets[sheetIdx];
+  const range = cleanRange(rangeText);
+  if (!range) throw new Error('That sort range is outside the sheet.');
+  const [start, end] = range.split(':');
+  const a = parseRef(start); const b = parseRef(end);
+  if (keyCol < a.col || keyCol > b.col) {
+    throw new Error('Sort by a column inside the selection.');
+  }
+  const first = hasHeader ? a.row + 1 : a.row;
+  if (b.row - first < 1) return book;
+  const values = evaluateWorkbook(book)[sheetIdx];
+  const isBlank = (row) => {
+    const v = values[makeRef(row, keyCol)];
+    return v === null || v === undefined || v === '';
+  };
+  const rows = [];
+  for (let r = first; r <= b.row; r += 1) rows.push(r);
+  const ordered = [...rows].sort((x, y) => {
+    if (isBlank(x) !== isBlank(y)) return isBlank(x) ? 1 : -1;
+    const kx = sortKeyOf(values[makeRef(x, keyCol)]);
+    const ky = sortKeyOf(values[makeRef(y, keyCol)]);
+    for (let i = 0; i < 3; i += 1) {
+      if (kx[i] < ky[i]) return -1;
+      if (kx[i] > ky[i]) return 1;
+    }
+    return x - y;
+  });
+  const finalOrder = descending
+    ? [...ordered.filter((r) => !isBlank(r)).reverse(),
+      ...ordered.filter(isBlank)]
+    : ordered;
+  const rowMap = new Map(finalOrder.map((old, i) => [old, first + i]));
+  if (rows.every((r) => rowMap.get(r) === r)) return book;
+  const movedCells = {};
+  rows.forEach((old) => {
+    for (let col = a.col; col <= b.col; col += 1) {
+      const cell = sheet.cells[makeRef(old, col)];
+      delete sheet.cells[makeRef(old, col)];
+      if (cell) movedCells[makeRef(rowMap.get(old), col)] = cell;
+    }
+  });
+  Object.assign(sheet.cells, movedCells);
+  const follow = (ref) => {
+    const m = REF_RE.exec(ref);
+    const row = Number(m[4]); const col = lettersToCol(m[2]);
+    return rowMap.has(row) && col >= a.col && col <= b.col
+      ? `${m[1]}${m[2]}${m[3]}${rowMap.get(row)}` : ref;
+  };
+  const pattern = /"(?:[^"]|"")*"|'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!|(\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})|(\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()/g;
+  Object.values(sheet.cells).forEach((cell) => {
+    if (!cell.v.startsWith('=')) return;
+    cell.v = cell.v.replace(pattern, (whole, span, ref) => {
+      if (span) {
+        const [x, y] = span.split(':');
+        const pa = parseRef(x); const pb = parseRef(y);
+        if (pa.col >= a.col && pb.col <= b.col
+          && rowMap.has(pa.row) && rowMap.has(pb.row)) {
+          const lo = Math.min(rowMap.get(pa.row), rowMap.get(pb.row));
+          const hi = Math.max(rowMap.get(pa.row), rowMap.get(pb.row));
+          if (hi - lo === Math.abs(pb.row - pa.row)) return span;
+        }
+        return `${follow(x)}:${follow(y)}`;
+      }
+      return ref ? follow(ref) : whole;
+    });
+  });
+  return normalizeWorkbook(book);
+}
+
+/** Ready-made sheets (mirrors backend spreadsheet_template). */
+export function sheetTemplate(name) {
+  const build = (sheetName, rows, widths, charts = []) => {
+    const cells = {};
+    rows.forEach((row, r) => row.forEach((value, c) => {
+      if (value === null || value === undefined || value === '') return;
+      if (Array.isArray(value)) {
+        cells[makeRef(r + 1, c + 1)] = { v: String(value[0]), fmt: value[1] };
+      } else cells[makeRef(r + 1, c + 1)] = { v: String(value) };
+    }));
+    return normalizeWorkbook({ sangam_sheet: 1, sheets: [{
+      name: sheetName, cells, col_widths: widths,
+      rows: Math.max(50, rows.length + 10),
+      cols: Math.max(12, ...rows.map((r) => r.length)),
+      freeze_rows: 1, freeze_cols: 0, charts }] });
+  };
+  if (name === 'budget') {
+    return build('Monthly budget', [
+      ['Item', 'Amount (₹)', 'Notes'], ['Rent / home'], ['Food'], ['Travel'],
+      ['Bills (phone, light, water)'], ['Study / work'], ['Savings'], ['Other'],
+      ['Total', ['=SUM(B2:B8)', 'currency']],
+    ], { A: 240, B: 140, C: 220 },
+    [{ id: 'budget-chart', kind: 'pie', title: 'Where the money goes', range: 'A1:B8' }]);
+  }
+  if (name === 'marks') {
+    const rows = [['Student', 'Maths', 'Science', 'English', 'Total',
+      'Average %', 'Grade']];
+    for (let i = 2; i <= 11; i += 1) {
+      rows.push([`Student ${i - 1}`, '', '', '',
+        `=IF(COUNT(B${i}:D${i})=0,"",SUM(B${i}:D${i}))`,
+        [`=IF(COUNT(B${i}:D${i})=0,"",E${i}/3)`, 'number'],
+        `=IF(F${i}="","",IF(F${i}>=90,"A",IF(F${i}>=75,"B",IF(F${i}>=60,"C",IF(F${i}>=40,"D","Needs work")))))`]);
+    }
+    rows.push(['Class average', '=IFERROR(AVERAGE(B2:B11),"")',
+      '=IFERROR(AVERAGE(C2:C11),"")', '=IFERROR(AVERAGE(D2:D11),"")',
+      '=IFERROR(AVERAGE(E2:E11),"")',
+      ['=IFERROR(AVERAGE(F2:F11),"")', 'number'], '']);
+    return build('Marks sheet', rows,
+      { A: 200, B: 100, C: 100, D: 100, E: 100, F: 100, G: 130 },
+      [{ id: 'marks-chart', kind: 'bar', title: 'Total marks', range: 'A1:E11' }]);
+  }
+  if (name === 'inventory') {
+    const rows = [['Item', 'Quantity', 'Price each (₹)', 'Value (₹)',
+      'Stock note']];
+    const items = ['Notebook', 'Pen', 'Rice (kg)', 'Oil (litre)', 'Soap',
+      '', '', '', '', ''];
+    items.forEach((item, idx) => {
+      const i = idx + 2;
+      rows.push([item, '', ['', 'currency'],
+        [`=IF(OR(B${i}="",C${i}=""),"",B${i}*C${i})`, 'currency'],
+        `=IF(B${i}="","",IF(B${i}<=5,"Order soon","OK"))`]);
+    });
+    rows.push(['Total value', '', '', ['=SUM(D2:D11)', 'currency'], '']);
+    return build('Inventory', rows,
+      { A: 220, B: 110, C: 140, D: 140, E: 130 });
+  }
+  throw new Error('Choose a template: budget, marks or inventory.');
 }

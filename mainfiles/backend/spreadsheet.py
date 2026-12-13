@@ -1,9 +1,13 @@
-"""spreadsheet.py — P10-SHEET: spreadsheet grid + formulas, no AI needed.
+"""spreadsheet.py — P10-SHEET + P11-OFFICE: grid, formulas, charts.
 
 A sheet artifact's content is either legacy CSV text (Phase 9) or a JSON
 workbook: {"sangam_sheet": 1, "active": 0, "sheets": [{"name", "cells":
 {"A1": {"v": raw, "fmt": optional}}, "col_widths": {"A": px},
-"rows", "cols"}]}. Raw cell text starting with "=" is a formula.
+"rows", "cols", "freeze_rows", "freeze_cols",
+"charts": [{"id", "kind": "bar|line|pie", "title", "range": "A1:B6"}]}]}.
+Raw cell text starting with "=" is a formula. Charts read their range
+live (labels in the first column, numbers in the next), so editing the
+numbers redraws the chart in the app, the PDF and the Excel export.
 
 Formulas are parsed by a small hand-written tokenizer + recursive-descent
 parser and evaluated against the workbook — arbitrary code is never run
@@ -46,6 +50,10 @@ MAX_XLSX_UNCOMPRESSED = 50 * 1024 * 1024
 DEFAULT_ROWS = 50
 DEFAULT_COLS = 12
 DEFAULT_COL_WIDTH = 120
+CHART_KINDS = ("bar", "line", "pie")
+MAX_CHARTS_PER_SHEET = 12
+MAX_CHART_POINTS = 100
+MAX_FREEZE = 50
 
 _REF_RE = re.compile(r"^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -93,7 +101,56 @@ def make_ref(row: int, col: int) -> str:
 # -------------------------------------------------------------------- model
 def _empty_sheet(name: str = "Sheet1") -> dict:
     return {"name": name, "cells": {}, "col_widths": {},
-            "rows": DEFAULT_ROWS, "cols": DEFAULT_COLS}
+            "rows": DEFAULT_ROWS, "cols": DEFAULT_COLS,
+            "freeze_rows": 0, "freeze_cols": 0, "charts": []}
+
+
+def _clean_range(text: object) -> str | None:
+    """'b6:a1' -> 'A1:B6'; None when not a range inside the sheet."""
+    start, sep, end = str(text or "").strip().partition(":")
+    try:
+        r1, c1 = parse_ref(start)
+        r2, c2 = parse_ref(end) if sep else (r1, c1)
+    except SpreadsheetError:
+        return None
+    if not (min(r1, r2) >= 1 and max(r1, r2) <= MAX_ROWS
+            and min(c1, c2) >= 1 and max(c1, c2) <= MAX_COLS):
+        return None
+    return (f"{make_ref(min(r1, r2), min(c1, c2))}:"
+            f"{make_ref(max(r1, r2), max(c1, c2))}")
+
+
+def _clean_charts(raw: object) -> list[dict]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise SpreadsheetError("A sheet in this workbook is malformed.")
+    charts, seen = [], set()
+    for i, item in enumerate(raw[:MAX_CHARTS_PER_SHEET]):
+        if not isinstance(item, dict) or item.get("kind") not in CHART_KINDS:
+            raise SpreadsheetError(
+                "A chart must be a bar, line or pie chart.")
+        rng = _clean_range(item.get("range"))
+        if rng is None:
+            raise SpreadsheetError("A chart points at cells outside the sheet.")
+        cid = re.sub(r"[^A-Za-z0-9_-]", "", str(item.get("id") or ""))[:40] \
+            or f"chart{i + 1}"
+        while cid in seen:
+            cid = f"{cid}x"
+        seen.add(cid)
+        charts.append({"id": cid, "kind": item["kind"],
+                       "title": str(item.get("title") or "")[:80],
+                       "range": rng})
+    if len(raw) > MAX_CHARTS_PER_SHEET:
+        raise SpreadsheetError(
+            f"A sheet can hold at most {MAX_CHARTS_PER_SHEET} charts.")
+    return charts
+
+
+def _clean_freeze(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return max(0, min(MAX_FREEZE, value))
 
 
 def _clean_sheet_name(name: object, fallback: str) -> str:
@@ -162,6 +219,9 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
             "name": name, "cells": cells, "col_widths": widths,
             "rows": max(DEFAULT_ROWS, min(MAX_ROWS, rows, ), max_row),
             "cols": max(DEFAULT_COLS, min(MAX_COLS, cols), max_col),
+            "freeze_rows": _clean_freeze(raw.get("freeze_rows")),
+            "freeze_cols": _clean_freeze(raw.get("freeze_cols")),
+            "charts": _clean_charts(raw.get("charts")),
         })
     active = data.get("active") if isinstance(data.get("active"), int) \
         and not isinstance(data.get("active"), bool) else 0
@@ -572,8 +632,22 @@ class _Evaluator:
 
     @staticmethod
     def compare(op, left, right) -> bool:
+        # An empty cell compares as "" against text and 0 against
+        # numbers, like Excel — so =IF(B2="","",…) works on blanks.
+        if left is None:
+            left = "" if isinstance(right, str) else 0
+        if right is None:
+            right = "" if isinstance(left, str) else 0
         if isinstance(left, str) and isinstance(right, str):
             a, b = left.lower(), right.lower()
+        elif isinstance(left, str) != isinstance(right, str) and not (
+                isinstance(left, bool) or isinstance(right, bool)):
+            # Mixed text/number, like Excel: never equal, numbers sort
+            # before text — so =IF(F2="",…) is false when F2 is 90.
+            rank = lambda v: 1 if isinstance(v, str) else 0  # noqa: E731
+            a, b = rank(left), rank(right)
+            if op in ("=", "<>"):
+                return (a == b) if op == "=" else (a != b)
         elif isinstance(left, date) and isinstance(right, date):
             a, b = left, right
         elif isinstance(left, bool) or isinstance(right, bool):
@@ -811,7 +885,7 @@ def _sheet_at(wb: dict, sheet_idx: int) -> dict:
     return wb["sheets"][sheet_idx]
 
 
-def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR0913 — keyword-only structural options
+def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR0913,PLR0912,PLR0915 — cells, widths, charts, freeze move together
                 insert_col_at=None, delete_row_at=None, delete_col_at=None) -> dict:
     wb = normalize_workbook(copy.deepcopy(wb))
     sheet = _sheet_at(wb, sheet_idx)
@@ -868,6 +942,38 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
         if spot is not None:
             widths[col_to_letters(spot[1])] = px
     sheet["col_widths"] = widths
+    # Charts follow their cells; a chart whose whole range was deleted
+    # goes with it. Freeze lines move with the rows/columns they pin.
+    charts = []
+    for chart in sheet.get("charts", []):
+        start, _, end = chart["range"].partition(":")
+        a = moved(*parse_ref(start))
+        b = moved(*parse_ref(end or start))
+        if a is None and b is None:
+            continue
+        # One end deleted: the range shrinks to the surviving end's line.
+        r1, c1 = parse_ref(start)
+        r2, c2 = parse_ref(end or start)
+        rows_kept = [r for r in (a[0] if a else None, b[0] if b else None)
+                     if r is not None]
+        cols_kept = [c for c in (a[1] if a else None, b[1] if b else None)
+                     if c is not None]
+        if delete_row_at is not None and r1 < delete_row_at < r2:
+            rows_kept = [r1, r2 - 1]
+        if delete_col_at is not None and c1 < delete_col_at < c2:
+            cols_kept = [c1, c2 - 1]
+        charts.append({**chart, "range":
+                       f"{make_ref(min(rows_kept), min(cols_kept))}:"
+                       f"{make_ref(max(rows_kept), max(cols_kept))}"})
+    sheet["charts"] = charts
+    if insert_row_at and insert_row_at <= sheet.get("freeze_rows", 0):
+        sheet["freeze_rows"] += 1
+    if insert_col_at and insert_col_at <= sheet.get("freeze_cols", 0):
+        sheet["freeze_cols"] += 1
+    if delete_row_at and delete_row_at <= sheet.get("freeze_rows", 0):
+        sheet["freeze_rows"] -= 1
+    if delete_col_at and delete_col_at <= sheet.get("freeze_cols", 0):
+        sheet["freeze_cols"] -= 1
     if insert_row_at:
         sheet["rows"] = min(MAX_ROWS, sheet["rows"] + 1)
     if insert_col_at:
@@ -938,6 +1044,232 @@ def fill_range(wb: dict, sheet_idx: int, source_ref: str, target_range: str) -> 
             else:
                 sheet["cells"][make_ref(row, col)] = entry
     return normalize_workbook(wb)
+
+
+# ------------------------------------------------------ charts/sort (P11)
+def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
+    """Labels + numbers a chart draws, read live from its range.
+
+    Two or more columns: first column is the labels, last column the
+    numbers (so a whole marks table charts its Total column; a
+    non-numeric first number cell is a heading and is skipped, and
+    becomes the title when the chart has none). One column: the numbers
+    themselves, labelled 1, 2, 3… Non-numeric values are dropped with
+    their label, never plotted as zero. At most MAX_CHART_POINTS.
+    """
+    wb = normalize_workbook(wb)
+    _sheet_at(wb, sheet_idx)  # validates the index
+    rng = _clean_range(chart.get("range"))
+    if rng is None or chart.get("kind") not in CHART_KINDS:
+        raise SpreadsheetError("That chart is not readable.")
+    start, _, end = rng.partition(":")
+    r1, c1 = parse_ref(start)
+    r2, c2 = parse_ref(end)
+    values = evaluate_workbook(wb)[sheet_idx]
+    title = str(chart.get("title") or "")
+    labels: list[str] = []
+    numbers: list[float] = []
+    for row in range(r1, r2 + 1):
+        if c2 > c1:
+            label = _to_text(values.get(make_ref(row, c1)))
+            value = values.get(make_ref(row, c2))
+        else:
+            label, value = str(row - r1 + 1), values.get(make_ref(row, c1))
+        if row == r1 and not (isinstance(value, (int, float))
+                              and not isinstance(value, bool)):
+            # Heading row: "Item | Amount" — name the chart after it.
+            if not title:
+                title = _to_text(value) or label
+            continue
+        if isinstance(value, (int, float)) and not isinstance(value, bool) \
+                and math.isfinite(value):
+            labels.append(label or str(len(labels) + 1))
+            numbers.append(value)
+        if len(numbers) >= MAX_CHART_POINTS:
+            break
+    return {"id": chart.get("id", ""), "kind": chart["kind"],
+            "title": title or "Chart", "range": rng,
+            "labels": labels, "values": numbers}
+
+
+def _sort_key(value):
+    """Excel-ish order: numbers, then text (case-insensitive), then
+    TRUE/FALSE, blanks always last (handled by the caller)."""
+    if isinstance(value, bool):
+        return (2, int(value), "")
+    if isinstance(value, (int, float)):
+        return (0, float(value), "")
+    if isinstance(value, date):
+        return (0, value.toordinal(), "")
+    return (1, 0, _to_text(value).lower())
+
+
+def sort_range(wb: dict, sheet_idx: int, range_text: str, key_col: int,  # noqa: PLR0913 — the sort's full identity
+               descending: bool = False, has_header: bool = True) -> dict:
+    """Sort the rows of a range by one column's computed values.
+
+    Cells move with their formats. Formula references to moved cells
+    follow them (a marks-sheet Total =SUM(B2:D2) still sums its own
+    row after sorting), including references from outside the range.
+    Blanks stay at the bottom in both directions; equal keys keep
+    their original order.
+    """
+    wb = normalize_workbook(copy.deepcopy(wb))
+    sheet = _sheet_at(wb, sheet_idx)
+    rng = _clean_range(range_text)
+    if rng is None:
+        raise SpreadsheetError("That sort range is outside the sheet.")
+    start, _, end = rng.partition(":")
+    r1, c1 = parse_ref(start)
+    r2, c2 = parse_ref(end)
+    if not c1 <= key_col <= c2:
+        raise SpreadsheetError("Sort by a column inside the selection.")
+    first = r1 + 1 if has_header else r1
+    if r2 - first < 1:
+        return wb
+    values = evaluate_workbook(wb)[sheet_idx]
+    rows = list(range(first, r2 + 1))
+
+    def key(row):
+        value = values.get(make_ref(row, key_col))
+        blank = value is None or value == ""
+        return (blank, _sort_key(value))
+
+    ordered = sorted(rows, key=key, reverse=False)
+    if descending:
+        filled = [r for r in ordered
+                  if values.get(make_ref(r, key_col)) not in (None, "")]
+        blanks = [r for r in ordered if r not in set(filled)]
+        ordered = list(reversed(filled)) + blanks
+    row_map = {old: first + i for i, old in enumerate(ordered)}
+    if all(row_map[r] == r for r in rows):
+        return wb
+    moved = {}
+    for old in rows:
+        for col in range(c1, c2 + 1):
+            cell = sheet["cells"].pop(make_ref(old, col), None)
+            if cell is not None:
+                moved[make_ref(row_map[old], col)] = cell
+    sheet["cells"].update(moved)
+
+    def follow(ref: str) -> str:
+        m = _REF_RE.match(ref)
+        row, col = int(m.group(4)), letters_to_col(m.group(2))
+        if row in row_map and c1 <= col <= c2:
+            return f"{m.group(1)}{m.group(2)}{m.group(3)}{row_map[row]}"
+        return ref
+
+    # Range endpoints (SUM(B2:B9)) map to the span's new ends, which is
+    # the same span — rewriting each end by row_map would invert it when
+    # the sort reverses rows, so spans covering sorted rows stay put.
+    for cell in sheet["cells"].values():
+        if cell["v"].startswith("="):
+            cell["v"] = _rewrite_sort_refs(cell["v"], follow, row_map, c1, c2)
+    return normalize_workbook(wb)
+
+
+def _rewrite_sort_refs(formula: str, follow, row_map: dict,
+                       c1: int, c2: int) -> str:
+    pattern = re.compile(
+        r'"(?:[^"]|"")*"'
+        r"|'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!"
+        r"|(?P<range>\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})"
+        r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()")
+
+    def repl(m: re.Match) -> str:
+        if m.group("range"):
+            a, _, b = m.group("range").partition(":")
+            ra, ca = parse_ref(a)
+            rb, cb = parse_ref(b)
+            if ca >= c1 and cb <= c2 and ra in row_map and rb in row_map:
+                lo, hi = sorted((row_map[ra], row_map[rb]))
+                # A span over sorted rows covers the same rows after.
+                if hi - lo == abs(rb - ra):
+                    return m.group("range")
+            return f"{follow(a)}:{follow(b)}"
+        if m.group("ref"):
+            return follow(m.group("ref"))
+        return m.group(0)
+
+    return pattern.sub(repl, formula)
+
+
+# --------------------------------------------------------- templates (P11)
+def _template_sheet(name, rows, widths, freeze_rows=1, charts=None):
+    cells = {}
+    for r, row in enumerate(rows, 1):
+        for c, value in enumerate(row, 1):
+            if value in (None, ""):
+                continue
+            if isinstance(value, tuple):  # (raw, fmt)
+                cells[make_ref(r, c)] = {"v": str(value[0]), "fmt": value[1]}
+            else:
+                cells[make_ref(r, c)] = {"v": str(value)}
+    sheet = _empty_sheet(name)
+    sheet.update({"cells": cells, "col_widths": widths,
+                  "rows": max(DEFAULT_ROWS, len(rows) + 10),
+                  "cols": max([DEFAULT_COLS, *(len(r) for r in rows)]),
+                  "freeze_rows": freeze_rows, "charts": charts or []})
+    return normalize_workbook({"sangam_sheet": 1, "sheets": [sheet]})
+
+
+def spreadsheet_template(name: str) -> dict:
+    """Ready-made sheets for daily use — plain, editable, no AI."""
+    if name == "budget":
+        rows = [["Item", "Amount (₹)", "Notes"],
+                ["Rent / home", "", ""], ["Food", "", ""],
+                ["Travel", "", ""], ["Bills (phone, light, water)", "", ""],
+                ["Study / work", "", ""], ["Savings", "", ""],
+                ["Other", "", ""],
+                ["Total", ("=SUM(B2:B8)", "currency"), ""]]
+        return _template_sheet(
+            "Monthly budget", rows, {"A": 240, "B": 140, "C": 220},
+            charts=[{"id": "budget-chart", "kind": "pie",
+                     "title": "Where the money goes", "range": "A1:B8"}])
+    if name == "marks":
+        rows = [["Student", "Maths", "Science", "English", "Total",
+                 "Average %", "Grade"]]
+        for i in range(2, 12):
+            rows.append([f"Student {i - 1}", "", "", "",
+                         f"=IF(COUNT(B{i}:D{i})=0,\"\",SUM(B{i}:D{i}))",
+                         (f"=IF(COUNT(B{i}:D{i})=0,\"\",E{i}/3)", "number"),
+                         f"=IF(F{i}=\"\",\"\",IF(F{i}>=90,\"A\","
+                         f"IF(F{i}>=75,\"B\",IF(F{i}>=60,\"C\","
+                         f"IF(F{i}>=40,\"D\",\"Needs work\")))))"])
+        rows.append(["Class average", "=IFERROR(AVERAGE(B2:B11),\"\")",
+                     "=IFERROR(AVERAGE(C2:C11),\"\")",
+                     "=IFERROR(AVERAGE(D2:D11),\"\")",
+                     "=IFERROR(AVERAGE(E2:E11),\"\")",
+                     ("=IFERROR(AVERAGE(F2:F11),\"\")", "number"), ""])
+        return _template_sheet(
+            "Marks sheet", rows,
+            {"A": 200, "B": 100, "C": 100, "D": 100, "E": 100,
+             "F": 100, "G": 130},
+            charts=[{"id": "marks-chart", "kind": "bar",
+                     "title": "Total marks", "range": "A1:E11"}])
+    if name == "inventory":
+        rows = [["Item", "Quantity", "Price each (₹)", "Value (₹)",
+                 "Stock note"]]
+        for i, item in enumerate(
+                ["Notebook", "Pen", "Rice (kg)", "Oil (litre)", "Soap"], 2):
+            rows.append([item, "", ("", "currency"),
+                         (f"=IF(OR(B{i}=\"\",C{i}=\"\"),\"\",B{i}*C{i})",
+                          "currency"),
+                         f"=IF(B{i}=\"\",\"\",IF(B{i}<=5,\"Order soon\",\"OK\"))"])
+        for i in range(7, 12):
+            rows.append(["", "", ("", "currency"),
+                         (f"=IF(OR(B{i}=\"\",C{i}=\"\"),\"\",B{i}*C{i})",
+                          "currency"),
+                         f"=IF(B{i}=\"\",\"\",IF(B{i}<=5,\"Order soon\",\"OK\"))"])
+        rows.append(["Total value", "", "", ("=SUM(D2:D11)", "currency"), ""])
+        return _template_sheet(
+            "Inventory", rows,
+            {"A": 220, "B": 110, "C": 140, "D": 140, "E": 130})
+    raise SpreadsheetError(
+        "Choose a template: budget, marks or inventory.")
+
+
+TEMPLATE_NAMES = ("budget", "marks", "inventory")
 
 
 # ------------------------------------------------------------- import/export
@@ -1022,14 +1354,16 @@ _XLSX_FORMATS = {"currency": "₹#,##0.00", "number": "#,##0.00",
                  "percent": "0.00%", "date": "dd mmm yyyy"}
 
 
-def export_xlsx(wb: dict) -> bytes:
+def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915 — cells, freeze, print setup and charts in one pass
     from openpyxl import Workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
+    from openpyxl.chart import BarChart, LineChart, PieChart, Reference  # noqa: PLC0415
     from openpyxl.styles import Font  # noqa: PLC0415 — same lazy import
 
     wb = normalize_workbook(wb)
+    values_all = evaluate_workbook(wb)
     book = Workbook()
     book.remove(book.active)
-    for sheet in wb["sheets"]:
+    for sheet_idx, sheet in enumerate(wb["sheets"]):
         ws = book.create_sheet(sheet["name"])
         for letters, px in sheet["col_widths"].items():
             ws.column_dimensions[letters].width = max(8, px / 7)
@@ -1045,11 +1379,49 @@ def export_xlsx(wb: dict) -> bytes:
                     target.value = "'" + value
             if fmt in _XLSX_FORMATS:
                 target.number_format = _XLSX_FORMATS[fmt]
-        ws.freeze_panes = "A2"
+        freeze_rows, freeze_cols = sheet["freeze_rows"], sheet["freeze_cols"]
+        if freeze_rows or freeze_cols:
+            ws.freeze_panes = make_ref(freeze_rows + 1, freeze_cols + 1)
         ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.page_setup.orientation = (
+            "landscape" if sheet["cols"] > 6 else "portrait")
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.print_title_rows = "1:1"
+        ws.oddHeader.center.text = sheet["name"]
+        ws.oddFooter.center.text = "Page &P of &N"
         for cell in ws[1]:
             if cell.value not in (None, ""):
                 cell.font = Font(bold=True)
+        # Charts become real Excel charts over the same cells, anchored
+        # below the data so they never cover it.
+        max_row = max((parse_ref(r)[0] for r in sheet["cells"]), default=1)
+        for n, chart in enumerate(sheet["charts"]):
+            data_info = chart_data(wb, sheet_idx, chart)
+            if not data_info["values"]:
+                continue
+            start, _, end = chart["range"].partition(":")
+            r1, c1 = parse_ref(start)
+            r2, c2 = parse_ref(end)
+            first_value = values_all[sheet_idx].get(make_ref(r1, c2))
+            heading = not (isinstance(first_value, (int, float))
+                           and not isinstance(first_value, bool))
+            cls = {"bar": BarChart, "line": LineChart,
+                   "pie": PieChart}[chart["kind"]]
+            xl_chart = cls()
+            xl_chart.title = data_info["title"]
+            xl_chart.style = 2
+            data = Reference(ws, min_col=c2, min_row=r1, max_row=r2)
+            xl_chart.add_data(data, titles_from_data=heading)
+            if c2 > c1:
+                cats = Reference(ws, min_col=c1,
+                                 min_row=r1 + (1 if heading else 0),
+                                 max_row=r2)
+                xl_chart.set_categories(cats)
+            if chart["kind"] != "pie":
+                xl_chart.legend = None
+            ws.add_chart(xl_chart, f"A{max_row + 2 + n * 16}")
     buf = io.BytesIO()
     book.save(buf)
     return buf.getvalue()
@@ -1068,7 +1440,58 @@ def _fmt_from_xlsx(number_format: str) -> str | None:
     return None
 
 
-def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912 — one branch per Excel cell type
+def _charts_from_xlsx(ws) -> list[dict]:
+    """Best-effort chart import: kind + title + the cells it plots.
+
+    openpyxl exposes each series' value/category references as formula
+    strings like "'Sheet1'!$B$2:$B$6". Anything unparseable is skipped
+    — the data itself always imports.
+    """
+    charts = []
+    for raw in getattr(ws, "_charts", []) or []:
+        kind = {"BarChart": "bar", "LineChart": "line",
+                "PieChart": "pie"}.get(type(raw).__name__)
+        if kind is None or not getattr(raw, "series", None):
+            continue
+        series = raw.series[0]
+
+        def ref_of(obj):
+            formula = getattr(getattr(obj, "numRef", None), "f", None) \
+                or getattr(getattr(obj, "strRef", None), "f", None) \
+                or getattr(obj, "f", None)
+            if not formula:
+                return None
+            tail = str(formula).rsplit("!", 1)[-1].replace("$", "")
+            return _clean_range(tail)
+
+        values_ref = ref_of(getattr(series, "val", None))
+        cats_ref = ref_of(getattr(getattr(series, "cat", None), "numRef", None)
+                          or getattr(getattr(series, "cat", None), "strRef", None)
+                          or getattr(series, "cat", None))
+        if values_ref is None:
+            continue
+        if cats_ref:
+            a, _, b = cats_ref.partition(":")
+            _, c1 = parse_ref(a)
+            r1, _ = parse_ref(a)
+            r2, c2 = parse_ref(values_ref.partition(":")[2] or values_ref)
+            rng = f"{make_ref(r1, c1)}:{make_ref(r2, c2)}"
+        else:
+            rng = values_ref
+        title = ""
+        raw_title = getattr(raw, "title", None)
+        try:
+            title = raw_title.tx.rich.p[0].r[0].t or ""
+        except (AttributeError, IndexError, TypeError):
+            title = str(raw_title) if isinstance(raw_title, str) else ""
+        charts.append({"id": f"chart{len(charts) + 1}", "kind": kind,
+                       "title": title[:80], "range": rng})
+        if len(charts) >= MAX_CHARTS_PER_SHEET:
+            break
+    return charts
+
+
+def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch per Excel cell type
     from openpyxl import load_workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
 
     if len(data) > MAX_IMPORT_BYTES:
@@ -1129,9 +1552,17 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912 — one branch per Excel 
             if dim.width:
                 widths[letters.upper()] = int(dim.width * 7)
         sheet = _empty_sheet(_clean_sheet_name(ws.title, "Sheet1"))
+        freeze_rows = freeze_cols = 0
+        if ws.freeze_panes:
+            with contextlib.suppress(SpreadsheetError):
+                fr, fc = parse_ref(str(ws.freeze_panes))
+                freeze_rows, freeze_cols = fr - 1, fc - 1
         sheet.update({"cells": cells, "col_widths": widths,
                       "rows": max(DEFAULT_ROWS, ws.max_row or 0),
-                      "cols": max(DEFAULT_COLS, ws.max_column or 0)})
+                      "cols": max(DEFAULT_COLS, ws.max_column or 0),
+                      "freeze_rows": freeze_rows,
+                      "freeze_cols": freeze_cols,
+                      "charts": _charts_from_xlsx(ws)})
         sheets.append(sheet)
     if not sheets:
         raise SpreadsheetError("That Excel file has no sheets.")

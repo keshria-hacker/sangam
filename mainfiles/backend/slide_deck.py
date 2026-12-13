@@ -35,7 +35,8 @@ MAX_IMAGE_CHARS = 2_500_000  # ~1.8 MB picture, resized in the browser
 MAX_TOTAL_IMAGE_CHARS = 12_000_000  # whole deck, matches export cap
 THEMES = ("paper", "chalk", "plain")
 LAYOUTS = ("title", "title-points", "two-columns", "picture-right",
-           "big-words", "blank")
+           "picture-left", "big-words", "section", "quote",
+           "comparison", "blank")
 _KINDS = ("text", "image", "shape")
 _SHAPES = ("rect", "ellipse", "line")
 _ALIGNS = ("left", "center", "right")
@@ -195,6 +196,26 @@ def layout_blocks(layout: str, title: str = "", points: str = "") -> list[dict]:
     if layout == "picture-right":
         return [_text_block("b1", 6, 6, 88, 14, title or "Title", 32, True),
                 _text_block("b2", 6, 26, 52, 64, points, 20)]
+    if layout == "picture-left":
+        return [_text_block("b1", 6, 6, 88, 14, title or "Title", 32, True),
+                _text_block("b2", 42, 26, 52, 64, points, 20)]
+    if layout == "section":
+        return [{"id": "b1", "kind": "shape", "shape": "rect", "x": 0,
+                 "y": 38, "w": 100, "h": 24, "fill": "#8A4B12"},
+                {**_text_block("b2", 8, 43, 84, 16, title or "Next part",
+                               40, True, "center"), "color": "#FFF7E8"}]
+    if layout == "quote":
+        return [_text_block("b1", 12, 26, 76, 36,
+                            points or "“A line worth remembering.”",
+                            32, False, "center"),
+                _text_block("b2", 20, 66, 60, 10, title or "— Who said it",
+                            18, False, "center")]
+    if layout == "comparison":
+        return [_text_block("b1", 6, 6, 88, 14, title or "Compare", 32, True),
+                _text_block("b2", 6, 24, 42, 10, "This way", 22, True),
+                _text_block("b3", 6, 36, 42, 54, points, 20),
+                _text_block("b4", 52, 24, 42, 10, "That way", 22, True),
+                _text_block("b5", 52, 36, 42, 54, "", 20)]
     if layout == "big-words":
         return [_text_block("b1", 10, 30, 80, 40, title or "One big idea",
                             54, True, "center")]

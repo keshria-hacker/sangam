@@ -28,7 +28,7 @@ import { wireRevisionDiff } from './revision_diff.js';
 import { mountSlideEditor } from './slide_editor.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { mountSpreadsheet } from './spreadsheet.js';
-import { evaluateWorkbook, formatValue, parseWorkbook } from './spreadsheet_core.js';
+import { evaluateWorkbook, formatValue, parseWorkbook, serializeWorkbook, sheetTemplate } from './spreadsheet_core.js';
 
 console.log('[Module] create/hub.js loaded');
 
@@ -129,7 +129,47 @@ const TEMPLATES = [
   {
     name: 'Monthly budget', icon: 'fa-table-cells', type: 'sheet',
     title: 'Monthly budget',
-    content: `Item,Amount,Notes\nRent,,\nFood,,\nTravel,,\nSavings,,\nTotal,=SUM(B2:B5),`,
+    content: serializeWorkbook(sheetTemplate('budget')),
+  },
+  {
+    name: 'Marks sheet', icon: 'fa-graduation-cap', type: 'sheet',
+    title: 'Marks sheet',
+    content: serializeWorkbook(sheetTemplate('marks')),
+  },
+  {
+    name: 'Inventory', icon: 'fa-boxes-stacked', type: 'sheet',
+    title: 'Inventory',
+    content: serializeWorkbook(sheetTemplate('inventory')),
+  },
+  {
+    name: 'Letter', icon: 'fa-envelope', type: 'doc',
+    title: 'Letter',
+    content: `Your name\nYour address\nPhone · Email\n\nDate: ${new Date().toLocaleDateString('en-IN')}\n\nTo,\nName / Office\nAddress\n\nSubject: \n\nRespected Sir/Madam,\n\nI am writing to …\n\nThank you for your time.\n\nYours faithfully,\nYour name`,
+  },
+  {
+    name: 'Leave application', icon: 'fa-calendar-day', type: 'doc',
+    title: 'Leave application',
+    content: `To,\nThe Principal / Manager\nSchool / Office name\n\nDate: ${new Date().toLocaleDateString('en-IN')}\n\nSubject: Application for leave\n\nRespected Sir/Madam,\n\nI request leave from ___ to ___ because ___. I will complete the missed work after I return.\n\nKindly grant me leave for these days.\n\nYours obediently,\nYour name\nClass / Department: \nRoll / ID: `,
+  },
+  {
+    name: 'Notice', icon: 'fa-bullhorn', type: 'doc',
+    title: 'Notice',
+    content: `# NOTICE\n\n**Date:** ${new Date().toLocaleDateString('en-IN')}\n\nAll students / members are informed that …\n\n| What | When | Where |\n|------|------|-------|\n|      |      |       |\n\nFor questions, contact ___.\n\n— Name, Designation`,
+  },
+  {
+    name: 'Resume', icon: 'fa-id-card', type: 'doc',
+    title: 'My resume',
+    content: `# Your name\nCity · Phone · Email\n\n## About me\nTwo lines about what you do well and what work you want.\n\n## Education\n| Course | School / College | Year | Marks |\n|--------|------------------|------|-------|\n|        |                  |      |       |\n\n## Skills\n- \n- \n\n## Experience / Projects\n- **What:** \n  - What you did and the result\n\n## Languages\nHindi, English`,
+  },
+  {
+    name: 'Lesson slides', icon: 'fa-chalkboard-user', type: 'slides',
+    title: 'Lesson',
+    content: `# Lesson title\n- What we will learn today\n\n---\n\n# Remember first\n- Yesterday we learnt…\n\n---\n\n# New idea\n- Point one\n- Point two\n\n---\n\n# Try it yourself\n- Question 1\n- Question 2\n\n---\n\n# Summary\n- The one line to remember`,
+  },
+  {
+    name: 'Project report slides', icon: 'fa-diagram-project', type: 'slides',
+    title: 'Project report',
+    content: `# Project name\n- Your name · Class / Team\n\n---\n\n# The problem\n- What was not working\n\n---\n\n# What we made\n- Main parts\n\n---\n\n# Result\n- What changed, with numbers\n\n---\n\n# Thank you\n- Questions?`,
   },
   {
     name: 'Talk slides', icon: 'fa-person-chalkboard', type: 'slides',
@@ -493,7 +533,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <div class="create-ver-wrap">
             <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-expanded="false" aria-haspopup="menu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
             <div class="create-new-menu hidden" id="ceExportMenu" role="menu" aria-label="Export as">
-              ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)']].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
+              ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
             </div>
           </div>
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
@@ -532,6 +572,23 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <span>Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.</span>
           <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Undo restore</button></div>` : ''}
         ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
+        ${['doc', 'spec'].includes(a.type) ? `
+        <div class="create-ed-tools" role="toolbar" aria-label="Document tools">
+          <button type="button" class="btn-secondary btn-sm" data-doc-insert="heading">Heading</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-insert="bold">Bold</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-insert="list">List</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-insert="table">Insert table</button>
+          <span class="slide-toolbar-sep" aria-hidden="true"></span>
+          <label class="settings-hint">Page
+            <select class="provider-key-input" data-page-size aria-label="Page size">
+              <option value="A4">A4</option><option value="Letter">Letter</option>
+            </select></label>
+          <label class="settings-hint">Margins
+            <select class="provider-key-input" data-page-margin aria-label="Page margins">
+              <option value="18mm">Normal</option><option value="10mm">Narrow</option><option value="25mm">Wide</option>
+            </select></label>
+          <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
+        </div>` : ''}
         ${a.type === 'sheet' ? `
         <div id="ceSheetGrid" class="create-sheet-grid-host"></div>
         <textarea id="ceContent" hidden spellcheck="false"
@@ -683,6 +740,49 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       if (!preview.contains(event.relatedTarget)) doPreview();
     });
     refreshPreview();
+
+    // P11-OFFICE document tools: insert at the cursor, print with the
+    // chosen page setup. Plain markdown in, paper out — no AI needed.
+    wrap.querySelectorAll('[data-doc-insert]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (viewVersion) return;
+        const start = textarea.selectionStart ?? textarea.value.length;
+        const end = textarea.selectionEnd ?? start;
+        const selected = textarea.value.slice(start, end);
+        const kind = btn.dataset.docInsert;
+        const insert = kind === 'heading' ? `## ${selected || 'Heading'}`
+          : kind === 'bold' ? `**${selected || 'bold text'}**`
+            : kind === 'list' ? `- ${selected || 'First point'}\n- Second point`
+              : '| Column 1 | Column 2 | Column 3 |\n|----------|----------|----------|\n|          |          |          |\n|          |          |          |';
+        const before = textarea.value.slice(0, start);
+        const pad = before && !before.endsWith('\n') ? '\n\n' : '';
+        textarea.value = before + pad + insert
+          + textarea.value.slice(end);
+        editing.content = textarea.value;
+        markDirty();
+        doPreview();
+        textarea.focus();
+      });
+    });
+    wrap.querySelector('[data-doc-print]')?.addEventListener('click', () => {
+      refreshPreview();
+      const size = wrap.querySelector('[data-page-size]')?.value || 'A4';
+      const margin = wrap.querySelector('[data-page-margin]')?.value || '18mm';
+      const win = window.open('', '_blank');
+      if (!win) {
+        showToast({ type: 'error', title: 'Print window blocked',
+          message: 'Allow pop-ups for Sangam, or Export as PDF.' });
+        return;
+      }
+      win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">
+        <title>${escapeHtml(a.title || 'Document')}</title><style>
+        body{font-family:Georgia,serif;color:#262019;line-height:1.65;max-width:720px;margin:24px auto;padding:0 16px}
+        table{border-collapse:collapse;width:100%} th,td{border:1px solid #CBBFA5;padding:6px 9px;text-align:left}
+        th{background:#F3EDE0} @page{size:${size};margin:${margin}}
+        @media print{body{margin:0;max-width:none}}
+        </style></head><body>${preview?.innerHTML || ''}<script>window.onload=()=>window.print()<\/script></body></html>`);
+      win.document.close();
+    });
 
     if (a.type === 'sheet') {
       // P10-SHEET: the grid is the editor; it serializes the workbook
