@@ -3347,28 +3347,29 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-13 at Phase 13 close (milestone-verified: suite 6,478
-passed-equivalent / 0 genuine / 112 skipped of 6,590 collected,
-smoke 155 PASS, tabs 406 PASS, fresh-DB 31/31, sweep 14/14+3/3;
-Phase 12 close was suite 6,411 passed-equivalent of 6,523,
-Phase 11 close 6,335 of 6,447, Phase 10 close 6,249 of 6,361)
+2026-12-14 at Phase 16 close (milestone-verified: suite 6,642
+passed-equivalent / 0 genuine / 112 skipped of 6,754 collected,
+reconciled in sections, no single green full run claimed; smoke
+155 PASS, tabs 406 PASS, fresh-DB/Chromium probe 21/21 desktop +
+mobile; Phase 15 close was suite 6,601 passed-equivalent of 6,713,
+Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1306 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1307 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
 (P15-OFFICE +2: document change review/apply) → 1306
-(P16-LEFTOVERS +1: owner-only media delete), 0 stale; `/v1/*`
+(P16-LEFTOVERS +1: owner-only media delete) → 1307
+(P16-CAPABILITY +1: local media-edit capabilities), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **63 Alembic revisions** (single head
-`p15perf1a2b3`), **441 test files** (439 collectable), **155 frontend JS modules**,
-`p15perf1a2b3`), **441 test files** (439 collectable; +1 P16-PERF-STRESS, branch `phase16/perf-stress` unmerged — measured artifact-version/compare wins, 40 MP cap on all local image ops, kb-status threadpool + honest 503, deep-JSON honest errors, SQLite synchronous NORMAL as explicit env opt-in only), **155 frontend JS modules**,
+`p15perf1a2b3`), **446 test files** (444 collectable), **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 135 schema
 settings, 63 agent tools, 45 automation step types (46-entry
-catalogue), 19 artwork images / 64 variants, first-load text wire
-451,191 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
+catalogue), 20 artwork images / 68 variants, first-load text wire
+451,896 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/

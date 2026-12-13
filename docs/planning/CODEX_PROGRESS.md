@@ -6158,3 +6158,71 @@ json_extract agg (corrupt-row 500), composite index (slower),
 cache pragmas (no win). New tests 6 (5 failing-first);
 neighbours 38+41+21 passed; first-load 451,191 B gz unchanged;
 counts 729/4/0. Record: `docs/planning/phase16/P16-PERF-STRESS.md`.
+
+## P16-ART (2026-12-14; `8303341f`)
+
+Tulsi at sandhya (Tulsi plant, lit diya, fireflies; no God figure)
+joins the empty chalk scene set through the responsive artwork
+pipeline: 20 images / 68 variants (320/768/1280/1920 WebP), focal
+low-left, mirrored in frontend + backend chatBackground options
+and poster ARTWORK_IDS, settings search gains tulsi/sandhya.
+Empty scenes stay default (scene-lotus-dawn), Devotional
+secondary, lazy picker/background only, 0 image bytes in first
+load. New tests 4; neighbours 24 + 30 passed. Counts 729/4/0;
+local only.
+
+## P16-AUTO-AGENT (2026-12-14; `295e9445`)
+
+Corrupt state / lost events / poison rows / weak models, each
+pinned failing-first: background workflow executor fails a run
+honestly on corrupt stored definition/input/checkpoint (or deleted
+workflow) instead of leaving it `running` until restart; one
+corrupt event-triggered flow no longer starves the poll, and a
+fire that raises before any run row exists restores the
+fingerprint so the next poll retries; an automation with a
+non-string stored model records its failure and advances instead
+of re-crashing every tick; a weak provider returning no choices /
+parts-shaped content no longer crashes the agent loop. Email
+still has no send tool. Record:
+`docs/planning/phase16/P16-AUTO-AGENT.md`. Counts 729/4/0; local
+only.
+
+## P16-CAPABILITY (2026-12-14; `d4c1bd96`)
+
+Local no-AI video/audio editing via system ffmpeg
+(`backend/local_media_edit.py`, `local_edit` media-job kind,
+`GET /media-edit/capabilities` — routes 1,306 -> 1,307, Media-tab
+plain-language panel, MOV/MKV/FLAC upload). Video trim/join/GIF/
+extract/mute/speed/shrink/poster; audio trim/join/clean
+(not-AI labelled)/even-volume/cut-silence/speed/volume-fade.
+Missing ffmpeg degrades plainly (capabilities note + 422, no fake
+job). Counts 729/4/0; local only.
+
+## Phase 16 COMPLETE (2026-12-14)
+
+All 6 batches merged at `52b43d73` (art `8303341f`, leftovers
+`1ea83958`, ui9 `e4480223`, auto-agent `295e9445`, perf-stress
+`ef04f50e`, capability `d4c1bd96`) + milestone fixes `8e00c983`
+(Font Awesome subset regenerated, fa-spinner stale), `5e4676c1`
+(webhook deep-JSON 400 pin, 71 tool candidates, ruff), `345c5e81`
+(tabs harness UI9 names). Suite reconciled: collect-only 6,754;
+raw sections 6,631 passed / 11 failed / 112 skipped = 6,754;
+4 genuine fixed, 7 split-run artifacts proven standalone (delta
+107 passed across 7 files) — **6,642 passed-equivalent /
+0 genuine / 112 skipped**. No single green full run claimed.
+Smoke 155 PASS, tabs 406 PASS (zero uncaught), slop 0 FAIL/1 WARN,
+gates green (arch, modules 155/155, anatomy, skills 43, ruff
+tests zero), fresh-DB/Chromium probe 21/21 desktop+mobile
+0 page errors/0 API 5xx (Tulsi picker applied+saved, media-edit
+panel + real audio_trim job succeeded). Shape: 1,307 routes,
+110 modules, 180 tables, Alembic 63 head `p15perf1a2b3`, 155 JS,
+446 test files (444 collectable), 29 tabs, Settings 12x33,
+135 settings, 63 tools, 45 step types/46 catalogue, 20 artwork/68
+variants, first-load 451,896 B gz. Counts 729/4/0 verified in
+FEATURE_TRACEABILITY.json; i18n held; flagged untouched; local
+only, no push. Standing rule reinforced 2026-12-14 ~02:26 IST:
+all given projects/links are the builder toolkit — verify, adapt,
+credit, no branding inside, every phase. Reference batches
+(ref-skills `0105064b` done; ref2, ref3-icons running) merge
+after this milestone. Leftovers recorded in RESUME Phase 16
+section.

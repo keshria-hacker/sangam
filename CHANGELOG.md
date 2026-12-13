@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+### Phase 16 COMPLETE (2026-12-14)
+
+- Six batches merged locally: Tulsi at sandhya artwork (20 images /
+  68 variants), Phase 15 leftovers closed (Settings fast-search
+  toggles, calendar/memory paging, `edit_photo` agent tool — 63
+  tools, routes 1,306), UI round 9 (data-filled lists named per
+  item, roving, one primary), automation/agent reliability
+  (corrupt state fails honestly, event fires retry, poison rows
+  record, weak-provider garbage no longer crashes the agent loop),
+  measured perf/stress wins (artifact versions, image compare,
+  40 MP pixel cap everywhere, deep-JSON honest errors), and local
+  no-AI video/audio editing via system ffmpeg (routes 1,307).
+  Milestone verification: full isolated suite reconciled in
+  sections — collect-only 6,754, raw 6,631 passed / 11 failed /
+  112 skipped; 4 genuine merge-seam pins fixed (webhook deep-JSON
+  400, 71 tool candidates) plus the stale Font Awesome subset
+  regenerated (fa-spinner unused after chalk-flame loading) and
+  the tabs harness following UI9 per-item names; 7 split-run
+  artifacts proven standalone — **6,642 passed-equivalent /
+  0 genuine / 112 skipped**, no single green full run claimed.
+  Smoke 155 PASS, workspace tabs 406 PASS (zero uncaught browser
+  errors), design-slop 0 FAIL / 1 WARN, gates green
+  (`--check-arch`, frontend 155/155 parse + link, test-anatomy,
+  skill checks 43, ruff `tests/` clean), fresh-DB/Chromium probe
+  21/21 desktop + mobile, 0 page errors, 0 API 5xx (Tulsi picker
+  applied + saved, local media-edit panel with a real audio_trim
+  job succeeding). Shape: 1,307 routes, 110 modules, 180 tables,
+  Alembic 63, 155 JS, 446 test files (444 collectable), 29 tabs,
+  Settings 12x33, 135 settings, 63 tools, 45 step types/46
+  catalogue, 20 artwork/68 variants, first-load 451,896 B gz.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no
+  push.
+
+### Phase 16 — P16-ART Tulsi at sandhya (2026-12-14)
+
+- New empty chalk scene (Tulsi plant, lit diya, fireflies; no God
+  figure) joins the background set through the responsive artwork
+  pipeline: 20 images / 68 variants, mirrored in the Settings
+  picture picker, chat-background options and poster artwork;
+  empty scenes stay the default theme, Devotional secondary,
+  lazy-loaded only (0 image bytes in first load). Counts 729/4/0;
+  local only, no push.
+
 ### Phase 16 — P16-LEFTOVERS (2026-12-14; base `1f35f0e8`)
 
 - Phase 15 recorded leftovers closed: files/email fast search is a

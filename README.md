@@ -188,9 +188,20 @@ reliability with the sub-workflow step, capability gaps, UI round 6,
 stress bounds, docs accuracy) and Phase 14 is complete (slides
 table/crop, document footnotes, diagram save-as-new, global request-body
 cap, resume-after-edit honesty, UI round 7, Font Awesome font subsets,
-chat-search clause shape; shape 1,303 `/api` routes, 110 route
-modules, 180 tables, Alembic 62, 155 frontend JS, 29 feature tabs,
-first-load 449,089 B gzipped). The gated final white-box/black-box verification still awaits
+chat-search clause shape), Phase 15 is complete (document change
+review with tracked Word export, automation/agent bounded
+idempotency, UI round 8, opt-in files/email fast search, DNS-rebinding
+pinning, older-things-findable search/paging, local creative
+finishing, semantic `DESIGN.md`, chalk-flame loading, local pixel
+art) and Phase 16 is complete (Tulsi at sandhya artwork, Settings
+fast-search toggles, calendar/memory paging, `edit_photo` agent tool,
+UI round 9, automation/agent reliability, measured perf/stress wins,
+local no-AI video/audio editing via system ffmpeg; shape 1,307
+`/api` routes, 110 route modules, 180 tables, Alembic 63, 155
+frontend JS, 446 test files, 29 feature tabs, 135 schema settings,
+63 agent tools, 20 artwork images / 68 variants, first-load
+451,896 B gzipped; milestone-verified 6,642 passed-equivalent /
+0 genuine / 112 skipped of 6,754 collected, reconciled in sections). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to

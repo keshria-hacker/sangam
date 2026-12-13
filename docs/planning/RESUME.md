@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-14, Asia/Calcutta (Phase 15 COMPLETE at `7f6a5a70` + docs close-out: 6,601 passed-equivalent / 0 genuine / 112 skipped of 6,713 collected, smoke 155 PASS, tabs 406 PASS, fresh-DB/Chromium probe 17/17 desktop+mobile 0 page errors; shape 1,305 `/api` routes, 110 route modules, 180 tables, Alembic 63 (head `p15perf1a2b3`), 155 frontend JS, 440 test files (438 collectable), 29 feature tabs, 62 agent tools, 45 automation step types / 46-entry catalogue, 19 artwork images / 64 variants, first-load 451,191 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Design references from Abhishek 2026-12-14 (getdesign.md, pixie.haus, loading.io) evaluated live and adapted idea-level, credits A123–A125. The dated sections below are the historical record; the latest state is the Phase 15 section at the end of this file.)
+Updated 2026-12-14, Asia/Calcutta (Phase 16 COMPLETE: 6,642 passed-equivalent / 0 genuine / 112 skipped of 6,754 collected, reconciled in sections, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, fresh-DB/Chromium probe 21/21 desktop+mobile 0 page errors; shape 1,307 `/api` routes, 110 route modules, 180 tables, Alembic 63 (head `p15perf1a2b3`), 155 frontend JS, 446 test files (444 collectable), 29 feature tabs, 63 agent tools, 45 automation step types / 46-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, first-load 451,896 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. Three reference batches land after this milestone (phase16/ref-skills done `0105064b`; ref2 and ref3-icons running at milestone time) — merge them next, do not wait. The dated sections below are the historical record; the latest state is the Phase 16 section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -6858,3 +6858,101 @@ flagged untouched, local only, no push. Record:
   shrink/poster; audio trim/join/clean (not-AI labelled)/even-
   volume/cut-silence/speed/volume-fade. Missing ffmpeg degrades
   plainly. Counts unchanged 729/4/0; not merged/pushed by batch.
+
+## Phase 16 — MILESTONE verification + COMPLETE (2026-12-14)
+
+Abhishek's standing instruction (2026-12-13 ~17:35 IST): "Don't wait
+and ask me what to do, go non stop, you are the engineer, take
+decision." Phase 16 built autonomously; gates unchanged (no push, no
+packaging, white-box/black-box not started, flagged decisions
+untouched, language held). **Standing rule reinforced by Abhishek
+2026-12-14 ~02:26 IST: all given projects/links are the builder
+toolkit for building Sangam — verify, adapt, credit, no branding
+inside. This applies to every phase.**
+
+All 6 batches merged at `52b43d73`: P16-ART `8303341f` (Tulsi at
+sandhya empty chalk scene, 20 images / 68 variants, lazy picker
+only), P16-LEFTOVERS `1ea83958` (Settings fast-search toggles per
+surface, calendar search pageable past 1,000 series, Settings
+memory Load-more paging, `edit_photo` agent tool 62 -> 63 with
+owner-only media delete, routes 1,305 -> 1,306, settings
+133 -> 135), P16-UI9 `e4480223` (data-filled lists named per item,
+roving walls, one primary, error+retry), P16-AUTO-AGENT `295e9445`
+(corrupt state fails honestly, event fires retry instead of
+vanishing, automation poison rows record, weak-provider garbage no
+longer crashes the agent loop), P16-PERF-STRESS `ef04f50e`
+(artifact-version list 154 -> 36 ms, image compare 709 -> 7 ms,
+40 MP pixel cap on every local image op, kb-status honest 503,
+deep-JSON honest errors, analytics bounded window, SQLite FULL
+kept by default), P16-CAPABILITY `d4c1bd96` (local no-AI
+video/audio editing via system ffmpeg, `local_edit` media-job
+kind, capabilities route 1,306 -> 1,307, plain-language Media
+panel, MOV/MKV/FLAC upload). Records in `docs/planning/phase16/`
+(art/capability/auto-agent summaries also in CODEX_PROGRESS.md).
+
+Full isolated suite reconciled in sections: 444 collectable test
+files (446 test files; manual + fixture excluded) — sg0654/sg0655
+browser-live 5 files standalone (48 passed), remaining 439 dealt
+interleaved into 24 sections. Collect-only **6,754**. Raw
+**6,631 passed / 11 failed / 112 skipped = 6,754**, exactly
+collect-only. Reconciliation: **4 genuine merge-seam pin failures
+fixed** in `5e4676c1` (P14 webhook deep-JSON pin re-based to the
+deliberate P16 400 parse error; tool-selection candidates
+70 -> 71 for the 63rd tool; ruff unused-arg fix in the P16 auto
+test) and **7 split-run artifacts proven standalone**
+(mock-provider registry family: p8-agent1 x2, p3-17, p3-19,
+ref11 x2, p16-auto nonstring-model — the last also fails in a
+combined neighbours run and passes alone; delta across the 7
+affected files 107 passed). Pre-existing stale Font Awesome
+subset regenerated in `8e00c983` (fa-spinner unused after the
+Phase 15 chalk-flame loading removed generic spinners; subset
+181 icons, solid font 16,456 -> 16,336 B). Tabs harness follows
+UI9 per-item names in `345c5e81` (Forget memory: <snippet>, Run
+automation <name> now). **Effective reconciled suite: 6,642
+passed-equivalent / 0 genuine failures remaining / 112 skipped.**
+No single green full-suite run is claimed.
+
+Milestone checks: app smoke **155 PASS** (exit 0), workspace tabs
+**406 PASS** (exit 0, zero uncaught browser errors; two harness
+locators updated for UI9 names, above), design-slop **0 FAIL /
+1 WARN** (SLOP-07 deliberate), gates green (`--check-arch` exit 0,
+frontend 155/155 parse + link, test-anatomy, skill checks 43,
+ruff `tests/` clean), fresh-DB/Chromium probe **21/21 desktop +
+mobile, 0 page errors, 0 API 5xx** (fresh register, Settings
+Appearance picture picker with Tulsi at sandhya in Scenes —
+selected, `--chat-bg-image` applied to the 1920 variant, setting
+saved server-side; fast-search toggles present; Media local-edit
+panel plain-language with 15 operations, capabilities available
+ffmpeg 8.1.2, real upload + audio_trim job succeeded; memory
+paging headers, calendar search total/has_more; mobile no
+horizontal overflow; screenshots internal only, none sent).
+
+- **Phase 16 COMPLETE (2026-12-14)**: counts **729/4/0** verified
+  unchanged in FEATURE_TRACEABILITY.json (729 Implemented,
+  SG-0095/SG-0184/SG-0189/SG-0676 Partially implemented, 0 Not
+  implemented); i18n held; flagged untouched; local only, no
+  push. Final shape measured: 1,307 `/api` routes, 110 route
+  modules, 180 tables, Alembic 63 (head `p15perf1a2b3`), 155
+  frontend JS, 446 test files (444 collectable), 29 feature tabs,
+  Work 11, Create 10, Knowledge 12, Library 5, Settings 12x33,
+  135 schema settings, 63 agent tools, 45 automation step types
+  (46-entry catalogue), 20 artwork images / 68 variants,
+  first-load 451,896 B gz (budget <455,000 B). Honest leftovers:
+  live legs unexercised (real providers/phone/mailbox/engines, no
+  keys/device); local media editing needs system ffmpeg (missing
+  ffmpeg degrades plainly, no fake job); fast-search toggle-on
+  blocks that one Settings save for the one-time index build;
+  calendar search resolves every match per request; memory
+  ranked-search paging re-runs recall per page; `edit_photo` one
+  instruction per call, legacy ownerless media must be claimed
+  first; corrupt event-triggered definitions retry each poll
+  (deliberate at-least-once); analytics scan JSON-parse-bound,
+  kb-status scans whole index per call (off event loop), SQLite
+  NORMAL synchronous env-only; some named lists not roved
+  (fit/distribution/calendar/library drafts/MCP/tool servers),
+  poster/composer toolbar-roving carried; white-box/black-box
+  verification and push still gated on Abhishek's approval.
+  Next: merge the three reference batches landing in parallel
+  (phase16/ref-skills `0105064b` done; ref2, ref3-icons running
+  at milestone time), then next phase dispatches automatically
+  under non-stop mode.
