@@ -139,13 +139,14 @@ async function loadOpsStrip(bodyEl) {
     const gb = (n) => (n == null ? 'unavailable' : `${(n / 1073741824).toFixed(1)} GB`);
     const pct = (n) => (n == null ? 'unavailable' : `${Number(n).toFixed(0)}%`);
     const cpu = d.cpu || {}; const mem = d.memory || {}; const disk = d.disk || {};
-    strip.innerHTML = `<p class="settings-hint" data-ops-strip>
-      Host · health ${escapeHtml(d.health?.status || 'unknown')}
-      · CPU ${escapeHtml(pct(cpu.used_percent))}${cpu.load_1m != null ? ` (load ${escapeHtml(String(cpu.load_1m))}${cpu.cores ? ` / ${escapeHtml(String(cpu.cores))} cores` : ''})` : ''}
-      · memory ${escapeHtml(pct(mem.used_percent))} used (${escapeHtml(gb(mem.available_bytes))} available)
-      · disk ${escapeHtml(pct(disk.used_percent))} used (${escapeHtml(gb(disk.free_bytes))} free)</p>`;
+    // P14-UI7: plain first — load average and core count are
+    // developer depth, kept in the tooltip one hover deeper.
+    strip.innerHTML = `<p class="settings-hint" data-ops-strip title="Health ${escapeHtml(d.health?.status || 'unknown')}${cpu.load_1m != null ? ` · load ${escapeHtml(String(cpu.load_1m))}${cpu.cores ? ` / ${escapeHtml(String(cpu.cores))} cores` : ''}` : ''}">
+      This computer · processor ${escapeHtml(pct(cpu.used_percent))} busy
+      · memory ${escapeHtml(pct(mem.used_percent))} used (${escapeHtml(gb(mem.available_bytes))} free)
+      · storage ${escapeHtml(pct(disk.used_percent))} used (${escapeHtml(gb(disk.free_bytes))} free)</p>`;
   } catch {
-    if (strip.isConnected) strip.innerHTML = '<p class="settings-hint">Host resources unavailable.</p>';
+    if (strip.isConnected) strip.innerHTML = '<p class="settings-hint">Computer resources unavailable.</p>';
   }
 }
 
@@ -163,7 +164,7 @@ export function renderRunsTab(bodyEl) {
           </div>
         </div>
         <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
-        <div id="opsStrip" role="region" aria-label="Host resources"><p class="settings-hint">Loading host resources…</p></div>
+        <div id="opsStrip" role="region" aria-label="Computer resources"><p class="settings-hint">Loading computer resources…</p></div>
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title" id="needsYouTitle">Needs you</h3></div>
@@ -176,7 +177,7 @@ export function renderRunsTab(bodyEl) {
           <div data-crew-detail></div>
           <details class="advanced-section" data-crew-create>
             <summary>Start a crew run</summary>
-            <p class="settings-hint">A coordinator splits the task across worker runs in git worktrees, then merges back.</p>
+            <p class="settings-hint">Crew: one coding task split across helpers, each working in separate copies of your code, then merged back. Best for code in a repository below.</p>
             <form class="artifact-filters" aria-label="Start a crew run" data-crew-form>
               <label>Task
                 <input type="text" name="task" id="crewTask" class="provider-key-input" maxlength="4000" required placeholder="e.g. Add a farewell helper">
@@ -198,7 +199,7 @@ export function renderRunsTab(bodyEl) {
       <details class="sg-panel sg-panel-collapse">
         <summary id="teamTitle">Start a team run</summary>
         <div id="teamRuns" role="region" aria-labelledby="teamTitle">
-          <p class="settings-hint">Plan → spec → execute → verify → fix. A Lookout scan runs first.</p>
+          <p class="settings-hint">Team: helpers plan, build and check a bigger job step by step (plan → build → check → fix). A safety scan runs first.</p>
           <form class="artifact-filters" aria-label="Start a team run" data-team-form>
             <label>Briefing
               <textarea name="briefing" id="teamBriefing" class="provider-key-input" rows="3" maxlength="8000" required placeholder="e.g. Add a farewell helper"></textarea>
@@ -308,9 +309,9 @@ export function renderRunsTab(bodyEl) {
     try {
       const guard = await (await apiFetch('/memory/embedding-consistency')).json();
       if (guard?.status === 'model_changed' && guard?.message) {
-        approachesGuard.textContent = `Embedding warning: ${guard.message}`;
+        approachesGuard.textContent = `Memory search warning: ${guard.message}`;
       } else if (guard?.status === 'never_recorded') {
-        approachesGuard.textContent = 'Embedding baseline: no re-embed recorded yet.';
+        approachesGuard.textContent = 'Memory search: no re-index recorded yet.';
       }
     } catch { /* guard is advisory; the lookup still works */ }
   })();
@@ -322,7 +323,7 @@ export function renderRunsTab(bodyEl) {
     try {
       const data = await (await apiFetch(`/runs/approaches?goal=${encodeURIComponent(goal)}`)).json();
       const list = Array.isArray(data?.approaches) ? data.approaches : [];
-      const warning = data?.embedding_warning ? `<p class="settings-hint">Embedding warning: ${escapeHtml(String(data.embedding_warning).slice(0, 500))}</p>` : '';
+      const warning = data?.embedding_warning ? `<p class="settings-hint">Memory search warning: ${escapeHtml(String(data.embedding_warning).slice(0, 500))}</p>` : '';
       approachesResults.innerHTML = warning + (list.length
         ? `<ol>${list.map((a) => `<li><strong>${escapeHtml(String(a.goal || '').slice(0, 200))}</strong> — ${escapeHtml(String(a.what_worked || '').slice(0, 300))}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${Number(a.reuse_count) || 0} time(s)${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${escapeHtml(String(a.reflector_note).slice(0, 300))}` : ''}</span><br><label class="settings-hint">Reuse on run <input type="text" class="provider-key-input" data-reuse-run="${escapeHtml(String(a.id || ''))}" placeholder="run id" maxlength="64"></label> <button type="button" class="btn-secondary btn-sm" data-reuse-approach="${escapeHtml(String(a.id || ''))}">Mark reused</button> <span role="status" data-reuse-status="${escapeHtml(String(a.id || ''))}"></span></li>`).join('')}</ol>`
         : '<p class="settings-hint">No similar approach found.</p>');

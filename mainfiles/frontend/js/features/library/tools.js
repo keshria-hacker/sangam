@@ -22,15 +22,18 @@ const TIER_LABEL = {
 };
 
 export function renderToolsPanel(host) {
+  // P14-UI7: developer depth one click deeper. Open by default this
+  // panel put 61 approve-tool checkboxes and two primaries on the
+  // beginner Extensions screen (94 Tab stops measured).
   host.innerHTML = `
-    <section class="lib-tools" aria-label="Tools">
-      <h3>Tools</h3>
-      <p class="settings-hint">Run sandboxed Python that calls approved tools and
+    <details class="lib-tools sg-panel sg-panel-collapse">
+      <summary>Tools for developers</summary>
+      <p class="settings-hint">Run Python that calls approved tools and
         returns a compact result, or import an OpenAPI tool server so its
-        operations become tools. The sandbox has no filesystem or network of
-        its own — tools are its only way out.</p>
+        operations become tools. The code runs in a sandbox with no
+        filesystem or network of its own — tools are its only way out.</p>
       <div data-tools-body><p class="settings-hint">Loading tools…</p></div>
-    </section>`;
+    </details>`;
   load(host).catch((err) => {
     const body = host.querySelector('[data-tools-body]');
     if (body) body.innerHTML = `<p class="settings-hint" role="alert">Could not load tools: ${escapeHtml(err?.message || String(err))}</p>`;

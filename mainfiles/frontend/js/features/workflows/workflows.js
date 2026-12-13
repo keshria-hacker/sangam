@@ -307,7 +307,7 @@ async function loadTemplates(bodyEl) {
         <strong>${escapeHtml(t.name)}</strong>
         <p class="settings-hint">${escapeHtml(t.description)}</p>
         <p class="settings-hint">${escapeHtml(t.category || 'Starters')} · ${(t.definition.nodes || []).length} steps · ${t.needs_ai ? 'needs a model' : 'works without AI'}${t.definition.subgraphs ? ' · subgraph' : ''}</p>
-        <button class="btn-secondary btn-sm" type="button" data-template="${escapeHtml(t.id)}">Use template</button>
+        <button class="btn-secondary btn-sm" type="button" data-template="${escapeHtml(t.id)}" aria-label="Use template: ${escapeHtml(t.name)}">Use template</button>
       </div>`).join('') || '<p class="settings-hint">No templates available.</p>';
     box.querySelectorAll('[data-template]').forEach((btn) => {
       btn.addEventListener('click', async () => {

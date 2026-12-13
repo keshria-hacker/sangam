@@ -5762,3 +5762,18 @@ schema settings, 62 tools, 45 step types / 46 catalogue, 19
 artwork / 64 variants, first-load 447,656 B gz (budget <455,000).
 Counts 729/4/0 verified, Partials stay, i18n held, flagged
 untouched, local only, no push.
+
+## Phase 14 P14-UI7 UI round 7 (2026-12-13, branch `p14-ui7`)
+
+Fresh-eyes audit all 28 sections + Settings, empty/seeded,
+desktop/mobile. Fixes: surface promotion creation-verbs-only +
+plain-`.btn` candidates + never repeated/card actions; Extensions
+Tools panel collapsed behind "Tools for developers" and card links
+roving/named (94 → 6 Tab stops); Studio one primary; Tool servers
+plain name + named Add; Activity/Data plain copy, crew-vs-team
+stated; Settings saved blank on open; Use-template buttons named;
+accent preview non-interactive; slider/tab 32px. Verification
+probe 19/19 PASS 0 page errors; failing-first pins 10; isolated
+targeted 78 passed (scratch /tmp, /dev/shm full); frontend
+155/155; slop 0 FAIL/1 WARN. Counts 729/4/0, i18n held, local
+only. Record `docs/planning/phase14/P14-UI7.md`.

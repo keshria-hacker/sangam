@@ -288,7 +288,7 @@ export async function renderPodcastSection(container) {
     <label>Speakers, 1-4 (one per line: Name | role | voice | personality)
       <textarea class="provider-key-input" rows="3" data-pod-speakers
         placeholder="Host | host |  | curious&#10;Guest | expert |  | precise"></textarea></label>
-    <button class="btn-primary btn-sm" type="button" data-pod-create>Create episode</button>
+    <button class="btn-secondary btn-sm" type="button" data-pod-create>Create episode</button>
     <label>Your episodes <select class="provider-key-input" data-pod-list></select></label>
     <label>Script model <input class="provider-key-input" data-pod-model
       placeholder="model id (blank = extractive fallback, labelled)"></label>
@@ -302,7 +302,7 @@ export async function renderPodcastSection(container) {
     <label>Format <select class="provider-key-input" data-pod-format>
       <option value="wav">WAV</option><option value="mp3">MP3 (needs ffmpeg)</option>
       </select></label>
-    <button class="btn-primary btn-sm" type="button" data-pod-render>Render episode audio</button>
+    <button class="btn-secondary btn-sm" type="button" data-pod-render>Render episode audio</button>
     <div data-pod-audio></div>
     <p role="status" data-pod-status></p>`;
   container.appendChild(wrap);

@@ -22,7 +22,14 @@ const EMPTY_SELECTOR = [
   '.ds-preview-empty', '.kn-search-empty',
 ].join(',');
 const PROSE_SELECTOR = '.settings-hint, .sp-setting-desc';
-const MAIN_VERB = /^(create|add|new|start|run|generate|save|import|upload|connect|install|build|search|record|pair|scan|check|make|write|send|watch|extract|pin|ingest|retrieve|scaffold|apply)\b/i;
+// P14-UI7: creation verbs only. Utility verbs (search/check/record/
+// scan/watch) promoted the wrong button — Security's "Check scope"
+// over step-1 "Add target", Activity's "Search runs" on a view-first
+// screen, Engineering's "Record idea" — so they never lead a screen.
+const MAIN_VERB = /^(create|add|new|start|run|generate|save|import|upload|connect|install|build|make|write|send|pin|apply)\b/i;
+// Plain .btn is the secondary look (D-POL-1), so a main action
+// authored with it is a candidate too, not only .btn-secondary.
+const CANDIDATE_SELECTOR = 'button.btn-secondary, button.btn:not(.btn-primary)';
 const NEVER_MAIN = /^(delete|remove|clear|reset|cancel|close|back|more|show|hide|edit|view|open|export|download|copy|refresh|retry|stop|pause)\b/i;
 const PROSE_LIMIT = 180;
 let nextId = 0;
@@ -92,7 +99,7 @@ function fixLabels(root) {
 }
 
 function promote(btn) {
-  btn.classList.remove('btn-secondary');
+  btn.classList.remove('btn-secondary', 'btn');
   btn.classList.add('btn-primary');
   btn.dataset.sgPrimary = 'promoted';
 }
@@ -128,7 +135,7 @@ function fixHierarchy(root) {
     const loose = primaries.filter((b) => !inOwnCard(b));
     if (loose.length > 1) loose.slice(1).forEach(demote);
     if (primaries.length === 0 && !rootHasPrimary) {
-      const candidates = [...panel.querySelectorAll('button.btn-secondary')].filter(isMainCandidate);
+      const candidates = [...panel.querySelectorAll(CANDIDATE_SELECTOR)].filter(isMainCandidate);
       if (candidates.length === 1) promote(candidates[0]);
     }
   }
@@ -149,8 +156,16 @@ function fixHierarchy(root) {
   const cardPrimaries = primaries.filter((b) => b.closest('.lib-card,.hub-card,.sg-card'));
   if (cardPrimaries.length > 2) cardPrimaries.forEach(demote);
   if (primaries.length === 0) {
-    const candidates = [...root.querySelectorAll('button.btn-secondary')].filter(isMainCandidate);
-    if (candidates.length) promote(candidates[0]);
+    // P14-UI7: the rescue promotes one clear main action, never a
+    // repeated row/card action (Skills' "Run checks" x5 was promoted
+    // on the first card) and never a card's own button.
+    const candidates = [...root.querySelectorAll(CANDIDATE_SELECTOR)]
+      .filter(isMainCandidate)
+      .filter((b) => !b.closest('.lib-card,.hub-card,.sg-card,li,tr'));
+    const labels = candidates.map((b) => buttonLabel(b).toLowerCase());
+    const uniqueCandidate = candidates.find(
+      (b, i) => labels.indexOf(labels[i]) === labels.lastIndexOf(labels[i]));
+    if (uniqueCandidate) promote(uniqueCandidate);
   }
 }
 

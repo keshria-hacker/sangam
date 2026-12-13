@@ -5,6 +5,20 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 14 — P14-UI7 UI perfection round 7 (2026-12-13; branch `p14-ui7`)
+
+- The right button leads: Security's main action is step-1 "Add
+  target" (not "Check scope"); view-first screens (Activity, Saved
+  outputs, Skills) no longer shout a Search/Run-checks primary;
+  Multi-step media has one primary. Extensions drops from 94 to 6
+  keyboard Tab stops (developer Tools panel collapsed, card links
+  roving and named). Plain first lines on Tool servers, Activity
+  ("This computer · processor …") and Data; crew vs team explained
+  where each starts; "Settings saved." no longer shows before any
+  change; template buttons name their template; sliders and tabs
+  meet the 32px comfort floor. Counts stay 729/4/0; i18n held;
+  local only.
+
 ### Phase 13 — Milestone verification (2026-12-13; complete)
 
 - **P13-MILESTONE:** full-suite verification in reconciled sections
