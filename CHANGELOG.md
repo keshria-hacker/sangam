@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Phase 15 — P15-AUTO-AGENT bounded idempotency (2026-12-13; base `d799a663`)
+
+- Automation retries/resumes no longer duplicate internal saves:
+  note/calendar/task/email-draft/inbox-notify/memory/file-append
+  steps carry a stable intent key (logical run + step + rendered
+  payload; resume inherits the original run's scope), so an effect
+  that already landed is recognised, while a new run or edited step
+  creates anew. External HTTP/webhook steps send a stable
+  `Idempotency-Key` header. History notes say plainly which case
+  applies; model/voice spend and pushes stay honestly
+  unpreventable. Email still has no send tool.
+- Agent-live: identical create calls in one model batch run once;
+  the duplicate reports the first result instead of creating a
+  second thing (a duplicate after a failure still runs).
+- Record: `docs/planning/phase15/P15-AUTO-AGENT.md`. Counts
+  729/4/0; i18n held; flagged untouched; local only, no push.
+
 ### Phase 14 — COMPLETE (2026-12-13)
 
 - Office: slides table block + picture crop, document footnotes

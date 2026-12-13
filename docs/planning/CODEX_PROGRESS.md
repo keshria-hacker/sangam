@@ -5904,3 +5904,36 @@ slop 0 FAIL/1 WARN, gates green. Shape: 1,303 routes, 110 modules,
 29 tabs, 62 tools, 45 step types/46 catalogue, 19 artwork/64
 variants, first-load 449,089 B gz. Counts 729/4/0; i18n held;
 flagged untouched; local only, no push.
+
+## P15-AUTO-AGENT (Phase 15, branch `p15-auto-agent`, base `d799a663`)
+
+Bounded idempotency closing the P14 leftover (retry duplication was
+labelled, not prevented). Decision: stable intent keys — SHA-256 of
+(logical-run scope, step id, type, rendered payload) — on existing
+mechanisms only, no new table/route/tool/step type. Resume inherits
+the original run's scope via the resumed row's `idempotency_key`
+(`sangam-resume-scope:` prefix); new run/replay/re-run-from-step/
+edited step = new intent. Note/task/email-draft deterministic PKs
+(already-sent email never re-sends; unsent interrupted draft
+completed), calendar via existing `(user_id, external_uid)` unique,
+inbox notify dedup_key = intent key (was random per attempt),
+memory via `save_memory(record_id=…)`, file_append via a tiny
+`.sangam-intents/` ledger (pending/done, partial-append completion,
+30-day prune, hidden from file_list), file_write same-bytes no-op,
+sub-workflow child scope derived from parent step, http_request /
+webhook / ntfy stable `Idempotency-Key` header (author's wins).
+History notes split recognised / key-sent / honestly-unpreventable
+(llm/agent/skill/image/voice spend, Gotify, SMTP delivered-but-
+unrecorded). Agent-live gap: identical create calls in one model
+batch run once in `ToolExecutor.execute_multiple` (duplicate reports
+first result; duplicate after failure still runs; across batches
+nothing suppressed). Email still NO send tool. Tests:
+`tests/test_p15_auto_agent.py` 11, failing-first 9F/2P -> 11/11
+(P15+P14 20 passed on `/tmp/p15-auto-agent` scratch); neighbours
+155 passed / 0 failed (81 + 29 + 21 + 24; home-disk scratch after
+parallel batches repeatedly filled the 512M `/tmp` tmpfs — disk-full
+artifacts only, one 540 s timeout with 65 passing dots). Ruff: new
+tests clean, touched backend at/below base. Shape/counts unchanged
+729/4/0, 45/46, 62 tools; i18n held; flagged untouched; local only,
+coordinator consolidates RESUME. Record:
+`docs/planning/phase15/P15-AUTO-AGENT.md`.
