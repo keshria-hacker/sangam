@@ -3336,20 +3336,23 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-13 at Phase 10 close (milestone-verified on branch
-`p10-milestone`: suite 6,249 passed-equivalent / 0 genuine / 112
-skipped of 6,361 collected, smoke 154/0/1, tabs 368, fresh-DB
-31/31, sweep 51/51+8/8; Wave 1 close was HEAD `13fd0ac4`)
+2026-12-13 at Phase 11 close (milestone-verified on branch
+`p11/milestone`: suite 6,335 passed-equivalent / 0 genuine / 112
+skipped of 6,447 collected, smoke 154/0/1, tabs 368, fresh-DB
+32/32, sweep 13/13+8/8; Phase 10 close was suite 6,249
+passed-equivalent of 6,361)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
 **1300 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **405 test files**, **155 frontend JS modules**,
+`p8agent2a2b3`), **413 test files** (411 collectable), **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema
-settings, 62 agent tools, 44 automation step types. (Historical
+settings, 62 agent tools, 44 automation step types (45-entry
+catalogue), 19 artwork images / 64 variants, first-load text wire
+462,045 B gzipped (480,000 B budget). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -3550,7 +3553,7 @@ lines and JSON bodies.
   `backend/poster_design.py` + `posters_routes.py`. No AI needed;
   no new table/migration. Counts stay **729/4/0**; i18n expansion
   still held (new strings follow the feature-UI English house style).
-- **Phase 11 wave 1 (2026-12-13; in progress):** P11-ART adds Shiv ji,
+- **Phase 11 (2026-12-13; complete):** wave 1 — P11-ART adds Shiv ji,
   Ganesh ji, Maa Durga, Maa Lakshmi and Vishnu Bhagawan chalk artwork
   to the Devotional secondary set (19 manifest images, 64 responsive
   variants; empty scenes stay the default, artwork stays lazy).
@@ -3572,7 +3575,14 @@ lines and JSON bodies.
   surfaces (bounded poster overlays/source images, stable sort,
   formula-injection-guarded CSV/Excel text, bounded sparse-sheet
   rectangle exports, honest malformed-XLSX/layout-shortcut errors).
-  No new routes/tables; counts stay **729/4/0**; i18n held.
+  Wave 2: P11-AUTO-AGENT timeout/partial-failure honesty
+  (`succeeded_with_errors`), resume/idempotency, trigger fingerprints,
+  wait-until, weaker-model argument repair, approval audit;
+  P11-PERF SQLite connection pooling (`SANGAM_DB_POOL=0` kill switch),
+  lazy highlight.js, gzip-9 (first-load 462,045 B gz, budget-pinned);
+  P11-UI4 modal welcome/login inert shell, artwork focal/clamp,
+  plain-first copy. No new routes/tables; counts stay **729/4/0**;
+  i18n held; milestone record in RESUME.md.
 - **P10-UI round 3 (2026-12-13):** fresh-eyes audit of every surface
   (29 features + 6 destinations + chat/welcome/auth, empty + filled +
   error, desktop + mobile, keyboard). P0: Calendar/Email/pairing base

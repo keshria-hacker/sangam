@@ -5,6 +5,51 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 11 — Artwork, palette, office/poster depth, reliability, performance, UI round 4 (2026-12-13; complete)
+
+- **P11-ART:** Shiv ji, Ganesh ji, Maa Durga, Maa Lakshmi and Vishnu
+  Bhagawan chalk artwork join the Devotional secondary set (19 images,
+  64 responsive variants; empty scenes stay the default, artwork loads
+  only when chosen).
+- **P11-PALETTE:** automation step palette rebuilt calm — grouped
+  (Start/Do/Think (AI)/Decide/Data/Send), collapsible, plain-language
+  search with beginner synonyms, recently used, keyboard navigation,
+  drag-to-canvas; all 45 steps reachable.
+- **P11-OFFICE:** spreadsheet charts (bar/line/pie, native Excel charts),
+  freeze panes, sort with formulas following, filter, print view and
+  print-ready PDF, budget/marks/inventory templates; slide section/
+  quote/comparison/picture layouts, Sangam artwork insert, PDF handout
+  with speaker notes, lesson/project templates; document letter/leave/
+  notice/resume templates, insert tools, print page setup.
+- **P11-DESIGN:** poster downloads use the real vendored fonts, wrap and
+  line-spacing controls, festival/birthday/sale/minimal starter layouts,
+  3x size and JPG download; the agent can start from a layout by name.
+- **P11-STRESS-DOCS:** poster/sheet/export hangs, corruption and
+  formula-injection fixed. Behaviour change: XLSX import now refuses
+  honestly (too many sheets / cells past the caps) instead of silently
+  importing a subset; very sparse sheets refuse rectangle exports past
+  250,000 cells and point at Excel.
+- **P11-AUTO-AGENT:** timed-out steps fail honestly by name; flows that
+  finish only through error handling report "finished, but some steps
+  failed" (`succeeded_with_errors`); re-runs and scheduler retries are
+  idempotent; trigger fingerprints no longer fire on reads/midnight;
+  weaker-model argument repair deepened; approval audit complete.
+- **P11-PERF:** database connection pooling (health 10.93 -> 1.83 ms;
+  `SANGAM_DB_POOL=0` restores the old behaviour), code highlighting loads
+  only when a code block appears, first load 507,125 -> 462,045 B
+  gzipped (pinned under a 480 KB budget).
+- **P11-UI4:** welcome/login is truly modal for keyboard users, God
+  artwork framed by focal point in picker and backgrounds, plain-first
+  copy (Knowledge, palette, templates, Overview starts), one primary
+  action per screen, 11px label floor.
+- **P11-MILESTONE:** full-suite verification in reconciled sections
+  (6,447 tests: raw 6,315 passed / 20 failed / 112 skipped; 12 split-run
+  artifacts proven standalone; 8 genuine failures fixed) -> 6,335
+  passed-equivalent / 0 genuine remaining. Smoke 154/0/1, workspace
+  tabs 368, fresh-DB 32/32, Chromium sweep 13/13 desktop + 8/8 mobile
+  with 0 page errors. **Phase 11 complete.** Counts stay 729/4/0; i18n
+  held; flagged decisions untouched; local only.
+
 ### Phase 10 — Existence depth + automation/agent depth + cold start (2026-12-13; complete)
 
 Wave 1 merged shape (HEAD `13fd0ac4`, measured): 1,300 `/api` routes,

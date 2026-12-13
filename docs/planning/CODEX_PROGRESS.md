@@ -5429,3 +5429,26 @@ WARN, gates 7, fresh-DB 31/31, frontend 155/155, sweep 51/51+8/8
 155 JS, 403 test files, 29 tabs, Settings 12×33, 62 tools, 44 step
 types. Counts 729/4/0, Partials stay, i18n held, flagged untouched,
 local only, coordinator merges.
+
+## Phase 11 milestone + COMPLETE (2026-12-13, branch `p11/milestone`)
+
+8 batches: P11-ART `e8e06d26`, P11-PALETTE `2e8b690f`, P11-OFFICE
+`da35218b`, P11-DESIGN `3dd8df8e`, P11-STRESS-DOCS `70065cdf`,
+P11-AUTO-AGENT `d5a17ca9`, P11-PERF `3be0e13d`, P11-UI4 `394c39a4`
+(records `docs/planning/phase11/`). Behaviour changes: XLSX import
+honest refusals, `succeeded_with_errors` run status, DB pooling +
+`SANGAM_DB_POOL=0` kill switch, first-load 462,045 B gz under 480 KB
+budget, 64 artwork variants / 19 images, 45-entry palette, modal
+welcome/login inert shell. Suite reconciled 12 sections + browser-live
+standalone (section 9 disk-full attempt discarded, split re-run):
+raw 6,315 passed / 20 failed / 112 skipped = 6,447 collect-only.
+12 artifacts proven standalone (8 files); 8 genuine fixed in
+P11-FIX `4c74423e` (fin4 pin re-bases, chart-SVG slop waiver, ruff)
++ tabs harness P11-FIX-2/3, delta 56 passed -> **6,335
+passed-equivalent / 0 genuine / 112 skipped**. Smoke 154/0/1, tabs
+368, slop 0 FAIL/1 WARN, gates green, fresh-DB 32/32, frontend
+155/155, sweep 13/13+8/8 0 errors, palette probe 5/5, poster 4/4.
+Shape: 1,300 routes, 110 modules, 180 tables, Alembic 61, 155 JS,
+413 test files (411 collectable), 29 tabs, Settings 12x33, 62 tools,
+44 step types / 45 catalogue. Counts 729/4/0 verified, Partials stay,
+i18n held, flagged untouched, local only, coordinator merges.
