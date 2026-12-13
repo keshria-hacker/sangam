@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 16 — P16-AUTO-AGENT reliability hunt (2026-12-14; base `1f35f0e8`)
+
+- Corrupt state / lost events / poison rows / weak models, each
+  pinned failing-first: background workflow executor now fails a
+  run honestly on corrupt stored definition/input/checkpoint (or a
+  deleted workflow) instead of leaving it `running` until restart;
+  one corrupt event-triggered flow no longer starves the poll, and
+  a fire that raises before any run row exists restores the
+  fingerprint so the next poll retries instead of losing the event;
+  an automation with a non-string stored model records its failure
+  and advances instead of re-crashing every tick with no history;
+  a weak provider returning no choices / parts-shaped content no
+  longer crashes the agent loop. Email still has no send tool.
+  Record: `docs/planning/phase16/P16-AUTO-AGENT.md`.
+  Counts 729/4/0; local only, no push.
+
 ### Phase 15 COMPLETE (2026-12-14)
 
 - Seven batches + design-reference batch landed locally: document

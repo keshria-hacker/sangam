@@ -689,7 +689,13 @@ async def execute_automation(auto: Any, db: Any,
     recipient_note: str | None = None
     model_id = ""
     if auto.action == "agent":
-        model_id = (config.get("model") or "").strip()
+        # P16-AUTO-AGENT: a non-string model (weak AI draft / hand
+        # edit) used to crash here, before any recording — the row
+        # stayed due and re-crashed every tick with no history.
+        # Treat it as no model named; the recorded failure path
+        # below then advances the schedule honestly.
+        _raw_model = config.get("model")
+        model_id = _raw_model.strip() if isinstance(_raw_model, str) else ""
         if not model_id:
             from .llm import default_model_id
 

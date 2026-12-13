@@ -935,10 +935,31 @@ async def run_agent(task: str, model_id: str, db: Any,
             yield AgentStep(kind="error", content=f"LLM call failed: {exc}")
             return
 
-        choice = resp.choices[0]
+        # P16-AUTO-AGENT: a weak provider can return no choices at
+        # all, list-shaped (parts) content, or a non-list tool_calls
+        # — that is an honest error / readable text, never a crash
+        # that kills the run with no recorded outcome.
+        _choices = _field(resp, "choices") or []
+        if not isinstance(_choices, list) or not _choices:
+            yield AgentStep(
+                kind="error",
+                content="The model returned an empty response (no "
+                        "choices), so the run stopped instead of "
+                        "guessing. Try again or pick another model.")
+            return
+        choice = _choices[0]
         msg = _field(choice, "message", {}) or {}
         text = _field(msg, "content") or ""
+        if isinstance(text, list):
+            text = "".join(
+                str(_field(part, "text") or "")
+                if not isinstance(part, str) else part
+                for part in text)
+        elif not isinstance(text, str):
+            text = str(text)
         tool_calls = _field(msg, "tool_calls") or []
+        if not isinstance(tool_calls, list):
+            tool_calls = [tool_calls]
         if not tool_calls and text:
             # P9-AGENT-LIVE structured fallback: a model without
             # native tool calling answers with a sangam-tool
