@@ -2146,8 +2146,8 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
         // rest are de-emphasised secondary buttons, Delete an icon-only
         // danger button. Rows carry their updated date + size.
         const meta = [runDate(a.updated_at), formatBytes(a.size_bytes ?? 0)].filter(Boolean).join(' · ');
-        return `${escapeHtml(a.title)} ${stateBadge(a.type)}
-        <span class="settings-hint">${meta}</span>
+        return `<span class="artifact-title" title="${escapeHtml(a.title)}">${escapeHtml(a.title)}</span> ${stateBadge(a.type)}
+        <span class="settings-hint artifact-meta">${meta}</span>
         <button type="button" class="btn" data-art-view="${escapeHtml(a.id)}" aria-expanded="false" aria-label="Preview artifact ${escapeHtml(a.title)}">Preview</button>
         <button type="button" class="btn-secondary btn-sm" data-art-download="${escapeHtml(a.id)}" aria-label="Download artifact ${escapeHtml(a.title)}">Download</button>
         <button type="button" class="btn-secondary btn-sm" data-art-share="${escapeHtml(a.id)}" aria-label="Share artifact ${escapeHtml(a.title)}" aria-haspopup="dialog">Share link</button>

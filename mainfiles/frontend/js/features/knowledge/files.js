@@ -143,7 +143,14 @@ export async function renderFilesWorkspace(body) {
     const item = document.createElement('li');
     const details = document.createElement('details');
     const name = document.createElement('summary');
-    name.textContent = `${file.filename} (${Number(file.size_bytes).toLocaleString()} bytes)`;
+    name.title = file.filename;
+    const nameText = document.createElement('span');
+    nameText.className = 'file-row-name';
+    nameText.textContent = file.filename;
+    const sizeText = document.createElement('span');
+    sizeText.className = 'file-row-size';
+    sizeText.textContent = ` (${Number(file.size_bytes).toLocaleString()} bytes)`;
+    name.append(nameText, sizeText);
     const deleteButton = document.createElement('button');
     deleteButton.className = 'btn-secondary';
     deleteButton.type = 'button';

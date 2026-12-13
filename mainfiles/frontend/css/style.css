@@ -927,6 +927,10 @@ button:active, .model-option:active, .suggestion-card:active,
 .tool-nav-item:active{transform:scale(.99);}
 
 .chat-item{
+  /* P12-UI5: comfortable 36px rows in a long history; off-screen rows
+     skip rendering work on weak laptops. */
+  min-height:36px; box-sizing:border-box;
+  content-visibility:auto; contain-intrinsic-size:auto 36px;
   display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-5); border-radius:var(--radius-sm);
   color:var(--text-secondary); font-size:var(--text-body); position:relative; overflow:hidden;
   transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -1395,7 +1399,10 @@ server auto-selected for the Code path or the artifact workspace. */
 
 /* ---------- Messages ---------- */
 .messages{display:flex; flex-direction:column; gap:var(--space-12); padding-bottom:var(--space-10);}
-.msg{display:flex; gap:var(--space-7); animation:fadeUp var(--dur-med) var(--ease);}
+/* P12-UI5: long conversations — off-screen messages skip rendering
+   work until scrolled near (weak laptops stay smooth). */
+.msg{display:flex; gap:var(--space-7); animation:fadeUp var(--dur-med) var(--ease);
+  content-visibility:auto; contain-intrinsic-size:auto 120px;}
 @keyframes fadeUp{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);}}
 
 /* User messages: right-aligned, compact monochrome surface */
@@ -1830,7 +1837,18 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
    one — the `listHtml` `<ul>` is shared with run lists, so the rule is
    scoped to the artifact results container, not the helper. */
 [data-artifact-results] ul{list-style:none; margin:0; padding:0;}
-[data-artifact-results] li{padding:var(--space-5) 0; border-bottom:1px solid var(--border-soft);}
+[data-artifact-results] li{padding:var(--space-5) 0; border-bottom:1px solid var(--border-soft);
+  content-visibility:auto; contain-intrinsic-size:auto 72px;}
+/* P12-UI5: long saved-output titles stay on one calm line (full title
+   in the tooltip + button labels) instead of wrapping into orphans. */
+.artifact-title{display:inline-block; max-width:min(100%,34rem); vertical-align:bottom;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.artifact-meta{white-space:nowrap;}
+/* P12-UI5: long file names truncate; the size stays readable. */
+.files-workspace summary{min-height:36px; cursor:pointer; line-height:36px;}
+.file-row-name{display:inline-block; max-width:calc(100% - 9rem); vertical-align:bottom;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.file-row-size{color:var(--text-tertiary); font-size:var(--text-meta); white-space:nowrap;}
 [data-artifact-results] li:last-child{border-bottom:none;}
 .assistant-response th, .assistant-response td {
   padding: var(--space-5) var(--space-7); text-align: left; border-bottom: 1px solid var(--border-soft);

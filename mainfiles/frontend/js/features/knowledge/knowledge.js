@@ -987,10 +987,23 @@ function renderStats(bodyEl) {
   // simply off. Memories/documents/chats are always in the view, so only
   // the code chip (gated by the "Include code graph" toggle) needs it.
   const SINGULAR = { memories: 'memory', documents: 'document', code: 'code', chats: 'chat' };
-  bodyEl.querySelector('#knStats').innerHTML = ['memories', 'documents', 'code', 'chats'].map((t) => `
-    <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}"${t === 'code' ? ' title="Code nodes in this view — turn on “Include code graph” to show them"' : ''}>
-      <i class="fa-solid fa-circle"></i> ${s[t] || 0} ${(s[t] || 0) === 1 ? SINGULAR[t] : t}${t === 'code' ? ' in view' : ''}
-    </span>`).join('');
+  // P12-UI5: the graph loader caps each kind (memories/documents 100,
+  // chats 50) — a chip at the cap is a view count, not a total, so it
+  // reads "100+ documents in view" instead of claiming exactly 100.
+  const GRAPH_CAPS = { memories: 100, documents: 100, chats: 50 };
+  bodyEl.querySelector('#knStats').innerHTML = ['memories', 'documents', 'code', 'chats'].map((t) => {
+    const count = s[t] || 0;
+    const capped = GRAPH_CAPS[t] && count >= GRAPH_CAPS[t];
+    const label = `${count}${capped ? '+' : ''} ${count === 1 ? SINGULAR[t] : t}`
+      + (t === 'code' || capped ? ' in view' : '');
+    const title = t === 'code'
+      ? ' title="Code nodes in this view — turn on “Include code graph” to show them"'
+      : capped ? ` title="Showing the first ${GRAPH_CAPS[t]} — you may have more"` : '';
+    return `
+    <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}"${title}>
+      <i class="fa-solid fa-circle"></i> ${label}
+    </span>`;
+  }).join('');
 }
 
 /** Simple force-directed layout: 30 iterations of repulsion + spring forces. */
