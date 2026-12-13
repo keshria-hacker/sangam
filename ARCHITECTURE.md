@@ -564,7 +564,7 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 133 settings) |
+| `settings_schema.js` | Typed settings schema (12 categories, 135 settings) |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
 | `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
@@ -1801,6 +1801,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/projects/{id}/webpages/{source_id}` | Yes | Add or remove a saved webpage reference |
 | POST | `/api/media/upload` | Yes | Upload an image or audio file as an account-owned attachment |
 | GET | `/api/media/{media_id}` | Yes | Serve stored media file, owner-required by default (Phase 5): an owned sidecar serves only to its owner, a legacy (ownerless) sidecar is not served here — it stays reachable through the chat attachment route, which checks the caller can see the referencing message. |
+| DELETE | `/api/media/{media_id}` | Yes | Delete one of the caller's own media files, bytes + sidecar (P16-LEFTOVERS; owner-required — another account's or legacy ownerless media is the same 404 as missing, claim legacy first). Enables real Undo for agent-created media such as edit_photo copies |
 | POST | `/api/media/{media_id}/claim` | Yes | Claim a legacy (ownerless) media sidecar for the signed-in account. Returns the owner and whether the sidecar was legacy. A sidecar already owned by another account returns 404 "Media not found" — indistinguishable from a missing sidecar (stabilisation batch 7, D-STAB7-4) — and its owner is never changed; the claim is recorded in the audit log (`media.claim`) as well as in the sidecar. After the claim the media is servable only by the claimer. A media id with no sidecar returns 404. |
 | GET | `/api/media/{media_id}/export` | Yes | Export one media attachment as a `sangam.media` v1 bundle (bytes + recipe, new id on import) (Phase 3 P3-36) |
 | POST | `/api/media/import` | Yes | Import a `sangam.media` v1 bundle; new id assigned, recipe restored verbatim (Phase 3 P3-36) |
@@ -3352,17 +3353,18 @@ Phase 12 close was suite 6,411 passed-equivalent of 6,523,
 Phase 11 close 6,335 of 6,447, Phase 10 close 6,249 of 6,361)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1305 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1306 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
-(P15-OFFICE +2: document change review/apply), 0 stale; `/v1/*`
+(P15-OFFICE +2: document change review/apply) → 1306
+(P16-LEFTOVERS +1: owner-only media delete), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **63 Alembic revisions** (single head
-`p15perf1a2b3`), **440 test files** (438 collectable), **155 frontend JS modules**,
+`p15perf1a2b3`), **441 test files** (439 collectable), **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
-Library 5, Settings 12 categories × 33 custom sections, 133 schema
-settings, 62 agent tools, 45 automation step types (46-entry
+Library 5, Settings 12 categories × 33 custom sections, 135 schema
+settings, 63 agent tools, 45 automation step types (46-entry
 catalogue), 19 artwork images / 64 variants, first-load text wire
 451,191 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
 P7-19 part B

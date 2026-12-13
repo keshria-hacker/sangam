@@ -196,7 +196,8 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "set_automation_enabled", "delete_automation",
                     "delete_life_entry", "list_projects",
                     "create_project", "list_goals_tasks", "create_goal",
-                    "create_task", "update_task_status"]
+                    "create_task", "update_task_status",
+                    "edit_photo"]  # P16-LEFTOVERS local photo edit
 
 
 @dataclass

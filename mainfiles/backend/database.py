@@ -440,6 +440,17 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
 # the pages for reuse (the file itself shrinks only after a VACUUM,
 # which startup deliberately does not run). Search semantics are the
 # exact LIKE predicate either way: FTS only narrows candidates.
+#
+# P16-LEFTOVERS: the opt-in is also a Settings toggle per surface
+# ("Faster file search" / "Faster email search", keys
+# filesFastSearch / emailFastSearch). The index is installation-wide
+# (one database), so the saved toggle of any account opting in turns
+# it on, and it drops only when no account wants it — the LAN-toggle
+# precedent (per-account blob, installation-wide effect, applied on
+# save). An explicitly set env var (on OR off) is the operator
+# override and wins over Settings; unset/unrecognised defers to the
+# toggle. Saving the toggle builds/drops the index immediately, so
+# the switch never lies about what search is doing.
 # ---------------------------------------------------------------------------
 
 _FTS_OFF = ("0", "off", "null", "false", "no")
@@ -458,6 +469,12 @@ _FTS_SPECS = {
 }
 _fts_ready = {"chat": False, "files": False, "email": False}
 _chat_fts_ready = False  # kept in sync; older tests poke this name
+# P16-LEFTOVERS: Settings-toggle opt-in per surface, refreshed from
+# the saved settings blobs by ensure_perf_indexes / apply_fts_settings
+# (search clauses read this cache, never the DB per query).
+_FTS_SETTINGS_KEYS = {"files": "filesFastSearch",
+                      "email": "emailFastSearch"}
+_fts_settings_optin = {"files": False, "email": False}
 
 
 def _fts_triggers(fts_table: str) -> tuple[str, str, str]:
@@ -468,12 +485,39 @@ def _fts_triggers(fts_table: str) -> tuple[str, str, str]:
 _FTS_TRIGGERS = _fts_triggers("messages_fts")
 
 
-def _fts_enabled(key: str) -> bool:
-    env, default_on, *_ = _FTS_SPECS[key]
+def _fts_env_override(key: str) -> bool | None:
+    """Explicit env decision for a surface, or None when unset /
+    unrecognised (Settings decides). Chat has no toggle: its env
+    kill switch keeps the P13 shape (off-values disable)."""
+    env, _default_on, *_ = _FTS_SPECS[key]
     value = os.environ.get(env, "").strip().lower()
+    if value in _FTS_ON:
+        return True
+    if value in _FTS_OFF:
+        return False
+    return None
+
+
+def _fts_enabled(key: str) -> bool:
+    _env, default_on, *_ = _FTS_SPECS[key]
+    override = _fts_env_override(key)
+    if override is not None:
+        return override
     if default_on:
-        return value not in _FTS_OFF
-    return value in _FTS_ON
+        return True
+    return _fts_settings_optin.get(key, False)
+
+
+def fts_status(key: str) -> dict:
+    """Honest per-surface state for the Settings save response:
+    whether fast search is on, whether the index is actually built
+    in this process, and who decided (env override vs Settings)."""
+    return {
+        "enabled": _fts_enabled(key),
+        "ready": _fts_is_ready(key),
+        "source": "env" if _fts_env_override(key) is not None
+        else "settings",
+    }
 
 
 def _fts_is_ready(key: str) -> bool:
@@ -595,6 +639,53 @@ async def _ensure_one_fts(conn: Any, key: str) -> None:
         _set_fts_ready(key, False)
 
 
+async def _refresh_fts_settings_optin(conn: Any) -> None:
+    """Re-read the Settings toggles from every saved settings blob.
+
+    Any account opting in turns the (installation-wide) index on;
+    it turns off only when no account wants it. A missing
+    user_preferences table (partial test DB) or corrupt blob simply
+    means no opt-in from that row — never a startup failure.
+    """
+    import json
+
+    from sqlalchemy import text
+
+    optin = dict.fromkeys(_FTS_SETTINGS_KEYS, False)
+    try:
+        rows = (await conn.execute(text(
+            "SELECT settings_json FROM user_preferences"))).fetchall()
+    except Exception:
+        rows = []
+    for (raw,) in rows:
+        try:
+            blob = json.loads(raw) if raw else {}
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(blob, dict):
+            continue
+        for key, setting in _FTS_SETTINGS_KEYS.items():
+            if blob.get(setting) is True:
+                optin[key] = True
+    _fts_settings_optin.update(optin)
+
+
+async def apply_fts_settings() -> dict:
+    """Apply the saved fast-search toggles now (Settings save path).
+
+    Builds/drops each files/email index to match the effective
+    decision (env override wins) and returns the honest status per
+    surface. Synchronous on purpose: the toggle takes effect before
+    the save answers, so it never claims a speed-up that is not
+    there (a large library takes a few seconds to index once).
+    """
+    async with engine.begin() as conn:
+        await _refresh_fts_settings_optin(conn)
+        for key in _FTS_SETTINGS_KEYS:
+            await _ensure_one_fts(conn, key)
+    return {key: fts_status(key) for key in _FTS_SETTINGS_KEYS}
+
+
 async def ensure_perf_indexes(conn: Any) -> None:
     """Idempotently bring the perf indexes to their current shape.
 
@@ -639,6 +730,7 @@ async def ensure_perf_indexes(conn: Any) -> None:
                 "ON email_messages (user_id, folder, seen)"))
     except Exception:
         pass
+    await _refresh_fts_settings_optin(conn)
     for key in _FTS_SPECS:
         await _ensure_one_fts(conn, key)
 
@@ -744,6 +836,8 @@ def reset_engine_for_testing():
     # LIKE until ensure_perf_indexes runs against the new database.
     for key in _fts_ready:
         _set_fts_ready(key, False)
+    for key in _fts_settings_optin:
+        _fts_settings_optin[key] = False
     if _engine is not None:
         import asyncio
         try:

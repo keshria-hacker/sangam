@@ -252,6 +252,13 @@ EXPLICIT_TOOL_KEYWORDS = {
         "read this aloud", "read it aloud", "speak this",
         "say this out loud", "text to speech",
     ],
+    "edit_photo": [
+        "edit this photo", "edit my photo", "make this photo brighter",
+        "make my photo brighter", "crop this photo", "crop my photo",
+        "rotate this photo", "flip this photo",
+        "make this photo black and white", "sharpen this photo",
+        "blur this photo", "pixel art from this photo",
+    ],
     "publish_artifact": [
         "publish this artifact", "publish as a page",
         "publish this document", "share this as a page",
@@ -329,7 +336,7 @@ ARTIFACT_NOUNS = [
 # carry the decision; the mode stays a confidence signal, not a gate.
 CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
 
-# The 62 tools registered by tools/builtin.py — the whole vocabulary
+# The 63 tools registered by tools/builtin.py — the whole vocabulary
 # this module's heuristics know. D-AB-1 second amendment: the no-tool
 # branches offer [] for these, but pass through any enabled NON-builtin
 # tool (a custom/skill tool registered into the shared registry). The
@@ -369,6 +376,8 @@ BUILTIN_TOOL_NAMES = frozenset({
     "delete_life_entry", "list_projects", "create_project",
     "list_goals_tasks", "create_goal", "create_task",
     "update_task_status",
+    # P16-LEFTOVERS local photo edit — same leak if omitted.
+    "edit_photo",
 })
 
 
@@ -800,7 +809,7 @@ def capability_decide(
                   "set_automation_enabled", "delete_automation",
                   "delete_life_entry", "list_projects",
                   "create_project", "list_goals_tasks", "create_goal",
-                  "create_task", "update_task_status"):
+                  "create_task", "update_task_status", "edit_photo"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -833,6 +842,8 @@ def capability_decide(
         "create_task": "list_goals_tasks",
         "calendar_update_event": "calendar_list_events",
         "calendar_delete_event": "calendar_list_events",
+        # P16-LEFTOVERS: find the photo's file id first.
+        "edit_photo": "knowledge_search",
     }
     for _name in list(explicit_tool_names):
         _companion = _ID_COMPANIONS.get(_name)

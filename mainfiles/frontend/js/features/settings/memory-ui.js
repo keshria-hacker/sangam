@@ -8,7 +8,7 @@
  * check, past-chat sweep). Plain language first; detail one click in.
  *
  * Talks to the memory API:
- *   GET    /api/memory?q=&scope=&status=   search / list
+ *   GET    /api/memory?q=&scope=&status=&offset=   search / list (paged)
  *   POST   /api/memory                     save one yourself
  *   PUT    /api/memory/{id}                edit one in place (P13)
  *   POST   /api/memory/{id}/review         approve / reject pending
@@ -50,6 +50,10 @@ export function renderMemorySection(host) {
       <button class="btn-secondary btn-sm" type="button" data-mem-add-btn>Save</button>
     </div>
     <div class="memory-list" data-mem-list></div>
+    <div class="memory-controls" data-mem-pager hidden>
+      <button class="btn-secondary btn-sm" type="button" data-mem-more>Load more memories</button>
+      <span class="settings-hint" data-mem-showing role="status"></span>
+    </div>
     <details class="memory-more">
       <summary>More: summary, check, and past chats</summary>
       <div class="memory-controls">
@@ -67,7 +71,15 @@ export function renderMemorySection(host) {
   const addInput = host.querySelector('[data-mem-add]');
   const addBtn = host.querySelector('[data-mem-add-btn]');
   const moreOut = host.querySelector('[data-mem-more-out]');
+  const pager = host.querySelector('[data-mem-pager]');
+  const moreBtn = host.querySelector('[data-mem-more]');
+  const showing = host.querySelector('[data-mem-showing]');
   let filter = 'all';
+  // P16-LEFTOVERS: paging state — the list used to stop at the
+  // first 30 with no way to older memories.
+  let shownCount = 0;
+  let totalCount = null;
+  let hasMore = false;
   let searchTimer = null;
   let listRequest = 0;
   let statsRequest = 0;
@@ -97,38 +109,77 @@ export function renderMemorySection(host) {
       </div>`;
   }
 
-  async function renderList(query) {
+  function renderPager() {
+    pager.hidden = !(hasMore || totalCount !== null);
+    moreBtn.hidden = !hasMore;
+    showing.textContent = totalCount !== null
+      ? `Showing ${shownCount} of ${totalCount}`
+      : (shownCount ? `Showing ${shownCount}` : '');
+  }
+
+  async function renderList(query, append = false) {
     if (!host.isConnected) return;
     const request = ++listRequest;
     const isCurrent = () => host.isConnected && listRequest === request;
-    list.innerHTML = '<div class="memory-empty">Loading&hellip;</div>';
+    if (!append) {
+      shownCount = 0;
+      totalCount = null;
+      hasMore = false;
+      renderPager();
+      list.innerHTML = '<div class="memory-empty">Loading&hellip;</div>';
+    }
+    moreBtn.disabled = true;
     try {
-      const params = new URLSearchParams({ limit: '30' });
+      const params = new URLSearchParams({
+        limit: '30', offset: String(append ? shownCount : 0),
+      });
       if (query) params.set('q', query);
       if (filter === 'pending') params.set('status', 'pending');
       else if (filter !== 'all') params.set('scope', filter);
-      const memories = await (await apiFetch(`/memory?${params.toString()}`)).json();
+      const resp = await apiFetch(`/memory?${params.toString()}`);
+      const memories = await resp.json();
       if (!isCurrent()) return;
-      if (!memories.length) {
+      const total = resp.headers.get('x-sangam-total');
+      totalCount = total === null ? null : Number(total);
+      hasMore = resp.headers.get('x-sangam-has-more') === 'true';
+      if (!memories.length && !append) {
+        shownCount = 0;
+        renderPager();
         list.innerHTML = `<div class="memory-empty">${filter === 'pending'
           ? 'Nothing waiting. New memories will appear here when review-before-use is on.'
           : query ? 'No memories match.'
             : 'Nothing remembered yet. Sangam will remember facts, preferences, and corrections automatically.'}</div>`;
         return;
       }
-      contentById.clear();
-      memoryById.clear();
+      if (!append) {
+        contentById.clear();
+        memoryById.clear();
+      }
       memories.forEach((m) => {
         contentById.set(m.id, m.content);
         memoryById.set(m.id, m);
       });
-      list.innerHTML = memories.map(rowHtml).join('');
+      const html = memories.map(rowHtml).join('');
+      if (append) list.insertAdjacentHTML('beforeend', html);
+      else list.innerHTML = html;
+      shownCount += memories.length;
+      renderPager();
     } catch {
       if (!isCurrent()) return;
-      list.innerHTML = `<div class="memory-empty" role="status">Could not load memories.
-        <button type="button" class="btn-secondary btn-sm" data-mem-retry>Retry memory search</button></div>`;
+      if (append) {
+        showing.textContent = 'Could not load more memories.';
+      } else {
+        list.innerHTML = `<div class="memory-empty" role="status">Could not load memories.
+          <button type="button" class="btn-secondary btn-sm" data-mem-retry>Retry memory search</button></div>`;
+      }
+    } finally {
+      if (isCurrent()) moreBtn.disabled = false;
     }
   }
+
+  moreBtn.addEventListener('click', () => {
+    renderList(search.value.trim(), true);
+  });
 
   async function refreshStats() {
     if (!host.isConnected) return;
@@ -303,7 +354,9 @@ export function renderMemorySection(host) {
       void syncScope();
       area.focus();
       box.querySelector('[data-mem-edit-cancel]').addEventListener('click', () => {
-        renderList(search.value.trim());
+        // Restore the row in place — a refetch would collapse any
+        // Load-more pages the person had opened.
+        box.replaceWith(text);
       });
       box.querySelector('[data-mem-edit-save]').addEventListener('click', async (ev) => {
         const content = area.value.trim();

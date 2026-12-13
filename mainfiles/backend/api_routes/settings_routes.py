@@ -129,4 +129,18 @@ async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_
                 stop_mdns()
         except Exception:
             pass
-        return {"ok": True, "migrated": report["changed"], "migration": report}
+        # P16-LEFTOVERS: faster file/email search toggles take effect
+        # on save — build/drop the derived index now and report the
+        # honest state (env override wins over the toggle). Only when
+        # the save actually carries a toggle, so unrelated settings
+        # saves never pay an index check.
+        fast_search = None
+        if {"filesFastSearch", "emailFastSearch"} & set(payload.settings):
+            try:
+                from ..database import apply_fts_settings
+
+                fast_search = await apply_fts_settings()
+            except Exception:
+                fast_search = None
+        return {"ok": True, "migrated": report["changed"],
+                "migration": report, "fast_search": fast_search}

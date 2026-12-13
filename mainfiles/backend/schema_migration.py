@@ -123,6 +123,10 @@ SETTINGS_TABLE: dict[str, dict] = {
                   "options": ["beginner", "general", "expert"]},
     "newChatUsesSavedMemory": {"type": "boolean", "default": True},
     "analyticsOptIn": {"type": "boolean", "default": False},
+    # P16-LEFTOVERS: files/email fast-search (FTS) Settings toggles;
+    # env SANGAM_FILES_FTS / SANGAM_EMAIL_FTS wins when set.
+    "filesFastSearch": {"type": "boolean", "default": False},
+    "emailFastSearch": {"type": "boolean", "default": False},
     # P7-11b preferences completeness (64 keys, mirrors settings_schema.js).
     "uiScale": {"type": "number", "default": 1, "min": 0.9, "max": 1.5},
     "customFontFamily": {"type": "string", "default": ""},

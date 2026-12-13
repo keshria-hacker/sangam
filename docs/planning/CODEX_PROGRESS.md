@@ -6117,3 +6117,16 @@ routes, 110 modules, 180 tables, Alembic 63 head `p15perf1a2b3`,
 variants, first-load 451,191 B gz. Counts 729/4/0; i18n held;
 flagged untouched; local only, no push. Leftovers recorded in
 RESUME Phase 15 section.
+
+## P16-LEFTOVERS (2026-12-14; branch `phase16/leftovers`, base `1f35f0e8`)
+
+Phase 15 leftovers closed: Settings fast-search toggles per surface
+(env wins when set, applied on save, startup re-reads), calendar
+search pageable past 1,000 series (exact pageable total), Settings
+memory Load-more paging (store-level scan, exact total headers),
+`edit_photo` agent tool (63 tools, ask-tier, original kept, undo via
+new owner-only DELETE /media/{id}, routes 1,306; email no send
+tool). Settings 135. New tests 10 passed; neighbours 32+51+94
+passed; frontend 155/155; check-arch 0. Record:
+`docs/planning/phase16/P16-LEFTOVERS.md`. Counts 729/4/0, i18n held,
+flagged untouched, local only.

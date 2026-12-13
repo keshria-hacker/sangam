@@ -337,6 +337,32 @@ async def get_media(media_id: str, current_user=Depends(get_current_user)):
     return media_file_response(media_id, user_id=current_user.id)
 
 
+@router.delete("/media/{media_id}")
+async def delete_media(media_id: str, current_user=Depends(get_current_user)):
+    """Delete one of the caller's own media files (P16-LEFTOVERS).
+
+    There was no media delete route, so an agent-created image could
+    not be undone. Owner-required like serving: another account's
+    media and legacy ownerless media are the same 404 as missing —
+    claim legacy media first, then delete it as its owner. Bytes and
+    sidecar both go; a chat message that referenced it keeps its
+    text and simply loses the attachment.
+    """
+    attachment = load_media_attachment(
+        media_id, user_id=current_user.id, require_owner=True)
+    if attachment is None:
+        raise HTTPException(status_code=404, detail="Media not found")
+    stored = _stored_media_file(attachment)
+
+    def _remove() -> None:
+        if stored is not None:
+            stored.unlink(missing_ok=True)
+        _sidecar_path(media_id).unlink(missing_ok=True)
+
+    await run_in_threadpool(_remove)
+    return {"ok": True, "id": media_id}
+
+
 @router.post("/media/{media_id}/claim")
 async def claim_media(
     media_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
@@ -353,8 +379,8 @@ async def claim_media(
     malformed, or bytes with no sidecar at all) returns 404. Only the claiming account's
     future access changes — after the claim the media is servable
     only by the claimer, via the existing ``load_media_attachment``
-    owner check; there is no media list or delete route, so a claim
-    proves servability only. Nothing is claimed implicitly by
+    owner check (and deletable by the claimer since P16-LEFTOVERS).
+    Nothing is claimed implicitly by
     merely serving the media. The claim is recorded in the audit
     log (``media.claim``) as well as in the sidecar itself.
     """

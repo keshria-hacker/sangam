@@ -1,11 +1,11 @@
 """agent_runtime/tool_audit.py — pi "four built-in tools only" design check (P3-59).
 
 pi ships exactly four built-in tools (read / bash / edit / write) in
-``pi-coding-agent``; everything else is an extension. Sangam ships 62
+``pi-coding-agent``; everything else is an extension. Sangam ships 63
 registered built-ins (13 at P3-59; P7-8/9/10 added calendar, email
 and programmatic tools; P8-CODE-1 typed git tools and P8-AGENT-2
 ask_user/wait_timer/diary_write; P9-AGENT-LIVE feature tools x20;
-P10-AGENT feature tools x14) (P3-21 count pin). This module is the design
+P10-AGENT feature tools x14; P16-LEFTOVERS edit_photo) (P3-21 count pin). This module is the design
 check, not a deletion spree (D-P59-4): it enumerates the registered
 tools, classifies each against pi's four, and returns a per-tool
 verdict — ``keep`` with the reason, or ``flag`` as a candidate for
@@ -156,6 +156,9 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                     "P10-AGENT task create, ask-tier"),
     "update_task_status": ("other", "keep",
                            "P10-AGENT task status write, ask-tier"),
+    "edit_photo": ("other", "keep",
+                   "P16-LEFTOVERS local photo finishing, ask-tier, "
+                   "original kept, undo deletes the copy"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "

@@ -2179,7 +2179,7 @@ async def chat_stream(  # noqa: PLR0912
                             # so the saved reply offers the Retry button.
                             if meta.get("retryable") is True:
                                 tc["retryable"] = True
-                        elif tc["name"] == "generate_image" and len(tool_images) < TOOL_IMAGE_LIMIT:
+                        elif tc["name"] in ("generate_image", "edit_photo") and len(tool_images) < TOOL_IMAGE_LIMIT:
                             result = meta.get("data")
                             media_id = result.get("media_id") if isinstance(result, dict) else None
                             if isinstance(media_id, str) and media_id not in tool_images:

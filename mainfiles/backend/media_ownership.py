@@ -30,7 +30,9 @@ What the audit found, and what this slice does about it:
   ``owner_id``.
 * List/delete surface: there is none for media — no list route and
   no delete route exist — so a claim proves servability only, and
-  this batch adds neither. A sidecar with no bytes is still
+  this batch adds neither. (P16-LEFTOVERS later added an owner-only
+  ``DELETE /media/{id}`` so agent-created media can be undone; still
+  no list route.) A sidecar with no bytes is still
   claimable (the JSON write succeeds; ``GET /media/{id}`` then
   404s for everyone, bytes missing), the analogue of the
   ``stored_path=""`` UploadedFile placeholder.

@@ -349,6 +349,73 @@ async def list_memories(
         return []
 
 
+async def list_memories_page(
+    kind: MemoryKind | str | None = None,
+    user_id: str = "",
+    *,
+    limit: int = 30,
+    offset: int = 0,
+    include_installation: bool = False,
+    exclude_chat_ids: set[str] | None = None,
+    scope: str | None = None,
+    project_id: str | None = None,
+    status: str | None = None,
+) -> tuple[list[MemoryRecord], int]:
+    """One honest page of memories plus the exact total (P16-LEFTOVERS).
+
+    ``list_memories`` fetches the first ``limit`` rows Chroma returns
+    and only then post-filters scope/status and sorts — fine for a
+    recent-30 glance, wrong for paging (page 2 was unreachable and a
+    filtered page could shrink). This scans matching metadata in
+    batches (documents stay in the store until the page is known),
+    post-filters, sorts newest-accessed first with an id tiebreak so
+    pages never repeat or skip, then fetches only the page's
+    documents. Returns ``([], 0)`` on store failure, like the list.
+    """
+    try:
+        col = _get_collection()
+        where = _memory_where(kind, user_id, include_installation,
+                              exclude_chat_ids)
+        metas: list[tuple[str, dict]] = []
+        batch = 500
+        start = 0
+        while True:
+            result = col.get(where=where, limit=batch, offset=start,
+                             include=["metadatas"])
+            ids = result.get("ids") or []
+            if not ids:
+                break
+            metas.extend(zip(ids, result.get("metadatas") or [],
+                             strict=True))
+            if len(ids) < batch:
+                break
+            start += batch
+        # Metadata-only records carry every post-filter/sort field;
+        # content is filled in for the page below.
+        records = [MemoryRecord.from_chroma(mid, "", meta)
+                   for mid, meta in metas]
+        if scope is not None:
+            records = [r for r in records if r.scope == clean_scope(scope)]
+        if project_id is not None:
+            records = [r for r in records if r.project_id == project_id]
+        if status is not None:
+            records = [r for r in records
+                       if r.status == clean_status(status)]
+        records.sort(key=lambda r: (r.last_accessed, r.id), reverse=True)
+        total = len(records)
+        page = records[offset:offset + limit]
+        if page:
+            docs = col.get(ids=[r.id for r in page],
+                           include=["documents", "metadatas"])
+            by_id = {r.id: r for r in _memory_records(docs)}
+            # A record deleted mid-scan simply drops from the page.
+            page = [by_id[r.id] for r in page if r.id in by_id]
+        return page, total
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("list_memories_page failed: %s", exc)
+        return [], 0
+
+
 async def claim_memory(memory_id: str, user_id: str) -> MemoryRecord | None:
     """Claim a legacy (``user_id == ""``) memory for ``user_id``.
 

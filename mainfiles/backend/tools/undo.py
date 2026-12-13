@@ -40,6 +40,7 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "create_project": ("delete", "project.id", None),
     "create_goal": ("delete", "goal.id", None),
     "create_task": ("delete", "task.id", None),
+    "edit_photo": ("delete", "media_id", None),
     # Previous state is kept: undo restores it.
     "update_artifact": ("restore", None,
                         "The previous version is kept in history."),
@@ -101,6 +102,7 @@ _DELETE_PATHS = {
     "create_project": "/projects/{id}",
     "create_goal": "/goals/{id}",
     "create_task": "/tasks/{id}",
+    "edit_photo": "/media/{id}",
 }
 
 

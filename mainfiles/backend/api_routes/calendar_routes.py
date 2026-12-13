@@ -86,18 +86,25 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
             raise HTTPException(
                 status_code=422,
                 detail="limit must be 1-50 and offset must not be negative")
-        match = select(CalendarEvent).where(
+        # P16-LEFTOVERS: the tail past 1,000 matching series used to
+        # be unreachable (fetch capped at 1,000 while total counted
+        # every match). Ordering is by resolved occurrence, so every
+        # match must resolve before paging — fetch lightweight columns
+        # only (never description bodies) for all matches, resolve,
+        # then page. Single-person scale: even 10k series is a small
+        # column scan, and the page the person asked for is exact.
+        match = select(
+            CalendarEvent.id, CalendarEvent.title,
+            CalendarEvent.location, CalendarEvent.all_day,
+            CalendarEvent.color, CalendarEvent.starts_at,
+            CalendarEvent.ends_at, CalendarEvent.timezone,
+            CalendarEvent.recurrence_json).where(
             CalendarEvent.user_id == user.id,
             or_(CalendarEvent.title.icontains(needle, autoescape=True),
                 CalendarEvent.location.icontains(needle, autoescape=True),
                 CalendarEvent.description.icontains(needle,
                                                     autoescape=True)))
-        from sqlalchemy import func
-
-        total = (await db.execute(
-            select(func.count()).select_from(match.subquery()))).scalar() or 0
-        rows = (await db.execute(match.order_by(
-            CalendarEvent.starts_at.desc()).limit(1000))).scalars().all()
+        rows = (await db.execute(match)).all()
         now_aware = datetime.now(UTC)
         now = now_aware.replace(tzinfo=None)
         # P13-CAPABILITY: resolve each match to the occurrence the
@@ -111,10 +118,14 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
             start = occ[0].replace(tzinfo=None)
             end = occ[1].replace(tzinfo=None)
             resolved.append((ev, start, end))
+        # Total counts pageable matches (a series with every date
+        # excepted resolves to nothing and must not inflate it), and
+        # id breaks ties so pages never repeat or skip a match.
+        total = len(resolved)
         upcoming = sorted((r for r in resolved if r[2] >= now),
-                          key=lambda r: r[1])
+                          key=lambda r: (r[1], r[0].id))
         past = sorted((r for r in resolved if r[2] < now),
-                      key=lambda r: r[1], reverse=True)
+                      key=lambda r: (r[1], r[0].id), reverse=True)
         ordered = (upcoming + past)[offset:offset + limit]
         return {"events": [{
             "event_id": ev.id, "title": ev.title,

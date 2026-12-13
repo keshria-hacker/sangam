@@ -778,6 +778,133 @@ speak_text_tool = ToolDefinition(
     requires_confirmation=True, cost_tier="compute")
 
 
+async def edit_photo_handler(instruction: str,
+                             media_id: str | None = None,
+                             file_id: str | None = None) -> dict[str, Any]:
+    """Local photo finishing as an agent tool (P16-LEFTOVERS).
+
+    Same deterministic Pillow vocabulary as ``POST /image/edit``
+    (P15-CREATIVE: brighter/darker, contrast, vivid colour, sharpen,
+    blur, square/aspect crop, resize, rotate/flip, black and white,
+    convert to jpg/png/webp, pixel art) — no provider, no spend.
+    The source is one of the caller's own photos, named by media id
+    (generated/uploaded media) or file id (an uploaded file); the
+    edit is saved as a NEW media file owned by the caller and the
+    original is never changed, so undo is deleting the copy.
+    Anything outside the local vocabulary is an honest error, never
+    a faked edit.
+    """
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    instruction = (instruction or "").strip()
+    if not instruction:
+        return {"error": "instruction is required"}
+    if bool(media_id) == bool(file_id):
+        return {"error": "Give exactly one of media_id or file_id — "
+                         "the photo to edit."}
+    import asyncio
+    import hashlib
+    from pathlib import Path
+
+    from ..api_routes.media_routes import (
+        _stored_media_file,
+        load_media_attachment,
+        save_media_file,
+    )
+
+    source_name = "photo"
+    if media_id:
+        attachment = load_media_attachment(
+            media_id, user_id=owner_id, require_owner=True)
+        if attachment is None or attachment.kind != "image":
+            return {"error": "Photo not found"}
+        stored = _stored_media_file(attachment)
+        if stored is None:
+            return {"error": "Photo not found"}
+        source_name = Path(attachment.filename).stem or "photo"
+        try:
+            source = await asyncio.to_thread(stored.read_bytes)
+        except OSError:
+            return {"error": "Photo not found"}
+    else:
+        from ..models import UploadedFile
+
+        async with AsyncSessionLocal() as db:
+            record = (await db.execute(
+                select(UploadedFile).where(
+                    UploadedFile.id == file_id,
+                    UploadedFile.visible_to(owner_id)))).scalars().first()
+        if record is None or not record.stored_path:
+            return {"error": "Photo not found"}
+        source_name = Path(record.filename).stem or "photo"
+        try:
+            source = await asyncio.to_thread(
+                Path(record.stored_path).read_bytes)
+        except OSError:
+            return {"error": "Photo not found"}
+
+    from ..artifact_recipe import build_image_op_recipe
+    from ..image_ops import UnsupportedOp, edit_by_instruction
+
+    try:
+        results, method = await asyncio.to_thread(
+            edit_by_instruction, source, instruction)
+    except UnsupportedOp as exc:
+        return {"error": str(exc)}
+    except Exception as exc:  # noqa: BLE001 — honest error to the model
+        return {"error": f"That edit could not be done locally: {exc}"}
+    if not results:
+        return {"error": "That edit produced no image."}
+    result = results[0]
+    ext = {"image/png": "png", "image/webp": "webp"}.get(
+        result.mime_type, "jpg")
+    recipe = build_image_op_recipe(
+        "edit", method=method, arguments={"instruction": instruction},
+        source_sha256=hashlib.sha256(source).hexdigest())
+    attachment = await asyncio.to_thread(
+        save_media_file, result.data, f"{source_name}-edited.{ext}",
+        result.mime_type, owner_id=owner_id, recipe=recipe)
+    return {
+        "ok": True,
+        "image": {"id": attachment.id, "url": attachment.url,
+                  "filename": attachment.filename,
+                  "mime_type": attachment.mime_type},
+        "media_id": attachment.id,
+        "image_url": attachment.url,
+        "mime_type": attachment.mime_type,
+        "method": method,
+        "markdown": f"![edited photo]({attachment.url})",
+        "note": "Edited copy saved; the original photo is unchanged.",
+    }
+
+
+edit_photo_tool = ToolDefinition(
+    name="edit_photo",
+    description=(
+        "Edit one of the user's own photos on this device (no AI "
+        "provider, no cost): brighter/darker, more/less contrast, "
+        "vivid/more/less colour, sharpen/softer, blur a little, "
+        "brightness/contrast/colour/sharpness ±N%, rotate N degrees, "
+        "flip horizontal/vertical, black and white, crop to square "
+        "or W:H, resize to WxH, convert to jpg/png/webp, pixel art. "
+        "Give exactly one of media_id (a generated/uploaded image) or "
+        "file_id (an uploaded file), plus the instruction in plain "
+        "words. Saves an edited copy; the original is never changed. "
+        "Requires user approval."),
+    parameters={"type": "object", "properties": {
+        "instruction": {"type": "string", "maxLength": 500,
+                        "description": "Plain-words edit, e.g. 'brighter' or 'crop to square'"},
+        "media_id": {"type": "string",
+                     "description": "Id of the user's image media to edit"},
+        "file_id": {"type": "string",
+                    "description": "Id of the user's uploaded photo file to edit"}},
+        "required": ["instruction"], "additionalProperties": False},
+    handler=edit_photo_handler, capabilities=["image_edit"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
 async def publish_artifact_handler(artifact_id: str,
                                    expires_in_hours: int = 168) -> dict[str, Any]:
     owner_id = _owner()
@@ -1453,4 +1580,6 @@ FEATURE_TOOLS = [
     delete_automation_tool, delete_life_entry_tool, list_projects_tool,
     create_project_tool, list_goals_tasks_tool, create_goal_tool,
     create_task_tool, update_task_status_tool,
+    # P16-LEFTOVERS: local photo finishing live via a tool.
+    edit_photo_tool,
 ]

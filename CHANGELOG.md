@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 16 — P16-LEFTOVERS (2026-12-14; base `1f35f0e8`)
+
+- Phase 15 recorded leftovers closed: files/email fast search is a
+  Settings toggle per surface (plain language, measured disk cost,
+  applied on save; env var still works and wins when set); calendar
+  search pages past 1,000 matching series with exact pageable total;
+  Settings memory list pages past the first 30 (store-level scan,
+  exact total, Load more); new `edit_photo` agent tool for local
+  photo finishing (ask-tier, visible activity, original kept, real
+  undo via new owner-only `DELETE /media/{id}`; email still has no
+  send tool). Routes 1,305 -> 1,306, settings 133 -> 135, tools
+  62 -> 63. Record: `docs/planning/phase16/P16-LEFTOVERS.md`.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+
 ### Phase 15 COMPLETE (2026-12-14)
 
 - Seven batches + design-reference batch landed locally: document

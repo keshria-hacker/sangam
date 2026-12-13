@@ -115,7 +115,8 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # P11-AUTO-AGENT audit: matrix-"ask" spend/persist tools that
      # were missing here, so the code-agent path (which narrows
      # approval to this list) never asked for them.
-     "generate_image", "render_motion_scene", "diary_write"}
+     "generate_image", "render_motion_scene", "diary_write",
+     "edit_photo"}  # P16-LEFTOVERS: local photo edit writes a copy
 )
 
 
@@ -201,6 +202,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "create_goal": "ask",
     "create_task": "ask",
     "update_task_status": "ask",
+    "edit_photo": "ask",  # P16-LEFTOVERS: saves an edited copy
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

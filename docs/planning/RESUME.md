@@ -6791,3 +6791,33 @@ no overflow; screenshots internal only, none sent).
   trim/concat + voice quality provider/device-bound; white-box/
   black-box verification and push still gated on Abhishek's approval.
   Next phase dispatches automatically under non-stop mode.
+
+## Phase 16 P16-LEFTOVERS (2026-12-14; branch `phase16/leftovers`, base `1f35f0e8`)
+
+Record: `docs/planning/phase16/P16-LEFTOVERS.md`. Phase 15 recorded
+leftovers closed, deciding on merits: (1) files/email FTS opt-in is
+now a Settings toggle per surface ("Faster file/email search",
+Privacy & Data, plain language + measured disk cost ~16 MB/500
+files, ~36 MB/5,000 emails, env named one click deeper); applied on
+save with honest `fast_search` status, startup re-reads toggles,
+any-account opt-in (installation-wide index, LAN precedent),
+explicit env on/off wins over Settings so `SANGAM_FILES_FTS=1`
+keeps working and `=0` is a kill switch. (2) Calendar search tail
+past 1,000 series pageable: all matches resolve (lightweight
+columns), total counts pageable matches, id tiebreak, page walk
+exactly-once at 1,005 series. (3) Settings memory list pages past
+first 30: store-level batched metadata scan + post-filter + exact
+total (`list_memories_page`), `GET /memory` offset with
+`X-Sangam-Total`/`X-Sangam-Has-More` headers (list shape unchanged;
+ranked search pages with has-more only), Load more + Showing X of
+Y, edit-cancel restores in place. (4) `edit_photo` agent tool
+(62 -> 63): local Pillow finishing vocabulary, media_id/file_id
+owner-scoped source, edited copy saved with recipe, original never
+changed, ask-tier + visible activity + edited image in reply, real
+undo via new owner-only `DELETE /media/{id}` (routes 1,305 ->
+1,306, §13.2 + drift pin in-batch); email still NO send tool.
+Settings 133 -> 135, test files 440 -> 441. Evidence: new
+`tests/test_p16_leftovers.py` 10 passed (failing-first), neighbours
+32 + 51 + 94 passed, frontend 155/155, `--check-arch` exit 0, ruff
+new tests clean / no new backend findings. Counts 729/4/0; i18n
+held; flagged untouched; local only, no push, coordinator merges.
