@@ -191,12 +191,19 @@ export async function renderDiagramsSection(bodyEl) {
               placeholder="Diagram name, e.g. Checkout flow" aria-label="Diagram name" maxlength="200">
           </div>
           <div class="diagrams-editor-actions">
+            <input type="search" class="provider-key-input" data-diag-saved-search
+              placeholder="Search saved diagrams by name or words inside…"
+              aria-label="Search saved diagrams" maxlength="150">
+          </div>
+          <div class="diagrams-editor-actions">
             <select class="provider-key-input" data-diag-saved aria-label="Saved diagrams">
               <option value="">Open a saved diagram…</option>
             </select>
             <button class="btn-secondary btn-sm" type="button" data-diag-open>Open</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-copy>Copy</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-saved-more hidden>Load more</button>
           </div>
+          <p class="settings-hint" data-diag-saved-status role="status"></p>
           <div class="diagrams-editor-actions">
             <button class="btn-primary btn-sm" type="button" data-diag-save>Save diagram</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-save-as-new>Save as new</button>
@@ -306,20 +313,59 @@ export async function renderDiagramsSection(bodyEl) {
   });
   const nameInput = bodyEl.querySelector('[data-diag-name]');
   const savedSel = bodyEl.querySelector('[data-diag-saved]');
+  const savedSearch = bodyEl.querySelector('[data-diag-saved-search]');
+  const savedMore = bodyEl.querySelector('[data-diag-saved-more]');
+  const savedStatus = bodyEl.querySelector('[data-diag-saved-status]');
+  // P15-CAPABILITY: the picker used to list only the 50 most recent
+  // diagrams. Search (name + words inside, server-side) and Load
+  // more (offset paging) reach older ones; empty/no-match/error
+  // states say so plainly instead of looking like "none saved".
+  let savedOffset = 0;
+  let savedRequest = 0;
+  let savedSearchTimer = null;
 
-  async function refreshSaved() {
+  async function refreshSaved(append = false) {
+    const request = ++savedRequest;
+    const needle = savedSearch.value.trim();
+    if (!append) savedOffset = 0;
+    const params = new URLSearchParams({
+      type: 'diagram', limit: '50', offset: String(savedOffset),
+    });
+    if (needle) {
+      params.set('q', needle);
+      params.set('search_content', 'true');
+    }
     try {
-      const data = await (await apiGet('/artifacts?type=diagram&limit=50')).json();
-      if (!bodyEl.isConnected) return;
+      const data = await (await apiGet(`/artifacts?${params}`)).json();
+      if (!bodyEl.isConnected || request !== savedRequest) return;
       const previous = savedSel.value;
-      savedSel.innerHTML = '<option value="">Open a saved diagram…</option>'
-        + (data.artifacts || []).map((a) =>
-          `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('');
+      const items = data.artifacts || [];
+      const options = items.map((a) =>
+        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('');
+      if (append) savedSel.insertAdjacentHTML('beforeend', options);
+      else {
+        savedSel.innerHTML = '<option value="">Open a saved diagram…</option>' + options;
+      }
       if ([...savedSel.options].some((o) => o.value === previous)) {
         savedSel.value = previous;
       }
-    } catch { /* Saved list unavailable; making diagrams still works. */ }
+      savedOffset += items.length;
+      const total = data.pagination?.total ?? savedOffset;
+      savedMore.hidden = !data.pagination?.has_more;
+      savedStatus.textContent = !total
+        ? (needle ? 'No saved diagrams match that search.'
+          : 'No saved diagrams yet — Save diagram keeps one here.')
+        : `Showing ${savedOffset} of ${total} saved diagram${total === 1 ? '' : 's'}${needle ? ' matching' : ''}.`;
+    } catch {
+      if (!bodyEl.isConnected || request !== savedRequest) return;
+      savedStatus.textContent = 'Could not load saved diagrams. Making diagrams still works.';
+    }
   }
+  savedSearch.addEventListener('input', () => {
+    clearTimeout(savedSearchTimer);
+    savedSearchTimer = setTimeout(() => { void refreshSaved(); }, 250);
+  });
+  savedMore.addEventListener('click', () => { void refreshSaved(true); });
 
   async function saveDiagram(asNew, btn) {
     if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); return; }
@@ -345,6 +391,7 @@ export async function renderDiagramsSection(bodyEl) {
       showToast({ type: 'success',
         title: asNew ? 'Saved as a new diagram' : 'Diagram saved',
         message: 'Find it under "Open a saved diagram" here, and in Create → Documents.' });
+      savedSearch.value = '';
       await refreshSaved();
       if (openedId) savedSel.value = openedId;
     } catch (err) {
@@ -387,6 +434,7 @@ export async function renderDiagramsSection(bodyEl) {
       const copy = await post(`/artifacts/${encodeURIComponent(id)}/duplicate`, {});
       showToast({ type: 'success', title: `Copied as "${copy.title}"`,
         message: 'Open the copy to edit it. Nothing here changed.' });
+      savedSearch.value = '';
       await refreshSaved();
       savedSel.value = copy.id;
     } catch (err) {

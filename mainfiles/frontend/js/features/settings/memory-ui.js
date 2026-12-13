@@ -208,17 +208,17 @@ export function renderMemorySection(host) {
       const box = document.createElement('span');
       box.className = 'memory-text';
       // P14-CAPABILITY: kind and scope are editable too, in plain
-      // words. "One chat" is only offered when the memory already
-      // belongs to a chat (choosing a different chat happens in
-      // that chat, not here); the project picker appears only for
-      // project scope.
+      // words. P15-CAPABILITY: "One chat" is always offered — moving
+      // a memory into a chosen visible chat from Settings (the
+      // backend already accepted chat_id and 404s invisible chats).
+      // The chat picker searches chats server-side so an older chat
+      // is findable, not only the recent page.
       const current = memoryById.get(id) || {};
       const kindOptions = [['semantic', 'Fact'], ['episodic', 'Event'],
         ['procedural', 'How-to']]
         .map(([v, label]) => `<option value="${v}"${current.kind === v ? ' selected' : ''}>${label}</option>`).join('');
       const scopeOptions = [['personal', 'Everywhere (personal)'],
-        ['project', 'One project'],
-        ...(current.scope === 'chat' ? [['chat', 'One chat']] : [])]
+        ['project', 'One project'], ['chat', 'One chat']]
         .map(([v, label]) => `<option value="${v}"${(current.scope || 'personal') === v ? ' selected' : ''}>${label}</option>`).join('');
       box.innerHTML = `<textarea class="provider-key-input" rows="2" data-mem-edit-box
           aria-label="Edit memory"></textarea>
@@ -229,6 +229,13 @@ export function renderMemorySection(host) {
         <label data-mem-edit-project-wrap hidden>Project
           <select class="provider-key-input" data-mem-edit-project
             aria-label="Memory project"></select></label>
+        <span data-mem-edit-chat-wrap hidden>
+          <label>Chat <select class="provider-key-input" data-mem-edit-chat
+            aria-label="Memory chat"></select></label>
+          <input type="search" class="provider-key-input" data-mem-edit-chat-search
+            placeholder="Search chats…" aria-label="Search chats" maxlength="200">
+          <span class="settings-hint" data-mem-edit-chat-status role="status"></span>
+        </span>
         <button class="btn-primary btn-sm" type="button" data-mem-edit-save>Save</button>
         <button class="btn-secondary btn-sm" type="button" data-mem-edit-cancel>Cancel</button>`;
       const area = box.querySelector('[data-mem-edit-box]');
@@ -237,8 +244,50 @@ export function renderMemorySection(host) {
       const scopeSel = box.querySelector('[data-mem-edit-scope]');
       const projectWrap = box.querySelector('[data-mem-edit-project-wrap]');
       const projectSel = box.querySelector('[data-mem-edit-project]');
-      const syncProject = async () => {
+      const chatWrap = box.querySelector('[data-mem-edit-chat-wrap]');
+      const chatSel = box.querySelector('[data-mem-edit-chat]');
+      const chatSearch = box.querySelector('[data-mem-edit-chat-search]');
+      const chatStatus = box.querySelector('[data-mem-edit-chat-status]');
+      let chatRequest = 0;
+      let chatTimer = null;
+      const loadChats = async () => {
+        const request = ++chatRequest;
+        const needle = chatSearch.value.trim();
+        const previous = chatSel.value || current.chat_id || '';
+        try {
+          const path = needle
+            ? `/chats?q=${encodeURIComponent(needle)}` : '/chats';
+          const data = await (await apiFetch(path)).json();
+          if (request !== chatRequest || !box.isConnected) return;
+          const chats = Array.isArray(data) ? data : (data.chats || []);
+          // Never silently point the memory at the first listed
+          // chat: no choice yet shows a placeholder, and a chosen /
+          // current chat missing from this page stays selected.
+          const head = previous && !chats.some((c) => c.id === previous)
+            ? `<option value="${escapeHtml(previous)}" selected>Current chat (search to change)</option>`
+            : (previous ? '' : '<option value="" selected>Pick a chat…</option>');
+          chatSel.innerHTML = head + (chats.map((c) =>
+            `<option value="${escapeHtml(c.id)}"${previous === c.id ? ' selected' : ''}>${escapeHtml(c.title || 'Untitled chat')}</option>`).join('')
+            || '<option value="">No chats found</option>');
+          chatSel.value = previous;
+          chatStatus.textContent = chats.length
+            ? 'Only this chat will use the memory.'
+            : (needle ? 'No chats match that search.'
+              : 'No chats yet — start a chat first.');
+        } catch {
+          if (request !== chatRequest || !box.isConnected) return;
+          chatSel.innerHTML = '<option value="">Could not load chats</option>';
+          chatStatus.textContent = 'Could not load chats.';
+        }
+      };
+      chatSearch.addEventListener('input', () => {
+        clearTimeout(chatTimer);
+        chatTimer = setTimeout(() => { void loadChats(); }, 250);
+      });
+      const syncScope = async () => {
         projectWrap.hidden = scopeSel.value !== 'project';
+        chatWrap.hidden = scopeSel.value !== 'chat';
+        if (!chatWrap.hidden && !chatSel.options.length) await loadChats();
         if (projectWrap.hidden || projectSel.options.length) return;
         try {
           const data = await (await apiFetch('/projects')).json();
@@ -249,9 +298,9 @@ export function renderMemorySection(host) {
           projectSel.innerHTML = '<option value="">Could not load projects</option>';
         }
       };
-      scopeSel.addEventListener('change', () => { void syncProject(); });
-      void syncProject();
+      scopeSel.addEventListener('change', () => { void syncScope(); });
       text.replaceWith(box);
+      void syncScope();
       area.focus();
       box.querySelector('[data-mem-edit-cancel]').addEventListener('click', () => {
         renderList(search.value.trim());
@@ -267,12 +316,18 @@ export function renderMemorySection(host) {
           showToast({ type: 'error', title: 'Pick a project first' });
           return;
         }
+        if (scopeSel.value === 'chat' && !chatSel.value) {
+          showToast({ type: 'error', title: 'Pick a chat first' });
+          return;
+        }
         ev.target.disabled = true;
         try {
           await apiPut(`/memory/${encodeURIComponent(id)}`, {
             content, kind: kindSel.value, scope: scopeSel.value,
             ...(scopeSel.value === 'project'
               ? { project_id: projectSel.value } : {}),
+            ...(scopeSel.value === 'chat'
+              ? { chat_id: chatSel.value } : {}),
           });
           showToast({ type: 'success', title: 'Memory updated' });
           refresh();

@@ -1766,7 +1766,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/files/{id}/move` | Yes | Move an owned upload between the caller's own projects (Phase 2B batch OPT-7): `project_id` null unlinks it from all of the caller's projects; a target project owned by another account answers 404 |
 | DELETE | `/api/files/{id}` | Yes | Delete an owned upload and its search chunks. Incomplete cleanup after a deletion commits returns `file_cleanup_pending`. The delete also detaches the deleter's own notebook sources backed by the file: `kind="file"` sources (`ref` is the file id) and, since the Phase 1 follow-up, `kind="url"` sources (`file_id` is the file id); a second account's sources are never touched. |
 | POST | `/api/files/{id}/claim` | Yes | Claim a legacy (ownerless) upload for the signed-in account. Returns the owner and whether the row was legacy. A row already owned by another account returns 404 "Uploaded file not found" — indistinguishable from a missing row (stabilisation batch 7, D-STAB7-4) — and its owner is never changed; the claim is recorded in the audit log (`file.claim`) as well as on the row. After the claim the row is visible, previewable, downloadable (when original bytes exist) and deletable only by the claimer. |
-| GET | `/api/projects` | Yes | List active or archived projects for the signed-in account, or projects shared with them (`?shared=true`, P1 workspace-features, SG-0732) |
+| GET | `/api/projects` | Yes | List active or archived projects for the signed-in account, or projects shared with them (`?shared=true`, P1 workspace-features, SG-0732); `q=` searches name/instructions (P15-CAPABILITY) |
 | POST | `/api/projects` | Yes | Create a project with optional Chat instructions, memory, default model and model-tool setting |
 | POST | `/api/projects/import` | Yes | Restore a version 1 or 2 snapshot into a new project. A conversation whose provenance says legacy, or names another account as owner, imports ownerless (visible to the project owner, never silently re-owned); a legacy v2 UploadedFile source restores ownerless, while a legacy Artifact/Notebook/NotebookSource is dropped with a warning count (`dropped_sources`) and an audit row (`project.import`); snapshots without provenance import importer-owned, as before |
 | GET | `/api/projects/{id}` | Yes | Read project settings and linked sources (owner or member; members see their role, P1 workspace-features, SG-0732) |
@@ -2362,14 +2362,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/engineering/{spec_id}/chain/review/{axis}` | Yes | Spec or quality review over a review package (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/review/{axis}/fix` | Yes | Fix loop, 5-round cap, fresh context on rounds 4-5 (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/tasks/{task_id}/run` | Yes | Real per-task agent run + test ledger row (Deep-read Wave-2) |
-| GET | `/api/goals` | Yes | Goals with task counts (Deep-read Wave-2) |
+| GET | `/api/goals` | Yes | Goals with task counts; `q=` searches title/description (P15-CAPABILITY) (Deep-read Wave-2) |
 | POST | `/api/goals` | Yes | Create a goal (tree via parent_id) (Deep-read Wave-2) |
 | GET | `/api/goals/{goal_id}` | Yes | Goal tree: subgoals + tasks (Deep-read Wave-2) |
 | PATCH | `/api/goals/{goal_id}` | Yes | Update goal title/description/status (Deep-read Wave-2) |
 | DELETE | `/api/goals/{goal_id}` | Yes | Delete a goal; its tasks detach, not deleted (P10-AGENT) |
 | GET | `/api/goals/{goal_id}/tasks` | Yes | Tasks of a goal (Deep-read Wave-2) |
 | POST | `/api/goals/{goal_id}/tasks` | Yes | Create a task under a goal (Deep-read Wave-2) |
-| GET | `/api/tasks` | Yes | Open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope, SG-0093) (Deep-read Wave-2) |
+| GET | `/api/tasks` | Yes | Open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope, SG-0093); `q=` searches title/description (P15-CAPABILITY) (Deep-read Wave-2) |
 | GET | `/api/tasks/{task_id}` | Yes | One task (Deep-read Wave-2) |
 | PATCH | `/api/tasks/{task_id}` | Yes | Update task status/priority/work_ref/assignee (Deep-read Wave-2) |
 | DELETE | `/api/tasks/{task_id}` | Yes | Delete one task (P10-AGENT) |
@@ -2457,7 +2457,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/research/search-provider` | Yes | Effective search provider and the account's web-search preference |
 | GET | `/api/research/source-plugins` | Yes | Registered research-source plugins with their status (Phase 3 P3-8; federated scholar MCP is a follow-up, listed as planned) |
 | POST | `/api/research/jobs` | Yes | Create a deep-research job (Batch 9) |
-| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account (`q=` searches question, report, learnings and sources, P13/P14-CAPABILITY) |
+| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account (`q=` searches question, report, learnings and sources, P13/P14-CAPABILITY; `limit`/`offset` + `total`/`has_more` page older jobs, P15-CAPABILITY) |
 | GET | `/api/research/jobs/{id}` | Yes | Research job state (Batch 9) |
 | DELETE | `/api/research/jobs/{id}` | Yes | Delete own research job + ledger row (P13-CAPABILITY) |
 | POST | `/api/research/jobs/{id}/run` | Yes | Run a research job (Batch 9) |
@@ -2655,7 +2655,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/budgets/preflight` | Yes | Dry-run the worst-case estimate + cap check for one call. (Phase 7 P7-3) |
 | GET | `/api/budgets/usage` | Yes | All-modality ledger analytics for the caller (p95, cache, …). (Phase 7 P7-3) |
 | GET | `/api/budgets/usage.csv` | Yes | The caller's own ledger rows as CSV (bounded, newest last). (Phase 7 P7-3) |
-| GET | `/api/calendar/events` | Yes | Expanded occurrences overlapping [start, end) (default: next 30d). (Phase 7 P7-8) |
+| GET | `/api/calendar/events` | Yes | Expanded occurrences overlapping [start, end) (default: next 30d); `q=` searches all time with `limit`/`offset`, exact `total`/`has_more` (P15-CAPABILITY). (Phase 7 P7-8) |
 | POST | `/api/calendar/events` | Yes | Create calendar event (Phase 7 P7-8) |
 | DELETE | `/api/calendar/events/{event_id}` | Yes | Delete calendar event (Phase 7 P7-8) |
 | GET | `/api/calendar/events/{event_id}` | Yes | Get calendar event (Phase 7 P7-8) |
@@ -2740,7 +2740,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/models/llama-cpp/stop` | Yes | Llama cpp stop (Phase 7 P7-16) |
 | GET | `/api/models/local-files` | Yes | GGUF files Sangam downloaded (LOCAL_MODELS_DIR), with fit marks. (Phase 7 P7-16) |
 | POST | `/api/notebooks/{nb_id}/notes/{note_id}/rewrite` | Yes | AI-rewrite a note (or an exact selection of it) — P7-11. |
-| GET | `/api/notes` | Yes | The caller's notes across every notebook (P7-11 attach picker). |
+| GET | `/api/notes` | Yes | The caller's notes across every notebook (P7-11 attach picker); `q=` title/content (wildcards literal), `offset` + `total`/`has_more` (P15-CAPABILITY). |
 | GET | `/api/notify` | Yes | The caller's externally-posted notifications, newest first. (Phase 7 P7-17) |
 | POST | `/api/notify` | Yes | Post one notification into the caller's inbox. (Phase 7 P7-17) |
 | GET | `/api/opensearch.xml` | **No** (public/token-gated) | Opensearch description (Phase 7 P7-17) |

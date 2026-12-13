@@ -6023,3 +6023,25 @@ new tests 18 passed incl. real HTTP/HTTPS pinned-socket proofs;
 neighbours green in groups (shared /tmp disk-full artifacts
 re-run). Record `docs/planning/phase15/P15-STRESS.md`. Counts
 729/4/0, language held, flagged untouched, local only, no push.
+
+## Phase 15 P15-CAPABILITY — older things stay findable (2026-12-13; branch `p15-capability`, base `d799a663`)
+
+Recorded P14 leftovers closed: saved-diagram picker search
+(name + words inside) + Load more + honest status (was 50 recent
+only; backend already had q/offset); memory into a chosen visible
+chat from Settings (chat picker + server chat search, placeholder
+never silently picks the first chat; backend already validated
+chat_id). Audit of notes/calendar/email/files/research/memory/
+projects/goals/tasks (email/files already paginate): research
+history limit/offset + total/has_more + Load older; notes picker
+search + Load more and `/notes?q=` wildcards literal (was `%`
+matching everything) + offset; projects `q=` name/instructions +
+search box (search never deselects the open project); goals/tasks
+`q=` title/description + one search box; calendar search
+limit/offset + exact total (was 50 shown, total capped at 200) +
+Load more. No new routes (1,303), counts 729/4/0, i18n held,
+flagged untouched, local only, coordinator merges. Record:
+`docs/planning/phase15/P15-CAPABILITY.md`. Leftovers: calendar
+search tail past 1,000 matching series not pageable (total exact);
+Settings memory list first-30 (Chroma post-filter paging recorded,
+not faked).

@@ -432,13 +432,21 @@ async def create_research_job(payload: ResearchJobIn,
 
 
 @router.get("/research/jobs")
-async def list_research_jobs(q: str = "", db: AsyncSession = Depends(get_db),
+async def list_research_jobs(q: str = "", limit: int = 50, offset: int = 0,
+                             db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     """Recent jobs, newest first. P13-CAPABILITY: ``q`` searches the
     question text (case-insensitive, wildcards literal) before the
     50-row cap, so an old job is findable by what it asked.
     P14-CAPABILITY: the report, learnings and sources match too —
-    people remember a finding or a source, not the exact question."""
+    people remember a finding or a source, not the exact question.
+    P15-CAPABILITY: ``limit``/``offset`` page past the first 50
+    (older research was unreachable when a search matched more);
+    ``total``/``has_more`` say honestly whether more remain."""
+    if not 1 <= limit <= 50 or offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="limit must be 1-50 and offset must not be negative")
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,
@@ -451,9 +459,16 @@ async def list_research_jobs(q: str = "", db: AsyncSession = Depends(get_db),
             ResearchJob.learnings_json.icontains(needle, autoescape=True),
             ResearchJob.sources_json.icontains(needle, autoescape=True),
         ))
+    from sqlalchemy import func
+
+    total = (await db.execute(
+        select(func.count()).select_from(query.subquery()))).scalar() or 0
     rows = (await db.scalars(query.order_by(
-        ResearchJob.updated_at.desc(), ResearchJob.id).limit(50))).all()
-    return {"jobs": [{"id": job.id, "question": job.question, "status": job.status} for job in rows]}
+        ResearchJob.updated_at.desc(), ResearchJob.id)
+        .limit(limit).offset(offset))).all()
+    return {"jobs": [{"id": job.id, "question": job.question,
+                      "status": job.status} for job in rows],
+            "total": total, "has_more": offset + len(rows) < total}
 
 
 @router.delete("/research/jobs/{job_id}")

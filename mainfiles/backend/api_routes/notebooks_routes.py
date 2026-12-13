@@ -921,6 +921,7 @@ async def get_notebook_note(
 async def list_all_notes(
     q: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """The caller's notes across every notebook (P7-11 attach picker).
@@ -928,24 +929,32 @@ async def list_all_notes(
     Owner-scoped; ``q`` matches title/content. Content is truncated
     to a preview — attaching sends the note id, and the chat route
     loads the full text server-side.
+    P15-CAPABILITY: ``q`` wildcards are literal (``%`` used to match
+    every note) and ``offset`` + ``total``/``has_more`` page past
+    the first page instead of older notes being unreachable.
     """
     stmt = (select(NotebookNote, Notebook.name)
             .join(Notebook, Notebook.id == NotebookNote.notebook_id)
             .where(NotebookNote.user_id == user.id))
     if q and q.strip():
-        needle = f"%{q.strip().lower()}%"
-        from sqlalchemy import func, or_
+        from sqlalchemy import or_
+        needle = q.strip()
         stmt = stmt.where(or_(
-            func.lower(NotebookNote.title).like(needle),
-            func.lower(NotebookNote.content).like(needle)))
+            NotebookNote.title.icontains(needle, autoescape=True),
+            NotebookNote.content.icontains(needle, autoescape=True)))
+    from sqlalchemy import func
+    total = (await db.execute(
+        select(func.count()).select_from(stmt.subquery()))).scalar() or 0
     rows = (await db.execute(stmt.order_by(
-        desc(NotebookNote.created_at), desc(NotebookNote.id)).limit(limit))).all()
+        desc(NotebookNote.created_at), desc(NotebookNote.id))
+        .limit(limit).offset(offset))).all()
     return {"notes": [
         {"id": note.id, "notebook_id": note.notebook_id,
          "notebook_name": nb_name, "title": note.title,
          "preview": (note.content or "")[:240],
          "created_at": note.created_at.isoformat() if note.created_at else None}
-        for note, nb_name in rows]}
+        for note, nb_name in rows],
+        "total": total, "has_more": offset + len(rows) < total}
 
 
 NOTE_REWRITE_STYLES = {

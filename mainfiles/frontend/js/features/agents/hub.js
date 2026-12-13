@@ -1685,6 +1685,10 @@ async function renderTasksView(container) {
     <div class="hub-tasks">
       <h3 class="sp-section-title"><i class="fa-solid fa-list-check"></i> Tasks</h3>
       <p class="settings-hint">Your tasks across goals and projects. Changing a status here updates the task itself — it never starts a run.</p>
+      <label>Search goals and tasks
+        <input type="search" class="provider-key-input" data-goal-task-search
+          placeholder="Search by title or description…" maxlength="200">
+      </label>
       <div class="hub-goals">
         <h3 class="sp-section-title"><i class="fa-solid fa-bullseye"></i> Goals</h3>
         <p class="settings-hint">Goals group your tasks. Select a goal to see only its tasks.</p>
@@ -1741,14 +1745,23 @@ async function renderTasksView(container) {
   const goalDescInput = container.querySelector('[data-goal-description]');
   const goalFilterEl = container.querySelector('[data-goal-filter]');
   const goalFilterName = container.querySelector('[data-goal-filter-name]');
+  const searchInput = container.querySelector('[data-goal-task-search]');
   let tasks = [];
   let goals = [];
+  // P15-CAPABILITY: search filters both lists server-side; this map
+  // remembers every goal seen so a matching task still names its
+  // goal even when the goal itself does not match the search.
+  const knownGoals = new Map();
   let selectedGoalId = null;
   let request = 0;
 
   function goalById(id) {
-    return goals.find((g) => g.id === id) || null;
+    return knownGoals.get(id) || goals.find((g) => g.id === id) || null;
   }
+  const searchQuery = () => {
+    const needle = searchInput.value.trim();
+    return needle ? `q=${encodeURIComponent(needle)}` : '';
+  };
 
   function visibleTasks() {
     let rows = tasks;
@@ -1774,7 +1787,9 @@ async function renderTasksView(container) {
 
   function renderGoals() {
     if (!goals.length) {
-      goalList.innerHTML = '<li><p class="settings-hint">No goals yet. Create one above to group your tasks.</p></li>';
+      goalList.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
+        ? 'No goals match that search.'
+        : 'No goals yet. Create one above to group your tasks.'}</p></li>`;
       return;
     }
     goalList.replaceChildren(...goals.map((goal) => {
@@ -1809,9 +1824,11 @@ async function renderTasksView(container) {
   async function loadGoals() {
     goalStatusEl.textContent = 'Loading goals…';
     try {
-      const data = await (await apiFetch('/goals')).json();
+      const qs = searchQuery();
+      const data = await (await apiFetch(qs ? `/goals?${qs}` : '/goals')).json();
       if (!container.isConnected) return;
       goals = data.goals || [];
+      goals.forEach((g) => knownGoals.set(g.id, g));
       goalStatusEl.textContent = '';
       renderGoals();
     } catch (err) {
@@ -1822,7 +1839,9 @@ async function renderTasksView(container) {
   function render() {
     const rows = visibleTasks();
     if (!rows.length) {
-      list.innerHTML = '<li><p class="settings-hint">No tasks match this filter.</p></li>';
+      list.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
+        ? 'No tasks match that search.'
+        : 'No tasks match this filter.'}</p></li>`;
       return;
     }
     list.replaceChildren(...rows.map((task) => {
@@ -1880,7 +1899,9 @@ async function renderTasksView(container) {
     const current = ++request;
     statusEl.textContent = 'Loading tasks…';
     try {
-      const data = await (await apiFetch('/tasks?open_only=false')).json();
+      const qs = searchQuery();
+      const data = await (await apiFetch(
+        `/tasks?open_only=false${qs ? `&${qs}` : ''}`)).json();
       if (current !== request || !container.isConnected) return;
       tasks = data.tasks || [];
       statusEl.textContent = tasks.length ? '' : 'No tasks yet. Create a goal above to group tasks, or add one to a project below.';
@@ -1904,6 +1925,11 @@ async function renderTasksView(container) {
   }
 
   showSel.addEventListener('change', render);
+  let searchTimer = null;
+  searchInput.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { void loadGoals(); void loadTasks(); }, 250);
+  });
   container.querySelector('[data-task-refresh]')?.addEventListener('click', loadTasks);
   container.querySelector('[data-goal-clear]')?.addEventListener('click', () => selectGoal(null));
   goalCreateForm.addEventListener('submit', async (event) => {

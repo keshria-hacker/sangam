@@ -14,6 +14,8 @@ export async function renderProjectsWorkspace(body) {
   body.innerHTML = `
     <section class="library">
       <label>Project <select class="provider-key-input"></select></label>
+      <label>Search projects <input type="search" class="provider-key-input" data-project-search
+        placeholder="Search by name or instructions…" maxlength="200"></label>
       <label><input type="checkbox" data-show-archived> Show archived projects</label>
       <label><input type="checkbox" data-show-shared> Show projects shared with me</label>
       <!-- P4-A4 (F-P2-24): a small list of existing projects above the form —
@@ -171,6 +173,7 @@ export async function renderProjectsWorkspace(body) {
   const projectList = body.querySelector('[data-project-list]');
   const showArchived = body.querySelector('[data-show-archived]');
   const showShared = body.querySelector('[data-show-shared]');
+  const projectSearch = body.querySelector('[data-project-search]');
   const editor = body.querySelector('[data-project-editor]');
   const importForm = body.querySelector('[data-project-import]');
   const importFile = importForm.querySelector('input');
@@ -415,13 +418,27 @@ export async function renderProjectsWorkspace(body) {
       : webpages.length ? '' : 'No unlinked webpages found. Add webpages to a notebook first.';
   }
 
-  async function loadProjects(id = '', archived = showArchived.checked) {
+  async function loadProjects(id = '', archived = showArchived.checked,
+                              keepSearch = false) {
     // SG-0732: the shared filter lists projects shared with the caller.
-    const path = showShared.checked ? '/projects?shared=true' : `/projects?archived=${archived}`;
+    // P15-CAPABILITY: q searches name/instructions server-side. When a
+    // specific project must be selected (after save/import), the
+    // search is cleared so it cannot hide that project.
+    if (id && !keepSearch) projectSearch.value = '';
+    const needle = projectSearch.value.trim();
+    const params = new URLSearchParams(showShared.checked
+      ? { shared: 'true' } : { archived: String(archived) });
+    if (needle) params.set('q', needle);
+    const path = `/projects?${params}`;
+    const previousLabel = projects.selectedOptions[0]?.textContent || '';
     const { projects: rows } = await (await apiGet(path)).json();
     if (!body.isConnected) return;
     fillOptions(projects, showShared.checked ? 'Choose a shared project' : archived ? 'Choose an archived project' : 'New project',
       rows.map((project) => [project.id, project.name]));
+    // A search must not silently deselect the open project.
+    if (id && !rows.some((project) => project.id === id)) {
+      projects.append(new Option(previousLabel || 'Open project', id));
+    }
     projects.value = id;
     // P4-A4 (F-P2-24): the list above the form — name + one line (the
     // first line of its instructions). Clicking a name opens it through
@@ -448,10 +465,22 @@ export async function renderProjectsWorkspace(body) {
     if (!rows.length) {
       const empty = document.createElement('li');
       empty.className = 'settings-hint';
-      empty.textContent = 'No projects yet — create one below.';
+      empty.textContent = needle
+        ? 'No projects match that search.'
+        : 'No projects yet — create one below.';
       projectList.append(empty);
     }
   }
+
+  let projectSearchTimer = null;
+  projectSearch.addEventListener('input', () => {
+    clearTimeout(projectSearchTimer);
+    projectSearchTimer = setTimeout(() => {
+      void loadProjects(projects.value, showArchived.checked, true).catch(() => {
+        status.textContent = 'Could not search projects.';
+      });
+    }, 250);
+  });
 
   // SG-0732: load a project's members; only the owner sees the add form.
   async function loadSharing(id, role) {
