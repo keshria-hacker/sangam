@@ -127,13 +127,22 @@ Measured shape at Wave 1 close (HEAD `13fd0ac4`): 1,300 `/api` routes,
 110 route modules, 180 tables, 61 Alembic revisions, 403 test files,
 155 frontend JS modules, 29 feature tabs, Create 10 sub-views.
 
-- **Spreadsheet grid + formulas (P10-SHEET):** editable grid, safe formula
-  engine (no code evaluation), CSV/Excel round-trip. No AI needed.
-- **Drag slide editor (P10-SLIDES):** positioned blocks, Present mode,
-  positioned PowerPoint/PDF export. No AI needed.
-- **Poster canvas (P10-DESIGN):** design by hand, SVG + PNG export.
-  Honest leftover: PNG text uses Pillow's built-in font (font choice
-  shows in editor + SVG).
+- **Spreadsheet grid + formulas (P10-SHEET, P11-OFFICE):** editable grid,
+  safe formula engine (no code evaluation), CSV/Excel round-trip, charts
+  (native Excel charts on export), freeze panes, sort/filter, print view,
+  budget/marks/inventory templates. No AI needed.
+- **Drag slide editor (P10-SLIDES, P11-OFFICE):** positioned blocks,
+  Present mode, positioned PowerPoint/PDF export, section/quote/
+  comparison/picture-left layouts, Sangam-artwork insert, printable
+  two-slides-per-page handout with speaker notes. No AI needed.
+- **Poster canvas (P10-DESIGN, P11-DESIGN):** design by hand, SVG +
+  PNG/JPG (1×/2×/3×) export in the real vendored fonts, seven starter
+  layouts. Honest limit: the vendored faces are latin subsets, so
+  other-script lines fall back to a system font in raster export.
+- **Artwork + palette (P11-ART, P11-PALETTE):** 19 chalk images / 64
+  responsive variants (empty scenes default, devotional secondary,
+  lazy); the automation step palette is grouped, collapsible and
+  plain-language searchable with recently-used and drag-to-canvas.
 - **Automation depth (P10-AUTO):** 44 step types, retry/backoff,
   error-branch wires, re-run-from-step, 16 templates starting paused.
   Hand-building needs no AI; AI drafting never auto-activates.

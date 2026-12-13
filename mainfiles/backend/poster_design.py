@@ -110,9 +110,14 @@ MAX_EXPORT_PIXELS = 24_000_000
 # canvas cap by 100).
 MAX_INLINE_IMAGE_CHARS = 8_000_000
 MAX_LAYER_PIXELS = 96_000_000
+# P11-STRESS: a source picture's declared pixels (checked from its
+# header before decoding) — a tiny solid-colour file must not decode
+# into gigabytes. Generous: an 8000x6000 phone photo still fits.
+MAX_SOURCE_PIXELS = 64_000_000
 
 _HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_XML_SAFE_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _DATA_URL_RE = re.compile(
     r"^data:image/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$")
 
@@ -124,7 +129,11 @@ class PosterDesignError(ValueError):
 def _num(value, field: str, lo: float, hi: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise PosterDesignError(f"{field} must be a number.")
-    out = float(value)
+    try:
+        out = float(value)
+    except OverflowError:  # a JSON integer with hundreds of digits
+        raise PosterDesignError(
+            f"{field} must be between {lo:g} and {hi:g}.") from None
     if not math.isfinite(out) or not lo <= out <= hi:
         raise PosterDesignError(f"{field} must be between {lo:g} and {hi:g}.")
     return int(out) if out == int(out) else round(out, 2)
@@ -327,11 +336,18 @@ def starter_layout_design(  # noqa: PLR0912, PLR0913 — layout table
                           background=_PAPER) -> dict:
     """A validated starter design for ``kind`` at a preset (or explicit)
     size. ``texts`` overrides text layers by layer name."""
-    if kind not in {entry["id"] for entry in STARTER_LAYOUTS}:
+    if not isinstance(kind, str) \
+            or kind not in {entry["id"] for entry in STARTER_LAYOUTS}:
         raise PosterDesignError(
             "Layout must be one of: "
             + ", ".join(entry["id"] for entry in STARTER_LAYOUTS) + ".")
-    if width is None or height is None:
+    if (width is None) != (height is None):
+        # Half a size is a mistake, not a preset request: silently
+        # ignoring the given half would store a different poster
+        # than the one asked for (P11-STRESS).
+        raise PosterDesignError(
+            "Give both width and height, or a size preset.")
+    if width is None:
         preset = next((p for p in POSTER_PRESETS
                        if p["id"] == preset_id), None)
         if preset is None:
@@ -339,6 +355,8 @@ def starter_layout_design(  # noqa: PLR0912, PLR0913 — layout table
                 "Size preset must be one of: "
                 + ", ".join(p["id"] for p in POSTER_PRESETS) + ".")
         width, height = preset["width"], preset["height"]
+    width = _num(width, "Poster width", MIN_CANVAS, MAX_CANVAS)
+    height = _num(height, "Poster height", MIN_CANVAS, MAX_CANVAS)
     w, h = float(width), float(height)
     seq = [0]
 
@@ -478,7 +496,7 @@ def starter_layout_design(  # noqa: PLR0912, PLR0913 — layout table
     for layer in layers:
         for field in ("x", "y", "w", "h"):
             layer[field] = round(layer[field], 2)
-    if texts:
+    if texts is not None:
         if not isinstance(texts, dict):
             raise PosterDesignError(
                 "Layout texts must map layer names to words.")
@@ -649,7 +667,9 @@ def _svg_layer(layer: dict, resolve_image) -> str:
     style = ' font-style="italic"' if layer["italic"] else ""
     tspans = "".join(
         f'<tspan x="{tx:g}" dy="{0 if i == 0 else size * layer["line_height"]:g}">'
-        f"{_html.escape(line) if line else ' '}</tspan>"
+        # XML-illegal control characters would make the file
+        # unreadable; they are invisible in the editor too.
+        f"{_html.escape(_XML_SAFE_RE.sub('', line)) if line else ' '}</tspan>"
         for i, line in enumerate(lines))
     return (
         f"{open_tag}"
@@ -690,15 +710,25 @@ def _fit_image(img, w: int, h: int, fit: str):
 
     if fit == "fill":
         return img.resize((w, h), Image.LANCZOS)
-    scale = (max(w / img.width, h / img.height) if fit == "cover"
-             else min(w / img.width, h / img.height))
+    if fit == "cover":
+        # Crop to the target aspect first, then resize: scaling an
+        # extreme-aspect source (1x4000 into a square) the other way
+        # builds an intermediate hundreds of times the target size
+        # and hangs the export (P11-STRESS).
+        target = w / h
+        if img.width / img.height > target:
+            crop_w = max(1, round(img.height * target))
+            left = (img.width - crop_w) // 2
+            img = img.crop((left, 0, left + crop_w, img.height))
+        else:
+            crop_h = max(1, round(img.width / target))
+            top = (img.height - crop_h) // 2
+            img = img.crop((0, top, img.width, top + crop_h))
+        return img.resize((w, h), Image.LANCZOS)
+    scale = min(w / img.width, h / img.height)
     resized = img.resize(
         (max(1, round(img.width * scale)), max(1, round(img.height * scale))),
         Image.LANCZOS)
-    if fit == "cover":
-        left = (resized.width - w) // 2
-        top = (resized.height - h) // 2
-        return resized.crop((left, top, left + w, top + h))
     canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     canvas.alpha_composite(
         resized, ((w - resized.width) // 2, (h - resized.height) // 2))
@@ -737,6 +767,10 @@ def _draw_layer(layer: dict, scale: int, resolve_image):
         data, _mime = _resolve(layer, resolve_image)
         try:
             source = Image.open(io.BytesIO(data))
+            if source.width * source.height > MAX_SOURCE_PIXELS:
+                raise PosterDesignError(  # noqa: TRY301 — caught below
+                    f"The picture in layer '{layer['name']}' is too "
+                    "large to export; use a smaller picture.")
             source.load()
         except Exception as exc:
             raise PosterDesignError(
@@ -900,9 +934,18 @@ def _measured_lines(layer: dict, width: int, size: int,
                 if line:
                     lines.append(line)
                     line = ""
-                cut = max(1, len(word) - 1)
-                while cut > 1 and measure(word[:cut]) > width:
-                    cut -= 1
+                # Binary-search the longest fitting prefix: stepping
+                # down one character at a time re-measures O(n^2)
+                # prefixes and a 1000-char word in a narrow box hung
+                # the export for minutes (P11-STRESS).
+                lo, hi = 1, len(word)
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if measure(word[:mid]) <= width:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                cut = lo
                 lines.append(word[:cut])
                 word = word[cut:]  # noqa: PLW2901 — remainder
             if not line:
@@ -941,6 +984,14 @@ def _draw_text_layer(layer: dict, scale: int):
     # A line wider than the widest canvas cannot be seen anyway; cap
     # the overlay so one nowrap layer cannot allocate without bound.
     pad = min(pad, max(0, MAX_CANVAS * scale - w))
+    if (w + 2 * pad) * h > MAX_EXPORT_PIXELS:
+        # The padded overlay is what actually gets allocated; the
+        # layer-box budget in _render_canvas cannot see the padding,
+        # so a narrow, tall, nowrap layer could allocate far past
+        # the export budget (P11-STRESS).
+        raise PosterDesignError(
+            "A text layer in this poster is too large to export at "
+            "this scale; shrink the layer or export at 1x.")
     overlay = Image.new("RGBA", (w + 2 * pad, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     line_px = size * layer["line_height"]
@@ -948,6 +999,8 @@ def _draw_text_layer(layer: dict, scale: int):
     anchor_x = {"left": (pad, "l"), "center": (pad + w / 2, "m"),
                 "right": (pad + w, "r")}[layer["align"]]
     for i, line in enumerate(lines):
+        if i * line_px > h:
+            break  # below the overlay: drawing it only costs time
         if not line:
             continue
         font, stroke_bold, oblique = _line_font(layer, line, size)
@@ -978,7 +1031,8 @@ def _draw_text_layer(layer: dict, scale: int):
 
 def _render_canvas(design: dict, scale: int, resolve_image=None):
     """The poster as a Pillow RGBA image at ``scale`` (1x/2x/3x)."""
-    if scale not in EXPORT_SCALES:
+    if isinstance(scale, bool) or not isinstance(scale, int) \
+            or scale not in EXPORT_SCALES:
         raise PosterDesignError("Export scale must be 1, 2 or 3.")
     width = round(design["width"] * scale)
     height = round(design["height"] * scale)

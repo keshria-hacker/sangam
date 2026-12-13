@@ -66,7 +66,7 @@ def _num(value, lo, hi, default):
         return default
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     if not math.isfinite(number):
         return default  # NaN/Infinity must never reach stored JSON
@@ -279,10 +279,19 @@ def deck_to_markdown(deck: dict) -> str:
                     else:
                         lines.append(line)
             elif block["kind"] == "image":
-                lines.append(f"![{block.get('alt') or 'Picture'}]({block['src']})"
+                # Alt text is user words, not markdown: brackets or
+                # newlines in it must not inject links/images into
+                # the exported file (P11-STRESS).
+                alt = re.sub(r"[\[\]()\r\n]+", " ",
+                             str(block.get("alt") or "Picture")).strip()
+                lines.append(f"![{alt or 'Picture'}]({block['src']})"
                              if not block["src"].startswith("data:")
-                             else f"[Picture: {block.get('alt') or 'image'}]")
+                             else f"[Picture: {alt or 'image'}]")
         if slide.get("notes", "").strip():
-            lines.append(f"> Speaker notes: {slide['notes'].strip()}")
+            # Quote every notes line, so a notes line that looks like
+            # a slide separator or heading stays notes (P11-STRESS).
+            notes = slide["notes"].strip().splitlines()
+            lines.append(f"> Speaker notes: {notes[0]}")
+            lines.extend(f"> {line}" for line in notes[1:])
         out.append("\n".join(lines) or "# Slide")
     return "\n\n---\n\n".join(out) + "\n"

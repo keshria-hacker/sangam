@@ -51,12 +51,42 @@ def _safe_name(title: str, ext: str) -> str:
     return f"{stem or 'document'}.{ext}"
 
 
+def _strip_links(text: str) -> str:
+    """[label](url) / ![alt](url) -> label, in linear time.
+
+    The regex version backtracked quadratically on bracket-heavy
+    text (100k '[' characters hung the export — P11-STRESS), so the
+    closing-bracket positions are indexed once and bisected."""
+    import bisect  # noqa: PLC0415 — export-local
+
+    closes = [i for i, ch in enumerate(text) if ch == "]"]
+    parens = [i for i, ch in enumerate(text) if ch == ")"]
+    if not closes or not parens:
+        return text
+    out, i, n = [], 0, len(text)
+    while i < n:
+        start = i + 1 if text[i] == "!" and i + 1 < n \
+            and text[i + 1] == "[" else i
+        if text[start] == "[":
+            ci = bisect.bisect_right(closes, start)
+            if ci < len(closes):
+                close = closes[ci]
+                if close + 1 < n and text[close + 1] == "(":
+                    pi = bisect.bisect_right(parens, close + 1)
+                    if pi < len(parens):
+                        out.append(text[start + 1:close])
+                        i = parens[pi] + 1
+                        continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def _clean_inline(text: str) -> str:
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"(\*\*|__)(.+?)\1", r"\2", text)
-    text = re.sub(r"(\*|_)(.+?)\1", r"\2", text)
-    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = _strip_links(text)
+    text = re.sub(r"(\*\*|__)(.{1,2000}?)\1", r"\2", text)
+    text = re.sub(r"(\*|_)(.{1,2000}?)\1", r"\2", text)
+    text = re.sub(r"`([^`]{1,2000})`", r"\1", text)
     return text.strip()
 
 
@@ -103,7 +133,7 @@ def _sheet_workbook(content: str, artifact_type: str):
     """P10-SHEET: parsed workbook when a sheet artifact holds one."""
     if artifact_type != "sheet":
         return None
-    from .spreadsheet import is_workbook_content, parse_workbook
+    from .spreadsheet import is_workbook_content, parse_workbook  # noqa: PLC0415 — lazy, same reason
     return parse_workbook(content) if is_workbook_content(content) else None
 
 
@@ -111,14 +141,19 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
     wb = _sheet_workbook(content, artifact_type)
     if wb is not None:
         # Computed, formatted values of the first sheet — never raw JSON.
-        from .spreadsheet import evaluate_workbook, format_value, parse_ref
+        from .spreadsheet import evaluate_workbook, format_value, parse_ref  # noqa: PLC0415 — lazy, same reason
         sheet = wb["sheets"][0]
         if not sheet["cells"]:
             return [[""]]
         values = evaluate_workbook(wb)[0]
         max_row = max(parse_ref(r)[0] for r in sheet["cells"])
         max_col = max(parse_ref(r)[1] for r in sheet["cells"])
-        from .spreadsheet import make_ref
+        from .spreadsheet import MAX_EXPORT_GRID_CELLS  # noqa: PLC0415 — lazy, same reason
+        if max_row * max_col > MAX_EXPORT_GRID_CELLS:
+            raise DocumentExportError(
+                "This sheet's filled cells span too wide an area to "
+                "export in one file; export as Excel instead.")
+        from .spreadsheet import make_ref  # noqa: PLC0415 — lazy, same reason
         return [[format_value(values.get(make_ref(r, c)),
                                sheet["cells"].get(make_ref(r, c), {}).get("fmt", "general"))
                  for c in range(1, max_col + 1)] for r in range(1, max_row + 1)]
@@ -239,6 +274,9 @@ def _wrap(text: str, width: int) -> list[str]:
 
 def _to_docx(title: str, content: str, artifact_type: str) -> bytes:
     from docx import Document
+
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+    title, content = xml_safe(title), xml_safe(content)
     doc = Document()
     if artifact_type == "slides":
         for head, bullets in _slides(content, title):
@@ -288,12 +326,18 @@ def _to_docx(title: str, content: str, artifact_type: str) -> bytes:
 def _to_xlsx(title: str, content: str, artifact_type: str) -> bytes:
     wb = _sheet_workbook(content, artifact_type)
     if wb is not None:
-        from .spreadsheet import export_xlsx
+        from .spreadsheet import export_xlsx  # noqa: PLC0415 — lazy, same reason
         return export_xlsx(wb)
     from openpyxl import Workbook
-    wb = Workbook(); ws = wb.active; ws.title = (title or "Sheet")[:31] or "Sheet"
+
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+    wb = Workbook(); ws = wb.active
+    # Excel sheet titles forbid []:*?/\ — a document title with one
+    # must not crash the export (P11-STRESS).
+    ws.title = re.sub(r"[\[\]:*?/\\]", " ",
+                      xml_safe(title or "Sheet")).strip()[:31] or "Sheet"
     for r in _rows(content, artifact_type):
-        ws.append([_num(c) for c in r])
+        ws.append([_num(xml_safe(c)) for c in r])
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = min(
             48, max(10, max(len(str(c.value or "")) for c in col) + 2))
@@ -301,17 +345,26 @@ def _to_xlsx(title: str, content: str, artifact_type: str) -> bytes:
 
 
 def _num(value: str):
+    # A text cell that looks like a formula must stay text in Excel
+    # (formula injection — P11-STRESS), and non-finite numbers are
+    # not valid cell values.
+    if value.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"):
+        return "'" + value
     try:
         return int(value)
     except ValueError:
-        try:
-            return float(value)
-        except ValueError:
-            return value
+        pass
+    try:
+        number = float(value)
+    except ValueError:
+        return value
+    import math  # noqa: PLC0415 — export-local
+    return number if math.isfinite(number) else value
 
 
 def _to_pptx(title: str, content: str, artifact_type: str) -> bytes:
-    slides = _slides(content, title)
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+    slides = _slides(xml_safe(content), xml_safe(title))
     if len(slides) > 200:
         # python-pptx slows superlinearly; a 5,000-slide markdown
         # deck must refuse honestly instead of hanging the export.
@@ -346,7 +399,7 @@ def _to_html(title: str, content: str, artifact_type: str) -> bytes:
         parts.append(f"<h1>{html_lib.escape(title)}</h1><table>{head}{body}</table>")
         wb = _sheet_workbook(content, artifact_type)
         if wb is not None:
-            from .spreadsheet import chart_data
+            from .spreadsheet import chart_data  # noqa: PLC0415 — lazy, same reason
             active = wb.get("active", 0)
             for chart in wb["sheets"][active].get("charts", []):
                 parts.append(_chart_svg(chart_data(wb, active, chart)))
@@ -439,9 +492,10 @@ def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:
                     continue
                 frame = slide.shapes.add_textbox(x, y, w, h).text_frame
                 frame.word_wrap = True
+                from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
                 for i, line in enumerate(b["text"].split("\n")):
                     para = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
-                    para.text = line
+                    para.text = xml_safe(line)
                     para.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER,
                                       "right": PP_ALIGN.RIGHT}[b["align"]]
                     for run in para.runs:
@@ -467,7 +521,9 @@ def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:
                 except Exception:
                     skipped += 1
         if slide_data["notes"].strip():
-            slide.notes_slide.notes_text_frame.text = slide_data["notes"]
+            from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+            slide.notes_slide.notes_text_frame.text = \
+                xml_safe(slide_data["notes"])
     buf = io.BytesIO(); prs.save(buf)
     note = (f"{skipped} linked picture(s) were not embedded - Sangam does not "
             "fetch remote pictures. Upload the picture to embed it."
@@ -585,7 +641,9 @@ def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,
     stream: list[bytes] = []
     r, g, bl = _rgb(bg)
     stream.append(b"%.3f %.3f %.3f rg 0 0 960 540 re f" % (r, g, bl))
-    xobjects = []
+    # xobjects is the caller's list: image names registered here must
+    # reach the page resources, or the PDF draws /ImN names that do
+    # not exist (P11-STRESS — it used to shadow the list).
     for b in slide_data["blocks"]:
         x, w = 9.6 * b["x"], 9.6 * b["w"]
         top, h = 540 - 5.4 * b["y"], 5.4 * b["h"]
@@ -787,6 +845,10 @@ def _deck_handout_pdf(title: str, deck: dict) -> tuple[bytes, str]:
             lines = []
             for raw in notes.splitlines():
                 lines.extend(_wrap(raw, 95))
+            if len(lines) > 3:
+                stats["notes_cut"] = stats.get("notes_cut", 0) + 1
+                lines = lines[:3]
+                lines[2] = lines[2][:92] + " ..."
             for i in range(3):
                 ly = note_y - 16 - i * 16
                 if i < len(lines):
@@ -804,6 +866,10 @@ def _deck_handout_pdf(title: str, deck: dict) -> tuple[bytes, str]:
     if stats["skipped"]:
         notes.append(f"{stats['skipped']} linked picture(s) were not embedded "
                      "- Sangam does not fetch remote pictures.")
+    if stats.get("notes_cut"):
+        notes.append("Long speaker notes are shortened to three lines "
+                     "in the handout; export as PowerPoint for the "
+                     "full notes.")
     return _pdf_assemble(pages), " ".join(notes)
 
 
@@ -818,7 +884,8 @@ def _chart_svg(data: dict, width: int = 560, height: int = 300) -> str:  # noqa:
         kept = [(v, lab) for v, lab in zip(values, labels, strict=False) if v > 0]
         values = [v for v, _ in kept]
         labels = [lab for _, lab in kept]
-    esc = html_lib.escape
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+    esc = lambda t: html_lib.escape(xml_safe(t))  # noqa: E731
     head = (f'<svg viewBox="0 0 {width} {height}" role="img" '
             f'aria-label="{esc(title)} chart" '
             'xmlns="http://www.w3.org/2000/svg" style="max-width:100%;'
@@ -987,12 +1054,17 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915 — 
         format_value,
         make_ref,
         parse_ref,
-    )
+    )  # noqa: PLC0415
     sheet = wb["sheets"][wb.get("active", 0)]
     values = evaluate_workbook(wb)[wb.get("active", 0)]
     refs = list(sheet["cells"])
     max_row = max((parse_ref(r)[0] for r in refs), default=1)
     max_col = max((parse_ref(r)[1] for r in refs), default=1)
+    from .spreadsheet import MAX_EXPORT_GRID_CELLS  # noqa: PLC0415 — lazy, same reason
+    if max_row * max_col > MAX_EXPORT_GRID_CELLS:
+        raise DocumentExportError(
+            "This sheet's filled cells span too wide an area to "
+            "export as PDF in one file; export as Excel instead.")
     landscape = max_col > 6
     page_w, page_h = (842, 595) if landscape else (595, 842)
     margin = 42
@@ -1128,10 +1200,17 @@ def export_document(title: str, content: str, artifact_type: str,
     elif fmt == "csv":
         wb = _sheet_workbook(content, artifact_type)
         if wb is not None:
-            from .spreadsheet import export_csv
-            data = export_csv(wb)
+            from .spreadsheet import SpreadsheetError, export_csv  # noqa: PLC0415 — lazy, same reason
+            try:
+                data = export_csv(wb)
+            except SpreadsheetError as exc:
+                raise DocumentExportError(str(exc)) from exc
         else:
-            buf = io.StringIO(); csv.writer(buf).writerows(_rows(content, artifact_type))
+            from .spreadsheet import _csv_safe  # noqa: PLC0415 — lazy, same reason
+            buf = io.StringIO()
+            csv.writer(buf).writerows(
+                [[_csv_safe(c) for c in row]
+                 for row in _rows(content, artifact_type)])
             data = buf.getvalue().encode()
     elif fmt == "txt":
         if artifact_type == "sheet":

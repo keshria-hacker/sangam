@@ -298,7 +298,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `devices_routes.py` | LAN pairing + devices (`/devices/*`); Phase 7 P7-2b adds request-bound QR pairing (`POST /devices/pairing/request`, public, secret/code + host approval) and same-origin frontend serving via LanGate |
 | `devqa_routes.py` | Dev & QA helpers (`/devqa/*`: node catalogue, workflow templates, spec checks, cassette replay) |
 | `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) + IR import/export + type catalogue (`/diagrams/types`, `/diagrams/import-ir`, `/diagrams/export-svg`, `/diagrams/export-png`) (Phase 3 P3-10) |
-| `posters_routes.py` | Design-by-hand poster export (`/posters/export-svg`, `/posters/export-png`); posters save/load as `poster` artifacts (Phase 10 P10-DESIGN) |
+| `posters_routes.py` | Design-by-hand poster export (`/posters/export-svg`, `/posters/export-png` — PNG/JPG at 1x/2x/3x); posters save/load as `poster` artifacts (Phase 10 P10-DESIGN, Phase 11 P11-DESIGN) |
 | `document_capability_routes.py` | Document capabilities (`/documents/summarize`, extract-structured, compare, report, synthesize, segments) |
 | `engineering_routes.py` | Engineering pipelines (`/engineering/*`) |
 | `eval_routes.py` | Eval tasks + results (`/evals/*`) |
@@ -1935,7 +1935,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/diagrams/export-png` | Yes | Standalone 2x PNG diagram export via Pillow (Phase 3 P3-10) |
 | POST | `/api/diagrams/story` | Yes | Diagram story (Phase D P3-70): dependency-first steps over architecture IR (cycle breaks recorded), narration, markdown, Manim scene code + storyboard passing the motion pipeline validators; honest 1920x1080 engine-required video block, no fake video |
 | POST | `/api/posters/export-svg` | Yes | Standalone SVG poster export — design JSON in, images embedded as data URIs, no external refs (Phase 10 P10-DESIGN) |
-| POST | `/api/posters/export-png` | Yes | PNG poster export at 1x/2x via Pillow from the same design JSON (Phase 10 P10-DESIGN) |
+| POST | `/api/posters/export-png` | Yes | PNG/JPG poster export at 1x/2x/3x via Pillow in the vendored fonts, from the same design JSON (`format: "jpg"` flattens transparency onto paper white; Phase 10 P10-DESIGN, Phase 11 P11-DESIGN) |
 | GET | `/api/figures/examples` | Yes | List built-in example figures (Phase 3 P3-23) |
 | GET | `/api/figures/examples/{slug}` | Yes | One built-in example figure (Phase 3 P3-23) |
 | POST | `/api/figures/validate` | Yes | Audit a figure model — intersections, readout/model agreement, label fit; returns the report (Phase 3 P3-23) |
@@ -2776,7 +2776,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | GET | `/api/tools/programmatic/catalog` | Yes | Programmatic catalog (Phase 7 P7-12) |
 | POST | `/api/tools/programmatic/run` | Yes | Programmatic run (Phase 7 P7-12) |
 | GET | `/api/tools/search` | Yes | Deferred tool search (Phase 7 P7-13) |
-| GET | `/api/workflows/catalog` | Yes | Typed node catalogue the canvas palette/forms render from. (Phase 7 P7-15) |
+| GET | `/api/workflows/catalog` | Yes | Typed node catalogue (45 entries: 44 builder steps + Subgraph, each with plain-language search keywords) the grouped, searchable canvas palette/forms render from. (Phase 7 P7-15, Phase 11 P11-PALETTE) |
 | PUT | `/api/workflows/external/config` | Yes | Save (or clear, with an empty URL) the caller's graph server. (Phase 7 P7-15) |
 | GET | `/api/workflows/external/jobs/{prompt_id}` | Yes | Poll one queued prompt on the caller's graph server. (Phase 7 P7-15) |
 | GET | `/api/workflows/external/status` | Yes | Honest state of the user-run graph-server lane. (Phase 7 P7-15) |
@@ -3525,7 +3525,9 @@ sum/average, and CSV/Excel import via `POST /api/artifacts/import-sheet`
 (owner-scoped, 5 MB cap). Document export of a workbook never emits
 raw JSON: XLSX/CSV go through the spreadsheet module, other formats
 render computed values. Works fully with no AI provider. Counts stay
-729/4/0. P10-STRESS abuse bounds: computed strings/integers and cell
+729/4/0. Phase 11 P11-OFFICE extends the sheet model with
+`freeze_rows`/`freeze_cols` and `charts` (see the Phase 11 wave-1
+bullet below). P10-STRESS abuse bounds: computed strings/integers and cell
 text are capped (power-tower and concat-doubling formulas are
 `#VALUE!`, never hangs, in both engines), XLSX imports check declared
 uncompressed size before expansion, CSV imports refuse over-cap files
@@ -3544,10 +3546,33 @@ lines and JSON bodies.
   starter layouts, save/load as owner-scoped versioned `poster`
   artifacts (design JSON content, validated/canonicalised on
   create/update/regenerate and in the agent `create_artifact` tool),
-  standalone SVG + Pillow PNG (1×/2×) export via
+  standalone SVG + Pillow PNG/JPG (1×/2×/3×) export via
   `backend/poster_design.py` + `posters_routes.py`. No AI needed;
   no new table/migration. Counts stay **729/4/0**; i18n expansion
   still held (new strings follow the feature-UI English house style).
+- **Phase 11 wave 1 (2026-12-13; in progress):** P11-ART adds Shiv ji,
+  Ganesh ji, Maa Durga, Maa Lakshmi and Vishnu Bhagawan chalk artwork
+  to the Devotional secondary set (19 manifest images, 64 responsive
+  variants; empty scenes stay the default, artwork stays lazy).
+  P11-DESIGN gives poster raster export the real vendored fonts
+  (Sora/Inter/JetBrains Mono + serif), wrap/line-spacing controls,
+  festival/birthday/sale/minimal starter layouts, 3× + JPG export and
+  an agent layout shortcut. P11-OFFICE adds sheet charts
+  (bar/line/pie, native Excel charts on XLSX export, best-effort
+  import), freeze panes, sort (formula references follow moved cells;
+  other-sheet references never move), view-only filter, print view +
+  print-ready sheet PDF, budget/marks/inventory templates, slide
+  section/quote/comparison/picture-left layouts, Sangam-artwork slide
+  insert, a two-slides-per-page PDF handout with speaker notes, and
+  letter/leave/notice/resume document templates with insert tools and
+  print page setup. P11-PALETTE rebuilds the automation step palette
+  as grouped (Start/Do/Think (AI)/Decide/Data/Send), collapsible,
+  plain-language searchable rows with recently-used, keyboard
+  navigation and drag-to-canvas. P11-STRESS-DOCS stress-hardens these
+  surfaces (bounded poster overlays/source images, stable sort,
+  formula-injection-guarded CSV/Excel text, bounded sparse-sheet
+  rectangle exports, honest malformed-XLSX/layout-shortcut errors).
+  No new routes/tables; counts stay **729/4/0**; i18n held.
 - **P10-UI round 3 (2026-12-13):** fresh-eyes audit of every surface
   (29 features + 6 destinations + chat/welcome/auth, empty + filled +
   error, desktop + mobile, keyboard). P0: Calendar/Email/pairing base

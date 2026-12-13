@@ -69,8 +69,8 @@ research, implementation checkpoints, test results, and current handoff.
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
 | **Projects** | Separate Chat defaults, memory, linked sources, reusable reply Documents, milestones and resume checkpoints. Version 2 snapshots carry saved source text and project plans. |
-| **Create** | Documents with version history, a spreadsheet grid with formulas (CSV/Excel round-trip), a drag slide editor with Present mode, a poster canvas you design by hand, typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
-| **Workflows** | Plain-language automation builder: 44 step types, DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
+| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
+| **Workflows** | Plain-language automation builder: 44 step types in a grouped, searchable palette (try "sleep", "picture", "mail"), DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
 | **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
 | **One Sangam key** | Add provider/local keys once inside Sangam, then use one Sangam key + base URL from other tools: OpenAI-compatible `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, Anthropic-shaped `/v1/messages` (+ `count_tokens`) and Gemini-shaped `/v1beta/models…`, over Sangam models/agents/combos/aliases, budget-checked |
@@ -113,14 +113,17 @@ SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,300 `/api` routes
 
 **Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
 artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional
-artwork a secondary option) → click → sign in. All 22 scheduled Indian languages
+artwork — Sri Ram, Hanuman, Maa Saraswati, Maa Kali, Vishnu Bhagawan, Shiv ji,
+Ganesh ji, Maa Durga, Maa Lakshmi — a secondary option; 64 responsive artwork
+variants, fetched only when chosen) → click → sign in. All 22 scheduled Indian languages
 are in the picker: 12 plus English translate the full core catalogue, the other 10
 carry a core pack and fall back to English — further language work is held by the
 owner for now, and coverage is shown honestly in the picker. With no model and no
 keys, Sangam is still useful: documents/spreadsheet/slides/poster/diagrams,
-automations, human coding and photo editing need no AI. One honest leftover:
-poster PNG export uses Pillow's built-in font (font choice shows in the editor
-and in SVG; size/weight/colour/placement are kept in PNG).
+automations, human coding and photo editing need no AI. Poster PNG/JPG export
+draws the real vendored fonts (Sora/Inter/JetBrains Mono/serif); one honest
+limit: those faces are latin subsets, so lines in other scripts fall back to a
+system font when present in raster export (SVG keeps font names).
 
 ### 🎯 Goals, tasks & project plans
 
@@ -171,9 +174,11 @@ stabilisation, reference-project, perfection, refine/optimize, full-extraction
 (Phase 7: one Sangam key, QR pairing, calendar/email/automations/budgets) and
 gap-closing/UI-perfection (Phase 8) and Phase 9 "Refine more" (welcome screen,
 Indian-language foundation, no-AI completeness, automation builder, agent-live)
-passes are complete. Phase 10 is in progress (spreadsheet grid + formulas, drag
+passes are complete. Phase 10 is complete (spreadsheet grid + formulas, drag
 slide editor, poster canvas, automation depth, 62 agent tools, cold-start
-field-cache). The gated final white-box/black-box verification still awaits
+field-cache) and Phase 11 wave 1 is landing (more devotional artwork, poster
+fonts/layouts/JPG, sheet charts/sort/templates, slide handout, grouped
+automation palette). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
@@ -248,7 +253,7 @@ of the document reach the model's context.
 | Conversation | Share or export in Chat History | UTF-8 Markdown or version 1 Sangam JSON. JSON includes ordered messages, model identifiers, timestamps and attachment references. |
 | Message | More message actions, then Download Markdown | UTF-8 Markdown with the saved text. |
 | Project | Projects, then Export project | Versioned JSON. Version 1 includes project settings, plan and linked metadata. Use the source-text option for version 2, which includes supported source excerpts and document content. Import creates a new project. |
-| Saved artifact | Work → Saved outputs, then Download | Documents export to PDF/Word/HTML/Markdown/text and more; spreadsheets to Excel (real formulas kept) or CSV; slides to positioned PowerPoint/PDF; posters to PNG/SVG; source text for code and flow diagrams, SVG for saved SVG diagrams, JSON for charts. The download uses the selected saved revision. |
+| Saved artifact | Work → Saved outputs, then Download | Documents export to PDF/Word/HTML/Markdown/text and more; spreadsheets to Excel (real formulas kept) or CSV; slides to positioned PowerPoint/PDF or a printable handout; posters to PNG/JPG/SVG; source text for code and flow diagrams, SVG for saved SVG diagrams, JSON for charts. The download uses the selected saved revision. |
 | Memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
 | Preferences | Settings, then Export | `sangam-settings.json` is a UTF-8 JSON object keyed by preference name. Import previews differences and applies the reviewed values together. Provider keys and credentials are stored separately. |
 

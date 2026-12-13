@@ -30,6 +30,7 @@ import json
 import math
 import re
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 FORMATS = ("general", "number", "currency", "percent", "date")
 MAX_SHEETS = 20
@@ -54,6 +55,20 @@ CHART_KINDS = ("bar", "line", "pie")
 MAX_CHARTS_PER_SHEET = 12
 MAX_CHART_POINTS = 100
 MAX_FREEZE = 50
+# P11-STRESS: rectangle exports (CSV/HTML/PDF/Word/text) write every
+# cell in the used rectangle, so one filled cell in the far corner
+# (GR5000) would amplify a tiny workbook into a million-cell file.
+# Past this many rectangle cells the export refuses honestly; XLSX
+# stays sparse-native and is not capped by this.
+MAX_EXPORT_GRID_CELLS = 250_000
+_XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def xml_safe(text: object) -> str:
+    """Text with XML-illegal control characters removed (Word/Excel/
+    PowerPoint reject whole files over one NUL byte; the characters
+    are invisible in the editor, so dropping them loses nothing)."""
+    return _XML_ILLEGAL_RE.sub("", str(text))
 
 _REF_RE = re.compile(r"^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -817,12 +832,17 @@ def format_value(value, fmt: str = "general") -> str:  # noqa: PLR0911 — one r
             num = _to_number(value)
         except _CellError:
             return _to_text(value)
-        if fmt == "currency":
-            sign = "-" if num < 0 else ""
-            return f"{sign}₹{_grouped(abs(num))}"
-        if fmt == "percent":
-            return f"{num * 100:.2f}%"
-        return _grouped(num)
+        try:
+            if fmt == "currency":
+                sign = "-" if num < 0 else ""
+                return f"{sign}₹{_grouped(abs(num))}"
+            if fmt == "percent":
+                return f"{num * 100:.2f}%"
+            return _grouped(num)
+        except OverflowError:
+            # A several-hundred-digit integer is a valid cell value;
+            # float formatting must not crash the export (P11-STRESS).
+            return _to_text(value)
     if isinstance(value, date):
         return value.isoformat()
     return _to_text(value)
@@ -1081,8 +1101,7 @@ def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
             if not title:
                 title = _to_text(value) or label
             continue
-        if isinstance(value, (int, float)) and not isinstance(value, bool) \
-                and math.isfinite(value):
+        if _plottable(value):
             labels.append(label or str(len(labels) + 1))
             numbers.append(value)
         if len(numbers) >= MAX_CHART_POINTS:
@@ -1092,16 +1111,29 @@ def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
             "labels": labels, "values": numbers}
 
 
+def _plottable(value) -> bool:
+    """A number a chart can draw: finite as a float (a 400-digit
+    integer cell is valid data, just not plottable — P11-STRESS)."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _sort_key(value):
     """Excel-ish order: numbers, then text (case-insensitive), then
     TRUE/FALSE, blanks always last (handled by the caller)."""
     if isinstance(value, bool):
-        return (2, int(value), "")
+        return (2, Decimal(int(value)), "")
     if isinstance(value, (int, float)):
-        return (0, float(value), "")
+        # Decimal, not float: a several-hundred-digit integer must
+        # sort, not OverflowError the whole sort (P11-STRESS).
+        return (0, Decimal(value), "")
     if isinstance(value, date):
-        return (0, value.toordinal(), "")
-    return (1, 0, _to_text(value).lower())
+        return (0, Decimal(value.toordinal()), "")
+    return (1, Decimal(0), _to_text(value).lower())
 
 
 def sort_range(wb: dict, sheet_idx: int, range_text: str, key_col: int,  # noqa: PLR0913 — the sort's full identity
@@ -1135,12 +1167,21 @@ def sort_range(wb: dict, sheet_idx: int, range_text: str, key_col: int,  # noqa:
         blank = value is None or value == ""
         return (blank, _sort_key(value))
 
-    ordered = sorted(rows, key=key, reverse=False)
-    if descending:
-        filled = [r for r in ordered
-                  if values.get(make_ref(r, key_col)) not in (None, "")]
-        blanks = [r for r in ordered if r not in set(filled)]
-        ordered = list(reversed(filled)) + blanks
+    # Stable in both directions: descending inverts the comparison,
+    # never the list, so equal keys keep their original order and
+    # blanks stay last either way (P11-STRESS).
+    def compare(a_row, b_row):
+        a_blank, a_key = key(a_row)
+        b_blank, b_key = key(b_row)
+        if a_blank != b_blank:
+            return 1 if a_blank else -1
+        if a_key == b_key:
+            return a_row - b_row
+        order = -1 if a_key < b_key else 1
+        return -order if descending else order
+
+    from functools import cmp_to_key  # noqa: PLC0415 — sort-local
+    ordered = sorted(rows, key=cmp_to_key(compare))
     row_map = {old: first + i for i, old in enumerate(ordered)}
     if all(row_map[r] == r for r in rows):
         return wb
@@ -1164,19 +1205,31 @@ def sort_range(wb: dict, sheet_idx: int, range_text: str, key_col: int,  # noqa:
     # the sort reverses rows, so spans covering sorted rows stay put.
     for cell in sheet["cells"].values():
         if cell["v"].startswith("="):
-            cell["v"] = _rewrite_sort_refs(cell["v"], follow, row_map, c1, c2)
+            cell["v"] = _rewrite_sort_refs(
+                cell["v"], follow, row_map, c1, c2, sheet["name"])
     return normalize_workbook(wb)
 
 
-def _rewrite_sort_refs(formula: str, follow, row_map: dict,
-                       c1: int, c2: int) -> str:
+def _rewrite_sort_refs(formula: str, follow, row_map: dict,  # noqa: PLR0913, PLR0917 — the rewrite's full identity
+                       c1: int, c2: int, sheet_name: str = "") -> str:
+    # A sheet qualifier is part of the reference: =Other!A2 points at
+    # Other's A2 and must never follow this sheet's sort, while
+    # =Main!A2 on Main itself follows like a bare ref (P11-STRESS —
+    # the qualifier used to match separately, leaving the ref bare).
     pattern = re.compile(
         r'"(?:[^"]|"")*"'
-        r"|'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!"
-        r"|(?P<range>\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})"
-        r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()")
+        r"|(?P<sheet>'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?"
+        r"(?:(?P<range>\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})"
+        r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\())")
 
     def repl(m: re.Match) -> str:
+        qualifier = m.group("sheet") or ""
+        if qualifier:
+            name = qualifier[:-1]
+            if name.startswith("'"):
+                name = name[1:-1].replace("''", "'")
+            if name.lower() != sheet_name.lower():
+                return m.group(0)
         if m.group("range"):
             a, _, b = m.group("range").partition(":")
             ra, ca = parse_ref(a)
@@ -1185,10 +1238,10 @@ def _rewrite_sort_refs(formula: str, follow, row_map: dict,
                 lo, hi = sorted((row_map[ra], row_map[rb]))
                 # A span over sorted rows covers the same rows after.
                 if hi - lo == abs(rb - ra):
-                    return m.group("range")
-            return f"{follow(a)}:{follow(b)}"
+                    return m.group(0)
+            return f"{qualifier}{follow(a)}:{follow(b)}"
         if m.group("ref"):
-            return follow(m.group("ref"))
+            return qualifier + follow(m.group("ref"))
         return m.group(0)
 
     return pattern.sub(repl, formula)
@@ -1323,9 +1376,12 @@ def import_csv(data: bytes, sheet_name: str = "Sheet1") -> dict:
 
 
 def _csv_safe(text: str) -> str:
-    # A computed text cell starting with + - @ could be read as a formula
+    # A computed text cell starting with = + - @ (after any leading
+    # blanks, which spreadsheet apps skip) could be read as a formula
     # by other spreadsheet apps; the apostrophe keeps it text.
-    return "'" + text if text[:1] in ("+", "-", "@") else text
+    # (P11-STRESS: "=" itself and blank-prefixed forms were missing.)
+    stripped = text.lstrip(" \t\r\n")
+    return "'" + text if stripped[:1] in ("=", "+", "-", "@") else text
 
 
 def export_csv(wb: dict, sheet_idx: int = 0) -> bytes:
@@ -1336,6 +1392,10 @@ def export_csv(wb: dict, sheet_idx: int = 0) -> bytes:
         return b""
     max_row = max(parse_ref(r)[0] for r in sheet["cells"])
     max_col = max(parse_ref(r)[1] for r in sheet["cells"])
+    if max_row * max_col > MAX_EXPORT_GRID_CELLS:
+        raise SpreadsheetError(
+            "This sheet's filled cells span too wide an area to "
+            "export as CSV in one file; export as Excel instead.")
     buf = io.StringIO()
     writer = csv.writer(buf)
     for row in range(1, max_row + 1):
@@ -1371,9 +1431,9 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915 — cells, freeze, print se
             raw, fmt = cell["v"], cell.get("fmt")
             target = ws[ref]
             if raw.startswith("="):
-                target.value = raw
+                target.value = xml_safe(raw)
             else:
-                value = _literal(raw)
+                value = _literal(xml_safe(raw))
                 target.value = value if not isinstance(value, str) or value else raw
                 if isinstance(value, str) and value[:1] in ("+", "-", "@"):
                     target.value = "'" + value
@@ -1389,7 +1449,7 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915 — cells, freeze, print se
             "landscape" if sheet["cols"] > 6 else "portrait")
         ws.page_setup.paperSize = ws.PAPERSIZE_A4
         ws.print_title_rows = "1:1"
-        ws.oddHeader.center.text = sheet["name"]
+        ws.oddHeader.center.text = xml_safe(sheet["name"])
         ws.oddFooter.center.text = "Page &P of &N"
         for cell in ws[1]:
             if cell.value not in (None, ""):
@@ -1410,7 +1470,7 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915 — cells, freeze, print se
             cls = {"bar": BarChart, "line": LineChart,
                    "pie": PieChart}[chart["kind"]]
             xl_chart = cls()
-            xl_chart.title = data_info["title"]
+            xl_chart.title = xml_safe(data_info["title"])[:255]
             xl_chart.style = 2
             data = Reference(ws, min_col=c2, min_row=r1, max_row=r2)
             xl_chart.add_data(data, titles_from_data=heading)
@@ -1449,46 +1509,55 @@ def _charts_from_xlsx(ws) -> list[dict]:
     """
     charts = []
     for raw in getattr(ws, "_charts", []) or []:
-        kind = {"BarChart": "bar", "LineChart": "line",
-                "PieChart": "pie"}.get(type(raw).__name__)
-        if kind is None or not getattr(raw, "series", None):
-            continue
-        series = raw.series[0]
-
-        def ref_of(obj):
-            formula = getattr(getattr(obj, "numRef", None), "f", None) \
-                or getattr(getattr(obj, "strRef", None), "f", None) \
-                or getattr(obj, "f", None)
-            if not formula:
-                return None
-            tail = str(formula).rsplit("!", 1)[-1].replace("$", "")
-            return _clean_range(tail)
-
-        values_ref = ref_of(getattr(series, "val", None))
-        cats_ref = ref_of(getattr(getattr(series, "cat", None), "numRef", None)
-                          or getattr(getattr(series, "cat", None), "strRef", None)
-                          or getattr(series, "cat", None))
-        if values_ref is None:
-            continue
-        if cats_ref:
-            a, _, b = cats_ref.partition(":")
-            _, c1 = parse_ref(a)
-            r1, _ = parse_ref(a)
-            r2, c2 = parse_ref(values_ref.partition(":")[2] or values_ref)
-            rng = f"{make_ref(r1, c1)}:{make_ref(r2, c2)}"
-        else:
-            rng = values_ref
-        title = ""
-        raw_title = getattr(raw, "title", None)
         try:
-            title = raw_title.tx.rich.p[0].r[0].t or ""
-        except (AttributeError, IndexError, TypeError):
-            title = str(raw_title) if isinstance(raw_title, str) else ""
-        charts.append({"id": f"chart{len(charts) + 1}", "kind": kind,
-                       "title": title[:80], "range": rng})
+            chart = _chart_from_xlsx(raw, len(charts) + 1)
+        except Exception:
+            chart = None  # one malformed chart never sinks the data
+        if chart is not None:
+            charts.append(chart)
         if len(charts) >= MAX_CHARTS_PER_SHEET:
             break
     return charts
+
+
+def _chart_from_xlsx(raw, number: int) -> dict | None:
+    kind = {"BarChart": "bar", "LineChart": "line",
+            "PieChart": "pie"}.get(type(raw).__name__)
+    if kind is None or not getattr(raw, "series", None):
+        return None
+    series = raw.series[0]
+
+    def ref_of(obj):
+        formula = getattr(getattr(obj, "numRef", None), "f", None) \
+            or getattr(getattr(obj, "strRef", None), "f", None) \
+            or getattr(obj, "f", None)
+        if not formula:
+            return None
+        tail = str(formula).rsplit("!", 1)[-1].replace("$", "")
+        return _clean_range(tail)
+
+    values_ref = ref_of(getattr(series, "val", None))
+    cats_ref = ref_of(getattr(getattr(series, "cat", None), "numRef", None)
+                      or getattr(getattr(series, "cat", None), "strRef", None)
+                      or getattr(series, "cat", None))
+    if values_ref is None:
+        return None
+    if cats_ref:
+        a, _, b = cats_ref.partition(":")
+        _, c1 = parse_ref(a)
+        r1, _ = parse_ref(a)
+        r2, c2 = parse_ref(values_ref.partition(":")[2] or values_ref)
+        rng = f"{make_ref(r1, c1)}:{make_ref(r2, c2)}"
+    else:
+        rng = values_ref
+    title = ""
+    raw_title = getattr(raw, "title", None)
+    try:
+        title = raw_title.tx.rich.p[0].r[0].t or ""
+    except (AttributeError, IndexError, TypeError):
+        title = str(raw_title) if isinstance(raw_title, str) else ""
+    return {"id": f"chart{number}", "kind": kind,
+            "title": str(title)[:80], "range": rng}
 
 
 def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch per Excel cell type
@@ -1516,8 +1585,12 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
         book = load_workbook(io.BytesIO(data), data_only=False, read_only=False)
     except Exception as exc:
         raise SpreadsheetError("That Excel file could not be read.") from exc
+    if len(book.worksheets) > MAX_SHEETS:
+        raise SpreadsheetError(
+            f"That Excel file has more than {MAX_SHEETS} sheets — "
+            "split it and import again.")
     sheets = []
-    for ws in book.worksheets[:MAX_SHEETS]:
+    for ws in book.worksheets:
         cells = {}
         # Iterate the cells that exist, not the declared rectangle:
         # a sparse sheet claiming ZZ1000000 must not make the import
@@ -1530,7 +1603,13 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                 if cell.value is None or cell.value == "":
                     continue
                 if cell.row > MAX_ROWS or cell.column > MAX_COLS:
-                    continue
+                    # Filled data past Sangam's caps: refuse honestly
+                    # instead of silently dropping it (P11-STRESS).
+                    raise SpreadsheetError(
+                        "That Excel file has filled cells beyond "
+                        f"row {MAX_ROWS:,} or column "
+                        f"{col_to_letters(MAX_COLS)} — move them and "
+                        "import again.")
                 value = cell.value
                 fmt = _fmt_from_xlsx(cell.number_format)
                 if isinstance(value, bool):
@@ -1549,8 +1628,9 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
             raise SpreadsheetError("This file has too many filled cells to import.")
         widths = {}
         for letters, dim in ws.column_dimensions.items():
-            if dim.width:
-                widths[letters.upper()] = int(dim.width * 7)
+            if dim.width and math.isfinite(dim.width):
+                widths[letters.upper()] = int(
+                    max(0.0, min(dim.width, 200.0)) * 7)
         sheet = _empty_sheet(_clean_sheet_name(ws.title, "Sheet1"))
         freeze_rows = freeze_cols = 0
         if ws.freeze_panes:

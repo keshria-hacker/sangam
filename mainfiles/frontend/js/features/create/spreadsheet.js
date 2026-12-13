@@ -602,6 +602,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       ? Math.max(...refs.map((r) => Number(r.replace(/^[A-Z]+/, '')))) : 1;
     const maxCol = refs.length
       ? Math.max(...refs.map((r) => lettersToCol(r.replace(/[0-9]+$/, '')))) : 1;
+    if (maxRow * maxCol > 250000) {
+      // One far-corner cell must not build a million-cell print page
+      // (same cap as the backend rectangle exports).
+      statusEl.textContent = 'This sheet spans too wide an area to '
+        + 'print in one page — export as Excel instead.';
+      return;
+    }
     let table = '<table><thead><tr>';
     for (let col = 1; col <= maxCol; col += 1) {
       const ref = makeRef(1, col);
