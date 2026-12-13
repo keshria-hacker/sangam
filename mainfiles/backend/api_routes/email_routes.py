@@ -12,7 +12,7 @@ from datetime import datetime
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -39,7 +39,7 @@ from ..email_inbox import (
     test_account,
     triage_message,
 )
-from .common import router
+from .common import email_text_matches, router
 
 
 def _bad(exc: EmailError):
@@ -207,18 +207,23 @@ async def search_email_account(account_id: str, request: Request,
 async def list_email_folders(account_id: str | None = None,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
-    # Unread counted in Python below (portable, single-user scale).
-    stmt = select(EmailMessageRow.folder, EmailMessageRow.seen).where(
-        EmailMessageRow.user_id == user.id)
+    # P15-PERF: count + unread per folder in SQL over the covering
+    # index ix_email_messages_user_folder_seen, instead of loading
+    # every (folder, seen) row into Python (seeded 20,000 emails:
+    # 77 -> ~5 ms CPU). Same counts, same ordering below.
+    stmt = select(
+        EmailMessageRow.folder,
+        func.count(),
+        func.coalesce(func.sum(case(
+            (EmailMessageRow.seen.is_(True), 0), else_=1)), 0),
+    ).where(EmailMessageRow.user_id == user.id)
     if account_id:
         stmt = stmt.where(EmailMessageRow.account_id == account_id)
     folders: dict[str, dict] = {}
-    for folder, seen in (await db.execute(stmt)).all():
-        entry = folders.setdefault(folder, {"folder": folder, "count": 0,
-                                            "unread": 0})
-        entry["count"] += 1
-        if not seen:
-            entry["unread"] += 1
+    for folder, count, unread in (await db.execute(
+            stmt.group_by(EmailMessageRow.folder))).all():
+        folders[folder] = {"folder": folder, "count": count,
+                           "unread": unread}
     return {"folders": sorted(folders.values(),
                               key=lambda f: (f["folder"] != "INBOX",
                                              f["folder"]))}
@@ -280,35 +285,28 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
                     stmt = stmt.where(
                         EmailMessageRow.date_at >= day if key == "since"
                         else EmailMessageRow.date_at < day)
-                elif key == "from":
-                    stmt = stmt.where(or_(
-                        EmailMessageRow.sender.icontains(
-                            value, autoescape=True),
-                        EmailMessageRow.sender_name.icontains(
-                            value, autoescape=True)))
-                elif key == "subject":
-                    stmt = stmt.where(EmailMessageRow.subject.icontains(
-                        value, autoescape=True))
-                else:  # text:
-                    stmt = stmt.where(or_(
-                        EmailMessageRow.subject.icontains(
-                            value, autoescape=True),
-                        EmailMessageRow.body_text.icontains(
-                            value, autoescape=True)))
+                elif key in ("from", "subject", "text"):
+                    # P15-PERF: same predicates; opt-in FTS candidate
+                    # filter when SANGAM_EMAIL_FTS=1, LIKE by default.
+                    stmt = stmt.where(email_text_matches(value, key))
             else:
                 bare.append(token)
         if bare:
             needle = " ".join(bare)
-            stmt = stmt.where(or_(
-                EmailMessageRow.subject.icontains(needle, autoescape=True),
-                EmailMessageRow.sender.icontains(needle, autoescape=True),
-                EmailMessageRow.sender_name.icontains(needle,
-                                                      autoescape=True),
-                EmailMessageRow.body_text.icontains(needle, autoescape=True),
-                EmailMessageRow.snippet.icontains(needle, autoescape=True)))
+            stmt = stmt.where(email_text_matches(needle, "bare"))
     total = await db.scalar(select(func.count()).select_from(
         stmt.subquery()))
-    rows = (await db.execute(stmt.order_by(
+    # P15-PERF: the list shape never reads body/headers
+    # (message_out full=False; triage_summary IS read, so it stays);
+    # deferring them keeps up to
+    # 200 x 100 KB bodies out of a list page. The count above keeps
+    # the un-deferred statement, so totals are unchanged.
+    from sqlalchemy.orm import defer
+
+    rows = (await db.execute(stmt.options(
+        defer(EmailMessageRow.body_text),
+        defer(EmailMessageRow.headers_json),
+    ).order_by(
         EmailMessageRow.date_at.desc().nullslast(),
         EmailMessageRow.created_at.desc()).limit(limit).offset(offset))
     ).scalars().all()

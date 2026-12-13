@@ -428,29 +428,171 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
 # nothing, search falls back to the exact LIKE scan. Kill switch:
 # SANGAM_CHAT_FTS=0 (or off/null/false/no) drops the derived index and
 # its sync triggers at startup and search uses LIKE, as before.
+#
+# P15-PERF: files/email content FTS decided on disk-cost merits
+# (docs/planning/phase15/P15-PERF.md). Always-on would cost +51 MB on
+# a realistic seeded DB (500 files/5,000 emails, 29 MB) and +235 MB
+# at large scale (3,000/20,000, 132 MB) to speed an occasional search
+# — too much disk for a weak laptop by default. It is therefore
+# OPT-IN per surface: SANGAM_FILES_FTS=1 and/or SANGAM_EMAIL_FTS=1
+# (true/yes/on also work) build the derived index at startup;
+# anything else (the default) drops it and its triggers, reclaiming
+# the pages for reuse (the file itself shrinks only after a VACUUM,
+# which startup deliberately does not run). Search semantics are the
+# exact LIKE predicate either way: FTS only narrows candidates.
 # ---------------------------------------------------------------------------
 
-_chat_fts_ready = False
+_FTS_OFF = ("0", "off", "null", "false", "no")
+_FTS_ON = ("1", "true", "yes", "on")
 
-_FTS_TRIGGERS = ("trg_messages_fts_ai", "trg_messages_fts_ad",
-                 "trg_messages_fts_au")
+# key -> (env var, on-by-default, fts table, source table, columns)
+_FTS_SPECS = {
+    "chat": ("SANGAM_CHAT_FTS", True, "messages_fts", "messages",
+             ("content",)),
+    "files": ("SANGAM_FILES_FTS", False, "uploaded_files_fts",
+              "uploaded_files", ("filename", "extracted_text")),
+    "email": ("SANGAM_EMAIL_FTS", False, "email_messages_fts",
+              "email_messages",
+              ("subject", "sender", "sender_name", "snippet",
+               "body_text")),
+}
+_fts_ready = {"chat": False, "files": False, "email": False}
+_chat_fts_ready = False  # kept in sync; older tests poke this name
+
+
+def _fts_triggers(fts_table: str) -> tuple[str, str, str]:
+    return (f"trg_{fts_table}_ai", f"trg_{fts_table}_ad",
+            f"trg_{fts_table}_au")
+
+
+_FTS_TRIGGERS = _fts_triggers("messages_fts")
+
+
+def _fts_enabled(key: str) -> bool:
+    env, default_on, *_ = _FTS_SPECS[key]
+    value = os.environ.get(env, "").strip().lower()
+    if default_on:
+        return value not in _FTS_OFF
+    return value in _FTS_ON
+
+
+def _fts_is_ready(key: str) -> bool:
+    """True only after ensure_perf_indexes verified the FTS table in
+    this process; a search clause never references a table whose
+    existence startup has not confirmed."""
+    return _fts_ready[key] and _fts_enabled(key)
+
+
+def _set_fts_ready(key: str, value: bool) -> None:
+    global _chat_fts_ready
+    _fts_ready[key] = value
+    if key == "chat":
+        _chat_fts_ready = value
 
 
 def chat_fts_enabled() -> bool:
-    return os.environ.get("SANGAM_CHAT_FTS", "").strip().lower() not in (
-        "0", "off", "null", "false", "no")
+    return _fts_enabled("chat")
 
 
 def chat_fts_ready() -> bool:
-    """True only after ensure_perf_indexes verified the FTS table in
-    this process; the search clause never references a table whose
-    existence startup has not confirmed."""
-    return _chat_fts_ready and chat_fts_enabled()
+    return _fts_is_ready("chat")
 
 
 def _set_chat_fts_ready(value: bool) -> None:
-    global _chat_fts_ready
-    _chat_fts_ready = value
+    _set_fts_ready("chat", value)
+
+
+def files_fts_enabled() -> bool:
+    return _fts_enabled("files")
+
+
+def files_fts_ready() -> bool:
+    return _fts_is_ready("files")
+
+
+def _set_files_fts_ready(value: bool) -> None:
+    _set_fts_ready("files", value)
+
+
+def email_fts_enabled() -> bool:
+    return _fts_enabled("email")
+
+
+def email_fts_ready() -> bool:
+    return _fts_is_ready("email")
+
+
+def _set_email_fts_ready(value: bool) -> None:
+    _set_fts_ready("email", value)
+
+
+async def _ensure_one_fts(conn: Any, key: str) -> None:
+    """Create/backfill one derived FTS index, or drop it when off.
+
+    Best effort: any failure (SQLite without FTS5, source table not
+    created yet in a partial test database) leaves that surface on
+    the LIKE path and never breaks startup or the other surfaces.
+    """
+    from sqlalchemy import text
+
+    _env, _default, fts, source, columns = _FTS_SPECS[key]
+    triggers = _fts_triggers(fts)
+    if not _fts_enabled(key):
+        try:
+            for trigger in triggers:
+                await conn.execute(text(f"DROP TRIGGER IF EXISTS {trigger}"))
+            await conn.execute(text(f"DROP TABLE IF EXISTS {fts}"))
+        except Exception:
+            pass
+        _set_fts_ready(key, False)
+        return
+    cols = ", ".join(columns)
+    new_vals = ", ".join(f"new.{c}" for c in columns)
+    old_vals = ", ".join(f"old.{c}" for c in columns)
+    savepoint = f"sangam_{key}_fts"
+    try:
+        await conn.execute(text(f"SAVEPOINT {savepoint}"))
+        existing = {row[0] for row in (await conn.execute(text(
+            f"SELECT name FROM sqlite_master WHERE name = '{fts}' "
+            f"OR name IN ('{triggers[0]}', '{triggers[1]}', "
+            f"'{triggers[2]}')"))).fetchall()}
+        if fts not in existing:
+            await conn.execute(text(
+                f"CREATE VIRTUAL TABLE {fts} USING fts5("
+                f"{cols}, content='{source}', content_rowid='rowid', "
+                "tokenize='trigram')"))
+        await conn.execute(text(
+            f"CREATE TRIGGER IF NOT EXISTS {triggers[0]} "
+            f"AFTER INSERT ON {source} BEGIN "
+            f"INSERT INTO {fts}(rowid, {cols}) "
+            f"VALUES (new.rowid, {new_vals}); END"))
+        await conn.execute(text(
+            f"CREATE TRIGGER IF NOT EXISTS {triggers[1]} "
+            f"AFTER DELETE ON {source} BEGIN "
+            f"INSERT INTO {fts}({fts}, rowid, {cols}) "
+            f"VALUES ('delete', old.rowid, {old_vals}); END"))
+        await conn.execute(text(
+            f"CREATE TRIGGER IF NOT EXISTS {triggers[2]} "
+            f"AFTER UPDATE OF {cols} ON {source} BEGIN "
+            f"INSERT INTO {fts}({fts}, rowid, {cols}) "
+            f"VALUES ('delete', old.rowid, {old_vals}); "
+            f"INSERT INTO {fts}(rowid, {cols}) "
+            f"VALUES (new.rowid, {new_vals}); END"))
+        if existing != {fts, *triggers}:
+            # New table, or triggers were missing (opt-in/kill switch
+            # was toggled, reset_db recreated the source): contents
+            # cannot be trusted to be in sync, so rebuild.
+            await conn.execute(text(
+                f"INSERT INTO {fts}({fts}) VALUES ('rebuild')"))
+        await conn.execute(text(f"RELEASE {savepoint}"))
+        _set_fts_ready(key, True)
+    except Exception:
+        try:
+            await conn.execute(text(f"ROLLBACK TO {savepoint}"))
+            await conn.execute(text(f"RELEASE {savepoint}"))
+        except Exception:
+            pass
+        _set_fts_ready(key, False)
 
 
 async def ensure_perf_indexes(conn: Any) -> None:
@@ -458,12 +600,12 @@ async def ensure_perf_indexes(conn: Any) -> None:
 
     Runs inside the init_db transaction on every startup: upgrades a
     pre-P13 two-column history index in place, creates the chat-list
-    index, and creates/backfills the trigram FTS index (one-time
-    backfill; triggers keep it synced afterwards). Best effort like
-    _rebuild_provider_keys_pk: an FTS failure (e.g. SQLite built
-    without FTS5) leaves search on the LIKE path, never breaks
-    startup. A mocked connection (health-check tests) is tolerated
-    the same way.
+    index and the P15 email folder-count covering index, and
+    creates/backfills each enabled trigram FTS index (chat by
+    default; files/email only when opted in — see above). Best
+    effort: an FTS failure leaves that search on the LIKE path,
+    never breaks startup. A mocked connection (health-check tests)
+    is tolerated the same way.
     """
     from sqlalchemy import text
 
@@ -482,57 +624,23 @@ async def ensure_perf_indexes(conn: Any) -> None:
         await conn.execute(text("DROP INDEX ix_messages_chat_history"))
     await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
     await conn.execute(CreateIndex(chat_list_index, if_not_exists=True))
-
-    if not chat_fts_enabled():
-        for trigger in _FTS_TRIGGERS:
-            await conn.execute(text(f"DROP TRIGGER IF EXISTS {trigger}"))
-        await conn.execute(text("DROP TABLE IF EXISTS messages_fts"))
-        _set_chat_fts_ready(False)
-        return
+    # P15-PERF: folder counts (count + unread per folder) as a
+    # covering-index GROUP BY instead of scanning every mail row in
+    # Python: seeded 20,000 emails 77 -> ~5 ms CPU for 0.35 MB disk.
+    # Guarded: partial test databases may not have email_messages.
     try:
-        await conn.execute(text("SAVEPOINT sangam_chat_fts"))
-        existing = {row[0] for row in (await conn.execute(text(
-            "SELECT name FROM sqlite_master WHERE name = 'messages_fts' "
-            "OR name IN ('trg_messages_fts_ai', 'trg_messages_fts_ad', "
-            "'trg_messages_fts_au')"))).fetchall()}
-        if "messages_fts" not in existing:
+        has_email = (await conn.execute(text(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='email_messages'"))).fetchone()
+        if has_email:
             await conn.execute(text(
-                "CREATE VIRTUAL TABLE messages_fts USING fts5("
-                "content, content='messages', content_rowid='rowid', "
-                "tokenize='trigram')"))
-        await conn.execute(text(
-            "CREATE TRIGGER IF NOT EXISTS trg_messages_fts_ai "
-            "AFTER INSERT ON messages BEGIN "
-            "INSERT INTO messages_fts(rowid, content) "
-            "VALUES (new.rowid, new.content); END"))
-        await conn.execute(text(
-            "CREATE TRIGGER IF NOT EXISTS trg_messages_fts_ad "
-            "AFTER DELETE ON messages BEGIN "
-            "INSERT INTO messages_fts(messages_fts, rowid, content) "
-            "VALUES ('delete', old.rowid, old.content); END"))
-        await conn.execute(text(
-            "CREATE TRIGGER IF NOT EXISTS trg_messages_fts_au "
-            "AFTER UPDATE OF content ON messages BEGIN "
-            "INSERT INTO messages_fts(messages_fts, rowid, content) "
-            "VALUES ('delete', old.rowid, old.content); "
-            "INSERT INTO messages_fts(rowid, content) "
-            "VALUES (new.rowid, new.content); END"))
-        if existing != {"messages_fts", *_FTS_TRIGGERS}:
-            # New table, or triggers were missing (kill switch was on,
-            # reset_db recreated messages): contents cannot be trusted
-            # to be in sync, so rebuild from the messages table.
-            await conn.execute(text(
-                "INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')"))
-        await conn.execute(text("RELEASE sangam_chat_fts"))
-        _set_chat_fts_ready(True)
+                "CREATE INDEX IF NOT EXISTS "
+                "ix_email_messages_user_folder_seen "
+                "ON email_messages (user_id, folder, seen)"))
     except Exception:
-        try:
-            await conn.execute(text("ROLLBACK TO sangam_chat_fts"))
-            await conn.execute(text("RELEASE sangam_chat_fts"))
-        except Exception:
-            pass
-        _set_chat_fts_ready(False)
-
+        pass
+    for key in _FTS_SPECS:
+        await _ensure_one_fts(conn, key)
 
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
