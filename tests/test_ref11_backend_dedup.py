@@ -343,7 +343,9 @@ def test_upload_content_length_handling_unified(tmp_path, monkeypatch):
     for path in ("/api/files", "/api/media/upload"):
         r = _raw(path, "not-a-number")
         assert r.status_code == 400, (path, r.text)
-        assert "Content-Length header is not a valid integer" in r.json()["detail"]
+        # P14-STRESS: the global body-cap middleware now answers first,
+        # in plain language, before the upload handlers see the header.
+        assert "The request length header is not valid" in r.json()["detail"]
         r = _raw(path, -5)
         assert r.status_code == 400, (path, r.text)
         r = _raw(path, 26 * 1024 * 1024)
