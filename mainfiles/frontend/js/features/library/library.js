@@ -17,7 +17,7 @@
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { getFeatures } from '../../shared/features.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
@@ -437,6 +437,8 @@ function renderSkills(wrap, state) {
     for (const card of cards) card.hidden = !card.dataset.skillSearch.includes(term);
     const count = cards.filter((card) => !card.hidden).length;
     status.textContent = term ? `${count} matching skills` : '';
+    // P15-UI8: filtered-out cards leave the roving group.
+    syncRovingTabStops(wrap, '[data-skill-action]');
   });
   renderDrafts(wrap);
   wireScaffold(wrap);
@@ -577,10 +579,12 @@ function wireSkillCardActions(card, skillId) {
     if (!detail.classList.contains('hidden')) {
       detail.classList.add('hidden');
       previewBtn.textContent = 'Preview';
+      previewBtn.setAttribute('aria-label', `Preview ${card.dataset.lockName || skillId}`);
       previewBtn.setAttribute('aria-expanded', 'false');
       return;
     }
     previewBtn.textContent = 'Hide';
+    previewBtn.setAttribute('aria-label', `Hide preview of ${card.dataset.lockName || skillId}`);
     previewBtn.setAttribute('aria-expanded', 'true');
     detail.classList.remove('hidden');
     if (detail.dataset.loaded || detail.getAttribute('aria-busy') === 'true') return;
@@ -844,6 +848,8 @@ function renderUnifiedSkillList(wrap, state, { skills, packs, discovery }) {
   // A refresh (e.g. after a pack toggle) must not clear the user's filter.
   const search = wrap.querySelector('[data-search-skills]');
   if (search?.value.trim()) search.dispatchEvent(new Event('input'));
+  // P15-UI8: the skill-card button wall is one Tab stop (arrows move).
+  syncRovingTabStops(wrap, '[data-skill-action]');
 }
 
 /** One skill card: display name, description, status, and one control set.
@@ -876,10 +882,10 @@ function skillCardHtml(c, discoverById) {
       <p class="settings-hint" data-lock-status>Loading lock status…</p>
       <div class="lib-card-foot">
         <span class="settings-hint">v${escapeHtml(c.ext?.version || c.version || '?')}</span>
-        <button class="btn-secondary btn-sm" data-preview type="button" aria-expanded="false">Preview</button>
-        <button class="btn-secondary btn-sm" data-skill-metadata type="button">Skill details</button>
-        <button class="btn-secondary btn-sm" data-skill-scan type="button">Server scan</button>
-        <button class="btn-secondary btn-sm" data-skill-checks type="button">Run checks</button>
+        <button class="btn-secondary btn-sm" data-preview data-skill-action type="button" aria-expanded="false" aria-label="Preview ${escapeHtml(c.name)}">Preview</button>
+        <button class="btn-secondary btn-sm" data-skill-metadata data-skill-action type="button" aria-label="Skill details for ${escapeHtml(c.name)}">Skill details</button>
+        <button class="btn-secondary btn-sm" data-skill-scan data-skill-action type="button" aria-label="Server scan for ${escapeHtml(c.name)}">Server scan</button>
+        <button class="btn-secondary btn-sm" data-skill-checks data-skill-action type="button" aria-label="Run checks for ${escapeHtml(c.name)}">Run checks</button>
         ${c.ext ? toggleSwitch(c.ext) : ''}
       </div>
       <div class="lib-skill-detail hidden" data-detail></div>
@@ -912,9 +918,9 @@ function packCardHtml(p, ext, real, discoverById) {
         <span class="settings-hint">${p.enabled ? 'Enabled — skills loaded' : 'Disabled'}</span>
       </div>
       <div class="lib-version-pin">
-        <input class="provider-key-input" data-pack-pin data-version-input placeholder="Pin version" aria-label="Pack pin version">
-        <button class="btn-secondary btn-sm" data-pack-pin-save data-version-action="save" type="button">Pin</button>
-        <button class="btn-secondary btn-sm" data-pack-unpin data-version-action="clear" type="button">Unpin</button>
+        <input class="provider-key-input" data-pack-pin data-version-input placeholder="Pin version" aria-label="Pin version for ${escapeHtml(p.name)} pack">
+        <button class="btn-secondary btn-sm" data-pack-pin-save data-version-action="save" type="button" aria-label="Pin ${escapeHtml(p.name)} pack version">Pin</button>
+        <button class="btn-secondary btn-sm" data-pack-unpin data-version-action="clear" type="button" aria-label="Unpin ${escapeHtml(p.name)} pack">Unpin</button>
       </div>
       <p class="settings-hint" role="status" data-version-status></p>
     </div>`;
@@ -1466,12 +1472,13 @@ async function loadMyPrompts(container) {
           <pre class="lib-template-body">${escapeHtml(p.body.slice(0, 160))}${p.body.length > 160 ? '…' : ''}</pre>
           <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}${(p.variables || []).length ? ` · variables: ${escapeHtml(p.variables.map((v) => v.name).join(', '))}` : ''}</div>
           <div class="lib-card-foot">
-            <button class="btn-secondary btn-sm" data-prompt-use>Use in chat</button>
-            <button class="btn-secondary btn-sm" data-prompt-copy>Copy</button>
-            <button class="btn-secondary btn-sm" data-prompt-edit>Edit</button>
-            <button class="btn-secondary btn-sm hub-danger" data-prompt-del aria-label="Delete prompt"><i class="fa-solid fa-trash"></i></button>
+            <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use prompt ${escapeHtml(p.title)} in chat">Use in chat</button>
+            <button class="btn-secondary btn-sm" data-prompt-copy data-prompt-action aria-label="Copy prompt ${escapeHtml(p.title)}">Copy</button>
+            <button class="btn-secondary btn-sm" data-prompt-edit data-prompt-action aria-label="Edit prompt ${escapeHtml(p.title)}">Edit</button>
+            <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash"></i></button>
           </div>
         </div>`).join('');
+      syncRovingTabStops(list, '[data-prompt-action]');
       list.querySelectorAll('.lib-card').forEach((card) => {
         const prompt = prompts.find((x) => x.id === card.dataset.id);
         if (!prompt) return;
@@ -1525,7 +1532,10 @@ async function loadMyPrompts(container) {
         });
       });
     } catch (err) {
-      list.innerHTML = `<p class="settings-hint">Could not load prompts: ${escapeHtml(err?.message || err)}</p>`;
+      // P15-UI8: an error state needs a way forward, not just words.
+      list.innerHTML = `<p class="settings-hint" role="alert">Could not load prompts: ${escapeHtml(err?.message || err)}</p>
+        <p><button class="btn-secondary btn-sm" type="button" data-prompt-retry>Try again</button></p>`;
+      list.querySelector('[data-prompt-retry]')?.addEventListener('click', () => { void refresh(); });
     }
   }
 
@@ -1721,10 +1731,10 @@ function renderTemplates(wrap) {
       </div>
       <pre class="lib-template-body">${escapeHtml(t.body.slice(0, 160))}${t.body.length > 160 ? '…' : ''}</pre>
       <div class="lib-card-foot">
-        <button class="btn-secondary btn-sm" data-copy-tpl="${escapeHtml(t.name)}">
+        <button class="btn-secondary btn-sm" data-copy-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Copy template ${escapeHtml(t.name)}">
           <i class="fa-regular fa-copy"></i> Copy
         </button>
-        <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}">
+        <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Use template ${escapeHtml(t.name)} in chat">
           <i class="fa-regular fa-comment"></i> Use in chat
         </button>
       </div>
@@ -1736,6 +1746,7 @@ function renderTemplates(wrap) {
     <div class="lib-section"><h4>Prompt templates</h4>
       <div class="lib-grid">${PROMPT_TEMPLATES.map(card).join('')}</div></div>`;
   loadMyPrompts(wrap.querySelector('#libMyPrompts'));
+  syncRovingTabStops(wrap, '[data-tpl-action]');
   const all = [...ARTIFACT_TEMPLATES, ...PROMPT_TEMPLATES];
   wrap.querySelectorAll('[data-use-tpl]').forEach((b) => {
     b.addEventListener('click', async () => {

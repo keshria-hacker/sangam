@@ -7,7 +7,7 @@ import { apiFetch, getApiBaseUrl, parseSSE } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
@@ -519,8 +519,9 @@ export async function renderAgentHub(bodyEl) {
       <div class="hub-card-head"><i class="fa-solid ${b.icon}"></i><strong>${escapeHtml(b.name)}</strong></div>
       <p>${escapeHtml(b.desc)}</p>
       <div class="hub-tools">${b.tools.map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
-      <button class="btn-secondary btn-sm" data-builtin="${b.id}"><i class="fa-solid fa-play"></i> Run</button>
+      <button class="btn-secondary btn-sm" data-builtin="${b.id}" data-builtin-action aria-label="Run ${escapeHtml(b.name)}"><i class="fa-solid fa-play"></i> Run</button>
     </div>`).join('');
+  syncRovingTabStops(bi, '[data-builtin-action]');
   bi.querySelectorAll('[data-builtin]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const b = BUILTINS.find((x) => x.id === btn.dataset.builtin);
@@ -638,6 +639,7 @@ async function loadTemplates(bodyEl) {
           <button class="btn-secondary btn-sm" data-template-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus"></i> Use template</button>
         </div>
       </div>`).join('');
+    syncRovingTabStops(wrap, '[data-template-instantiate]');
     wrap.querySelectorAll('[data-template-instantiate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const card = btn.closest('[data-template-slug]');
@@ -675,6 +677,7 @@ async function loadRepoTemplates(bodyEl) {
           <button class="btn-secondary btn-sm" data-repo-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus"></i> Use template</button>
         </div>
       </div>`).join('');
+    syncRovingTabStops(wrap, '[data-repo-instantiate]');
     wrap.querySelectorAll('[data-repo-instantiate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const slug = btn.closest('[data-repo-slug]')?.dataset.repoSlug;
@@ -706,9 +709,10 @@ async function loadRoutineTemplates(bodyEl) {
         <p>${escapeHtml(t.description || '')}</p>
         <div class="settings-hint">${escapeHtml(t.note || '')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-routine-instantiate><i class="fa-solid fa-plus"></i> Add routine (disabled)</button>
+          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine: ${escapeHtml(t.name)} (starts disabled)"><i class="fa-solid fa-plus"></i> Add routine (disabled)</button>
         </div>
       </div>`).join('');
+    syncRovingTabStops(wrap, '[data-routine-instantiate]');
     wrap.querySelectorAll('[data-routine-instantiate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const slug = btn.closest('[data-routine-slug]')?.dataset.routineSlug;
@@ -831,16 +835,17 @@ async function loadMine(bodyEl) {
         <div class="settings-hint" data-agent-stats></div>
         ${(a.suggested_prompts || []).map((s) => `<button class="btn-secondary btn-sm" data-suggested="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join(' ')}
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run</button>
-          <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm" data-act="duplicate">Duplicate</button>
-          <button class="btn-secondary btn-sm" data-act="export">Export</button>
-          <button class="btn-secondary btn-sm" data-act="history">History</button>
-          <button class="btn-secondary btn-sm" data-act="diary">Diary</button>
-          <button class="btn-secondary btn-sm" data-act="share">${a.share_visibility === 'link' ? 'Sharing on' : 'Share'}</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm" data-act="run" data-agent-action aria-label="Run ${escapeHtml(a.name)}"><i class="fa-solid fa-play"></i> Run</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-agent-action aria-label="Edit ${escapeHtml(a.name)}"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-secondary btn-sm" data-act="duplicate" data-agent-action aria-label="Duplicate ${escapeHtml(a.name)}">Duplicate</button>
+          <button class="btn-secondary btn-sm" data-act="export" data-agent-action aria-label="Export ${escapeHtml(a.name)}">Export</button>
+          <button class="btn-secondary btn-sm" data-act="history" data-agent-action aria-label="History ${escapeHtml(a.name)}">History</button>
+          <button class="btn-secondary btn-sm" data-act="diary" data-agent-action aria-label="Diary ${escapeHtml(a.name)}">Diary</button>
+          <button class="btn-secondary btn-sm" data-act="share" data-agent-action aria-label="Share ${escapeHtml(a.name)}">${a.share_visibility === 'link' ? 'Sharing on' : 'Share'}</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-agent-action aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`).join('');
+    syncRovingTabStops(wrap, '[data-agent-action]');
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       card.querySelector('[data-act="run"]')?.addEventListener('click', async () => {

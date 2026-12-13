@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Phase 15 — P15-UI8 UI round 8 (2026-12-13; branch `p15-ui8`, base `d799a663`)
+
+- Repeated card walls are one Tab stop with arrow keys and named
+  per item: Library skill cards, agent/workflow/repo/routine
+  template grids, saved-prompt and static-template cards, agent
+  card actions, pack pin controls (shared `syncRovingTabStops`).
+  Prompt load error gains Try again; skill Preview accessible
+  name follows Hide state. Probe 18/18, pins 9, targeted 82
+  passed, frontend 155/155, slop 0 FAIL/1 WARN. Counts 729/4/0,
+  i18n held, local only. Record `docs/planning/phase15/P15-UI8.md`.
+
 ### Phase 14 — COMPLETE (2026-12-13)
 
 - Office: slides table block + picture crop, document footnotes

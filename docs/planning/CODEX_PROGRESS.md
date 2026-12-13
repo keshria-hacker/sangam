@@ -5904,3 +5904,20 @@ slop 0 FAIL/1 WARN, gates green. Shape: 1,303 routes, 110 modules,
 29 tabs, 62 tools, 45 step types/46 catalogue, 19 artwork/64
 variants, first-load 449,089 B gz. Counts 729/4/0; i18n held;
 flagged untouched; local only, no push.
+
+## Phase 15 P15-UI8 UI round 8 (2026-12-13, branch `p15-ui8`, base `d799a663`)
+
+Fresh-eyes Chromium audit empty/seeded/long-history/error/offline,
+desktop+mobile; P14-UI7 leftovers verified and closed. Shared
+`syncRovingTabStops` (utils.js): skill-card wall, agent 20 + repo 9
++ routine 2 + workflow 16 template grids, saved prompts (48 actions
+at 12 prompts), static templates, builtin/my-agent card actions —
+each one Tab stop, arrows/Home/End, named per item; pack pin and
+routine controls named; prompt error Try again; Preview/Hide
+accessible name follows state. Composer pills + Poster editor
+decided distinct toolbars, not walls. Verification probe 18/18 PASS
+0 page errors; failing-first pins `tests/test_p15_ui_round8.py` 9;
+isolated targeted 82 passed; tabs harness 4 touched checks PASS
+(names updated in-batch); frontend 155/155; slop 0 FAIL/1 WARN.
+Counts 729/4/0, i18n held, flagged untouched, local only.
+Record `docs/planning/phase15/P15-UI8.md`.
