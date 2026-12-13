@@ -38,11 +38,14 @@ const PRESETS = [
   { id: 'a5-flyer', label: 'A5 flyer (print) — 874 × 1240', width: 874, height: 1240 },
 ];
 
+// 'Sangam Devanagari' faces are vendored (fonts.css, unicode-range
+// lazy) so Hindi words render the same here and in PNG/JPG export
+// on any device, no system font needed (P12-DESIGN).
 const FONTS = [
-  { id: 'display', label: 'Heading (Sora)', css: 'var(--font-display)' },
-  { id: 'body', label: 'Body (Inter)', css: 'var(--font-body)' },
-  { id: 'serif', label: 'Serif', css: "'Sangam Serif', Georgia, 'Times New Roman', serif" },
-  { id: 'mono', label: 'Mono (JetBrains Mono)', css: 'var(--font-mono)' },
+  { id: 'display', label: 'Heading (Sora)', css: "'Sora', 'Sangam Devanagari', ui-sans-serif, system-ui, sans-serif" },
+  { id: 'body', label: 'Body (Inter)', css: "'Inter', 'Sangam Devanagari', ui-sans-serif, system-ui, sans-serif" },
+  { id: 'serif', label: 'Serif', css: "'Sangam Serif', 'Sangam Serif Devanagari', Georgia, serif" },
+  { id: 'mono', label: 'Mono (JetBrains Mono)', css: "'JetBrains Mono', 'Sangam Devanagari', ui-monospace, monospace" },
 ];
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
@@ -332,14 +335,14 @@ export async function renderPosterSection(bodyEl) {
                    aria-label="Poster canvas. Select a layer, drag to move it, arrow keys nudge it, Delete removes it."></div>
             </div>
           </div>
-          <p class="settings-hint">Drag to move · corner square resizes · top circle turns · double-click words to edit them · arrow keys nudge · Ctrl+Z undo.</p>
+          <p class="settings-hint">Drag to move — layers gently snap to the page centre, edges and each other (hold Alt to move freely) · corner square resizes · top circle turns · double-click words to edit them · arrow keys nudge · Ctrl+Z undo.</p>
           <p class="sr-only" data-poster-status role="status"></p>
         </div>
         <div class="poster-props" data-poster-props></div>
       </div>
       <details class="poster-group poster-notes">
         <summary>Good to know</summary>
-        <p class="settings-hint">Downloads use the same fonts you see here, at the size you picked (1×, 2× or 3×). JPG is smaller but cannot be transparent — a clear page becomes white. One honest limit: Sangam's fonts cover English and European letters, so words in Hindi or other Indian scripts (or the ₹ sign) may draw in a plainer font in PNG/JPG, or as boxes if this device has no font for them. SVG keeps font names and embeds pictures, so it opens anywhere. Saved posters live with your documents (Work → Saved outputs) and keep a version history.</p>
+        <p class="settings-hint">Downloads use the same fonts you see here, at the size you picked (1×, 2× or 3×). JPG is smaller but cannot be transparent — a clear page becomes white. Hindi (Devanagari) words and the ₹ sign use Sangam's own bundled font, so they download correctly on any device. One honest limit: scripts Sangam does not bundle yet (for example Bengali or Tamil) may draw in a plainer font in PNG/JPG, or as boxes if this device has no font for them. SVG keeps font names and embeds pictures, so it opens anywhere. Saved posters live with your documents (Work → Saved outputs) and keep a version history.</p>
       </details>
     </div>`;
 
@@ -428,6 +431,78 @@ export async function renderPosterSection(bodyEl) {
       + `border-radius:${Math.min(layer.radius, layer.w / 2, layer.h / 2)}px">`;
   }
 
+  let guides = [];  // snap guide lines shown while dragging
+
+  // Snap a moving layer to the page edges/centre and to other
+  // layers' edges/centres. Returns the snapped position plus the
+  // guide lines to draw. Plain and forgiving: a small threshold,
+  // and Alt while dragging turns it off.
+  function snapLayerPosition(layer, x, y) {
+    const threshold = 10;
+    const xTargets = [0, design.width / 2, design.width];
+    const yTargets = [0, design.height / 2, design.height];
+    design.layers.forEach((other) => {
+      if (other.id === layer.id || other.hidden) return;
+      xTargets.push(other.x, other.x + other.w / 2, other.x + other.w);
+      yTargets.push(other.y, other.y + other.h / 2, other.y + other.h);
+    });
+    const snapAxis = (pos, size, targets) => {
+      let best = null;
+      [pos, pos + size / 2, pos + size].forEach((edge) => {
+        targets.forEach((target) => {
+          const delta = target - edge;
+          if (Math.abs(delta) <= threshold
+              && (!best || Math.abs(delta) < Math.abs(best.delta))) {
+            best = { delta, target };
+          }
+        });
+      });
+      return best;
+    };
+    const sx = snapAxis(x, layer.w, xTargets);
+    const sy = snapAxis(y, layer.h, yTargets);
+    const lines = [];
+    if (sx) lines.push({ axis: 'x', at: sx.target });
+    if (sy) lines.push({ axis: 'y', at: sy.target });
+    return {
+      x: round(x + (sx ? sx.delta : 0)),
+      y: round(y + (sy ? sy.delta : 0)),
+      lines,
+    };
+  }
+
+  // Largest word size (10–300) whose wrapped words fit the box,
+  // measured with the real font stack on a scratch canvas.
+  function fitWordsToBox(layer) {
+    const font = FONTS.find((f) => f.id === layer.font) || FONTS[1];
+    const ctx = document.createElement('canvas').getContext('2d');
+    const fits = (size) => {
+      ctx.font = `${layer.italic ? 'italic ' : ''}${layer.bold ? '700 ' : '400 '}${size}px ${font.css}`;
+      let lines = 0;
+      const wrap = layer.wrap !== false;
+      (layer.text || '').split('\n').forEach((paragraph) => {
+        if (!wrap) { lines += 1; return; }
+        let line = '';
+        paragraph.split(/\s+/).filter(Boolean).forEach((word) => {
+          const trial = line ? `${line} ${word}` : word;
+          if (ctx.measureText(trial).width <= layer.w || !line) line = trial;
+          else { lines += 1; line = word; }
+        });
+        lines += 1;
+      });
+      const widest = Math.max(...(layer.text || '').split('\n')
+        .map((part) => ctx.measureText(part).width), 0);
+      return lines * size * layer.line_height <= layer.h
+        && (wrap || widest <= layer.w);
+    };
+    let lo = 10; let hi = 300; let best = 10;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (fits(mid)) { best = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return best;
+  }
+
   function renderStage() {
     scale = zoom ?? fitScale();
     frame.style.width = `${design.width * scale}px`;
@@ -440,7 +515,7 @@ export async function renderPosterSection(bodyEl) {
     stage.style.background = design.background || '';
     $('[data-poster-zoom-label]').textContent =
       `${design.width} × ${design.height} · ${Math.round(scale * 100)}%`;
-    stage.innerHTML = design.layers.filter((l) => !l.hidden).map((layer) => `
+    stage.innerHTML = (design.layers.filter((l) => !l.hidden).map((layer) => `
       <div class="poster-layer${layer.id === selectedId ? ' is-selected' : ''}"
            data-poster-layer="${escapeHtml(layer.id)}"
            style="${layerStyle(layer)}" title="${escapeHtml(layer.name)}">
@@ -449,7 +524,10 @@ export async function renderPosterSection(bodyEl) {
           <span class="poster-handle poster-handle-resize" data-poster-handle="resize" aria-hidden="true"></span>
           <span class="poster-handle poster-handle-rotate" data-poster-handle="rotate" aria-hidden="true"></span>` : ''}
       </div>`).join('')
-      || '<p class="poster-stage-empty">Blank page — add words, a shape or a picture from the left.</p>';
+      || '<p class="poster-stage-empty">Blank page — add words, a shape or a picture from the left.</p>')
+      + guides.map((guide) => (guide.axis === 'x'
+        ? `<span class="poster-guide poster-guide-x" data-poster-guide="x" style="left:${guide.at}px"></span>`
+        : `<span class="poster-guide poster-guide-y" data-poster-guide="y" style="top:${guide.at}px"></span>`)).join('');
   }
 
   // ----------------------------------------------------------- layers
@@ -548,7 +626,19 @@ export async function renderPosterSection(bodyEl) {
         </label>
         <label class="poster-check">
           <input type="checkbox" data-prop-wrap${layer.wrap !== false ? ' checked' : ''}> Wrap words to fit the box
-        </label>` : ''}
+        </label>
+        <div class="poster-add-row">
+          <button type="button" class="btn-secondary btn-sm" data-prop-fit-words><i class="fa-solid fa-expand" aria-hidden="true"></i> Fit words to the box</button>
+        </div>` : ''}
+      <span class="poster-tools-title">Place on page</span>
+      <div class="poster-add-row" role="group" aria-label="Place on page">
+        <button type="button" class="btn-secondary btn-sm" data-prop-place="left">Left</button>
+        <button type="button" class="btn-secondary btn-sm" data-prop-place="centre">Centre</button>
+        <button type="button" class="btn-secondary btn-sm" data-prop-place="right">Right</button>
+        <button type="button" class="btn-secondary btn-sm" data-prop-place="top">Top</button>
+        <button type="button" class="btn-secondary btn-sm" data-prop-place="middle">Middle</button>
+        <button type="button" class="btn-secondary btn-sm" data-prop-place="bottom">Bottom</button>
+      </div>
       ${layer.type === 'shape' ? `
         <label class="poster-field">Shape
           <select class="provider-key-input" data-prop="shape">
@@ -654,6 +744,24 @@ export async function renderPosterSection(bodyEl) {
     });
     box.querySelector('[data-prop-wrap]')?.addEventListener('change', (e) => {
       update('wrap', e.target.checked);
+    });
+    box.querySelector('[data-prop-fit-words]')?.addEventListener('click', () => {
+      update('font_size', fitWordsToBox(layer));
+      announce('Words fitted to the box.');
+    });
+    box.querySelectorAll('[data-prop-place]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const place = btn.dataset.propPlace;
+        commit(() => {
+          if (place === 'left') layer.x = 0;
+          else if (place === 'centre') layer.x = round((design.width - layer.w) / 2);
+          else if (place === 'right') layer.x = round(design.width - layer.w);
+          else if (place === 'top') layer.y = 0;
+          else if (place === 'middle') layer.y = round((design.height - layer.h) / 2);
+          else if (place === 'bottom') layer.y = round(design.height - layer.h);
+        });
+        announce(`Layer placed: ${place}.`);
+      });
     });
     box.querySelectorAll('[data-prop-colour]').forEach((btn) => {
       btn.addEventListener('click', () => update(colourField, btn.dataset.propColour));
@@ -963,8 +1071,17 @@ export async function renderPosterSection(bodyEl) {
     drag.moved = true;
     const { layer, orig } = drag;
     if (drag.mode === 'move') {
-      layer.x = round(orig.x + dx);
-      layer.y = round(orig.y + dy);
+      if (event.altKey) {
+        guides = [];
+        layer.x = round(orig.x + dx);
+        layer.y = round(orig.y + dy);
+      } else {
+        const snapped = snapLayerPosition(
+          layer, orig.x + dx, orig.y + dy);
+        layer.x = snapped.x;
+        layer.y = snapped.y;
+        guides = snapped.lines;
+      }
     } else if (drag.mode === 'resize') {
       const rad = (-orig.rotation * Math.PI) / 180;
       const localX = dx * Math.cos(rad) - dy * Math.sin(rad);
@@ -986,6 +1103,7 @@ export async function renderPosterSection(bodyEl) {
     renderStage();
   });
   const endDrag = () => {
+    guides = [];
     if (!drag) return;
     if (drag.moved) {
       history.push(drag.snapshot);

@@ -5680,3 +5680,10 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 }
 /* Slide reorder arrows: real targets, not 24x22. */
 .slide-thumb-move button{min-width:32px; min-height:32px; cursor:pointer;}
+
+/* P12-DESIGN: snap guide lines while dragging a poster layer —
+   a calm marigold rule, thin at any zoom. */
+.poster-guide{position:absolute; z-index:var(--z-raised-2); pointer-events:none;
+  background:var(--accent); opacity:0.85;}
+.poster-guide-x{top:0; bottom:0; width:calc(2px / var(--poster-scale));}
+.poster-guide-y{left:0; right:0; height:calc(2px / var(--poster-scale));}

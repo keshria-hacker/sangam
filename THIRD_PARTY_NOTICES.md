@@ -41,6 +41,7 @@ location — see §5 and `docs/planning/ADAPTED_CODE_REGISTER.md` rows A1–A5).
 | Mermaid | 10.6.1 | `js/vendor/mermaid.min.js` | MIT — the minified file carries no in-file banner; the notice is this file + `scripts/vendor_manifest.json` |
 | Inter, Sora, JetBrains Mono | variable, latin subsets | `assets/fonts/*.woff2` (browser) + `assets/fonts/*-latin.ttf` (same faces, format-converted by `scripts/convert_poster_fonts.py` for PNG/JPG poster export; no glyphs changed) | SIL Open Font License 1.1 |
 | KaTeX_Main (poster serif) | with KaTeX 0.16.9 | `js/vendor/katex/fonts/KaTeX_Main-*.ttf`, also aliased as the editor's 'Sangam Serif' | MIT (KaTeX, above) |
+| Noto Sans Devanagari, Noto Serif Devanagari | Google Noto (Copyright 2015, 2019 Google Inc.) | `assets/fonts/NotoSansDevanagari-{Regular,Bold}.{ttf,woff2}`, `assets/fonts/NotoSerifDevanagari-{Regular,Bold}.{ttf,woff2}` — subsets (Devanagari block, Vedic extensions, ₹, digits/punctuation; hinting removed, no glyph outlines changed) made by `scripts/convert_poster_fonts.py --devanagari` from the Noto fonts (https://github.com/googlei18n/noto-fonts) so Hindi poster words render in editor/SVG/PNG/JPG with no system font; aliased 'Sangam Devanagari' / 'Sangam Serif Devanagari' in `assets/fonts/fonts.css` | SIL Open Font License 1.1 — full licence text in `assets/fonts/OFL-Noto-Devanagari.txt` |
 
 No other third-party source code, asset or template is copied into Sangam.
 
