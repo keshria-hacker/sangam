@@ -1306,12 +1306,23 @@ async def kb_status(db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """Your knowledge base at a glance: own files, how many are
     indexed, total chunks. Other accounts' files are never counted."""
+    from starlette.concurrency import run_in_threadpool
+
     from ..rag import list_chunk_file_ids
 
     own = (await db.execute(select(UserFile.id, UserFile.filename).where(
         UserFile.owner_id == user.id,
         UserFile.deletion_pending.is_(False)))).all()
-    counts = list_chunk_file_ids() or {}
+    # P16-STRESS: the chunk scan pages the whole vector index —
+    # synchronous Chroma work must not block the event loop (a large
+    # library froze every other request), and an unreachable store
+    # (None) is an honest 503, never a fabricated "0 indexed".
+    counts = await run_in_threadpool(list_chunk_file_ids)
+    if counts is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Knowledge index is unavailable right now; "
+                   "your files are unchanged. Try again in a moment.")
     files = [{"file_id": fid, "filename": name,
               "chunks": counts.get(fid, 0)} for fid, name in own]
     return {

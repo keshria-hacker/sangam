@@ -55,7 +55,7 @@ async def agent_mcp_endpoint(agent_id: str, request: Request,
     raw = await request.body()
     try:
         payload = json.loads(raw or b"null")
-    except ValueError:
+    except (ValueError, RecursionError):  # P16-STRESS: deep nesting
         return JSONResponse(
             {"jsonrpc": "2.0", "id": None,
              "error": {"code": PARSE_ERROR, "message": "Parse error"}},
@@ -132,7 +132,7 @@ async def analytics_mcp_endpoint(request: Request,
     raw = await request.body()
     try:
         payload = json.loads(raw or b"null")
-    except ValueError:
+    except (ValueError, RecursionError):  # P16-STRESS: deep nesting
         return JSONResponse(
             {"jsonrpc": "2.0", "id": None,
              "error": {"code": PARSE_ERROR, "message": "Parse error"}})

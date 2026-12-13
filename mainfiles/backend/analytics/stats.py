@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -93,7 +93,11 @@ async def get_chat_usage(db: Any, user_id: str, since: datetime) -> dict[str, An
     provider_usage: dict[str, _ChatUsage] = {}
     # P3-26 ledger: per (provider, model) usage + fallback history.
     provider_model_usage: dict[tuple[str, str], _ChatUsage] = {}
-    fallback_entries: list[dict[str, Any]] = []
+    # P16-PERF: only the count + 10 most recent are reported, so keep
+    # a bounded window instead of every fallback entry in the window
+    # (a provider outage could make that tens of thousands of dicts).
+    fallback_entries: deque[dict[str, Any]] = deque(maxlen=10)
+    fallback_count = 0
     messages = await db.stream(
         select(AnalyticsEvent.properties, AnalyticsEvent.created_at).where(
             AnalyticsEvent.user_id == user_id,
@@ -130,6 +134,7 @@ async def get_chat_usage(db: Any, user_id: str, since: datetime) -> dict[str, An
                     "at": created_at.isoformat() if created_at else None,
                 }
                 if isinstance(entry["from_model"], str) and isinstance(entry["to_model"], str):
+                    fallback_count += 1
                     fallback_entries.append(entry)
     finally:
         await messages.close()
@@ -148,8 +153,8 @@ async def get_chat_usage(db: Any, user_id: str, since: datetime) -> dict[str, An
         ],
         "by_provider_model": by_provider_model,
         "fallbacks": {
-            "count": len(fallback_entries),
-            "recent": list(reversed(fallback_entries[-10:])),
+            "count": fallback_count,
+            "recent": list(reversed(fallback_entries)),
         },
     }
 

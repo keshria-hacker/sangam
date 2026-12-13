@@ -35,6 +35,21 @@ class UnsupportedOp(RuntimeError):
     """An op the resolved engine does not support (maps to HTTP 422)."""
 
 
+# P16-STRESS: one weak-laptop pixel bound for EVERY local Pillow op.
+# The vision-batch ops already enforced it via _open_image, but
+# upscale / border-mask / feather / remove-background / compare
+# decoded unbounded: a 337 KB solid PNG can declare 108 MP and
+# decode to ~324 MB (upscale then multiplies it by factor^2).
+MAX_LOCAL_PIXELS = 40_000_000
+
+
+def _check_pixel_cap(width: int, height: int) -> None:
+    if width * height > MAX_LOCAL_PIXELS:
+        raise UnsupportedOp(
+            f"This image is {width}x{height} — too large to "
+            "edit on this device. Resize it smaller first.")
+
+
 def get_engine():
     """Resolve the configured image engine (cached, see image_gen.service)."""
     from .image_gen import service
@@ -80,8 +95,12 @@ def upscale(image_bytes: bytes, factor: float = 2.0, engine=None) -> tuple[list[
         from PIL import Image  # type: ignore[import-not-found]
 
         img = Image.open(io.BytesIO(image_bytes))
+        _check_pixel_cap(*img.size)
         img.load()
         w, h = img.size
+        # Output bound too: factor 4 on a 32 MP image is 512 MP out.
+        _check_pixel_cap(max(1, round(w * factor)),
+                         max(1, round(h * factor)))
         resized = img.resize((max(1, round(w * factor)), max(1, round(h * factor))), Image.LANCZOS)
         buf = io.BytesIO()
         resized.save(buf, format="PNG")
@@ -90,6 +109,8 @@ def upscale(image_bytes: bytes, factor: float = 2.0, engine=None) -> tuple[list[
             f"Upscaling is not supported by the {getattr(engine, 'name', 'current')} engine, "
             "and Pillow is not installed for a local resize."
         ) from exc
+    except UnsupportedOp:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp(f"Pillow could not resize this image for a local upscale: {exc}") from exc
     return [GeneratedImage(buf.getvalue(), "image/png")], "local resize, not AI upscaling"
@@ -104,10 +125,13 @@ def _border_mask(image_bytes: bytes, factor: float = 1.5) -> tuple[bytes, bytes]
     """
     from PIL import Image
 
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    opened = Image.open(io.BytesIO(image_bytes))
+    _check_pixel_cap(*opened.size)
+    img = opened.convert("RGBA")
     img.load()
     w, h = img.size
     nw, nh = max(1, round(w * factor)), max(1, round(h * factor))
+    _check_pixel_cap(nw, nh)
     canvas = Image.new("RGBA", (nw, nh), (0, 0, 0, 0))
     canvas.paste(img, ((nw - w) // 2, (nh - h) // 2))
     mask = Image.new("RGBA", (nw, nh), (0, 0, 0, 0))
@@ -166,7 +190,9 @@ def feather_mask(mask_bytes: bytes, radius: float = 2.0) -> bytes:
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp("Pillow is not installed for mask feathering.") from exc
     try:
-        img = Image.open(io.BytesIO(mask_bytes)).convert("RGBA")
+        opened = Image.open(io.BytesIO(mask_bytes))
+        _check_pixel_cap(*opened.size)
+        img = opened.convert("RGBA")
         alpha = img.getchannel("A").filter(ImageFilter.GaussianBlur(radius))
         img.putalpha(alpha)
         buf = io.BytesIO()
@@ -188,9 +214,6 @@ def feather_mask(mask_bytes: bytes, radius: float = 2.0) -> bytes:
 # vocabulary below, so the server never pretends to have edited what
 # it did not.
 
-MAX_LOCAL_PIXELS = 40_000_000  # weak-laptop bound for local edits
-
-
 def _open_image(image_bytes: bytes):
     """Decode + apply EXIF orientation (phone photos are stored
     sideways with a rotation flag; ignoring it edits a sideways
@@ -203,10 +226,7 @@ def _open_image(image_bytes: bytes):
         img = Image.open(io.BytesIO(image_bytes))
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp(f"Not a readable image: {exc}") from exc
-    if img.size[0] * img.size[1] > MAX_LOCAL_PIXELS:
-        raise UnsupportedOp(
-            f"This image is {img.size[0]}x{img.size[1]} — too large to "
-            "edit on this device. Resize it smaller first.")
+    _check_pixel_cap(*img.size)
     try:
         img.load()
     except Exception as exc:  # noqa: BLE001
@@ -568,8 +588,12 @@ def remove_background(image_bytes: bytes, tolerance: int = 24,
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp("Pillow is not installed for local background removal.") from exc
     try:
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        opened = Image.open(io.BytesIO(image_bytes))
+        _check_pixel_cap(*opened.size)
+        img = opened.convert("RGBA")
         img.load()
+    except UnsupportedOp:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp(f"Not a readable image: {exc}") from exc
     w, h = img.size
@@ -630,8 +654,15 @@ def compare_images(first: bytes, second: bytes) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp("Pillow is not installed for image compare.") from exc
     try:
-        a = Image.open(io.BytesIO(first)).convert("RGB"); a.load()
-        b = Image.open(io.BytesIO(second)).convert("RGB"); b.load()
+        opened_a = Image.open(io.BytesIO(first))
+        _check_pixel_cap(*opened_a.size)
+        opened_b = Image.open(io.BytesIO(second))
+        _check_pixel_cap(*opened_b.size)
+        second_size = list(opened_b.size)
+        a = opened_a.convert("RGB"); a.load()
+        b = opened_b.convert("RGB"); b.load()
+    except UnsupportedOp:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp(f"Not a readable image: {exc}") from exc
     resized = b.size != a.size
@@ -640,11 +671,13 @@ def compare_images(first: bytes, second: bytes) -> dict:
     diff = ImageChops.difference(a, b)
     mean_abs = sum(ImageStat.Stat(diff).mean) / 3
     gray = diff.convert("L")
-    changed = sum(1 for v in gray.getdata() if v > 8)
+    # P16-PERF: histogram, not a per-pixel Python loop (12 MP:
+    # 709 ms -> 7 ms CPU, identical count).
+    changed = sum(gray.histogram()[9:])
     total = a.size[0] * a.size[1]
     return {
         "first_size": list(a.size),
-        "second_size": list(Image.open(io.BytesIO(second)).size),
+        "second_size": second_size,
         "second_resized_for_compare": resized,
         "identical_pixels": mean_abs == 0,
         "mean_abs_diff": round(mean_abs, 3),
