@@ -374,6 +374,28 @@ function showAuthConnectionRetry(title, detail) {
   elements.authRetryBtn?.focus();
 }
 
+/** P11-UI4: the auth overlay claims aria-modal="true", so the app
+ * behind it must really be unreachable — Tab used to walk through the
+ * whole workspace behind the welcome screen. `inert` on the shell and
+ * mobile topbar makes the claim true; removed the moment sign-in
+ * completes. index.html ships both inert (overlay is up first). */
+function syncAuthInert() {
+  const modal = !elements.authOverlay.classList.contains('hidden');
+  document.querySelectorAll('.app-shell, .mobile-topbar, .skip-link').forEach((el) => {
+    el.toggleAttribute('inert', modal);
+  });
+}
+
+function showAuthOverlay() {
+  elements.authOverlay.classList.remove('hidden');
+  syncAuthInert();
+}
+
+function hideAuthOverlay() {
+  elements.authOverlay.classList.add('hidden');
+  syncAuthInert();
+}
+
 /** Check the backend and open the saved account or the sign-in form. */
 export async function initializeAuth() {
   initElements();
@@ -381,7 +403,7 @@ export async function initializeAuth() {
 
   // Show loading overlay
   elements.authOverlay.setAttribute('aria-labelledby', 'authLoadingText');
-  elements.authOverlay.classList.remove('hidden');
+  showAuthOverlay();
   elements.authLoading.classList.remove('hidden');
   elements.authLoadingRetry.classList.add('hidden');
   elements.authLoadingText.classList.remove('auth-loading-text--done');
@@ -465,7 +487,7 @@ export async function initializeAuth() {
       const { username } = response.data;
       setProfile(username);
       markKnownUser();
-      elements.authOverlay.classList.add('hidden');
+      hideAuthOverlay();
       initSettingsAccount(username);
       initDraftRecovery(username);
       initDocumentDraftRecovery(username);
@@ -485,7 +507,7 @@ export async function initializeAuth() {
         const { username } = response.data;
         setProfile(username);
         markKnownUser();
-        elements.authOverlay.classList.add('hidden');
+        hideAuthOverlay();
         initSettingsAccount(username);
         initDraftRecovery(username);
         initDocumentDraftRecovery(username);
@@ -631,7 +653,7 @@ async function submitAuthForm(event) {
     localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
     setProfile(data.username);
     markKnownUser();
-    elements.authOverlay.classList.add('hidden');
+    hideAuthOverlay();
     initSettingsAccount(data.username);
     // Carry the welcome language choice into the account when the
     // settings schema has that option; otherwise it stays stored on

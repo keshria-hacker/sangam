@@ -92,6 +92,25 @@ export async function renderEmailPage(bodyEl) {
     if (!state.accountId && state.accounts.length) {
       state.accountId = state.accounts[0].id;
     }
+    // P11-UI4: with no account, the one useful action is Connect —
+    // Sync/Triage/Search only toast "connect first", so they start
+    // disabled and Connect carries the primary style until an
+    // account exists (Compose drafts still work without one).
+    const hasAccount = state.accounts.length > 0;
+    for (const action of ['sync', 'triage-all', 'server-search']) {
+      const btn = bodyEl.querySelector(`[data-email="${action}"]`);
+      if (btn) btn.disabled = !hasAccount;
+    }
+    for (const sel of ['[data-email-folder]', '[data-email-q]', '[data-email-category]']) {
+      const el = bodyEl.querySelector(sel);
+      if (el) el.disabled = !hasAccount;
+    }
+    const connectBtn = bodyEl.querySelector('[data-email="connect"]');
+    const composeBtn = bodyEl.querySelector('[data-email="compose"]');
+    if (connectBtn && composeBtn) {
+      connectBtn.className = `${hasAccount ? 'btn-secondary' : 'btn-primary'} btn-sm`;
+      composeBtn.className = `${hasAccount ? 'btn-primary' : 'btn-secondary'} btn-sm`;
+    }
     $('[data-email-account]').innerHTML = state.accounts.length
       ? state.accounts.map((a) => `<option value="${a.id}"
           ${a.id === state.accountId ? 'selected' : ''}>${

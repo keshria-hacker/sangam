@@ -389,9 +389,23 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     });
   }
 
+  // P11-UI4: plain, everyday templates first; developer starters
+  // (API doc, React, DESIGN.md, the figure example) last — a beginner
+  // should meet Letter/Resume/Monthly budget before Pin-tumbler lock.
+  const TEMPLATE_ORDER = [
+    'Letter', 'Leave application', 'Resume', 'Notice',
+    'Monthly budget', 'Marks sheet', 'Inventory',
+    'Lesson slides', 'Project report slides', 'Talk slides',
+    'Meeting notes', 'Project plan', 'Blog post',
+    'Diagram starter', 'Spec doc', 'API doc', 'HTML starter',
+    'React starter', 'DESIGN.md', 'Pin-tumbler lock',
+  ];
   function renderTemplates() {
     const wrap = root.querySelector('#createTemplates');
-    wrap.innerHTML = TEMPLATES.map((t, i) => {
+    const ordered = TEMPLATES
+      .map((t, i) => ({ t, i }))
+      .sort((a, b) => TEMPLATE_ORDER.indexOf(a.t.name) - TEMPLATE_ORDER.indexOf(b.t.name));
+    wrap.innerHTML = ordered.map(({ t, i }) => {
       const label = escapeHtml(TYPE_META[t.type].label);
       return `
       <button type="button" class="hub-card create-tpl" data-tpl="${i}">
@@ -428,6 +442,32 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   const TEMPLATE_PREVIEW_LINES = 6;
   const TEMPLATE_PREVIEW_LINE_CHARS = 60;
   function templatePreview(content) {
+    // P11-UI4: structured starters (spreadsheet/figure JSON) preview
+    // in plain words — the dialog used to show raw
+    // {"sangam_sheet":1,...} to a beginner.
+    const trimmed = (content || '').trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const data = JSON.parse(trimmed);
+        const sheet = data?.sheets?.[0];
+        if (sheet) {
+          const byRow = new Map();
+          for (const [ref, cell] of Object.entries(sheet.cells || {})) {
+            const m = /^([A-Z]+)(\d+)$/.exec(ref);
+            const value = String(cell?.v ?? '').trim();
+            if (!m || !value || value.startsWith('=')) continue;
+            const row = Number(m[2]);
+            if (!byRow.has(row)) byRow.set(row, []);
+            byRow.get(row).push(value);
+          }
+          const rows = [...byRow.entries()].sort((a, b) => a[0] - b[0])
+            .map(([, values]) => values.join(' · ')).slice(0, 4);
+          return [`Sheet: ${sheet.name || 'Sheet'}`, ...rows].join('\n');
+        }
+        if (data?.title) return String(data.title);
+        return 'Ready-made starter content, filled in for you.';
+      } catch { return 'Ready-made starter content, filled in for you.'; }
+    }
     const lines = (content || '').split('\n');
     const shown = lines.slice(0, TEMPLATE_PREVIEW_LINES).map((line) => (line.length > TEMPLATE_PREVIEW_LINE_CHARS
       ? `${line.slice(0, TEMPLATE_PREVIEW_LINE_CHARS)}…` : line));
@@ -522,7 +562,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         <div class="create-ed-bar">
           <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left"></i></button>
           <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
-          <span class="settings-hint">v${a.version}</span>
+          <span class="settings-hint">Version ${a.version}</span>
           <div class="create-ver-wrap">
             <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
@@ -850,7 +890,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         a.dirty = revision !== savedRevision;
         delete a.restoreUndo;
         viewVersion = null;
-        showToast({ type: 'success', title: `Saved as v${res.version}` });
+        showToast({ type: 'success', title: `Saved as version ${res.version}` });
         renderEditor();
       } catch (err) {
         if (err?.status === 409 && editing === a && root.isConnected) {

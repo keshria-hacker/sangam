@@ -79,7 +79,7 @@ html{transition:background var(--dur-med) var(--ease);}
      clamps verbatim. Internal tokens (not in the overridable THEME_TOKENS
      set — see D-P0X-3). */
   --text-micro:9px;
-  --text-label:10px;
+  --text-label:11px; /* P11-UI4: 10px was below comfortable reading size */
   --text-xs:11px;
   --text-meta:12px;
   --text-sm:13px;
@@ -393,7 +393,7 @@ a{color:var(--accent);}
 .studio-label{display:block; font-size:var(--text-sm); color:var(--text-secondary); margin-top:var(--space-6); margin-bottom:var(--space-2);}
 .studio-control{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2);}
 .studio-actions{display:flex; flex-wrap:wrap; gap:var(--space-2);}
-.studio-picker{width:2.75em; height:2em; padding:0; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-elevated); cursor:pointer;}
+.studio-picker{flex:0 0 auto; width:2.75em; min-width:2.75em; height:2em; min-height:32px; padding:0; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-elevated); cursor:pointer;}
 .studio-range{width:8em;}
 .theme-token-input.studio-number{width:5em;}
 .studio-name-input{flex:1; min-width:12em;}
@@ -3572,6 +3572,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .artwork-choice img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:2px;display:block}
 .artwork-choice[aria-pressed="true"]{border-color:var(--accent);color:var(--text-primary);box-shadow:0 0 0 1px var(--accent)}
 .artwork-choice--none{align-items:center;justify-content:center;min-height:64px}
+/* P11-UI4: documentation buttons are a calm row, not a bulleted list of pills. */
+[data-about-docs]{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:var(--space-3)}
 .setup-personal{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:end;margin:var(--space-6) 0}
 .setup-personal label{display:flex;flex-direction:column;gap:var(--space-2);font-size:var(--text-meta);font-weight:600;color:var(--text-secondary)}
 .setup-personal input,.setup-personal select{min-height:44px}

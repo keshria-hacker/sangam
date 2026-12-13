@@ -11,33 +11,39 @@
  */
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
-import { t } from '../../shared/i18n.js';
 import { escapeHtml } from '../../shared/utils.js';
 
 console.log('[Module] artwork_section.js loaded');
 
 export function renderArtworkSection(host) {
   const current = () => getSetting('chatBackground') || 'none';
-  const group = (name, titleKey) => `
-    <h3 class="artwork-group-title">${escapeHtml(t(titleKey))}</h3>
-    <div class="artwork-grid" role="group" aria-label="${escapeHtml(t(titleKey))}">
+  // P11-UI4: plain labels, not i18n keys — the artwork_* keys were
+  // never in the catalogue, so the picker showed raw key names
+  // ("artwork_devotional") as its group headings. Language work is
+  // held; when it resumes these join the catalogue properly.
+  // Thumbnails crop around the manifest focal point so the subject
+  // (low in the portrait God paintings) is not cut off.
+  const group = (name, title) => `
+    <h3 class="artwork-group-title">${escapeHtml(title)}</h3>
+    <div class="artwork-grid" role="group" aria-label="${escapeHtml(title)}">
       ${ARTWORK.filter((a) => a.group === name).map((a) => `
         <button type="button" class="artwork-choice" data-artwork="${a.id}"
                 aria-pressed="${current() === a.id}">
-          <img src="${artworkUrl(a.id, 320)}" alt="${escapeHtml(a.label)} — hand-drawn chalk artwork" loading="lazy" decoding="async">
+          <img src="${artworkUrl(a.id, 320)}" alt="${escapeHtml(a.label)} — hand-drawn chalk artwork" loading="lazy" decoding="async"
+               style="object-position:${a.focal[0]}% ${a.focal[1]}%">
           <span>${escapeHtml(a.label)}</span>
         </button>`).join('')}
     </div>`;
   host.innerHTML = `
-    <p class="settings-hint">${escapeHtml(t('artwork_hint'))}</p>
+    <p class="settings-hint">Hand-drawn chalk artwork behind your chats. Scenes are the calm default; devotional images are there if you want them. Pick “None” for plain paper.</p>
     <div class="artwork-grid artwork-grid--none">
       <button type="button" class="artwork-choice artwork-choice--none"
               data-artwork="none" aria-pressed="${current() === 'none'}">
-        <span>${escapeHtml(t('artwork_none'))}</span>
+        <span>None — plain paper</span>
       </button>
     </div>
-    ${group('scene', 'artwork_scenes')}
-    ${group('devotional', 'artwork_devotional')}`;
+    ${group('scene', 'Scenes')}
+    ${group('devotional', 'Devotional')}`;
   host.querySelectorAll('[data-artwork]').forEach((btn) => {
     btn.addEventListener('click', () => {
       setSetting('chatBackground', btn.dataset.artwork);

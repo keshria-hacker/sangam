@@ -99,14 +99,14 @@ export async function renderAutomations(bodyEl) {
       <div class="lib-section" id="triggerSection">
         <h4>Scheduled triggers</h4>
         <p class="settings-hint">Triggers are off by default and only run when enabled here — nothing fires silently. The background scheduler itself is off unless SANGAM_RUN_TRIGGERS=1. A trigger fires an automation or an inline agent task on a cron schedule, a webhook call, or an API call.</p>
-        <button class="btn-primary btn-sm" id="trgNew"><i class="fa-solid fa-plus"></i> New trigger</button>
+        <button class="btn-secondary btn-sm" id="trgNew"><i class="fa-solid fa-plus"></i> New trigger</button>
         <div id="trgFormWrap"></div>
         <div class="hub-grid" id="trgList"><p class="settings-hint" role="status">Loading triggers…</p></div>
       </div>
       <div class="lib-section" id="intgSection">
         <h4>Result integrations</h4>
         <p class="settings-hint">When a triggered run finishes, its result (run id, status, tokens, cost — never message text) is posted back to the integrations below. Slack posts to an incoming-webhook URL, GitHub opens one issue per finished run, and a webhook posts JSON with an optional HMAC signature. A failed post never fails the run; it is recorded here instead.</p>
-        <button class="btn-primary btn-sm" id="intgNew"><i class="fa-solid fa-plus"></i> New integration</button>
+        <button class="btn-secondary btn-sm" id="intgNew"><i class="fa-solid fa-plus"></i> New integration</button>
         <div id="intgFormWrap"></div>
         <div class="hub-grid" id="intgList"><p class="settings-hint" role="status">Loading integrations…</p></div>
       </div>
