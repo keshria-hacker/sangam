@@ -128,6 +128,15 @@ export function applyPersonalization() {
     document.head.appendChild(style);
   }
   if (style.textContent !== css) style.textContent = css;
+  // P14-PERF: first load ships subset Font Awesome fonts (only the
+  // icons Sangam's UI names, unicode-range scoped). Custom CSS that
+  // names Font Awesome may use any icon, so lazy-load the full sheet
+  // — the same fallback message HTML gets in shared/markdown.js.
+  if (/font\s*awesome|\bfa-/i.test(css)) {
+    import('../../shared/markdown.js')
+      .then((m) => m.ensureFullFontAwesomeSheet())
+      .catch(() => {});
+  }
 }
 function applyAnnouncementBanner() {
   const text = String(getSetting('announcementBanner') || '').trim();

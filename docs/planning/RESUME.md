@@ -6509,3 +6509,39 @@ exactly one primary; screenshots internal only).
   raster (language held); global request-body cap still absent for
   ordinary JSON routes; white-box/black-box verification and push
   still gated on Abhishek's approval.
+
+- **Phase 14 P14-PERF (2026-12-13, branch `p14-perf`, base
+  `0f97c889`):** Font Awesome font subsets + chat-search clause
+  shape fix. Record: `docs/planning/phase14/P14-PERF.md`. P12 subset
+  the FA CSS sheet but the fonts stayed full: fa-solid was the
+  largest first-paint asset (156,496 B, ~1,400 glyphs; UI names 176
+  solid codepoints). The three primary faces now serve generated
+  subset fonts (solid 16,456 B, brands 117,372 -> 1,552 B, regular
+  25,452 -> 5,812 B; total 299,320 -> 23,820 B, -92%) scoped by
+  unicode-range to exactly the kept codepoints, so non-UI icons
+  never match a subset face and the lazy full sheet (message HTML,
+  now also custom CSS naming Font Awesome) covers them with the
+  full fonts as before; alias faces keep full fonts;
+  subset-manifest.json pins codepoints + font sha256 to the
+  used-icon scan. First-load text wire 447,656 -> 448,553 B gz
+  (budget <455,000 B holds; +897 B ranges/wiring vs ~140 KB less
+  font on first paint). Profiling project search (the one chat-text
+  search still on plain LIKE) exposed the shipped P13 FTS clause
+  shape as a correlated EXISTS that re-runs MATCH per chat row:
+  seeded 5,000 chats / 60,000 messages, no-match search 204 ms CPU
+  (worse than the LIKE scan); the shared `chat_text_matches` clause
+  is now an IN subquery materialising candidates once (no-match
+  2.3 ms, rare 2.5 ms; common-term ~100 ms vs ~11 ms early-exit,
+  accepted trade), semantics identical, and project search uses it
+  too. Files/email text FTS measured (42-71 ms LIKE -> <=0.25 ms)
+  but NOT landed: +172 MB disk on a 133 MB seeded DB outweighs the
+  saving for weak laptops; design + kill-switch precedent recorded.
+  Cold start breadth-bound (~4.3-4.8 s CPU loaded), idle RSS
+  145 MB, BM25 21.8 ms/500 docs unchanged, i18n split re-measured
+  not free (sync `setLang()`, held), gateway not re-measured (no
+  provider leg). Verified: new `tests/test_p14_perf.py` 6;
+  p14+p13+p12 17 passed, p11+p9_ui_round2+performance_cluster
+  38 passed + 1 TTFT load flake (green on re-run in the 20-passed
+  final run with project-search endpoint tests), frontend modules
+  155/155, ruff clean on new tests. Counts 729/4/0, i18n held,
+  flagged untouched, local only, coordinator merges.
