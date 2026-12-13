@@ -480,11 +480,11 @@ async function wireTeamRosters(bodyEl) {
     if (!list.isConnected) return;
     list.innerHTML = templates.length ? templates.map((t) => `
       <div class="hub-card" data-team-template-slug="${escapeHtml(t.slug)}">
-        <div class="hub-card-head"><i class="fa-solid fa-users"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <div class="hub-card-head"><i class="fa-solid fa-users" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <p>${escapeHtml(t.description || '')}</p>
         <div class="settings-hint">${(t.members || []).map((m) => escapeHtml(m.name)).join(', ')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-team-template-instantiate><i class="fa-solid fa-plus"></i> Instantiate team</button>
+          <button class="btn-secondary btn-sm" data-team-template-instantiate><i class="fa-solid fa-plus" aria-hidden="true"></i> Instantiate team</button>
         </div>
       </div>`).join('') : '<p class="settings-hint">No team templates available.</p>';
     list.querySelectorAll('[data-team-template-instantiate]').forEach((btn) => {

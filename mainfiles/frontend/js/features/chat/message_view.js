@@ -304,7 +304,7 @@ export function setThinkingPhase(node, phase, elapsedSec = null) {
     displayText = `Done — ${elapsedSec}s`;
   }
   statusEl.className = `msg-phase-status ${phase}`;
-  statusEl.innerHTML = `<i class="${p.icon}"></i><span>${displayText}</span>`;
+  statusEl.innerHTML = `<i class="${p.icon}" aria-hidden="true"></i><span>${displayText}</span>`;
   statusEl.setAttribute('aria-live', 'polite');
 }
 
@@ -324,7 +324,7 @@ export function showReasoningInNode(node, text, opts = {}) {
     section.className = 'msg-reasoning';
     section.dataset.thinkStart = String(Date.now());
     section.innerHTML = `<details${displayPref === 'expand' ? ' open' : ''}>
-      <summary><i class="fa-solid fa-brain"></i> Thinking <span class="think-elapsed"></span></summary>
+      <summary><i class="fa-solid fa-brain" aria-hidden="true"></i> Thinking <span class="think-elapsed"></span></summary>
       <div class="msg-reasoning-content"></div>
     </details>`;
     const body = node.querySelector('.msg-body');
@@ -1074,7 +1074,7 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
     artifactEl.className = "artifact";
     artifactEl.dataset.artifactId = id;
     if (!chart) {
-      artifactEl.innerHTML = '<div class="artifact-header"><span class="artifact-type"><i class="fa-solid fa-file-code"></i> ' + escapeHtml(artifact.type || "artifact") + '</span><span class="artifact-title">' + escapeHtml(artifact.title || "Untitled") + '</span></div>';
+      artifactEl.innerHTML = '<div class="artifact-header"><span class="artifact-type"><i class="fa-solid fa-file-code" aria-hidden="true"></i> ' + escapeHtml(artifact.type || "artifact") + '</span><span class="artifact-title">' + escapeHtml(artifact.title || "Untitled") + '</span></div>';
     }
     const content = document.createElement('div');
     content.className = 'artifact-content';
@@ -1880,7 +1880,7 @@ function buildMessageNode(msg, {
     try {
       const res = await apiFetch('/files', { method: 'POST', body: form });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Save failed (${res.status})`);
-      saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Saved';
+      saveBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Saved';
       showToast({ type: 'success', title: 'Answer saved', message: 'Saved as a file — find it in Create → Documents.' });
     } catch (err) {
       saveBtn.disabled = false;
@@ -1954,7 +1954,7 @@ function buildMessageNode(msg, {
         const active = (state === 'speaking' || state === 'fetching') && m.getSpeakingNode() === node;
         speakBtn.classList.toggle('speaking', active);
         speakBtn.innerHTML = active
-          ? '<i class="fa-solid fa-stop"></i> Stop'
+          ? '<i class="fa-solid fa-stop" aria-hidden="true"></i> Stop'
           : baseHtml;
         speakBtn.setAttribute('aria-pressed', String(active));
       });

@@ -121,7 +121,7 @@ export async function renderDevicesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section devices-section';
   wrap.setAttribute('data-devices-section', '');
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-mobile-screen"></i> Devices &amp; LAN access</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i> Devices &amp; LAN access</h3>
     <div class="sp-section-body" data-devices-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   const body = wrap.querySelector('[data-devices-body]');

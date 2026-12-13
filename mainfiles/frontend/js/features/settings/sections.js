@@ -37,7 +37,7 @@ function providerLabel(pid) {
 export async function renderProviderKeysSection(container, drafts = new Map()) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key"></i> Provider API keys</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key" aria-hidden="true"></i> Provider API keys</h3>
     <div class="sp-section-body" data-pk-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   if (drafts.size) setWorkspaceDraftStatus(wrap, true);
@@ -87,7 +87,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <span class="provider-state ${entry.state === 'healthy' ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(entryState + lockText)}</span>
         ${(entry.state !== 'healthy' || locks.length) ? `<button class="btn-secondary btn-sm reenable-key-btn" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Re-enable</button>` : ''}
         <button class="btn-secondary btn-sm replace-pool-key-btn" title="Replace this key with the pasted key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Replace</button>
-        <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash"></i></button>
+        <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`;
     }).join('');
     return `
@@ -99,9 +99,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
         <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? 'Replace primary key' : 'Save key'}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
         ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Add the pasted key to this provider's pool — keys rotate when one is rate-limited" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
-        ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash"></i></button>` : ''}
-        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate"></i></button>` : ''}
-        ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Auto-assign defaults — test the key, then set the language and embedding models" aria-label="Auto-assign defaults" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles"></i></button>` : ''}
+        ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Auto-assign defaults — test the key, then set the language and embedding models" aria-label="Auto-assign defaults" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
       </div>${poolRows}`;
   }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {
@@ -147,7 +147,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         await refreshRows();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not save key', message: err?.message || String(err) });
-        btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+        btn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
       } finally {
         setPending(false);
       }
@@ -256,7 +256,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         await loadProvidersAndModels();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not refresh models', message: err?.message || String(err) });
-        btn.innerHTML = '<i class="fa-solid fa-rotate"></i>';
+        btn.innerHTML = '<i class="fa-solid fa-rotate" aria-hidden="true"></i>';
       }
     });
   });
@@ -283,7 +283,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       } catch (err) {
         showToast({ type: 'error', title: 'Could not auto-assign defaults', message: err?.message || String(err) });
       } finally {
-        btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i>';
+        btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>';
       }
     });
   });
@@ -435,7 +435,7 @@ export function renderWebSearchSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-globe"></i> Test web search</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-globe" aria-hidden="true"></i> Test web search</h3>
     <div class="sp-section-body">
       <p class="settings-hint">Try the live search connection without leaving Settings. Results are not saved.</p>
       <form data-search-form>
@@ -525,7 +525,7 @@ export function renderGatewaySection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-cloud"></i> Smart model gateway (optional)</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-cloud" aria-hidden="true"></i> Smart model gateway (optional)</h3>
     <div class="sp-section-body">
       <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them.</p>
       <div class="gateway-presets">
@@ -644,7 +644,7 @@ export const FEATURE_TOGGLES = [
 export async function renderFeatureTogglesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-puzzle-piece"></i> Features</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i> Features</h3>
     <div class="sp-section-body" data-ft-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   const list = wrap.querySelector('[data-ft-list]');
@@ -717,7 +717,7 @@ export function renderMemorySection(container) {
   // memory browser; this Settings copy is a link there plus a collapsed
   // "Browse here" for anyone who wants it without leaving Settings.
   // The underlying browser (memory-ui.js) is unchanged, just collapsed.
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-brain"></i> Memory</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-brain" aria-hidden="true"></i> Memory</h3>
     <div class="sp-section-body">
       <p class="settings-hint">Your saved memories live in Knowledge → Memories.</p>
       <button class="btn-secondary btn-sm" type="button" data-mem-open>Open Memories in Knowledge</button>
@@ -753,7 +753,7 @@ export function renderMemorySection(container) {
 export function renderVoiceSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-microphone"></i> Voice</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Voice</h3>
     <div class="sp-section-body" data-voice-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   return import('../voice/voice.js').then((m) => {
@@ -777,7 +777,7 @@ export function renderVoiceSection(container) {
 export function renderRoutesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-route"></i> Routing rules</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-route" aria-hidden="true"></i> Routing rules</h3>
     <div class="sp-section-body" data-routes-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   return import('../routing/routes.js').then((m) => {
@@ -795,7 +795,7 @@ export function renderRoutesSection(container) {
 export function renderDoctorSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-stethoscope"></i> Doctor</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i> Doctor</h3>
     <p class="settings-hint">Checks your setup and shows fixes.</p>
     <div class="sp-section-body" data-doctor-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
@@ -1037,7 +1037,7 @@ export function renderPresetsSection(container) {
     body.innerHTML = `<div class="lib-grid">${Object.entries(m.PRESETS).map(([id, p]) => `
       <div class="lib-card">
         <div class="lib-card-head">
-          <i class="fa-solid ${escapeHtml(p.icon)}"></i>
+          <i class="fa-solid ${escapeHtml(p.icon)}" aria-hidden="true"></i>
           <strong>${escapeHtml(p.label)}</strong>
           <span class="sp-cat-badge" data-current-preset="${id}" ${id === lastApplied ? '' : 'hidden'}>${id === lastApplied ? 'Last applied' : ''}</span>
         </div>

@@ -37,7 +37,7 @@ export function renderVoiceStudio(bodyEl) {
         <h4>Turn speech into text</h4>
         <div class="vs-controls">
           <button class="btn-secondary" id="vsRecord" type="button">
-            <i class="fa-solid fa-circle-dot"></i> Record
+            <i class="fa-solid fa-circle-dot" aria-hidden="true"></i> Record
           </button>
           <span id="vsRecStatus" class="vs-status" role="status"></span>
           <label class="settings-hint">Language

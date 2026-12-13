@@ -250,7 +250,7 @@ function ensurePalette() {
         <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">All features</button>
       </div>
       <div class="palette-input-wrap">
-        <i class="fa-solid fa-terminal"></i>
+        <i class="fa-solid fa-terminal" aria-hidden="true"></i>
         <input id="paletteInput" placeholder="Search features and commands…" autocomplete="off" aria-label="Search features and commands"
           role="combobox" aria-autocomplete="list" aria-controls="paletteList" aria-expanded="false">
       </div>

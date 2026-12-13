@@ -664,7 +664,7 @@ function renderModeButton() {
   const btn = document.getElementById('modeBtn');
   const m = MODES.find((x) => x.id === currentMode);
   if (btn && m) {
-    btn.innerHTML = `<i class="fa-solid ${m.icon}"></i><span>${m.label}</span><i class="fa-solid fa-chevron-down"></i>`;
+    btn.innerHTML = `<i class="fa-solid ${m.icon}" aria-hidden="true"></i><span>${m.label}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
     btn.dataset.mode = currentMode;
   }
 }

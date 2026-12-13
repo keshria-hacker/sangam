@@ -344,11 +344,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       <div class="create-hub">
         <div class="hub-header create-hub-header">
           <div class="create-new-wrap">
-            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New blank <i class="fa-solid fa-chevron-down"></i></button>
+            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus" aria-hidden="true"></i> New blank <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
             <div class="create-new-menu hidden" id="createNewMenu" role="menu">
               <div class="settings-hint create-new-menu-head">Blank — start empty. Templates below are pre-filled starters.</div>
               ${Object.entries(TYPE_META).filter(([k]) => k !== 'poster').map(([k, m]) => `
-                <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}"></i> ${m.label}</button>`).join('')}
+                <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}" aria-hidden="true"></i> ${m.label}</button>`).join('')}
             </div>
           </div>
         </div>
@@ -409,7 +409,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const label = escapeHtml(TYPE_META[t.type].label);
       return `
       <button type="button" class="hub-card create-tpl" data-tpl="${i}">
-        <div class="hub-card-head"><i class="fa-solid ${t.icon}"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <div class="hub-card-head"><i class="fa-solid ${t.icon}" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <span class="settings-hint">${label}</span>
       </button>`;
     }).join('');
@@ -560,7 +560,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     wrap.innerHTML = `
       <div class="create-editor">
         <div class="create-ed-bar">
-          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left"></i></button>
+          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
           <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
           <span class="settings-hint">Version ${a.version}</span>
           <div class="create-ver-wrap">
@@ -604,7 +604,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         ${a.conflict ? `<div class="create-ver-banner">
           <span role="alert">A saved version changed while you were editing. Your draft is still here.</span>
           <button type="button" class="btn-secondary btn-sm" id="ceLoadLatest">Load latest version</button></div>` : ''}
-        ${viewVersion ? `<div class="create-ver-banner"><i class="fa-solid fa-eye"></i> Viewing version ${viewVersion.version} (read-only)
+        ${viewVersion ? `<div class="create-ver-banner"><i class="fa-solid fa-eye" aria-hidden="true"></i> Viewing version ${viewVersion.version} (read-only)
           ${validArtifactRevisionId(viewVersion.revisionId) ? '<button type="button" class="btn-secondary btn-sm" id="ceOpenRevision">Open revision in tab</button>' : ''}
           <button type="button" class="btn-secondary btn-sm" id="ceRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Restore source as draft</button>
           <button class="btn-secondary btn-sm" id="ceBackToCurrent">Back to current</button></div>` : ''}
@@ -1398,7 +1398,7 @@ export async function renderCreateHub(bodyEl) {
         ${CREATE_SUBVIEWS.filter((t) => t.group === 'primary').map((t) => `
           <button class="library-tab${t.id === 'documents' ? ' active' : ''}" role="tab"
             data-createsub="${t.id}" data-tab-group="primary" aria-selected="${t.id === 'documents'}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
         <button class="library-tab sg-tab-more" type="button" data-create-more
           aria-expanded="false" aria-label="More Create sections">
@@ -1407,7 +1407,7 @@ export async function renderCreateHub(bodyEl) {
         ${CREATE_SUBVIEWS.filter((t) => t.group === 'more').map((t) => `
           <button class="library-tab" role="tab"
             data-createsub="${t.id}" data-tab-group="more" aria-selected="false">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <p class="settings-hint create-subview-job" id="createSubviewJob">${CREATE_SUBVIEW_JOBS.documents}</p>

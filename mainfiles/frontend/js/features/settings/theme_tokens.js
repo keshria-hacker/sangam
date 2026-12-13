@@ -130,7 +130,7 @@ export function renderThemeTokensSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-palette"></i> Appearance</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-palette" aria-hidden="true"></i> Appearance</h3>
     <div data-preset-gallery></div>
     <div data-quick-mix></div>
     ${disclosureHtml({ summary: 'accepted colour formats',

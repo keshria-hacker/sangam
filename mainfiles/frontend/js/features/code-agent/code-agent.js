@@ -42,7 +42,7 @@ async function renderCodeAgentView(bodyEl) {
           <input type="text" id="caHumanPath" class="provider-key-input" value="hello.py" aria-label="File name" placeholder="hello.py">
           <button class="btn-secondary btn-sm" id="caHumanOpen" type="button">Open file</button>
           <button class="btn-secondary btn-sm" id="caHumanSave" type="button">Save file</button>
-          <button class="btn-primary btn-sm" id="caHumanRun" type="button"><i class="fa-solid fa-play"></i> Run file</button>
+          <button class="btn-primary btn-sm" id="caHumanRun" type="button"><i class="fa-solid fa-play" aria-hidden="true"></i> Run file</button>
         </div>
         <textarea id="caHumanCode" rows="10" spellcheck="false" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
         <p class="settings-hint" id="caHumanStatus" role="status"></p>
@@ -61,8 +61,8 @@ async function renderCodeAgentView(bodyEl) {
           </label>
           <label class="ca-tdd"><input type="checkbox" id="caTdd"> Write the test first <span class="settings-hint">TDD</span></label>
           <button class="btn-secondary" id="caEstimate" type="button">Estimate cost</button>
-          <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play"></i> Run agent</button>
-          <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
+          <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play" aria-hidden="true"></i> Run agent</button>
+          <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
         </div>
         <details class="ca-run-options">
           <summary>Run options</summary>
@@ -175,7 +175,7 @@ async function renderCodeAgentView(bodyEl) {
         </div>
       </section>
       <details class="ca-explore">
-        <summary><i class="fa-solid fa-diagram-project"></i> Find code</summary>
+        <summary><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Find code</summary>
         <form class="ca-explore-row">
           <select id="caMapQuery" class="provider-key-input" aria-label="Code lookup type">
             <option value="explain">What calls / uses…</option>
@@ -950,7 +950,7 @@ export async function renderCodePage(bodyEl) {
         ${CODE_SUBVIEWS.map((t, i) => `
           <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
             data-codesub="${t.id}" aria-selected="${i === 0}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <div class="code-subbody" id="codeSubBody"></div>

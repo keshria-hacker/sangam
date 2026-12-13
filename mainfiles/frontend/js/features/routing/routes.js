@@ -117,7 +117,7 @@ function ruleEnabled(rule) {
 export async function renderRoutesTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="routes-view">
-      <h3><i class="fa-solid fa-route"></i> Routes, Combos & Quota</h3>
+      <h3><i class="fa-solid fa-route" aria-hidden="true"></i> Routes, Combos & Quota</h3>
 
       <section class="routes-section">
         <h4>Routing rules <button class="btn-secondary btn-sm" id="routeAdd">+ Add rule</button></h4>
@@ -227,7 +227,7 @@ function renderRouteList(bodyEl) {
   list.innerHTML = rules.length ? rules.map((r, i) => `
     <div class="route-row" data-route-index="${i}" role="listitem">
       <span class="route-kw">${escapeHtml(r.keywords)}</span>
-      <i class="fa-solid fa-arrow-right"></i>
+      <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
       <span class="route-model">${escapeHtml(r.model_id)}</span>
       <label class="switch"><input type="checkbox" data-i="${i}" aria-label="Enable rule for ${escapeHtml(r.keywords)}"${ruleEnabled(r) ? ' checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span></label>
@@ -416,7 +416,7 @@ function renderComboList(bodyEl) {
   list.innerHTML = combos.length ? combos.map((c, i) => `
     <div class="route-row">
       <span><strong>${escapeHtml(c.name)}</strong> (${escapeHtml(c.strategy || 'priority')}): ${escapeHtml(c.steps.join(' → '))}</span>
-      <button class="icon-btn" data-del="${i}" aria-label="Delete combo"><i class="fa-solid fa-trash"></i></button>
+      <button class="icon-btn" data-del="${i}" aria-label="Delete combo"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
     </div>`).join('')
     : '<p class="settings-hint">No combos yet. Example: "Fast draft" = gpt-4o-mini → gpt-4o.</p>';
   list.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
@@ -497,7 +497,7 @@ function renderAliasList(bodyEl) {
   list.innerHTML = names.length ? names.map((name) => `
     <div class="route-row">
       <span><strong>${escapeHtml(name)}</strong> → ${escapeHtml(aliases[name])}</span>
-      <button class="icon-btn" data-alias-del="${escapeHtml(name)}" aria-label="Delete alias ${escapeHtml(name)}"><i class="fa-solid fa-trash"></i></button>
+      <button class="icon-btn" data-alias-del="${escapeHtml(name)}" aria-label="Delete alias ${escapeHtml(name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
     </div>`).join('')
     : '<p class="settings-hint">No aliases yet. Example: "fast" → Auto · Fast.</p>';
   list.querySelectorAll('[data-alias-del]').forEach((b) => b.addEventListener('click', () => {
@@ -649,7 +649,7 @@ export function renderEvalTasksSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-clipboard-check"></i> Evaluation tasks</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Evaluation tasks</h3>
     <div class="sp-section-body">
       <p class="settings-hint">User-approved tasks that score models on the same prompt. A task only runs after you approve it.</p>
       <div id="routeEvalTasks"><p class="settings-hint">Loading…</p></div>

@@ -449,7 +449,7 @@ async function loadWorkflows(bodyEl) {
         <button class="btn-secondary wf-bundle-btn" type="button">Bundle</button>
         <button class="btn-secondary wf-history-btn" type="button">History</button>
         <button class="btn-secondary wf-bulk-btn" type="button" title="Run once per object in a JSON array in the input box (max 20)">Bulk run</button>
-        <button class="icon-btn wf-del-btn" title="Delete workflow" aria-label="Delete workflow"><i class="fa-solid fa-trash"></i></button>
+        <button class="icon-btn wf-del-btn" title="Delete workflow" aria-label="Delete workflow"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         <span class="settings-hint wf-row-status" data-wf-row-status role="status"></span>
       </div>`).join('');
     for (const [index, row] of [...box.querySelectorAll('.wf-list-row')].entries()) {

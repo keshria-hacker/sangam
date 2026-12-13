@@ -1301,7 +1301,7 @@ function renderToolPanes() {
   }
   const visibleTool = splitTab(visibleToolTabId());
   const title = $('#toolViewTitle');
-  if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}"></i> ${visibleTool.title}`;
+  if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}" aria-hidden="true"></i> ${visibleTool.title}`;
   // P8-UI-2 (audit F5): no destination subtitle under the heading —
   // the title plus the grouped sub-tabs already say what is here, and
   // the one-line desc still lives in the picker and palette. The

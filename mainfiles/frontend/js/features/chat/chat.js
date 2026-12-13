@@ -1275,7 +1275,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         ? '<img class="file-chip-thumb" alt="">'
         : f.imageUrl
         ? `<img class="file-chip-thumb" src="${escapeHtml(f.imageUrl)}" alt="">`
-        : `<span class="file-chip-icon" style="background:${info.color}">${f.uploading ? '<span class="sg-inline-loader" aria-hidden="true"></span>' : `<i class="fa-solid ${info.icon}"></i>`}</span>`;
+        : `<span class="file-chip-icon" style="background:${info.color}">${f.uploading ? '<span class="sg-inline-loader" aria-hidden="true"></span>' : `<i class="fa-solid ${info.icon}" aria-hidden="true"></i>`}</span>`;
       chip.innerHTML = `
         ${thumb}
         <span class="file-chip-info">

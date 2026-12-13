@@ -21,7 +21,7 @@ export function appendStep(logEl, step, { signal } = {}) {
     if (!text || text === 'Agent starting…' || text === 'Starting code agent…') return div;
     div.innerHTML = `<div class="rl-thought">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'tool_call') {
-    div.innerHTML = `<div class="rl-tool"><i class="fa-solid fa-wrench"></i> <code>${escapeHtml(step.tool || '')}</code>`
+    div.innerHTML = `<div class="rl-tool"><i class="fa-solid fa-wrench" aria-hidden="true"></i> <code>${escapeHtml(step.tool || '')}</code>`
       + `<span class="rl-args">${escapeHtml(text.slice(0, 160))}</span></div>`;
   } else if (step.kind === 'tool_result') {
     const ok = !text.includes('"error"');
@@ -36,7 +36,7 @@ export function appendStep(logEl, step, { signal } = {}) {
     const cost = (u.cost_known && typeof u.cost_usd === 'number')
       ? `$${String(Math.round(u.cost_usd * 1e6) / 1e6)}`
       : 'cost unknown (unpriced model)';
-    div.innerHTML = `<div class="rl-usage"><i class="fa-solid fa-coins"></i> `
+    div.innerHTML = `<div class="rl-usage"><i class="fa-solid fa-coins" aria-hidden="true"></i> `
       + `${u.total_tokens ?? 0} tokens`
       + ` (${u.prompt_tokens ?? 0} in / ${u.completion_tokens ?? 0} out) · ${escapeHtml(cost)}</div>`;
   } else if (step.kind === 'stage') {
@@ -49,48 +49,48 @@ export function appendStep(logEl, step, { signal } = {}) {
       : status === 'skipped' ? 'skipped' : status;
     const output = text.replace(/^Stage (started|completed|skipped):\s*\S+\s*—?\s*/, '')
       .replace(/^Lifecycle started:\s*\S+\s*/, '');
-    div.innerHTML = `<div class="rl-stage"><i class="fa-solid fa-list-check"></i> `
+    div.innerHTML = `<div class="rl-stage"><i class="fa-solid fa-list-check" aria-hidden="true"></i> `
       + `<strong>${escapeHtml(stageName)}</strong> · ${escapeHtml(label)}`
       + (output ? `<span class="rl-args">${escapeHtml(output.slice(0, 300))}</span>` : '')
       + `</div>`;
   } else if (step.kind === 'blast_radius') {
     // Phase 3 P3-15: what depends on the file the run just edited —
     // callers, dependent files, covering tests. Text, never colour-only.
-    div.innerHTML = `<div class="rl-blast"><i class="fa-solid fa-diagram-project"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    div.innerHTML = `<div class="rl-blast"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'review') {
     // Phase 3 P3-37/P3-56: a recorded review verdict step (fresh-context
     // or ponytail review/audit). Previously this kind had no branch and
     // the verdict was invisible in the run log — a genuine bug fixed
     // here: review findings are text, never colour-only.
-    div.innerHTML = `<div class="rl-review"><i class="fa-solid fa-magnifying-glass"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    div.innerHTML = `<div class="rl-review"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'reuse_ladder') {
     // Phase 3 P3-56: the recorded reuse-ladder rung for the run — which
     // rung the pre-check stopped at, or that rungs 3-7 apply in-run.
-    div.innerHTML = `<div class="rl-ladder"><i class="fa-solid fa-recycle"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    div.innerHTML = `<div class="rl-ladder"><i class="fa-solid fa-recycle" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'test_gate') {
     // Phase 4 P4-E3: the wired test-gate verdict — declared command,
     // source, exit code and passed/failed/untested status. Text,
     // never colour-only: an "untested" gate is a fact, not a pass.
-    div.innerHTML = `<div class="rl-test-gate"><i class="fa-solid fa-vial-circle-check"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    div.innerHTML = `<div class="rl-test-gate"><i class="fa-solid fa-vial-circle-check" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'decision') {
     // Phase 3 P3-68: the typed-decision step — the question, the
     // probability distribution, the threshold and the outcome
     // (acted / routed-to-human). Text, never colour-only: a routed
     // decision is a routing, not a failure.
-    div.innerHTML = `<div class="rl-decision"><i class="fa-solid fa-gauge-high"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    div.innerHTML = `<div class="rl-decision"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'decision_conflict') {
     // Phase 3 P3-15: the run's change contradicts a recorded learning
     // and is held until an override is recorded. The conflicting
     // decision, its reason, and its decider are quoted in the text.
-    div.innerHTML = `<div class="rl-conflict"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    div.innerHTML = `<div class="rl-conflict"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'done' || step.kind === 'answer') {
-    div.innerHTML = `<div class="rl-done"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    div.innerHTML = `<div class="rl-done"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'error') {
     if (step.approval_id) {
       logEl.querySelector(`[data-approval-id="${CSS.escape(step.approval_id)}"]`)
         ?.dispatchEvent(new Event('sangam:approval-expired'));
     }
-    div.innerHTML = `<div class="rl-error-msg"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(text)}</div>`;
+    div.innerHTML = `<div class="rl-error-msg"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(text)}</div>`;
   } else if (step.kind === 'approval_needed' && step.tool === 'ask_user') {
     // P8-AGENT-2 ask_user: the agent asked a question and is waiting.
     // Answer with an option button or free text; the answer rides the
@@ -98,7 +98,7 @@ export function appendStep(logEl, step, { signal } = {}) {
     if (step.approval_id) div.dataset.approvalId = step.approval_id;
     const options = step.tool_args?.options || [];
     div.innerHTML = `<div class="rl-approval">
-      <i class="fa-solid fa-circle-question"></i>
+      <i class="fa-solid fa-circle-question" aria-hidden="true"></i>
       <span><strong>The agent asks:</strong> ${escapeHtml(text)}</span>
       <span class="rl-approval-btns">
         ${options.map((o) => `<button type="button" class="btn-secondary btn-sm" data-ask-option="${escapeHtml(o)}">${escapeHtml(o)}</button>`).join('')}
@@ -159,10 +159,10 @@ export function appendStep(logEl, step, { signal } = {}) {
     const decisionText = decisionIdx >= 0 ? text.slice(decisionIdx + 3) : '';
     const argsText = decisionIdx >= 0 ? text.slice(0, decisionIdx) : text;
     div.innerHTML = `<div class="rl-approval">
-      <i class="fa-solid fa-shield-halved"></i>
+      <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
       <span><strong>Approval needed:</strong> <code>${escapeHtml(step.tool || '')}</code>
       <span class="rl-args">${escapeHtml(argsText.slice(0, 160))}</span></span>
-      ${decisionText ? `<div class="rl-decision-line"><i class="fa-solid fa-gauge-high"></i> ${escapeHtml(decisionText)}</div>` : ''}
+      ${decisionText ? `<div class="rl-decision-line"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> ${escapeHtml(decisionText)}</div>` : ''}
       <span class="rl-approval-btns">
         <button type="button" class="btn-primary btn-sm" data-approve="1">Approve</button>
         <button type="button" class="btn-secondary btn-sm" data-approve="0">Deny</button>

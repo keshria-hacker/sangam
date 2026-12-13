@@ -84,6 +84,42 @@ Creative tools follow the same restraint: a limited, named colour
 palette before an infinite picker, a clear grid before freeform
 chaos, and plain buttons ("Brighter", "Pixel art") before jargon.
 
+## Icons
+
+Sangam has one icon family: the vendored Font Awesome subset
+(182 named icons on first load, full sheet lazy-loaded for message
+HTML and custom CSS). New icons join that family — never a second
+set, an emoji, or a one-off drawing that shouts beside its
+neighbours. Before adding or changing a glyph, look at the row it
+will sit in: weight and size are judged beside sibling icons and
+the text they support, at the size people actually see, on light
+and dark paper. If a supporting glyph draws the eye away from its
+action, quieten it before enlarging anything else.
+
+- **One weight per row.** Solid is the default. Regular is the
+  quiet weight, reserved for secondary rows that are regular as a
+  whole (the message-action row). Brands only for brand marks. A
+  glyph keeps one weight across Sangam unless a recorded exception
+  in `scripts/audit_icons.py` explains the sibling row that needs
+  the other.
+- **One name per concept.** Use the current canonical name
+  (`fa-xmark`, `fa-clock-rotate-left`); old aliases split searches
+  and duplicate subset rules.
+- **Size from text.** An icon is the size of the text beside it
+  unless a `--text-*` token rule says otherwise. No Font Awesome
+  size utilities, no inline `font-size` or `color` on a glyph:
+  colour is inherited from the control, so themes and states stay
+  truthful. A data-coloured dot passes its colour through a CSS
+  variable, like the knowledge chips.
+- **Named or hidden.** Decorative glyphs carry
+  `aria-hidden="true"`; the control carries the plain-language
+  name (`title` + `aria-label` on icon-only controls). An icon
+  never replaces a label a beginner needs.
+- Adding an icon means regenerating the subset
+  (`scripts/subset_fontawesome.py`) so the manifest pin stays
+  honest, and `scripts/audit_icons.py` must stay clean — it is
+  the family contract, checked, not remembered.
+
 ## Motion and loading
 
 Motion explains change; it never decorates waiting. Transitions are

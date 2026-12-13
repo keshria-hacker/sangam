@@ -31,7 +31,7 @@ export function renderShortcutsSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-keyboard"></i> Shortcuts</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-keyboard" aria-hidden="true"></i> Shortcuts</h3>
     <p class="settings-hint">Rebind the keyboard shortcuts. Click a binding, then press the new keys. Escape cancels. Single letters need a modifier (except /); browser-reserved combinations are refused.</p>
     <div class="sp-section-body" data-shortcuts-body></div>
     <p class="settings-hint" data-shortcuts-error role="status" hidden></p>

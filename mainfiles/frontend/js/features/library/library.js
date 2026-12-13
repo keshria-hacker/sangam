@@ -122,7 +122,7 @@ export function renderLibrary(bodyEl) {
         ${TABS.map((t) => `
           <button class="library-tab${t.id === state.activeTab ? ' active' : ''}" role="tab"
             data-libtab="${t.id}" aria-selected="${t.id === state.activeTab}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <div data-library-panels><div class="library-body" id="libraryBody"></div></div>
@@ -197,7 +197,7 @@ export async function renderLibrarySection(bodyEl, tabId) {
         ${TABS.map((t) => `
           <button class="library-tab${t.id === state.activeTab ? ' active' : ''}" role="tab"
             data-libtab="${t.id}" aria-selected="${t.id === state.activeTab}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <div data-library-panels><div class="library-body" id="libraryBody"></div></div>
@@ -400,16 +400,16 @@ function renderSkills(wrap, state) {
       </div>
     </details>
     <div class="lib-section" id="libSkillProposals">
-      <h4><i class="fa-solid fa-lightbulb"></i> Extracted skill proposals</h4>
+      <h4><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Extracted skill proposals</h4>
       <p class="settings-hint">Patterns proposed from finished team runs. Approving only drafts the skill file.</p>
       <div id="libProposalList"><p class="settings-hint">Loading proposals…</p></div>
     </div>
     <div class="lib-section">
-      <h4><i class="fa-solid fa-file-import"></i> Imported drafts</h4>
+      <h4><i class="fa-solid fa-file-import" aria-hidden="true"></i> Imported drafts</h4>
       <div id="libDrafts" class="lib-grid"></div>
     </div>
     <div class="lib-section" id="libSkillsV2">
-      <h4><i class="fa-solid fa-wand-magic-sparkles"></i> Skill recommendations and repository inventory</h4>
+      <h4><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Skill recommendations and repository inventory</h4>
       <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
       <div id="libStackSuggest" class="lib-section">
         <h5>Stack suggestions for this workspace</h5>
@@ -606,7 +606,7 @@ function wireSkillCardActions(card, skillId) {
           <h5>Risk scan (client-side, kept as-is)</h5>
           ${risks.length ? `
             <ul class="lib-risks">
-              ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(r.msg)}</li>`).join('')}
+              ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(r.msg)}</li>`).join('')}
             </ul>` : '<p class="settings-hint">No risks detected.</p>'}
           <h5>Server-side scan</h5>
           <div data-server-scan><p class="settings-hint">Loading server scan…</p></div>
@@ -1086,7 +1086,7 @@ function renderMcp(wrap, state) {
     ${envServers.length ? `<h3 class="lib-subhead">From server configuration</h3>
     <div class="lib-list">${envServers.map((srv) => `
       <div class="lib-row">
-        <i class="fa-solid fa-plug lib-row-icon"></i>
+        <i class="fa-solid fa-plug lib-row-icon" aria-hidden="true"></i>
         <div class="lib-row-main"><strong>${escapeHtml(srv.name)}</strong>
         <span class="settings-hint">Set in MCP_SERVERS_JSON — managed outside Sangam.</span></div>
         <span class="lib-status ${srv.enabled ? 'on' : 'off'}">${srv.enabled ? 'Connected' : 'Off'}</span>
@@ -1102,7 +1102,7 @@ function renderMcp(wrap, state) {
       mine.innerHTML = servers.length ? `<h3 class="lib-subhead">Your tool servers</h3>
         <div class="lib-list">${servers.map((srv) => `
         <div class="lib-row" data-mcp-row="${escapeHtml(srv.id)}">
-          <i class="fa-solid fa-plug lib-row-icon"></i>
+          <i class="fa-solid fa-plug lib-row-icon" aria-hidden="true"></i>
           <div class="lib-row-main">
             <strong>${escapeHtml(srv.name)}</strong>
             <span class="settings-hint"><code>${escapeHtml(srv.approval_target)}</code></span>
@@ -1158,7 +1158,7 @@ function renderMcp(wrap, state) {
       const data = await mcpJson(apiGet('/mcp-catalogue'));
       catalogueEl.innerHTML = `<div class="lib-list">${(data.catalogue || []).map((entry) => `
         <div class="lib-row">
-          <i class="fa-solid fa-plug lib-row-icon"></i>
+          <i class="fa-solid fa-plug lib-row-icon" aria-hidden="true"></i>
           <div class="lib-row-main">
             <strong>${escapeHtml(entry.name)}</strong>
             <span class="settings-hint">${escapeHtml(entry.description)}</span>
@@ -1475,7 +1475,7 @@ async function loadMyPrompts(container) {
             <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use prompt ${escapeHtml(p.title)} in chat">Use in chat</button>
             <button class="btn-secondary btn-sm" data-prompt-copy data-prompt-action aria-label="Copy prompt ${escapeHtml(p.title)}">Copy</button>
             <button class="btn-secondary btn-sm" data-prompt-edit data-prompt-action aria-label="Edit prompt ${escapeHtml(p.title)}">Edit</button>
-            <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash"></i></button>
+            <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
           </div>
         </div>`).join('');
       syncRovingTabStops(list, '[data-prompt-action]');
@@ -1727,15 +1727,15 @@ function renderTemplates(wrap) {
     <div class="lib-card">
       <div class="lib-card-head">
         <strong>${escapeHtml(t.name)}</strong>
-        ${t.icon ? `<i class="fa-solid ${t.icon}"></i>` : ''}
+        ${t.icon ? `<i class="fa-solid ${t.icon}" aria-hidden="true"></i>` : ''}
       </div>
       <pre class="lib-template-body">${escapeHtml(t.body.slice(0, 160))}${t.body.length > 160 ? '…' : ''}</pre>
       <div class="lib-card-foot">
         <button class="btn-secondary btn-sm" data-copy-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Copy template ${escapeHtml(t.name)}">
-          <i class="fa-regular fa-copy"></i> Copy
+          <i class="fa-regular fa-copy" aria-hidden="true"></i> Copy
         </button>
         <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Use template ${escapeHtml(t.name)} in chat">
-          <i class="fa-regular fa-comment"></i> Use in chat
+          <i class="fa-regular fa-comment" aria-hidden="true"></i> Use in chat
         </button>
       </div>
     </div>`;

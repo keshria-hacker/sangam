@@ -89,9 +89,9 @@ export async function renderAutomations(bodyEl) {
   bodyEl.innerHTML = `
     <div class="agent-hub automations">
       <div class="hub-header">
-        <h3><i class="fa-solid fa-clock"></i> Automations</h3>
+        <h3><i class="fa-solid fa-clock" aria-hidden="true"></i> Automations</h3>
         <p class="settings-hint">Make Sangam do things on a schedule. Briefings, messages and backups work without AI; agent tasks need a model.</p>
-        <button class="btn-primary btn-sm" id="autoNew"><i class="fa-solid fa-plus"></i> New automation</button>
+        <button class="btn-primary btn-sm" id="autoNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New automation</button>
       </div>
       <div id="autoFormWrap"></div>
       <div class="hub-grid" id="autoList"><p class="settings-hint" role="status">Loading automations…</p></div>
@@ -99,14 +99,14 @@ export async function renderAutomations(bodyEl) {
       <div class="lib-section" id="triggerSection">
         <h4>Scheduled triggers</h4>
         <p class="settings-hint">Triggers are off by default and only run when enabled here — nothing fires silently. The background scheduler itself is off unless SANGAM_RUN_TRIGGERS=1. A trigger fires an automation or an inline agent task on a cron schedule, a webhook call, or an API call.</p>
-        <button class="btn-secondary btn-sm" id="trgNew"><i class="fa-solid fa-plus"></i> New trigger</button>
+        <button class="btn-secondary btn-sm" id="trgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New trigger</button>
         <div id="trgFormWrap"></div>
         <div class="hub-grid" id="trgList"><p class="settings-hint" role="status">Loading triggers…</p></div>
       </div>
       <div class="lib-section" id="intgSection">
         <h4>Result integrations</h4>
         <p class="settings-hint">When a triggered run finishes, its result (run id, status, tokens, cost — never message text) is posted back to the integrations below. Slack posts to an incoming-webhook URL, GitHub opens one issue per finished run, and a webhook posts JSON with an optional HMAC signature. A failed post never fails the run; it is recorded here instead.</p>
-        <button class="btn-secondary btn-sm" id="intgNew"><i class="fa-solid fa-plus"></i> New integration</button>
+        <button class="btn-secondary btn-sm" id="intgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New integration</button>
         <div id="intgFormWrap"></div>
         <div class="hub-grid" id="intgList"><p class="settings-hint" role="status">Loading integrations…</p></div>
       </div>
@@ -142,7 +142,7 @@ async function loadTriggers(bodyEl) {
       return `
       <div class="hub-card${t.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(t.id)}">
         <div class="hub-card-head">
-          <i class="fa-solid fa-bolt"></i>
+          <i class="fa-solid fa-bolt" aria-hidden="true"></i>
           <strong>${escapeHtml(t.name)}</strong>
           <label class="switch auto-toggle" title="${t.enabled ? 'Disable' : 'Enable'}">
             <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Enable trigger ${escapeHtml(t.name)}">
@@ -150,18 +150,18 @@ async function loadTriggers(bodyEl) {
           </label>
         </div>
         <div class="hub-tools">
-          <span class="auto-badge"><i class="fa-solid fa-clock"></i> ${escapeHtml(schedule)}</span>
-          <span class="auto-badge"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(target)}</span>
+          <span class="auto-badge"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(schedule)}</span>
+          <span class="auto-badge"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ${escapeHtml(target)}</span>
           <span class="auto-badge">concurrency: ${escapeHtml(t.concurrency_policy || 'skip')} · catch-up: ${escapeHtml(t.catchup_policy || 'skip')}</span>
         </div>
         <div class="auto-runs">
-          <span title="Last fired"><i class="fa-solid fa-history"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
-          <span title="Next fire"><i class="fa-solid fa-clock"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
+          <span title="Last fired"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
+          <span title="Next fire"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run trigger ${escapeHtml(t.name)} now"><i class="fa-solid fa-play"></i> Run now</button>
-          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run trigger ${escapeHtml(t.name)} now"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
@@ -337,7 +337,7 @@ async function loadAutomations(bodyEl) {
       return `
       <div class="hub-card${a.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(a.id)}">
         <div class="hub-card-head">
-          <i class="fa-solid ${icon}"></i>
+          <i class="fa-solid ${icon}" aria-hidden="true"></i>
           <strong>${escapeHtml(a.name)}</strong>
           <label class="switch auto-toggle" title="${a.enabled ? 'Disable' : 'Enable'}">
             <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Enable automation ${escapeHtml(a.name)}">
@@ -345,23 +345,23 @@ async function loadAutomations(bodyEl) {
           </label>
         </div>
         <div class="hub-tools">
-          <span class="auto-badge" title="${escapeHtml(triggerLabel(a.trigger))}"><i class="fa-solid fa-clock"></i> ${escapeHtml(isCron ? a.trigger : triggerLabel(a.trigger))}</span>
-          <span class="auto-badge"><i class="fa-solid ${icon}"></i> ${escapeHtml(a.action)}</span>
-          ${a.config?.check ? `<span class="auto-badge" title="Cheap check first — the action runs only on change"><i class="fa-solid fa-magnifying-glass"></i> check: ${escapeHtml(a.config.check.kind)}</span>` : ''}
-          ${a.expires_at ? `<span class="auto-badge" title="End date"><i class="fa-solid fa-flag-checkered"></i> ${a.expired ? 'expired' : 'ends'} ${escapeHtml(String(a.expires_at).slice(0, 10))}</span>` : ''}
+          <span class="auto-badge" title="${escapeHtml(triggerLabel(a.trigger))}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(isCron ? a.trigger : triggerLabel(a.trigger))}</span>
+          <span class="auto-badge"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(a.action)}</span>
+          ${a.config?.check ? `<span class="auto-badge" title="Cheap check first — the action runs only on change"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> check: ${escapeHtml(a.config.check.kind)}</span>` : ''}
+          ${a.expires_at ? `<span class="auto-badge" title="End date"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> ${a.expired ? 'expired' : 'ends'} ${escapeHtml(String(a.expires_at).slice(0, 10))}</span>` : ''}
           <span class="auto-badge" title="Total runs / model runs">${a.total_runs || 0} runs · ${a.model_runs || 0} model</span>
         </div>
         ${a.check_state?.excerpt ? `<div class="auto-runs"><span title="Last checked value">Last check: ${escapeHtml(String(a.check_state.excerpt).slice(0, 80))}</span></div>` : ''}
         <div class="auto-runs">
-          <span title="Last run"><i class="fa-solid fa-history"></i> ${escapeHtml(humanizeLast(a.last_run))}</span>
-          <span title="Next run"><i class="fa-solid fa-clock"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
+          <span title="Last run"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(a.last_run))}</span>
+          <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run automation ${escapeHtml(a.name)} now"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play"></i> Run now</button>
-          ${a.action === 'briefing' ? `<button class="btn-secondary btn-sm" data-act="briefings" data-auto-action aria-label="Deliveries for ${escapeHtml(a.name)}"><i class="fa-solid fa-newspaper"></i> Deliveries</button>` : ''}
-          <button class="btn-secondary btn-sm" data-act="history" data-auto-action aria-label="History for ${escapeHtml(a.name)}"><i class="fa-solid fa-list"></i> History</button>
-          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit automation ${escapeHtml(a.name)}"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run automation ${escapeHtml(a.name)} now"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
+          ${a.action === 'briefing' ? `<button class="btn-secondary btn-sm" data-act="briefings" data-auto-action aria-label="Deliveries for ${escapeHtml(a.name)}"><i class="fa-solid fa-newspaper" aria-hidden="true"></i> Deliveries</button>` : ''}
+          <button class="btn-secondary btn-sm" data-act="history" data-auto-action aria-label="History for ${escapeHtml(a.name)}"><i class="fa-solid fa-list" aria-hidden="true"></i> History</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit automation ${escapeHtml(a.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
@@ -468,7 +468,7 @@ async function renderBriefings(bodyEl, auto) {
           <pre class="lib-template-body">${escapeHtml((b.content || '').slice(0, 200))}${(b.content || '').length > 200 ? '…' : ''}</pre>
           <div class="lib-card-meta settings-hint">${escapeHtml(humanizeLast(b.created_at))}</div>
           <div class="lib-card-foot">
-            ${b.chat_id ? `<button class="btn-secondary btn-sm" data-open-chat="${escapeHtml(b.chat_id)}"><i class="fa-regular fa-comment"></i> Open briefing chat</button>` : ''}
+            ${b.chat_id ? `<button class="btn-secondary btn-sm" data-open-chat="${escapeHtml(b.chat_id)}"><i class="fa-regular fa-comment" aria-hidden="true"></i> Open briefing chat</button>` : ''}
           </div>
         </div>`).join('')}</div></div>`;
     mount.querySelectorAll('[data-open-chat]').forEach((btn) => {
@@ -843,7 +843,7 @@ async function loadIntegrations(bodyEl) {
       return `
       <div class="hub-card${it.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(it.id)}">
         <div class="hub-card-head">
-          <i class="fa-solid fa-share-nodes"></i>
+          <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
           <strong>${escapeHtml(it.name)}</strong>
           <label class="switch auto-toggle" title="${it.enabled ? 'Disable' : 'Enable'}">
             <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Enable integration ${escapeHtml(it.name)}">
@@ -858,9 +858,9 @@ async function loadIntegrations(bodyEl) {
         </div>
         <div class="auto-runs" data-attempts><p class="settings-hint">Loading attempts…</p></div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test integration ${escapeHtml(it.name)}"><i class="fa-solid fa-vial"></i> Test</button>
-          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit integration ${escapeHtml(it.name)}"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test integration ${escapeHtml(it.name)}"><i class="fa-solid fa-vial" aria-hidden="true"></i> Test</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit integration ${escapeHtml(it.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
@@ -938,7 +938,7 @@ async function loadIntegrationAttempts(card, integrationId) {
       const detail = a.status === 'posted'
         ? `posted${a.http_status ? ` (HTTP ${a.http_status})` : ''}`
         : `failed after ${a.attempts} ${a.attempts === 1 ? 'try' : 'tries'}${a.http_status ? ` (HTTP ${a.http_status})` : ''}${a.error ? ` — ${a.error}` : ''}`;
-      return `<span title="${escapeHtml(humanizeLast(a.created_at))}"><i class="fa-solid ${a.status === 'posted' ? 'fa-check' : 'fa-xmark'}"></i> ${escapeHtml(label)}: ${escapeHtml(detail)}</span>`;
+      return `<span title="${escapeHtml(humanizeLast(a.created_at))}"><i class="fa-solid ${a.status === 'posted' ? 'fa-check' : 'fa-xmark'}" aria-hidden="true"></i> ${escapeHtml(label)}: ${escapeHtml(detail)}</span>`;
     }).join('');
   } catch {
     wrap.innerHTML = '<span>Could not load attempts.</span>';

@@ -125,7 +125,7 @@ function showBanner() {
   banner.className = 'setup-banner';
   banner.innerHTML = `<span>No model connected yet — chat can't answer until a provider is linked.</span>
     <button type="button" class="btn-primary btn-sm" id="setupBannerBtn">Connect a provider</button>
-    <button type="button" class="icon-btn" id="setupBannerDismiss" aria-label="Dismiss setup banner"><i class="fa-solid fa-xmark"></i></button>`;
+    <button type="button" class="icon-btn" id="setupBannerDismiss" aria-label="Dismiss setup banner"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
   chatColumn.prepend(banner);
   banner.querySelector('#setupBannerBtn').addEventListener('click', () => {
     showToolSection('settings', 'models');

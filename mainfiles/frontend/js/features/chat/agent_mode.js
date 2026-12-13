@@ -22,10 +22,10 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
   node.className = 'msg assistant agent-mode-msg';
   node.setAttribute('role', 'article');
   node.innerHTML = `
-    <div class="msg-avatar" aria-hidden="true"><i class="fa-solid fa-robot"></i></div>
+    <div class="msg-avatar" aria-hidden="true"><i class="fa-solid fa-robot" aria-hidden="true"></i></div>
     <div class="msg-body">
       <div class="msg-meta"><span class="msg-author">${escapeHtml(model?.name || 'Agent')}</span>
-      <span class="msg-agent-badge"><i class="fa-solid fa-robot"></i> agent mode</span></div>
+      <span class="msg-agent-badge"><i class="fa-solid fa-robot" aria-hidden="true"></i> agent mode</span></div>
       <div class="agent-steps"></div>
       <article class="assistant-response" data-test-id="assistant-response"></article>
       <p class="sr-only" role="status" data-agent-status></p>

@@ -448,4 +448,6 @@ within third-party archives.
 
 | FFmpeg / ffprobe (system binaries, not bundled) | Invoked as separate programs already installed on the user's machine for local video/audio editing and frame inventory (P16-CAPABILITY); Sangam ships no FFmpeg code or binary and links nothing. Build licence depends on the user's distribution (LGPL-2.1-or-later, or GPL when built with GPL components). | External tool; see the installed build's licence. |
 
+| Jaksenc/icon-design — https://github.com/Jaksenc/icon-design | Phase 16 P16-REF3 (ADAPT): host-first icon discipline — inspect the set the app already uses, record the family contract (weight beside siblings, size at use size, one name per concept, decorative glyphs hidden, icon-only controls named), and audit every glyph against it — adapted natively as the DESIGN.md "Icons" contract + `scripts/audit_icons.py` over Sangam's vendored Font Awesome subset. No upstream code, skill text, or artwork copied (the upstream tool audits standalone SVGs; Sangam's glyphs are font classes); no names/branding in Sangam. Record: `docs/planning/phase16/P16-REF3-ICONS.md`. | MIT License (Copyright (c) 2026 Jaksen). |
+
 Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md`.
