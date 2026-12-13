@@ -768,8 +768,16 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
                     events.append(_finish_ics_event(current))
                 except (CalendarError, ValueError, KeyError):
                     skipped += 1
-                if len(events) >= MAX_ICS_EVENTS:
-                    break
+                if len(events) > MAX_ICS_EVENTS:
+                    # P12-STRESS: this used to break silently — the
+                    # import reported success with the tail dropped,
+                    # and a subscription sync then deleted every
+                    # local event past the cap as "stale". Refuse
+                    # honestly so nothing is half-imported.
+                    raise CalendarError(
+                        f"iCal file has more than {MAX_ICS_EVENTS:,} "
+                        "events; split it into smaller files and "
+                        "import each part.")
             current = None
             continue
         if current is None:

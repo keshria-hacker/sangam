@@ -41,7 +41,7 @@ def loads_or(raw: Any, default: Any) -> Any:
         return default
     try:
         parsed = json.loads(raw)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):  # P12-STRESS: deep nesting
         return default
     if default is not None and not isinstance(parsed, type(default)):
         return default

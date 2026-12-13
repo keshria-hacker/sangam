@@ -260,9 +260,11 @@ def _truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + "\n[truncated]"
 
 
-def _history_text(value: Any, limit: int = 6000) -> str:
+def _history_text(value: Any, limit: int = 6000, _depth: int = 0) -> str:
     """Flatten session/turn structures from memory corpora to text."""
     parts: list[str] = []
+    if _depth > 50:  # P12-STRESS: deeply nested history must not recurse out
+        return ""
     if isinstance(value, str):
         parts.append(value)
     elif isinstance(value, dict):
@@ -276,10 +278,10 @@ def _history_text(value: Any, limit: int = 6000) -> str:
                 break
         else:
             for sub in value.values():
-                parts.append(_history_text(sub, limit))
+                parts.append(_history_text(sub, limit, _depth + 1))
     elif isinstance(value, list):
         for item in value:
-            parts.append(_history_text(item, limit))
+            parts.append(_history_text(item, limit, _depth + 1))
     return _truncate("\n".join(p for p in parts if p), limit)
 
 
@@ -298,6 +300,8 @@ def parse_external_corpus(fmt: str, content: str) -> dict[str, Any]:
     try:
         parsed = json.loads(text)
         rows = parsed if isinstance(parsed, list) else [parsed]
+    except RecursionError:
+        raise ValueError("Corpus JSON is nested too deeply.") from None
     except ValueError:
         for line in text.splitlines():
             line = line.strip()
@@ -305,7 +309,7 @@ def parse_external_corpus(fmt: str, content: str) -> dict[str, Any]:
                 continue
             try:
                 rows.append(json.loads(line))
-            except ValueError:
+            except (ValueError, RecursionError):
                 rows.append(None)
     cases: list[dict[str, Any]] = []
     skipped = 0

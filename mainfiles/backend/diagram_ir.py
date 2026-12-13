@@ -799,6 +799,16 @@ def verify_layout(nodes: list[dict], accent: str | None = None,
                                   f"{' and '.join(edges)}",
                                   "Move the node inside the canvas or enlarge the canvas."))
         rects.append(node)
+    if len(rects) > 200:
+        # P12-STRESS: pairwise overlap is quadratic and findings grow
+        # per pair; past 200 nodes the node-budget finding already
+        # fails verification, so say the overlap check was skipped
+        # instead of hanging / returning millions of findings.
+        findings.append(f("overlap-skipped",
+                          f"overlap check skipped for {len(rects)} nodes "
+                          "(pairwise check is capped at 200)",
+                          "Split the diagram, then re-verify."))
+        rects = []
     for i in range(len(rects)):
         for j in range(i + 1, len(rects)):
             a, b = rects[i], rects[j]

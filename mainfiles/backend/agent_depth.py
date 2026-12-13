@@ -35,7 +35,13 @@ _STOP = {"the", "a", "an", "and", "or", "to", "of", "for", "in", "on",
 
 def clean_str_list(values, *, cap: int, max_len: int = 200) -> list[str]:
     out: list[str] = []
-    for v in values or []:
+    if not isinstance(values, (list, tuple)):
+        return out
+    # P12-STRESS: bound the scan — a million duplicates or one huge
+    # nested value must not turn cleaning into a hang / giant str().
+    for v in values[: cap * 20]:
+        if not isinstance(v, (str, int, float)):
+            continue
         s = str(v).strip()[:max_len]
         if s and s not in out:
             out.append(s)
@@ -52,7 +58,7 @@ def clean_skill_names(values) -> list[str]:
 def parse_json_list(raw) -> list[str]:
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return []
     return clean_str_list(data, cap=50) if isinstance(data, list) else []
 
@@ -161,6 +167,17 @@ def export_bundle(agent) -> dict:
     }
 
 
+def _capped_prompt(raw: dict, report: dict) -> str | None:
+    """System prompt capped at 100k chars (the distribution-package
+    bound), with the truncation reported, never silent."""
+    prompt = str(raw.get("system_prompt") or "").strip()
+    if len(prompt) > 100_000:
+        report["warnings"].append(
+            "System prompt was truncated to 100,000 characters.")
+        prompt = prompt[:100_000]
+    return prompt or None
+
+
 def validate_bundle(payload, known_tools: set[str]) -> tuple[dict | None, dict]:
     """Validate an import payload. Returns (clean_agent, report).
 
@@ -197,17 +214,20 @@ def validate_bundle(payload, known_tools: set[str]) -> tuple[dict | None, dict]:
             f"Unknown approval policy {policy!r}; using 'default'")
         policy = "default"
     try:
+        # P12-STRESS: int(inf) raises OverflowError; NaN cost would be
+        # stored as a fake budget. Both degrade to the defaults.
         max_steps = max(1, min(int(raw.get("max_steps") or 8), 25))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         max_steps = 8
     try:
-        cost = max(0.0, min(float(raw.get("cost_budget") or 0.0), 100.0))
-    except (TypeError, ValueError):
+        cost = float(raw.get("cost_budget") or 0.0)
+        cost = max(0.0, min(cost, 100.0)) if cost == cost else 0.0
+    except (TypeError, ValueError, OverflowError):
         cost = 0.0
     clean = {
         "name": name,
         "description": (str(raw.get("description") or "").strip()[:500] or None),
-        "system_prompt": (str(raw.get("system_prompt") or "").strip() or None),
+        "system_prompt": _capped_prompt(raw, report),
         "model_id": (str(raw.get("model_id") or "").strip()[:128] or None),
         "tool_names": tools,
         "skill_names": skills,

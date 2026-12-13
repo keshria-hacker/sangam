@@ -33,7 +33,7 @@ def parse_settings_blob(raw: Any, *, for_write: bool = False) -> dict:
         return {}
     try:
         values = json.loads(raw)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):  # P12-STRESS: deep nesting
         if for_write:
             raise SettingsBlobCorrupt(CORRUPT_MESSAGE) from None
         return {}

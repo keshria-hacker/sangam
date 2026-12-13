@@ -165,20 +165,39 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
         return False, "manifest.json is missing — not a Sangam backup folder."
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         return False, f"manifest.json is unreadable: {exc}"
+    if not isinstance(manifest, dict):
+        return False, "manifest.json is not a Sangam backup manifest."
     if manifest.get(MANIFEST_MARKER) != 1:
         return False, "manifest.json has no Sangam backup marker."
     problems: list[str] = []
-    for entry in manifest.get("files", []):
+    files = manifest.get("files", [])
+    if not isinstance(files, list):
+        return False, "manifest.json files list is malformed."
+    folder_resolved = folder.resolve()
+    for entry in files:
+        if not isinstance(entry, dict):
+            problems.append("malformed file entry in manifest")
+            continue
         rel = entry.get("path", "")
-        target = folder / rel
-        if not target.is_file():
+        # P12-STRESS: a hand-edited manifest must not point verify at
+        # files outside the backup folder (hash/copy of arbitrary paths).
+        target = (folder / rel).resolve() if isinstance(rel, str) else folder
+        if folder_resolved not in target.parents:
+            problems.append(f"file path escapes the backup folder: {rel}")
+        elif not target.is_file():
             problems.append(f"missing file {rel}")
         elif _sha256(target) != entry.get("sha256"):
             problems.append(f"hash mismatch {rel}")
-    db_rel = manifest.get("database", {}).get("path", "sangam.db")
-    snapshot = folder / db_rel
+    database = manifest.get("database")
+    if not isinstance(database, dict):
+        database = {}
+    db_rel = database.get("path", "sangam.db")
+    snapshot = (folder / db_rel).resolve() if isinstance(db_rel, str) else folder
+    if folder_resolved not in snapshot.parents:
+        problems.append(f"database path escapes the backup folder: {db_rel}")
+        snapshot = folder / "__missing__"
     if snapshot.is_file():
         scratch = Path(tempfile.mkdtemp(prefix="sangam-backup-verify-"))
         try:
@@ -192,7 +211,7 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
             if integrity != "ok":
                 problems.append(f"integrity_check: {integrity}")
             counts = _table_counts(restored)
-            expected = manifest.get("database", {}).get("table_counts", {})
+            expected = database.get("table_counts", {})
             if counts != expected:
                 differing = sorted(
                     t for t in set(counts) | set(expected)
@@ -206,8 +225,8 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
         problems.append(f"missing database snapshot {db_rel}")
     if problems:
         return False, "; ".join(problems)[:1000]
-    tables = len(manifest.get("database", {}).get("table_counts", {}))
-    files = len(manifest.get("files", []))
+    tables = len(database.get("table_counts", {}))
+    files = len(files)
     return True, (f"Restore verified: DB integrity ok, {tables} table row "
                   f"counts match, {files} file hashes match.")
 
@@ -222,8 +241,11 @@ def _prune_retention(destination: Path, retention: int, keep: Path) -> int:
             continue
         manifest = child / "manifest.json"
         try:
-            marked = json.loads(manifest.read_text(encoding="utf-8")).get(MANIFEST_MARKER) == 1
-        except (ValueError, OSError):
+            parsed = json.loads(manifest.read_text(encoding="utf-8"))
+            marked = isinstance(parsed, dict) and parsed.get(MANIFEST_MARKER) == 1
+        except (ValueError, OSError, RecursionError):
+            # P12-STRESS: a corrupt neighbour manifest must not sink
+            # the backup that just succeeded (prune runs after verify).
             marked = False
         if marked:
             candidates.append(child)

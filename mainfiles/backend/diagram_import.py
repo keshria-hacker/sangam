@@ -57,6 +57,18 @@ SVG_BACKGROUND = "#FFFFFF"
 
 SUPPORTED_FORMATS = ("mermaid", "plantuml", "drawio", "excalidraw")
 
+# P12-STRESS: import bounds. Layout + verify_layout are quadratic in
+# node count (pairwise overlap) and findings grow with every pair, so
+# an uncapped 20k-node import hangs a weak laptop for minutes and can
+# return millions of findings. Past these bounds the import refuses
+# honestly instead of hanging; a diagram this large is not readable
+# as one diagram anyway (verify_layout's own budget is 60 nodes).
+MAX_IMPORT_CHARS = 2_000_000
+MAX_IMPORT_NODES = 1000
+MAX_IMPORT_EDGES = 2000
+MAX_IMPORT_LABEL_CHARS = 1000
+_MAX_REPORTED = 100  # errors/warnings/findings listed before a summary
+
 # The 54-type catalogue reduced to the types ``diagram_ir`` can
 # actually render (D-P310-6). Each entry carries the Mermaid template
 # the Diagrams editor loads for it, so the chooser never promises a
@@ -100,7 +112,11 @@ _NODE_MIN_W, _NODE_MAX_W = 120, 280
 
 
 def _snap(value: float) -> int:
-    return int(round(value / GRID) * GRID)
+    # P12-STRESS: inf/NaN geometry (draw.io x="1e999", Excalidraw
+    # 1e999) used to OverflowError out of the import as a 500.
+    if not math.isfinite(value):
+        raise ValueError("non-finite geometry")
+    return int(round(max(-1_000_000, min(1_000_000, value)) / GRID) * GRID)
 
 
 def _slug_id(raw: str, prefix: str = "n") -> str:
@@ -114,7 +130,8 @@ def _slug_id(raw: str, prefix: str = "n") -> str:
 
 def _clean_label(raw: str) -> str:
     label = re.sub(r"\s+", " ", (raw or "").strip())
-    return label.strip("\"'").strip() or "Untitled"
+    label = label.strip("\"'").strip() or "Untitled"
+    return label[:MAX_IMPORT_LABEL_CHARS]
 
 
 def _err(line: int | None, message: str, construct: str | None = None) -> dict:
@@ -318,6 +335,11 @@ def _compute_layout(diagram: dict, nodes: list[dict] | None = None, direction: s
     (explicit coordinates + labels), and — for sequence diagrams —
     lifelines + message rows."""
     placed, edges = doc_to_layout_nodes(diagram, nodes, direction)
+    if len(placed) > MAX_IMPORT_NODES or len(edges) > MAX_IMPORT_EDGES:
+        raise ValueError(
+            f"Diagram is too large to export ({len(placed):,} nodes, "
+            f"{len(edges):,} connections; caps are {MAX_IMPORT_NODES:,} "
+            f"and {MAX_IMPORT_EDGES:,}). Split it into smaller diagrams.")
     by_id = {n["id"]: n for n in placed}
     geometry: dict = {
         "nodes": placed,
@@ -367,6 +389,16 @@ def _fit_label(label: str, width: int, char_px: float = 7.0) -> str:
     return label if len(label) <= max_chars else label[: max_chars - 1] + "…"
 
 
+def _check_canvas(width: int, height: int) -> None:
+    # P12-STRESS: supplied node geometry can declare a canvas of
+    # billions of pixels; PNG would try to allocate it. 64 MP at 1x
+    # (256 MP at the 2x PNG scale is already generous) is the cap.
+    if width * height > 64_000_000:
+        raise ValueError(
+            f"Diagram canvas is too large to export ({width:,}x{height:,} "
+            "pixels). Move nodes closer together or split the diagram.")
+
+
 def export_standalone_svg(
     diagram: dict, nodes: list[dict] | None = None, accent: str = ACCENT_DEFAULT
 ) -> str:
@@ -376,6 +408,7 @@ def export_standalone_svg(
     are computed polygons, not markers)."""
     geo = _compute_layout(diagram, nodes)
     width, height = geo["canvas"]
+    _check_canvas(width, height)
     title = _html.escape(str((diagram.get("meta") or {}).get("title", "Diagram")))
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
@@ -466,6 +499,7 @@ def render_png_2x(
 
     geo = _compute_layout(diagram, nodes)
     width, height = geo["canvas"]
+    _check_canvas(width, height)
     scale = 2
     img = Image.new("RGB", (width * scale, height * scale), "white")
     draw = ImageDraw.Draw(img)
@@ -1242,6 +1276,12 @@ def _parse_drawio(content: str):
     warnings: list[str] = [
         "Draw.io import is structural: only basic shapes and connectors are converted."
     ]
+    if "<!ENTITY" in content.upper():
+        # P12-STRESS: internal entities expand inside the XML parser
+        # (billion-laughs); a real draw.io file never needs them.
+        errors.append(_err(None, "draw.io XML with <!ENTITY declarations "
+                           "is refused (entity expansion).", "draw.io XML"))
+        return None, [], [], "LR", errors, warnings
     try:
         root = ET.fromstring(content)
     except ET.ParseError as exc:
@@ -1296,7 +1336,7 @@ def _parse_drawio(content: str):
                     "w": _snap(max(GRID, w)),
                     "h": _snap(max(GRID, h)),
                 }
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 warnings.append(
                     f"Shape '{value[:40]}' has non-numeric "
                     f"geometry; placed on the grid instead "
@@ -1335,7 +1375,7 @@ def _parse_excalidraw(content: str):
     ]
     try:
         data = json.loads(content)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         line = getattr(exc, "lineno", None)
         col = getattr(exc, "colno", None)
         errors.append(
@@ -1377,7 +1417,7 @@ def _parse_excalidraw(content: str):
                 "w": _snap(max(GRID, w)),
                 "h": _snap(max(GRID, h)),
             }
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             warnings.append(
                 f"Shape '{label[:40]}' has non-numeric "
                 f"geometry; placed on the grid instead "
@@ -1432,6 +1472,19 @@ def import_diagram_ir(fmt: str, content: str) -> dict:
         raise ValueError(
             f"Unsupported import format: {fmt} (expected {', '.join(SUPPORTED_FORMATS)})"
         )
+    if len(content or "") > MAX_IMPORT_CHARS:
+        return {
+            "format": fmt,
+            "diagram": None,
+            "nodes": [],
+            "verification": {"valid": False, "findings": []},
+            "errors": [_err(None, f"Diagram source is too large to import "
+                             f"({len(content):,} characters; the limit is "
+                             f"{MAX_IMPORT_CHARS:,}). Split it into smaller "
+                             "diagrams.")],
+            "warnings": [],
+            "mermaid": None,
+        }
     if not (content or "").strip():
         return {
             "format": fmt,
@@ -1450,11 +1503,49 @@ def import_diagram_ir(fmt: str, content: str) -> dict:
             "diagram": None,
             "nodes": [],
             "verification": {"valid": False, "findings": []},
-            "errors": parsed.errors,
-            "warnings": parsed.warnings,
+            "errors": _cap_reported(parsed.errors, "errors"),
+            "warnings": _cap_reported(parsed.warnings, "warnings"),
+            "mermaid": None,
+        }
+    doc = parsed.doc
+    node_count = len(doc.get("components") or doc.get("participants") or [])
+    edge_count = len(doc.get("connections") or doc.get("messages") or [])
+    if node_count > MAX_IMPORT_NODES or edge_count > MAX_IMPORT_EDGES:
+        return {
+            "format": fmt,
+            "diagram": None,
+            "nodes": [],
+            "verification": {"valid": False, "findings": []},
+            "errors": [_err(None, f"This diagram has {node_count:,} nodes "
+                             f"and {edge_count:,} connections; import is "
+                             f"capped at {MAX_IMPORT_NODES:,} nodes and "
+                             f"{MAX_IMPORT_EDGES:,} connections so layout "
+                             "stays fast on this machine. Split it into "
+                             "smaller diagrams.")],
+            "warnings": _cap_reported(parsed.warnings, "warnings"),
             "mermaid": None,
         }
     return _finish_import(fmt, parsed)
+
+
+def _cap_reported(items: list, kind: str) -> list:
+    """First _MAX_REPORTED entries plus an honest summary of the rest
+    (a 20k-line junk file must not return 20k error rows)."""
+    if len(items) <= _MAX_REPORTED:
+        return items
+    extra = len(items) - _MAX_REPORTED
+    if kind == "errors":
+        summary = _err(None, f"...and {extra:,} more errors (only the "
+                       f"first {_MAX_REPORTED} are shown).")
+    elif kind == "findings":
+        summary = {"code": "more-findings",
+                   "message": f"...and {extra:,} more findings (only the "
+                              f"first {_MAX_REPORTED} are shown).",
+                   "supportedFixes": "Fix the findings above, then re-import."}
+    else:
+        summary = (f"...and {extra:,} more warnings (only the first "
+                   f"{_MAX_REPORTED} are shown).")
+    return [*items[:_MAX_REPORTED], summary]
 
 
 def _finish_import(fmt: str, parsed: ParsedResult) -> dict:
@@ -1467,8 +1558,9 @@ def _finish_import(fmt: str, parsed: ParsedResult) -> dict:
             "diagram": None,
             "nodes": [],
             "verification": {"valid": False, "findings": []},
-            "errors": [_err(None, d["message"], d["code"]) for d in diags],
-            "warnings": parsed.warnings,
+            "errors": _cap_reported(
+                [_err(None, d["message"], d["code"]) for d in diags], "errors"),
+            "warnings": _cap_reported(parsed.warnings, "warnings"),
             "mermaid": None,
         }
     placed, _ = doc_to_layout_nodes(doc, parsed.nodes or None, parsed.direction)
@@ -1487,8 +1579,9 @@ def _finish_import(fmt: str, parsed: ParsedResult) -> dict:
         "format": fmt,
         "diagram": doc,
         "nodes": placed,
-        "verification": {"valid": findings == [], "findings": findings},
+        "verification": {"valid": findings == [],
+                         "findings": _cap_reported(findings, "findings")},
         "errors": [],
-        "warnings": parsed.warnings,
+        "warnings": _cap_reported(parsed.warnings, "warnings"),
         "mermaid": _ir_to_mermaid(doc),
     }
