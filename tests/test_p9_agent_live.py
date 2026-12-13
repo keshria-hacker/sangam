@@ -153,7 +153,7 @@ def test_feature_tools_registered_everywhere():
         assert registry.get(tool).read_only is False, tool
         assert registry.get(tool).requires_confirmation is True, tool
     audit = audit_tool_surface()
-    assert audit["counts"] == {"registered": 64, "keep": 61, "flag": 3,
+    assert audit["counts"] == {"registered": 65, "keep": 62, "flag": 3,
                                 "unreviewed": 0}
 
 

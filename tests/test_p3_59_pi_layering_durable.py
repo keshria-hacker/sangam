@@ -823,7 +823,7 @@ def test_audit_tool_surface_verdicts():
     # P9-AGENT-LIVE: +20 feature tools, all keep with reasons.
     # P10-AGENT: +14 feature tools, all keep with reasons.
     # P17-CAPABILITY: +1 everyday_tool (keep) — 64 registered.
-    assert audit["counts"] == {"registered": 64, "keep": 61, "flag": 3,
+    assert audit["counts"] == {"registered": 65, "keep": 62, "flag": 3,
                                "unreviewed": 0}
     by_name = {t["name"]: t for t in audit["tools"]}
     assert len(by_name) == 65  # +P17 extract_web_page + everyday_tool
@@ -867,4 +867,4 @@ def test_audit_tool_surface_reflects_registry():
         _restricted_registry_without("read_file"))
     by_name = {t["name"]: t for t in audit["tools"]}
     assert "read_file" not in by_name
-    assert audit["counts"]["registered"] == 63  # 64 - read_file (P17)
+    assert audit["counts"]["registered"] == 64  # 65 - read_file (P17 merged)

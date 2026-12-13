@@ -391,7 +391,7 @@ BUILTIN_TOOL_NAMES = frozenset({
     # P16-LEFTOVERS local photo edit — same leak if omitted.
     "edit_photo",
     # P17-EXTRACT structured page read — same leak if omitted.
-    "extract_web_page",
+    "extract_web_page", "everyday_tool",
 })
 
 
