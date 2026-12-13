@@ -77,6 +77,25 @@
   and a focus timer. Agent gains one read-only `everyday_tool`
   (64 tools). Routes 1,315, tables 182, Alembic 64. Counts 729/4/0;
   language held; local only.
+### Phase 17 — P17-DOCS-REFS docs accuracy (2026-12-14; base `4be7255a`)
+
+- Docs-only sweep against the measured tree after the three
+  Phase 16 reference batches merged: shape is 1,307 routes, 110
+  modules, 180 tables, Alembic 63, 155 JS, 449 test files (447
+  collectable), 29 tabs, 135 settings, 63 tools, 45 step types /
+  46 catalogue, 20 artwork / 68 variants, 179 subset icons, 46
+  indexed skills, first-load 452,049 B gz (the Phase 16 milestone
+  entry below keeps its pre-merge 446 / 451,896 B record).
+  Corrected stale current-state claims: README route count
+  (1,303 -> 1,307), artwork variants (64 -> 68), five theme modes
+  (OLED black; Paper default); ARCHITECTURE design-system token
+  values/defaults re-read from CSS, testing counts/milestone,
+  SLOP rule range; DESIGN icon count (182 -> 179); docs/DESIGN
+  modes and token values/line refs. The @leadgenman post's
+  remaining teams could not be verified from public sources and
+  stay unrecorded rather than invented (record:
+  `docs/planning/phase17/P17-DOCS-REFS.md`). Counts 729/4/0;
+  i18n held; flagged untouched; local only, no push.
 
 ### Phase 16 COMPLETE (2026-12-14)
 

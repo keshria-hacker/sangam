@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-14, Asia/Calcutta (Phase 16 COMPLETE: 6,642 passed-equivalent / 0 genuine / 112 skipped of 6,754 collected, reconciled in sections, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, fresh-DB/Chromium probe 21/21 desktop+mobile 0 page errors; shape 1,307 `/api` routes, 110 route modules, 180 tables, Alembic 63 (head `p15perf1a2b3`), 155 frontend JS, 446 test files (444 collectable), 29 feature tabs, 63 agent tools, 45 automation step types / 46-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, first-load 451,896 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. Three reference batches land after this milestone (phase16/ref-skills done `0105064b`; ref2 and ref3-icons running at milestone time) — merge them next, do not wait. The dated sections below are the historical record; the latest state is the Phase 16 section at the end of this file.)
+Updated 2026-12-14, Asia/Calcutta (Phase 16 COMPLETE: 6,642 passed-equivalent / 0 genuine / 112 skipped of 6,754 collected, reconciled in sections, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, fresh-DB/Chromium probe 21/21 desktop+mobile 0 page errors; shape 1,307 `/api` routes, 110 route modules, 180 tables, Alembic 63 (head `p15perf1a2b3`), 155 frontend JS, 449 test files (447 collectable), 29 feature tabs, 63 agent tools, 45 automation step types / 46-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, first-load 452,049 B gz (shape re-measured after the three Phase 16 reference batches merged; P17-DOCS-REFS). Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The three reference batches that landed after this milestone have merged (ref-skills `e4babcee`, ref2 `bdfcd392`, ref3-icons `4be7255a`); no new full-suite total is claimed for the merged tree. The dated sections below are the historical record; the latest state is the Phase 17 P17-DOCS-REFS section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -7216,3 +7216,30 @@ clean. Counts 729/4/0; i18n held; flagged untouched; local only, no
 push, coordinator merges. Leftovers: lossless-only PDF shrink,
 equal-shares single-currency split (nothing stored), habit days UTC,
 focus timer no reload persistence/history.
+## Phase 17 P17-DOCS-REFS (2026-12-14; branch `phase17/docs`, base `4be7255a`)
+
+Record: `docs/planning/phase17/P17-DOCS-REFS.md`. Docs-only batch.
+Shape re-measured on the merged tree (count script + grep + gzip
+walk): 1,307 routes, 110 modules, 180 tables, Alembic 63 head
+`p15perf1a2b3`, 155 JS, 449 test files (447 collectable), 29 tabs,
+Settings 12x33 / 135 settings, 63 tools, 45 step types / 46
+catalogue / 16 templates, 20 artwork / 68 variants, 179 subset
+icons, 46 indexed skills, first-load 452,049 B gz. Stale
+current-state claims fixed in README (routes 1,303->1,307,
+artwork 64->68 variants, shape, five theme modes), ARCHITECTURE
+(§1/§4.5 theme+token values re-read from CSS, Paper default,
+density wired, §12.1 449/447 + Phase 16 milestone, SLOP 01-09,
+§15 span, shape), root DESIGN (179 icons), docs/DESIGN (five
+modes, current token values/line refs), ALL_IN_ONE snapshot,
+RESUME head. History sections untouched. Reference extraction:
+the @leadgenman post's remaining teams (UI/office/growth/safety)
+stay UNVERIFIED — profile exposes no post list to text fetch,
+Instagram search 0 results, web search found only different
+"30 skills" lists (missing 6 of the 9 named projects, so not
+this post; contents not imported). No names/stars/licences
+invented; no new credit entry (nothing taken; A126/A127 stand).
+Queue carried: inline plan annotation; standalone single-URL
+schema-extract/site-map surface (crawl `extract_schema`,
+document extraction and sitemap discovery already exist);
+live network/perf inspection. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push.

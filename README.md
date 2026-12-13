@@ -109,13 +109,13 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
 live real-time voice engine is installed or reachable here. The 4 Partial rows are
 SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only) and
-SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,303 `/api` routes).
+SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,307 `/api` routes).
 
 **Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
 artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional
 artwork — Sri Ram, Hanuman, Maa Saraswati, Maa Kali, Vishnu Bhagawan, Shiv ji,
-Ganesh ji, Maa Durga, Maa Lakshmi — a secondary option; 64 responsive artwork
-variants, fetched only when chosen) → click → sign in. All 22 scheduled Indian languages
+Ganesh ji, Maa Durga, Maa Lakshmi — a secondary option; 20 artwork images /
+68 responsive variants, fetched only when chosen) → click → sign in. All 22 scheduled Indian languages
 are in the picker: 12 plus English translate the full core catalogue, the other 10
 carry a core pack and fall back to English — further language work is held by the
 owner for now, and coverage is shown honestly in the picker. With no model and no
@@ -198,17 +198,18 @@ fast-search toggles, calendar/memory paging, `edit_photo` agent tool,
 UI round 9, automation/agent reliability, measured perf/stress wins,
 local no-AI video/audio editing via system ffmpeg; shape 1,307
 `/api` routes, 110 route modules, 180 tables, Alembic 63, 155
-frontend JS, 446 test files, 29 feature tabs, 135 schema settings,
+frontend JS, 449 test files, 29 feature tabs, 135 schema settings,
 63 agent tools, 20 artwork images / 68 variants, first-load
-451,896 B gzipped; milestone-verified 6,642 passed-equivalent /
+452,049 B gzipped (shape re-measured after the three Phase 16
+reference batches merged); milestone-verified 6,642 passed-equivalent /
 0 genuine / 112 skipped of 6,754 collected, reconciled in sections). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
 announce a newer approved release. Sangam reads the value locally.
 
-**Appearance / themes:** four modes — Dark (Ink), Light (Paper), System (follows
-the OS), High contrast — plus font family (Sangam / system / serif), font size 11–20, density (comfortable /
+**Appearance / themes:** five modes — Light (Paper, default), Dark (Ink), System (follows
+the OS), High contrast, OLED black — plus font family (Sangam / system / serif), font size 11–20, density (comfortable /
 compact / roomy) and code theme, all in Settings → Appearance and applied live with no
 reload. Advanced users can override **41 theme tokens** (accent, surfaces, text,
 borders, semantic colours, code chrome, corner radii) in the visual **Theme Studio**

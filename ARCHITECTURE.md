@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -34,7 +34,7 @@
 - In-app API key management (no server restarts)
 - Conversation history with bucketed date grouping + rolling cross-session summaries
 - Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: all 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 12 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 94 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
-- Paper / Ink theme system (light / dark / system / high contrast) — monochrome design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #96501A (5.38:1 on paper; the earlier #B8651B was 3.79:1 and failed), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
+- Paper / Ink theme system (light Paper default / dark Ink / system / high contrast / OLED black) — warm paper/chalk design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #8A4B12 (5.81:1 on chalk paper, computed from the token pair; earlier #96501A/#B8651B values are superseded), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
 - Ollama auto-detection and auto-start (Sangam launches `ollama serve` in the background if installed but not running)
@@ -667,29 +667,29 @@ Chat composer drafts are preserved client-side (P4-G6, D-G01-1…4): `features/c
 
 ### 4.5 Design System
 
-*(Rewritten 2026-12-08, Phase 2D batch FIN-9, Pass 1 — D-FIN9-2. The previous version of this section predated stabilisation batch 13: its token values, "no user-selectable accent swatches", "two themes" and font-size mapping all contradicted `style.css` / `settings_schema.js`. Values below are read from `style.css:15-278`.)*
+*(Rewritten 2026-12-08, Phase 2D batch FIN-9, Pass 1 — D-FIN9-2; token values, theme modes and defaults re-read from `style.css` / `settings_schema.js` 2026-12-14, P17-DOCS-REFS. Values below are read from `style.css:141-270`.)*
 
-Sangam uses a **Paper / Ink** design language — a monochrome "premium electronic paper" chrome for a high-end desktop productivity tool. Four theme modes (`theme` setting, default Dark): Dark (Ink), Light (Paper), System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`) — applied in `features/settings/appearance.js`, live with no reload; the header toggle cycles all four in stored-value order with a toast naming the new theme. The chrome is intentionally monochrome: the default accent is a warm amber, not a brand hue.
+Sangam uses a **Paper / Ink** design language — warm chalk-paper chrome matching the welcome artwork. Five theme modes (`theme` setting, default Light/Paper): Light (Paper), Dark (Ink), System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`), OLED black (`data-theme="oled"`) — applied in `features/settings/appearance.js`, live with no reload; the header toggle cycles all five with a toast naming the new theme. The default accent is marigold, not a brand hue.
 
-Appearance settings (Settings → Appearance; `shared/settings_schema.js`, mirrored in `backend/schema_migration.py`): `theme` (dark/light/system/contrast), `accentColor` (amber/blue/teal, default amber — the 3 fixed accents as one-click swatches; a free colour picker (Phase 2D FIN-3) writes the `--accent` token instead), `fontFamily` (Sangam/system/serif, default Sangam), `fontSize` 11–20 (default 14, applied as `--font-scale = size/15`), `density` (comfortable/compact, default comfortable — a third Roomy step was planned (D-FIN-6) but not implemented in Phase 2D and is carried as an open item; the setting is stored and applied as `body[data-density]` but no stylesheet rule reads the attribute yet, so the two steps do not change spacing today — see D-FIN9-F-2), `codeTheme` (auto/github/github-dark, default auto), `reduceMotion` (boolean), `customThemeTokens` (JSON map of token overrides, default `'{}'`), `savedThemes` (JSON string of named saved themes, default `'{"version":1,"themes":[]}'`).
+Appearance settings (Settings → Appearance; `shared/settings_schema.js`, mirrored in `backend/schema_migration.py`): `theme` (light/dark/system/contrast/oled, default light), `accentColor` (amber/blue/teal, default amber — the 3 fixed accents as one-click swatches; a free colour picker (Phase 2D FIN-3) writes the `--accent` token instead), `fontFamily` (Sangam/system/serif, default Sangam), `fontSize` 11–20 (default 14, applied as `--font-scale = size/15`), `density` (comfortable/compact/roomy, default comfortable — three wired steps applied app-wide via `body[data-density]` spacing re-scale, Phase 8/9; the Phase 2D stored-but-unconsumed note is superseded), `codeTheme` (auto/github/github-dark, default auto), `reduceMotion` (boolean), `customThemeTokens` (JSON map of token overrides, default `'{}'`), `savedThemes` (JSON string of named saved themes, default `'{"version":1,"themes":[]}'`).
 
 | Token | INK (dark) | PAPER (light) |
 |-------|------------|---------------|
-| `--bg-base` (page ground) | `#1E1D1B` | `#F4F1EA` |
-| `--bg-surface` (chrome) | `#242321` | `#F8F6F1` |
-| `--bg-elevated` (raised cards) | `#292825` | `#FBFAF6` |
-| `--bg-elevated-2` (wells/insets) | `#34322C` | `#E8E2D3` |
-| `--accent` | `#D99A62` | `#96501A` |
-| `--accent-soft` | `#E7B889` | `#7A4212` |
+| `--bg-base` (page ground) | `#1C1A17` | `#F3EDE0` |
+| `--bg-surface` (chrome) | `#23201B` | `#F8F3E8` |
+| `--bg-elevated` (raised cards) | `#2A2620` | `#FCF9F1` |
+| `--bg-elevated-2` (wells/insets) | `#353027` | `#E9DFCB` |
+| `--accent` | `#DFA66B` | `#8A4B12` |
+| `--accent-soft` | `#EBC08D` | `#74400F` |
 | `--on-accent` | `#241A12` | `#FFF9F0` |
-| `--text-primary` | `#ECE8DF` | `#201D17` |
-| `--text-secondary` | `#AAA397` | `#5F594F` |
-| `--text-tertiary` | `#A8A294` | `#5F594D` |
+| `--text-primary` | `#EFE7D8` | `#262019` |
+| `--text-secondary` | `#B4AA97` | `#5C5344` |
+| `--text-tertiary` | `#B0A58F` | `#5C5344` |
 | `--font-display` | Sora | Sora |
 | `--font-body` | Inter | Inter |
 | `--font-mono` | JetBrains Mono | JetBrains Mono |
 
-**Overridable tokens: 41** (Phase 2D FIN-1, expanded from the original 13 — `shared/theme_tokens.js`, contract `docs/extensions/CONTRACT.md`): Accent 3, Surfaces 7 (`--bg-base/surface/elevated/elevated-2/elevated-3/hover/active`), Text 4, Borders 3, Semantic 10 (5 base + 5 softs), Code chrome 5 (all `--code-block-*`), Corner radius 9. Overrides apply as inline custom properties on the document root and survive theme switches; the server validates the same rules and 422s invalid maps. An overridden `--accent` auto-derives `--accent-soft` (HSL lightness ±10 points away from the theme background, clamped [5%, 95%]) and `--on-accent` (`#FFFFFF` or `#000000`, whichever contrasts higher) unless explicitly overridden — the derived pair always clears WCAG AA (worst case 4.58:1); explicit overrides always win; opaque accents only. The editor is the visual Theme Studio (Phase 2D FIN-2, Settings → Appearance → Theme Studio): colour pickers with a hex field per colour token, px number + slider per radius token, plain-language labels, a live preview strip (button, card, chat bubble, code block, badge), named saved themes (per-account, up to 50, create/rename/delete/apply/duplicate), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to its preset, everything to defaults — saved themes are kept). The `--accent` row lives in the Studio's dedicated Accent section (FIN-3): a free colour picker + hex/rgb input with the 3 fixed accents as one-click swatches; a saved theme also captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4), and applying a theme without it leaves the current preset untouched. No arbitrary CSS injection is ever accepted (D-FIN-4); the syntax-highlight palette stays linked to the code theme (D-FIN-2); type/spacing/layout tokens stay internal. Two planned customisations did not land in Phase 2D and are carried as documented open items (D-FIN9-F-1, D-FIN9-F-3): the Roomy density step and the line-height choice.
+**Overridable tokens: 41** (Phase 2D FIN-1, expanded from the original 13 — `shared/theme_tokens.js`, contract `docs/extensions/CONTRACT.md`): Accent 3, Surfaces 7 (`--bg-base/surface/elevated/elevated-2/elevated-3/hover/active`), Text 4, Borders 3, Semantic 10 (5 base + 5 softs), Code chrome 5 (all `--code-block-*`), Corner radius 9. Overrides apply as inline custom properties on the document root and survive theme switches; the server validates the same rules and 422s invalid maps. An overridden `--accent` auto-derives `--accent-soft` (HSL lightness ±10 points away from the theme background, clamped [5%, 95%]) and `--on-accent` (`#FFFFFF` or `#000000`, whichever contrasts higher) unless explicitly overridden — the derived pair always clears WCAG AA (worst case 4.58:1); explicit overrides always win; opaque accents only. The editor is the visual Theme Studio (Phase 2D FIN-2, Settings → Appearance → Theme Studio): colour pickers with a hex field per colour token, px number + slider per radius token, plain-language labels, a live preview strip (button, card, chat bubble, code block, badge), named saved themes (per-account, up to 50, create/rename/delete/apply/duplicate), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to its preset, everything to defaults — saved themes are kept). The `--accent` row lives in the Studio's dedicated Accent section (FIN-3): a free colour picker + hex/rgb input with the 3 fixed accents as one-click swatches; a saved theme also captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4), and applying a theme without it leaves the current preset untouched. No arbitrary CSS injection is ever accepted (D-FIN-4); the syntax-highlight palette stays linked to the code theme (D-FIN-2); type/spacing/layout tokens stay internal. Roomy density has since landed (three wired steps, above); the line-height choice remains a documented open item (D-FIN9-F-3).
 
 Semantic surface aliases keep raised/sunken layering consistent across the chrome, cards, popovers and dialogs:
 
@@ -702,7 +702,7 @@ Semantic surface aliases keep raised/sunken layering consistent across the chrom
 
 Design rules:
 
-- **No pure `#FFF` / `#000`** — surfaces are warm off-whites (`#FEFDF9`) and deep charcoals; white/black are never used as surface fills.
+- **No pure `#FFF` / `#000` in Paper/Ink** — surfaces are warm chalk papers and deep ink charcoals; the one deliberate exception is the OLED-black mode's true-black ground (`#000`).
 - **Color is rare and semantic** — `--success` / `--warning` / `--danger` / `--info` / `--reasoning` exist only for status/state, never for chrome.
 - **Typography** — Sora (display), Inter (body), JetBrains Mono (code); the Settings font size (11–20, default 14) maps to a `--font-scale` multiplier (`size/15`) applied to messages, composer, suggestion cards and welcome copy.
 - **Interaction states** — every control defines default / hover / focus-visible / active / disabled; micro-interactions run at 120 ms (fast) / 200 ms (medium) on `cubic-bezier(.4,0,.2,1)`.
@@ -1358,12 +1358,16 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (440 test files, 438 collectable: unit,
-`integration/`, `e2e/`, `manual/`). Latest milestone (Phase 15 close,
-2026-12-14): **6,601 passed-equivalent / 0 genuine
-failures / 112 skipped** of 6,713 collected, reconciled in sections
+The test suite is a single unified tree at `tests/` (449 test files, 447 collectable: unit,
+`integration/`, `e2e/`, `manual/`; the 2 non-collectable files are the
+code-graph fixture and the manual tree). Latest milestone (Phase 16 close,
+2026-12-14): **6,642 passed-equivalent / 0 genuine
+failures / 112 skipped** of 6,754 collected, reconciled in sections
 (no single green full run claimed); smoke 155 PASS, tabs 406 PASS,
-fresh-DB/Chromium probe 17/17. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+fresh-DB/Chromium probe 21/21. Three Phase 16 reference batches
+(ref-skills, ref2, ref3-icons) merged after that milestone, adding
+3 test files; no new full-suite total is claimed for the merged tree
+(shape re-measured in P17-DOCS-REFS, §15). The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -1411,7 +1415,7 @@ import/export errors that `node --check` misses.
 **UI gates (stabilisation batch 10):** a UI change counts as done only when it
 passes the thirteen-item finish gate in `docs/planning/UI_FINISH_GATE.md` (item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 11–13 added by Phase 3 P3-44). Two
 checkers enforce the checkable parts. `scripts/design-slop-check.py` is a
-deterministic static checker over the frontend (rules SLOP-01…SLOP-07:
+deterministic static checker over the frontend (rules SLOP-01…SLOP-09:
 hardcoded colours/spacing/px, static inline styles, `.style.display`
 assignments, purple-to-blue gradients, the deliberate 10px/12px card-radius
 split as a WARN); it exits 0 clean, 2 on findings, 1 on an unscannable target
@@ -3249,7 +3253,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3379,7 +3383,8 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-14 at Phase 16 close (milestone-verified: suite 6,642
+2026-12-14 at Phase 16 close and re-measured after the three Phase 16
+reference batches merged (P17-DOCS-REFS; milestone-verified: suite 6,642
 passed-equivalent / 0 genuine / 112 skipped of 6,754 collected,
 reconciled in sections, no single green full run claimed; smoke
 155 PASS, tabs 406 PASS, fresh-DB/Chromium probe 21/21 desktop +
@@ -3411,6 +3416,14 @@ settings, 64 agent tools (P17-EXTRACT extract_web_page), 46 automation
 step types (47-entry catalogue, P17 web_extract), 20 artwork images /
 68 variants, first-load text wire
 451,896 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
+`p15perf1a2b3`), **449 test files** (447 collectable), **155 frontend JS modules**,
+29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
+Library 5, Settings 12 categories × 33 custom sections, 135 schema
+settings, 63 agent tools, 45 automation step types (46-entry
+catalogue), 20 artwork images / 68 variants, 179 named subset icons,
+46 indexed skills, first-load text wire
+452,049 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`
+and `tests/test_p14_perf.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
