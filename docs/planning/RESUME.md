@@ -6858,3 +6858,18 @@ flagged untouched, local only, no push. Record:
   shrink/poster; audio trim/join/clean (not-AI labelled)/even-
   volume/cut-silence/speed/volume-fade. Missing ffmpeg degrades
   plainly. Counts unchanged 729/4/0; not merged/pushed by batch.
+
+## Phase 16 P16-REF skills-post audit (2026-12-14; branch `phase16/ref-skills`, base `52b43d73`)
+
+Record: `docs/planning/phase16/P16-REF-SKILLS.md`. 9 named projects
+verified live (stars/licences corrected honestly; other post teams
+not extracted, not invented). Landed: engagement-scored 30-day
+discussion ranking (keyless HN+Reddit) wired into discussions-focus
+research; 3 WARN-only generated-page tells (eyebrow/accent-word/
+fake-form, render rules 6 -> 9); help-text-to-draft-skill via the
+creator route (publish gate unchanged); engineering skills
+verify-before-done/doubt-check/source-check (index 43 -> 46).
+Deferred with reasons: inline plan annotation, structured
+extraction, live network/perf inspection. Credit A126; no code
+copied; no new routes (pin 1307); counts 729/4/0; i18n held;
+flagged untouched; local only, no push, coordinator merges.

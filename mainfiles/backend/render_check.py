@@ -79,6 +79,12 @@ RULES = (
     "MISALIGNED-COLUMNS",
     "PLACEHOLDER-TEXT",
     "INVENTED-DATA",
+    # P16-REF reflex tier (adapted idea-level from Nutlope/hallmark,
+    # MIT; no code copied): machine-made tells that WARN and may be
+    # overruled with a reason — they never gate the finish.
+    "EYEBROW-OVERUSE",
+    "ACCENT-WORD",
+    "FAKE-FORM",
 )
 
 # PLACEHOLDER-TEXT: the clarify pass's set (scripts/review_passes.py),
@@ -242,6 +248,47 @@ def check_invented_data(snapshot: dict) -> list[dict]:
     return out
 
 
+def check_eyebrow_overuse(snapshot: dict) -> list[dict]:
+    """EYEBROW-OVERUSE (WARN): a tracked-caps label above most headings
+    is a machine-made tell; one or two is a design choice."""
+    headings = snapshot.get("headings") or []
+    eyebrows = [h for h in headings if h.get("eyebrow_before")]
+    if len(headings) >= 3 and len(eyebrows) >= 3 and len(eyebrows) * 2 >= len(headings):
+        return [_finding(
+            "EYEBROW-OVERUSE", snapshot.get("width"), "WARN",
+            f"{len(eyebrows)} of {len(headings)} headings carry a small "
+            "capitalised label above them — a generated-page tell; keep "
+            "it only where it earns its place", fixable=False)]
+    return []
+
+
+def check_accent_word(snapshot: dict) -> list[dict]:
+    """ACCENT-WORD (WARN): exactly one differently-coloured word in a
+    headline, repeated across headings, reads as machine-made."""
+    accented = [h for h in snapshot.get("headings") or []
+                if h.get("accent_words") == 1]
+    if len(accented) >= 2:
+        return [_finding(
+            "ACCENT-WORD", snapshot.get("width"), "WARN",
+            f"{len(accented)} headlines colour exactly one word "
+            "differently — a generated-page tell", fixable=False)]
+    return []
+
+
+def check_fake_form(snapshot: dict) -> list[dict]:
+    """FAKE-FORM (WARN): a form with nowhere to send — no action and no
+    submit handler — promises something it cannot do."""
+    out = []
+    for form in snapshot.get("forms") or []:
+        if not form.get("has_action") and not form.get("has_handler"):
+            out.append(_finding(
+                "FAKE-FORM", snapshot.get("width"), "WARN",
+                f"{form.get('el', 'FORM')} has no destination and no "
+                "submit handling — it would swallow what the visitor "
+                "types; wire it up or remove it", fixable=False))
+    return out
+
+
 _RULE_CHECKERS = {
     "EMPTY-VISUAL": lambda snap, _base: check_empty_visual(snap),
     "BROKEN-SHADER": lambda snap, _base: check_broken_shader(snap),
@@ -249,6 +296,9 @@ _RULE_CHECKERS = {
     "MISALIGNED-COLUMNS": lambda snap, _base: check_misaligned_columns(snap),
     "PLACEHOLDER-TEXT": lambda snap, _base: check_placeholder_text(snap),
     "INVENTED-DATA": lambda snap, _base: check_invented_data(snap),
+    "EYEBROW-OVERUSE": lambda snap, _base: check_eyebrow_overuse(snap),
+    "ACCENT-WORD": lambda snap, _base: check_accent_word(snap),
+    "FAKE-FORM": lambda snap, _base: check_fake_form(snap),
 }
 
 

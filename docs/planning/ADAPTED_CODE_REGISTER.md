@@ -157,6 +157,8 @@ for every file taken from it before it ships.
 
 | A125 | Calm loading system — hand-drawn chalk-arc + diya-flame auth/pairing mark, same small flame as in-button/in-chip loader (`sg-inline-loader`), staggered uneven skeleton lines; generic spinners removed from UI; reduced-motion freezes the mark (Phase 15 design-reference batch) | loading.io — https://loading.io/ (customisable semantic loading animations, CSS loaders, button loading states) — idea only; no spinner asset, CSS, icon, name or branding copied | Per-item licences (LD-FREE public-domain dedication, LD-BY attribution, LD-PRO paid, LD-AI; pure CSS spinner set CC0; libraries MIT). IDEAS ONLY here: Sangam-original CSS, so no item licence is relied on. | `THIRD_PARTY_NOTICES.md` §5 |
 
+| A126 | P16-REF skills-post mechanisms — `backend/research/discussion_rank.py` (keyless HN+Reddit, engagement x recency, cross-source merge), reflex WARN rules in `backend/render_check.py` + `render_snapshot.js`, `backend/skills/cli_draft.py` (help text to draft skill, publish gate unchanged), engineering skills verify-before-done/doubt-check/source-check (original text) | mvanhorn/last30days-skill, Nutlope/hallmark, obra/superpowers, addyosmani/agent-skills (MIT) + HKUDS/CLI-Anything (Apache-2.0) — mechanisms/ideas only, reimplemented; audited-not-taken: chrome-devtools-mcp, agent-browser, plannotator (Apache-2.0), firecrawl (AGPL-3.0 ideas only) | MIT / Apache-2.0 / AGPL-3.0 as listed. IDEAS ONLY: no code copied, no names/branding in product. | `THIRD_PARTY_NOTICES.md` |
+
 ## 3. What "adapted" means here
 
 Each row above is an idea, pattern or API shape that was studied and then

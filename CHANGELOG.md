@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 16 — P16-REF skills-post audit (2026-12-14; base `52b43d73`)
+
+- Audited the 9 named projects from the @leadgenman post against
+  live GitHub (stars corrected, licences verified) and Sangam.
+  Landed the genuine gaps: discussions-focus research now ranks
+  real Hacker News + Reddit threads by engagement inside a stated
+  30-day window (keyless, cross-source merged, plain-language
+  momentum); generated-page check warns on machine-made tells
+  (eyebrow label above most headings, one coloured word per
+  headline, a form with nowhere to send — WARN only, never gates);
+  paste a program's help text to draft a skill for it (draft only,
+  publish gate unchanged, program never run to discover it); three
+  engineering skills (verify-before-done, doubt-check, source-check).
+  Deferred with reasons: inline plan annotation, structured web
+  extraction, live network/perf inspection. No new routes (pin
+  1307). Record: `docs/planning/phase16/P16-REF-SKILLS.md`.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+
 ### Phase 16 — P16-LEFTOVERS (2026-12-14; base `1f35f0e8`)
 
 - Phase 15 recorded leftovers closed: files/email fast search is a

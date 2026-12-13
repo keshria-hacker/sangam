@@ -38,7 +38,32 @@
     return (bodyBg && bodyBg.a > 0) ? bodyBg : {r: 255, g: 255, b: 255, a: 1}; };
   const out = {width: vw, text: (document.body.innerText || ''),
     visuals: [], shaders: [], text_samples: [], content_column: null,
-    stats: [], page_errors: []};
+    stats: [], page_errors: [], headings: [], forms: []};
+  // P16-REF reflex-tier tells: eyebrow labels, one accent word, fake forms.
+  for (const h of document.querySelectorAll('h1,h2,h3')) {
+    if (isHidden(h)) continue;
+    const prev = h.previousElementSibling;
+    let eyebrow = false;
+    if (prev && !isHidden(prev)) {
+      const cs = getComputedStyle(prev);
+      const t = (prev.innerText || '').trim();
+      eyebrow = t.length > 0 && t.length <= 40 && t === t.toUpperCase()
+        && /[A-Z]/.test(t) && parseFloat(cs.letterSpacing) >= 1;
+    }
+    const base = getComputedStyle(h).color;
+    let accent = 0;
+    for (const s of h.querySelectorAll('span,em,strong')) {
+      if (getComputedStyle(s).color !== base
+          && (s.innerText || '').trim().split(/\s+/).length === 1) accent += 1;
+    }
+    out.headings.push({el: describe(h), eyebrow_before: eyebrow, accent_words: accent});
+  }
+  for (const f of document.querySelectorAll('form')) {
+    if (isHidden(f)) continue;
+    out.forms.push({el: describe(f),
+      has_action: Boolean(f.getAttribute('action')),
+      has_handler: Boolean(f.onsubmit)});
+  }
   for (const img of document.querySelectorAll('img')) {
     if (isHidden(img)) continue;
     const r = img.getBoundingClientRect();

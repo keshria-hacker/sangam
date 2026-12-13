@@ -448,4 +448,6 @@ within third-party archives.
 
 | FFmpeg / ffprobe (system binaries, not bundled) | Invoked as separate programs already installed on the user's machine for local video/audio editing and frame inventory (P16-CAPABILITY); Sangam ships no FFmpeg code or binary and links nothing. Build licence depends on the user's distribution (LGPL-2.1-or-later, or GPL when built with GPL components). | External tool; see the installed build's licence. |
 
+| Phase 16 P16-REF skills-post audit (credit A126) | Mechanisms adapted idea-level, no code copied: engagement-scored 30-day discussion ranking (mvanhorn/last30days-skill, MIT), generated-page reflex tells — eyebrow overuse, one accent word, fake form (Nutlope/hallmark, MIT), help-text-to-draft-skill (HKUDS/CLI-Anything, Apache-2.0), verification/doubt/source engineering skills in Sangam's own words (obra/superpowers + addyosmani/agent-skills, MIT). Audited, nothing taken: ChromeDevTools/chrome-devtools-mcp + vercel-labs/agent-browser (Apache-2.0, already had), backnotprop/plannotator (Apache-2.0, deferred), firecrawl/firecrawl (AGPL-3.0, ideas only, already had). No names/branding in product. | Ideas only. |
+
 Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md`.

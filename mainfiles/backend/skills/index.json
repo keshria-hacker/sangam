@@ -55,7 +55,10 @@
         "ponytail",
         "handoff",
         "retro",
-        "coding-guidelines"
+        "coding-guidelines",
+        "verify-before-done",
+        "doubt-check",
+        "source-check"
       ],
       "source": "sangam-native",
       "template_files": [],
@@ -379,6 +382,26 @@
         "create a docx",
         "make a word document",
         "generate a docx"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Attack your own plan before building it: list the assumptions, try to break each one, and keep only what survives. Use for risky, irreversible, or expensive work, or whenever the first plan arrived too easily.",
+      "id": "doubt-check",
+      "invocation": "both",
+      "name": "Doubt Check",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/doubt-check/SKILL.md",
+      "tags": [
+        "doubt",
+        "assumptions",
+        "risk"
+      ],
+      "triggers": [
+        "doubt check",
+        "attack this plan",
+        "what could go wrong"
       ]
     },
     {
@@ -798,6 +821,26 @@
     },
     {
       "category": "engineering",
+      "description": "Build from the source, not from memory: read the actual docs, code, or data before using an API, library, or claim, and cite what you read. Use whenever a version, signature, price, or fact could have changed.",
+      "id": "source-check",
+      "invocation": "both",
+      "name": "Source Check",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/source-check/SKILL.md",
+      "tags": [
+        "source",
+        "docs",
+        "evidence"
+      ],
+      "triggers": [
+        "source check",
+        "check the docs",
+        "verify the api"
+      ]
+    },
+    {
+      "category": "engineering",
       "description": "Statistical analysis done honestly \u2014 choose the test from the design, report effect sizes with uncertainty, and correct for multiple comparisons. Use when testing a hypothesis on data or comparing groups.",
       "id": "statistical-analysis",
       "invocation": "both",
@@ -910,6 +953,26 @@
         "visualization"
       ],
       "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "No claim of done without fresh evidence: run the check that proves the claim, read its output, and quote the result. Includes the excuses agents use to skip verification and why each one fails. Use before saying anything is fixed, passing, or complete.",
+      "id": "verify-before-done",
+      "invocation": "both",
+      "name": "Verify Before Done",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/verify-before-done/SKILL.md",
+      "tags": [
+        "verification",
+        "evidence",
+        "done"
+      ],
+      "triggers": [
+        "verify before done",
+        "is it done",
+        "prove it works"
+      ]
     },
     {
       "category": "knowledge",

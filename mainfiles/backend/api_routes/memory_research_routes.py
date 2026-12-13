@@ -622,11 +622,25 @@ async def run_research_job(
         if not await account_allows_pixel_rag(db, _uid(user)):
             raise HTTPException(403, "Pixel RAG is off in Research settings.")
         pixel_read_fn = _build_pixel_reader(db, _uid(user))
+    async def _search(q: str) -> list[dict]:
+        results = await _default_search(shape_query(q, run_focus),
+                                        provider=provider)
+        if run_focus == "discussions":
+            # P16-REF: real discussion sources, engagement-scored inside
+            # a 30-day window, merged ahead of ordinary web results.
+            # Sources down -> [] and the web results stand alone.
+            from ..research.discussion_rank import (  # noqa: PLC0415
+                as_search_results, fetch_discussions)
+            discussions = as_search_results(await fetch_discussions(q))
+            seen = {r["url"] for r in discussions}
+            results = discussions + [r for r in results
+                                     if r["url"] not in seen]
+        return results
+
     job = await run_job(
         db,
         job,
-        search_fn=lambda q: _default_search(shape_query(q, run_focus),
-                                            provider=provider),
+        search_fn=_search,
         fetch_fn=_default_fetch,
         planner_fn=planner_fn,
         mode=mode,
