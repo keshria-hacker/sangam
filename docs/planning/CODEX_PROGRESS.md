@@ -5732,3 +5732,33 @@ zip-bomb caps. Evidence: new 22 passed; neighbours 336 passed (prior stress 76,
 email/calendar 12, auto 43, office/poster 50, backup/package/perf/
 redaction 96, p9/url-ingest/opt6 59 incl. 1 timing artifact proven
 standalone); ruff clean on new tests.
+
+## Phase 13 milestone + COMPLETE (2026-12-13, merged `ad459e24`, fix `ad8493ef`)
+
+7 batches: P13-DOCS `6371e885`, P13-OFFICE `03400780`, P13-PERF
+`93c9e41f`, P13-AUTO-AGENT `2a0b7569`, P13-CAPABILITY `20e5606d`,
+P13-UI6 `f260e3b6`, P13-STRESS `cbd94838` (records
+`docs/planning/phase13/` + batch entries above). Suite reconciled
+24 interleaved sections + browser-live standalone (48 passed;
+first 12-section attempt discarded, /dev/shm disk-full):
+collect-only 6,590, raw 6,462 passed / 16 failed / 112 skipped.
+12 artifacts proven standalone (mock-registry family sg0139 x3,
+ref11 x2, p3-19, batch4, p8-big1, p9-agent-live, p8-misc1, p3-17,
+memory); 4 genuine fixed in P13-FIX `ad8493ef` (export
+same-timestamp tie order vs covering index -> created_at+rowid;
+devqa catalogue gains `workflow`; clarification index pin;
+duplication audit 62 revisions; delta 126 passed / 1 skipped) ->
+**6,478 passed-equivalent / 0 genuine / 112 skipped**. Smoke 155
+PASS, tabs 406 PASS (first attempt stream-timing p95 at 346,
+re-run green), slop 0 FAIL/1 WARN, gates green (arch, frontend
+155/155, anatomy, skill index/checks, ruff tests/ zero), fresh-DB
+31/31, sweep 14/14 desktop + 3/3 mobile 0 page errors (files sort,
+research search/delete, calendar roving, sub-workflow palette,
+sheet find/replace + picked columns, one primary). Shape measured:
+1,302 routes, 110 modules, 180 tables, Alembic 62 head
+`p13perf1a2b3`, 155 JS, 426 test files (424 collectable), 29 tabs,
+Work 11/Create 10/Knowledge 12/Library 5, Settings 12x33, 133
+schema settings, 62 tools, 45 step types / 46 catalogue, 19
+artwork / 64 variants, first-load 447,656 B gz (budget <455,000).
+Counts 729/4/0 verified, Partials stay, i18n held, flagged
+untouched, local only, no push.

@@ -1,6 +1,6 @@
 # Sangam continuation handoff
 
-Updated 2026-12-13, Asia/Calcutta (Phase 12 COMPLETE at base `0e00e50c`: 6,411 passed-equivalent / 0 genuine / 112 skipped, smoke 154/0/1, tabs 368, fresh-DB 31/31, sweep 11/11+6/6; shape 1,300 `/api` routes, 110 route modules, 180 tables, Alembic 61, 155 frontend JS, 420 test files, 29 feature tabs, 62 agent tools, 44 automation step types / 45-entry catalogue, 19 artwork images / 64 variants, first-load 447,330 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 12 section at the end of this file. Numbers here are pinned to base `0e00e50c`; later Phase 13 batches are re-consolidated by the coordinator at close-out.)
+Updated 2026-12-13, Asia/Calcutta (Phase 13 COMPLETE at `ad8493ef` + docs close-out: 6,478 passed-equivalent / 0 genuine / 112 skipped of 6,590 collected, smoke 155 PASS, tabs 406 PASS, fresh-DB 31/31, sweep 14/14 desktop + 3/3 mobile 0 page errors; shape 1,302 `/api` routes, 110 route modules, 180 tables, Alembic 62 (head `p13perf1a2b3`), 155 frontend JS, 426 test files (424 collectable), 29 feature tabs, 62 agent tools, 45 automation step types / 46-entry catalogue, 19 artwork images / 64 variants, first-load 447,656 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 13 section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
@@ -6427,3 +6427,85 @@ desktop + mobile; screenshots internal only).
   save-as-new (no persisted entity), research search
   question-only, no name-descending sort, memory edit keeps
   kind/scope.
+
+## Phase 13 — MILESTONE verification + COMPLETE (2026-12-13; base `0e00e50c`, merged `ad459e24`)
+
+All 7 Phase 13 batches merged: P13-DOCS `6371e885` (docs accuracy at
+Phase 12 base, credits completed), P13-OFFICE `03400780` (picked
+chart columns, multi-column filter, multiple print areas, sheet
+find & replace), P13-PERF `93c9e41f` (covering history + chat-list
+indexes, trigram chat-search FTS with exact LIKE verification,
+Alembic 62 head `p13perf1a2b3`, kill switch `SANGAM_CHAT_FTS=0`),
+P13-AUTO-AGENT `2a0b7569` (missed-run honesty, unresolved template
+refs recorded, sub-workflow `workflow` step — 45 step types /
+46-entry catalogue, weaker-model argument repair), P13-CAPABILITY
+`20e5606d` (files sort, research search/delete, email draft copy,
+calendar next occurrence, memory edit; routes 1,300 -> 1,302),
+P13-UI6 `f260e3b6` (one primary per screen, roving keyboard lists —
+calendar grid/Library switches/Settings nav, plain connection
+copy), P13-STRESS `cbd94838` (sheet-name hang, MIME/regex/template
+bounds, credential scrub, SSRF/backup/calendar edges). Records in
+`docs/planning/phase13/` + CODEX_PROGRESS.md batch entries.
+
+Full isolated suite reconciled in sections: 424 collectable test
+files (426 test files; manual + fixture excluded) — sg0654/sg0655
+browser-live 5 files standalone (48 passed), remaining 419 dealt
+interleaved into 24 sections (the first 12-section attempt was
+discarded: /dev/shm disk-full at 35-file sections, pytest tmp
+accumulation; stale sibling scratch cleared). Collect-only
+**6,590**. Reconciled raw **6,462 passed / 16 failed / 112 skipped
+= 6,590**, exactly the collect-only count. Every failing file
+re-run standalone: **12 split-run artifacts proven** (mock-provider
+registry family: sg0139 x3, ref11 x2, p3-19, batch4-memory,
+p8-big1, p9-agent-live, p8-misc1, p3-17, memory knowledge-search —
+all pass alone/grouped-standalone). **4 genuine failures, all
+fixed** in P13-FIX `ad8493ef`: chat export same-timestamp order
+scrambled by the P13-PERF covering index (export now orders by
+created_at, rowid — insertion order preserved); devqa node
+catalogue missing the new `workflow` step type; clarification
+index-shape pin re-based to (chat_id, created_at, id); duplication
+audit regenerated (Alembic 61 -> 62). Delta-verified 126 passed /
+1 skipped across the 4 affected files. **Effective reconciled
+suite: 6,478 passed-equivalent / 0 genuine failures remaining /
+112 skipped.** No single green full-suite run is claimed.
+
+Browser/API milestone checks: app smoke **155 PASS** (exit 0),
+workspace tabs **406 PASS** (exit 0, zero uncaught browser errors;
+first attempt failed at 346 PASS on a stream-timing p95 under load,
+re-run green), design-slop **0 FAIL / 1 WARN** (SLOP-07
+deliberate), gates green (`--check-arch` exit 0, frontend modules
+155/155 parse + link, test-anatomy, skill index/checks 43 skills,
+ruff `tests/` zero), fresh-DB walkthrough **31/31 PASS**,
+data-filled Chromium sweep **14/14 desktop + 3/3 mobile, 0 page
+errors, 0 API 5xx** (seeded files sort by name/largest, research
+search + delete-with-confirm, calendar 42 days / 1 Tab stop /
+arrow moves, workflow canvas offers Run another workflow, sheet
+Only columns + Add print area + Find & replace runs, Automations
+exactly one primary; screenshots internal only).
+
+- **Phase 13 COMPLETE (2026-12-13)**: refine more — office depth
+  (picked columns/multi-filter/print areas/find-replace),
+  measured performance (covering indexes, exact-semantics FTS),
+  automation/agent reliability (missed-run honesty, sub-workflow
+  step), capability gaps (files/research/email/calendar/memory),
+  UI round 6 (one primary, roving lists, plain copy), stress
+  bounds, docs accuracy. Counts **729/4/0** verified unchanged in
+  FEATURE_TRACEABILITY.json; the 4 Partials stay Partial (SG-0095,
+  SG-0184, SG-0189, SG-0676); i18n expansion held by owner; flagged
+  decisions (voice cloning/FaceSwap/own-app analytics/OS tweaking)
+  untouched; local only, no push. Final shape measured: 1,302
+  `/api` routes, 110 route modules, 180 tables, Alembic 62 (head
+  `p13perf1a2b3`), 155 frontend JS, 426 test files (424
+  collectable), 29 feature tabs, Work 11, Create 10, Knowledge 12,
+  Library 5, Settings 12x33, 133 schema settings, 62 agent tools,
+  45 automation step types (46-entry catalogue), 19 artwork
+  images / 64 variants, first-load 447,656 B gz (budget <455,000 B).
+  Honest leftovers: live legs unexercised (real
+  providers/phone/mailbox/engines, no keys/device); chat-search
+  FTS disk cost (~1.7x message text, kill switch documented);
+  slides table/crop, document footnotes/track-changes deferred;
+  diagram save-as-new still open; research search question-only;
+  other Indian scripts still system-font dependent in poster
+  raster (language held); global request-body cap still absent for
+  ordinary JSON routes; white-box/black-box verification and push
+  still gated on Abhishek's approval.

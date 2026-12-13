@@ -1357,12 +1357,12 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (420 test files, 418 collectable: unit,
-`integration/`, `e2e/`, `manual/`). Latest milestone (Phase 12 close,
-2026-12-13, base `0e00e50c`): **6,411 passed-equivalent / 0 genuine
-failures / 112 skipped** of 6,523 collected, reconciled in sections
-(no single green full run claimed); smoke 154/0/1, tabs 368, fresh-DB
-31/31. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+The test suite is a single unified tree at `tests/` (426 test files, 424 collectable: unit,
+`integration/`, `e2e/`, `manual/`). Latest milestone (Phase 13 close,
+2026-12-13): **6,478 passed-equivalent / 0 genuine
+failures / 112 skipped** of 6,590 collected, reconciled in sections
+(no single green full run claimed); smoke 155 PASS, tabs 406 PASS,
+fresh-DB 31/31. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3342,24 +3342,24 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-13 at Phase 12 close, base `0e00e50c` (milestone-verified:
-suite 6,411 passed-equivalent / 0 genuine / 112 skipped of 6,523
-collected, smoke 154/0/1, tabs 368, fresh-DB 31/31, sweep
-11/11+6/6; Phase 11 close was suite 6,335 passed-equivalent of
-6,447, Phase 10 close 6,249 of 6,361)
+2026-12-13 at Phase 13 close (milestone-verified: suite 6,478
+passed-equivalent / 0 genuine / 112 skipped of 6,590 collected,
+smoke 155 PASS, tabs 406 PASS, fresh-DB 31/31, sweep 14/14+3/3;
+Phase 12 close was suite 6,411 passed-equivalent of 6,523,
+Phase 11 close 6,335 of 6,447, Phase 10 close 6,249 of 6,361)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
 **1302 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate), 0 stale; `/v1/*`
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
-modules**, **180 tables**, **61 Alembic revisions** (single head
-`p8agent2a2b3`), **420 test files** (418 collectable), **155 frontend JS modules**,
+modules**, **180 tables**, **62 Alembic revisions** (single head
+`p13perf1a2b3`), **426 test files** (424 collectable), **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 133 schema
-settings, 62 agent tools, 44 automation step types (45-entry
+settings, 62 agent tools, 45 automation step types (46-entry
 catalogue), 19 artwork images / 64 variants, first-load text wire
-447,330 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
+447,656 B gzipped (budget <455,000 B, pinned by `tests/test_p12_perf.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -3634,6 +3634,35 @@ lines and JSON bodies.
   duplicate, email load-more/bulk mark (never auto-sends), human
   coding unsaved/truncated-save guards. Counts stay **729/4/0**;
   i18n held; milestone record in RESUME.md.
+- **Phase 13 (2026-12-13; complete):** refine more (1,302 `/api`
+  routes, 110 route modules, 180 tables, Alembic 62 head
+  `p13perf1a2b3`, 155 frontend JS, 29 feature tabs).
+  P13-OFFICE: picked chart columns (`"cols"`, XLSX native series
+  round-trip), multi-column saved filter (list shape, P12 dict
+  still reads), multiple print areas (`print_area` re-derived as
+  first), sheet find & replace (typed values only, formulas never
+  rewritten). P13-PERF: covering indexes
+  `ix_messages_chat_history` (chat_id, created_at, id) +
+  `ix_chats_updated_id`, upgraded in place at startup; chat search
+  trigram FTS candidate filter verified by the exact LIKE
+  predicate (semantics byte-identical, `SANGAM_CHAT_FTS=0` kill
+  switch drops the derived index). P13-AUTO-AGENT: missed schedule
+  slots counted into run history (skipped, never burst-run),
+  unresolved template refs recorded per step, `workflow`
+  sub-workflow step (45 step types / 46-entry catalogue,
+  owner-scoped, disabled child stays off, cycles refused, nesting
+  cap 3), weaker-model argument repair (wrapper unwrap,
+  `"null"`-for-optional, `minItems`). P13-CAPABILITY: files sort,
+  research search/delete, email draft copy, calendar next
+  occurrence, memory edit with defense scan (routes +2).
+  P13-UI6: surface promotion only when no authored primary,
+  roving tabindex (calendar grid, Library switches, Settings
+  nav), plain connection copy. P13-STRESS: sheet-name hang, MIME
+  abuse skipped-and-counted, bounded user regex, bundle/history
+  credential scrub, template/loop caps, SSRF/backup/calendar
+  edges. Milestone genuine fixes: export same-timestamp tie order
+  (created_at, rowid), devqa catalogue `workflow` entry. Counts
+  stay **729/4/0**; i18n held; milestone record in RESUME.md.
 - **P10-UI round 3 (2026-12-13):** fresh-eyes audit of every surface
   (29 features + 6 destinations + chat/welcome/auth, empty + filled +
   error, desktop + mobile, keyboard). P0: Calendar/Email/pairing base

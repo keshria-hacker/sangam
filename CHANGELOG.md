@@ -5,6 +5,19 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 13 — Milestone verification (2026-12-13; complete)
+
+- **P13-MILESTONE:** full-suite verification in reconciled sections
+  (6,590 tests: raw 6,462 passed / 16 failed / 112 skipped; 12
+  split-run artifacts proven standalone; 4 genuine failures fixed —
+  chat export keeps insertion order for same-timestamp messages
+  under the new covering index, the QA node catalogue gains the
+  Run-another-workflow step, index/audit pins re-based) -> 6,478
+  passed-equivalent / 0 genuine remaining. Smoke 155 PASS,
+  workspace tabs 406 PASS, fresh-DB 31/31, Chromium sweep 14/14
+  desktop + 3/3 mobile with 0 page errors. **Phase 13 complete.**
+  Counts stay 729/4/0; i18n held; flagged decisions untouched;
+  local only.
 ### Phase 13 — P13-DOCS docs accuracy audit (2026-12-13; base `0e00e50c`)
 
 - Every present-tense count/claim re-measured against the tree at base
@@ -42,7 +55,7 @@
   gate tests 25 passed / 1 skipped (isolated runner). Historical
   sections left historical. Counts stay 729/4/0; i18n held; flagged
   decisions untouched; local only.
-### Phase 13 — Office depth (2026-12-13; in progress)
+### Phase 13 — Office depth (2026-12-13; complete)
 
 - **P13-OFFICE:** spreadsheet charts can compare exactly the columns
   you pick ("Only columns", e.g. B and D — neighbours or not; a pie
@@ -98,7 +111,7 @@
   refused). All of it works with no AI and no provider. Routes
   1,300 → 1,302. Counts stay 729/4/0; language held; flagged
   decisions untouched; local only.
-### Phase 13 — Refine more (2026-12-13; in progress)
+### Phase 13 — Refine more (2026-12-13; complete)
 
 - **P13-UI6:** UI perfection round 6. One clear main action per
   screen again (the surface layer no longer re-promotes buttons that
@@ -111,7 +124,7 @@
   name themselves ("Usage (most used)"); agent cards read "Asks
   before changes · Version 1"; Show details / calendar arrows /
   colour pickers meet the 32px comfort floor.
-### Phase 13 — stress/edge/recovery (2026-12-13; in progress)
+### Phase 13 — stress/edge/recovery (2026-12-13; complete)
 
 - **P13-STRESS:** behaviour changes — a spreadsheet with two sheets
   sharing a maximum-length name no longer hangs; abusive email
