@@ -5,6 +5,16 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 14 — P14-CAPABILITY capability leftovers (2026-12-13; base `0f97c889`)
+
+- Diagram save-as-new without a new diagram entity (decided: a saved
+  diagram already is a versioned artifact): artifact duplicate
+  endpoint + named Save/Save-as-new/Open/Copy in the Diagrams tab.
+  Research search matches report/learnings/sources; files gain
+  name Z-to-A sort; memory edit changes kind/scope with the create
+  privacy rules; email drafts gain search. Routes 1,302 -> 1,303.
+  Counts stay 729/4/0; language held; flagged untouched; local only.
+
 ### Phase 13 — Milestone verification (2026-12-13; complete)
 
 - **P13-MILESTONE:** full-suite verification in reconciled sections

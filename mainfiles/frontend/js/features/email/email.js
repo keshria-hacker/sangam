@@ -93,6 +93,9 @@ export async function renderEmailPage(bodyEl) {
       </div>
       <section class="email-panel">
         <h4>Drafts</h4>
+        <label>Search drafts <input type="search" class="provider-key-input"
+          data-draft-search maxlength="200"
+          placeholder="Search subject, text, or recipient…"></label>
         <div data-email-drafts><p class="settings-hint">Loading drafts…</p></div>
         <div data-email-editor></div>
       </section>
@@ -338,7 +341,10 @@ export async function renderEmailPage(bodyEl) {
   }
 
   async function loadDrafts() {
-    const data = await json('/email/drafts');
+    // P14-CAPABILITY: search drafts by subject, text, or recipient.
+    const q = ($('[data-draft-search]')?.value || '').trim();
+    const data = await json(q
+      ? `/email/drafts?q=${encodeURIComponent(q)}` : '/email/drafts');
     state.drafts = data.drafts || [];
     const wrap = $('[data-email-drafts]');
     wrap.innerHTML = state.drafts.length ? state.drafts.map((d) => `
@@ -357,7 +363,9 @@ export async function renderEmailPage(bodyEl) {
             data-draft-delete="${d.id}">Delete</button>
         </span>
       </div>`).join('')
-      : '<p class="settings-hint">No drafts yet. Compose or reply to create one.</p>';
+      : `<p class="settings-hint">${($('[data-draft-search]')?.value || '').trim()
+        ? 'No drafts match that search.'
+        : 'No drafts yet. Compose or reply to create one.'}</p>`;
     wrap.querySelectorAll('[data-draft-edit]').forEach((btn) => {
       btn.addEventListener('click', () => openEditor(
         state.drafts.find((d) => d.id === btn.dataset.draftEdit)));
@@ -583,6 +591,11 @@ export async function renderEmailPage(bodyEl) {
       state.q = e.target.value.trim();
       await loadMessages();
     }, 300);
+  });
+  let draftSearchTimer = null;
+  $('[data-draft-search]').addEventListener('input', () => {
+    clearTimeout(draftSearchTimer);
+    draftSearchTimer = setTimeout(() => { void loadDrafts(); }, 300);
   });
   $('[data-email-category]').addEventListener('change', async (e) => {
     state.category = e.target.value;

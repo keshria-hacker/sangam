@@ -73,6 +73,7 @@ export function renderMemorySection(host) {
   let statsRequest = 0;
   const deletionIds = new Set();
   const contentById = new Map();
+  const memoryById = new Map();
 
   const updatePending = () => host.toggleAttribute(
     'data-workspace-pending-action', tidy.disabled || deletionIds.size > 0,
@@ -116,7 +117,11 @@ export function renderMemorySection(host) {
         return;
       }
       contentById.clear();
-      memories.forEach((m) => contentById.set(m.id, m.content));
+      memoryById.clear();
+      memories.forEach((m) => {
+        contentById.set(m.id, m.content);
+        memoryById.set(m.id, m);
+      });
       list.innerHTML = memories.map(rowHtml).join('');
     } catch {
       if (!isCurrent()) return;
@@ -202,12 +207,50 @@ export function renderMemorySection(host) {
       if (!text || row.querySelector('[data-mem-edit-box]')) return;
       const box = document.createElement('span');
       box.className = 'memory-text';
+      // P14-CAPABILITY: kind and scope are editable too, in plain
+      // words. "One chat" is only offered when the memory already
+      // belongs to a chat (choosing a different chat happens in
+      // that chat, not here); the project picker appears only for
+      // project scope.
+      const current = memoryById.get(id) || {};
+      const kindOptions = [['semantic', 'Fact'], ['episodic', 'Event'],
+        ['procedural', 'How-to']]
+        .map(([v, label]) => `<option value="${v}"${current.kind === v ? ' selected' : ''}>${label}</option>`).join('');
+      const scopeOptions = [['personal', 'Everywhere (personal)'],
+        ['project', 'One project'],
+        ...(current.scope === 'chat' ? [['chat', 'One chat']] : [])]
+        .map(([v, label]) => `<option value="${v}"${(current.scope || 'personal') === v ? ' selected' : ''}>${label}</option>`).join('');
       box.innerHTML = `<textarea class="provider-key-input" rows="2" data-mem-edit-box
           aria-label="Edit memory"></textarea>
+        <label>Kind <select class="provider-key-input" data-mem-edit-kind
+          aria-label="Memory kind">${kindOptions}</select></label>
+        <label>Used in <select class="provider-key-input" data-mem-edit-scope
+          aria-label="Memory scope">${scopeOptions}</select></label>
+        <label data-mem-edit-project-wrap hidden>Project
+          <select class="provider-key-input" data-mem-edit-project
+            aria-label="Memory project"></select></label>
         <button class="btn-primary btn-sm" type="button" data-mem-edit-save>Save</button>
         <button class="btn-secondary btn-sm" type="button" data-mem-edit-cancel>Cancel</button>`;
       const area = box.querySelector('[data-mem-edit-box]');
       area.value = contentById.get(id) || '';
+      const kindSel = box.querySelector('[data-mem-edit-kind]');
+      const scopeSel = box.querySelector('[data-mem-edit-scope]');
+      const projectWrap = box.querySelector('[data-mem-edit-project-wrap]');
+      const projectSel = box.querySelector('[data-mem-edit-project]');
+      const syncProject = async () => {
+        projectWrap.hidden = scopeSel.value !== 'project';
+        if (projectWrap.hidden || projectSel.options.length) return;
+        try {
+          const data = await (await apiFetch('/projects')).json();
+          projectSel.innerHTML = (data.projects || []).map((pr) =>
+            `<option value="${escapeHtml(pr.id)}"${current.project_id === pr.id ? ' selected' : ''}>${escapeHtml(pr.name)}</option>`).join('')
+            || '<option value="">No projects yet</option>';
+        } catch {
+          projectSel.innerHTML = '<option value="">Could not load projects</option>';
+        }
+      };
+      scopeSel.addEventListener('change', () => { void syncProject(); });
+      void syncProject();
       text.replaceWith(box);
       area.focus();
       box.querySelector('[data-mem-edit-cancel]').addEventListener('click', () => {
@@ -220,9 +263,17 @@ export function renderMemorySection(host) {
             message: 'Use Forget (×) to remove it instead.' });
           return;
         }
+        if (scopeSel.value === 'project' && !projectSel.value) {
+          showToast({ type: 'error', title: 'Pick a project first' });
+          return;
+        }
         ev.target.disabled = true;
         try {
-          await apiPut(`/memory/${encodeURIComponent(id)}`, { content });
+          await apiPut(`/memory/${encodeURIComponent(id)}`, {
+            content, kind: kindSel.value, scope: scopeSel.value,
+            ...(scopeSel.value === 'project'
+              ? { project_id: projectSel.value } : {}),
+          });
           showToast({ type: 'success', title: 'Memory updated' });
           refresh();
         } catch (err) {

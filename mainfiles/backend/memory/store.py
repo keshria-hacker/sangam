@@ -485,6 +485,8 @@ async def update_memory(
     drawer: str | None = None,
     scope: str | None = None,
     project_id: str | None = None,
+    kind: str | None = None,
+    chat_id: str | None = None,
     status: str | None = None,
     valid_from: str | None = None,
     valid_until: str | None = None,
@@ -515,6 +517,15 @@ async def update_memory(
                 record.project_id = ""
         if project_id is not None and record.scope == "project":
             record.project_id = project_id
+        if kind is not None:
+            # P14-CAPABILITY: kind is editable. Unknown kinds keep the
+            # old kind here; the route 422s them before this is called.
+            try:
+                record.kind = MemoryKind(kind)
+            except ValueError:
+                pass
+        if chat_id is not None:
+            record.chat_id = chat_id
         if status is not None:
             record.status = clean_status(status)
         if valid_from is not None:

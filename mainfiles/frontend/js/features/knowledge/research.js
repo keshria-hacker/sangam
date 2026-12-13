@@ -83,7 +83,7 @@ export async function renderResearchWorkspace(body) {
         ${RESEARCH_RECIPIENT_DISCLOSURE}
         <button type="submit" class="btn-primary" disabled>Run research</button>
       </form>
-      <label>Search past research <input type="search" class="provider-key-input" data-jobs-search maxlength="200" placeholder="Search by question…"></label>
+      <label>Search past research <input type="search" class="provider-key-input" data-jobs-search maxlength="200" placeholder="Search question, report, or source…"></label>
       <label>Recent research <select class="provider-key-input" data-jobs><option value="">Choose a job</option></select></label>
       <button type="button" class="btn-secondary btn-sm" data-jobs-delete disabled>Delete chosen research</button>
       <p role="status"></p>

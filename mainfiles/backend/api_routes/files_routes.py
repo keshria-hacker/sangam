@@ -41,7 +41,7 @@ FILE_KINDS: dict[str, tuple[str, ...]] = {
 }
 
 
-FILE_SORTS = ("newest", "oldest", "name", "largest", "smallest")
+FILE_SORTS = ("newest", "oldest", "name", "name_desc", "largest", "smallest")
 
 
 @router.get("/files")
@@ -60,7 +60,7 @@ async def list_files(
     """List upload metadata, optionally limited to one of the user's projects.
 
     P13-CAPABILITY: ``sort`` is newest (default, cursor paging),
-    oldest, name (A-Z, case-insensitive), largest or smallest
+    oldest, name (A-Z), name_desc (Z-A, P14-CAPABILITY), largest or smallest
     (offset paging; ties break by name then id so pages are stable).
     """
     if (cursor_created_at is None) != (cursor_id is None) or (offset and cursor_id is not None):
@@ -129,6 +129,7 @@ async def list_files(
         "newest": (sort_stamp.desc(), UploadedFile.id),
         "oldest": (sort_stamp.asc(), UploadedFile.id),
         "name": (func.lower(UploadedFile.filename), UploadedFile.id),
+        "name_desc": (func.lower(UploadedFile.filename).desc(), UploadedFile.id),
         "largest": (UploadedFile.size_bytes.desc(),
                     func.lower(UploadedFile.filename), UploadedFile.id),
         "smallest": (UploadedFile.size_bytes.asc(),
