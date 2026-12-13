@@ -313,10 +313,17 @@ def redact_secrets(text: str) -> str:
 #: cannot be pattern-matched and are NOT claimed redacted here; the Doctor
 #: export stays safe by construction (known fields + aggregate counts only).
 _PII_PATTERNS = [
-    # E-mail address.
-    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    # E-mail address. P17-PERF: the lookbehind anchors the match at
+    # the start of the local-part run — without it the engine retried
+    # at every character of a long run with no @ (50k chars = 3.4 s,
+    # and this runs on every log record). Same matches: a match
+    # starting mid-run is the same address with a longer local part.
+    re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
     # Phone: optional country code, 7+ digits with separators.
-    re.compile(r"(?<!\d)(?:\+?\d[\s\-.]?)?(?:\(?\d{2,4}\)?[\s\-.]?){2,}\d{3,4}(?!\d)"),
+    # P17-PERF: group repetitions bounded {2,5} (was {2,}: digit
+    # groups like "12 12 12 ..." backtracked quadratically, 1.3 s at
+    # 12k chars; a real number needs at most 5 groups).
+    re.compile(r"(?<!\d)(?:\+?\d[\s\-.]?)?(?:\(?\d{2,4}\)?[\s\-.]?){2,5}\d{3,4}(?!\d)"),
     # US SSN-like 123-45-6789.
     re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)"),
     # Card-like: 15-16 digits, optionally grouped (13-digit millisecond

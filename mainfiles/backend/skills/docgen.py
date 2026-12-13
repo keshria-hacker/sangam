@@ -341,13 +341,37 @@ def _replace_in_paragraph_runs(root: _ET.Element, para_tag: str,
     return count
 
 
-def _edit_zip_xml(data: bytes, part_names: list[str], find: str,
-                  replace: str, tags: tuple[str, str]) -> tuple[bytes, int]:
-    para_tag, text_tag = tags
+# P17-PERF/STRESS: same expansion budget as document extraction
+# (backend/document.py MAX_ZIP_*). Editing inflates members into
+# memory and re-zips every part; a 49 KB docx declaring 50 MB of XML
+# was parsed whole, and the 8 MiB body cap still allows a crafted
+# file declaring gigabytes. Checked from the central directory,
+# before any member is inflated.
+MAX_EDIT_ZIP_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
+MAX_EDIT_ZIP_MEMBERS = 2000
+
+
+def _open_edit_zip(data: bytes) -> zipfile.ZipFile:
     try:
         zin = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as exc:
         raise ValueError("not a valid ZIP-based document") from exc
+    infos = zin.infolist()
+    total = sum(info.file_size for info in infos)
+    if len(infos) > MAX_EDIT_ZIP_MEMBERS \
+            or total > MAX_EDIT_ZIP_UNCOMPRESSED_BYTES:
+        raise ValueError(
+            f"document is too large to edit safely: it expands to "
+            f"{total / (1024 * 1024):.0f} MB across {len(infos):,} parts "
+            f"(limit {MAX_EDIT_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024)} MB / "
+            f"{MAX_EDIT_ZIP_MEMBERS:,} parts). Split it and try again.")
+    return zin
+
+
+def _edit_zip_xml(data: bytes, part_names: list[str], find: str,
+                  replace: str, tags: tuple[str, str]) -> tuple[bytes, int]:
+    para_tag, text_tag = tags
+    zin = _open_edit_zip(data)
     names = zin.namelist()
     targets = [n for n in part_names if n in names]
     if not targets:
@@ -375,10 +399,7 @@ def _edit_zip_xml(data: bytes, part_names: list[str], find: str,
 
 
 def _edit_xlsx(data: bytes, find: str, replace: str) -> tuple[bytes, int]:
-    try:
-        zin = zipfile.ZipFile(io.BytesIO(data))
-    except zipfile.BadZipFile as exc:
-        raise ValueError("not a valid ZIP-based document") from exc
+    zin = _open_edit_zip(data)
     part = "xl/sharedStrings.xml"
     if part not in zin.namelist():
         raise ValueError("spreadsheet has no shared strings to edit")

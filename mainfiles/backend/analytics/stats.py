@@ -42,22 +42,33 @@ class _ChatUsage:
     first_text_samples: int = 0
 
     def add(self, properties):
+        self.add_values(
+            _number(properties.get("input_tokens"), integer=True),
+            _number(properties.get("output_tokens"), integer=True),
+            _number(properties.get("estimated_cost_usd")),
+            _number(properties.get("duration_ms")),
+            _number(properties.get("first_text_ms")),
+        )
+
+    def add_values(self, input_tokens, output_tokens, cost, duration,
+                   first_text):
+        # P17-PERF: get_chat_usage aggregates each row into totals +
+        # provider + provider/model; extracting/validating the five
+        # numbers once per row instead of three times measured
+        # 720 -> 611 ms at 60k rows (JSON parse still dominates;
+        # guarded SQL aggregation remains not landed — corrupt-row
+        # semantics, see docs/planning/phase17/P17-PERF-STRESS.md).
         self.messages += 1
-        input_tokens = _number(properties.get("input_tokens"), integer=True)
-        output_tokens = _number(properties.get("output_tokens"), integer=True)
         if input_tokens is not None and output_tokens is not None:
             self.input_tokens += input_tokens
             self.output_tokens += output_tokens
             self.token_samples += 1
-        cost = _number(properties.get("estimated_cost_usd"))
         if cost is not None:
             self.estimated_cost_usd += cost
             self.cost_samples += 1
-        duration = _number(properties.get("duration_ms"))
         if duration is not None:
             self.duration_ms += duration
             self.duration_samples += 1
-        first_text = _number(properties.get("first_text_ms"))
         if first_text is not None and (duration is None or first_text <= duration):
             self.first_text_ms += first_text
             self.first_text_samples += 1
@@ -113,16 +124,24 @@ async def get_chat_usage(db: Any, user_id: str, since: datetime) -> dict[str, An
                 properties = {}
             if not isinstance(properties, dict):
                 properties = {}
-            totals.add(properties)
+            values = (
+                _number(properties.get("input_tokens"), integer=True),
+                _number(properties.get("output_tokens"), integer=True),
+                _number(properties.get("estimated_cost_usd")),
+                _number(properties.get("duration_ms")),
+                _number(properties.get("first_text_ms")),
+            )
+            totals.add_values(*values)
             model = properties.get("model")
             if isinstance(model, str) and model:
                 model_counts[model] += 1
             provider = properties.get("provider")
             if isinstance(provider, str) and provider:
-                provider_usage.setdefault(provider, _ChatUsage()).add(properties)
+                provider_usage.setdefault(
+                    provider, _ChatUsage()).add_values(*values)
                 if isinstance(model, str) and model:
                     provider_model_usage.setdefault(
-                        (provider, model), _ChatUsage()).add(properties)
+                        (provider, model), _ChatUsage()).add_values(*values)
             fallback = properties.get("fallback")
             if isinstance(fallback, dict):
                 entry = {

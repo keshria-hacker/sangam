@@ -404,8 +404,34 @@ def event_out(ev: CalendarEvent) -> dict:
 # Recurrence expansion
 # ---------------------------------------------------------------------------
 
-def _candidate_local_starts(ev: CalendarEvent, rule: dict, z: ZoneInfo):  # noqa: PLR0912, PLR0915 — four freq generators in one place
-    """Yield occurrence local start datetimes in order (pre-exdate)."""
+def _skip_floor(floor: date | None, last: date | None,
+                keep_last_periods: int, period_days: int) -> date | None:
+    """P17-PERF: effective skip target, clamped so a finished series
+    still yields its last ``keep_last_periods`` periods of candidates
+    (the caller may need the last non-excepted occurrence)."""
+    if floor is None or os.environ.get("SANGAM_CALENDAR_SKIP") == "0":
+        return None
+    if last is not None:
+        floor = min(floor, last - timedelta(
+            days=keep_last_periods * period_days))
+    return floor
+
+
+def _candidate_local_starts(ev: CalendarEvent, rule: dict, z: ZoneInfo,  # noqa: PLR0912, PLR0915 — four freq generators in one place
+                            *, floor: date | None = None,
+                            keep_last_periods: int = 0):
+    """Yield occurrence local start datetimes in order (pre-exdate).
+
+    P17-PERF: ``floor`` is the earliest candidate date the caller
+    cares about. Daily/weekly series skip arithmetically to it
+    (``produced`` is set to the exact count of candidates before the
+    skip point, so count/until semantics are identical to walking
+    every step; pinned by test_p17_perf_stress against the
+    SANGAM_CALENDAR_SKIP=0 kill switch). The step cap now counts
+    iterated candidates only — a daily series older than the cap no
+    longer resolves to a decades-past date. Monthly/yearly iterate
+    as before (a century of months is ~1,200 cheap steps).
+    """
     start_local = ev.starts_at.replace(tzinfo=UTC).astimezone(z)
     freq, interval = rule["freq"], int(rule.get("interval") or 1)
     until = date.fromisoformat(rule["until"]) if rule.get("until") else None
@@ -426,6 +452,17 @@ def _candidate_local_starts(ev: CalendarEvent, rule: dict, z: ZoneInfo):  # noqa
 
     if freq == "daily":
         day = start_local.date()
+        last = until
+        if count is not None:
+            count_last = day + timedelta(days=(count - 1) * interval)
+            last = min(last, count_last) if last else count_last
+        eff = _skip_floor(floor, last, keep_last_periods, interval)
+        if eff is not None and eff > day:
+            skip = -(-(eff - day).days // interval)  # ceil
+            if count is not None:
+                skip = min(skip, count - 1)
+            produced = skip
+            day += timedelta(days=skip * interval)
         while steps < MAX_EXPANSION_STEPS:
             steps += 1
             got = emit(datetime.combine(day, start_local.timetz().replace(tzinfo=None), z))
@@ -437,6 +474,22 @@ def _candidate_local_starts(ev: CalendarEvent, rule: dict, z: ZoneInfo):  # noqa
     elif freq == "weekly":
         days = rule.get("by_weekday") or [start_local.weekday()]
         monday = start_local.date() - timedelta(days=start_local.weekday())
+        period_days = 7 * interval
+        last = until
+        if count is not None:
+            periods = -(-count // len(days))
+            count_last = monday + timedelta(
+                days=(periods - 1) * period_days + max(days))
+            last = min(last, count_last) if last else count_last
+        eff = _skip_floor(floor, last, keep_last_periods, period_days)
+        if eff is not None and eff > monday:
+            skip_periods = (eff - monday).days // period_days
+            if skip_periods > 0:
+                valid_first = sum(
+                    1 for wd in days
+                    if monday + timedelta(days=wd) >= start_local.date())
+                produced = valid_first + (skip_periods - 1) * len(days)
+                monday += timedelta(days=skip_periods * period_days)
         while steps < MAX_EXPANSION_STEPS:
             for wd in days:
                 steps += 1
@@ -500,7 +553,11 @@ def expand_event(ev: CalendarEvent, window_start: datetime,
         return out
     z = zone(ev.timezone)
     exdates = set(rule.get("exdates") or [])
-    for local_start in _candidate_local_starts(ev, rule, z):
+    # P17-PERF: candidates ending before the window are filtered
+    # below anyway; skip straight to the window (1-day tz margin).
+    floor = (window_start - duration).astimezone(z).date() \
+        - timedelta(days=1)
+    for local_start in _candidate_local_starts(ev, rule, z, floor=floor):
         start = local_start.astimezone(UTC)
         if start >= window_end:
             break
@@ -533,7 +590,13 @@ def next_or_last_occurrence(ev: CalendarEvent,
     z = zone(ev.timezone)
     exdates = set(rule.get("exdates") or [])
     last: datetime | None = None
-    for local_start in _candidate_local_starts(ev, rule, z):
+    # P17-PERF: skip to around now, but keep enough trailing periods
+    # that a finished series still yields its last non-excepted
+    # occurrence (at most len(exdates) consecutive exceptions).
+    floor = (now - duration).astimezone(z).date() - timedelta(days=2)
+    for local_start in _candidate_local_starts(
+            ev, rule, z, floor=floor,
+            keep_last_periods=len(exdates) + 2):
         start = local_start.astimezone(UTC)
         if iso_utc(start) in exdates:
             continue

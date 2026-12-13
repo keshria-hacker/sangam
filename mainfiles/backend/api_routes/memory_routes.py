@@ -129,8 +129,17 @@ async def search_memories(
         # Fetch one past the page to know has_more; a status filter
         # post-filters, so widen the fetch until the page fills or
         # recall stops returning more (bounded).
-        wanted = (["personal", "project", "chat"]
-                  if scope_filter == "all" else [scope_filter])
+        # P17-PERF: scope=all used to recall personal+project+chat
+        # per page. With no project_id the project recall provably
+        # returns [] (memory_in_scope requires the id), and with no
+        # context chat the chat recall returns exactly the personal
+        # candidate set (chat records need their chat_id; personal
+        # records pass both) — same merged ranking, 3 recalls -> 1
+        # (2 when a project is named). Explicit scopes unchanged.
+        if scope_filter == "all":
+            wanted = ["personal"] + (["project"] if project_id else [])
+        else:
+            wanted = [scope_filter]
         fetch_k = offset + limit + 1
         while True:
             merged: list[MemoryRecord] = []
