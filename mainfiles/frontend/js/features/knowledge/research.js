@@ -1,4 +1,5 @@
-import { apiGet, apiPost } from '../../shared/http.js';
+import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
 
 const PROVIDER_LABELS = new Map([['duckduckgo', 'DuckDuckGo'], ['brave', 'Brave Search'], ['tavily', 'Tavily']]);
@@ -82,7 +83,9 @@ export async function renderResearchWorkspace(body) {
         ${RESEARCH_RECIPIENT_DISCLOSURE}
         <button type="submit" class="btn-primary" disabled>Run research</button>
       </form>
+      <label>Search past research <input type="search" class="provider-key-input" data-jobs-search maxlength="200" placeholder="Search by question…"></label>
       <label>Recent research <select class="provider-key-input" data-jobs><option value="">Choose a job</option></select></label>
+      <button type="button" class="btn-secondary btn-sm" data-jobs-delete disabled>Delete chosen research</button>
       <p role="status"></p>
       <section data-results aria-label="Research results"></section>
     </section>`;
@@ -92,6 +95,8 @@ export async function renderResearchWorkspace(body) {
   const run = form.querySelector('[type="submit"]');
   const recipient = wireResearchRecipient(form);
   const jobs = body.querySelector('[data-jobs]');
+  const jobsSearch = body.querySelector('[data-jobs-search]');
+  const jobsDelete = body.querySelector('[data-jobs-delete]');
   const status = body.querySelector('[role="status"]');
   const results = body.querySelector('[data-results]');
   let revision = 0;
@@ -288,18 +293,51 @@ export async function renderResearchWorkspace(body) {
 
   async function loadJobs(selected = '', owner = revision) {
     try {
-      const { jobs: items } = await (await apiGet('/research/jobs')).json();
+      const needle = jobsSearch.value.trim();
+      const path = needle ? `/research/jobs?q=${encodeURIComponent(needle)}` : '/research/jobs';
+      const { jobs: items } = await (await apiGet(path)).json();
       if (!body.isConnected || owner !== revision) return;
-      jobs.replaceChildren(new Option('Choose a job', ''),
+      jobs.replaceChildren(new Option(
+        needle && !items.length ? 'No research matches' : 'Choose a job', ''),
         ...items.map((job) => new Option(`${job.question} (${job.status})`, job.id)));
       jobs.value = selected;
+      jobsDelete.disabled = !jobs.value;
     } catch {
       if (body.isConnected && owner === revision) jobs.replaceChildren(new Option('Research history unavailable', ''));
     }
   }
 
+  let jobsSearchTimer = null;
+  jobsSearch.addEventListener('input', () => {
+    clearTimeout(jobsSearchTimer);
+    jobsSearchTimer = setTimeout(() => loadJobs(), 250);
+  });
+
+  jobsDelete.addEventListener('click', async () => {
+    const id = jobs.value;
+    if (!id || jobsDelete.disabled) return;
+    const label = jobs.selectedOptions[0]?.textContent || 'this research';
+    const approved = await showConfirmDialog({
+      title: 'Delete this research?',
+      message: `“${label}” and its report will be removed. This cannot be undone.`,
+      confirmLabel: 'Delete',
+    });
+    if (!approved || !body.isConnected) return;
+    jobsDelete.disabled = true;
+    try {
+      await apiDelete(`/research/jobs/${encodeURIComponent(id)}`);
+      results.replaceChildren();
+      status.textContent = 'Research deleted.';
+      await loadJobs();
+    } catch (error) {
+      status.textContent = `Could not delete: ${error.message || String(error)}`;
+      jobsDelete.disabled = !jobs.value;
+    }
+  });
+
   jobs.addEventListener('change', async () => {
     const id = jobs.value;
+    jobsDelete.disabled = !id;
     const request = ++revision;
     results.replaceChildren();
     status.textContent = id ? 'Loading research…' : '';

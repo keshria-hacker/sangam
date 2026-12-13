@@ -267,10 +267,33 @@ async def update_memory_endpoint(
     memory_id: str, payload: MemoryUpdateIn,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
-    """PATCH-style update: absent fields keep old values. 404 if absent."""
+    """PATCH-style update: absent fields keep old values. 404 if absent.
+
+    P13-CAPABILITY: a content edit runs the same defense scan as
+    create (P8-MEM-1) — this path used to bypass it, so a secret
+    could be edited into a memory that create would have refused.
+    Blank content is a 422, not a silent keep-the-old-text.
+    """
     await require_visible_memory(db, user.id, memory_id)
+    content = payload.content
+    if content is not None:
+        if not content.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Memory text must not be empty. "
+                       "Use Forget to remove it instead.")
+        from ..memory.defense import scan_text
+
+        scan = scan_text(content)
+        if scan["action"] == "block":
+            raise HTTPException(status_code=422, detail={
+                "code": "memory_defense_block",
+                "message": "This looks like a secret, so it was not saved.",
+                "patterns": [f["pattern"] for f in scan["findings"]],
+            })
+        content = scan["redacted_text"]
     updated = await update_memory(
-        memory_id, content=payload.content, importance=payload.importance,
+        memory_id, content=content, importance=payload.importance,
         room=payload.room, drawer=payload.drawer)
     if updated is None:
         raise HTTPException(status_code=500, detail="Could not update memory")

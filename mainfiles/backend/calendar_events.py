@@ -488,6 +488,37 @@ def expand_event(ev: CalendarEvent, window_start: datetime,
     return out
 
 
+def next_or_last_occurrence(ev: CalendarEvent,
+                            now: datetime) -> tuple[datetime, datetime] | None:
+    """P13-CAPABILITY: the occurrence a person searching means.
+
+    For a recurring series: the first occurrence not yet over (the
+    next time it happens), or — when the series has finished — its
+    last occurrence. Never the long-past series start. ``now`` is
+    aware UTC; returns aware ``(start, end)`` or None when the series
+    produces no occurrence at all (e.g. every date excepted).
+    Bounded by the same expansion step cap as ``expand_event``.
+    """
+    duration = ev.ends_at - ev.starts_at
+    rule = _safe_recurrence(ev.recurrence_json)
+    if not rule:
+        start = ev.starts_at.replace(tzinfo=UTC)
+        return start, start + duration
+    z = zone(ev.timezone)
+    exdates = set(rule.get("exdates") or [])
+    last: datetime | None = None
+    for local_start in _candidate_local_starts(ev, rule, z):
+        start = local_start.astimezone(UTC)
+        if iso_utc(start) in exdates:
+            continue
+        if start + duration > now:
+            return start, start + duration
+        last = start
+    if last is None:
+        return None
+    return last, last + duration
+
+
 def _occurrence(ev: CalendarEvent, start: datetime, duration: timedelta,
                 *, recurring: bool) -> dict:
     base = event_out(ev)

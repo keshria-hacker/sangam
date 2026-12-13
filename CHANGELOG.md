@@ -84,6 +84,20 @@
 - **Weaker models:** argument repair now unwraps
   `{"arguments": {...}}`, treats `"null"` for an optional setting
   as "not provided", and chart row minimums are enforced.
+### Phase 13 — Capability daily-driver gaps (2026-12-13; P13-CAPABILITY batch)
+
+- **P13-CAPABILITY:** files can be sorted (newest/oldest/name/largest/
+  smallest — was newest only); past research can be searched by
+  question and a research job deleted (asks first); an email draft
+  can be copied to reuse it (the copy is a fresh draft, nothing is
+  sent, reply threading is dropped); calendar search shows a
+  repeating event's next time (or its last, when finished) instead
+  of the day the series started; a memory can be edited in place in
+  Settings, and editing now runs the same safety check as saving
+  (secret-shaped text refused, private numbers hidden, blank
+  refused). All of it works with no AI and no provider. Routes
+  1,300 → 1,302. Counts stay 729/4/0; language held; flagged
+  decisions untouched; local only.
 
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 

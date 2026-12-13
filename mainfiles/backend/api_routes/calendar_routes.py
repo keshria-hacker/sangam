@@ -26,6 +26,7 @@ from ..calendar_events import (
     fire_due_reminders,
     iso_utc,
     list_occurrences,
+    next_or_last_occurrence,
     normalise_event_payload,
     parse_ics,
     parse_instant,
@@ -68,8 +69,9 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
     location or description across all time — "when was the dentist?"
     should not depend on which month is on screen. Upcoming matches
     come first (soonest first), then past ones (most recent first).
-    Recurring series match once, at their series start, flagged
-    ``recurring`` so the UI can say so honestly.
+    Recurring series match once, flagged ``recurring``; since
+    P13-CAPABILITY the shown date is the next occurrence (or the
+    last, when the series has finished), never the series start.
     """
     needle = (q or "").strip()
     if needle:
@@ -84,20 +86,33 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
                                                     autoescape=True)),
         ).order_by(CalendarEvent.starts_at.desc()).limit(200))
         ).scalars().all()
-        now = datetime.now(UTC).replace(tzinfo=None)
-        upcoming = sorted((e for e in rows if e.ends_at >= now),
-                          key=lambda e: e.starts_at)
-        past = sorted((e for e in rows if e.ends_at < now),
-                      key=lambda e: e.starts_at, reverse=True)
+        now_aware = datetime.now(UTC)
+        now = now_aware.replace(tzinfo=None)
+        # P13-CAPABILITY: resolve each match to the occurrence the
+        # person means (next, or last when finished) before ordering,
+        # so a weekly class started last year sorts as upcoming.
+        resolved = []
+        for ev in rows:
+            occ = next_or_last_occurrence(ev, now_aware)
+            if occ is None:
+                continue
+            start = occ[0].replace(tzinfo=None)
+            end = occ[1].replace(tzinfo=None)
+            resolved.append((ev, start, end))
+        upcoming = sorted((r for r in resolved if r[2] >= now),
+                          key=lambda r: r[1])
+        past = sorted((r for r in resolved if r[2] < now),
+                      key=lambda r: r[1], reverse=True)
         ordered = (upcoming + past)[:50]
         return {"events": [{
             "event_id": ev.id, "title": ev.title,
             "location": ev.location, "all_day": bool(ev.all_day),
             "color": ev.color,
-            "occurrence_start": iso_utc(ev.starts_at),
-            "occurrence_end": iso_utc(ev.ends_at),
+            "occurrence_start": iso_utc(start),
+            "occurrence_end": iso_utc(end),
             "recurring": bool(ev.recurrence_json),
-        } for ev in ordered], "total": len(rows), "search": needle}
+        } for ev, start, end in ordered], "total": len(rows),
+            "search": needle}
     try:
         window_start = parse_instant(start) if start else datetime.now(UTC)
         window_end = (parse_instant(end) if end

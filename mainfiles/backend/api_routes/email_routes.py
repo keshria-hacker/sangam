@@ -487,6 +487,29 @@ async def delete_email_draft(draft_id: str,
     return {"ok": True, "id": draft_id}
 
 
+@router.post("/email/drafts/{draft_id}/duplicate", status_code=201)
+async def duplicate_email_draft(draft_id: str,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """P13-CAPABILITY: copy a draft to reuse it (monthly update, same
+    letter to someone else). The copy is a fresh draft — NEVER sent —
+    and reply threading is dropped so it cannot thread into the old
+    conversation by accident. Copying a sent draft is allowed: that
+    is how you send the same letter again, after editing + confirm."""
+    draft = await _own_draft(db, user, draft_id)
+    copy = EmailDraft(
+        user_id=user.id, account_id=draft.account_id,
+        reply_to_message_id=None,
+        to_json=draft.to_json, cc_json=draft.cc_json,
+        subject=draft.subject, body=draft.body,
+        attachments_json=draft.attachments_json,
+        in_reply_to="", references="", source="manual", status="draft")
+    db.add(copy)
+    await db.commit()
+    await db.refresh(copy)
+    return draft_out(copy)
+
+
 @router.post("/email/messages/{message_id}/reply-draft", status_code=201)
 async def create_reply_draft(message_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),

@@ -6409,3 +6409,21 @@ desktop + mobile; screenshots internal only).
   huge diagrams/documents/feeds with a split message;
   white-box/black-box verification and push still gated on
   Abhishek's approval.
+
+- **Phase 13 P13-CAPABILITY (2026-12-13, branch `p13-capability`,
+  base `0e00e50c`):** capability daily-driver gaps outside
+  office/automation, no-AI first: files sort (newest/oldest/name/
+  largest/smallest, cursor newest-only, other sorts offset);
+  research-job search by question + delete (job + ledger,
+  owner-scoped, confirm in UI); email draft Copy (fresh draft,
+  never sent, threading dropped, sent-draft copy allowed);
+  calendar search shows next occurrence (last when finished),
+  ordered by it; memory edit in place in Settings + PUT defense
+  scan (secret 422, PII redacted, blank 422). Routes 1,300 ->
+  1,302 (rows + drift pin in-batch). Verified: new 6/6
+  failing-first, related 13 + 14 + 22 passed, frontend 155/155,
+  slop 0 FAIL/1 WARN. Counts 729/4/0, i18n held, flagged
+  untouched, local only, coordinator merges. Leftovers: diagram
+  save-as-new (no persisted entity), research search
+  question-only, no name-descending sort, memory edit keeps
+  kind/scope.
