@@ -123,7 +123,10 @@ def test_chalk_backgrounds_lazy_and_optional():
     assert '"welcomeArt"' in backend and '"god-shri-ram"' in backend
     assert '"default": "scene-lotus-dawn"' in backend
     picker = _read("features/settings/artwork_section.js")
-    assert "artwork_scenes" in picker and "artwork_devotional" in picker
+    # P11-UI4: plain group labels — the artwork_* i18n keys were never
+    # in the catalogue and rendered as raw key names.
+    assert "group('scene', 'Scenes')" in picker
+    assert "group('devotional', 'Devotional')" in picker
     assert 'loading="lazy"' in picker
 
 def test_paper_theme_matches_chalk_artwork():

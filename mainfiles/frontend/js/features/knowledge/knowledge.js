@@ -174,11 +174,11 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="knPinned" class="kn-mem-list"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-magnifying-glass"></i> Retrieve documents</h3>
+        <h3><i class="fa-solid fa-magnifying-glass"></i> Ask your documents</h3>
         <p class="settings-hint">Searches your documents by meaning and by exact words, with citations.</p>
         <div class="kn-mem-controls">
-          <input type="text" id="knRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about your documents…" aria-label="Retrieve documents query">
-          <button class="btn-secondary" id="knRetrieveBtn">Retrieve</button>
+          <input type="text" id="knRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about your documents…" aria-label="Ask your documents">
+          <button class="btn-secondary" id="knRetrieveBtn">Search documents</button>
         </div>
         <div id="knRetrieveResults" class="kn-mem-list"></div>
       </section>
@@ -188,10 +188,10 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe"></i> Add from URL</h3>
-        <p class="settings-hint">Ingest a public web page. Private addresses and redirects are refused.</p>
+        <p class="settings-hint">Add a public web page to your knowledge. Private addresses are refused.</p>
         <form class="kn-mem-controls" id="knIngestForm">
-          <input type="url" id="knIngestUrl" class="provider-key-input flex-1" placeholder="https://example.com/article" aria-label="URL to ingest" required>
-          <button type="submit" class="btn-secondary" id="knIngestBtn">Ingest page</button>
+          <input type="url" id="knIngestUrl" class="provider-key-input flex-1" placeholder="https://example.com/article" aria-label="Web page address to add" required>
+          <button type="submit" class="btn-secondary" id="knIngestBtn">Add page</button>
         </form>
         <div id="knIngestStatus" class="settings-hint" role="status"></div>
       </section>
@@ -2221,10 +2221,10 @@ function wirePageIngestion(bodyEl) {
       if (!form.isConnected) return;
       if (input.value.trim() === url) input.value = '';
       updateDraft();
-      status.textContent = `Ingested ${data.filename} (${data.chunks_indexed} chunks).`;
+      status.textContent = `Added ${data.filename} to your knowledge.`;
       loadGraph(bodyEl);
     } catch (err) {
-      if (form.isConnected) status.textContent = `Ingest failed: ${err?.message || String(err)}`;
+      if (form.isConnected) status.textContent = `Could not add that page: ${err?.message || String(err)}`;
     } finally {
       button.disabled = false;
       form.removeAttribute('data-workspace-pending-action');

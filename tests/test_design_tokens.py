@@ -299,7 +299,7 @@ def test_border_radius_outside_token_blocks_is_token_or_pinned():
 # tokens hold their clamp values verbatim.
 TYPE_SCALE = {
     "--text-micro": "9px",
-    "--text-label": "10px",
+    "--text-label": "11px",  # P11-UI4 comfort floor
     "--text-xs": "11px",
     "--text-meta": "12px",
     "--text-sm": "13px",

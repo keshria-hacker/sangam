@@ -39,7 +39,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body data-code-theme="github-dark">
-<a href="#messages" class="skip-link" data-i18n="skip_to_conversation">Skip to conversation</a>
+<a href="#messages" class="skip-link" inert data-i18n="skip_to_conversation">Skip to conversation</a>
 
 <!-- ============ FILE:// PROTOCOL DETECTION ============ -->
 <script>
@@ -65,7 +65,7 @@ if (location.protocol === 'file:') {
 </script>
 
 <!-- ============ MOBILE TOPBAR ============ -->
-<header class="mobile-topbar">
+<header class="mobile-topbar" inert>
   <button class="icon-btn" id="mobileSidebarToggle" aria-label="Open menu" data-i18n-aria="open_menu" aria-controls="sidebar" aria-expanded="false">
     <i class="fa-solid fa-bars" aria-hidden="true"></i>
   </button>
@@ -90,7 +90,7 @@ if (location.protocol === 'file:') {
 
 <div id="offlineBanner" class="offline-banner" role="status" hidden data-i18n="offline_banner">You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
 
-<div class="app-shell">
+<div class="app-shell" inert>
 
   <!-- ============ SIDEBAR ============ -->
   <aside class="sidebar" id="sidebar">

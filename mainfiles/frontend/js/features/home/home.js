@@ -20,19 +20,23 @@ console.log('[Module] home.js loaded');
 // Home
 // ---------------------------------------------------------------------------
 
+// P11-UI4: everyday starts first (plain language, works without AI
+// where possible). The old list led with Code agent / Design
+// prototypes / Agent teams and duplicated cards from "Everything in
+// Sangam" below; developer starts live there, one scroll deeper.
 const SUGGESTED_STARTS = [
   { id: 'new-chat', tool: null, icon: 'fa-message', title: 'New chat',
     desc: 'Ask anything — a fresh conversation.', feature: null },
-  { id: 'code', tool: 'code', icon: 'fa-code', title: 'Code agent',
-    desc: 'Build, fix, and refactor code with an agent.', feature: null },
-  { id: 'design', tool: 'create', sub: ['data-createsub', 'design'], icon: 'fa-palette', title: 'Design',
-    desc: 'Generate web prototypes with live preview.', feature: null },
-  { id: 'images', tool: 'create', sub: ['data-createsub', 'image'], icon: 'fa-image', title: 'Image',
-    desc: 'Create images from text prompts.', feature: 'image_gen' },
-  { id: 'teams', tool: 'agents', sub: ['data-agentsub', 'teams'], icon: 'fa-users', title: 'Agent teams',
-    desc: 'Run parallel specialist agents on a task.', feature: 'multi_agent' },
-  { id: 'learn', tool: 'knowledge', section: 'study', icon: 'fa-graduation-cap', title: 'Learn',
-    desc: 'Interactive lessons with an AI tutor.', feature: 'learning' },
+  { id: 'document', tool: 'create.documents', icon: 'fa-file-lines', title: 'Write a document',
+    desc: 'Letters, notes and pages; export PDF or Word. No AI needed.', feature: null },
+  { id: 'spreadsheet', tool: 'create.documents', icon: 'fa-table-cells', title: 'Spreadsheet',
+    desc: 'Rows and numbers, like a monthly budget. No AI needed.', feature: null },
+  { id: 'poster', tool: 'create.poster', icon: 'fa-image', title: 'Make a poster',
+    desc: 'Festival, birthday or sale poster by hand. No AI needed.', feature: null },
+  { id: 'calendar', tool: 'work.calendar', icon: 'fa-calendar-days', title: 'Calendar',
+    desc: 'Events and reminders in your own time zone.', feature: null },
+  { id: 'email', tool: 'work.email', icon: 'fa-envelope', title: 'Email',
+    desc: 'Inbox and drafts. Sending always asks first.', feature: null },
 ];
 
 function timeAgo(ts) {

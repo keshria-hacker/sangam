@@ -98,7 +98,7 @@ const CUSTOM_SECTIONS = [
   { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
     description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
     terms: 'background artwork chalk scene lotus diya temple devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper theme' },
-  { id: 'model-catalog', category: 'models', label: 'Model catalog', render: renderModelCatalogSection,
+  { id: 'model-catalog', category: 'models', label: 'Model catalogue', render: renderModelCatalogSection,
     description: 'Browse connected providers and model capabilities.',
     terms: 'models catalog browse capabilities search available providers' },
   { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,

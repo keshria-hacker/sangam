@@ -24,7 +24,7 @@ export async function renderModelsWorkspace(body) {
       <div class="artifact-pages">
         <label>Search models <input class="provider-key-input" type="search"></label>
         <label>Provider <select class="provider-key-input"><option value="">All providers</option></select></label>
-        <button type="button" class="btn-secondary" data-refresh>Refresh catalog</button>
+        <button type="button" class="btn-secondary" data-refresh>Refresh catalogue</button>
       </div>
       <p role="status"></p>
       <ul aria-label="Available models"></ul>

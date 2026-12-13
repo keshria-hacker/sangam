@@ -19,15 +19,15 @@ export const ARTWORK = [
   { id: "scene-banyan", group: "scene", label: "Banyan tree", focal: [50, 50], widths: [320, 768, 1280, 1920] },
   { id: "scene-marigold-bells", group: "scene", label: "Marigold & bells", focal: [50, 50], widths: [320, 768, 1280, 1920] },
   { id: "scene-yamuna-flute", group: "scene", label: "Yamuna & flute", focal: [50, 55], widths: [320, 768, 1280, 1920] },
-  { id: "god-hanuman", group: "devotional", label: "Sri Hanuman", focal: [50, 45], widths: [320, 768, 1280, 1920] },
+  { id: "god-hanuman", group: "devotional", label: "Sri Hanuman", focal: [45, 58], widths: [320, 768, 1280, 1920] },
   { id: "god-kali", group: "devotional", label: "Maa Kali", focal: [50, 40], widths: [320, 768, 1280] },
-  { id: "god-saraswati", group: "devotional", label: "Maa Saraswati", focal: [50, 40], widths: [320, 768, 1280] },
-  { id: "god-shri-ram", group: "devotional", label: "Sri Ram", focal: [50, 40], widths: [320, 768, 1280] },
-  { id: "god-vishnu", group: "devotional", label: "Vishnu Bhagawan", focal: [50, 40], widths: [320, 768, 1280] },
-  { id: "god-shiv", group: "devotional", label: "Shiv ji", focal: [50, 40], widths: [320, 768, 1280] },
-  { id: "god-ganesh", group: "devotional", label: "Ganesh ji", focal: [50, 40], widths: [320, 768, 1280] },
-  { id: "god-durga", group: "devotional", label: "Maa Durga", focal: [50, 40], widths: [320, 768, 1280] },
-  { id: "god-lakshmi", group: "devotional", label: "Maa Lakshmi", focal: [50, 40], widths: [320, 768, 1280] },
+  { id: "god-saraswati", group: "devotional", label: "Maa Saraswati", focal: [55, 55], widths: [320, 768, 1280] },
+  { id: "god-shri-ram", group: "devotional", label: "Sri Ram", focal: [68, 62], widths: [320, 768, 1280] },
+  { id: "god-vishnu", group: "devotional", label: "Vishnu Bhagawan", focal: [42, 66], widths: [320, 768, 1280] },
+  { id: "god-shiv", group: "devotional", label: "Shiv ji", focal: [62, 64], widths: [320, 768, 1280] },
+  { id: "god-ganesh", group: "devotional", label: "Ganesh ji", focal: [58, 66], widths: [320, 768, 1280] },
+  { id: "god-durga", group: "devotional", label: "Maa Durga", focal: [62, 66], widths: [320, 768, 1280] },
+  { id: "god-lakshmi", group: "devotional", label: "Maa Lakshmi", focal: [55, 68], widths: [320, 768, 1280] },
 ];
 
 export const DEFAULT_BACKGROUND = 'scene-lotus-dawn';
@@ -36,9 +36,14 @@ export function artworkById(id) {
   return ARTWORK.find((a) => a.id === id) || null;
 }
 
-/** Variant URL for a display width (responsive, no distortion). */
+/** Variant URL for a display width (responsive, no distortion).
+ * Clamped to a variant that exists: the welcome heart has no 320px
+ * file, and asking for one shipped broken poster thumbnails
+ * (P11-UI4). Unknown ids pass through unchanged. */
 export function artworkUrl(id, width) {
-  return `assets/welcome/${id}-${width}.webp`;
+  const widths = artworkById(id)?.widths || [];
+  const chosen = widths.find((w) => w >= width) || widths[widths.length - 1] || width;
+  return `assets/welcome/${id}-${chosen}.webp`;
 }
 
 export function artworkSrcset(id, widths) {

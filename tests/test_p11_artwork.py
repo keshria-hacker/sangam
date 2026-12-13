@@ -47,7 +47,9 @@ def test_new_devotional_entries_in_manifest():
         _id, group, got_label, fx, fy, widths = entries[art_id]
         assert group == "devotional"
         assert got_label == label
-        assert (int(fx), int(fy)) == (50, 40)  # subject kept in cover crop
+        # P11-UI4 eyeballed focal points (subjects sit low in the
+        # portrait paintings); exact values pinned in test_p11_ui_round4.
+        assert int(fy) >= 60, (art_id, fx, fy)
         # Source is 1376px wide, so 1920 is skipped exactly like Maa Kali.
         assert [int(w) for w in widths.split(",")] == [320, 768, 1280]
     devotional = [e[0] for e in _manifest_entries() if e[1] == "devotional"]

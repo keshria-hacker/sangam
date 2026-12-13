@@ -1207,7 +1207,7 @@ async function openCanvas(bodyEl, workflowId) {
     const subgraphNames = Object.keys(def.subgraphs || {});
     box.innerHTML = `
       <div class="wf-canvas-head">
-        <strong>${escapeHtml(wf.name)}</strong> <span class="settings-hint">v${wf.version || 1} · drag nodes to move; drag from a node's right port onto another node to connect; shift-click to multi-select for grouping.</span>
+        <strong>${escapeHtml(wf.name)}</strong> <span class="settings-hint">Version ${wf.version || 1} · drag steps to move them; drag from a step's right dot onto another step to connect them.</span>
         <div class="kn-mem-controls">
           <label>Starts <select id="wfCanvasTrigger" class="provider-key-input" aria-label="How this automation starts">
             ${[['manual', 'When I run it'], ['daily@09:00', 'Every day at 9:00'], ['hourly', 'Every hour'], ['event:email', 'When new email arrives'], ['event:calendar', "When today's calendar changes"], ['event:file', 'When a file changes'], ['event:chat', 'When I send a chat message']]
@@ -1215,7 +1215,7 @@ async function openCanvas(bodyEl, workflowId) {
             ${wf.trigger && !['manual', 'daily@09:00', 'hourly', 'event:email', 'event:calendar', 'event:file', 'event:chat'].includes(wf.trigger)
               ? `<option value="${escapeHtml(wf.trigger)}" selected>${escapeHtml(wf.trigger)}</option>` : ''}
           </select></label>
-          <span class="settings-hint">Webhook and form starts are always available for this automation.</span>
+          <span class="settings-hint">This automation can also start from a form or a web link (webhook).</span>
         </div>
         ${paletteHtml()}
         <div class="kn-mem-controls">
