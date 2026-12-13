@@ -411,11 +411,11 @@ def test_image_provider_download_same_origin_local_allowed(monkeypatch):
         def __exit__(self, *exc):
             return False
 
-        def stream(self, method, url, **kwargs):
+        def stream(self, _method, url, **_kwargs):
             assert url == "http://127.0.0.1:7865/img.png"
             return Resp()
 
-    monkeypatch.setattr(engines, "sync_client", lambda **kw: Client())
+    monkeypatch.setattr(engines, "sync_client", lambda **_kw: Client())
     data, mime = engines._download_provider_image(
         "http://127.0.0.1:7865/img.png", "http://127.0.0.1:7865")
     assert (data, mime) == (b"png-bytes", "image/png")

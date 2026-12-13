@@ -98,6 +98,7 @@ def _seed(path: Path) -> None:
 
 
 def _ensure(path: Path) -> None:
+    from backend import database
     from backend.database import ensure_perf_indexes
     from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -109,7 +110,14 @@ def _ensure(path: Path) -> None:
         finally:
             await engine.dispose()
 
-    asyncio.run(run())
+    # ensure_perf_indexes also verifies chat FTS on this throwaway DB
+    # and flips the process-global ready flag; restore it so later
+    # tests on other databases do not search a missing messages_fts.
+    chat_ready = database._fts_ready["chat"]
+    try:
+        asyncio.run(run())
+    finally:
+        database._set_chat_fts_ready(chat_ready)
 
 
 def _names(path: Path) -> set[str]:
@@ -411,4 +419,5 @@ def test_endpoints_with_opt_in_fts_and_folder_counts(tmp_path, monkeypatch):
     finally:
         database._set_files_fts_ready(False)
         database._set_email_fts_ready(False)
+        database._set_chat_fts_ready(False)
         reset_engine_for_testing()

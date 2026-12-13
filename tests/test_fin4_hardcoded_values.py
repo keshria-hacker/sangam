@@ -120,7 +120,10 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # P14-OFFICE slide-table (+3 at the slides block) shifted every range
 # after line 311; each range verified as the same brace span / swatch
 # block at its new lines. Hex total still 138, rgba total still 95.
-TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (387, 392), (462, 467), (1696, 1704), (1886, 1903), (5149, 5149)]
+# P15 milestone re-base: P15-OFFICE review-changes CSS (+16 token-only
+# lines at 4177) shifted the OLED token line and every waived literal /
+# scrim after it by +16; values identical, hex/rgba totals unchanged.
+TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (387, 392), (462, 467), (1696, 1704), (1886, 1903), (5165, 5165)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -195,7 +198,7 @@ def _contrast(a, b):
 # P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
-WAIVED_HEX = [  # P14 milestone: same 11 literals, line shifts only (+4 UI7, +7 past slides)
+WAIVED_HEX = [  # P15 milestone: same 11 literals; preview/QR +16 (P15-OFFICE CSS)
     (721, "#fff"),    # D-FIN-4-4 gallery overlay glyph
     (1739, "#fff"),   # D-FIN-4-1 diagram canvas
     (1739, "#222"),   # D-FIN-4-1 diagram text
@@ -204,9 +207,9 @@ WAIVED_HEX = [  # P14 milestone: same 11 literals, line shifts only (+4 UI7, +7 
     (1748, "#556781"),  # D-FIN-4-1 diagram strokes
     (1749, "#556781"),  # D-FIN-4-1 diagram edge strokes
     (1750, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4236, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4237, "#fff"),   # D-FIN-4-2 React preview frame
-    (4729, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (4252, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4253, "#fff"),   # D-FIN-4-2 React preview frame
+    (4745, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -265,7 +268,7 @@ def test_no_hex_outside_token_blocks_except_waived():
 # 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
 # P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
-WAIVED_SCRIMS = [  # P14 milestone: same 9 scrims, line shifts only (+4 UI7, +7 past slides)
+WAIVED_SCRIMS = [  # P15 milestone: same 9 scrims; slide-present +16 (P15-OFFICE CSS)
     (717, "rgba(0,0,0,.6)"),    # gallery gradient
     (721, "rgba(0,0,0,.5)"),    # gallery icon button
     (1041, "rgba(10,10,12,.6)"),  # sidebar scrim
@@ -274,7 +277,7 @@ WAIVED_SCRIMS = [  # P14 milestone: same 9 scrims, line shifts only (+4 UI7, +7 
     (2950, "rgba(10,10,12,.6)"),  # modal overlay
     (3091, "rgba(10,10,12,.6)"),  # confirm overlay
     (3101, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (4227, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
+    (4243, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 
@@ -352,5 +355,5 @@ def test_card_radius_split_distribution_is_pinned():
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
     text = CSS.read_text()
-    assert text.count("var(--radius-10)") == 25  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1
+    assert text.count("var(--radius-10)") == 26  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card
     assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces

@@ -107,16 +107,18 @@ async def test_llm_node_without_db_errors_cleanly():
 async def test_crawl_same_host_only(monkeypatch):
     import httpx
 
-    # The SSRF guard resolves DNS; example.com must not need real DNS here
-    # (the guard itself is covered by Phase 2 tests).
-    from backend import ingest_url
-
-    monkeypatch.setattr(ingest_url, "validate_url", lambda _url: "example.com")
+    # P15-STRESS: the guard resolves once and pins the connection to a
+    # validated IP, so fake DNS to a public address and key pages by
+    # path (the transport URL now carries the pinned IP; Host carries
+    # example.com). Pinning itself is covered by test_p15_stress.py.
+    monkeypatch.setattr(
+        "backend.ingest_url.socket.getaddrinfo",
+        lambda *_a, **_k: [(2, None, None, None, ("93.184.216.34", 0))])
 
     pages = {
-        "https://example.com/": "<html><body><a href='/page2'>two</a>"
-                                "<a href='https://other.com/x'>offsite</a>Home text</body></html>",
-        "https://example.com/page2": "<html><body>Page two text</body></html>",
+        "/": "<html><body><a href='/page2'>two</a>"
+             "<a href='https://other.com/x'>offsite</a>Home text</body></html>",
+        "/page2": "<html><body>Page two text</body></html>",
     }
 
     class FakeResp:
@@ -138,11 +140,15 @@ async def test_crawl_same_host_only(monkeypatch):
             return False
 
         async def get(self, url, **_k):
-            return FakeResp(pages[url])
+            from urllib.parse import urlparse
+
+            return FakeResp(pages[urlparse(url).path or "/"])
 
         # P9-BACKEND: capped fetches stream (client.stream + aiter_bytes).
         def stream(self, _method, url, **_k):
-            resp = FakeResp(pages[url])
+            from urllib.parse import urlparse
+
+            resp = FakeResp(pages[urlparse(url).path or "/"])
 
             class _Stream:
                 async def __aenter__(self):

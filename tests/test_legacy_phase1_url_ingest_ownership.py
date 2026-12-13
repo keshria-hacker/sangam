@@ -212,7 +212,11 @@ def _fake_http(monkeypatch, body=b"<html><body>DEDUP-PAGE-TEXT</body></html>"):
             return _Stream()
 
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
-    monkeypatch.setattr("backend.ingest_url.validate_url", lambda _url: "example.com")
+    # P15-STRESS: resolve-once + pinned connection; fake public DNS
+    # (pinning itself is covered by test_p15_stress.py).
+    monkeypatch.setattr(
+        "backend.ingest_url.socket.getaddrinfo",
+        lambda *_a, **_k: [(2, None, None, None, ("93.184.216.34", 0))])
 
 
 def _fixture_server():
