@@ -597,6 +597,7 @@ export function renderChatHistory(filter) {
   }
   const cursor = useSearchResults ? historySearch.cursor : historyListCursor;
   if (status === 'ready' && cursor) appendHistoryPageControl(container, useSearchResults, cursor);
+  syncHistoryTabStops(container, focusedChat ? focusedChat.dataset.chatId : undefined);
   if (focusedChat && (focused === focusedChat || focused.matches('.chat-item-menu-btn'))) {
     const replacement = container.querySelector(`[data-chat-id="${CSS.escape(focusedChat.dataset.chatId)}"]`);
     const button = focused === focusedChat ? replacement : replacement?.querySelector('.chat-item-menu-btn');
@@ -801,6 +802,35 @@ function openHistoryFilters(trigger) {
   loadProjects();
 }
 
+// P12-UI5: a long history is ONE Tab stop, not two per row (100 rows
+// meant ~200 Tabs to cross the sidebar). Arrow keys move between rows,
+// ArrowRight reaches the row's menu button, ArrowLeft comes back.
+function syncHistoryTabStops(container, preferredChatId) {
+  const items = [...container.querySelectorAll('.chat-item')];
+  if (!items.length) return;
+  let activeIndex = items.findIndex((item) => item.dataset.chatId === preferredChatId);
+  if (activeIndex < 0) activeIndex = items.findIndex((item) => item.classList.contains('active'));
+  if (activeIndex < 0) activeIndex = 0;
+  items.forEach((item, index) => {
+    item.tabIndex = index === activeIndex ? 0 : -1;
+  });
+}
+
+function moveHistoryFocus(item, key) {
+  const container = elements.chatHistory;
+  const items = [...container.querySelectorAll('.chat-item')];
+  const index = items.indexOf(item);
+  if (index < 0) return;
+  const target = key === 'ArrowDown' ? items[index + 1]
+    : key === 'ArrowUp' ? items[index - 1]
+    : key === 'Home' ? items[0]
+    : key === 'End' ? items.at(-1)
+    : null;
+  if (!target) return;
+  items.forEach((entry) => { entry.tabIndex = entry === target ? 0 : -1; });
+  target.focus();
+}
+
 function buildChatItem(chat, isPinned) {
   var item = document.createElement('div');
   item.className = 'chat-item' + (chat.id === getActiveChatId() ? ' active' : '') + (isPinned ? ' pinned' : '');
@@ -822,10 +852,28 @@ function buildChatItem(chat, isPinned) {
     '<span>' + escapeHtml(chat.title) + '</span>',
     summaryHtml,
     '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack"></i></span>',
-    '<button type="button" class="chat-item-menu-btn" title="More actions" aria-label="More actions"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
+    '<button type="button" class="chat-item-menu-btn" tabindex="-1" title="More actions" aria-label="More actions"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
   ].join('');
 
   var openHandler = function(e) {
+    if (e.type === 'keydown' && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
+        && !e.target.closest('.chat-item-menu-btn')) {
+      e.preventDefault();
+      moveHistoryFocus(item, e.key);
+      return;
+    }
+    if (e.type === 'keydown' && e.key === 'ArrowRight'
+        && !e.target.closest('.chat-item-menu-btn')) {
+      e.preventDefault();
+      item.querySelector('.chat-item-menu-btn')?.focus();
+      return;
+    }
+    if (e.type === 'keydown' && e.key === 'ArrowLeft'
+        && e.target.closest('.chat-item-menu-btn')) {
+      e.preventDefault();
+      item.focus();
+      return;
+    }
     if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
     if (e.target.closest('.chat-item-menu-btn')) {
       e.stopPropagation();
