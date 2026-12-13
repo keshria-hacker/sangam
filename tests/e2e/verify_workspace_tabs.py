@@ -10024,7 +10024,7 @@ def verify_knowledge_state(page, url):
     # REF-6: ingestion lives in the Files tab, fact extraction in Tools.
     a.locator('[data-knsection="files"]').click()
     ingest = a.locator('#knIngestForm')
-    url_field = ingest.get_by_role('textbox', name='URL to ingest')
+    url_field = ingest.get_by_role('textbox', name='Web page address to add')
     url_field.fill('https://example.com/first')
     expect(ingest).to_have_attribute('data-workspace-draft', 'true')
     url_field.press('Enter')
@@ -10041,7 +10041,7 @@ def verify_knowledge_state(page, url):
         {'url': 'https://example.com/first'}, {'text': 'Fixture research text'},
     ]
     page.evaluate("knowledgeWrites[0].resolve(new Response(JSON.stringify({filename:'First page',chunks_indexed:2})))")
-    expect(a.locator('#knIngestStatus')).to_have_text('Ingested First page (2 chunks).')
+    expect(a.locator('#knIngestStatus')).to_have_text('Added First page to your knowledge.')
     # REF-6: to_have_value needs the input visible — back to the Files tab.
     a.locator('[data-knsection="files"]').click()
     expect(url_field).to_have_value('https://example.com/latest')
@@ -15736,8 +15736,18 @@ def verify_accessibility_audit(page, url):
     # screen-reader pass stays BLOCKED (out of reach here) and is not
     # claimed by this check.
     shell = url.rsplit('/', 1)[0] + '/index.html'
+    def dismiss_auth():
+        # P11-UI4: the welcome/login overlay is truly modal (inert shell)
+        # until sign-in completes; this audit walks the signed-in shell,
+        # so simulate that completion exactly as hideAuthOverlay does.
+        page.evaluate('''() => {
+          document.getElementById('authOverlay')?.classList.add('hidden');
+          document.querySelectorAll('.app-shell, .mobile-topbar, .skip-link')
+            .forEach((el) => el.removeAttribute('inert'));
+        }''')
     page.goto(shell)
     page.wait_for_timeout(2500)
+    dismiss_auth()
     audit = page.evaluate('''() => {
       const out = {unnamed: [], dialogs: [], ariaRefsBroken: [], smallTargets: [],
         h1: 0, headingSkips: [], liveRegions: [], positiveTabindex: 0,
@@ -15846,6 +15856,7 @@ def verify_accessibility_audit(page, url):
     # navigation starting point at the handle instead).
     page.goto(shell)
     page.wait_for_timeout(1500)
+    dismiss_auth()
     page.keyboard.press('Tab')
     seen, reached_send, first_label = [], False, None
     for _ in range(80):
@@ -15885,6 +15896,7 @@ def verify_accessibility_audit(page, url):
         page.set_viewport_size({'width': width, 'height': 900})
         page.goto(shell)
         page.wait_for_timeout(1500)
+        dismiss_auth()
         overflow = page.evaluate('() => document.documentElement.scrollWidth - document.documentElement.clientWidth')
         assert overflow == 0, (width, overflow)
         print(f'PASS: no horizontal overflow at {width}px viewport')

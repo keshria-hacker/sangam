@@ -155,16 +155,16 @@ def test_starter_layouts_cover_the_asked_kinds():
     for kind in kinds:
         design = starter_layout_design(kind, "instagram-portrait")
         assert (design["width"], design["height"]) == (1080, 1350)
-        assert any(l["type"] == "text" and l["text"].strip()
-                   for l in design["layers"]), kind
+        assert any(layer["type"] == "text" and layer["text"].strip()
+                   for layer in design["layers"]), kind
         for layer in design["layers"]:
             assert -design["width"] <= layer["x"] <= design["width"]
     # Festival + birthday greetings carry chalk artwork.
     for kind in ("festival", "birthday"):
         design = starter_layout_design(kind, "instagram-square")
-        assert any(l["type"] == "image"
-                   and l["source"]["kind"] == "artwork"
-                   for l in design["layers"]), kind
+        assert any(layer["type"] == "image"
+                   and layer["source"]["kind"] == "artwork"
+                   for layer in design["layers"]), kind
     # Layouts adapt to a wide preset too.
     wide = starter_layout_design("sale", "facebook-post")
     assert (wide["width"], wide["height"]) == (1200, 630)
@@ -181,7 +181,7 @@ def test_starter_layout_text_overrides_and_errors():
     design = starter_layout_design(
         "birthday", "instagram-square",
         texts={"Title": "Happy birthday, Asha!"})
-    titles = [l["text"] for l in design["layers"] if l["name"] == "Title"]
+    titles = [layer["text"] for layer in design["layers"] if layer["name"] == "Title"]
     assert titles == ["Happy birthday, Asha!"]
     with pytest.raises(PosterDesignError):
         starter_layout_design("nope", "instagram-square")
@@ -197,7 +197,7 @@ def test_starter_layout_text_overrides_and_errors():
         "texts": {"Title": "Happy Diwali"}}))
     parsed = parse_poster_content(content)
     assert (parsed["width"], parsed["height"]) == (1080, 1920)
-    assert any(l.get("text") == "Happy Diwali" for l in parsed["layers"])
+    assert any(layer.get("text") == "Happy Diwali" for layer in parsed["layers"])
     assert canonical_poster_content(content) == content
 
 

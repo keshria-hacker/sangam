@@ -6189,3 +6189,91 @@ internal only).
   tests hang in-section (standalone-green, recorded above);
   white-box/black-box verification and push still gated on
   Abhishek's approval.
+
+## Phase 11 — MILESTONE verification + COMPLETE (2026-12-13; branch `p11/milestone`, base `394c39a4`)
+
+All 8 Phase 11 batches merged (records in `docs/planning/phase11/`):
+P11-ART `e8e06d26` (Shiv/Ganesh/Durga/Lakshmi/Vishnu chalk artwork;
+19 manifest images, 64 responsive variants, empty scenes stay the
+default, Devotional secondary + lazy), P11-PALETTE `2e8b690f` (grouped
+searchable calm automation palette, 45 catalogue entries = 44 builder
+steps + Subgraph, keyboard, drag-to-canvas, recents), P11-OFFICE
+`da35218b` (sheet charts/freeze/sort/filter/print/templates, slide
+layouts/artwork/handout, document templates), P11-DESIGN `3dd8df8e`
+(poster vendored fonts in PNG/JPG, wrap/line-spacing,
+festival/birthday/sale/minimal layouts, 3x + JPG export, agent layout
+shortcut), P11-STRESS-DOCS `70065cdf` (poster/sheet/export hangs,
+corruption, injection fixed failing-first; docs accuracy),
+P11-AUTO-AGENT `d5a17ca9` (timeout/partial-failure honesty,
+idempotency, trigger fingerprints, agent repair + approval audit),
+P11-PERF `3be0e13d` (DB connection pooling, lazy highlight.js,
+first-load -8.9%), P11-UI4 `394c39a4` (UI perfection round 4, 6 P1 +
+8 P2 fixed, God picker/framing eyeballed).
+
+Behaviour changes to know: XLSX import now refuses honestly (>20
+sheets or filled cells past the caps) instead of importing a subset;
+sparse-sheet rectangle exports refuse past 250,000 cells and point at
+Excel; automation runs that complete only via continue-on-error/error
+branches finalize as `succeeded_with_errors` (not plain `succeeded`);
+file-backed SQLite uses connection pooling (`pool_size=5,
+max_overflow=10`) with kill switch `SANGAM_DB_POOL=0` (also
+off/null/false/no) restoring NullPool; first-load text wire is
+462,045 B gzipped, pinned under a 480,000 B budget (highlight.js lazy);
+welcome/login overlay is truly modal (`inert` shell until sign-in).
+
+Full isolated suite reconciled in sections: 411 collectable test
+files dealt interleaved into 12 sections (sg0654/sg0655 browser-live
+5 files standalone, 48 passed; section 9 first attempt discarded as
+/dev/shm disk-full-invalid — 68 failed/12 errors all `database or
+disk is full` — and re-run split in two halves, 442+247 passed).
+Raw total **6,315 passed / 20 failed / 112 skipped = 6,447**, exactly
+the collect-only count. Every failing file re-run standalone: **12
+split-run artifacts proven** (mock-provider registry family: p7-11,
+p3-68 x2, p3-28, p7-9, advisor, ref11 x2, sg0139 x3; skill-discovery
+ordering p3-37 — all 8 files pass alone). **8 genuine failures, all
+fixed** in P11-FIX `4c74423e` (fin4 pins re-based measured: preview
+4198/4199, QR 4691, OLED token line 5103, slide-present scrim 4189,
+--radius-10 sites 24; chart-SVG design-slop waiver for the
+self-contained exported drawing; ruff clean in p11 test files) and
+delta-verified (56 passed across the 7 affected files). Tabs harness
+genuine follow-ups fixed in P11-FIX-2 `07c80a8e` (simulate completed
+sign-in for the modal inert shell in the a11y audit) and P11-FIX-3
+`22b6e6c0` (locators follow P11-UI4 plain Knowledge names).
+**Effective reconciled suite: 6,335 passed-equivalent / 0 genuine
+failures remaining / 112 skipped.** No single green full-suite run is
+claimed.
+
+Browser/API milestone checks: app smoke **154 PASS / 0 FAIL /
+1 SKIP**, workspace tabs **368 PASS** (exit 0), design-slop
+**0 FAIL / 1 WARN** (SLOP-07 deliberate), gates green (slop,
+`--check-arch`, frontend modules, test-anatomy, skill index/checks,
+ruff `tests/` zero, gate test files in delta), fresh-DB walkthrough
+**32/32 PASS**, frontend **155/155 parse + link**, data-filled
+Chromium sweep **13/13 desktop + 8/8 mobile, 0 page errors, 0 API
+5xx** (screenshots internal only), palette probe 5/5, poster probe
+4/4.
+
+- **Phase 11 COMPLETE (2026-12-13)**: God artwork depth, calm grouped
+  palette, office depth (charts/freeze/sort/filter/print/templates,
+  slide layouts/handout, document templates), poster depth (real
+  fonts, layouts, 3x/JPG), stress/docs hardening, automation/agent
+  reliability, measured performance (pooling health 10.93->1.83 ms,
+  first-load 507,125 -> 462,045 B gz), UI round 4. Counts
+  **729/4/0** verified unchanged in FEATURE_TRACEABILITY.json; the 4
+  Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676); i18n
+  expansion held by owner; flagged decisions (voice
+  cloning/FaceSwap/own-app analytics/OS tweaking) untouched; local
+  only, no push; coordinator merges. Final shape measured: 1,300
+  `/api` routes, 110 route modules, 180 tables, Alembic 61, 155
+  frontend JS, 413 test files (411 collectable), 29 feature tabs,
+  Work 11, Create 10, Knowledge 12, Library 5, Settings 12x33, 133
+  schema settings, 62 agent tools, 44 automation step types (45-entry
+  catalogue), 19 artwork images / 64 variants. Honest leftovers:
+  live legs unexercised (real providers/phone/mailbox/engines, no
+  keys/device); poster Indian-script raster text still depends on a
+  system font (latin-subset vendored faces); chart series
+  single-series, XLSX chart import best-effort, filter view-only;
+  cancel/pause take effect at node boundaries; i18n catalogue and
+  Font Awesome remain first-load weight (held/risky, recorded);
+  white-box/black-box verification and push still gated on
+  Abhishek's approval.
