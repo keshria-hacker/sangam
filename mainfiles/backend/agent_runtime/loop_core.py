@@ -225,22 +225,42 @@ class LoopCore:
         so a corrupt argument string can never be planned into an
         execution.
         """
+        # P17-AUTO-AGENT: planning is ordering-only and must never
+        # crash the turn on weak-provider garbage (non-object args,
+        # non-list reads, unhashable ids, non-call entries) — coerce
+        # each field defensively; the loop's own validation still
+        # decides what may execute.
+        def _text(value: Any) -> str:
+            return value if isinstance(value, str) else (
+                str(value) if isinstance(value, (int, float)) else "")
+
+        def _reads(value: Any) -> list[str]:
+            if isinstance(value, (list, tuple)):
+                return [_text(r) for r in value if _text(r)]
+            return []
+
         out: list[PlannedCall] = []
         for raw in calls or []:
             if isinstance(raw, PlannedCall):
                 out.append(raw)
             elif isinstance(raw, dict):
+                fn = raw.get("function") or raw.get("function_call") or {}
+                if not isinstance(fn, dict):
+                    fn = {}
+                args = raw.get("args")
                 out.append(PlannedCall(
-                    id=str(raw.get("id", "")),
-                    name=str(raw.get("name", "")),
-                    args=dict(raw.get("args") or {}),
-                    reads=[str(r) for r in (raw.get("reads") or [])]))
+                    id=_text(raw.get("id", "")),
+                    name=_text(raw.get("name") or fn.get("name", "")),
+                    args=dict(args) if isinstance(args, dict) else {},
+                    reads=_reads(raw.get("reads"))))
             else:
-                fn = _field(raw, "function", {}) or {}
+                fn = _field(raw, "function", None) or _field(
+                    raw, "function_call", None) or {}
                 out.append(PlannedCall(
-                    id=str(_field(raw, "id", "")),
-                    name=str(_field(fn, "name", "")),
-                    reads=[str(r) for r in (_field(raw, "reads") or [])]))
+                    id=_text(_field(raw, "id", "")),
+                    name=_text(_field(fn, "name", "")
+                               or _field(raw, "name", "")),
+                    reads=_reads(_field(raw, "reads"))))
         return out
 
     # ------------------------------------------------------------- misc

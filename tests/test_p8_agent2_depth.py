@@ -307,6 +307,11 @@ def test_ask_user_timer_diary_loop():
                 assert resolve_approval(
                     step.approval_id, True, owner_id="user-1",
                     edited_instruction="blue")
+            elif step.kind == "approval_needed" and step.tool_name == "diary_write":
+                # P17-AUTO-AGENT: diary_write is ask-tier and now
+                # actually gates; approve it like any other write.
+                assert resolve_approval(
+                    step.approval_id, True, owner_id="user-1")
         return steps
 
     steps = asyncio.run(drive())

@@ -474,10 +474,14 @@ async def create_automation_handler(name: str, trigger: str, task: str,
             return {"error": error}
     if not (name or "").strip() or not (task or "").strip():
         return {"error": "name and task are required"}
+    # P17-AUTO-AGENT: an AI-drafted automation NEVER auto-activates,
+    # even when the model passes enabled=true — it is saved as a
+    # draft and the user turns it on (set_automation_enabled is the
+    # separate, separately-approved path).
     auto = Automation(
         id=f"auto-{uuid.uuid4().hex[:12]}", user_id=owner_id,
         name=name.strip()[:200], trigger=trigger, action=action,
-        config_json=json.dumps(config), enabled=bool(enabled),
+        config_json=json.dumps(config), enabled=False,
         created_at=datetime.now(UTC))
     auto.next_run = compute_next_run(
         trigger, None, tz_name=config_timezone(config))
@@ -485,9 +489,11 @@ async def create_automation_handler(name: str, trigger: str, task: str,
         db.add(auto)
         await db.commit()
     return {"ok": True, "automation": _automation_out(auto),
-            "note": ("Automation is on." if auto.enabled else
-                     "Saved as a draft (off). The user can turn it on in "
-                     "Work > Agents.")}
+            "note": ("Saved as a draft (off) — automations created "
+                     "by the agent never turn themselves on. The "
+                     "user can turn it on in Work > Agents."
+                     + (" (enabled=true was ignored.)" if enabled
+                        else ""))}
 
 
 create_automation_tool = ToolDefinition(
@@ -502,7 +508,7 @@ create_automation_tool = ToolDefinition(
         "action": {"type": "string", "enum": ["chat", "agent", "briefing"],
                    "default": "chat"},
         "enabled": {"type": "boolean", "default": False,
-                    "description": "Leave false for a draft"}},
+                    "description": "Ignored: agent-created automations are always saved off as drafts"}},
         "required": ["name", "trigger", "task"],
         "additionalProperties": False},
     handler=create_automation_handler, capabilities=["automations_write"],

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 17 — P17-AUTO-AGENT reliability hunt (2026-12-14; base `4be7255a`)
+
+- Failing-first fixes: agent automations that error or end without
+  an answer now record a failed run (never fake "completed", check
+  changes retry); empty model replies are honest errors, not the
+  answer "Done."; `diary_write` actually asks for approval
+  (ask-tier gate was bypassed by loop interception);
+  agent-created automations are always saved off as drafts
+  (`enabled=true` ignored); weak-provider tool-call shapes
+  (flat/function_call wrappers, dict/fenced/double-encoded
+  arguments, unhashable ids, garbage planner inputs) no longer
+  crash or burn the run; repeated identical refused/malformed/
+  intercepted calls trip loop detection; corrupt partial-rerun
+  history re-runs instead of crashing; boolean run caps are not a
+  cap of 1. Email still has no send tool. New tests 14, neighbours
+  green (2 scratch-disk artifacts proven standalone). Counts
+  729/4/0; i18n held; local only, no push.
+
 ### Phase 16 COMPLETE (2026-12-14)
 
 - Six batches merged locally: Tulsi at sandhya artwork (20 images /
