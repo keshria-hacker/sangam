@@ -16212,7 +16212,7 @@ def main():
             print('PASS: the new-tab picker supports keyboard navigation and deliberate focus transfer')
             # D-P4-A2-2 (F-P1-17): one tab per destination — the five Library
             # sections switch inside the single Library tab, never five tabs.
-            for section, text in [('templates', 'Prompt templates'), ('mcp', 'No servers added yet.'),
+            for section, text in [('templates', 'Prompt templates'), ('mcp', 'No tool servers added yet.'),
                                   ('extensions', 'No extensions match.'), ('skills', 'No skills registered.'),
                                   ('reference', 'MCP servers and AI patterns')]:
                 page.evaluate('(section) => tabs.openToolTab(`library.${section}`)', section)
@@ -16284,7 +16284,7 @@ def main():
                     await new Promise(resolve => setTimeout(resolve, 50));
                 } finally { window.fetch = original; }
             }''')
-            expect(page.locator('#race-a')).to_contain_text('No servers added yet.')
+            expect(page.locator('#race-a')).to_contain_text('No tool servers added yet.')
             expect(page.locator('#race-b')).to_contain_text('Prompt templates')
             page.locator('#race-a').evaluate('(el) => el.remove()')
             page.locator('#race-b').evaluate('(el) => el.remove()')
