@@ -1666,8 +1666,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             filename = files_panel.get_by_role('searchbox', name='Search files')
             filename.fill('files-workspace.txt')
             filename.press('Enter')
-            files_panel.get_by_text('Upload a file', exact=True).click()
-            upload_input = files_panel.get_by_label('Choose a document')
+            files_panel.get_by_text('Upload files', exact=True).click()  # P12-CAPABILITY multi-upload
+            upload_input = files_panel.get_by_label('Choose files')
             upload_input.set_input_files({
                 'name': 'files-workspace.txt', 'mimeType': 'text/plain',
                 'buffer': b'Files workspace fixture with <b>literal text</b>',
@@ -1676,7 +1676,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             pending_uploads = []
             page.route(file_route, _route_collector(pending_uploads))
             with page.expect_request(lambda request: request.url.endswith('/api/files') and request.method == 'POST'):
-                files_panel.get_by_role('button', name='Upload document').click()
+                files_panel.get_by_role('button', name='Upload', exact=True).click()
             close_prompts = []
             # REF-9 (D-REF-20): workspace closes confirm through the
             # styled overlay, not a native dialog.
