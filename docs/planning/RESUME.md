@@ -6535,3 +6535,36 @@ batches. Counts 729/4/0, i18n held, flagged untouched, local only.
   deferred with recorded reason (diff model + accept/reject +
   w:ins/w:del sprawl; version history covers change review).
   Record: `docs/planning/phase14/P14-OFFICE.md`. Counts 729/4/0.
+- **Phase 14 P14-AUTO-AGENT (2026-12-13, branch `p14-auto-agent`,
+  base `0f97c889`)**: automation + agent-live reliability depth.
+  (1) Resume-after-edit honesty: `execute_definition` reused
+  checkpoint results without checking the recorded fingerprint, so
+  editing a step then resuming a paused/failed run passed off the
+  old output as the edited step's result (downstream consumers of
+  the old output were reused too). Changed checkpoint nodes
+  (fingerprint mismatch) and everything downstream (wires +
+  template refs) now re-run with a plain `checkpoint_note`; stale
+  outputs are dropped up front; branched/continued/failed results
+  now record fingerprints; the `run.resumed` event counts only
+  truly reused nodes. Decision: fingerprint-less legacy checkpoints
+  keep reuse (cannot prove a change; never surprise-re-run a
+  possibly-applied step). (2) Retry honesty: a retried
+  may-have-applied step (save/send/append/http/llm/…) now carries
+  a plain "may now exist twice" note; pure steps get no alarm.
+  (3) Weaker-model repair: wrapper holding a JSON string unwraps;
+  JSON-stringified lists/objects tolerate trailing commas and
+  single quotes/Python literals (`_parse_jsonish`, strict JSON
+  first, literals-only fallback); namespaced tool names
+  (`functions.create_note`) get the exact-name suggestion, still
+  never renamed-and-run. Email still has NO send tool. Evidence:
+  `tests/test_p14_auto_agent.py` 9 tests, failing-first 6 failed /
+  3 passed pre-fix, 9/9 post-fix; adjacent regression (P11/P12/P13
+  auto-agent, P9/P10 agent-live, phase3 workflows, workflow task
+  controls, P7-10, P3-29) 103 passed / 0 failed; ruff no new
+  errors. Shape unchanged (45 step types / 46 catalogue, 62 tools);
+  counts 729/4/0; i18n held; flagged untouched; local only.
+  Record: `docs/planning/phase14/P14-AUTO-AGENT.md`. Honest
+  leftovers: legacy fingerprint-less checkpoints still reuse after
+  an edit (deliberate); retry duplication is labelled, not
+  prevented (exactly-once needs per-surface idempotency keys);
+  live legs unexercised.

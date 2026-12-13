@@ -53,6 +53,20 @@
   Track-changes-lite deferred with a recorded reason. Counts stay
   729/4/0; local only.
 
+### Phase 14 — P14-AUTO-AGENT automation/agent reliability (2026-12-13; base `0f97c889`)
+
+- **Resume after edit no longer reuses stale results:** resuming a
+  paused/failed automation after editing a step silently reused the
+  old step's output (and downstream results built on it). Changed
+  checkpoint steps and everything downstream now re-run, with a
+  plain-language note in run history; unchanged steps still reuse.
+- **Retry honesty:** a retried step that may already have saved or
+  sent something now says the effect may exist twice.
+- **Weaker-model tool repair:** arguments wrapped as a JSON string,
+  lists/objects with trailing commas or single quotes, and
+  namespaced tool names (`functions.create_note`) are now handled
+  or answered with the exact name to retry. Email still has no
+  send tool. Counts stay 729/4/0; local only.
 ### Phase 13 — Milestone verification (2026-12-13; complete)
 
 - **P13-MILESTONE:** full-suite verification in reconciled sections

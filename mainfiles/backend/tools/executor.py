@@ -69,6 +69,16 @@ def _suggest_tool_name(name: str, known: list[str]) -> str | None:
     for candidate in known:
         if candidate.lower() == normalised:
             return candidate
+    # P14-AUTO-AGENT: weaker models namespace the name the way some
+    # providers present tools ("functions.create_note",
+    # "tools.delete_note"). The exact suffix is the suggestion —
+    # still never renamed-and-run, so approval gates see the exact
+    # name on the retry.
+    if "." in normalised:
+        suffix = normalised.rsplit(".", 1)[1]
+        for candidate in known:
+            if candidate.lower() == suffix:
+                return candidate
     import difflib
 
     matches = difflib.get_close_matches(normalised, known, n=2, cutoff=0.8)

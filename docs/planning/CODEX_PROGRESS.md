@@ -5779,3 +5779,18 @@ Slides table block + picture crop + document footnotes; record
 Frontend 155/155, slop 0 FAIL/1 WARN, ruff at/below base.
 Track-changes-lite deferred honestly (recorded). Counts 729/4/0,
 local only, not merged/pushed by this batch.
+- **P14-AUTO-AGENT (2026-12-13, branch `p14-auto-agent`, base
+  `0f97c889`)**: resume-after-edit stale checkpoint reuse fixed
+  (fingerprint-checked resume; changed + downstream re-run with
+  plain checkpoint_note; legacy fingerprint-less checkpoints keep
+  reuse by decision; branched/continued/failed now fingerprinted;
+  run.resumed event counts only true reuse); retried
+  may-have-applied steps carry a "may now exist twice" note;
+  weaker-model repair gains JSON-string wrapper unwrap,
+  trailing-comma/single-quote JSON-string parsing, and namespaced
+  tool-name suggestions (never renamed-and-run). No email send
+  tool. Tests: test_p14_auto_agent.py 9 (failing-first 6F/3P ->
+  9/9); adjacent regression 103 passed / 0 failed; ruff no new
+  errors. Shape/counts unchanged 729/4/0, 45/46, 62 tools; i18n
+  held; flagged untouched; local only. Record:
+  docs/planning/phase14/P14-AUTO-AGENT.md.

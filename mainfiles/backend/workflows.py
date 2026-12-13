@@ -2185,6 +2185,46 @@ def node_fingerprint(node: dict) -> str:
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 
+def _stale_checkpoint_nodes(definition: dict, order: list[str],
+                            resume_results: dict | None) -> tuple[set, set]:
+    """Checkpoint nodes that must NOT be reused on resume (P14-AUTO-AGENT).
+
+    Returns (changed, stale): ``changed`` are checkpoint nodes whose
+    recorded fingerprint no longer matches the step as now written —
+    the user edited the step after the checkpoint, so reusing its old
+    output would pass off a result the current step never produced.
+    ``stale`` adds everything downstream of a changed node (wires +
+    template refs): those steps consumed the old output, so their
+    checkpoint results are stale even though their own config is
+    untouched. A checkpoint entry with no fingerprint (pre-fingerprint
+    runs, older branched failures) cannot prove a change and keeps
+    the long-standing reuse behaviour — never a surprise re-run of a
+    step that may have applied a side effect.
+    """
+    by_id = {n["id"]: n for n in definition["nodes"]}
+    checkpoint = resume_results or {}
+    changed = {
+        nid for nid in order
+        if isinstance(checkpoint.get(nid), dict)
+        and checkpoint[nid].get("status") in (
+            "succeeded", "failed_branched", "failed_continued")
+        and checkpoint[nid].get("fingerprint")
+        and checkpoint[nid]["fingerprint"] != node_fingerprint(by_id[nid])
+    }
+    if not changed:
+        return changed, set()
+    upstream = _upstream_map(definition, order)
+    stale = set(changed)
+    grew = True
+    while grew:
+        grew = False
+        for nid in order:
+            if nid not in stale and upstream[nid] & stale:
+                stale.add(nid)
+                grew = True
+    return changed, stale
+
+
 def plan_partial_rerun(definition: dict, old_results: dict) -> dict:
     """Which nodes re-run vs reuse (P3-76 partial re-execution).
 
@@ -2342,7 +2382,10 @@ async def execute_definition(
     returns an awaitable) so the caller can persist a live checkpoint
     (D-WF-3). ``resume_outputs``/``resume_results`` carry the
     checkpoint of a paused/failed/interrupted run: nodes recorded as
-    ``succeeded`` there are reused without re-executing (D-WF-4);
+    ``succeeded`` there are reused without re-executing (D-WF-4),
+    unless the step was edited since the checkpoint (fingerprint
+    mismatch, P14-AUTO-AGENT) — then it and everything downstream
+    re-run, with a plain ``checkpoint_note`` in history;
     every other node is (re-)evaluated, so a failed node re-runs and
     ``run_if`` gates are re-checked against the (possibly patched)
     input. ``should_stop`` is called before each node and returns
@@ -2418,7 +2461,31 @@ async def execute_definition(
             snap = {"input": {"keys": keys, "preview": preview},
                     "nodes": {}, "truncated": True}
         return snap
+    # P14-AUTO-AGENT resume-after-edit: a checkpoint node whose step
+    # was edited since the checkpoint (fingerprint mismatch), and
+    # everything downstream of it, re-runs instead of reusing a stale
+    # result; history says so in plain language.
+    changed_checkpoint, stale_checkpoint = _stale_checkpoint_nodes(
+        definition, order, resume_results)
+
+    def _checkpoint_note(nid: str) -> dict:
+        if nid in changed_checkpoint:
+            return {"checkpoint_note":
+                    "This step changed since the checkpoint, so it ran "
+                    "again instead of reusing the old result."}
+        if nid in stale_checkpoint:
+            return {"checkpoint_note":
+                    "An earlier step changed since the checkpoint, so "
+                    "this step ran again instead of reusing the old "
+                    "result."}
+        return {}
+
     node_outputs: dict[str, Any] = dict(resume_outputs or {})
+    # Stale checkpoint outputs are dropped up front: if a changed step
+    # is skipped this time (run_if / branch), downstream must see
+    # "nothing", never the pre-edit value.
+    for _stale_nid in stale_checkpoint:
+        node_outputs.pop(_stale_nid, None)
     node_results: dict[str, dict] = {}
     failed = False
     failure_error: str | None = None
@@ -2428,7 +2495,8 @@ async def execute_definition(
     for nid in order:
         resume_status = (resume_results or {}).get(nid, {}).get("status")
         if resume_status in ("succeeded", "failed_branched",
-                             "failed_continued"):
+                             "failed_continued") \
+                and nid not in stale_checkpoint:
             # Checkpoint reuse (D-WF-4): never re-execute a node that
             # already succeeded — non-idempotent nodes (llm, agent)
             # must not run twice for one logical run. P11-AUTO-AGENT:
@@ -2478,7 +2546,8 @@ async def execute_definition(
                                  "input": _input_snapshot(nid),
                                  "started_at": _now, "finished_at": _now,
                                  "duration_ms": 0,
-                                 "fingerprint": node_fingerprint(node)}
+                                 "fingerprint": node_fingerprint(node),
+                                 **_checkpoint_note(nid)}
             outcomes[nid] = "success"
             await _notify(nid, node_results[nid])
             continue
@@ -2500,7 +2569,8 @@ async def execute_definition(
                                      "reason": "run_if false",
                                      "input": _input_snapshot(nid),
                                      "duration_ms": 0,
-                                     **unresolved_field}
+                                     **unresolved_field,
+                                     **_checkpoint_note(nid)}
                 outcomes[nid] = "skipped"
                 await _notify(nid, node_results[nid])
                 continue
@@ -2511,7 +2581,8 @@ async def execute_definition(
                 "status": "skipped", "output": None, "error": None,
                 "attempts": 0, "duration_ms": 0,
                 "reason": f"{wants} branch not taken",
-                "input": _input_snapshot(nid), **unresolved_field}
+                "input": _input_snapshot(nid), **unresolved_field,
+                **_checkpoint_note(nid)}
             outcomes[nid] = "skipped"
             await _notify(nid, node_results[nid])
             continue
@@ -2552,7 +2623,8 @@ async def execute_definition(
                 node_results[nid] = {"status": "awaiting_input", "output": None,
                                      "error": None, "attempts": attempts,
                                      "prompt": exc.prompt,
-                                     **unresolved_field}
+                                     **unresolved_field,
+                                     **_checkpoint_note(nid)}
                 awaiting_node = nid
                 failure_error = f"awaiting_input:{nid}"
                 break
@@ -2609,13 +2681,24 @@ async def execute_definition(
                 "input": _input_snapshot(nid),
                 "attempt_errors": attempt_errors,
                 "retry_delays": retry_delays,
-                **unresolved_field,
+                **unresolved_field, **_checkpoint_note(nid),
                 **_timing(started_mono, started_iso)}
             await _notify(nid, node_results[nid])
             continue
         history = {"attempt_errors": attempt_errors,
                    "retry_delays": retry_delays,
+                   **_checkpoint_note(nid),
                    **_timing(started_mono, started_iso)}
+        if attempts > 1 and node["type"] in MAY_HAVE_APPLIED_NODE_TYPES:
+            # P14-AUTO-AGENT retry honesty: the author asked for
+            # retries, but a failed attempt of a saving/sending step
+            # may already have applied its effect before failing —
+            # history must say the effect may now exist twice, not
+            # leave a clean-looking single success/failure.
+            history["note"] = (
+                "This step was retried after a failure. An earlier "
+                "attempt may already have done something (like saving "
+                "or sending), so that may now exist twice.")
         if last_error is not None:
             error_text = _error_text(last_error, node_id=nid,
                                      timeout=timeout)
@@ -2637,6 +2720,10 @@ async def execute_definition(
                     "error": error_text, "attempts": attempts,
                     "input": _input_snapshot(nid), **history,
                     **unresolved_field,
+                    # P14-AUTO-AGENT: fingerprint handled failures too,
+                    # so resume can tell "same step, handled" from
+                    # "step fixed since" (the latter re-runs).
+                    "fingerprint": node_fingerprint(node),
                 }
             else:
                 node_results[nid] = {
@@ -2644,6 +2731,7 @@ async def execute_definition(
                     "error": error_text, "attempts": attempts,
                     "input": _input_snapshot(nid), **history,
                     **unresolved_field,
+                    "fingerprint": node_fingerprint(node),
                 }
                 failed = True
                 failure_error = error_text
@@ -3254,10 +3342,26 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
     )
     db.add(run)
     await db.flush()
+    # P14-AUTO-AGENT: the event must not claim reuse for checkpoint
+    # steps that were edited since the old run — those (and anything
+    # downstream) run again in execute_definition.
+    stale_checkpoint: set = set()
+    try:
+        _definition = _expanded(loads_or(wf.definition_json, {}))
+        _order = validate_definition(_definition)
+        _changed, stale_checkpoint = _stale_checkpoint_nodes(
+            _definition, _order, resume_results)
+    except Exception:  # noqa: BLE001 — invalid edited definition:
+        stale_checkpoint = set()  # execution surfaces that honestly
+    reused = len([nid for nid in resume_results
+                  if nid not in stale_checkpoint])
     await _record_workflow_event(
         db, run, "run.resumed",
         f"Resumed from {old_run.id} ({old_run.status}); "
-        f"{len(resume_results)} node(s) reused from checkpoint"
+        f"{reused} node(s) reused from checkpoint"
+        + (f"; {len(stale_checkpoint & set(resume_results))} "
+           "checkpoint node(s) changed since the run and will run "
+           "again" if stale_checkpoint & set(resume_results) else "")
         + ("; input redirected" if input_patch else ""))
     clear_workflow_run_controls(old_run.id)
     await db.commit()

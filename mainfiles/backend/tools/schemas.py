@@ -186,6 +186,34 @@ def tool_definition_to_anthropic_tool(definition: ToolDefinition) -> dict[str, A
 # a value's meaning.
 # ---------------------------------------------------------------------------
 
+def _parse_jsonish(text: str) -> Any:
+    """Parse a JSON-stringified list/object, tolerating the two
+    spellings weaker models reliably produce (P14-AUTO-AGENT):
+    trailing commas (``["a",]``) and Python-style single quotes /
+    ``True`` / ``None`` (``{'count': 3}``). Strict JSON first; the
+    fallbacks only run where strict parsing already failed, and
+    ``ast.literal_eval`` accepts literals only — never code. Returns
+    None when nothing parses; the caller then leaves the value for
+    validation to reject honestly."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    if len(text) > 100_000:
+        return None
+    import ast
+    import re
+
+    try:
+        return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
+    except ValueError:
+        pass
+    try:
+        return ast.literal_eval(text)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None
+
+
 def _enum_match(schema: dict[str, Any], value: str) -> str | None:
     """Enum option matching ignoring case and space/hyphen/underscore
     spelling ("In Progress" -> "in_progress"), else None."""
@@ -246,10 +274,7 @@ def _coerce_value(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per JSON ty
         # wrapped (never comma-split — an item may contain a comma).
         text = value.strip()
         if text.startswith("["):
-            try:
-                parsed = json.loads(text)
-            except ValueError:
-                parsed = None
+            parsed = _parse_jsonish(text)
             if isinstance(parsed, list):
                 items = schema.get("items") or {}
                 return ([_coerce_value(items, item)[0]
@@ -275,10 +300,7 @@ def _coerce_value(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per JSON ty
     if schema_type == "object" and isinstance(value, str):
         text = value.strip()
         if text.startswith("{"):
-            try:
-                parsed = json.loads(text)
-            except ValueError:
-                parsed = None
+            parsed = _parse_jsonish(text)
             if isinstance(parsed, dict):
                 repaired, _notes = repair_tool_arguments(schema, parsed)
                 return repaired, "JSON string to object"
@@ -319,6 +341,14 @@ def repair_tool_arguments(
     wrapper_notes: list[str] = []
     if len(arguments) == 1:
         (only_key, only_value), = arguments.items()
+        # P14-AUTO-AGENT: the wrapper sometimes holds the arguments as
+        # a JSON string ({"arguments": "{...}"}) — same unambiguous
+        # unwrap when it parses to an object, never guessed otherwise.
+        if isinstance(only_value, str) \
+                and only_value.strip().startswith("{"):
+            parsed_wrapper = _parse_jsonish(only_value.strip())
+            if isinstance(parsed_wrapper, dict):
+                only_value = parsed_wrapper
         if only_key in ("arguments", "input", "params", "parameters") \
                 and only_key not in properties \
                 and isinstance(only_value, dict):
