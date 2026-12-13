@@ -24,7 +24,12 @@ from ..document import extract_text, truncate_preview
 from ..models import Message, Project, ProjectFile, UploadedFile
 from ..rag import chunk_text, delete_document_chunks, get_indexed_chunk, index_document
 from ..schemas import FileUploadOut
-from .common import ALLOWED_MIME_TYPES, router, validate_upload_file
+from .common import (
+    ALLOWED_MIME_TYPES,
+    file_text_matches,
+    router,
+    validate_upload_file,
+)
 from .projects_routes import lock_owned_project
 
 logger = logging.getLogger(__name__)
@@ -111,10 +116,9 @@ async def list_files(
         # extracted text (already stored on the row) — the same match
         # project search already does. Filename-only search used to
         # return an empty list with no hint that content was never tried.
-        query = query.where(or_(
-            UploadedFile.filename.icontains(name, autoescape=True),
-            UploadedFile.extracted_text.icontains(name, autoescape=True),
-        ))
+        # P15-PERF: same predicate; opt-in FTS candidate filter when
+        # SANGAM_FILES_FTS=1, plain LIKE scan by default.
+        query = query.where(file_text_matches(name))
     if cursor_created_at is not None:
         if cursor_created_at.tzinfo is not None:
             try:

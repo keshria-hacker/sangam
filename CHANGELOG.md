@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Phase 15 — P15-PERF (2026-12-13; branch `p15-perf`)
+
+- Files/email full-text search decided on measured disk cost:
+  always-on content FTS would add +51 MB on a realistic seeded DB
+  (500 files/5,000 emails) and +235 MB at large scale
+  (3,000/20,000), so it is opt-in per surface instead —
+  `SANGAM_FILES_FTS=1` / `SANGAM_EMAIL_FTS=1` build the derived
+  index at startup, default off drops it; search results are
+  identical either way (exact LIKE verification). Metadata-only
+  FTS measured and not landed (cannot speed combined searches).
+- Always-on: email folder counts via covering index
+  `ix_email_messages_user_folder_seen` (Alembic 63, head
+  `p15perf1a2b3`; ~77 -> ~5 ms at 20,000 emails), knowledge
+  document search no longer loads extracted text for the fuzzy
+  pool/results (frontmatter candidates only), email list defers
+  body/headers columns. Counts 729/4/0; i18n held; local only.
+
 ### Phase 14 — COMPLETE (2026-12-13)
 
 - Office: slides table block + picture crop, document footnotes

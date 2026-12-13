@@ -5904,3 +5904,29 @@ slop 0 FAIL/1 WARN, gates green. Shape: 1,303 routes, 110 modules,
 29 tabs, 62 tools, 45 step types/46 catalogue, 19 artwork/64
 variants, first-load 449,089 B gz. Counts 729/4/0; i18n held;
 flagged untouched; local only, no push.
+
+## Phase 15 P15-PERF (2026-12-13, branch `p15-perf`, base `d799a663`)
+
+Record: `docs/planning/phase15/P15-PERF.md`. Files/email FTS decided
+on separated re-measurement (realistic 500 files/5,000 emails, DB
+29 MB; large 3,000/20,000, DB 132 MB): always-on content FTS would
+cost +51 MB realistic / +235 MB large disk and 7-11 s build per
+surface at large scale for an occasional 7-156 ms LIKE search —
+rejected for weak laptops. Metadata-only FTS (filename 0.3 MB,
+headers-no-snippet 4.4 MB large) cannot speed the dominant combined
+searches and snippet-inclusive headers cost 29.5 MB — also not
+always-on. Landed bounded outcome: content FTS OPT-IN per surface
+(`SANGAM_FILES_FTS=1` / `SANGAM_EMAIL_FTS=1`, default off, startup
+drops derived index+triggers when off; candidate filter + exact
+LIKE verification, semantics byte-identical, 37-term probe + tests),
+wired into files list, knowledge documents, project files/webpages,
+email bare/text/subject/from. Always-on wins: email folder counts
+GROUP BY over new covering index `ix_email_messages_user_folder_seen`
+(77 -> ~5 ms CPU at 20k, 0.35 MB; model+startup+Alembic 63 head
+`p15perf1a2b3`), knowledge document search id+filename only with
+frontmatter-only text fetch (fuzzy pool 62 -> 12 ms large), email
+list defers body/headers. No route/table change. Counts 729/4/0,
+language held, flagged untouched, local only, coordinator merges.
+Tests: new `tests/test_p15_perf.py` 5; p15+p13+p14 perf + Alembic
+chain 20 passed; capability/email neighbours recorded in the batch
+record.

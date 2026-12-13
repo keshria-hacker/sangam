@@ -47,8 +47,12 @@ def include_object(object, name, type_, reflected, compare_to):
     # shadow tables), created by ensure_perf_indexes / revision
     # p13perf1a2b3 and deliberately not an ORM model. Without this,
     # autogenerate against an upgraded database would propose
-    # dropping it.
-    if type_ == "table" and name.startswith("messages_fts"):
+    # dropping it. P15-PERF adds the opt-in uploaded_files_fts /
+    # email_messages_fts derived indexes under the same rule (they
+    # exist only when SANGAM_FILES_FTS / SANGAM_EMAIL_FTS is on, so
+    # no Alembic revision creates them).
+    if type_ == "table" and name.startswith(
+            ("messages_fts", "uploaded_files_fts", "email_messages_fts")):
         return False
     return True
 

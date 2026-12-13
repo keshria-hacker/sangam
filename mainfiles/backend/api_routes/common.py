@@ -13,10 +13,10 @@ from fastapi import (
     APIRouter,  # All route modules register onto this shared router pair. The package
     HTTPException,
 )
-from sqlalchemy import or_, text
+from sqlalchemy import and_, or_, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..database import chat_fts_ready
+from ..database import chat_fts_ready, email_fts_ready, files_fts_ready
 from ..models import Chat, Message, UserPreference
 from ..response_events import ResponseEvent
 
@@ -148,6 +148,70 @@ def chat_text_matches(term: str):
         return or_(Chat.title.icontains(term, autoescape=True), message_leg)
     return or_(Chat.title.icontains(term, autoescape=True),
                Chat.messages.any(Message.content.icontains(term, autoescape=True)))
+
+
+_fts_clause_counter = 0
+
+
+def _substring_matches(term: str, columns, *, source: str, fts: str,
+                       ready: bool):
+    """Exact substring OR over ``columns`` (the LIKE predicate).
+
+    P15-PERF: when the surface's opt-in trigram FTS index was
+    verified at startup and the term has at least 3 characters, the
+    clause narrows candidates through the index (IN subquery, the
+    P14 shape) and verifies each with the exact LIKE predicate —
+    semantics byte-identical to the plain icontains scan, including
+    SQLite LIKE's ASCII-only case folding and literal %/_/\\.
+    Otherwise (default: opt-in off) it is exactly the old scan.
+    """
+    like = or_(*(c.icontains(term, autoescape=True) for c in columns))
+    if len(term) < 3 or not ready:
+        return like
+    global _fts_clause_counter
+    _fts_clause_counter += 1
+    param = f"fts_phrase_{_fts_clause_counter}"
+    candidates = text(
+        f"{source}.rowid IN (SELECT rowid FROM {fts} "
+        f"WHERE {fts} MATCH :{param})"
+    ).bindparams(**{param: '"' + term.replace('"', '""') + '"'})
+    return and_(candidates, like)
+
+
+def file_text_matches(term: str):
+    """Filename-or-extracted-text substring match (files search).
+
+    Opt-in FTS: SANGAM_FILES_FTS=1 (see database.py P15-PERF note
+    for the measured disk cost); default is the plain LIKE scan.
+    """
+    from ..models import UploadedFile
+
+    return _substring_matches(
+        term, (UploadedFile.filename, UploadedFile.extracted_text),
+        source="uploaded_files", fts="uploaded_files_fts",
+        ready=files_fts_ready())
+
+
+def email_text_matches(term: str, fields: str = "bare"):
+    """Email substring match for one search field set.
+
+    ``bare`` = subject/sender/sender_name/body/snippet (the bare-word
+    search), ``text`` = subject/body, ``subject`` and ``from`` are
+    the field-syntax legs. Opt-in FTS: SANGAM_EMAIL_FTS=1; default
+    is the plain LIKE scan. Semantics identical either way.
+    """
+    from ..email_inbox import EmailMessageRow as M
+
+    columns = {
+        "bare": (M.subject, M.sender, M.sender_name, M.body_text,
+                 M.snippet),
+        "text": (M.subject, M.body_text),
+        "subject": (M.subject,),
+        "from": (M.sender, M.sender_name),
+    }[fields]
+    return _substring_matches(
+        term, columns, source="email_messages",
+        fts="email_messages_fts", ready=email_fts_ready())
 
 
 def sse_event(data: str, event: str | None = None) -> str:

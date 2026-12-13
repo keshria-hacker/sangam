@@ -66,7 +66,13 @@ from ..schemas import (
 )
 from ..transcript import serialise_transcript_message
 from .artifacts_routes import current_artifact_text, locked_reply, stage_reply_document
-from .common import chat_text_matches, get_user_preference, router, visible_chat_scope
+from .common import (
+    chat_text_matches,
+    file_text_matches,
+    get_user_preference,
+    router,
+    visible_chat_scope,
+)
 
 
 class ProjectIn(BaseModel):
@@ -820,10 +826,8 @@ async def search_project(
     files = (await db.execute(
         select(UploadedFile.id, UploadedFile.filename)
         .join(ProjectFile, ProjectFile.file_id == UploadedFile.id)
-        .where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id), or_(
-            UploadedFile.filename.icontains(term, autoescape=True),
-            UploadedFile.extracted_text.icontains(term, autoescape=True),
-        ))
+        .where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id),
+               file_text_matches(term))
         .order_by(UploadedFile.filename, UploadedFile.id)
         .limit(limit + 1)
     )).mappings().all()
@@ -838,8 +842,7 @@ async def search_project(
     )).limit(limit + 1))).mappings().all()
     webpages = (await db.execute(_project_webpages(project_id, owner_id).where(or_(
         NotebookSource.ref.icontains(term, autoescape=True),
-        UploadedFile.filename.icontains(term, autoescape=True),
-        UploadedFile.extracted_text.icontains(term, autoescape=True),
+        file_text_matches(term),
     )).limit(limit + 1))).mappings().all()
     response = {
         "chats": [dict(chat) for chat in chats[:limit]],
