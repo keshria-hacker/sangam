@@ -69,7 +69,7 @@ def test_god_focal_points_match_the_paintings():
     # generator and manifest agree
     generator = (ROOT / "scripts" / "prepare_artwork.py").read_text(encoding="utf-8")
     for art_id, (fx, fy) in focal.items():
-        assert re.search(r'\("%s".*\(%d, %d\)' % (art_id, fx, fy), generator), art_id
+        assert re.search(rf'\("{art_id}".*\({fx}, {fy}\)', generator), art_id
 
 
 def test_picker_plain_labels_and_focal_thumbnails():

@@ -107,12 +107,12 @@ def test_id_lists_stay_in_sync():
     for art_id, label in NEW.items():
         assert f"{{ v: '{art_id}', l: \"{label} — chalk\" }}" in schema_js
     backend = _read(ROOT / "mainfiles" / "backend" / "schema_migration.py")
-    line = next(l for l in backend.splitlines() if '"chatBackground"' in l)
+    line = next(line for line in backend.splitlines() if '"chatBackground"' in line)
     for art_id in ALL_DEVOTIONAL:
         assert f'"{art_id}"' in line
     assert '"default": "scene-lotus-dawn"' in line  # default unchanged
     from backend.poster_design import ARTWORK_IDS
-    assert ARTWORK_IDS == frozenset(manifest_ids)
+    assert frozenset(manifest_ids) == ARTWORK_IDS
 
 
 def test_lazy_alt_text_and_first_load_unchanged():

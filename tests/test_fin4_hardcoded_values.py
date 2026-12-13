@@ -111,7 +111,7 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # backdrop rgba(0,0,0,.94), P10-SLIDES — theme-independent dimming,
 # same waiver family as the dialog scrims). --radius-10 sites
 # 19 -> 22 (P10 sheet/slides/poster cards, token not literal).
-TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (383, 388), (458, 463), (1685, 1693), (1864, 1882), (5047, 5047)]
+TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (383, 388), (458, 463), (1685, 1693), (1864, 1882), (5103, 5103)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -186,7 +186,7 @@ def _contrast(a, b):
 # P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
-WAIVED_HEX = [  # P10 milestone: same 11 literals, line shifts only
+WAIVED_HEX = [  # P11 milestone: same 11 literals, line shifts only (preview +2, QR +56)
     (717, "#fff"),    # D-FIN-4-4 gallery overlay glyph
     (1728, "#fff"),   # D-FIN-4-1 diagram canvas
     (1728, "#222"),   # D-FIN-4-1 diagram text
@@ -195,9 +195,9 @@ WAIVED_HEX = [  # P10 milestone: same 11 literals, line shifts only
     (1737, "#556781"),  # D-FIN-4-1 diagram strokes
     (1738, "#556781"),  # D-FIN-4-1 diagram edge strokes
     (1739, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4196, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4197, "#fff"),   # D-FIN-4-2 React preview frame
-    (4635, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (4198, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4199, "#fff"),   # D-FIN-4-2 React preview frame
+    (4691, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -265,7 +265,7 @@ WAIVED_SCRIMS = [  # P10 milestone: line shifts + slide-present scrim
     (2928, "rgba(10,10,12,.6)"),  # modal overlay
     (3069, "rgba(10,10,12,.6)"),  # confirm overlay
     (3079, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (4187, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
+    (4189, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 
@@ -343,5 +343,5 @@ def test_card_radius_split_distribution_is_pinned():
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
     text = CSS.read_text()
-    assert text.count("var(--radius-10)") == 22  # P7-19: +4; P8: +1; P10: +3 sheet/slides/poster cards
+    assert text.count("var(--radius-10)") == 24  # P7-19: +4; P8: +1; P10: +3; P11: +2 palette/office cards
     assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces
