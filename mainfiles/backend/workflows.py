@@ -3479,43 +3479,89 @@ async def poll_event_triggers(db: Any) -> int:
             Workflow.trigger.like("event:%")))).scalars().all()
     fired = 0
     for wf in rows:
-        kind = wf.trigger[len("event:"):]
-        definition = loads_or(wf.definition_json, {})
-        trigger_node = next(
-            (n for n in definition.get("nodes") or []
-             if isinstance(n, dict) and n.get("type") == "trigger"), {})
-        config = trigger_node.get("config") or {}
+        # P16-AUTO-AGENT: the whole per-flow body is guarded — corrupt
+        # stored state in one flow (e.g. settings that is not an
+        # object) used to crash the poll and starve every later flow.
+        wf_id = wf.id
         try:
-            fingerprint, payload = await event_trigger_fingerprint(
-                kind, config, db, wf.user_id)
-        except Exception:  # noqa: BLE001 — one bad flow never stops others
-            continue
-        settings_block = definition.setdefault("settings", {})
-        previous = settings_block.get("_trigger_state")
-        if previous == fingerprint:
-            continue
-        settings_block["_trigger_state"] = fingerprint
-        wf.definition_json = json.dumps(definition)
-        await db.commit()
-        if previous is None:
-            continue  # baseline: enabling never replays history
-        if not _trigger_should_fire(kind, previous, fingerprint):
-            # P12-AUTO-AGENT: the fingerprint moved backwards (the
-            # newest row was deleted), the watched file disappeared,
-            # or the stored state predates the current fingerprint
-            # format — record the new baseline, do not fire a
-            # "new event" flow for a non-event.
-            continue
-        try:
-            await run_workflow_row(
-                wf, db, {"trigger": kind, **payload})
+            kind = wf.trigger[len("event:"):]
+            definition = loads_or(wf.definition_json, {})
+            nodes = definition.get("nodes")
+            trigger_node = next(
+                (n for n in nodes if isinstance(n, dict)
+                 and n.get("type") == "trigger"), {}) \
+                if isinstance(nodes, list) else {}
+            config = trigger_node.get("config")
+            if not isinstance(config, dict):
+                config = {}
+            try:
+                fingerprint, payload = await event_trigger_fingerprint(
+                    kind, config, db, wf.user_id)
+            except Exception:  # noqa: BLE001 — one bad flow never stops others
+                continue
+            settings_block = definition.get("settings")
+            if not isinstance(settings_block, dict):
+                settings_block = {}
+                definition["settings"] = settings_block
+            previous = settings_block.get("_trigger_state")
+            if previous == fingerprint:
+                continue
+            settings_block["_trigger_state"] = fingerprint
+            wf.definition_json = json.dumps(definition)
+            await db.commit()
+            if previous is None:
+                continue  # baseline: enabling never replays history
+            if not _trigger_should_fire(kind, previous, fingerprint):
+                # P12-AUTO-AGENT: the fingerprint moved backwards (the
+                # newest row was deleted), the watched file disappeared,
+                # or the stored state predates the current fingerprint
+                # format — record the new baseline, do not fire a
+                # "new event" flow for a non-event.
+                continue
+            # P16-AUTO-AGENT: the fingerprint above is already
+            # committed (so a crash mid-run cannot re-fire), but a
+            # fire that raises before any run row exists must not
+            # consume the event silently — restore the previous
+            # fingerprint so the next poll retries it, exactly like
+            # the automation check state. If a run row WAS created,
+            # the event is consumed and its record is the history.
+            from sqlalchemy import func as _func
+
+            from .models import WorkflowRun as _WFR
+
+            runs_before = (await db.execute(
+                select(_func.count()).where(
+                    _WFR.workflow_id == wf_id))).scalar() or 0
+            try:
+                await run_workflow_row(
+                    wf, db, {"trigger": kind, **payload})
+            except Exception:  # noqa: BLE001 — one bad flow never stops others
+                try:
+                    await db.rollback()
+                    runs_after = (await db.execute(
+                        select(_func.count()).where(
+                            _WFR.workflow_id == wf_id))).scalar() or 0
+                    if runs_after <= runs_before:
+                        settings_block["_trigger_state"] = previous
+                        # Reload: the rollback expired the row, and
+                        # touching an expired async instance can raise.
+                        fresh = await db.get(Workflow, wf_id)
+                        if fresh is not None:
+                            fresh.definition_json = json.dumps(definition)
+                            await db.commit()
+                except Exception:  # noqa: BLE001
+                    try:
+                        await db.rollback()
+                    except Exception:  # noqa: BLE001
+                        pass
+                continue
+            fired += 1
         except Exception:  # noqa: BLE001 — one bad flow never stops others
             try:
                 await db.rollback()
             except Exception:  # noqa: BLE001
                 pass
             continue
-        fired += 1
     return fired
 
 
@@ -3810,15 +3856,53 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
             if run is None or run.user_id != user_id or run.status != "running":
                 return
             wf = await db.get(Workflow, run.workflow_id)
+
+            async def _fail_honestly(message: str) -> None:
+                # P16-AUTO-AGENT: corrupt stored state (or a deleted
+                # workflow) used to kill this executor silently and
+                # leave the run "running" until a restart — record
+                # the failure on the run itself, with its event and
+                # notification, like every other terminal state.
+                _finalize_run(run, {}, {}, message)
+                await _record_workflow_event(db, run, "run.failed", message)
+                try:
+                    from .notifications import (
+                        record_workflow_run_notification,
+                    )
+
+                    await record_workflow_run_notification(
+                        db, run, wf.name if wf is not None
+                        else run.workflow_id)
+                except Exception:  # noqa: BLE001 — failure still records
+                    pass
+                await db.commit()
+
             if wf is None:
+                await _fail_honestly(
+                    "This run's workflow no longer exists, so it "
+                    "cannot run.")
                 return
-            definition = _json.loads(wf.definition_json or "{}")
-            run_input = _json.loads(run.input_json or "{}")
+            definition = loads_or(wf.definition_json, None)
+            if not isinstance(definition, dict):
+                await _fail_honestly(
+                    f"Workflow {wf.id}: stored definition is corrupt "
+                    "and cannot run")
+                return
+            run_input = loads_or(run.input_json or "{}", None)
             # Resume-from-checkpoint runs carry their checkpoint in the
             # new row's node_results/output (written by the route when
             # it creates the resumed run); ordinary runs start empty.
-            resume_results = _json.loads(run.node_results_json or "{}")
-            resume_outputs = _json.loads(run.output_json or "{}")
+            resume_results = loads_or(run.node_results_json or "{}", None)
+            resume_outputs = loads_or(run.output_json or "{}", None)
+            for _label, _value in (("run input", run_input),
+                                   ("checkpoint results", resume_results),
+                                   ("checkpoint outputs", resume_outputs)):
+                if not isinstance(_value, dict):
+                    await _fail_honestly(
+                        f"This run's stored {_label} is corrupt and "
+                        "cannot be resumed or run. Start a fresh run "
+                        "instead.")
+                    return
             checkpoint_results: dict = dict(resume_results)
             checkpoint_outputs: dict = dict(resume_outputs)
             await _record_workflow_event(db, run, "run.started",
