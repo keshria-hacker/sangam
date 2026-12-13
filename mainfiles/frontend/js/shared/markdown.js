@@ -29,6 +29,7 @@ const KATEX_CSS_INTEGRITY = 'sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+Wdt
 let mermaidPromise = null;
 let katexPromise = null;
 let highlightPromise = null;
+let fontAwesomePromise = null;
 
 function loadScript(src, { integrity } = {}) {
   return new Promise((resolve, reject) => {
@@ -108,6 +109,21 @@ export function ensureHighlight() {
       .catch((err) => { highlightPromise = null; throw err; });
   }
   return highlightPromise;
+}
+
+/** P12-PERF: first load ships a generated Font Awesome subset with
+ * every icon Sangam's own UI names (css-subset.min.css, 4.2 KB gzipped
+ * vs 21.9 KB for the full 2,465-icon sheet). Model/user raw HTML in a
+ * message may still use any fa-* class, so the first rendered message
+ * HTML that names one lazy-loads the full sheet once — icons then
+ * render exactly as they did when the full sheet was eager. A failed
+ * load only leaves those content icons blank; the subset UI is
+ * unaffected. */
+export function ensureFullFontAwesome(html) {
+  if (fontAwesomePromise || !/class="[^"]*\bfa-/.test(html || '')) return;
+  fontAwesomePromise = loadStylesheet(
+    vendorUrl('assets/fontawesome/css-all.min.css'))
+    .catch(() => { fontAwesomePromise = null; });
 }
 
 let footnoteRenderId = 0;
@@ -347,10 +363,12 @@ export function parseMarkdown(markdown) {
   // (auto-load, click-to-load, or text marker — see gateMarkdownImages),
   // then link known workspace file paths (SG-0249), then retarget
   // third-party links to a new tab (SG-0094, D-OWN2-2).
-  return openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
+  const rendered = openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
   }))));
+  ensureFullFontAwesome(rendered);
+  return rendered;
 }
 
 /**
@@ -373,11 +391,13 @@ export function renderMarkdownStream(markdown) {
   // link known workspace file paths (SG-0249), then retarget third-party
   // links to a new tab (SG-0094, D-OWN2-2) — the same chain, so the
   // streaming renderer cannot drift from the final renderer.
-  return openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
+  const rendered = openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
     KEEP_CONTENT: true,
   }))));
+  ensureFullFontAwesome(rendered);
+  return rendered;
 }
 
 // ---------------------------------------------------------------------------
