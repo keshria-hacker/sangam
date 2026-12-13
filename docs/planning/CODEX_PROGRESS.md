@@ -5452,3 +5452,42 @@ Shape: 1,300 routes, 110 modules, 180 tables, Alembic 61, 155 JS,
 413 test files (411 collectable), 29 tabs, Settings 12x33, 62 tools,
 44 step types / 45 catalogue. Counts 729/4/0 verified, Partials stay,
 i18n held, flagged untouched, local only, coordinator merges.
+
+## Phase 12 milestone + COMPLETE (2026-12-13, branch `p12/milestone`)
+
+7 batches: P12-OFFICE `ee9e0b28`, P12-AUTO-AGENT `d40ec82c`,
+P12-DESIGN `c537d51c`, P12-UI5 `f5983520`, P12-PERF `20a823c8`,
+P12-STRESS `b2e852c8`, P12-CAPABILITY `d45c18d6` (records
+`docs/planning/phase12/`). Behaviour changes: opt-in multi-series
+charts (pie single, gaps never zero), saved filter/print area,
+document Contents; mid-step pause/cancel (~50 ms probe,
+`interrupted` + `may_have_applied`, paused/awaiting cancel
+finalizes, sync-path runs cancellable, trigger fingerprints on
+creation stamp, repair spellings); Devanagari poster fonts bundled
+(Noto subsets, SIL OFL 1.1, lazy woff2), snap guides/place/fit;
+history one Tab stop + 36 px rows, content-visibility, truthful
+local offline banner, honest capped chips; FA subset first load
+(full sheet lazy for message HTML), BM25 ~1.9x identical scores;
+import caps refuse honestly (diagram/document/calendar/settings/
+distribution), streaming data export, deep-JSON guards; notes/
+calendar/email/files search semantics, multi-upload, code save
+safety. Suite reconciled 12 sections + browser-live standalone
+(section 9 disk-full attempt discarded, split re-run): collect-only
+6,523, raw 6,385 passed / 26 failed / 112 skipped. 14 artifacts
+proven standalone (10 files); 12 genuine fixed in P12-FIX
+`e80d6372` (FA `fa-expand` subset, slop token, fin4 re-base, ruff
+B905, gzip fixture; delta 55 passed) + harness P12-FIX-2/3
+`44d55ec6`/`1b82b386` + sweep-found non-iCalendar refusal
+P12-FIX-4 `e7a6fc87` (failing-first, delta 32) -> **6,411
+passed-equivalent / 0 genuine / 112 skipped**. Smoke 154/0/1, tabs
+368, slop 0 FAIL/1 WARN, gates green (arch, frontend 155/155,
+anatomy, skill index/checks, ruff tests/ zero), fresh-DB 31/31,
+sweep 11/11 desktop + 6/6 mobile 0 errors (poster drag/place/fit,
+calendar malformed import, multi-series chart, long-history
+keyboard). Shape measured: 1,300 routes, 110 modules, 180 tables,
+Alembic 61, 155 JS, 420 test files (418 collectable), 29 tabs,
+Work 11/Create 10/Knowledge 12/Library 5, Settings 12x33, 133
+schema settings, 62 tools, 44 step types / 45 catalogue, 19
+artwork / 64 variants, first-load 447,330 B gz (budget <455,000).
+Counts 729/4/0 verified, Partials stay, i18n held, flagged
+untouched, local only, coordinator merges.

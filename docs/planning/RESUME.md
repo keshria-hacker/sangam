@@ -6277,3 +6277,135 @@ Chromium sweep **13/13 desktop + 8/8 mobile, 0 page errors, 0 API
   Font Awesome remain first-load weight (held/risky, recorded);
   white-box/black-box verification and push still gated on
   Abhishek's approval.
+
+## Phase 12 — MILESTONE verification + COMPLETE (2026-12-13; branch `p12/milestone`, base `1f9eee83`)
+
+All 7 Phase 12 batches merged (records in `docs/planning/phase12/`):
+P12-OFFICE `ee9e0b28` (multi-series bar/line charts opt-in, saved
+filter, print area, document Contents), P12-AUTO-AGENT `d40ec82c`
+(mid-step pause/cancel, paused/awaiting cancel, trigger fingerprints,
+repair spellings), P12-DESIGN `c537d51c` (bundled Devanagari poster
+fonts OFL, snap guides, place-on-page, fit-words), P12-UI5
+`f5983520` (UI round 5: long-history keyboard/comfort, weak-laptop
+rendering, truthful offline, honest counts), P12-PERF `20a823c8`
+(Font Awesome subset first load, BM25 query-term restriction),
+P12-STRESS `b2e852c8` (diagram/document/calendar import bounds,
+deep-JSON guards, backup manifest safety, streaming data export),
+P12-CAPABILITY `d45c18d6` (quick-notes edit/search/undo, calendar
+search/overflow/duplicate, email search syntax/load-more/bulk, files
+multi-upload/kind filter, human-coding save safety).
+
+Behaviour changes to know: sheet charts compare every number column
+only with `"multi": true` (pie stays single-series, pre-P12 charts
+keep their meaning; gaps never plot as zero; XLSX native multi-series
+round-trip); the sheet filter and print area now save with the sheet
+(print/PDF hide filtered rows and say so, data exports keep every
+row); pause/cancel interrupt a running automation step within ~50 ms
+(the step stays `pending`/`interrupted`, side-effecting steps carry
+`may_have_applied` and may apply twice across resume — recorded
+plainly, never a phantom success; cancelling a paused/awaiting run
+finalizes it; synchronous scheduler/webhook runs are visible and
+cancellable); email/chat triggers fire on new events only, not
+deletes/reads; Hindi/₹ poster text renders from bundled Noto
+Devanagari subsets (SIL OFL 1.1, unicode-range lazy in the editor,
+export TTFs), other Indian scripts still use a system font; long
+chat history is one Tab stop with arrow-key roving and 36 px rows,
+off-screen rows/messages use `content-visibility`, the offline
+banner on this computer says online providers cannot be reached and
+local work still works, capped Knowledge chips read "100+ … in
+view"; first-load text wire is 447,330 B gzipped measured at the
+milestone (Font Awesome subset 182 icons, 4,245 B gz; the full sheet
+lazy-loads only when message HTML names an fa-* class), pinned under
+a 455,000 B budget; BM25 scores identical at ~1.9x speed; import
+caps refuse honestly instead of hanging/truncating (diagram 1,000
+nodes / 2M chars / 64 MP export canvas, document extraction 2M
+chars / 64 MB zip / 64 MP OCR, calendar over 2,000 events refuses
+whole and a non-iCalendar file refuses by name, settings data-import
+size caps, distribution drops reported); search semantics: notes
+search filters in SQL before the cap, calendar `q=` searches all
+time (recurring series once at series start), email local search
+parses `from:`/`subject:`/`text:`/`unseen`/`flagged`/`since:`/
+`before:` with malformed dates as 422, files `kind=` filter composes
+with search/scope/paging; multi-file upload reports per-file results;
+human coding blocks saving a truncated preview over the original.
+
+Full isolated suite reconciled in sections: 418 collectable test
+files (420 test files; fixture + manual excluded) dealt interleaved
+into 12 sections (sg0654/sg0655 browser-live 5 files standalone, 48
+passed; section 9 first attempt discarded as /dev/shm disk-full
+invalid — 32 failed/17 errors `database or disk is full` — and
+re-run split in two halves, 461+6 skipped and 209+1 failed).
+Collect-only **6,523**. Reconciled raw **6,385 passed / 26 failed /
+112 skipped = 6,523**, exactly the collect-only count. Every failing
+file re-run standalone: **14 split-run artifacts proven**
+(mock-provider registry family: p3-28, p7-9, p3-17, p3-19, ref11
+x2, sg0139 x3, p3-68 x2, p7-11; skill-discovery ordering; workflow
+task-controls timing — all 10 files pass alone). **12 genuine
+failures, all fixed** in P12-FIX `e80d6372` (FA subset regenerated
+for the poster `fa-expand` icon the subset missed — invisible-icon
+class; SLOP-02 `line-height:36px` tokenised to `--space-18`; fin4
+pins re-based measured: token ranges, waived lines, scrims,
+--radius-10 sites 25; ruff B905 `strict=True` x2 in test_p12_perf;
+opt8 gzip fixture moved off offline.js, which grew past 1 KB in
+P12-UI5 and now correctly compresses) and delta-verified (55 passed
+across the 7 affected files; slop 0 FAIL/1 WARN, ruff `tests/` zero).
+Browser-harness follow-ups fixed in P12-FIX-2 `44d55ec6` (smoke
+locators follow multi-upload labels) and P12-FIX-3 `1b82b386` (tabs
+harness follows truthful offline copy + multi-upload labels). The
+data-filled sweep found one more genuine: a non-iCalendar file
+imported as a successful zero events — fixed failing-first in
+P12-FIX-4 `e7a6fc87` (`parse_ics` refuses without `BEGIN:VCALENDAR`;
+empty real calendars still import as zero; 32 passed delta).
+**Effective reconciled suite: 6,411 passed-equivalent / 0 genuine
+failures remaining / 112 skipped** (collect-only 6,523 at the base;
+the milestone adds 1 test). No single green full-suite run is
+claimed.
+
+Browser/API milestone checks: app smoke **154 PASS / 0 FAIL /
+1 SKIP** (exit 0), workspace tabs **368 PASS** (exit 0, zero
+uncaught browser errors), design-slop **0 FAIL / 1 WARN** (SLOP-07
+deliberate), gates green (slop, `--check-arch`, frontend modules
+155/155 parse + link, test-anatomy, skill index/checks 43 skills,
+ruff `tests/` zero), fresh-DB walkthrough **31/31 PASS**,
+data-filled Chromium sweep **11/11 desktop + 6/6 mobile, 0 page
+errors, 0 API 5xx** (110 seeded chats: one history Tab stop, 36 px
+rows, arrow/Home/End roving; palette Poster, layer drag, Place
+Centre + Fit words; calendar malformed import toast + input reset,
+search finds a 2020 event; multi-series chart legend Sales/Expenses
+desktop + mobile; screenshots internal only).
+
+- **Phase 12 COMPLETE (2026-12-13)**: daily-driver depth — office
+  (multi-series charts, saved filter/print area, Contents),
+  automation/agent reliability (prompt mid-step pause/cancel),
+  poster design (Devanagari bundled, snap/place/fit), UI round 5
+  (long lists, offline truth, weak laptop), measured performance
+  (FA subset, BM25), stress bounds, capability gaps (notes/calendar/
+  email/files/code). Counts **729/4/0** verified unchanged in
+  FEATURE_TRACEABILITY.json; the 4 Partials stay Partial (SG-0095,
+  SG-0184, SG-0189, SG-0676); i18n expansion held by owner; flagged
+  decisions (voice cloning/FaceSwap/own-app analytics/OS tweaking)
+  untouched; local only, no push; coordinator merges. Final shape
+  measured: 1,300 `/api` routes, 110 route modules, 180 tables,
+  Alembic 61, 155 frontend JS, 420 test files (418 collectable), 29
+  feature tabs, Work 11, Create 10, Knowledge 12, Library 5,
+  Settings 12x33, 133 schema settings, 62 agent tools, 44 automation
+  step types (45-entry catalogue), 19 artwork images / 64 variants,
+  first-load 447,330 B gz (budget <455,000 B). Honest leftovers:
+  live legs unexercised (real providers/phone/mailbox/engines, no
+  keys/device); other Indian scripts still system-font dependent in
+  poster raster (same vendoring recipe when language un-holds);
+  multi-series contiguous columns only, filter single-column, print
+  area one rectangle; cancel is cooperative (a step that never
+  yields delays the stop) and an interrupted side effect may apply
+  twice; i18n catalogue remains first-load weight (held; per-language
+  split design recorded in P12-PERF), history/chat-list covering
+  indexes and chat-search FTS measured but not landed (migration /
+  semantics cost); calendar search matches a recurring series once,
+  files sort newest-first only, research-job delete/search and
+  diagram save-as-new are next capability candidates; saved-output
+  rows keep 5 buttons, composer pill row stays busy; global
+  request-body cap still absent for ordinary JSON routes (import
+  surfaces individually capped); import caps refuse legitimately
+  huge diagrams/documents/feeds with a split message;
+  white-box/black-box verification and push still gated on
+  Abhishek's approval.
