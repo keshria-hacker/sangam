@@ -1760,7 +1760,7 @@ function loadMcp(bodyEl) {
   if (!box) return;
   // REF-6: MCP is a pointer, not a section — one line linking to the
   // canonical home in Library. The button keeps its id.
-  box.innerHTML = `MCP servers are managed in Library.
+  box.innerHTML = `Tool servers are managed in Library.
     <button class="btn-secondary btn-sm" id="knMcpOpenLibrary" type="button">
     <i class="fa-solid fa-plug"></i> Open Tool servers in Library
   </button>`;

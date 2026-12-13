@@ -163,11 +163,11 @@ export async function renderGroupChatSection(container) {
         <option value="reverse">Reverse order</option>
         <option value="rotating_start">Rotating first speaker</option>
       </select></label>
-    <button class="btn-primary btn-sm" type="button" data-gc-create>Create group</button>
+    <button class="btn-secondary btn-sm" type="button" data-gc-create>Create group</button>
     <label>Your groups <select class="provider-key-input" data-gc-list></select></label>
     <div data-gc-transcript aria-live="polite"></div>
     <label>Message <textarea class="provider-key-input" rows="2" data-gc-input></textarea></label>
-    <button class="btn-primary btn-sm" type="button" data-gc-send>Send to group</button>
+    <button class="btn-secondary btn-sm" type="button" data-gc-send>Send to group</button>
     <p role="status" data-gc-status></p>`;
   container.appendChild(wrap);
   const status = wrap.querySelector('[data-gc-status]');

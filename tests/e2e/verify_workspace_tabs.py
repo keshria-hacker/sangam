@@ -113,7 +113,7 @@ def verify_model_picker_recovery(page, url):
         expect(picker).to_contain_text('Alpha')
         failed_status = 'network'
         page.evaluate('refreshModels()')
-        expect(page.locator('#connPulse')).to_have_text('Backend connection failed')
+        expect(page.locator('#connPulse')).to_have_text('Not connected to Sangam')
         expect(beta_option).to_be_focused()
         failed = failed_status = False
         cloud_connected = False

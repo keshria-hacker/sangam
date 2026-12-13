@@ -431,7 +431,7 @@ export async function renderAgentHub(bodyEl) {
           <label>Checklist (one per line) <textarea name="checklist" rows="3"
             placeholder="Compare prices&#10;Check restore steps"></textarea></label>
           </details>
-          <button class="btn-primary btn-sm" type="submit">Delegate</button>
+          <button class="btn-secondary btn-sm" type="submit">Delegate</button>
           <span class="settings-hint" role="status" data-delegate-status></span>
         </form>
         <div data-delegate-runs><p class="settings-hint">Loading delegated tasks…</p></div>
@@ -816,7 +816,7 @@ async function loadMine(bodyEl) {
       // REF-9 (M-P29, principle 4): the empty state names the job and
       // carries the one action that fills it, in the empty state itself.
       wrap.innerHTML = '<div class="hub-empty"><p class="settings-hint">No custom agents yet. Create one to get started.</p>'
-        + '<button class="btn-primary btn-sm" type="button" data-create-agent>Create an agent</button></div>';
+        + '<button class="btn-secondary btn-sm" type="button" data-create-agent>Create an agent</button></div>';
       wrap.querySelector('[data-create-agent]').addEventListener('click', () => openForm(bodyEl, null));
       return;
     }
@@ -825,13 +825,13 @@ async function loadMine(bodyEl) {
         <div class="hub-card-head"><span class="hub-avatar" data-avatar-color="${escapeHtml(a.avatar_color || 'slate')}" aria-hidden="true">${escapeHtml(a.avatar_initials || a.name.slice(0, 2).toUpperCase())}</span><strong>${escapeHtml(a.name)}</strong>${a.share_visibility === 'link' ? ' <span class="settings-hint">shared by link</span>' : ''}</div>
         <p>${escapeHtml(a.description || 'No description.')}</p>
         <div class="hub-tools">${(a.tool_names || []).map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
-        <div class="settings-hint">${escapeHtml(a.approval_policy || 'default')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}${a.mcp_enabled ? ' · <span data-mcp-badge>MCP server on</span>' : ''} · v${a.config_version || 1}</div>
+        <div class="settings-hint">${escapeHtml({ default: 'Asks before changes', read_only: 'Read-only', automatic: 'Automatic', always_ask: 'Always asks' }[a.approval_policy] || a.approval_policy || 'Asks before changes')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}${a.mcp_enabled ? ' · <span data-mcp-badge>Tool server on</span>' : ''} · Version ${a.config_version || 1}</div>
         ${(a.skill_names || []).length ? `<div class="settings-hint">Skills: ${(a.skill_names).map(escapeHtml).join(', ')}</div>` : ''}
         ${(a.tags || []).length ? `<div class="settings-hint">Tags: ${(a.tags).map(escapeHtml).join(', ')}</div>` : ''}
         <div class="settings-hint" data-agent-stats></div>
         ${(a.suggested_prompts || []).map((s) => `<button class="btn-secondary btn-sm" data-suggested="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join(' ')}
         <div class="hub-actions">
-          <button class="btn-primary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run</button>
+          <button class="btn-secondary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
           <button class="btn-secondary btn-sm" data-act="duplicate">Duplicate</button>
           <button class="btn-secondary btn-sm" data-act="export">Export</button>

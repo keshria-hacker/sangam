@@ -105,6 +105,19 @@ function demote(btn) {
 
 /** One primary per panel; repeated row/card actions stay secondary. */
 function fixHierarchy(root) {
+  // P13-UI6: promotion is only for a screen with no main action at
+  // all. Promoting per panel undid authored hierarchy — Automations
+  // showed three primaries again (New trigger / New integration were
+  // deliberately demoted in P11-UI4) and Media's empty-state CTA was
+  // promoted beside the identical "Create job". If any authored
+  // primary is visible on the surface, secondaries stay quiet; a
+  // button promoted before that primary mounted goes back to quiet.
+  const rootHasPrimary = [...root.querySelectorAll('button.btn-primary')]
+    .some((b) => !isHidden(b) && !b.dataset.sgEmptyAction
+      && b.dataset.sgPrimary !== 'promoted');
+  if (rootHasPrimary) {
+    root.querySelectorAll('button[data-sg-primary="promoted"]').forEach(demote);
+  }
   const panels = [...root.querySelectorAll(PANEL_SELECTOR)]
     .filter((p) => !p.parentElement?.closest(PANEL_SELECTOR));
   for (const panel of panels) {
@@ -114,7 +127,7 @@ function fixHierarchy(root) {
     const inOwnCard = (b) => b.closest('.lib-card,.hub-card,.sg-card,li,tr');
     const loose = primaries.filter((b) => !inOwnCard(b));
     if (loose.length > 1) loose.slice(1).forEach(demote);
-    if (primaries.length === 0) {
+    if (primaries.length === 0 && !rootHasPrimary) {
       const candidates = [...panel.querySelectorAll('button.btn-secondary')].filter(isMainCandidate);
       if (candidates.length === 1) promote(candidates[0]);
     }

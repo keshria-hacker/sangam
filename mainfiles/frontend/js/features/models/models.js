@@ -669,7 +669,7 @@ export function renderConnPulse() {
     // working local test model — say so instead of "No reachable providers".
     const hasLocalTestModel = getModels().some((m) => getProviderInfo(m.provider).state === 'local');
     const statusText = providerState === 'loading' ? 'Checking providers…'
-      : providerState === 'unreachable' ? 'Backend connection failed'
+      : providerState === 'unreachable' ? 'Not connected to Sangam'
       : providerState === 'error' ? 'Provider status unavailable'
       : online ? `${online} online · ${local} local`
       : local ? 'Local providers only' : hasLocalTestModel ? 'Local test model only' : 'No reachable providers';
@@ -689,7 +689,7 @@ export async function renderProviderStatusList() {
   if (!providers.length) {
     // OPT-7 (D-OPT7-4): "No reachable providers." reads as "nothing can
     // answer" when the local test model is in fact listed and working.
-    const text = providerState === 'unreachable' ? 'Could not reach the backend.'
+    const text = providerState === 'unreachable' ? 'Could not reach Sangam.'
       : providerState === 'error' ? 'Could not check provider status.'
       : getModels().length ? 'No live providers linked. The local test model is available in the model list.'
       : 'No reachable providers.';

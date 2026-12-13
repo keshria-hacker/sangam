@@ -5318,7 +5318,7 @@ body[data-pref-show-input-selections="false"] .model-tool-selection{display:none
 /* Prose: one-line explanation, quiet Show details for the rest. */
 .sg-prose-toggle{
   background:none; border:none; padding:0 var(--space-2); cursor:pointer;
-  font:inherit; font-weight:600; color:var(--accent); min-height:28px;
+  font:inherit; font-weight:600; color:var(--accent); min-height:32px;
 }
 .sg-prose-toggle:hover{text-decoration:underline;}
 .sg-prose-toggle:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--radius-4);}
@@ -5717,3 +5717,8 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
   background:var(--accent); opacity:0.85;}
 .poster-guide-x{top:0; bottom:0; width:calc(2px / var(--poster-scale));}
 .poster-guide-y{left:0; right:0; height:calc(2px / var(--poster-scale));}
+
+/* P13-UI6 comfort targets: calendar Previous/Next were 31px wide,
+   colour pickers 27px tall — both below the 32px comfort floor. */
+[data-cal="prev"],[data-cal="next"]{min-width:36px;}
+input[type="color"]{min-height:32px;}

@@ -555,6 +555,9 @@ export function renderSettingsPage(bodyEl) {
         b.type = 'button';
         b.className = 'sp-cat sp-quick-link' + (link.section === activeSection ? ' active' : '');
         b.dataset.quick = link.section;
+        // P13-UI6: "Usage" also appears under All settings — the
+        // shortcut names itself so the nav never reads as a duplicate.
+        b.setAttribute('aria-label', `${link.label} (most used)`);
         if (link.section === activeSection) b.setAttribute('aria-current', 'page');
         b.innerHTML = `<i class="fa-solid ${escapeHtml(link.icon)}"></i><span>${escapeHtml(link.label)}</span>`;
         b.addEventListener('click', () => showCategory(target.category, target.id));
@@ -593,7 +596,39 @@ export function renderSettingsPage(bodyEl) {
       if (focusedCategory === c.id) b.focus({ preventScroll: true });
     }
     syncCatsOverflow();
+    syncCatsTabStops();
   }
+
+  // P13-UI6: the settings nav is ONE Tab stop, not 19 on every
+  // Settings page. Arrow keys move through Most used + All settings,
+  // Home/End jump; the active entry is where Tab lands.
+  function syncCatsTabStops(preferred) {
+    const items = [...catsEl.querySelectorAll('button.sp-cat')];
+    if (!items.length) return;
+    const active = preferred && items.includes(preferred) ? preferred
+      : items.find((b) => b.classList.contains('active')) || items[0];
+    items.forEach((b) => { b.tabIndex = b === active ? 0 : -1; });
+  }
+
+  catsEl.addEventListener('keydown', (e) => {
+    const current = e.target.closest?.('button.sp-cat');
+    if (!current) return;
+    const items = [...catsEl.querySelectorAll('button.sp-cat')];
+    const index = items.indexOf(current);
+    const target = e.key === 'ArrowDown' ? items[index + 1]
+      : e.key === 'ArrowUp' ? items[index - 1]
+      : e.key === 'Home' ? items[0]
+      : e.key === 'End' ? items.at(-1)
+      : null;
+    if (!target) return;
+    e.preventDefault();
+    syncCatsTabStops(target);
+    target.focus();
+  });
+  catsEl.addEventListener('focusin', (e) => {
+    const current = e.target.closest?.('button.sp-cat');
+    if (current) syncCatsTabStops(current);
+  });
 
   function showCategory(category, sectionId, selector) {
     activeCategory = category;

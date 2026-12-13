@@ -5677,3 +5677,32 @@ local only, coordinator merges. Leftovers: diagram save-as-new
 still open (no persisted diagram entity to copy — own design);
 research search matches question only, not report text; file sort
 has no name-descending; memory edit does not change kind/scope.
+## P13-UI6 — UI perfection round 6 (branch p13-ui6, base 0e00e50c)
+
+Fresh-eyes Chromium audit (all sub-tabs + Settings categories, empty
+then seeded, desktop + 390px, keyboard trail, API-down; screenshots
+internal only). NOT findings: unnamed controls, <11px text, document
+overflow, broken images, focus visibility, stuck loading. Fixed:
+P1 surface promotion undid authored demotion (Automations 3
+primaries again, Media empty CTA duplicated Create job) — promotion
+now only when the surface has no authored primary, late-mounting
+primary demotes earlier promotions; P1 calendar month grid 42 Tab
+stops -> roving (today lands, arrows day/week, Home/End); P1 Library
+switches 123/12 stops -> one roving stop; P1 Settings nav 19 stops
+-> one roving stop. P2 Agents 4/3 primaries -> header leads, rest
+quiet (empty-state action stays in place); Knowledge "MCP servers /
+Tool servers" one sentence -> "Tool servers are managed in
+Library."; connection copy plain+honest (Opening Sangam / Could not
+reach Sangam / Not connected to Sangam; "secure connection" claim
+dropped, backend URL one line deeper); quick links "(most used)"
+accessible names; agent card meta plain (Asks before changes · Tool
+server on · Version 1); comfort floors Show details 32, calendar
+prev/next 36 wide, colour inputs 32. Decisions recorded in
+docs/planning/phase13/P13-UI6.md. Evidence: verification probe
+24/24 PASS, 0 page errors; failing-first pins
+tests/test_p13_ui_round6.py (8); isolated targeted 49 passed
+(round6+surface+UI2/4/5+tokens+calendar; scratch /tmp, /dev/shm full
+with sibling batches) + second targeted set (auth/agents/settings/
+shell/UI3) 225 passed; frontend modules 155/155; slop 0 FAIL/
+1 WARN (known). Counts 729/4/0, language held, sidebar untouched,
+local only, coordinator merges.

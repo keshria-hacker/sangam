@@ -98,6 +98,19 @@
   refused). All of it works with no AI and no provider. Routes
   1,300 → 1,302. Counts stay 729/4/0; language held; flagged
   decisions untouched; local only.
+### Phase 13 — Refine more (2026-12-13; in progress)
+
+- **P13-UI6:** UI perfection round 6. One clear main action per
+  screen again (the surface layer no longer re-promotes buttons that
+  were deliberately made quiet — Automations, Media, Agents); long
+  repeated controls are one Tab stop with arrow keys (calendar month
+  grid, Library switches, Settings navigation); Knowledge says "Tool
+  servers" in one plain name; connection screens speak plainly and
+  honestly ("Opening Sangam", "Could not reach Sangam" — no
+  "backend", no unproven "secure connection"); Settings shortcuts
+  name themselves ("Usage (most used)"); agent cards read "Asks
+  before changes · Version 1"; Show details / calendar arrows /
+  colour pickers meet the 32px comfort floor.
 
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 
