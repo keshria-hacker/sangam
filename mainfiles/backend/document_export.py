@@ -17,7 +17,8 @@ import io
 import re
 from dataclasses import dataclass
 
-FORMATS = ("pdf", "docx", "xlsx", "pptx", "html", "md", "txt", "csv")
+FORMATS = ("pdf", "docx", "xlsx", "pptx", "html", "md", "txt", "csv",
+           "handout")
 _MEDIA = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -27,6 +28,7 @@ _MEDIA = {
     "md": "text/markdown; charset=utf-8",
     "txt": "text/plain; charset=utf-8",
     "csv": "text/csv; charset=utf-8",
+    "handout": "application/pdf",
 }
 MAX_EXPORT_CHARS = 500_000
 
@@ -247,10 +249,20 @@ def _to_docx(title: str, content: str, artifact_type: str) -> bytes:
         doc.add_heading(title, level=1)
         rows = _rows(content, artifact_type)
         table = doc.add_table(rows=0, cols=max(len(r) for r in rows))
-        for r in rows:
+        for row_idx, r in enumerate(rows):
             cells = table.add_row().cells
             for i, val in enumerate(r):
                 cells[i].text = val
+                if row_idx == 0 and cells[i].paragraphs[0].runs:
+                    cells[i].paragraphs[0].runs[0].bold = True
+        if table.rows:  # heading row repeats on every printed page
+            tr_pr = table.rows[0]._tr.get_or_add_trPr()
+            from docx.oxml import OxmlElement
+            tbl_header = OxmlElement("w:tblHeader")
+            tbl_header.set(
+                "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val",
+                "true")
+            tr_pr.append(tbl_header)
     else:
         for kind, payload in _blocks(content):
             if kind == "table":
@@ -326,9 +338,18 @@ def _to_html(title: str, content: str, artifact_type: str) -> bytes:
     parts = []
     if artifact_type == "sheet":
         rows = _rows(content, artifact_type)
-        parts.append("<table>" + "".join(
+        head = ("<thead><tr>" + "".join(
+            f"<th>{html_lib.escape(c)}</th>" for c in rows[0]) + "</tr></thead>")
+        body = "<tbody>" + "".join(
             "<tr>" + "".join(f"<td>{html_lib.escape(c)}</td>" for c in r) + "</tr>"
-            for r in rows) + "</table>")
+            for r in rows[1:]) + "</tbody>"
+        parts.append(f"<h1>{html_lib.escape(title)}</h1><table>{head}{body}</table>")
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is not None:
+            from .spreadsheet import chart_data
+            active = wb.get("active", 0)
+            for chart in wb["sheets"][active].get("charts", []):
+                parts.append(_chart_svg(chart_data(wb, active, chart)))
     elif artifact_type == "slides":
         for head, bullets in _slides(content, title):
             parts.append(f"<section><h2>{html_lib.escape(head)}</h2><ul>"
@@ -556,10 +577,72 @@ def _rgb(hex_colour: str) -> tuple[float, float, float]:
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))  # type: ignore[return-value]
 
 
+def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,
+                xobjects: list) -> list[bytes]:
+    """PDF drawing commands for one slide in 960x540 space (shared by
+    the slide PDF and the handout, which scales it onto A4)."""
+    bg, ink = _DECK_THEMES.get(deck["theme"], _DECK_THEMES["paper"])
+    stream: list[bytes] = []
+    r, g, bl = _rgb(bg)
+    stream.append(b"%.3f %.3f %.3f rg 0 0 960 540 re f" % (r, g, bl))
+    xobjects = []
+    for b in slide_data["blocks"]:
+        x, w = 9.6 * b["x"], 9.6 * b["w"]
+        top, h = 540 - 5.4 * b["y"], 5.4 * b["h"]
+        if b["kind"] == "shape":
+            r, g, bl = _rgb(b["fill"])
+            if b["shape"] == "ellipse":
+                cx, cy, rx, ry = x + w / 2, top - h / 2, w / 2, h / 2
+                k = 0.5523
+                stream.append(
+                    b"%.3f %.3f %.3f rg %.1f %.1f m %.1f %.1f %.1f %.1f %.1f %.1f c "
+                    b"%.1f %.1f %.1f %.1f %.1f %.1f c %.1f %.1f %.1f %.1f %.1f %.1f c "
+                    b"%.1f %.1f %.1f %.1f %.1f %.1f c f" % (
+                        r, g, bl, cx + rx, cy, cx + rx, cy + k * ry,
+                        cx + k * rx, cy + ry, cx, cy + ry,
+                        cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy,
+                        cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry,
+                        cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy))
+            else:
+                stream.append(b"%.3f %.3f %.3f rg %.1f %.1f %.1f %.1f re f"
+                              % (r, g, bl, x, top - h, w, h))
+        elif b["kind"] == "text":
+            r, g, bl = _rgb(b["color"] or f"#{ink}")
+            size = b["size"] * 0.75  # editor px at 1280 wide -> points
+            yy = top - size
+            for line in b["text"].split("\n"):
+                for chunk in _wrap(line, max(8, int(w / (size * 0.52)))):
+                    enc = chunk.encode("latin-1", "replace")
+                    stats["replaced"] += enc.count(b"?") - chunk.count("?")
+                    esc = enc.replace(b"\\", b"\\\\").replace(
+                        b"(", b"\\(").replace(b")", b"\\)")
+                    tx = x
+                    if b["align"] in ("center", "right"):
+                        text_w = len(chunk) * size * 0.52
+                        tx = x + max(0, (w - text_w) / (2 if b["align"] == "center" else 1))
+                    stream.append(
+                        b"BT /%s %.1f Tf %.3f %.3f %.3f rg %.1f %.1f Td (%s) Tj ET"
+                        % (b"F2" if b["bold"] else b"F1", size, r, g, bl, tx, yy, esc))
+                    yy -= size * 1.25
+        else:  # image: embed stdlib-only (JPEG direct, PNG decoded)
+            embedded = _pdf_image(b["src"])
+            if embedded is None:
+                stats["skipped"] += 1
+                continue
+            data, iw, ih, filt = embedded
+            name = b"Im%d" % (len(xobjects) + 1)
+            img_id = add(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d "
+                         b"/ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                         b"/Filter /%s /Length %d >>\nstream\n%s\nendstream"
+                         % (iw, ih, filt, len(data), data))
+            xobjects.append((name, img_id))
+            stream.append(b"q %.1f 0 0 %.1f %.1f %.1f cm /%s Do Q"
+                          % (w, h, x, top - h, name))
+    return stream
+
+
 def _deck_to_pdf(title: str, deck: dict) -> tuple[bytes, str]:
     """Landscape 960x540pt page per slide, blocks where they were put."""
-    bg, ink = _DECK_THEMES.get(deck["theme"], _DECK_THEMES["paper"])
-    replaced = skipped = 0
     objects: list[bytes] = []
 
     def add(body: bytes) -> int:
@@ -568,63 +651,10 @@ def _deck_to_pdf(title: str, deck: dict) -> tuple[bytes, str]:
     font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     bold_font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
     page_ids = []
+    stats = {"replaced": 0, "skipped": 0}
     for slide_data in deck["slides"]:
-        stream: list[bytes] = []
-        r, g, bl = _rgb(bg)
-        stream.append(b"%.3f %.3f %.3f rg 0 0 960 540 re f" % (r, g, bl))
-        xobjects = []
-        for b in slide_data["blocks"]:
-            x, w = 9.6 * b["x"], 9.6 * b["w"]
-            top, h = 540 - 5.4 * b["y"], 5.4 * b["h"]
-            if b["kind"] == "shape":
-                r, g, bl = _rgb(b["fill"])
-                if b["shape"] == "ellipse":
-                    cx, cy, rx, ry = x + w / 2, top - h / 2, w / 2, h / 2
-                    k = 0.5523
-                    stream.append(
-                        b"%.3f %.3f %.3f rg %.1f %.1f m %.1f %.1f %.1f %.1f %.1f %.1f c "
-                        b"%.1f %.1f %.1f %.1f %.1f %.1f c %.1f %.1f %.1f %.1f %.1f %.1f c "
-                        b"%.1f %.1f %.1f %.1f %.1f %.1f c f" % (
-                            r, g, bl, cx + rx, cy, cx + rx, cy + k * ry,
-                            cx + k * rx, cy + ry, cx, cy + ry,
-                            cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy,
-                            cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry,
-                            cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy))
-                else:
-                    stream.append(b"%.3f %.3f %.3f rg %.1f %.1f %.1f %.1f re f"
-                                  % (r, g, bl, x, top - h, w, h))
-            elif b["kind"] == "text":
-                r, g, bl = _rgb(b["color"] or f"#{ink}")
-                size = b["size"] * 0.75  # editor px at 1280 wide -> points
-                yy = top - size
-                for line in b["text"].split("\n"):
-                    for chunk in _wrap(line, max(8, int(w / (size * 0.52)))):
-                        enc = chunk.encode("latin-1", "replace")
-                        replaced += enc.count(b"?") - chunk.count("?")
-                        esc = enc.replace(b"\\", b"\\\\").replace(
-                            b"(", b"\\(").replace(b")", b"\\)")
-                        tx = x
-                        if b["align"] in ("center", "right"):
-                            text_w = len(chunk) * size * 0.52
-                            tx = x + max(0, (w - text_w) / (2 if b["align"] == "center" else 1))
-                        stream.append(
-                            b"BT /%s %.1f Tf %.3f %.3f %.3f rg %.1f %.1f Td (%s) Tj ET"
-                            % (b"F2" if b["bold"] else b"F1", size, r, g, bl, tx, yy, esc))
-                        yy -= size * 1.25
-            else:  # image: embed stdlib-only (JPEG direct, PNG decoded)
-                embedded = _pdf_image(b["src"])
-                if embedded is None:
-                    skipped += 1
-                    continue
-                data, iw, ih, filt = embedded
-                name = b"Im%d" % (len(xobjects) + 1)
-                img_id = add(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d "
-                             b"/ColorSpace /DeviceRGB /BitsPerComponent 8 "
-                             b"/Filter /%s /Length %d >>\nstream\n%s\nendstream"
-                             % (iw, ih, filt, len(data), data))
-                xobjects.append((name, img_id))
-                stream.append(b"q %.1f 0 0 %.1f %.1f %.1f cm /%s Do Q"
-                              % (w, h, x, top - h, name))
+        xobjects: list = []
+        stream = _slide_draw(deck, slide_data, add, stats, xobjects)
         data = b"\n".join(stream)
         content_id = add(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(data), data))
         xo = b" ".join(b"/%s %d 0 R" % (n, i) for n, i in xobjects)
@@ -648,13 +678,399 @@ def _deck_to_pdf(title: str, deck: dict) -> tuple[bytes, str]:
     out += b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
         len(objects) + 1, catalog, xref)
     notes = []
-    if replaced > 0:
+    if stats["replaced"] > 0:
         notes.append("Some characters are not in the PDF standard font and were "
                      "replaced; export as PowerPoint to keep every script.")
-    if skipped:
-        notes.append(f"{skipped} linked picture(s) were not embedded - Sangam "
+    if stats["skipped"]:
+        notes.append(f"{stats['skipped']} linked picture(s) were not embedded - Sangam "
                      "does not fetch remote pictures.")
     return bytes(out), " ".join(notes)
+
+
+# ------------------------------------------------- P11-OFFICE exports
+_CHART_COLOURS = ("#8A4B12", "#2E6B4F", "#33526B", "#9C3B2E", "#6B5B95",
+                  "#B07D2B", "#3E7C7B", "#7A4A6B", "#556B2F", "#A0522D")
+
+
+def _pdf_assemble(pages: list[tuple[tuple[int, int], bytes, list]]) -> bytes:
+    """pages: [(mediabox (w,h), content stream, [(name, image body)])]."""
+    objects: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    bold = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    page_ids = []
+    for (width, height), stream, images in pages:
+        xobjects = []
+        for name, body in images:
+            xobjects.append((name, add(body)))
+        content_id = add(b"<< /Length %d >>\nstream\n%s\nendstream"
+                         % (len(stream), stream))
+        xo = b" ".join(b"/%s %d 0 R" % (n, i) for n, i in xobjects)
+        page_ids.append(add(
+            b"<< /Type /Page /Parent 0 0 R /MediaBox [0 0 %d %d] "
+            b"/Contents %d 0 R /Resources << /Font << /F1 %d 0 R /F2 %d 0 R >> "
+            b"/XObject << %s >> >> >>"
+            % (width, height, content_id, font, bold, xo)))
+    kids = b" ".join(b"%d 0 R" % p for p in page_ids)
+    pages_id = add(b"<< /Type /Pages /Kids [%s] /Count %d >>"
+                   % (kids, len(page_ids)))
+    objects = [o.replace(b"/Parent 0 0 R", b"/Parent %d 0 R" % pages_id)
+               for o in objects]
+    catalog = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_id)
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for idx, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (idx, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += (b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n"
+            b"%%%%EOF\n" % (len(objects) + 1, catalog, xref))
+    return bytes(out)
+
+
+def _pdf_text(x, y, size, text, bold=False, colour="262019"):  # noqa: PLR0913 — one text run's full identity
+    r, g, bl = _rgb(colour)
+    enc = str(text).encode("latin-1", "replace")
+    esc = enc.replace(b"\\", b"\\\\").replace(
+        b"(", b"\\(").replace(b")", b"\\)")
+    return (b"BT /%s %.1f Tf %.3f %.3f %.3f rg %.1f %.1f Td (%s) Tj ET"
+            % (b"F2" if bold else b"F1", size, r, g, bl, x, y, esc))
+
+
+def _deck_handout_pdf(title: str, deck: dict) -> tuple[bytes, str]:
+    """Print handout: two slides per A4 page, notes + ruled lines."""
+    stats = {"replaced": 0, "skipped": 0}
+    pages = []
+    # Image bodies are collected per page through a fake add().
+    for start in range(0, len(deck["slides"]), 2):
+        stream: list[bytes] = [b"0.973 0.953 0.910 rg 0 0 595 842 re f"]
+        images: list = []
+        counter = [0]
+
+        def add(body, _images=images, _counter=counter):
+            _counter[0] += 1
+            _images.append((b"Im%d" % _counter[0], body))
+            return _counter[0]
+
+        for slot, slide_data in enumerate(deck["slides"][start:start + 2]):
+            top = 800 - slot * 392
+            scale = 511 / 960
+            xobjects: list = []
+            slide_stream = _slide_draw(deck, slide_data, add, stats, xobjects)
+            # _slide_draw names images Im1.. per slide; rename to the
+            # page-unique names add() registered, in order.
+            renamed = []
+            page_images = images[-(len(xobjects)):] if xobjects else []
+            for raw_line in slide_stream:
+                line = raw_line
+                for (old_name, _), (new_name, _) in zip(xobjects, page_images, strict=False):
+                    line = line.replace(b"/" + old_name + b" Do",
+                                        b"/" + new_name + b" Do")
+                renamed.append(line)
+            stream.append(b"q %.4f 0 0 %.4f 42 %.1f cm" % (scale, scale, top - 540 * scale))
+            stream.extend(renamed)
+            stream.append(b"Q")
+            stream.append(b"0.725 0.659 0.533 RG 42 %.1f 511 %.1f re S"
+                          % (top - 540 * scale, 540 * scale))
+            note_y = top - 540 * scale - 18
+            stream.append(_pdf_text(42, note_y, 9,
+                                    f"Slide {start + slot + 1} notes",
+                                    bold=True, colour="6B5D4F"))
+            notes = slide_data.get("notes", "").strip()
+            lines = []
+            for raw in notes.splitlines():
+                lines.extend(_wrap(raw, 95))
+            for i in range(3):
+                ly = note_y - 16 - i * 16
+                if i < len(lines):
+                    stream.append(_pdf_text(42, ly, 10, lines[i]))
+                stream.append(b"0.827 0.776 0.671 RG 42 %.1f m 553 %.1f l S"
+                              % (ly - 4, ly - 4))
+        stream.append(_pdf_text(42, 28, 9, title, colour="6B5D4F"))
+        stream.append(_pdf_text(500, 28, 9,
+                                f"Page {len(pages) + 1}", colour="6B5D4F"))
+        pages.append(((595, 842), b"\n".join(stream), images))
+    notes = []
+    if stats["replaced"]:
+        notes.append("Some characters are not in the PDF standard font and "
+                     "were replaced; export as PowerPoint to keep every script.")
+    if stats["skipped"]:
+        notes.append(f"{stats['skipped']} linked picture(s) were not embedded "
+                     "- Sangam does not fetch remote pictures.")
+    return _pdf_assemble(pages), " ".join(notes)
+
+
+def _chart_svg(data: dict, width: int = 560, height: int = 300) -> str:  # noqa: PLR0912,PLR0915 — one branch per chart kind
+    """Paper-toned SVG chart for the HTML export (mirrors the grid)."""
+    import math as _math  # noqa: PLC0415 — keep export imports lazy
+
+    from .spreadsheet import format_value  # noqa: PLC0415
+    kind, title = data["kind"], data["title"]
+    labels, values = list(data["labels"]), list(data["values"])
+    if kind == "pie":
+        kept = [(v, lab) for v, lab in zip(values, labels, strict=False) if v > 0]
+        values = [v for v, _ in kept]
+        labels = [lab for _, lab in kept]
+    esc = html_lib.escape
+    head = (f'<svg viewBox="0 0 {width} {height}" role="img" '
+            f'aria-label="{esc(title)} chart" '
+            'xmlns="http://www.w3.org/2000/svg" style="max-width:100%;'
+            'height:auto;background:#FBF7EE;border:1px solid #E3D9C6;'
+            'border-radius:10px">')
+    title_svg = (f'<text x="{width / 2}" y="24" text-anchor="middle" '
+                 f'font-size="15" font-weight="600" fill="#262019">'
+                 f'{esc(title)}</text>')
+    if not values:
+        return (head + title_svg + f'<text x="{width / 2}" y="{height / 2}" '
+                'text-anchor="middle" font-size="13" fill="#6B5D4F">'
+                'Add numbers in the chart range and it will draw itself.'
+                '</text></svg>')
+    if kind == "pie":
+        total = sum(values)
+        cx, cy, r = width * 0.36, height / 2 + 12, min(width, height) * 0.34
+        angle, slices, legend = -_math.pi / 2, "", ""
+        for i, v in enumerate(values):
+            sweep = v / total * _math.pi * 2
+            x1, y1 = cx + r * _math.cos(angle), cy + r * _math.sin(angle)
+            angle += sweep
+            x2, y2 = cx + r * _math.cos(angle), cy + r * _math.sin(angle)
+            colour = _CHART_COLOURS[i % len(_CHART_COLOURS)]
+            slices += (f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{colour}"/>'
+                       if len(values) == 1 else
+                       f'<path d="M{cx},{cy} L{x1:.1f},{y1:.1f} A{r},{r} 0 '
+                       f'{1 if sweep > _math.pi else 0} 1 {x2:.1f},{y2:.1f} Z" '
+                       f'fill="{colour}" stroke="#FBF7EE" stroke-width="2"/>')
+            ly = 52 + i * 20
+            if ly < height - 8:
+                legend += (f'<rect x="{width * 0.66}" y="{ly - 10}" width="11" '
+                           f'height="11" fill="{colour}"/><text '
+                           f'x="{width * 0.66 + 17}" y="{ly}" font-size="12" '
+                           f'fill="#262019">{esc(str(labels[i])[:14])} — '
+                           f'{esc(format_value(v, "number"))} '
+                           f'({v / total * 100:.1f}%)</text>')
+        return head + title_svg + slices + legend + "</svg>"
+    left, right, top, bottom = 56, width - 16, 42, height - 42
+    hi, lo = max(*values, 0), min(*values, 0)
+    span = (hi - lo) or 1
+    y = lambda v: bottom - (v - lo) / span * (bottom - top)  # noqa: E731
+    body = (f'<line x1="{left}" y1="{y(0)}" x2="{right}" y2="{y(0)}" '
+            f'stroke="#B9A888"/><text x="{left - 6}" y="{y(hi) + 4}" '
+            f'text-anchor="end" font-size="11" fill="#6B5D4F">'
+            f'{esc(format_value(hi, "number"))}</text>')
+    step = (right - left) / len(values)
+    if kind == "bar":
+        for i, v in enumerate(values):
+            bw = min(56, step * 0.62)
+            x = left + step * i + (step - bw) / 2
+            body += (f'<rect x="{x:.1f}" y="{min(y(v), y(0)):.1f}" '
+                     f'width="{bw:.1f}" height="{abs(y(0) - y(v)):.1f}" '
+                     f'fill="{_CHART_COLOURS[i % len(_CHART_COLOURS)]}" rx="3"/>')
+    else:
+        pts = " ".join(f"{left + step * (i + 0.5):.1f},{y(v):.1f}"
+                       for i, v in enumerate(values))
+        body += (f'<polyline points="{pts}" fill="none" stroke="#8A4B12" '
+                 'stroke-width="2.5"/>')
+    every = max(1, -(-len(values) // 12))
+    for i, label in enumerate(labels):
+        if i % every == 0:
+            body += (f'<text x="{left + step * (i + 0.5):.1f}" y="{bottom + 18}" '
+                     f'text-anchor="middle" font-size="11" fill="#6B5D4F">'
+                     f'{esc(str(label)[:14])}</text>')
+    return head + title_svg + body + "</svg>"
+
+
+def _sheet_chart_pdf_lines(data: dict, x0: float, top: float,  # noqa: PLR0913,PLR0912,PLR0915 — chart box geometry, one branch per kind
+                           width: float, height: float) -> list[bytes]:
+    """Vector bar/line/pie chart for the sheet PDF."""
+    import math as _math  # noqa: PLC0415 — keep export imports lazy
+
+    from .spreadsheet import format_value  # noqa: PLC0415
+    kind = data["kind"]
+    labels, values = list(data["labels"]), list(data["values"])
+    if kind == "pie":
+        kept = [(v, lab) for v, lab in zip(values, labels, strict=False) if v > 0]
+        values = [v for v, _ in kept]
+        labels = [lab for _, lab in kept]
+    lines = [_pdf_text(x0 + width / 2 - len(data["title"]) * 4, top, 13,
+                       data["title"], bold=True)]
+    if not values:
+        lines.append(_pdf_text(x0, top - 30, 10,
+                               "Add numbers in the chart range and it "
+                               "will draw itself.", colour="6B5D4F"))
+        return lines
+    if kind == "pie":
+        total = sum(values)
+        cx, cy, r = x0 + width * 0.32, top - height / 2 - 10, height * 0.38
+        angle = _math.pi / 2
+        for i, v in enumerate(values):
+            sweep = v / total * _math.pi * 2
+            colour = _CHART_COLOURS[i % len(_CHART_COLOURS)]
+            cr, cg, cb = _rgb(colour)
+            if len(values) == 1:
+                k = 0.5523
+                lines.append(
+                    b"%.3f %.3f %.3f rg %.1f %.1f m %.1f %.1f %.1f %.1f %.1f %.1f c "
+                    b"%.1f %.1f %.1f %.1f %.1f %.1f c %.1f %.1f %.1f %.1f %.1f %.1f c "
+                    b"%.1f %.1f %.1f %.1f %.1f %.1f c f" % (
+                        cr, cg, cb, cx + r, cy, cx + r, cy + k * r,
+                        cx + k * r, cy + r, cx, cy + r,
+                        cx - k * r, cy + r, cx - r, cy + k * r, cx - r, cy,
+                        cx - r, cy - k * r, cx - k * r, cy - r, cx, cy - r,
+                        cx + k * r, cy - r, cx + r, cy - k * r, cx + r, cy))
+            else:
+                # Approximate the arc with small straight segments.
+                steps = max(2, int(sweep / 0.2))
+                path = [b"%.3f %.3f %.3f rg %.1f %.1f m" % (cr, cg, cb, cx, cy)]
+                for j in range(steps + 1):
+                    a = angle - sweep * j / steps
+                    path.append(b"%.1f %.1f l" % (cx + r * _math.cos(a),
+                                                  cy + r * _math.sin(a)))
+                path.append(b"h f")
+                lines.append(b" ".join(path))
+            angle -= sweep
+            ly = top - 36 - i * 16
+            if ly > top - height:
+                lines.append(b"%.3f %.3f %.3f rg %.1f %.1f 9 9 re f"
+                             % (cr, cg, cb, x0 + width * 0.6, ly - 2))
+                lines.append(_pdf_text(
+                    x0 + width * 0.6 + 14, ly, 10,
+                    f"{str(labels[i])[:24]} - {format_value(v, 'number')} "
+                    f"({v / total * 100:.1f}%)"))
+        return lines
+    left, right = x0 + 52, x0 + width - 8
+    plot_top, bottom = top - 26, top - height + 26
+    hi, lo = max(*values, 0), min(*values, 0)
+    span = (hi - lo) or 1
+    y = lambda v: bottom + (v - lo) / span * (plot_top - bottom)  # noqa: E731
+    lines.append(b"0.725 0.659 0.533 RG %.1f %.1f m %.1f %.1f l S"
+                 % (left, y(0), right, y(0)))
+    lines.append(_pdf_text(x0, y(hi) - 3, 9, format_value(hi, "number"),
+                           colour="6B5D4F"))
+    step = (right - left) / len(values)
+    if kind == "bar":
+        for i, v in enumerate(values):
+            bw = min(48, step * 0.62)
+            x = left + step * i + (step - bw) / 2
+            cr, cg, cb = _rgb(_CHART_COLOURS[i % len(_CHART_COLOURS)])
+            lines.append(b"%.3f %.3f %.3f rg %.1f %.1f %.1f %.1f re f"
+                         % (cr, cg, cb, x, min(y(v), y(0)), bw,
+                            abs(y(0) - y(v))))
+    else:
+        pts = [(left + step * (i + 0.5), y(v)) for i, v in enumerate(values)]
+        path = [b"0.541 0.294 0.071 RG 2 w %.1f %.1f m" % pts[0]]
+        path += [b"%.1f %.1f l" % p for p in pts[1:]]
+        path.append(b"S")
+        lines.append(b" ".join(path))
+    every = max(1, -(-len(values) // 12))
+    for i, label in enumerate(labels):
+        if i % every == 0:
+            lines.append(_pdf_text(left + step * (i + 0.5) - 14,
+                                   bottom - 14, 8, str(label)[:14],
+                                   colour="6B5D4F"))
+    return lines
+
+
+def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915 — table, charts and footers in one pass
+    """Print-ready sheet PDF: title, repeating heading row, page
+    numbers, charts drawn after the table. Landscape when wide."""
+    from .spreadsheet import (  # noqa: PLC0415 — lazy, same reason
+        chart_data,
+        col_to_letters,
+        evaluate_workbook,
+        format_value,
+        make_ref,
+        parse_ref,
+    )
+    sheet = wb["sheets"][wb.get("active", 0)]
+    values = evaluate_workbook(wb)[wb.get("active", 0)]
+    refs = list(sheet["cells"])
+    max_row = max((parse_ref(r)[0] for r in refs), default=1)
+    max_col = max((parse_ref(r)[1] for r in refs), default=1)
+    landscape = max_col > 6
+    page_w, page_h = (842, 595) if landscape else (595, 842)
+    margin = 42
+    usable = page_w - 2 * margin
+    weights = []
+    for col in range(1, max_col + 1):
+        px = sheet["col_widths"].get(col_to_letters(col), 120)
+        weights.append(max(60, min(300, px)))
+    widths = [usable * w / sum(weights) for w in weights]
+
+    def cell_text(row, col):
+        ref = make_ref(row, col)
+        return format_value(values.get(ref),
+                            sheet["cells"].get(ref, {}).get("fmt", "general"))
+
+    def fit(text, width):
+        chars = max(3, int((width - 8) / 5.2))
+        return text if len(text) <= chars else text[:chars - 1] + "..."
+
+    pages_streams: list[list[bytes]] = []
+    stream: list[bytes] = []
+    y = page_h - margin
+
+    def new_page(first=False):
+        nonlocal stream, y
+        if stream:
+            pages_streams.append(stream)
+        stream = [b"0.973 0.953 0.910 rg 0 0 %d %d re f" % (page_w, page_h)]
+        y = page_h - margin
+        if first:
+            stream.append(_pdf_text(margin, y, 16, title, bold=True))
+            y -= 26
+        # Heading row repeats on every page.
+        stream.append(b"0.918 0.878 0.800 rg %d %.1f %.1f 20 re f"
+                      % (margin, y - 15, usable))
+        x = margin
+        for col in range(1, max_col + 1):
+            stream.append(_pdf_text(x + 4, y - 10, 10,
+                                    fit(cell_text(1, col), widths[col - 1]),
+                                    bold=True))
+            x += widths[col - 1]
+        y -= 20
+
+    new_page(first=True)
+    replaced = 0
+    for row in range(2, max_row + 1):
+        if y < margin + 24:
+            new_page()
+        x = margin
+        for col in range(1, max_col + 1):
+            text = fit(cell_text(row, col), widths[col - 1])
+            replaced += len(text.encode("latin-1", "replace")) \
+                - len(text.encode("latin-1", "ignore"))
+            stream.append(_pdf_text(x + 4, y - 12, 10, text))
+            x += widths[col - 1]
+        stream.append(b"0.890 0.847 0.753 RG %d %.1f m %d %.1f l S"
+                      % (margin, y - 17, page_w - margin, y - 17))
+        y -= 18
+    for chart in sheet.get("charts", []):
+        if y < margin + 300:
+            new_page()
+        stream.extend(_sheet_chart_pdf_lines(
+            chart_data(wb, wb.get("active", 0), chart),
+            margin, y - 10, usable, 260))
+        y -= 290
+    pages_streams.append(stream)
+    total = len(pages_streams)
+    pages = []
+    for i, lines in enumerate(pages_streams, 1):
+        lines.append(_pdf_text(margin, 26, 9, title, colour="6B5D4F"))
+        lines.append(_pdf_text(page_w - margin - 70, 26, 9,
+                               f"Page {i} of {total}", colour="6B5D4F"))
+        pages.append(((page_w, page_h), b"\n".join(lines), []))
+    note = ("Some characters are not in the PDF standard font and were "
+            "replaced; export as Excel or HTML to keep every script."
+            if replaced else "")
+    return _pdf_assemble(pages), note
+
 
 
 def export_document(title: str, content: str, artifact_type: str,
@@ -675,6 +1091,18 @@ def export_document(title: str, content: str, artifact_type: str,
         raise DocumentExportError("This document is too large to export in one file.")
     title = (title or "Untitled").strip() or "Untitled"
     note = ""
+    if fmt == "handout":
+        if artifact_type != "slides":
+            raise DocumentExportError(
+                "A handout is for slides — open a presentation and "
+                "export the handout from there.")
+        if deck is None:
+            from .slide_deck import markdown_to_deck
+            deck = markdown_to_deck(content)
+        data, note = _deck_handout_pdf(title, deck)
+        return ExportResult(data=data,
+                            filename=_safe_name(f"{title} handout", "pdf"),
+                            media_type=_MEDIA[fmt], note=note)
     if deck is not None and fmt in ("pptx", "pdf"):
         data, note = (_deck_to_pptx(title, deck) if fmt == "pptx"
                       else _deck_to_pdf(title, deck))
@@ -684,7 +1112,11 @@ def export_document(title: str, content: str, artifact_type: str,
         from .slide_deck import deck_to_markdown
         content = deck_to_markdown(deck)
     if fmt == "pdf":
-        data, note = _to_pdf(title, content, artifact_type)
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is not None:
+            data, note = _sheet_pdf(title, wb)
+        else:
+            data, note = _to_pdf(title, content, artifact_type)
     elif fmt == "docx":
         data = _to_docx(title, content, artifact_type)
     elif fmt == "xlsx":

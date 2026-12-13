@@ -265,8 +265,13 @@ create_note_tool = ToolDefinition(
 
 # P10-AGENT + P10-DESIGN: every type the Create hub offers
 # (artifact_capability ARTIFACT_TYPES). Content formats match the hub
-# hints: sheet is CSV rows, slides is "# Title / - point / ---"
-# markdown, chart is chart JSON, poster is design JSON.
+# hints: sheet is CSV rows or workbook JSON (cells, freeze_rows/cols,
+# charts [{kind: bar|line|pie, title, range}] — labels first column,
+# numbers last), slides is "# Title / - point / ---" markdown or deck
+# JSON (layouts incl. section/quote/comparison/picture-left), chart is
+# chart JSON, poster is design JSON. Sheet templates (budget/marks/
+# inventory) and document templates (letter/resume/notice/leave
+# application) live in the Create hub; agents write the same shapes.
 _ARTIFACT_TOOL_TYPES = ("doc", "diagram", "chart", "code", "html",
                         "design", "react", "spec", "figure", "sheet",
                         "slides", "poster")
@@ -385,7 +390,7 @@ create_artifact_tool = ToolDefinition(
     parameters={"type": "object", "properties": {
         "title": {"type": "string"},
         "content": {"type": "string",
-                    "description": "Full content: Markdown for doc/spec, CSV rows for sheet, '# Title' + '- point' + '---' between slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart, design JSON for poster"},
+                    "description": "Full content: Markdown for doc/spec (tables as | a | b | rows), CSV rows or workbook JSON {sangam_sheet:1, sheets:[{name, cells:{A1:{v,fmt}}, freeze_rows, charts:[{kind:bar|line|pie,title,range}]}]} for sheet, '# Title' + '- point' + '---' between slides or deck JSON {sangam_slides:1, theme, slides:[{layout, notes, blocks}]} for slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart, design JSON for poster"},
         "type": {"type": "string", "enum": list(_ARTIFACT_TOOL_TYPES),
                  "default": "doc"},
         "language": {"type": "string"}},

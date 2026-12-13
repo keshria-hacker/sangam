@@ -4304,6 +4304,14 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .create-sheet-preview th,.create-sheet-preview td{border:1px solid var(--border-soft);
   padding:var(--space-3) var(--space-5); text-align:left;}
 .create-sheet-preview th{background:var(--bg-elevated);}
+/* P11-OFFICE: charts, freeze panes, sort/filter/print toolbar. */
+.sheet-toolbar-2{border-top:1px solid var(--border-soft); padding-top:var(--space-3);}
+.sheet-check{display:inline-flex; align-items:center; gap:var(--space-2);}
+.sheet-charts{display:flex; flex-wrap:wrap; gap:var(--space-5);}
+.sheet-chart{margin:0; flex:1 1 340px; max-width:580px;}
+.sheet-chart figcaption{display:flex; align-items:center; gap:var(--space-4); margin-top:var(--space-2);}
+.sheet-cell.sheet-frozen{position:sticky; z-index:var(--z-raised); background:var(--bg-elevated);}
+.sheet-rowhead.sheet-frozen,.sheet-colhead.sheet-frozen{z-index:var(--z-raised-2);}
 @media (max-width: 700px){
   .sheet-scroll{max-height:52vh;}
   .sheet-formula-label{display:none;}
