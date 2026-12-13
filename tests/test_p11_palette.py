@@ -39,11 +39,11 @@ def _search(query: str) -> list[str]:
 
 def test_all_step_types_present_with_palette_data():
     catalog = node_catalog()
-    # 45 builder steps (P13 added Run another workflow) + the subgraph
-    # step = 46 catalogue entries.
-    assert len(catalog) == 46
+    # 46 builder steps (P13 Run another workflow, P17 Read a web
+    # page) + the subgraph step = 47 catalogue entries.
+    assert len(catalog) == 47
     types = [e["type"] for e in catalog]
-    assert len(set(types)) == 46, "duplicate step types in catalogue"
+    assert len(set(types)) == 47, "duplicate step types in catalogue"
     for entry in catalog:
         assert entry["label"].strip(), entry
         assert entry["description"].strip(), entry
@@ -56,9 +56,9 @@ def test_all_step_types_present_with_palette_data():
 
 def test_group_structure_and_counts():
     counts = Counter(e["category"] for e in node_catalog())
-    assert counts == {"Start": 1, "Do": 11, "Think (AI)": 5,
+    assert counts == {"Start": 1, "Do": 12, "Think (AI)": 5,
                       "Decide": 9, "Data": 16, "Send": 4}
-    assert sum(counts.values()) == 46
+    assert sum(counts.values()) == 47
     # Frontend renders the same six groups, in this order.
     assert ("const PALETTE_CATEGORIES = "
             "['Start', 'Do', 'Think (AI)', 'Decide', 'Data', 'Send'];") in JS

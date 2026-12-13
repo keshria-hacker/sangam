@@ -259,6 +259,13 @@ EXPLICIT_TOOL_KEYWORDS = {
         "make this photo black and white", "sharpen this photo",
         "blur this photo", "pixel art from this photo",
     ],
+    "extract_web_page": [
+        "read this page", "read this link", "read this url",
+        "read this article", "extract this page", "extract this link",
+        "what does this page say", "what does this link say",
+        "summarise this page", "summarize this page",
+        "summarise this link", "summarize this link",
+    ],
     "publish_artifact": [
         "publish this artifact", "publish as a page",
         "publish this document", "share this as a page",
@@ -378,6 +385,8 @@ BUILTIN_TOOL_NAMES = frozenset({
     "update_task_status",
     # P16-LEFTOVERS local photo edit — same leak if omitted.
     "edit_photo",
+    # P17-EXTRACT structured page read — same leak if omitted.
+    "extract_web_page",
 })
 
 
@@ -809,7 +818,8 @@ def capability_decide(
                   "set_automation_enabled", "delete_automation",
                   "delete_life_entry", "list_projects",
                   "create_project", "list_goals_tasks", "create_goal",
-                  "create_task", "update_task_status", "edit_photo"):
+                  "create_task", "update_task_status", "edit_photo",
+                  "extract_web_page"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)

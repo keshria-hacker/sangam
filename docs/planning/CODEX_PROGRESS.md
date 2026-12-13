@@ -6226,3 +6226,26 @@ credit, no branding inside, every phase. Reference batches
 (ref-skills `0105064b` done; ref2, ref3-icons running) merge
 after this milestone. Leftovers recorded in RESUME Phase 16
 section.
+
+## Phase 17 P17-EXTRACT structured web extraction (2026-12-14)
+
+Branch `phase17/extract` (base `4be7255a`), local only, no push.
+Built the P16-REF-deferred structured extraction, local and
+provider-free, credit A128 (mechanism idea only, no branding):
+`backend/web_extract.py` (stdlib parser; main-content Markdown +
+headings/links/images/tables/metadata/word-count/reading-time;
+SSRF-pinned + robots-respecting fetch reused from `ingest_url`/
+`crawl_job`, redirects re-validated per hop, 2 MB cap; honest
+paywall/JS-only/blocked/robots errors). Surfaces: Knowledge
+"Read page" preview + Save (owner-scoped dedupe + index),
+`POST /knowledge/extract` (1,308 routes), read-only
+`extract_web_page` agent tool (64 tools, allow-tier),
+`web_extract` automation step "Read a web page" (46 step types /
+47-entry catalogue). Pins updated across route/tool/step tests.
+Evidence: `tests/test_p17_extract.py` 15 passed (no live network);
+neighbours 29 passed (palette/schemas/docs-drift), failed-file
+rerun 38 passed after fixing 1 genuine audit pin (6 failures were
+/dev/shm disk-full artifacts), opt6 palette pin green, JS syntax +
+ruff clean. Counts 729/4/0; i18n held; flagged untouched.
+Leftovers: no JS rendering (honest error instead), save refetches,
+live leg unexercised.

@@ -203,6 +203,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "create_task": "ask",
     "update_task_status": "ask",
     "edit_photo": "ask",  # P16-LEFTOVERS: saves an edited copy
+    "extract_web_page": "allow",  # P17-EXTRACT: read-only page read
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

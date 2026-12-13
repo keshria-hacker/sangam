@@ -160,7 +160,10 @@ NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               "calendar_list", "note_search", "email_list", "email_draft",
               "task_create", "task_list",
               # P13-AUTO-AGENT: reuse a saved workflow as one step.
-              "workflow"}
+              "workflow",
+              # P17-EXTRACT: read one web page as clean structured
+              # content (read-only; SSRF-pinned, robots-respecting).
+              "web_extract"}
 
 # P9-AUTO trigger kinds (the Start step + workflow-level trigger).
 TRIGGER_KINDS = ("manual", "schedule", "webhook", "email", "calendar",
@@ -536,6 +539,8 @@ def _validate_new_node(node: dict) -> None:
             raise WorkflowError(f"node {nid}: crawl max_pages must be 1..20")
         if not 0 <= max_depth <= 2:
             raise WorkflowError(f"node {nid}: crawl max_depth must be 0..2")
+    if ntype == "web_extract" and not str(config.get("url") or "").strip():
+        raise WorkflowError(f"node {nid}: web_extract needs config.url")
     if ntype == "extract" and not (config.get("pattern") or config.get("json_path")):
         raise WorkflowError(f"node {nid}: extract needs pattern or json_path")
     if ntype == "workflow":
@@ -1620,6 +1625,22 @@ async def _run_node(
         if status != 200:
             raise WorkflowError(f"http_fetch returned HTTP {status}")
         return html_to_text(body.decode("utf-8", errors="replace"))[:4000]
+    if ntype == "web_extract":
+        # P17-EXTRACT: structured page read for later steps. The
+        # extractor owns SSRF pinning, robots, caps and honest
+        # paywall/JS errors; Markdown is capped so run history stays
+        # bounded, with the truncation stated.
+        from .web_extract import ExtractError, extract_url
+
+        url = render_template(config.get("url", ""), run_input, node_outputs).strip()
+        try:
+            result = await extract_url(url)
+        except ExtractError as exc:
+            raise WorkflowError(str(exc)) from exc
+        if len(result["markdown"]) > 20000:
+            result = {**result, "markdown": result["markdown"][:20000],
+                      "truncated": True}
+        return result
     if ntype == "llm":
         if db is None:
             raise WorkflowError("llm node needs a database session (provider keys)")

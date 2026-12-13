@@ -946,6 +946,7 @@ const CANVAS_NODE_TYPES = {
   retrieve: { query: '{{input.q}}', top_k: 5 },
   memory_save: { content: '{{input.text}}', kind: 'semantic' },
   http_fetch: { url: 'https://example.com' },
+  web_extract: { url: 'https://example.com/article' },
   llm: { prompt: '{{input.q}}' },
   agent: { team: 'research', task: '{{input.task}}' },
   tool: { tool: 'web_search', args: { query: '{{input.q}}' } },

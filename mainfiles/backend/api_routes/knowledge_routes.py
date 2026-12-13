@@ -651,6 +651,67 @@ async def ingest_url(
     }
 
 
+@router.post("/knowledge/extract")
+async def extract_web_page(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P17-EXTRACT: read one public web page as clean structured
+    content (title, Markdown, headings, links, images, tables,
+    metadata, word count, reading time) — local and provider-free,
+    fetched through the same SSRF-pinned, robots-respecting path as
+    the crawler. ``save: true`` also stores the Markdown as the
+    caller's own knowledge file (owner-scoped dedupe by page slug)
+    and indexes it. Paywalled / JavaScript-only / blocked pages
+    fail plainly; nothing is invented for a page that could not be
+    read."""
+    from ..ingest_url import slug_from_url
+    from ..web_extract import ExtractError, extract_url
+
+    url = str((payload or {}).get("url") or "").strip()
+    save = bool((payload or {}).get("save"))
+    try:
+        result = await extract_url(url)
+    except ExtractError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    result = {**result, "saved": None}
+    if not save:
+        return result
+    from ..rag import index_document
+
+    filename = slug_from_url(result["url"]).removesuffix(".txt") + ".md"
+    existing = (await db.execute(
+        select(UserFile).where(
+            UserFile.filename == filename,
+            UserFile.owner_id == user.id,
+            UserFile.deletion_pending.is_(False))
+    )).scalars().first()
+    if existing is not None and existing.extracted_text:
+        result["saved"] = {
+            "file_id": existing.id, "filename": existing.filename,
+            "chunks_indexed": 0, "deduped": True,
+            "note": "This page is already in your knowledge.",
+        }
+        return result
+    title = result["title"] or filename
+    stored = f"# {title}\n\nSource: {result['url']}\n\n{result['markdown']}"
+    record = UserFile(
+        filename=filename, owner_id=user.id, stored_path="",
+        extension="md", size_bytes=len(stored.encode("utf-8")),
+        extracted_text=stored)
+    db.add(record)
+    await db.commit()
+    await db.refresh(record)
+    result["saved"] = {
+        "file_id": record.id, "filename": filename,
+        "chunks_indexed": index_document(record.id, stored, filename),
+        "deduped": False,
+        "note": "Saved to your knowledge.",
+    }
+    return result
+
+
 # ------------------------------------------------- watched folders (P3-38)
 
 async def _watched_files_count(db: AsyncSession, source_id: str) -> int:
