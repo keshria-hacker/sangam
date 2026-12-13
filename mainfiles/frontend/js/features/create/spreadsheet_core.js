@@ -51,7 +51,8 @@ export function makeRef(row, col) {
 
 function emptySheet(name = 'Sheet1') {
   return { name, cells: {}, col_widths: {}, rows: 50, cols: 12,
-    freeze_rows: 0, freeze_cols: 0, charts: [] };
+    freeze_rows: 0, freeze_cols: 0, charts: [], filter: null,
+    print_area: null };
 }
 
 export const CHART_KINDS = ['bar', 'line', 'pie'];
@@ -80,14 +81,25 @@ function cleanCharts(raw) {
       || `chart${i + 1}`;
     while (seen.has(id)) id = `${id}x`;
     seen.add(id);
-    charts.push({ id, kind: item.kind,
-      title: String(item.title || '').slice(0, 80), range });
+    const chart = { id, kind: item.kind,
+      title: String(item.title || '').slice(0, 80), range };
+    // Multi-series is opt-in (P12), bar/line only — pie stays single.
+    if (item.multi === true && item.kind !== 'pie') chart.multi = true;
+    charts.push(chart);
   });
   return charts;
 }
 
 const cleanFreeze = (v) => (Number.isInteger(v)
   ? Math.max(0, Math.min(50, v)) : 0);
+
+function cleanFilter(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = String(raw.text || '').trim();
+  if (!Number.isInteger(raw.col) || raw.col < 1 || raw.col > MAX_COLS
+    || !text) return null;
+  return { col: raw.col, text: text.slice(0, 80) };
+}
 
 function cleanName(name, fallback) {
   const text = String(name || '').replace(/[[\]:*?/\\]/g, ' ').trim().slice(0, 31);
@@ -133,6 +145,8 @@ export function normalizeWorkbook(data) {
       freeze_rows: cleanFreeze(raw?.freeze_rows),
       freeze_cols: cleanFreeze(raw?.freeze_cols),
       charts: cleanCharts(raw?.charts),
+      filter: cleanFilter(raw?.filter),
+      print_area: cleanRange(raw?.print_area),
     };
   });
   const active = Number.isInteger(data.active) ? data.active : 0;
@@ -724,6 +738,31 @@ function structural(wb, sheetIdx, opts) {
       Math.min(...colsKept))}:${makeRef(Math.max(...rowsKept),
       Math.max(...colsKept))}` }];
   });
+  // Saved filter / print area follow their cells (P12, mirrors backend).
+  if (sheet.filter) {
+    if (opts.deleteCol && sheet.filter.col === opts.deleteCol) sheet.filter = null;
+    else if (opts.deleteCol && sheet.filter.col > opts.deleteCol) sheet.filter.col -= 1;
+    else if (opts.insertCol && sheet.filter.col >= opts.insertCol) sheet.filter.col += 1;
+  }
+  if (sheet.print_area) {
+    const [start, end] = sheet.print_area.split(':');
+    const a = parseRef(start); const b = parseRef(end || start);
+    const ma = moved(a.row, a.col); const mb = moved(b.row, b.col);
+    if (!ma && !mb) sheet.print_area = null;
+    else {
+      let rowsKept = [ma?.row, mb?.row].filter((v) => v !== undefined);
+      let colsKept = [ma?.col, mb?.col].filter((v) => v !== undefined);
+      if (opts.deleteRow && a.row < opts.deleteRow && opts.deleteRow < b.row) {
+        rowsKept = [a.row, b.row - 1];
+      }
+      if (opts.deleteCol && a.col < opts.deleteCol && opts.deleteCol < b.col) {
+        colsKept = [a.col, b.col - 1];
+      }
+      sheet.print_area = `${makeRef(Math.min(...rowsKept),
+        Math.min(...colsKept))}:${makeRef(Math.max(...rowsKept),
+        Math.max(...colsKept))}`;
+    }
+  }
   if (opts.insertRow && opts.insertRow <= sheet.freeze_rows) sheet.freeze_rows += 1;
   if (opts.insertCol && opts.insertCol <= sheet.freeze_cols) sheet.freeze_cols += 1;
   if (opts.deleteRow && opts.deleteRow <= sheet.freeze_rows) sheet.freeze_rows -= 1;
@@ -770,10 +809,12 @@ export function fillRange(wb, sheetIdx, sourceRef, targetRange) {
   return normalizeWorkbook(book);
 }
 
-// ------------------------------------------------------ charts/sort (P11)
-/** Labels + numbers a chart draws, read live from its range (mirrors
- * backend chart_data): labels in the first column, numbers in the last,
- * a heading row is skipped and names the chart when it has no title. */
+// --------------------------------------------------- charts/sort (P11/P12)
+/** Labels + series a chart draws, read live from its range (mirrors
+ * backend chart_data). Single-series (saved charts, pie): labels in
+ * the first column, numbers in the last. Multi bar/line ("multi"):
+ * every column after the labels is a named series (max 8); missing
+ * cells are gaps (null), never zero. A heading row names the series. */
 export function chartData(wb, sheetIdx, chart) {
   const book = normalizeWorkbook(wb);
   const range = cleanRange(chart?.range);
@@ -784,23 +825,38 @@ export function chartData(wb, sheetIdx, chart) {
   const a = parseRef(start); const b = parseRef(end);
   const values = evaluateWorkbook(book)[sheetIdx];
   let title = String(chart.title || '');
-  const labels = []; const numbers = [];
-  for (let row = a.row; row <= b.row; row += 1) {
+  const multi = chart.multi === true && chart.kind !== 'pie' && b.col > a.col;
+  const seriesCols = multi
+    ? Array.from({ length: Math.min(b.col, a.col + 8) - a.col },
+      (_, i) => a.col + 1 + i)
+    : [b.col];
+  const plottable = (v) => typeof v === 'number' && Number.isFinite(v);
+  const first = seriesCols.map((c) => values[makeRef(a.row, c)]);
+  const heading = multi
+    ? first.some((v) => !plottable(v) && valueToText(v))
+    : !plottable(first[0]);
+  const names = seriesCols.map((c, i) => {
+    const name = heading ? valueToText(values[makeRef(a.row, c)]) : '';
+    return name || (multi ? `Series ${i + 1}` : title || 'Chart');
+  });
+  if (!multi && heading && !title) {
+    title = valueToText(first[0]) || valueToText(values[makeRef(a.row, a.col)]);
+    names[0] = title || 'Chart';
+  }
+  const labels = [];
+  const buckets = seriesCols.map(() => []);
+  for (let row = a.row + (heading ? 1 : 0); row <= b.row; row += 1) {
+    const rowValues = seriesCols.map((c) => values[makeRef(row, c)]);
+    if (!rowValues.some(plottable)) continue;
     const label = b.col > a.col
       ? valueToText(values[makeRef(row, a.col)]) : String(row - a.row + 1);
-    const value = values[makeRef(row, b.col)];
-    if (row === a.row && typeof value !== 'number') {
-      if (!title) title = valueToText(value) || label;
-      continue;
-    }
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      labels.push(label || String(labels.length + 1));
-      numbers.push(value);
-    }
-    if (numbers.length >= 100) break;
+    labels.push(label || String(labels.length + 1));
+    rowValues.forEach((v, i) => buckets[i].push(plottable(v) ? v : null));
+    if (labels.length >= 100) break;
   }
+  const series = names.map((name, i) => ({ name, values: buckets[i] }));
   return { id: chart.id || '', kind: chart.kind, title: title || 'Chart',
-    range, labels, values: numbers };
+    range, multi, labels, values: series[0].values, series };
 }
 
 const CHART_COLOURS = ['#8A4B12', '#2E6B4F', '#33526B', '#9C3B2E', '#6B5B95',
@@ -857,33 +913,77 @@ export function chartSvg(data, { width = 560, height = 300 } = {}) {
     });
     return `${head}${titleSvg}${slices}${legend}</svg>`;
   }
+  // Bar/line, one or more series (P12): grouped bars / one line per
+  // series, colour per series, legend when there is more than one.
+  // Gaps (null) draw nothing — never a fake zero. Mirrors _chart_svg.
+  const series = data.series || [{ name: title, values }];
+  const flat = series.flatMap((item) => item.values.filter((v) => v !== null));
+  if (!flat.length) {
+    return `${head}${titleSvg}<text x="${width / 2}" y="${height / 2}" `
+      + 'text-anchor="middle" font-size="13" fill="#6B5D4F">'
+      + 'Add numbers in the chart range and it will draw itself.</text></svg>';
+  }
+  const multi = series.length > 1;
   const left = 56; const right = width - 16;
-  const top = 42; const bottom = height - 42;
-  const max = Math.max(...values, 0); const min = Math.min(...values, 0);
+  const top = multi ? 66 : 42; const bottom = height - 42;
+  const max = Math.max(...flat, 0); const min = Math.min(...flat, 0);
   const span = (max - min) || 1;
   const y = (v) => bottom - ((v - min) / span) * (bottom - top);
   let body = `<line x1="${left}" y1="${y(0)}" x2="${right}" y2="${y(0)}" stroke="#B9A888"/>`
     + `<text x="${left - 6}" y="${y(max) + 4}" text-anchor="end" font-size="11" fill="#6B5D4F">${escSvg(formatValue(max, 'number'))}</text>`
     + (min < 0 ? `<text x="${left - 6}" y="${y(min) + 4}" text-anchor="end" font-size="11" fill="#6B5D4F">${escSvg(formatValue(min, 'number'))}</text>` : '');
-  const step = (right - left) / values.length;
+  if (multi) {
+    let lx = left;
+    series.forEach((item, si) => {
+      if (lx > width - 90) return;
+      const colour = CHART_COLOURS[si % CHART_COLOURS.length];
+      const name = String(item.name).slice(0, 18);
+      body += `<rect x="${lx}" y="38" width="11" height="11" fill="${colour}"/>`
+        + `<text x="${lx + 15}" y="48" font-size="12" fill="#262019">${escSvg(name)}</text>`;
+      lx += 24 + name.length * 7;
+    });
+  }
+  const step = (right - left) / Math.max(1, labels.length);
   if (kind === 'bar') {
-    values.forEach((v, i) => {
-      const bw = Math.min(56, step * 0.62);
-      const x = left + step * i + (step - bw) / 2;
-      body += `<rect x="${x.toFixed(1)}" y="${Math.min(y(v), y(0)).toFixed(1)}" `
-        + `width="${bw.toFixed(1)}" height="${Math.abs(y(0) - y(v)).toFixed(1)}" `
-        + `fill="${CHART_COLOURS[i % CHART_COLOURS.length]}" rx="3"/>`;
+    const group = step * 0.72;
+    const bw = Math.min(56, group / series.length);
+    series.forEach((item, si) => {
+      item.values.forEach((v, i) => {
+        if (v === null) return;
+        const x = left + step * i + (step - group) / 2 + si * bw;
+        const fill = multi ? CHART_COLOURS[si % CHART_COLOURS.length]
+          : CHART_COLOURS[i % CHART_COLOURS.length];
+        body += `<rect x="${x.toFixed(1)}" y="${Math.min(y(v), y(0)).toFixed(1)}" `
+          + `width="${Math.max(1, bw - 1).toFixed(1)}" `
+          + `height="${Math.abs(y(0) - y(v)).toFixed(1)}" `
+          + `fill="${fill}" rx="3"/>`;
+      });
     });
   } else {
-    const pts = values.map((v, i) => `${(left + step * (i + 0.5)).toFixed(1)},${y(v).toFixed(1)}`);
-    body += `<polyline points="${pts.join(' ')}" fill="none" stroke="#8A4B12" stroke-width="2.5"/>`
-      + pts.map((p) => `<circle cx="${p.split(',')[0]}" cy="${p.split(',')[1]}" r="3.5" fill="#8A4B12"/>`).join('');
+    series.forEach((item, si) => {
+      const colour = CHART_COLOURS[si % CHART_COLOURS.length];
+      let segment = [];
+      const segments = [];
+      item.values.forEach((v, i) => {
+        if (v === null) {
+          if (segment.length) { segments.push(segment); segment = []; }
+          return;
+        }
+        segment.push(`${(left + step * (i + 0.5)).toFixed(1)},${y(v).toFixed(1)}`);
+      });
+      if (segment.length) segments.push(segment);
+      segments.forEach((points) => {
+        body += `<polyline points="${points.join(' ')}" fill="none" `
+          + `stroke="${colour}" stroke-width="2.5"/>`
+          + points.map((pt) => `<circle cx="${pt.split(',')[0]}" cy="${pt.split(',')[1]}" r="3.5" fill="${colour}"/>`).join('');
+      });
+    });
   }
-  const every = Math.ceil(values.length / 12);
-  values.forEach((v, i) => {
+  const every = Math.ceil(labels.length / 12);
+  labels.forEach((label, i) => {
     if (i % every !== 0) return;
     body += `<text x="${(left + step * (i + 0.5)).toFixed(1)}" y="${bottom + 18}" `
-      + `text-anchor="middle" font-size="11" fill="#6B5D4F">${escSvg(shortLabel(names[i]))}</text>`;
+      + `text-anchor="middle" font-size="11" fill="#6B5D4F">${escSvg(shortLabel(label))}</text>`;
   });
   return `${head}${titleSvg}${body}</svg>`;
 }
@@ -1015,7 +1115,9 @@ export function sheetTemplate(name) {
       ['=IFERROR(AVERAGE(F2:F11),"")', 'number'], '']);
     return build('Marks sheet', rows,
       { A: 200, B: 100, C: 100, D: 100, E: 100, F: 100, G: 130 },
-      [{ id: 'marks-chart', kind: 'bar', title: 'Total marks', range: 'A1:E11' }]);
+      [{ id: 'marks-chart', kind: 'bar', title: 'Total marks', range: 'A1:E11' },
+        { id: 'marks-subjects', kind: 'bar', title: 'Subject marks',
+          range: 'A1:D11', multi: true }]);
   }
   if (name === 'inventory') {
     const rows = [['Item', 'Quantity', 'Price each (₹)', 'Value (₹)',
