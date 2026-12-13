@@ -752,7 +752,8 @@ async def edit_image_endpoint(payload: ImageEditIn, current_user=Depends(get_cur
     horizontal/vertical, black and white, crop to WxH / 16:9 / square,
     resize to WxH, brighter/darker, more contrast, vivid colour,
     sharpen, blur a little, brightness/contrast/colour/sharpness ±N%,
-    convert to jpg/png/webp (P15-CREATIVE). EXIF orientation applied.
+    convert to jpg/png/webp (P15-CREATIVE), pixel art on a limited
+    grid/palette. EXIF orientation applied.
     Anything else is a 422: general instruction-driven editing needs a
     generation provider and is never faked locally.
     """

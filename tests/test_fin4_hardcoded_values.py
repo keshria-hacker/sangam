@@ -120,10 +120,12 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # P14-OFFICE slide-table (+3 at the slides block) shifted every range
 # after line 311; each range verified as the same brace span / swatch
 # block at its new lines. Hex total still 138, rgba total still 95.
+# P15 design-reference re-base: calm chalk-flame loading CSS (+7 token-only
+# lines at the auth loader) shifts later pins by 7; literals unchanged.
 # P15 milestone re-base: P15-OFFICE review-changes CSS (+16 token-only
 # lines at 4177) shifted the OLED token line and every waived literal /
 # scrim after it by +16; values identical, hex/rgba totals unchanged.
-TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (387, 392), (462, 467), (1696, 1704), (1886, 1903), (5165, 5165)]
+TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (387, 392), (462, 467), (1696, 1704), (1886, 1903), (5172, 5172)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -207,9 +209,9 @@ WAIVED_HEX = [  # P15 milestone: same 11 literals; preview/QR +16 (P15-OFFICE CS
     (1748, "#556781"),  # D-FIN-4-1 diagram strokes
     (1749, "#556781"),  # D-FIN-4-1 diagram edge strokes
     (1750, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4252, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4253, "#fff"),   # D-FIN-4-2 React preview frame
-    (4745, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (4259, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4260, "#fff"),   # D-FIN-4-2 React preview frame
+    (4752, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -277,7 +279,7 @@ WAIVED_SCRIMS = [  # P15 milestone: same 9 scrims; slide-present +16 (P15-OFFICE
     (2950, "rgba(10,10,12,.6)"),  # modal overlay
     (3091, "rgba(10,10,12,.6)"),  # confirm overlay
     (3101, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (4243, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
+    (4250, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 

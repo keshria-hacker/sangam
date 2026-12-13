@@ -6074,3 +6074,23 @@ route/tool/table; counts 729/4/0; i18n held; flagged (voice
 cloning/FaceSwap/own-app analytics/OS tweaking) untouched; local
 only. Record: `docs/planning/phase15/P15-CREATIVE.md`.
 
+
+## Phase 15 design references (2026-12-14, Abhishek: "If you want take idea design")
+
+getdesign.md, pixie.haus and loading.io evaluated live with
+licence/terms; adapted idea-level, credits A123–A125, no names or
+branding in the UI. Root `DESIGN.md` is now Sangam's semantic
+visual-language guide (roles + reasons; exact tokens stay in CSS +
+`docs/DESIGN.md`), linked from `AGENTS.md` for UI work — brand files
+rejected (MIT covers file text, not brand identity). Local pixel-art
+photo edit (`pixel art [32|64|128] [8|16|32 colours]`, Image studio
+button): grid snap + limited palette + nearest-neighbour enlargement
++ hard-edge transparency, deterministic Pillow, no provider —
+hosted generation/gallery/credits rejected. Calm loading: uneven
+chalk arc + diya flame auth/pairing mark, same small flame in
+buttons/file chips, staggered skeleton lines, generic spinners
+removed, reduced motion freezes the mark — no loading.io asset/CSS
+copied, so no per-item licence relied on. Failing-first
+`tests/test_p15_design_refs.py` 3; slop 0 FAIL/1 WARN; FIN4 pins
+re-based +7. Counts 729/4/0, i18n held, flagged untouched, local
+only. Record: `docs/planning/phase15/P15-DESIGN-REFS.md`.

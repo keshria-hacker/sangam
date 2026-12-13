@@ -4,6 +4,7 @@
 **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — the Theme Studio (FIN-2) and free accent picker (FIN-3) are live and documented as shipped below; finish gate 7 → 8 items; Roomy density + line-height choice recorded as carried open items, not implemented; density setting noted as stored-but-unconsumed. Pass 1 (same day) rewrote the token section from the FIN-1 41-token set + accent derivation and AA guard; responsive checker 29 → 30 surfaces; font scale 9–24px → 9–32px.)
 **Updated:** 2026-12-11 (Phase 6 P6-B/P6-E — focus-ring alpha raised for ≥3:1 non-text contrast in both themes, high-contrast token set completed with a black page ground, Theme Studio also warns on accent-vs-ground contrast; token values themselves still live in `style.css`).
 **Updated:** 2026-12-12 (Phase 9 P9-DOCS) — density now has three wired steps (compact / comfortable / roomy, `body[data-density]` in `style.css`); the FIN-9 "density stored-but-unconsumed / Roomy carried" note above is superseded. Line-height choice still not implemented.
+**Updated:** 2026-12-14 (Phase 15 design-reference batch) — root `DESIGN.md` now carries the semantic visual language agents read before UI work (roles, reasons, do/do-not, calm loading); this file remains the exact token/component record. Loading marks are the hand-drawn chalk arc + diya flame and staggered skeleton lines; generic spinners are gone from the UI.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens

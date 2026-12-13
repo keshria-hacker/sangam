@@ -444,4 +444,6 @@ within third-party archives.
 | Phase 13 refine more (credit A122 extension) | P13-AUTO-AGENT extends A122 idea-level (sub-workflow step — 45 step types / 46-entry catalogue, missed-run honesty, weaker-model argument repair); office/perf/UI/stress work is Sangam-native refinement of existing surfaces, no new upstream source |
 | Phase 8 gap-closing (credits A121 + extensions) | Mechanisms adapted idea-level from the same Phase 7 set plus the analysed reference rows: Anthropic/Gemini/Responses gateway inbound, eval suites, CalDAV sync, connector depth, plain-language UI. Per-path row A121 + P8-EXT-1 row above. No code/branding copied. |
 
+| Phase 15 design references (credits A123–A125) | Semantic DESIGN.md guide idea from getdesign.md (public collection MIT; brand files not copied), grid/palette pixel-art mechanism from pixie.haus (proprietary service; ideas only), calm semantic loading/button-state idea from loading.io (per-item LD-FREE/LD-BY/LD-PRO/LD-AI licences; no asset/CSS copied). Sangam-original guide, Pillow pixel-art op, and chalk-flame CSS; no names/branding in product. | Ideas only. |
+
 Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md`.

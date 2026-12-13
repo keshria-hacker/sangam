@@ -133,7 +133,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       const input = btn.closest('.provider-status-row').querySelector('input[data-provider]');
       const value = input.value.trim();
       if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); return; }
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+      btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
       setPending(true);
       try {
         await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key`, {
@@ -247,7 +247,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   list.querySelectorAll('.refresh-models-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const pid = btn.dataset.provider;
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+      btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
       try {
         const data = await (await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/models/refresh`)).json();
         const count = data.count ?? 0;
@@ -266,7 +266,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   list.querySelectorAll('.auto-assign-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const pid = btn.dataset.provider;
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+      btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
       try {
         const data = await (await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/auto-assign`, { method: 'POST' })).json();
         if (!data.success) {

@@ -365,6 +365,41 @@ def convert_local(image_bytes: bytes, format: str,
         f"local convert to {label} (transparency kept)"
 
 
+def pixel_art_local(image_bytes: bytes, grid: int = 64,
+                    colours: int = 16) -> tuple[list[GeneratedImage], str]:
+    """Turn a picture into crisp pixel art on this device.
+
+    The long side is snapped to a small grid (32/64/128 cells), the
+    visible colours are reduced to a limited palette (8/16/32), then
+    the result is enlarged with nearest-neighbour so every cell stays
+    one clean square. Transparency is kept as a hard edge, the way a
+    sprite needs it. Deterministic Pillow work — no AI, no provider.
+    """
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    if grid not in (32, 64, 128):
+        raise UnsupportedOp("Pixel-art grid must be 32, 64 or 128.")
+    if colours not in (8, 16, 32):
+        raise UnsupportedOp("Pixel-art colours must be 8, 16 or 32.")
+    img = _open_image(image_bytes).convert("RGBA")
+    w, h = img.size
+    scale_down = grid / max(w, h)
+    grid_w = max(1, round(w * scale_down))
+    grid_h = max(1, round(h * scale_down))
+    small = img.resize((grid_w, grid_h), Image.BOX)
+    alpha = small.getchannel("A").point(lambda v: 255 if v >= 128 else 0)
+    rgb = small.convert("RGB").quantize(
+        colors=colours, method=Image.MEDIANCUT).convert("RGB")
+    sprite = rgb.convert("RGBA")
+    sprite.putalpha(alpha)
+    # Enlarge for viewing/export while keeping cells perfectly square.
+    factor = max(1, 512 // max(grid_w, grid_h))
+    out = sprite.resize((grid_w * factor, grid_h * factor), Image.NEAREST)
+    return _encode_png(out), (
+        f"local pixel art ({grid_w}x{grid_h} grid, {colours} colours, "
+        "transparency kept)")
+
+
 _ROTATE_RE = _re.compile(
     r"^\s*rotate\s+(?P<deg>\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?)?\s*"
     r"(?P<dir>clockwise|counter-?clockwise|counter|left|right)?\s*$")
@@ -393,6 +428,10 @@ _ASPECT_RE = _re.compile(
 _CONVERT_RE = _re.compile(
     r"^\s*(?:convert\s+to|save\s+as|make\s+(?:it\s+)?a?)\s*"
     r"(?P<fmt>jpg|jpeg|png|webp)(?:\s+quality\s+(?P<q>\d+))?\s*$")
+_PIXEL_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?pixel\s*art"
+    r"(?:\s+(?P<grid>32|64|128))?"
+    r"(?:\s*,?\s*(?P<colours>8|16|32)\s+colou?rs?)?\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -470,13 +509,19 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912 — vocabulary table
         return "convert", {
             "format": "jpeg" if fmt in ("jpg", "jpeg") else fmt,
             "quality": int(match.group("q") or 85)}
+    match = _PIXEL_RE.match(text)
+    if match:
+        return "pixel_art", {
+            "grid": int(match.group("grid") or 64),
+            "colours": int(match.group("colours") or 16)}
     raise UnsupportedOp(
         "This edit needs a generation provider (general instruction-driven "
         "editing is provider-dependent). Supported locally: rotate N degrees, "
         "flip horizontal/vertical, black and white, crop to WxH or 16:9 or "
         "square, resize to WxH, brighter/darker, more contrast, vivid "
         "colour, sharpen, blur a little, brightness/contrast/colour/"
-        "sharpness ±N%, convert to jpg/png/webp.")
+        "sharpness ±N%, convert to jpg/png/webp, pixel art "
+        "[32|64|128] [8|16|32 colours].")
 
 
 _LOCAL_EDIT_OPS = {
@@ -489,6 +534,7 @@ _LOCAL_EDIT_OPS = {
     "blur": blur_local,
     "crop_aspect": crop_aspect_local,
     "convert": convert_local,
+    "pixel_art": pixel_art_local,
 }
 
 

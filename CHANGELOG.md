@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 15 — design references adapted (2026-12-14)
+
+- Three references Abhishek sent were evaluated live (licence/terms
+  recorded) and adapted idea-level with credit A123–A125, no names
+  or branding in the UI: root `DESIGN.md` semantic visual-language
+  guide agents read before UI work; local pixel-art photo edit
+  (grid 32/64/128, palette 8/16/32 colours, transparency kept, no
+  AI/provider) with an Image studio button; calm hand-drawn
+  chalk-arc + diya-flame loading mark, same small flame in buttons
+  and file chips, staggered skeleton lines — generic spinners gone,
+  reduced motion freezes the mark. Record:
+  `docs/planning/phase15/P15-DESIGN-REFS.md`. Counts 729/4/0;
+  i18n held; flagged untouched; local only, no push.
+
 ### Phase 15 — P15-OFFICE track-changes-lite (2026-12-13; base `d799a663`)
 
 - Review changes between saved document versions: readable
