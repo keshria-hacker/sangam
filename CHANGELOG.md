@@ -67,6 +67,23 @@
   ~1.4 ms. The derived index costs disk space (about 1.7x the
   message text); `SANGAM_CHAT_FTS=0` removes it and restores the
   previous search path. Counts stay 729/4/0.
+### Phase 13 — P13-AUTO-AGENT: automation + agent reliability (2026-12-13)
+
+- **Missed runs are honest:** if Sangam was off when a scheduled
+  automation or workflow was due, it runs once when Sangam returns
+  and the run history says plainly how many later scheduled runs
+  were skipped (they are not burst-run late).
+- **Step debugging:** when a step's template names something that
+  does not exist (`{{input.typo}}`), the run history now names the
+  empty reference instead of the step silently succeeding with
+  blank text.
+- **Run another workflow:** a new step runs one of your other saved
+  workflows inside a flow, so a shared flow lives in one place.
+  A disabled workflow stays off, and a workflow cannot run itself
+  in a circle.
+- **Weaker models:** argument repair now unwraps
+  `{"arguments": {...}}`, treats `"null"` for an optional setting
+  as "not provided", and chart row minimums are enforced.
 
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 

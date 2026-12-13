@@ -264,6 +264,10 @@ NODE_CATALOG: list[dict] = [
      "description": "Your tasks, latest first. Optionally only one status.",
      "fields": [_f("status", "Only this status (optional)", "text", ""),
                 _f("limit", "At most", "number", 20)]},
+    {"type": "workflow", "label": "Run another workflow",
+     "category": "Do",
+     "description": "Run one of your other saved workflows as this step, so a shared flow lives in one place. Its results are under this step's outputs.",
+     "fields": [_f("workflow_id", "Saved workflow id", "text", "")]},
     {"type": "subgraph", "label": "Subgraph", "category": "Decide",
      "description": "Reuse a saved group of steps as one step.",
      "fields": [_f("subgraph", "Subgraph name", "text", "")]},
@@ -320,6 +324,8 @@ NODE_KEYWORDS: dict[str, list[str]] = {
     "task_create": ["todo", "task", "reminder task", "add task"],
     "task_list": ["todo", "tasks", "my tasks", "list tasks"],
     "subgraph": ["group", "reuse", "sub-flow", "nested"],
+    "workflow": ["reuse", "another workflow", "saved workflow",
+                 "sub-workflow", "run flow"],
 }
 
 

@@ -146,7 +146,9 @@ NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               # P10-AUTO: depth over Sangam's own surfaces.
               "data_transform", "date_time", "file_list", "file_append",
               "calendar_list", "note_search", "email_list", "email_draft",
-              "task_create", "task_list"}
+              "task_create", "task_list",
+              # P13-AUTO-AGENT: reuse a saved workflow as one step.
+              "workflow"}
 
 # P9-AUTO trigger kinds (the Start step + workflow-level trigger).
 TRIGGER_KINDS = ("manual", "schedule", "webhook", "email", "calendar",
@@ -417,6 +419,54 @@ def render_template(template: str, run_input: dict, node_outputs: dict,
     return _TEMPLATE_RE.sub(_replace, template or "")
 
 
+def _unresolved_template_refs(node: dict, run_input: dict,
+                              node_outputs: dict) -> list[str]:
+    """Template refs in a step that resolve to nothing (P13).
+
+    ``{{input.typo}}`` / ``{{nodes.ghost}}`` render as "" — sometimes
+    intended, often a typo, and previously invisible in run history
+    (the step "succeeded" with empty text and debugging meant
+    guessing). The step still runs; its history record now names the
+    missing references. A present-but-empty value is the user's data
+    and is NOT flagged. Loop ``{{item}}``/``{{item_index}}`` are
+    supplied per iteration, never flagged.
+    """
+    # Walk config strings (never json.dumps the whole config: a loop
+    # step's items can be megabytes of data, and scanning it would
+    # delay the step itself). Very long strings are data, not
+    # templates, and are skipped.
+    texts: list[str] = []
+
+    def _collect(value: Any) -> None:
+        if isinstance(value, str):
+            if len(value) <= 20_000:
+                texts.append(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                _collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                _collect(item)
+
+    _collect(node.get("config") or {})
+    if node.get("run_if") is not None:
+        texts.append(str(node["run_if"]))
+    blob = " ".join(texts)
+    context = {"input": run_input or {}, "nodes": node_outputs or {}}
+    unresolved: list[str] = []
+    for ref in sorted(set(_TEMPLATE_RE.findall(blob))):
+        if ref.split(".")[0] in ("item", "item_index"):
+            continue
+        cur: Any = context
+        for part in ref.split("."):
+            if isinstance(cur, dict) and part in cur:
+                cur = cur[part]
+            else:
+                unresolved.append(ref)
+                break
+    return unresolved
+
+
 def _validate_new_node(node: dict) -> None:
     """Per-type config validation for Batch 3 node types."""
     ntype, config, nid = node["type"], node.get("config") or {}, node["id"]
@@ -458,6 +508,20 @@ def _validate_new_node(node: dict) -> None:
             raise WorkflowError(f"node {nid}: crawl max_depth must be 0..2")
     if ntype == "extract" and not (config.get("pattern") or config.get("json_path")):
         raise WorkflowError(f"node {nid}: extract needs pattern or json_path")
+    if ntype == "workflow":
+        # P13-AUTO-AGENT sub-workflow reuse: the child is resolved at
+        # run time (owner-scoped, must be enabled); validation covers
+        # the shape so a step with no target cannot be saved.
+        if not isinstance(config.get("workflow_id"), str) \
+                or not config["workflow_id"].strip():
+            raise WorkflowError(
+                f"node {nid}: workflow needs config.workflow_id "
+                "(a saved workflow to run as this step)")
+        if config.get("input") is not None \
+                and not isinstance(config["input"], dict):
+            raise WorkflowError(
+                f"node {nid}: workflow input must be an object of "
+                "name -> value/template")
     if ntype == "note" and not str(config.get("text") or "").strip():
         raise WorkflowError(f"node {nid}: note needs config.text (why this step exists)")
     if ntype == "human_input" and not config.get("prompt"):
@@ -751,7 +815,7 @@ MAY_HAVE_APPLIED_NODE_TYPES = frozenset({
     "memory_save", "llm", "agent", "skill", "http_request", "notify",
     "calendar_create", "note_create", "email", "file_write",
     "image_generate", "voice_speak", "file_append", "email_draft",
-    "task_create",
+    "task_create", "workflow",
 })
 
 
@@ -1080,8 +1144,12 @@ def _compare_values(left: Any, op: str, right: Any) -> bool:
                 "<=": str(left) <= str(right)}[op]
 
 
+MAX_SUBWORKFLOW_DEPTH = 3
+
+
 async def _run_node(
-    node: dict, run_input: dict, node_outputs: dict, db: Any = None, user_id: str | None = None,
+    node: dict, run_input: dict, node_outputs: dict, db: Any = None,
+    user_id: str | None = None, subworkflow_chain: tuple = (),
 ) -> Any:
     """Execute one node (no retries/timeout here — the caller wraps).
 
@@ -1092,6 +1160,76 @@ async def _run_node(
     """
     ntype = node["type"]
     config = node.get("config") or {}
+    if ntype == "workflow":
+        # P13-AUTO-AGENT sub-workflow reuse: run one of the owner's
+        # other saved workflows as this step, so a shared flow lives
+        # in one place instead of copy-pasted subgraphs drifting.
+        # Owner-scoped by id (another account's workflow is "not
+        # found"), a disabled child stays off, cycles are refused by
+        # name, and nesting is depth-capped. The child runs through
+        # this same engine; its outputs + per-step statuses come back
+        # as this step's output ({{nodes.<step>.outputs.<child step>}}).
+        # A child that needs human input fails this step honestly —
+        # pausing the parent checkpoint across a child would re-run
+        # the child's earlier side effects on resume.
+        if db is None or not user_id:
+            raise WorkflowError(
+                "workflow step needs a database session and owner")
+        child_id = str(config.get("workflow_id") or "").strip()
+        if child_id in subworkflow_chain:
+            raise WorkflowError(
+                "workflow step would run itself in a cycle "
+                f"({' -> '.join([*subworkflow_chain, child_id])}); "
+                "refused")
+        if len(subworkflow_chain) > MAX_SUBWORKFLOW_DEPTH:
+            raise WorkflowError(
+                f"workflow steps nest at most {MAX_SUBWORKFLOW_DEPTH} "
+                "levels deep; refused")
+        from sqlalchemy import select
+
+        from .models import Workflow
+
+        child = (await db.execute(select(Workflow).where(
+            Workflow.id == child_id,
+            Workflow.user_id == user_id))).scalars().first()
+        if child is None:
+            raise WorkflowError(
+                f"workflow step: saved workflow {child_id!r} not found")
+        if not child.enabled:
+            raise WorkflowError(
+                f"workflow step: '{child.name}' is disabled, so it "
+                "did not run. Enable it first if this step should "
+                "run it.")
+        child_definition = loads_or(child.definition_json, None)
+        if not isinstance(child_definition, dict):
+            raise WorkflowError(
+                f"workflow step: '{child.name}' has a corrupt "
+                "definition and cannot run")
+        mapping = config.get("input")
+        if isinstance(mapping, dict):
+            child_input = {
+                key: (render_template(value, run_input, node_outputs)
+                      if isinstance(value, str) else value)
+                for key, value in mapping.items()}
+        else:
+            child_input = dict(run_input or {})
+        outputs, results, error = await execute_definition(
+            child_definition, child_input, db=db, user_id=user_id,
+            _subworkflow_chain=(*subworkflow_chain, child_id))
+        if error:
+            if error.startswith("awaiting_input:"):
+                raise WorkflowError(
+                    f"workflow step: '{child.name}' needs human "
+                    f"input at step {error.split(':', 1)[1]}, so it "
+                    "cannot finish inside another flow. Run it "
+                    "directly instead.")
+            raise WorkflowError(
+                f"workflow step: '{child.name}' failed: {error}")
+        return {"workflow": child.name, "workflow_id": child_id,
+                "outputs": outputs,
+                "steps": {nid: r.get("status")
+                          for nid, r in results.items()
+                          if isinstance(r, dict)}}
     if ntype == "note":
         # Rationale node: output is its text (templatable downstream);
         # no model/tool call, so a run records why, not just what.
@@ -2130,6 +2268,7 @@ async def execute_definition(
     resume_results: dict | None = None,
     should_stop=None,
     stop_probe=None,
+    _subworkflow_chain: tuple = (),
 ) -> tuple[dict, dict, str | None]:
     """Execute a validated definition.
 
@@ -2274,6 +2413,13 @@ async def execute_definition(
             outcomes[nid] = "success"
             await _notify(nid, node_results[nid])
             continue
+        # P13-AUTO-AGENT: name template refs that resolve to nothing
+        # in this step's history record (debugging depth; the step
+        # still runs — empty may be intended).
+        unresolved = _unresolved_template_refs(node, run_input,
+                                               node_outputs)
+        unresolved_field = ({"unresolved_refs": unresolved}
+                            if unresolved else {})
         # Batch 3: run_if gates a node on a rendered condition (e.g. the
         # output of a condition node: {{nodes.check.branch}} == 'true' is
         # expressed as run_if "{{nodes.check.branch}}" — truthy runs).
@@ -2284,7 +2430,8 @@ async def execute_definition(
                                      "error": None, "attempts": 0,
                                      "reason": "run_if false",
                                      "input": _input_snapshot(nid),
-                                     "duration_ms": 0}
+                                     "duration_ms": 0,
+                                     **unresolved_field}
                 outcomes[nid] = "skipped"
                 await _notify(nid, node_results[nid])
                 continue
@@ -2295,7 +2442,7 @@ async def execute_definition(
                 "status": "skipped", "output": None, "error": None,
                 "attempts": 0, "duration_ms": 0,
                 "reason": f"{wants} branch not taken",
-                "input": _input_snapshot(nid)}
+                "input": _input_snapshot(nid), **unresolved_field}
             outcomes[nid] = "skipped"
             await _notify(nid, node_results[nid])
             continue
@@ -2318,7 +2465,9 @@ async def execute_definition(
                     if node["type"] == "merge" else node_outputs)
                 output = await _await_or_stop(
                     _run_node(node, run_input, seen_outputs, db=db,
-                              user_id=user_id),
+                              user_id=user_id,
+                              **({"subworkflow_chain": _subworkflow_chain}
+                                 if node["type"] == "workflow" else {})),
                     timeout=timeout, stop_probe=stop_probe)
                 last_error = None
                 break
@@ -2333,7 +2482,8 @@ async def execute_definition(
                 # it and stop the run here; resume replays from input.
                 node_results[nid] = {"status": "awaiting_input", "output": None,
                                      "error": None, "attempts": attempts,
-                                     "prompt": exc.prompt}
+                                     "prompt": exc.prompt,
+                                     **unresolved_field}
                 awaiting_node = nid
                 failure_error = f"awaiting_input:{nid}"
                 break
@@ -2390,6 +2540,7 @@ async def execute_definition(
                 "input": _input_snapshot(nid),
                 "attempt_errors": attempt_errors,
                 "retry_delays": retry_delays,
+                **unresolved_field,
                 **_timing(started_mono, started_iso)}
             await _notify(nid, node_results[nid])
             continue
@@ -2416,12 +2567,14 @@ async def execute_definition(
                     "output": node_outputs[nid],
                     "error": error_text, "attempts": attempts,
                     "input": _input_snapshot(nid), **history,
+                    **unresolved_field,
                 }
             else:
                 node_results[nid] = {
                     "status": "failed", "output": None,
                     "error": error_text, "attempts": attempts,
                     "input": _input_snapshot(nid), **history,
+                    **unresolved_field,
                 }
                 failed = True
                 failure_error = error_text
@@ -2431,6 +2584,7 @@ async def execute_definition(
             node_results[nid] = {"status": "succeeded", "output": output, "error": None,
                                  "attempts": attempts,
                                  "input": _input_snapshot(nid), **history,
+                                 **unresolved_field,
                                  "fingerprint": node_fingerprint(node)}
         await _notify(nid, node_results[nid])
     return node_outputs, node_results, failure_error
@@ -2493,6 +2647,10 @@ async def test_single_node(node: dict, run_input: dict,
     if "pinned_output" in node:
         return {"status": "succeeded", "output": node["pinned_output"],
                 "pinned": True, "error": None}
+    unresolved = _unresolved_template_refs(node, run_input or {},
+                                           node_outputs or {})
+    unresolved_field = ({"unresolved_refs": unresolved}
+                        if unresolved else {})
     try:
         output = await asyncio.wait_for(
             _run_node(node, run_input or {}, node_outputs or {},
@@ -2500,14 +2658,17 @@ async def test_single_node(node: dict, run_input: dict,
             timeout=node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
     except HumanInputNeeded as exc:
         return {"status": "awaiting_input", "output": None,
-                "error": None, "prompt": exc.prompt}
+                "error": None, "prompt": exc.prompt,
+                **unresolved_field}
     except Exception as exc:  # noqa: BLE001 — shown next to the step
         return {"status": "failed", "output": None,
+                **unresolved_field,
                 "error": _error_text(
                     exc, node_id=node.get("id"),
                     timeout=node.get("timeout_seconds",
                                      DEFAULT_TIMEOUT_SECONDS))}
-    return {"status": "succeeded", "output": output, "error": None}
+    return {"status": "succeeded", "output": output, "error": None,
+            **unresolved_field}
 
 
 class NoModelAvailable(WorkflowError):
@@ -2844,7 +3005,8 @@ def _finalize_run(run: Any, outputs: dict, results: dict, error: str | None) -> 
 async def run_workflow_row(wf: Any, db: Any, run_input: dict,
                            *, idempotency_key: str | None = None,
                            replay_of: str | None = None,
-                           on_node_done=None, should_stop=None) -> Any:
+                           on_node_done=None, should_stop=None,
+                           schedule_note: str = "") -> Any:
     """Persist + execute one workflow run (used by routes and scheduler).
 
     Idempotency: if ``idempotency_key`` matches a finished or in-flight run of the
@@ -2894,7 +3056,8 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     await db.flush()
     await _record_workflow_event(db, run, "run.started",
                                  f"Workflow {wf.name} started"
-                                 + (f" (replay of {replay_of})" if replay_of else ""))
+                                 + (f" (replay of {replay_of})" if replay_of else "")
+                                 + (f". {schedule_note}" if schedule_note else ""))
     # P12-AUTO-AGENT: commit the running row before executing, like
     # the background path — otherwise a synchronous run is invisible
     # (unpollable, uncancellable) to every other session until it
@@ -2947,7 +3110,8 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
         outputs, results, error = await execute_definition(
             definition, run_input, db=db, user_id=wf.user_id,
             on_node_done=_persist, should_stop=_boundary_stop,
-            stop_probe=workflow_run_stop_probe(run.id))
+            stop_probe=workflow_run_stop_probe(run.id),
+            _subworkflow_chain=(wf.id,))
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
     finally:
@@ -3102,7 +3266,8 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                     on_node_done=_persist, should_stop=_should_stop,
                     stop_probe=workflow_run_stop_probe(run_id),
                     resume_outputs=resume_outputs or None,
-                    resume_results=resume_results or None)
+                    resume_results=resume_results or None,
+                    _subworkflow_chain=(wf.id,))
             except WorkflowError as exc:
                 outputs, results, error = {}, {}, str(exc)
             except Exception as exc:  # noqa: BLE001 — executor crash is a run failure, never a lost run
@@ -3204,6 +3369,112 @@ async def reconcile_interrupted_workflow_runs() -> int:
         return 0
 
 
+async def run_due_workflows_once(db: Any,
+                                 now: datetime | None = None) -> list[dict]:
+    """One scheduler tick: run due scheduled workflows (P13).
+
+    Extracted from the opt-in loop so the tick itself is testable.
+    A due slot runs once, late; later slots that also passed while
+    Sangam was off are skipped (never a burst catch-up) and counted
+    into the run's started event, so history says plainly how many
+    scheduled runs were missed instead of them vanishing.
+    """
+    from sqlalchemy import select
+
+    from .automations import (missed_runs_note, missed_schedule_slots,
+                              parse_schedule)
+    from .models import Workflow
+
+    now = now or datetime.now(UTC)
+    rows = (await db.execute(
+        select(Workflow).where(
+            Workflow.enabled.is_(True),
+            Workflow.trigger != "manual",
+            Workflow.next_run.is_not(None),
+            Workflow.next_run <= now,
+        )
+    )).scalars().all()
+    await poll_event_triggers(db)
+    results: list[dict] = []
+    for wf in rows:
+        due_at = wf.next_run
+        missed = missed_schedule_slots(wf.trigger, due_at, now)
+        run_id = None
+        ok = True
+        try:
+            # P11-AUTO-AGENT: the due slot is the idempotency key, so
+            # a crash/re-tick of the same slot returns the existing
+            # run instead of executing the flow twice.
+            run = await run_workflow_row(
+                wf, db, {},
+                idempotency_key=(
+                    f"sched:{wf.id}:"
+                    f"{due_at.isoformat() if due_at else ''}"),
+                schedule_note=missed_runs_note(missed).strip())
+            run_id = run.id
+            ok = run.status not in ("failed",)
+        except Exception as exc:
+            ok = False
+            # SG-0647 (D-SN-9d): a scheduler execution that raises is
+            # still recorded. ``run_workflow_row`` creates the run
+            # row FIRST, so a raise after that leaves a stuck
+            # "running" run row in this session — the query below
+            # flushes it into view, and the run-keyed attention
+            # notification records it (the iteration-end commit
+            # persists both). Only when no run row exists at all (the
+            # raise happened before creation) is the slot-keyed
+            # failure notification used, so a re-tick of the same due
+            # slot dedups. Best effort: a broken session fails the
+            # recording and the iteration-end commit, and the next
+            # tick retries the still-due workflow.
+            try:
+                from .models import WorkflowRun as _WFR
+
+                from .notifications import (
+                    dedup_key_for_workflow_slot,
+                    record_notification,
+                    record_workflow_run_notification,
+                )
+
+                stuck = (await db.execute(
+                    select(_WFR).where(
+                        _WFR.workflow_id == wf.id,
+                        _WFR.status == "running",
+                    ).order_by(_WFR.started_at.desc())
+                )).scalars().first()
+                if stuck is not None:
+                    # The raise left a "running" run row: it genuinely
+                    # failed, so finalize it as failed (with its
+                    # event) instead of leaving a stale "running"
+                    # row — the notification then records the failure.
+                    stuck.status = "failed"
+                    stuck.error = (missed_runs_note(missed)
+                                   + str(exc))[:500]
+                    stuck.finished_at = datetime.now(UTC)
+                    run_id = stuck.id
+                    await _record_workflow_event(
+                        db, stuck, "run.failed", stuck.error)
+                    await record_workflow_run_notification(db, stuck, wf.name)
+                else:
+                    await record_notification(
+                        db, user_id=wf.user_id,
+                        dedup_key=dedup_key_for_workflow_slot(wf.id, due_at),
+                        kind="workflow_failed",
+                        title=f"Workflow {wf.name} failed",
+                        body=(missed_runs_note(missed)
+                              + "The scheduled workflow run failed "
+                                f"before starting: {str(exc)[:500]}"),
+                        source_type="workflow", source_id=wf.id)
+            except Exception:  # noqa: BLE001 — the tick never dies
+                pass
+        wf.next_run = parse_schedule(wf.trigger, now)
+        await db.commit()
+        results.append({"workflow_id": wf.id, "name": wf.name,
+                        "ok": ok, "run_id": run_id,
+                        "missed_runs": missed})
+    return results
+
+
 async def start_workflow_scheduler(app=None) -> None:
     """Opt-in scheduler loop (SANGAM_WORKFLOW_SCHEDULER=1).
 
@@ -3213,94 +3484,13 @@ async def start_workflow_scheduler(app=None) -> None:
     """
     if os.environ.get("SANGAM_WORKFLOW_SCHEDULER") != "1":
         return
-    from sqlalchemy import select
-
-    from .automations import parse_schedule
-    from .models import Workflow
-
     while True:
         await asyncio.sleep(30)
         try:
             from .database import AsyncSessionLocal
 
             async with AsyncSessionLocal() as db:
-                now = datetime.now(UTC)
-                rows = (await db.execute(
-                    select(Workflow).where(
-                        Workflow.enabled.is_(True),
-                        Workflow.trigger != "manual",
-                        Workflow.next_run.is_not(None),
-                        Workflow.next_run <= now,
-                    )
-                )).scalars().all()
-                await poll_event_triggers(db)
-                for wf in rows:
-                    due_at = wf.next_run
-                    try:
-                        # P11-AUTO-AGENT: the due slot is the
-                        # idempotency key, so a crash/re-tick of the
-                        # same slot returns the existing run instead
-                        # of executing the flow twice.
-                        await run_workflow_row(
-                            wf, db, {},
-                            idempotency_key=(
-                                f"sched:{wf.id}:"
-                                f"{due_at.isoformat() if due_at else ''}"))
-                    except Exception as exc:
-                        # SG-0647 (D-SN-9d): a scheduler execution that
-                        # raises is still recorded. ``run_workflow_row``
-                        # creates the run row FIRST, so a raise after
-                        # that leaves a stuck "running" run row in this
-                        # session — the query below flushes it into
-                        # view, and the run-keyed attention notification
-                        # records it (the iteration-end commit persists
-                        # both). Only when no run row exists at all
-                        # (the raise happened before creation) is the
-                        # slot-keyed failure notification used, so a
-                        # re-tick of the same due slot dedups. Best
-                        # effort: a broken session fails the recording
-                        # and the iteration-end commit, and the next
-                        # tick retries the still-due workflow.
-                        try:
-                            from .models import WorkflowRun as _WFR
-
-                            from .notifications import (
-                                dedup_key_for_workflow_slot,
-                                record_notification,
-                                record_workflow_run_notification,
-                            )
-
-                            stuck = (await db.execute(
-                                select(_WFR).where(
-                                    _WFR.workflow_id == wf.id,
-                                    _WFR.status == "running",
-                                ).order_by(_WFR.started_at.desc())
-                            )).scalars().first()
-                            if stuck is not None:
-                                # The raise left a "running" run row: it
-                                # genuinely failed, so finalize it as
-                                # failed (with its event) instead of
-                                # leaving a stale "running" row — the
-                                # notification then records the failure.
-                                stuck.status = "failed"
-                                stuck.error = str(exc)[:500]
-                                stuck.finished_at = datetime.now(UTC)
-                                await _record_workflow_event(
-                                    db, stuck, "run.failed", stuck.error)
-                                await record_workflow_run_notification(db, stuck, wf.name)
-                            else:
-                                await record_notification(
-                                    db, user_id=wf.user_id,
-                                    dedup_key=dedup_key_for_workflow_slot(wf.id, due_at),
-                                    kind="workflow_failed",
-                                    title=f"Workflow {wf.name} failed",
-                                    body=(f"The scheduled workflow run failed before "
-                                          f"starting: {str(exc)[:500]}"),
-                                    source_type="workflow", source_id=wf.id)
-                        except Exception:  # noqa: BLE001 — the loop never dies
-                            pass
-                    wf.next_run = parse_schedule(wf.trigger)
-                    await db.commit()
+                await run_due_workflows_once(db)
         except Exception:
             pass
 

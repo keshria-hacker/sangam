@@ -401,6 +401,46 @@ def compute_next_run(trigger: str, expires_at: datetime | None = None,
     return nxt
 
 
+def missed_schedule_slots(trigger: str, due_at: datetime | None,
+                          now: datetime | None = None,
+                          tz_name: str | None = None) -> int:
+    """Scheduled slots skipped between a due slot and now (P13).
+
+    When Sangam was off (laptop closed over a weekend), the due slot
+    runs once, late — a burst catch-up would spam chats, spend model
+    budget many times over, and re-apply side effects for stale
+    moments. But the later slots must not vanish silently either:
+    this counts them (slots strictly after ``due_at``, up to ``now``)
+    so run history can say plainly how many were skipped. Invalid /
+    manual triggers and a due slot in the future count 0. Bounded:
+    a minutely cron left for a year stops counting at 10,000 rather
+    than looping forever (the note then understates, never hangs).
+    """
+    due = _as_aware(due_at)
+    if due is None or not isinstance(trigger, str):
+        return 0
+    now = _as_aware(now) or datetime.now(UTC)
+    if now <= due:
+        return 0
+    missed = 0
+    cursor = due
+    while missed < 10_000:
+        nxt = parse_schedule(trigger, cursor, tz_name=tz_name)
+        if nxt is None or nxt <= cursor or nxt > now:
+            break
+        missed += 1
+        cursor = nxt
+    return missed
+
+
+def missed_runs_note(missed: int) -> str:
+    """Plain-language history note for skipped slots, or ""."""
+    if not missed:
+        return ""
+    return (f"Ran late: {missed} later scheduled run(s) were missed "
+            "while Sangam was not running and were skipped (not run). ")
+
+
 # ---------------------------------------------------------------------------
 # P7-10: running the cheap check
 # ---------------------------------------------------------------------------
@@ -584,7 +624,9 @@ def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
         diff_text=diff[:2000], detail=detail[:1000]))
 
 
-async def execute_automation(auto: Any, db: Any) -> dict:
+async def execute_automation(auto: Any, db: Any,
+                             due_at: datetime | None = None,
+                             scheduled_now: datetime | None = None) -> dict:
     """Execute an automation's action.
 
     SG-0139 (D-SN-13): the agent action resolves its model BEFORE
@@ -630,6 +672,15 @@ async def execute_automation(auto: Any, db: Any) -> dict:
     auto_name = getattr(auto, "name", "") or ""
     auto_action = getattr(auto, "action", "") or ""
     auto_trigger = getattr(auto, "trigger", "") or ""
+    # P13-AUTO-AGENT missed-run honesty: the scheduler passes the due
+    # slot; slots after it that also passed are skipped (one late run,
+    # never a burst) and counted into every history detail below.
+    # Manual runs pass no due slot and claim no misses.
+    missed_runs = missed_schedule_slots(
+        auto_trigger, due_at, scheduled_now,
+        tz_name=config_timezone(config)) \
+        if due_at is not None else 0
+    missed_note = missed_runs_note(missed_runs)
     recipient: dict | None = None
     recipient_note: str | None = None
     model_id = ""
@@ -677,6 +728,7 @@ async def execute_automation(auto: Any, db: Any) -> dict:
     async def _finish_early(status: str, *, ok: bool, detail: str,
                             notify: bool, disable: bool = False,
                             count_run: bool = True) -> dict:
+        detail = missed_note + detail
         if count_run:
             auto.total_runs = (auto.total_runs or 0) + 1
         if disable:
@@ -707,6 +759,7 @@ async def execute_automation(auto: Any, db: Any) -> dict:
         return {"ok": ok, "status": status, "changed": bool(changed),
                 "model_invoked": False, "diff": diff, "detail": detail,
                 "run_id": run_id, "recipient": None,
+                "missed_runs": missed_runs,
                 "recipient_note": "no provider call",
                 **({} if ok else {"error": detail})}
 
@@ -931,7 +984,7 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             # poison row due every tick, starving later automations.
             raise RuntimeError(f"Unknown automation action: {auto_action!r}")
     except Exception as exc:
-        detail = str(exc)[:500]
+        detail = missed_note + str(exc)[:500]
         # The session may be dirty from the failed action; roll it back
         # first so the recording happens in a cleaned session. The
         # rollback expires the automation row, so re-load it before
@@ -1035,6 +1088,7 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                   f"({'restore verified' if result.get('verified') else 'not verified'})")
     else:
         detail = ""
+    detail = missed_note + detail
     # P7-10: advance persisted check state only after the action
     # succeeded (at-least-once: a failed action retries the change).
     if check_cfg is not None and after_state:
@@ -1075,6 +1129,7 @@ async def execute_automation(auto: Any, db: Any) -> dict:
     return {**result, "run_id": run_id, "recipient": recipient,
             "status": status, "changed": bool(changed),
             "model_invoked": auto.action == "agent", "diff": diff,
+            "missed_runs": missed_runs,
             **({"recipient_note": recipient_note} if recipient_note else {})}
 
 
@@ -1233,11 +1288,14 @@ async def fire_due_automations(db: Any, now: datetime | None = None,
     results: list[dict] = []
     for auto in rows:
         auto_id, auto_name = auto.id, auto.name
+        due_at = auto.next_run
         try:
-            result = await execute_automation(auto, db)
+            result = await execute_automation(
+                auto, db, due_at=due_at, scheduled_now=now)
             results.append({"automation_id": auto_id, "name": auto_name,
                             "ok": bool(result.get("ok")),
                             "status": result.get("status", "completed"),
+                            "missed_runs": result.get("missed_runs", 0),
                             "run_id": result.get("run_id")})
         except Exception as exc:  # noqa: BLE001 — tick continues
             results.append({"automation_id": auto_id, "name": auto_name,

@@ -433,7 +433,7 @@ def _auth_other(client, username="wf_opt6_other"):
 def test_intro_copy_lists_real_node_types():
     from backend.workflows import NODE_TYPES
 
-    assert len(NODE_TYPES) == 44, sorted(NODE_TYPES)  # P9-AUTO 34 + P10-AUTO 10
+    assert len(NODE_TYPES) == 45, sorted(NODE_TYPES)  # P9 34 + P10 10 + P13 workflow
     js = (_ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text()
     # P9-AUTO restructured the intro: plain-language step-by-step copy
     # (no AI needed) and the node library lives in the canvas palette
@@ -731,7 +731,14 @@ async def test_pause_lands_mid_loop(aclient, monkeypatch):
     assert r.status_code == 202, r.text
     paused = await _apoll_run(aclient, wid, run_id, h, want=("paused",))
     assert paused["status"] == "paused"
-    assert paused["node_results"]["b"]["status"] == "succeeded"
+    # P12-AUTO-AGENT mid-step pause: if the flag lands while the loop
+    # is still running, b is pending+interrupted (re-runs on resume);
+    # on a fast machine the loop finishes first and b succeeded with
+    # the pause landing at c. Both are correct — which one happens
+    # is a race, so assert the invariant (c never ran), not the race.
+    b = paused["node_results"]["b"]
+    assert b["status"] == "succeeded" or (
+        b["status"] == "pending" and b.get("interrupted") is True)
     assert paused["node_results"]["c"]["status"] == "pending"
     await asyncio.wait_for(task, timeout=20.0)
 

@@ -5590,3 +5590,51 @@ p13+p12+alembic 14, performance_cluster+p11 34,
 p8_chat1+fin5+chat_behaviour 40, final p13+alembic+fin5 12 — all
 passed (one combined run disk-full on /dev/shm under parallel
 batches, superseded by split re-runs).
+## Phase 13 P13-AUTO-AGENT (2026-12-13, branch `p13-autoagent`, base `0e00e50c`)
+
+Automation + agent-live reliability depth. Audit findings (failing-first,
+`tests/test_p13_auto_agent.py`, 8 failed / 1 passed before): (1) a
+schedule whose slot passed while Sangam was off ran once late and
+silently dropped every later slot — no record anywhere; (2) a step
+whose template named a missing input/node rendered "" and succeeded
+with nothing in history saying which reference was empty; (3) a saved
+workflow could not be reused as one step of another (only inline
+subgraphs), so shared flows were copy-pasted and drifted; (4)
+weaker-model repair dropped wrapped arguments (`{"arguments": {...}}`)
+wholesale, rejected `"null"`/`""` for optional non-string arguments,
+and `minItems` was declared in schemas but never enforced.
+
+Decisions by delegation, recorded here: missed slots are SKIPPED, not
+burst-caught-up (a burst would spam chats, spend model budget many
+times over, and re-apply side effects for stale moments) — but counted
+plainly into run history (`missed_schedule_slots` /
+`missed_runs_note`; automation detail + result `missed_runs`, workflow
+run-started event; scheduler tick extracted as
+`run_due_workflows_once` so it is testable; manual runs claim no
+misses). Unresolved template refs are recorded per step
+(`unresolved_refs`, config + `run_if`, also `test_single_node`) and the
+step still runs (empty may be intended); present-but-empty is user
+data, never flagged; loop `{{item}}` never flagged; config strings
+over 20k chars are data and not scanned (a 200k-item loop config must
+not delay the step). New step type `workflow` (45 step types / 46
+catalogue, palette "Run another workflow" in Do): runs one of the
+owner's other saved workflows through the same engine, input mapping
+via `config.input` templates (else parent input passes through),
+output `{workflow, workflow_id, outputs, steps}`; owner-scoped by id
+(foreign id = not found), a DISABLED child stays off (wiring a step
+must not bypass the off switch), cycles refused by name (chain seeded
+from the parent run row in both executors), nesting capped at 3, a
+child needing human input fails the parent step honestly (pausing the
+parent checkpoint across a child would re-run child side effects on
+resume), child failure names the child; `workflow` joins
+MAY_HAVE_APPLIED. Agent repair: unambiguous wrapper unwrap
+(`arguments`/`input`/`params`/`parameters`, only when it is the sole
+key and not a real property), `"null"`/`"none"`/`""` dropped for
+optional non-string arguments (required and string-typed untouched),
+`minItems` enforced. Email still has NO send tool; counts 729/4/0,
+Partials stay, language held, flagged untouched.
+
+Also fixed: `test_pause_lands_mid_loop` asserted the pre-P12 outcome
+(loop succeeded) — a race against P12 mid-step pause; it now asserts
+the invariant (loop succeeded OR pending+interrupted, next step never
+ran). Palette/node-count pins updated 44->45 steps, 45->46 catalogue.
