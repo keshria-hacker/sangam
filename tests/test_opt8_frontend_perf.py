@@ -167,9 +167,10 @@ def test_index_html_has_no_eager_mermaid_or_katex():
     assert "katex.min.js" not in text
     assert "auto-render.min.js" not in text
     assert "katex.min.css" not in text
+    # P11-PERF: highlight.js joined the lazy set (ensureHighlight).
+    assert "highlight.min.js" not in text
     # The eager libs that must stay eager are still there.
     assert "js/vendor/marked.min.js" in text
-    assert "js/vendor/highlight.min.js" in text
     assert "js/vendor/purify.min.js" in text
 
 
@@ -177,12 +178,15 @@ def test_lazy_loaders_reference_vendored_files():
     text = MARKDOWN_JS.read_text(encoding="utf-8")
     assert "export function ensureMermaid()" in text
     assert "export function ensureKaTeX()" in text
+    assert "export function ensureHighlight()" in text
     assert "await ensureMermaid()" in text  # renderMermaidSvg loads on use
     assert "ensureKaTeX()" in text  # enhanceMath upgrades on use
+    assert "ensureHighlight()" in text  # enhanceCodeBlocks upgrades on use
     for rel in (
         "js/vendor/mermaid.min.js",
         "js/vendor/katex/katex.min.js",
         "js/vendor/katex/katex.min.css",
+        "js/vendor/highlight.min.js",
     ):
         assert (FRONTEND / rel).is_file(), f"lazy loader target missing: {rel}"
 

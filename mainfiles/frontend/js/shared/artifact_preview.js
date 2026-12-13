@@ -50,7 +50,16 @@ export function renderCodePreview(container, content, language) {
   code.textContent = content;
   pre.append(code);
   container.replaceChildren(pre);
-  try { window.hljs?.highlightElement(code); } catch { /* Keep plain source. */ }
+  // P11-PERF: highlight.js is lazy now; load it on first code preview
+  // and upgrade in place. Plain source stays if the load fails.
+  if (window.hljs) {
+    try { window.hljs.highlightElement(code); } catch { /* Keep plain source. */ }
+  } else {
+    import('./markdown.js')
+      .then((m) => m.ensureHighlight())
+      .then(() => { if (code.isConnected) window.hljs?.highlightElement(code); })
+      .catch(() => { /* Keep plain source. */ });
+  }
 }
 
 function renderDiagramText(nodes, edges) {

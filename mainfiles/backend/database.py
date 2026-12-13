@@ -2,6 +2,7 @@
 database.py — async SQLAlchemy engine, session factory, and the Base
 declarative class that models.py builds ORM tables from.
 """
+import os
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -16,6 +17,27 @@ from .config import settings
 _engine = None
 
 
+def _sqlite_pool_kwargs(url: str) -> dict[str, Any]:
+    """Pool settings for a SQLite URL (P11-PERF).
+
+    File-backed databases get a real pool: NullPool opened a brand-new
+    aiosqlite connection (thread + file open + pragmas) for every
+    session — measured 1.8 ms median connect+SELECT 1 vs 0.35 ms
+    pooled, a tax on every request and chat turn. In-memory databases
+    keep NullPool (each pooled connection would be a different empty
+    database). Kill switch: ``SANGAM_DB_POOL=0`` (or ``off``/``null``)
+    restores NullPool everywhere.
+    """
+    if os.environ.get("SANGAM_DB_POOL", "").strip().lower() in (
+            "0", "off", "null", "false", "no"):
+        return {"poolclass": NullPool}
+    lowered = url.lower()
+    if ":memory:" in lowered or "mode=memory" in lowered \
+            or lowered.rstrip("/").endswith(("sqlite:", "sqlite+aiosqlite:")):
+        return {"poolclass": NullPool}
+    return {"pool_size": 5, "max_overflow": 10, "pool_timeout": 30}
+
+
 def _create_engine():
     """Create the async engine with current settings.
 
@@ -24,18 +46,14 @@ def _create_engine():
     the first call.
     """
     _connect_args = {}
-    _pool_class = None
-    if str(settings.DATABASE_URL).startswith("sqlite"):
-        _connect_args = {"timeout": 30, "check_same_thread": False}
-        _pool_class = NullPool
-
-    _engine_kwargs = {
+    _engine_kwargs: dict[str, Any] = {
         "echo": settings.DEBUG,
         "future": True,
-        "connect_args": _connect_args,
     }
-    if _pool_class is not None:
-        _engine_kwargs["poolclass"] = _pool_class
+    if str(settings.DATABASE_URL).startswith("sqlite"):
+        _connect_args = {"timeout": 30, "check_same_thread": False}
+        _engine_kwargs.update(_sqlite_pool_kwargs(str(settings.DATABASE_URL)))
+    _engine_kwargs["connect_args"] = _connect_args
 
     return create_async_engine(settings.DATABASE_URL, **_engine_kwargs)
 

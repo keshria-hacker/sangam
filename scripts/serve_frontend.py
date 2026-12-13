@@ -104,7 +104,9 @@ class CompressedHandler(SimpleHTTPRequestHandler):
         if encoding == "br":
             blob = brotli.compress(raw, quality=6)
         else:
-            blob = gzip.compress(raw, compresslevel=6, mtime=0)
+            # Level 9 (P11-PERF): cached per file version, so the extra
+            # one-time CPU buys a smaller wire on every load.
+            blob = gzip.compress(raw, compresslevel=9, mtime=0)
         with self._cache_lock:
             if len(self._compressed_cache) >= _MAX_CACHE_ENTRIES:
                 self._compressed_cache.clear()

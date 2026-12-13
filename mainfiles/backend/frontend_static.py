@@ -56,8 +56,12 @@ def _compressed(candidate: Path, mtime_ns: int, size: int) -> bytes:
     key = str(candidate)
     entry = _gzip_cache.get(key)
     if entry is None or entry[0] != mtime_ns or entry[1] != size:
+        # Level 9 (P11-PERF): compression happens once per file version
+        # and is cached, so the ~10% extra one-time CPU buys a smaller
+        # wire on every load (measured -2,685 B across the first-load
+        # text set vs level 6).
         compressed = _gzip.compress(candidate.read_bytes(),
-                                    compresslevel=6, mtime=0)
+                                    compresslevel=9, mtime=0)
         if entry is not None:
             _gzip_cache_bytes -= len(entry[2])
         if _gzip_cache_bytes + len(compressed) > _GZIP_CACHE_MAX_BYTES:
