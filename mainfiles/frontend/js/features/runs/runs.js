@@ -63,6 +63,11 @@ export async function renderArtifactsTab(bodyEl) {
             <option value="html">HTML pages</option>
             <option value="design">Design systems</option>
             <option value="spec">Specs</option>
+            <option value="sheet">Spreadsheets</option>
+            <option value="slides">Slide decks</option>
+            <option value="poster">Posters</option>
+            <option value="react">React apps</option>
+            <option value="figure">Figures</option>
           </select>
         </label>
         <label><input type="checkbox" name="content"> Include saved content</label>

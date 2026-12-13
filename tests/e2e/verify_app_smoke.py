@@ -3648,7 +3648,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 openToolTab('work.artifacts');
             }''')
             artifacts_view = page.get_by_role('tabpanel', name='Saved outputs', exact=True)
-            artifacts_view.get_by_role('combobox', name='Artifact type').select_option('chart')
+            artifacts_view.get_by_role('combobox', name='Type', exact=True).select_option('chart')
             artifact_query = artifacts_view.get_by_role('searchbox', name='Search saved outputs')
             artifact_query.fill('Orchard')
             artifacts_view.get_by_role('checkbox', name='Include saved content').check()

@@ -2267,7 +2267,7 @@ def verify_artifacts_workspace(page, url):
         page.set_viewport_size(viewport)
         print('PASS: A narrow line chart scrolls by keyboard and brings the selected point into view')
         page.get_by_role('button', name='Next artifacts').click()
-        expect(page.get_by_role('region', name='Saved artifacts')).to_be_focused()
+        expect(page.get_by_role('region', name='Saved outputs')).to_be_focused()
         page.get_by_role('button', name='Preview artifact Second page').click()
         expect(page.get_by_text('<b>Inert HTML</b>', exact=True)).to_be_visible()
         expect(page.locator('[data-art-preview] b')).to_have_count(0)
@@ -2290,13 +2290,13 @@ def verify_artifacts_workspace(page, url):
         query.fill('older')
         with page.expect_request(lambda req: req.url.endswith('/artifacts?limit=50&q=older')):
             query.press('Enter')
-        expect(page.get_by_role('region', name='Saved artifacts')).to_have_attribute('aria-busy', 'true')
+        expect(page.get_by_role('region', name='Saved outputs')).to_have_attribute('aria-busy', 'true')
         expect(first).to_be_disabled()
         query.fill('Trials')
-        page.get_by_role('combobox', name='Artifact type').select_option('chart')
+        page.get_by_role('combobox', name='Type', exact=True).select_option('chart')
         page.get_by_role('checkbox', name='Include saved content').check()
         query.press('Enter')
-        panel = page.get_by_role('region', name='Saved artifacts')
+        panel = page.get_by_role('region', name='Saved outputs')
         expect(panel.get_by_role('status').filter(has_text='Showing the previous results')).to_be_visible()
         expect(first).to_be_enabled()
         expect(page.get_by_role('button', name='Previous artifacts')).to_be_disabled()
@@ -2367,10 +2367,10 @@ def verify_artifact_write_protection(page, url):
         // Artifacts tab now, not in Runs — open the canonical home.
         tabs.openToolTab('work.artifacts');
     }''')
-    prune = page.get_by_role('button', name='Delete stale artifacts')
-    days = page.get_by_role('spinbutton', name='Retention days for pruning artifacts')
+    prune = page.get_by_role('button', name='Delete old saved outputs')
+    days = page.get_by_role('spinbutton', name='Days before old saved outputs are deleted')
     remove = page.get_by_role('button', name='Delete artifact Fixture note')
-    panel = page.get_by_role('region', name='Saved artifacts', exact=True)
+    panel = page.get_by_role('region', name='Saved outputs', exact=True)
     preview = page.get_by_role('button', name='Preview artifact Fixture note')
     preview.click()
     expect(panel.get_by_text('An intact preview.', exact=True).first).to_be_visible()
@@ -2397,7 +2397,7 @@ def verify_artifact_write_protection(page, url):
     dismiss_overlay(['30 days', 'Permanently delete'])
     assert page.evaluate('artifactWrites.length') == 0
     prune.press('Enter')
-    confirm_overlay(['Permanently delete', '30 days'], 'Prune artifacts')
+    confirm_overlay(['Permanently delete', '30 days'], 'Delete them')
     page.wait_for_function('artifactWrites.length === 1')
     assert page.evaluate('artifactWrites[0].body') == {'days': 30}
     expect(remove).to_be_disabled()
@@ -2559,7 +2559,7 @@ def verify_ref9_canonical_lists(page, url):
     page.wait_for_timeout(600)
     assert body.inner_text().count('REF-9 probe document') == 1
     assert body.inner_text().count('REF-9 probe diagram') == 1
-    expect(body.get_by_role('button', name='Delete stale artifacts')).to_be_visible()
+    expect(body.get_by_role('button', name='Delete old saved outputs')).to_be_visible()
     # P7-UI-2 Media lane: prompt-first composer, gallery below (no
     # inner Create/Track tab row).
     page.evaluate("tabs.openToolTab('create.media')")
@@ -2602,7 +2602,7 @@ def verify_ref9_empty_states(page, url):
     page.evaluate("tabs.openToolTab('work.artifacts')")
     expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'Nothing saved yet. Create one from the Create hub or an agent run.' in body.inner_text()
+    assert 'Nothing saved yet. Make something in Create, or ask an agent, and it will land here.' in body.inner_text()
     page.evaluate("tabs.openToolTab('create.media')")
     expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
@@ -2676,9 +2676,9 @@ def verify_ref9_one_confirmation(page, url):
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
         confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
         page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
-        page.get_by_role('spinbutton', name='Retention days for pruning artifacts').fill('30')
-        page.get_by_role('button', name='Delete stale artifacts').click()
-        confirm_overlay(['30 days', 'Permanently delete'], 'Prune artifacts')
+        page.get_by_role('spinbutton', name='Days before old saved outputs are deleted').fill('30')
+        page.get_by_role('button', name='Delete old saved outputs').click()
+        confirm_overlay(['30 days', 'Permanently delete'], 'Delete them')
         page.wait_for_function('ref9Calls.some(c => c.method === "POST" && c.path.includes("retention/prune"))')
         assert page.evaluate('ref9Calls.find(c => c.path.includes("retention/prune")).body') == {'days': 30}
         page.evaluate("tabs.openToolTab('work.agents')")
@@ -6721,7 +6721,7 @@ def verify_streaming_evidence_view(page, url):
     second_tool = page.locator('.tool-call').filter(has_text='Check values')
     expect(first_tool.get_by_role('region', name='Tool input')).to_have_text('{ "month": "February" }')
     expect(second_tool.get_by_role('region', name='Tool input')).to_have_text('{"month":"March"}')
-    expect(first_tool.get_by_role('status')).to_have_text('Running…')
+    expect(first_tool.get_by_role('status')).to_have_text(re.compile(r'Running…( \d+s)?'))  # P10-AGENT elapsed progress
     first_tool.locator('summary').press('Enter')
     page.evaluate('completeTools()')
     expect(first_tool.get_by_role('status')).to_have_text('Completed')
@@ -11975,7 +11975,7 @@ def verify_all_registered_tabs_open(page, url):
     # as library.reference, so the SG-0017 audit covers it too.
     # P7-8/P7-9: 25 -> 27 — work.calendar + work.email registered.
     # P9-EXIST: 27 -> 28 — work.automations registered.
-    assert len(feature_ids) == 28, feature_ids
+    assert len(feature_ids) == 29, feature_ids  # P10-DESIGN poster tab
     # Section ids match the feature suffix in every hub; the attribute
     # carrying the section tab differs per destination (Settings hosts
     # its sections instead of a tablist).
