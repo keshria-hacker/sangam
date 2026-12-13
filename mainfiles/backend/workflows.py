@@ -1759,7 +1759,7 @@ async def _run_node(
         from urllib.parse import urljoin, urlparse
 
         from .config import http_fetch_timeout
-        from .ingest_url import html_to_text, validate_url
+        from .ingest_url import html_to_text
         from html.parser import HTMLParser
 
         class _Links(HTMLParser):
@@ -1781,34 +1781,38 @@ async def _run_node(
         seen: set[str] = set()
         queue: list[tuple[str, int]] = [(start, 0)]
         pages: list[dict] = []
-        async with async_client(timeout=http_fetch_timeout(), follow_redirects=False) as client:
-            while queue and len(pages) < max_pages:
-                url, depth = queue.pop(0)
-                if url in seen:
-                    continue
-                seen.add(url)
-                try:
-                    validate_url(url)
-                    from .ingest_url import MAX_BODY_BYTES, read_capped
+        while queue and len(pages) < max_pages:
+            url, depth = queue.pop(0)
+            if url in seen:
+                continue
+            seen.add(url)
+            try:
+                from .ingest_url import (
+                    MAX_BODY_BYTES,
+                    pinned_stream,
+                    read_capped,
+                    resolve_url,
+                )
 
-                    async with client.stream(
-                            "GET", url,
-                            headers={"User-Agent": "Sangam/1.0 (+local-first)"}) as resp:
-                        if resp.status_code != 200:
-                            continue
-                        html = (await read_capped(resp, MAX_BODY_BYTES)).decode(
-                            "utf-8", errors="replace")
-                except Exception:
-                    continue
-                parser = _Links()
-                parser.feed(html)
-                pages.append({"url": url, "text": html_to_text(html)[:2000],
-                              "links": [l for l in parser.links if l.startswith("http")][:50]})
-                if depth < max_depth:
-                    for link in parser.links:
-                        absolute = urljoin(url, link)
-                        if urlparse(absolute).netloc == host and absolute not in seen:
-                            queue.append((absolute, depth + 1))
+                async with pinned_stream(
+                        resolve_url(url), "GET",
+                        headers={"User-Agent": "Sangam/1.0 (+local-first)"},
+                        timeout=http_fetch_timeout()) as resp:
+                    if resp.status_code != 200:
+                        continue
+                    html = (await read_capped(resp, MAX_BODY_BYTES)).decode(
+                        "utf-8", errors="replace")
+            except Exception:
+                continue
+            parser = _Links()
+            parser.feed(html)
+            pages.append({"url": url, "text": html_to_text(html)[:2000],
+                          "links": [l for l in parser.links if l.startswith("http")][:50]})
+            if depth < max_depth:
+                for link in parser.links:
+                    absolute = urljoin(url, link)
+                    if urlparse(absolute).netloc == host and absolute not in seen:
+                        queue.append((absolute, depth + 1))
         return pages
     if ntype == "extract":
         source = config.get("source")
@@ -1928,10 +1932,10 @@ async def _run_node(
             await asyncio.sleep(seconds)
         return {"waited_seconds": seconds}
     if ntype == "http_request":
-        from .ingest_url import MAX_BODY_BYTES, read_capped, validate_url
+        from .ingest_url import MAX_BODY_BYTES, pinned_stream, read_capped, resolve_url
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
-        validate_url(url)  # SSRF guard, same as fetch/crawl
+        target = resolve_url(url)  # SSRF guard + pin, same as fetch/crawl
         headers = {str(k): render_template(str(v), run_input, node_outputs)
                    for k, v in (config.get("headers") or {}).items()}
         secret = await _integration_secret(db, user_id, config.get("integration_id"))
@@ -1954,12 +1958,11 @@ async def _run_node(
                                      "body": content})
             if key:
                 headers["Idempotency-Key"] = key
-        async with async_client(timeout=30, follow_redirects=False) as client:
-            async with client.stream(
-                    config.get("method", "GET"), url, headers=headers,
-                    content=content) as resp:
-                raw = await read_capped(resp, MAX_BODY_BYTES)
-                status = resp.status_code
+        async with pinned_stream(
+                target, config.get("method", "GET"), headers=headers,
+                content=content, timeout=30) as resp:
+            raw = await read_capped(resp, MAX_BODY_BYTES)
+            status = resp.status_code
         text = raw.decode("utf-8", errors="replace")
         try:
             parsed: Any = json.loads(text)
@@ -2014,11 +2017,11 @@ async def _run_node(
                     "for this account")
             return {"channel": "gotify", "status": attempt.get("status"),
                     "title": title}
-        # ntfy / generic webhook: user-supplied URL, SSRF-guarded.
-        from .ingest_url import validate_url
+        # ntfy / generic webhook: user-supplied URL, SSRF-guarded + pinned.
+        from .ingest_url import MAX_BODY_BYTES, pinned_request, resolve_url
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
-        validate_url(url)
+        target = resolve_url(url)
         secret = await _integration_secret(db, user_id, config.get("integration_id"))
         headers = {"Title": title[:200]}
         if secret:
@@ -2032,8 +2035,9 @@ async def _run_node(
                                  "title": title, "message": message})
         if key:
             headers["Idempotency-Key"] = key
-        async with async_client(timeout=15, follow_redirects=False) as client:
-            resp = await client.post(url, headers=headers, content=payload)
+        resp = await pinned_request(
+            target, "POST", headers=headers, content=payload,
+            timeout=15, max_bytes=MAX_BODY_BYTES)
         if resp.status_code >= 400:
             raise WorkflowError(f"notify returned HTTP {resp.status_code}")
         return {"channel": channel, "status": resp.status_code, "title": title}

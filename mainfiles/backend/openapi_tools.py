@@ -16,7 +16,9 @@ Security:
   always refused. Private/loopback addresses are refused unless the
   user explicitly opts that server in (``allow_private_host``) — a
   local/LAN tool server is a legitimate single-user setup, but it is
-  never the silent default. Redirects are never followed.
+  never the silent default. Redirects are never followed, and
+  fetches/calls are pinned to the validated addresses (P15-STRESS:
+  no second DNS resolution, TLS verified against the hostname).
 * Auth secret (bearer / API key / basic) is Fernet-encrypted at rest
   (``security.encrypt_field``), never returned by any API, and only
   ever sent to the server's own base host.
@@ -37,8 +39,6 @@ import re
 import socket
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
-
-from .http_client import async_client  # P9-PERF: shared SSL context
 
 MAX_SPEC_BYTES = 2_000_000
 MAX_OPERATIONS = 200
@@ -89,6 +89,33 @@ def validate_tool_url(url: str, *, allow_private: bool = False) -> str:
                 "Enable 'allow private/local host' for this server "
                 "only if it is your own local/LAN service.")
     return host
+
+
+def _resolve_tool_target(url: str, *, allow_private: bool = False):
+    """Resolve + check once for a pinned fetch (P15-STRESS).
+
+    Same rules/messages as validate_tool_url, but the returned
+    target's addresses are the ones connected to — no second DNS
+    resolution for a rebinding answer to exploit."""
+    from .ingest_url import IngestUrlError, resolve_url  # noqa: PLC0415
+
+    try:
+        return resolve_url(url, allow_private=allow_private)
+    except IngestUrlError as exc:
+        message = str(exc)
+        if "private or local" in message:
+            message = ("Tool server resolves to a private/local address. "
+                       "Enable 'allow private/local host' for this server "
+                       "only if it is your own local/LAN service.")
+        elif "can be ingested" in message:
+            message = "Only http:// and https:// tool servers are supported"
+        elif "credentials" in message:
+            message = ("URLs with embedded credentials are refused; "
+                       "use the auth fields instead")
+        elif "link-local or reserved" in message:
+            message = ("Tool server resolves to a link-local/reserved "
+                       "address; refused")
+        raise OpenAPIError(message) from None
 
 
 # ---------------------------------------------------------------- spec parse
@@ -292,12 +319,12 @@ def parse_spec_text(text: str) -> Any:
 
 async def fetch_spec(url: str, *, allow_private: bool = False) -> Any:
     """SSRF-guarded spec fetch: no redirects, capped body."""
-    import httpx  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
-    validate_tool_url(url, allow_private=allow_private)
+    from .ingest_url import pinned_stream  # noqa: PLC0415
+
+    target = _resolve_tool_target(url, allow_private=allow_private)
     try:
-        async with async_client(timeout=FETCH_TIMEOUT, trust_env=False,
-                                     follow_redirects=False) as client, client.stream(
-                "GET", url,
+        async with pinned_stream(
+                target, "GET", timeout=FETCH_TIMEOUT,
                 headers={"Accept": "application/json, application/yaml, text/yaml",
                          "User-Agent": "Sangam/1.0 (+local-first)"}) as resp:
             if resp.status_code in (301, 302, 303, 307, 308):
@@ -369,7 +396,8 @@ async def call_operation(server: Any, operation: dict,  # noqa: PLR0912, PLR0915
     if urlparse(url).hostname != urlparse(base_url).hostname:
         return {"error": "operation URL escapes the server host; refused"}
     try:
-        validate_tool_url(url, allow_private=bool(server.allow_private_host))
+        target = _resolve_tool_target(
+            url, allow_private=bool(server.allow_private_host))
     except OpenAPIError as exc:
         return {"error": str(exc)}
 
@@ -386,11 +414,12 @@ async def call_operation(server: Any, operation: dict,  # noqa: PLR0912, PLR0915
         elif auth_type == "api_key_query":
             query[server.auth_name or "api_key"] = secret
 
+    from .ingest_url import pinned_stream  # noqa: PLC0415
+
     try:
-        async with async_client(timeout=CALL_TIMEOUT, trust_env=False,
-                                     follow_redirects=False) as client, client.stream(
-                operation["method"], url, params=query or None,
-                headers=headers,
+        async with pinned_stream(
+                target, operation["method"], params=query or None,
+                headers=headers, timeout=CALL_TIMEOUT,
                 json=body if operation.get("has_body") and body is not None
                 else None) as resp:
             raw = b""

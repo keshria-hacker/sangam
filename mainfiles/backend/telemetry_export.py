@@ -149,14 +149,24 @@ async def export_now(db, cfg: TelemetryConfig, *, transport=None) -> dict:
                 secret.encode()).decode()
         else:
             headers["Authorization"] = f"Bearer {secret}"
-    from .http_client import async_client  # noqa: PLC0415
-    kwargs = {"timeout": 30.0, "follow_redirects": False}
-    if transport is not None:
-        kwargs["transport"] = transport
     try:
-        async with async_client(**kwargs) as client:
-            resp = await client.post(cfg.endpoint, json=payload,
-                                     headers=headers)
+        if transport is not None:
+            # Test seam only; production pins (below).
+            from .http_client import async_client  # noqa: PLC0415
+
+            async with async_client(timeout=30.0, follow_redirects=False,
+                                    transport=transport) as client:
+                resp = await client.post(cfg.endpoint, json=payload,
+                                         headers=headers)
+        else:
+            # P15-STRESS: re-validate + pin at use time — the endpoint
+            # was only checked when saved, and DNS may have moved.
+            from .ingest_url import pinned_request, resolve_configured_url  # noqa: PLC0415
+
+            resp = await pinned_request(
+                resolve_configured_url(cfg.endpoint), "POST",
+                json=payload, headers=headers, timeout=30.0,
+                max_bytes=1_000_000)
         if resp.status_code not in (200, 201, 202, 207):
             raise TelemetryError(
                 f"Collector answered HTTP {resp.status_code}; nothing recorded as sent.")

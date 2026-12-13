@@ -1059,11 +1059,17 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
 
 
 async def _fetch_ics(url: str) -> str:
-    from .http_client import async_client  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
-    from .ingest_url import BodyTooLarge, read_capped  # noqa: PLC0415
-    async with async_client(timeout=15.0) as client, client.stream(
-            "GET", url, headers={"Accept": "text/calendar"},
-            follow_redirects=False) as response:
+    from .ingest_url import (  # noqa: PLC0415 — lazy: avoids import cycle
+        BodyTooLarge,
+        pinned_stream,
+        read_capped,
+        resolve_url,
+    )
+    # P15-STRESS: pinned to the validated addresses, not re-resolved.
+    async with pinned_stream(
+            resolve_url(url), "GET",
+            headers={"Accept": "text/calendar"},
+            timeout=15.0) as response:
         if response.status_code != 200:
             raise CalendarError(
                 f"Subscription fetch failed with HTTP {response.status_code} "

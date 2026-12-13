@@ -362,6 +362,36 @@ def fetch_content(cfg: GenConfig, job: ProviderJob,
                 "pointing at a local/private host; refusing to fetch it.")
     headers = _headers(cfg) if same_origin else {}
 
+    if not same_origin and transport is None:
+        # P15-STRESS: pin the off-origin download to validated public
+        # addresses — the is_local_url name check above cannot see a
+        # public name resolving (or rebinding) to a private address.
+        from .ingest_url import BodyTooLarge, IngestUrlError, pinned_get_sync  # noqa: PLC0415
+
+        try:
+            status, resp_headers, data = pinned_get_sync(
+                url, timeout=120, max_bytes=_MAX_MEDIA_BYTES)
+        except IngestUrlError:
+            raise MediaGenError(
+                f"The {cfg.kind} provider returned a download URL "
+                "pointing at a local/private host; refusing to fetch "
+                "it.") from None
+        except BodyTooLarge:
+            raise MediaGenError(
+                f"The {cfg.kind} provider returned media over the size "
+                "limit; nothing was saved.") from None
+        except Exception as exc:  # noqa: BLE001 — transport failure
+            raise MediaGenError(
+                f"Could not reach the {cfg.kind} provider "
+                f"({type(exc).__name__}). Check the provider address "
+                "and your network, then try again.") from None
+        if status >= 400:
+            raise MediaGenError(
+                f"The {cfg.kind} provider request failed "
+                f"(HTTP {status}).")
+        mime = (resp_headers.get("content-type") or "").split(";")[0].strip()
+        return _finish_content(cfg, data, mime)
+
     def _call():
         with _client(transport) as client:
             with client.stream("GET", url, headers=headers) as resp:
@@ -373,6 +403,10 @@ def fetch_content(cfg: GenConfig, job: ProviderJob,
                 return _read_capped(resp, cfg.kind), mime
 
     data, mime = _send(cfg.kind, _call)
+    return _finish_content(cfg, data, mime)
+
+
+def _finish_content(cfg: GenConfig, data: bytes, mime: str) -> tuple[bytes, str]:
     if not data:
         raise MediaGenError(
             f"The {cfg.kind} provider returned no media; "

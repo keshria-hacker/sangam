@@ -342,7 +342,7 @@ def parse_links(html: str, base_url: str) -> tuple[list[str], str]:
 # ---------------------------------------------------------------- fetchers
 
 
-async def fetch_page_http(
+async def fetch_page_http(  # noqa: PLR0915 — one linear fetch pipeline
     url: str,
     robots_cache: dict[str, str | None] | None = None,
     allow_local: bool = False,
@@ -365,26 +365,47 @@ async def fetch_page_http(
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None
+    target = None
     if not allow_local:
-        from .ingest_url import validate_url
+        from .ingest_url import resolve_url  # noqa: PLC0415
 
         try:
-            validate_url(url)
+            # P15-STRESS: resolve once, pin robots + page fetches to
+            # the validated addresses (no rebinding window).
+            target = resolve_url(url)
         except IngestUrlError:
             return None
     netloc = parsed.netloc
+
+    from contextlib import asynccontextmanager  # noqa: PLC0415
+    from dataclasses import replace as _replace  # noqa: PLC0415
+
+    @asynccontextmanager
+    async def _stream(fetch_url, timeout):
+        if target is not None:
+            from .ingest_url import pinned_stream  # noqa: PLC0415
+
+            async with pinned_stream(
+                    _replace(target, url=fetch_url), "GET",
+                    headers={"User-Agent": USER_AGENT},
+                    timeout=timeout) as resp:
+                yield resp
+        else:
+            async with async_client(
+                    timeout=timeout, follow_redirects=False) as client, \
+                    client.stream(
+                        "GET", fetch_url,
+                        headers={"User-Agent": USER_AGENT}) as resp:
+                yield resp
     robots_cache = robots_cache if robots_cache is not None else {}
     if netloc not in robots_cache:
         robots_txt = None
         try:
             from .ingest_url import BodyTooLarge, read_capped
 
-            async with async_client(
-                timeout=httpx.Timeout(8.0, connect=5.0),
-                follow_redirects=False,
-            ) as client, client.stream(
-                    "GET", f"{parsed.scheme}://{netloc}/robots.txt",
-                    headers={"User-Agent": USER_AGENT}) as resp:
+            async with _stream(
+                    f"{parsed.scheme}://{netloc}/robots.txt",
+                    httpx.Timeout(8.0, connect=5.0)) as resp:
                 if resp.status_code == 200:
                     try:
                         robots_txt = (await read_capped(resp, 512_000)).decode(
@@ -399,11 +420,7 @@ async def fetch_page_http(
     from .ingest_url import BodyTooLarge, read_capped
 
     try:
-        async with async_client(
-            timeout=http_fetch_timeout(),
-            follow_redirects=False,
-        ) as client, client.stream(
-                "GET", url, headers={"User-Agent": USER_AGENT}) as resp:
+        async with _stream(url, http_fetch_timeout()) as resp:
             if resp.status_code != 200:
                 return None
             content_type = (resp.headers.get("content-type") or "").lower()

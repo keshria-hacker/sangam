@@ -173,15 +173,41 @@ def parse_report(xml_text: str, base_url: str) -> list[dict]:
 async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
     """One manual two-way sync. Caller commits. Never raises for
     remote failures — recorded on the account and returned."""
-    from .http_client import async_client  # noqa: PLC0415
     result = {"pulled": 0, "pushed": 0, "deleted_remote": 0,
               "deleted_local": 0, "conflicts": [], "errors": []}
     auth = (account.username, account.password())
-    kwargs = {"timeout": 30.0, "auth": auth, "follow_redirects": False}
-    if transport is not None:
-        kwargs["transport"] = transport
+
+    class _Client:
+        """P15-STRESS: every request re-validates + pins the server
+        address at use time (it was only checked when saved; DNS may
+        have moved since). The injected transport is the test seam
+        and bypasses pinning."""
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def request(self, method, url, **kw):
+            if transport is not None:
+                from .http_client import async_client  # noqa: PLC0415
+
+                async with async_client(
+                        timeout=30.0, auth=auth, follow_redirects=False,
+                        transport=transport) as client:
+                    return await client.request(method, url, **kw)
+            from .ingest_url import pinned_request, resolve_configured_url  # noqa: PLC0415
+
+            return await pinned_request(
+                resolve_configured_url(url), method, auth=auth,
+                timeout=30.0, max_bytes=MAX_REPORT_BYTES + 1, **kw)
+
+        async def put(self, url, **kw):
+            return await self.request("PUT", url, **kw)
+
     try:
-        async with async_client(**kwargs) as client:
+        async with _Client() as client:
             resp = await client.request(
                 "REPORT", account.collection_url, content=REPORT_BODY,
                 headers={"Depth": "1", "Content-Type": "application/xml"})

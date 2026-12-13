@@ -1,12 +1,8 @@
 """
 api_routes/artifacts_routes.py — typed artifacts with version history (Phase 4).
 """
-import ipaddress
 import re
-import socket
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 from datetime import datetime, UTC
 from difflib import unified_diff
@@ -403,38 +399,44 @@ _EXTERNAL_MAX_BYTES = 5 * 1024 * 1024
 def _fetch_external(url: str) -> tuple[str, str, bytes]:
     """Fetch one external binary with an SSRF guard (D-DOC-8).
 
-    http/https only; the hostname is resolved and every address must be
-    public (private/loopback/link-local/reserved/multicast are rejected);
-    at most 5 MB; content type must be in the allowlist. Returns
-    (content_type, suggested_filename, body). Monkeypatchable in tests.
+    P15-STRESS: pinned to the validated public addresses via
+    ``ingest_url.pinned_get_sync`` — previously urllib resolved the
+    name a second time (rebinding window) AND followed redirects to
+    unvalidated hosts, so a public URL could bounce the fetch onto
+    a LAN address. Redirects are now refused honestly; use the
+    final URL. At most 5 MB; content type must be in the allowlist.
+    Returns (content_type, suggested_filename, body).
+    Monkeypatchable in tests.
     """
+    from backend.ingest_url import (  # noqa: PLC0415 — lazy: avoids import cycle
+        BodyTooLarge,
+        IngestUrlError,
+        pinned_get_sync,
+    )
+
     parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("Only http(s) URLs can be imported.")
     try:
-        infos = socket.getaddrinfo(parsed.hostname, None)
-    except socket.gaierror as exc:
-        raise ValueError(f"Could not resolve {parsed.hostname!r}.") from exc
-    for info in infos:
-        address = ipaddress.ip_address(info[4][0])
-        if address.is_private or address.is_loopback or address.is_link_local \
-                or address.is_reserved or address.is_multicast or address.is_unspecified:
-            raise ValueError(f"Refusing to fetch a non-public address for {parsed.hostname!r}.")
-    request = urllib.request.Request(url, headers={"User-Agent": "Sangam/1.0 (artifact import)"})
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            if content_type not in _EXTERNAL_TYPES:
-                raise ValueError(f"Unsupported content type for import: {content_type or 'unknown'}.")
-            body = response.read(_EXTERNAL_MAX_BYTES + 1)
-    except urllib.error.URLError as exc:
-        raise ValueError(f"Could not fetch {url!r}: {exc.reason if hasattr(exc, 'reason') else exc}") from exc
-    if len(body) > _EXTERNAL_MAX_BYTES:
-        raise ValueError("External file exceeds the 5 MB import limit.")
+        status, headers, body = pinned_get_sync(
+            url, headers={"User-Agent": "Sangam/1.0 (artifact import)"},
+            timeout=10, max_bytes=_EXTERNAL_MAX_BYTES)
+    except IngestUrlError as exc:
+        raise ValueError(str(exc)) from exc
+    except BodyTooLarge:
+        raise ValueError("External file exceeds the 5 MB import limit.") from None
+    except Exception as exc:  # noqa: BLE001 — transport failure, safe message
+        raise ValueError(f"Could not fetch that address ({exc}).") from exc
+    if status in (301, 302, 303, 307, 308):
+        raise ValueError(
+            "That address redirects; redirects are not followed for "
+            "import — use the final address.")
+    if status != 200:
+        raise ValueError(f"That address returned HTTP {status}.")
+    content_type = (headers.get("content-type") or "").split(";")[0].strip().lower()
+    if content_type not in _EXTERNAL_TYPES:
+        raise ValueError(f"Unsupported content type for import: {content_type or 'unknown'}.")
     name = urllib.parse.unquote(Path(parsed.path).name) or f"external.{_EXTERNAL_TYPES[content_type]}"
     name = re.sub(r"[^a-zA-Z0-9._-]", "_", name) or f"external.{_EXTERNAL_TYPES[content_type]}"
     return content_type, name, body
-
 
 class ImportExternalIn(BaseModel):
     url: str = Field(min_length=1, max_length=2048)

@@ -26,10 +26,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import tempfile
 import urllib.request
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote
 
 from .scan import scan_skill_dir
 from .verify import (
@@ -44,6 +46,12 @@ Fetcher = Callable[[str, str, str, str], dict]
 _GITHUB_API = "https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={ref}"
 _GITHUB_RAW = "https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}"
 _TIMEOUT_S = 15
+# P15-STRESS: upstream reads were unbounded — one huge "skill" file
+# (or a listing flood) could exhaust memory before any scan ran.
+MAX_LISTING_BYTES = 1 * 1024 * 1024
+MAX_SKILL_FILE_BYTES = 5 * 1024 * 1024
+MAX_SKILL_TOTAL_BYTES = 16 * 1024 * 1024
+MAX_SKILL_FILES = 200
 
 
 def _validate_owner_repo_skill(owner: str, repo: str, skill: str) -> None:
@@ -53,6 +61,25 @@ def _validate_owner_repo_skill(owner: str, repo: str, skill: str) -> None:
             raise ValueError(f"Invalid {label}: {value!r}")
 
 
+def _validate_ref(ref: str) -> str:
+    """Branch/tag/sha only — a ref with ``..`` or a leading slash
+    could walk the raw URL out of the named repo (P15-STRESS)."""
+    if not ref or len(ref) > 200 or ".." in ref or "//" in ref \
+            or ref.startswith(("-", ".", "/")) or ref.endswith("/") \
+            or not re.fullmatch(r"[A-Za-z0-9_.\-/]+", ref):
+        raise ValueError(f"Invalid ref: {ref!r}")
+    return ref
+
+
+def _read_capped(resp, max_bytes: int, what: str) -> bytes:
+    body = resp.read(max_bytes + 1)
+    if len(body) > max_bytes:
+        raise ValueError(
+            f"Upstream {what} is too large (over "
+            f"{max_bytes // (1024 * 1024)} MB); refusing to import it.")
+    return body
+
+
 def github_fetcher(owner: str, repo: str, skill: str, ref: str) -> dict:
     """Default fetcher: public GitHub repo, skill dir at skills/<skill>/.
 
@@ -60,27 +87,46 @@ def github_fetcher(owner: str, repo: str, skill: str, ref: str) -> dict:
     Returns {"commit": <sha or ref>, "files": {relpath: bytes}}.
     """
     _validate_owner_repo_skill(owner, repo, skill)
+    ref = _validate_ref(ref)
     for base in (f"skills/{skill}", skill):
-        url = _GITHUB_API.format(owner=owner, repo=repo, path=base, ref=ref)
+        url = _GITHUB_API.format(owner=owner, repo=repo, path=base,
+                                 ref=quote(ref, safe=""))
         req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                    "User-Agent": "Sangam-skills-importer"})
         try:
             with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:
-                listing = json.loads(resp.read())
+                listing = json.loads(
+                    _read_capped(resp, MAX_LISTING_BYTES, "directory listing"))
         except Exception:
             continue
         if not isinstance(listing, list):
             continue
         files: dict[str, bytes] = {}
+        total = 0
         for entry in listing:
-            if entry.get("type") != "file":
+            if not isinstance(entry, dict) or entry.get("type") != "file":
                 continue
-            raw = _GITHUB_RAW.format(owner=owner, repo=repo, ref=ref,
-                                     path=entry["path"])
+            if len(files) >= MAX_SKILL_FILES:
+                raise ValueError(
+                    f"Upstream skill has over {MAX_SKILL_FILES} files; "
+                    "refusing to import it.")
+            raw = _GITHUB_RAW.format(
+                owner=owner, repo=repo,
+                ref=quote(ref, safe="/"),
+                path=quote(str(entry.get("path") or ""), safe="/"))
             with urllib.request.urlopen(
                     urllib.request.Request(raw, headers={"User-Agent": "Sangam-skills-importer"}),
                     timeout=_TIMEOUT_S) as resp:
-                files[entry["name"]] = resp.read()
+                data = _read_capped(
+                    resp, MAX_SKILL_FILE_BYTES,
+                    f"file {entry.get('name')!r}")
+            total += len(data)
+            if total > MAX_SKILL_TOTAL_BYTES:
+                raise ValueError(
+                    "Upstream skill is too large in total (over "
+                    f"{MAX_SKILL_TOTAL_BYTES // (1024 * 1024)} MB); "
+                    "refusing to import it.")
+            files[entry["name"]] = data
         if "SKILL.md" not in files:
             raise ValueError(f"Upstream dir {base} has no SKILL.md")
         return {"commit": ref, "files": files}
@@ -117,6 +163,7 @@ def preview_curated_import(owner: str, repo: str, skill: str, ref: str = "main",
                            fetcher: Fetcher | None = None) -> dict:
     """Dry-run preview for ONE skill. Writes nothing to the skills root."""
     _validate_owner_repo_skill(owner, repo, skill)
+    ref = _validate_ref(ref)
     fetched = (fetcher or github_fetcher)(owner, repo, skill, ref)
     files = fetched.get("files") or {}
     commit = fetched.get("commit") or ""
