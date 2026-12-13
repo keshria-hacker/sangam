@@ -6297,3 +6297,20 @@ its own gate; wait is a bounded pause); huge tool arguments have
 no size cap beyond schema validation; idempotency remains
 check-then-insert (no unique constraint — resume-scope keys are
 deliberately reused); live legs unexercised (no keys/devices).
+## Phase 17 P17-PERF-STRESS (2026-12-14; branch `phase17/perf`, base `4be7255a`)
+
+Record: `docs/planning/phase17/P17-PERF-STRESS.md`. Measured wins:
+calendar daily/weekly arithmetic skip-ahead (search resolve 200 old
+daily series 3,835 -> 5 ms; pre-1972 daily no longer cap-truncated;
+kill switch `SANGAM_CALENDAR_SKIP=0`, equivalence pinned); kb-status
+chunk-count cache, generation+count guarded (908 ms scan -> 3.6 ms
+repeat at 30k chunks; kill switch `SANGAM_KB_COUNTS_CACHE=0`);
+memory scope=all search 3 recalls/page -> 1 (provably-empty/
+duplicate scopes dropped, ranking identical); analytics extract-once
+(720 -> 611 ms at 60k; guarded SQL re-measured, still not landed).
+Stress: redaction e-mail regex quadratic fixed (3.4 s -> 16 ms at
+50k; defense scan 3.1 s -> 13 ms), phone groups bounded, document-
+edit zip-bomb guard (64 MiB/2,000 members). Tests: new
+`test_p17_perf_stress.py` 10 passed failing-first; neighbours 41 +
+67 passed. No routes/tables/frontend; counts 729/4/0; i18n held;
+local only, no push.

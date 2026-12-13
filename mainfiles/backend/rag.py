@@ -108,6 +108,30 @@ else:
 _client: Any = None
 _collection: Any = None
 
+# P17-PERF: chunk-count cache for list_chunk_file_ids (kb-status
+# re-scanned the whole index per call: 30k chunks = 908 ms measured;
+# a $in-filtered scan was slower when the caller owns most files).
+# The cache is served only when (a) no in-process mutation has
+# happened since the scan — index_document / delete_document_chunks /
+# reset_vector_index bump the generation BEFORE mutating — and
+# (b) collection.count() still equals the scanned total, which
+# catches external changes that move the total. An external
+# same-total swap is the documented residual (single-process app;
+# SANGAM_KB_COUNTS_CACHE=0 is the kill switch).
+_chunk_counts_generation = 0
+_chunk_counts_cache: tuple[int, int, dict[str, int]] | None = None
+
+
+def _bump_chunk_counts_generation() -> None:
+    global _chunk_counts_generation  # noqa: PLW0603 — module singleton, _collection precedent
+    _chunk_counts_generation += 1
+
+
+def _reset_chunk_counts_cache_for_testing() -> None:
+    global _chunk_counts_cache  # noqa: PLW0603 — module singleton, _collection precedent
+    _chunk_counts_cache = None
+    _bump_chunk_counts_generation()
+
 
 def _get_client() -> Any:
     global _client
@@ -392,6 +416,7 @@ def index_document(file_id: str, text: str, filename: str,
         # Re-indexing a file is a normal operation (for example after a
         # replaced upload).  Remove stale chunks first so the existing
         # collection API can safely add the replacement IDs.
+        _bump_chunk_counts_generation()  # P17-PERF: before mutating
         collection.delete(where={"file_id": file_id})
         # OPT-4 (D-OPT4-1): precomputed embeddings — the collection's
         # default EF would rebuild the ONNX session per add. Falls
@@ -646,9 +671,20 @@ def list_chunk_file_ids() -> dict[str, int] | None:
     (``scripts/prune_orphan_chunks.py``) uses it to find chunk file_ids
     with no ``uploaded_files`` row. Returns ``None`` when the store is
     unreachable (the caller must fail loudly, not report "0 orphans").
+
+    P17-PERF: repeat calls serve the generation+count-guarded cache
+    above instead of re-scanning; a fresh process (the prune script)
+    always scans.
     """
+    global _chunk_counts_cache  # noqa: PLW0603 — module singleton, _collection precedent
     try:
         collection = _get_collection()
+        cache_on = os.environ.get("SANGAM_KB_COUNTS_CACHE") != "0"
+        if cache_on and _chunk_counts_cache is not None:
+            generation, total, cached = _chunk_counts_cache
+            if generation == _chunk_counts_generation \
+                    and collection.count() == total:
+                return dict(cached)
         counts: dict[str, int] = {}
         offset = 0
         page = 1000
@@ -664,6 +700,9 @@ def list_chunk_file_ids() -> dict[str, int] | None:
             if len(metas) < page:
                 break
             offset += len(metas)
+        if cache_on:
+            _chunk_counts_cache = (
+                _chunk_counts_generation, collection.count(), dict(counts))
         return counts
     except Exception:
         logger.exception("list_chunk_file_ids failed")
@@ -672,6 +711,7 @@ def list_chunk_file_ids() -> dict[str, int] | None:
 
 def delete_document_chunks(file_id: str) -> bool:
     """Remove all chunks belonging to *file_id* from the vector index."""
+    _bump_chunk_counts_generation()  # P17-PERF: before mutating
     try:
         _get_collection().delete(where={"file_id": file_id})
         logger.info("Deleted chunks for file %s", file_id)
@@ -684,6 +724,7 @@ def delete_document_chunks(file_id: str) -> bool:
 def reset_vector_index() -> None:
     """Drop and recreate the collection (useful in tests)."""
     global _collection
+    _reset_chunk_counts_cache_for_testing()  # P17-PERF
     # OPT-3: lazy import via _lazy (see the module header note).
     chromadb = _lazy("chromadb")
 
@@ -706,6 +747,7 @@ def close_client() -> None:
     global _client, _collection
     _client = None
     _collection = None
+    _reset_chunk_counts_cache_for_testing()  # P17-PERF
     # chromadb caches its underlying System per (path, settings) for the
     # lifetime of the process.  Leaving that entry alive keeps an open
     # SQLite handle: on Windows the tmpdir cleanup then silently fails

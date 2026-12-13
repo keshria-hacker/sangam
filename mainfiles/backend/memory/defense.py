@@ -46,7 +46,11 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ("huggingface_token", re.compile(r"hf_[A-Za-z0-9]{20,}"), "block"),
     ("gitlab_token", re.compile(r"glpat-[A-Za-z0-9\-_]{20,}"), "block"),
     ("jwt", re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"), "block"),
-    ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "redact"),
+    # P17-PERF: lookbehind anchors at the local-part run start;
+    # without it a 50k-char run with no @ took ~3.1 s to scan.
+    ("email", re.compile(
+        r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+     "redact"),
     # P8-MEM-1 expansion: more token shapes (block) and common PII
     # shapes (redact). Still heuristic — see module docstring.
     ("stripe_key", re.compile(r"[sr]k_(live|test)_[A-Za-z0-9]{16,}"), "block"),

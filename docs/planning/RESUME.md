@@ -7067,3 +7067,32 @@ its own gate; wait is a bounded pause); huge tool arguments have
 no size cap beyond schema validation; idempotency remains
 check-then-insert (no unique constraint — resume-scope keys are
 deliberately reused); live legs unexercised (no keys/devices).
+## Phase 17 P17-PERF-STRESS (2026-12-14; branch `phase17/perf`, base `4be7255a`)
+
+Record: `docs/planning/phase17/P17-PERF-STRESS.md`. The four Phase 16
+perf leftovers measured and closed or honestly re-recorded: calendar
+search resolution walked recurring series from day one (200 old daily
+series = 3.8 s per search; pre-1972 daily silently resolved to a
+cap-truncated past date) -> arithmetic skip-ahead for daily/weekly,
+identical count/until/exdate semantics pinned against the
+`SANGAM_CALENDAR_SKIP=0` kill switch, 200 series now 5 ms; kb-status
+whole-index scan (30k chunks = 908 ms; $in-filtered scan measured
+SLOWER at own≈all) -> generation+count-guarded cache (repeat call
+3.6 ms, kill switch `SANGAM_KB_COUNTS_CACHE=0`, external same-total
+swap documented residual); memory ranked search scope=all ran 3
+recalls/page (project-without-id provably [], chat-without-chat-id
+duplicates personal exactly) -> 1 recall/page, identical ranking;
+analytics JSON-parse-bound -> extract-once aggregation (720 -> 611 ms
+at 60k), guarded SQL measured again and still not landed on
+exact-semantics risk. Stress hunt: redaction e-mail regex quadratic
+(50k run = 3.4 s, runs on every log record; memory/defense shared it,
+3.1 s retain scan) -> lookbehind-anchored, 16 ms; phone pattern
+bounded {2,5}; document-edit zip bomb (49 KB docx declaring 50 MB
+XML parsed whole) -> 64 MiB/2,000-member central-directory guard,
+same budget as extraction. New `tests/test_p17_perf_stress.py` 10
+passed (failing-first); neighbours calendar/analytics/redaction/
+orphan 41 + P16 perf/leftovers/P3-52/memory-plus 67 passed. No
+route/table/frontend change; counts 729/4/0; i18n held; flagged
+untouched; local only, no push, coordinator merges. Leftovers:
+analytics parse-bound, memory paging re-recalls (once), kb external
+same-total swap, monthly/yearly calendar walk (≤0.9 ms/century).

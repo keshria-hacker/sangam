@@ -28,6 +28,20 @@
   cap of 1. Email still has no send tool. New tests 14, neighbours
   green (2 scratch-disk artifacts proven standalone). Counts
   729/4/0; i18n held; local only, no push.
+### Phase 17 P17-PERF-STRESS (2026-12-14)
+
+- Calendar search no longer walks old recurring series day by day
+  (200 daily series since 2016: 3.8 s -> 5 ms per search; very old
+  daily series resolve to their true next date). Knowledge-base
+  status reuses a mutation-guarded chunk count instead of scanning
+  the whole index per call. Memory search runs one recall per page
+  instead of three. Analytics aggregation extracts each row's
+  numbers once.
+- Stress fixes: log/error redaction no longer hangs on long
+  token-like text (3.4 s -> 16 ms at 50k characters; the memory
+  retain-time scan shared the pattern), and document editing refuses
+  zip-bomb documents (expanding past 64 MB) with a plain message
+  instead of inflating them into memory.
 
 ### Phase 16 COMPLETE (2026-12-14)
 
