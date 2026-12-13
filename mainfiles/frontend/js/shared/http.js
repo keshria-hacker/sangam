@@ -127,7 +127,7 @@ export async function apiFetch(path, options = {}, throwOnError = true) {
   } catch (error) {
     if (error instanceof ApiError) throw error;
     // Network error
-    throw new ApiError(`Can't reach the backend at ${getApiBaseUrl()}. Is it running? (${error.message})`, 0);
+    throw new ApiError(`Can't reach Sangam. Is it still running? (${error.message})`, 0);
   }
 }
 

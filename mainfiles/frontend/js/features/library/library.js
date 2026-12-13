@@ -243,6 +243,46 @@ function renderTab(bodyEl, state) {
   else if (state.activeTab === 'extensions') renderExtensions(wrap, state);
   else if (state.activeTab === 'reference') renderReference(wrap, state);
   else renderTemplates(wrap);
+  syncSwitchTabStops(wrap);
+}
+
+// P13-UI6: a long switch list is ONE Tab stop, not one per row
+// (Extensions alone had 123). Arrow keys move between switches,
+// Home/End jump; Space still toggles the focused switch, and every
+// switch stays clickable. Same pattern as the chat history (P12-UI5).
+function syncSwitchTabStops(el, preferred) {
+  // Skills switches arrive asynchronously after renderTab; wireToggles
+  // re-syncs from wherever it was called, rooted at the library body.
+  const wrap = el.closest?.('#libraryBody') || el;
+  const switches = [...wrap.querySelectorAll('.switch input[type="checkbox"]')]
+    .filter((input) => !input.disabled);
+  if (!switches.length) return;
+  const active = preferred && switches.includes(preferred) ? preferred : switches[0];
+  switches.forEach((input) => { input.tabIndex = input === active ? 0 : -1; });
+  if (!wrap.dataset.switchKeys) {
+    wrap.dataset.switchKeys = '1';
+    wrap.addEventListener('keydown', (e) => {
+      const current = e.target.closest?.('.switch input[type="checkbox"]');
+      if (!current) return;
+      const list = [...wrap.querySelectorAll('.switch input[type="checkbox"]')]
+        .filter((input) => !input.disabled);
+      const index = list.indexOf(current);
+      const target = e.key === 'ArrowDown' ? list[index + 1]
+        : e.key === 'ArrowUp' ? list[index - 1]
+        : e.key === 'Home' ? list[0]
+        : e.key === 'End' ? list.at(-1)
+        : null;
+      if (!target) return;
+      e.preventDefault();
+      syncSwitchTabStops(wrap, target);
+      target.focus();
+    });
+    // Clicking a switch makes it the Tab stop, so Tab returns here.
+    wrap.addEventListener('focusin', (e) => {
+      const current = e.target.closest?.('.switch input[type="checkbox"]');
+      if (current) syncSwitchTabStops(wrap, current);
+    });
+  }
 }
 
 /**
@@ -272,6 +312,7 @@ function wireToggles(wrap) {
     cb.addEventListener('change', () => changeExtension(wrap.closest('[data-library-state]'), cb.dataset.toggleExt, cb.checked));
   });
   syncExtensionControls();
+  syncSwitchTabStops(wrap);
 }
 
 function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true }) {

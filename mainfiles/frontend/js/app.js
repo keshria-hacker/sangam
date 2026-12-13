@@ -635,16 +635,16 @@ export async function startApplication() {
     elements.backendDownState.innerHTML = `
       <div class="backend-down-header">
         <i class="fa-solid fa-plug-circle-xmark"></i>
-        <strong>Backend not reachable at ${getApiBaseUrl()}</strong>
+        <strong>Sangam is not responding</strong>
       </div>
-      <p>The frontend loads fine on its own, but nothing (providers, models, chat) can work until the FastAPI backend is actually running. Start it with:</p>
+      <p>This page loaded, but chat and models need Sangam itself running (expected at ${getApiBaseUrl()}). Start it with:</p>
       <pre>./start.sh          <span class="comment"># Mac/Linux, from the project root</span>
 start.bat           <span class="comment"># Windows, from the project root</span></pre>
-      <p>Then click Retry below. Using a different port or host? Open Settings → Connection to change the backend URL.</p>
+      <p>Then click Retry below. Using a different port or host? Open Settings → Connection to change the Sangam address.</p>
       <button class="btn-secondary" id="retryBackendBtn">Retry connection</button>
     `;
     document.getElementById('retryBackendBtn').addEventListener('click', () => startApplication());
-    showToast({ type: 'error', title: 'Backend unreachable', message: 'See the message in the chat window for the exact fix.', duration: 6000 });
+    showToast({ type: 'error', title: 'Sangam is not responding', message: 'See the message in the chat window for the exact fix.', duration: 6000 });
   }
 }
 

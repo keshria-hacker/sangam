@@ -1826,7 +1826,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute(provider_status_route)
             page.route(provider_status_route, lambda route: route.abort('internetdisconnected'))
             page.evaluate("window.dispatchEvent(new Event('sangam:models-changed'))")
-            expect(page.locator('#connPulse')).to_have_text('Backend connection failed')
+            expect(page.locator('#connPulse')).to_have_text('Not connected to Sangam')
             expect(model_option).to_be_focused()
             model_option.press('Escape')
             expect(model_button).to_be_focused()

@@ -5,6 +5,20 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 13 — Refine more (2026-12-13; in progress)
+
+- **P13-UI6:** UI perfection round 6. One clear main action per
+  screen again (the surface layer no longer re-promotes buttons that
+  were deliberately made quiet — Automations, Media, Agents); long
+  repeated controls are one Tab stop with arrow keys (calendar month
+  grid, Library switches, Settings navigation); Knowledge says "Tool
+  servers" in one plain name; connection screens speak plainly and
+  honestly ("Opening Sangam", "Could not reach Sangam" — no
+  "backend", no unproven "secure connection"); Settings shortcuts
+  name themselves ("Usage (most used)"); agent cards read "Asks
+  before changes · Version 1"; Show details / calendar arrows /
+  colour pickers meet the 32px comfort floor.
+
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 
 - **P12-OFFICE:** spreadsheet charts can compare every number column

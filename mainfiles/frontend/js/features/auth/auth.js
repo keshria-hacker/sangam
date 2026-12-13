@@ -419,10 +419,10 @@ export async function initializeAuth() {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       if (attempt === 1) {
-        elements.authLoadingText.textContent = 'Connecting to backend';
-        elements.authLoadingSub.textContent = 'Establishing secure connection…';
+        elements.authLoadingText.textContent = 'Opening Sangam';
+        elements.authLoadingSub.textContent = 'One moment…';
       } else {
-        elements.authLoadingText.textContent = `Connecting to backend (attempt ${attempt}/${maxRetries})`;
+        elements.authLoadingText.textContent = `Opening Sangam (attempt ${attempt}/${maxRetries})`;
         elements.authLoadingSub.textContent = 'Still trying…';
       }
 
@@ -458,9 +458,9 @@ export async function initializeAuth() {
   if (lastError) {
     // All retries exhausted
     const detail = lastError.name === 'AbortError'
-      ? 'Backend took too long to respond. Make sure the server is running, then click Retry.'
+      ? 'Sangam took too long to respond. Make sure Sangam is running, then click Retry.'
       : `Could not connect: ${lastError.message}`;
-    showAuthConnectionRetry('Could not reach the backend', detail);
+    showAuthConnectionRetry('Could not reach Sangam', detail);
     return;
   }
 
@@ -476,7 +476,7 @@ export async function initializeAuth() {
         throw new Error('Session check unavailable');
       }
     } catch {
-      showAuthConnectionRetry('Could not verify the saved session', 'Retry when the backend is available.');
+      showAuthConnectionRetry('Could not verify the saved session', 'Retry when Sangam is available.');
       return;
     }
     if (localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) !== token) {

@@ -172,7 +172,42 @@ export async function renderCalendarPage(bodyEl) {
       <div class="calendar-weekdays">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
         .map((d) => `<span>${d}</span>`).join('')}</div>
       <div class="calendar-grid calendar-grid-${state.view}">${cells.join('')}</div>`;
+    syncCalendarTabStops();
   }
+
+  // P13-UI6: the month grid is ONE Tab stop, not 42. Arrow keys move
+  // by day/week (the date-grid pattern), Home/End jump to the edges;
+  // today (or the first day of the month) is where Tab lands. Event
+  // chips stay real Tab stops — they are distinct actions.
+  function syncCalendarTabStops(preferred) {
+    const days = [...body.querySelectorAll('.calendar-daynum')];
+    if (!days.length) return;
+    let active = preferred && days.includes(preferred) ? preferred : null;
+    if (!active) {
+      const today = new Date();
+      active = days.find((d) => sameDay(new Date(d.dataset.calDay), today))
+        || days.find((d) => !d.closest('.calendar-cell-dim')) || days[0];
+    }
+    days.forEach((d) => { d.tabIndex = d === active ? 0 : -1; });
+  }
+
+  body.addEventListener('keydown', (e) => {
+    const current = e.target.closest?.('.calendar-daynum');
+    if (!current) return;
+    const days = [...body.querySelectorAll('.calendar-daynum')];
+    const index = days.indexOf(current);
+    const target = e.key === 'ArrowRight' ? days[index + 1]
+      : e.key === 'ArrowLeft' ? days[index - 1]
+      : e.key === 'ArrowDown' ? days[index + 7]
+      : e.key === 'ArrowUp' ? days[index - 7]
+      : e.key === 'Home' ? days[0]
+      : e.key === 'End' ? days.at(-1)
+      : null;
+    if (!target) return;
+    e.preventDefault();
+    syncCalendarTabStops(target);
+    target.focus();
+  });
 
   async function load() {
     const { start, end } = windowFor();
