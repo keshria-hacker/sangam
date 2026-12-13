@@ -552,15 +552,19 @@ def _extract(check: dict, value: str) -> str:
     pattern = check.get("extract_regex")
     if not pattern:
         return value
+    # P13-STRESS: bounded user regex — a catastrophic pattern fails
+    # honestly within the budget instead of hanging the scheduler.
+    from .resource_limits import UserRegexError, user_regex_search  # noqa: PLC0415
+
     try:
-        match = re.search(str(pattern)[:200], value, re.DOTALL)
-    except re.error as exc:
-        raise RuntimeError(
-            f"Check extract pattern is invalid: {exc}") from None
-    if match is None:
+        matched = user_regex_search(str(pattern)[:200], value,
+                                    flags=re.DOTALL)
+    except UserRegexError as exc:
+        raise RuntimeError(f"Check extract pattern: {exc}") from None
+    if matched is None:
         raise RuntimeError(
             "Check extract pattern did not match the observed value.")
-    return match.group(1) if match.groups() else match.group(0)
+    return matched
 
 
 def _condition(check: dict, extracted: str) -> bool | None:

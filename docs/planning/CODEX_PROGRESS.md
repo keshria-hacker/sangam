@@ -5706,3 +5706,29 @@ with sibling batches) + second targeted set (auth/agents/settings/
 shell/UI3) 225 passed; frontend modules 155/155; slop 0 FAIL/
 1 WARN (known). Counts 729/4/0, language held, sidebar untouched,
 local only, coordinator merges.
+## Phase 13 P13-STRESS — stress/edge/recovery (2026-12-13; branch `p13-stress`, base `0e00e50c`)
+
+Record: `docs/planning/phase13/P13-STRESS.md`. Counts 729/4/0,
+language held, flagged untouched, local only, coordinator merges.
+Failing-first `tests/test_p13_stress.py` (22 tests). P1 fixed:
+duplicate 31-char sheet name infinite loop; email nested-multipart
+RecursionError + part/address-header quadratic blowups (abusive
+MIME now skipped-and-counted via additive `skipped_malformed`);
+user extract regex hanging the event loop (bounded helper in
+`resource_limits`: 1,000-char pattern / 2M-char text / 10k matches /
+2 s budget, `regex` engine timeout when present, daemon-thread
+fallback — decided, no new required dependency); bundle/history
+credential scrub leaks (client_secret/Cookie/URL-userinfo/bare
+provider keys/private-key blocks, templates preserved); template
+amplification + loop output unbounded (8M expanded / 16M loop caps, decided —
+refuse honestly, never truncate silently) and history snapshot
+claiming truncated while keeping the full input; `file_read`
+whole-file load and non-atomic `file_write` (disk-full data loss).
+P2 fixed: SSRF CGNAT/port/control-char gaps (`is_global` decided);
+calendar overflow/inf/EXDATE floods; backup verify corrupt
+manifest crashes + quoted tables + disk-full copy; duplicate
+slide/block ids renamed (decided, never refused); skill-package
+zip-bomb caps. Evidence: new 22 passed; neighbours 336 passed (prior stress 76,
+email/calendar 12, auto 43, office/poster 50, backup/package/perf/
+redaction 96, p9/url-ingest/opt6 59 incl. 1 timing artifact proven
+standalone); ruff clean on new tests.

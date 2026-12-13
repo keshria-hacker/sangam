@@ -111,6 +111,28 @@
   name themselves ("Usage (most used)"); agent cards read "Asks
   before changes · Version 1"; Show details / calendar arrows /
   colour pickers meet the 32px comfort floor.
+### Phase 13 — stress/edge/recovery (2026-12-13; in progress)
+
+- **P13-STRESS:** behaviour changes — a spreadsheet with two sheets
+  sharing a maximum-length name no longer hangs; abusive email
+  (deeply nested or thousands of parts) is skipped and counted in
+  the sync result (`skipped_malformed`) instead of stalling sync,
+  and huge recipient lists parse instantly; automation extract
+  patterns are time-bounded and validated at save; exported
+  workflow bundles and run history no longer leak Cookie headers,
+  URL passwords, prefixed secret names, bare provider keys or
+  private-key blocks (template references still survive); rendered
+  template expansion and loop output refuse honestly past
+  8M/16M characters;
+  run-history input snapshots actually truncate; workspace
+  `file_read` reports truncation and `file_write` is atomic (a
+  failed write keeps the previous file); URL fetching refuses
+  CGNAT addresses, invalid ports and control characters; calendar
+  end-of-time/infinite recurrence values and EXDATE floods refuse
+  honestly; backup verification reports corrupt manifests and
+  disk-full instead of crashing; duplicate slide/block ids are
+  renamed so edits hit the right block; skill-package archives
+  refuse zip bombs before extraction.
 
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 

@@ -95,7 +95,10 @@ def _is_public_ip(ip_str: str) -> bool:
         ip = ipaddress.ip_address(ip_str)
     except ValueError:
         return False
-    return not (
+    # P13-STRESS: is_global is the IANA special-registry test — the
+    # old flag list let CGNAT shared space (100.64.0.0/10, where ISP /
+    # cloud-internal services live) through as "public".
+    return ip.is_global and not (
         ip.is_private
         or ip.is_loopback
         or ip.is_link_local
@@ -105,7 +108,7 @@ def _is_public_ip(ip_str: str) -> bool:
     )
 
 
-def validate_url(url: str) -> str:
+def validate_url(url: str) -> str:  # noqa: PLR0912 — one branch per rejection
     """Validate a URL for server-side fetching. Returns the hostname.
 
     Raises IngestUrlError on any rejection. Hostname resolution uses
@@ -113,7 +116,20 @@ def validate_url(url: str) -> str:
     """
     if not url or not isinstance(url, str):
         raise IngestUrlError("A URL is required")
+    if len(url) > 8192:
+        raise IngestUrlError("URL is too long")
+    # Control chars / backslashes parse differently across URL
+    # parsers (urlparse vs httpx) — refuse the ambiguity outright.
+    if any(ord(ch) < 0x21 or ord(ch) == 0x7F for ch in url.strip()) \
+            or "\\" in url:
+        raise IngestUrlError("URL contains invalid characters")
     parsed = urlparse(url.strip())
+    try:
+        port = parsed.port
+    except ValueError:
+        raise IngestUrlError("URL port is invalid") from None
+    if port is not None and not 1 <= port <= 65535:
+        raise IngestUrlError("URL port is invalid")
     if parsed.scheme not in ("http", "https"):
         raise IngestUrlError("Only http:// and https:// URLs can be ingested")
     if parsed.username or parsed.password:

@@ -134,8 +134,11 @@ def _table_counts(db_file: Path) -> dict[str, int]:
         tables = [r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-        return {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
-                for t in tables}
+        # P13-STRESS: quote-escape table names — a table named a"b
+        # made verify report a false "could not be opened".
+        return {t: conn.execute(
+            'SELECT COUNT(*) FROM "' + t.replace('"', '""') + '"'
+        ).fetchone()[0] for t in tables}
     finally:
         conn.close()
 
@@ -163,6 +166,8 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
     manifest_path = folder / "manifest.json"
     if not manifest_path.is_file():
         return False, "manifest.json is missing — not a Sangam backup folder."
+    if manifest_path.stat().st_size > 10_000_000:
+        return False, "manifest.json is too large to be a Sangam manifest."
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (ValueError, OSError, RecursionError) as exc:
@@ -175,6 +180,8 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
     files = manifest.get("files", [])
     if not isinstance(files, list):
         return False, "manifest.json files list is malformed."
+    if len(files) > 100_000:
+        return False, "manifest.json lists too many files to verify."
     folder_resolved = folder.resolve()
     for entry in files:
         if not isinstance(entry, dict):
@@ -212,20 +219,26 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
                 problems.append(f"integrity_check: {integrity}")
             counts = _table_counts(restored)
             expected = database.get("table_counts", {})
+            if not isinstance(expected, dict):
+                problems.append("manifest table_counts is malformed")
+                expected = {}
             if counts != expected:
                 differing = sorted(
                     t for t in set(counts) | set(expected)
                     if counts.get(t) != expected.get(t))
                 problems.append(f"row counts differ for: {', '.join(differing)}")
-        except sqlite3.Error as exc:
-            problems.append(f"restored DB could not be opened: {exc}")
+        except (sqlite3.Error, OSError) as exc:
+            # P13-STRESS: disk-full copying the snapshot to scratch is
+            # a verify failure to report, not an exception to raise.
+            problems.append(f"restored DB could not be verified: {exc}")
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
     else:
         problems.append(f"missing database snapshot {db_rel}")
     if problems:
-        return False, "; ".join(problems)[:1000]
-    tables = len(database.get("table_counts", {}))
+        return False, "; ".join(problems[:20])[:1000]
+    table_counts = database.get("table_counts", {})
+    tables = len(table_counts) if isinstance(table_counts, dict) else 0
     files = len(files)
     return True, (f"Restore verified: DB integrity ok, {tables} table row "
                   f"counts match, {files} file hashes match.")
@@ -241,6 +254,8 @@ def _prune_retention(destination: Path, retention: int, keep: Path) -> int:
             continue
         manifest = child / "manifest.json"
         try:
+            if manifest.stat().st_size > 10_000_000:
+                continue
             parsed = json.loads(manifest.read_text(encoding="utf-8"))
             marked = isinstance(parsed, dict) and parsed.get(MANIFEST_MARKER) == 1
         except (ValueError, OSError, RecursionError):

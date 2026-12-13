@@ -78,6 +78,9 @@ MAX_OCCURRENCES_PER_QUERY = 1000
 MAX_EXPANSION_STEPS = 20000
 MAX_ICS_BYTES = 5_000_000
 MAX_ICS_EVENTS = 2000
+# P13-STRESS: exdates ride in recurrence_json and are loaded
+# into a set on every expansion; cap them like COUNT.
+MAX_EXDATES = 1000
 
 
 def _safe_recurrence(raw: Any) -> dict | None:
@@ -199,7 +202,11 @@ def parse_instant(value: Any, tz_name: str = "UTC") -> datetime:
         raise CalendarError("A datetime is required")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=zone(tz_name))
-    return dt.astimezone(UTC)
+    try:
+        return dt.astimezone(UTC)
+    except OverflowError:
+        raise CalendarError(
+            "Datetime is outside the supported range") from None
 
 
 def iso_utc(dt: datetime) -> str:
@@ -227,7 +234,7 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
         raise CalendarError(f"recurrence.freq must be one of {', '.join(FREQS)}")
     try:
         interval = int(raw.get("interval") or 1)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise CalendarError("recurrence.interval must be an integer") from None
     if not 1 <= interval <= 366:
         raise CalendarError("recurrence.interval must be between 1 and 366")
@@ -236,9 +243,11 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
     if by_weekday:
         if freq != "weekly":
             raise CalendarError("recurrence.by_weekday is only supported for weekly")
+        if not isinstance(by_weekday, list) or len(by_weekday) > 100:
+            raise CalendarError("recurrence.by_weekday must be integers 0-6")
         try:
             days = sorted({int(d) for d in by_weekday})
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise CalendarError("recurrence.by_weekday must be integers 0-6") from None
         if any(d < 0 or d > 6 for d in days):
             raise CalendarError("recurrence.by_weekday entries must be 0 (Mon) to 6 (Sun)")
@@ -246,7 +255,7 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
     if raw.get("count") is not None:
         try:
             count = int(raw["count"])
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise CalendarError("recurrence.count must be an integer") from None
         if not 1 <= count <= 1000:
             raise CalendarError("recurrence.count must be between 1 and 1000")
@@ -260,6 +269,9 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
         rule["until"] = until[:10]
     exdates = raw.get("exdates") or []
     if exdates:
+        if not isinstance(exdates, list) or len(exdates) > MAX_EXDATES:
+            raise CalendarError(
+                f"recurrence.exdates may hold at most {MAX_EXDATES} dates")
         rule["exdates"] = sorted({iso_utc(parse_instant(e)) for e in exdates})
     return rule
 
@@ -269,9 +281,11 @@ def validate_reminders(raw: Any) -> list[int]:
         return []
     if not isinstance(raw, list):
         raise CalendarError("reminder_minutes must be a list of minutes-before")
+    if len(raw) > 1000:  # flood guard; dedupe below keeps semantics
+        raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
     try:
         out = sorted({int(m) for m in raw})
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise CalendarError("reminder_minutes must be integers") from None
     if len(out) > MAX_REMINDERS:
         raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
@@ -308,17 +322,29 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         ends = parse_instant(payload["ends_at"], tz_name)
     elif existing is not None:
         # Keep the duration when only the start moved.
-        ends = starts + (existing.ends_at - existing.starts_at)
+        try:
+            ends = starts + (existing.ends_at - existing.starts_at)
+        except OverflowError:
+            raise CalendarError(
+                "ends_at is too far in the future") from None
     else:
-        ends = starts + timedelta(days=1 if all_day else 1) if all_day \
-            else starts + timedelta(hours=1)
+        try:
+            ends = starts + timedelta(days=1) if all_day \
+                else starts + timedelta(hours=1)
+        except OverflowError:
+            raise CalendarError(
+                "starts_at is too far in the future") from None
     if all_day:
         # All-day spans are whole local dates, end exclusive.
         z = zone(tz_name)
         start_date = starts.astimezone(z).date()
         end_date = ends.astimezone(z).date()
         if end_date <= start_date:
-            end_date = start_date + timedelta(days=1)
+            try:
+                end_date = start_date + timedelta(days=1)
+            except OverflowError:
+                raise CalendarError(
+                    "starts_at is too far in the future") from None
         starts = datetime.combine(start_date, time.min, z).astimezone(UTC)
         ends = datetime.combine(end_date, time.min, z).astimezone(UTC)
     elif ends <= starts:
@@ -769,6 +795,9 @@ def _parse_ics_property(current: dict, line: str, in_alarm: bool,
     elif name == "EXDATE":
         for chunk in value.split(","):
             if chunk.strip():
+                if len(current["exdates"]) >= MAX_EXDATES:
+                    raise CalendarError(
+                        f"event has more than {MAX_EXDATES} EXDATEs")
                 dt, _, _ = _parse_ics_datetime(chunk, params)
                 current["exdates"].append(iso_utc(dt))
 
@@ -803,7 +832,7 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
             if current is not None:
                 try:
                     events.append(_finish_ics_event(current))
-                except (CalendarError, ValueError, KeyError):
+                except (CalendarError, ValueError, KeyError, OverflowError):
                     skipped += 1
                 if len(events) > MAX_ICS_EVENTS:
                     # P12-STRESS: this used to break silently — the
@@ -848,7 +877,7 @@ def _finish_ics_event(raw: dict) -> dict:
         ends = starts + timedelta(days=1 if raw.get("all_day") else 0)
         if ends == starts:
             ends = starts + timedelta(hours=1)
-    # duration may push ends past datetime.max
+    # duration may push ends past datetime.max (P13-STRESS)
     recurrence = raw.get("recurrence")
     if recurrence and raw.get("exdates"):
         recurrence = {**recurrence, "exdates": sorted(set(raw["exdates"]))}

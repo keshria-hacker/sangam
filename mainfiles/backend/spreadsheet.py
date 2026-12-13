@@ -259,9 +259,14 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
         if not isinstance(raw, dict):
             raise SpreadsheetError("A sheet in this workbook is malformed.")
         name = _clean_sheet_name(raw.get("name"), f"Sheet{i + 1}")
-        suffix = i + 1
+        base, suffix = name, i + 1
         while name.lower() in seen:
-            name = _clean_sheet_name(f"{name} {suffix}", f"Sheet{i + 1}")
+            # P13-STRESS: shorten the base so the suffix survives the
+            # 31-char cap — appending to a full-length name truncated
+            # back to the same name and looped forever.
+            tail = f" {suffix}"
+            name = _clean_sheet_name(
+                f"{base[:31 - len(tail)]}{tail}", f"Sheet{i + 1}")
             suffix += 1
         seen.add(name.lower())
         cells_in = raw.get("cells") or {}
@@ -295,9 +300,14 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
         if not isinstance(widths_in, dict):
             raise SpreadsheetError("A sheet in this workbook is malformed.")
         widths = {}
-        for letters, px in widths_in.items():
-            if re.fullmatch(r"[A-Za-z]{1,3}", str(letters)):
-                with contextlib.suppress(TypeError, ValueError):
+        # P13-STRESS: a sheet has at most MAX_COLS columns, so scan a
+        # bounded prefix of a flooded widths dict; int(inf) raises
+        # OverflowError, which must degrade like other bad widths.
+        for letters, px in list(widths_in.items())[:1000]:
+            if re.fullmatch(r"[A-Za-z]{1,3}", str(letters)) \
+                    and letters_to_col(str(letters)) <= MAX_COLS:
+                with contextlib.suppress(TypeError, ValueError,
+                                         OverflowError):
                     widths[str(letters).upper()] = max(48, min(480, int(px)))
         rows = raw.get("rows") if isinstance(raw.get("rows"), int) \
             and not isinstance(raw.get("rows"), bool) else DEFAULT_ROWS

@@ -158,6 +158,11 @@ NOTIFY_CHANNELS = ("inbox", "gotify", "ntfy", "webhook")
 HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 MAX_NODES = 100
 MAX_WAIT_SECONDS = 60
+# P13-STRESS: one rendered template / one loop's total output may not
+# amplify a small definition into unbounded memory + history JSON.
+# Generous vs established shapes (200k-item loops render ~2M chars).
+MAX_RENDER_CHARS = 8_000_000
+MAX_LOOP_OUTPUT_CHARS = 16_000_000
 # P10-AUTO step vocabularies (plain names, validated at save time).
 DATA_TRANSFORM_OPS = ("filter", "sort", "dedupe", "pick", "pluck",
                       "aggregate", "limit", "reverse")
@@ -410,12 +415,25 @@ def render_template(template: str, run_input: dict, node_outputs: dict,
     ``{{item}}`` / ``{{item_index}}``).
     """
     context = {"input": run_input, "nodes": node_outputs, **(extra or {})}
+    rendered_chars = [0]
 
     def _replace(match: re.Match) -> str:
         value = _lookup(match.group(1), context)
-        if isinstance(value, (dict, list)):
-            return json.dumps(value)
-        return str(value) if value is not None else ""
+        text = (json.dumps(value) if isinstance(value, (dict, list))
+                else str(value) if value is not None else "")
+        rendered_chars[0] += len(text)
+        if rendered_chars[0] > MAX_RENDER_CHARS:
+            # P13-STRESS: repeated placeholders over one large output
+            # amplified without bound; refuse before building it all.
+            raise WorkflowError(
+                f"rendered text is too large (over "
+                f"{MAX_RENDER_CHARS:,} characters) — split the step "
+                "or pass less data between steps")
+        return text
+
+    # Only placeholder expansion is capped: literal template text is
+    # already bounded by the definition the author sent (a 2M-item
+    # loop's items JSON is legitimately ~15M chars — P12 pause test).
     return _TEMPLATE_RE.sub(_replace, template or "")
 
 
@@ -522,6 +540,20 @@ def _validate_new_node(node: dict) -> None:
             raise WorkflowError(
                 f"node {nid}: workflow input must be an object of "
                 "name -> value/template")
+    if ntype == "extract" and config.get("pattern"):
+        from .resource_limits import USER_REGEX_MAX_PATTERN_CHARS  # noqa: PLC0415 — lazy: leaf bound
+
+        pattern = config["pattern"]
+        if not isinstance(pattern, str) \
+                or len(pattern) > USER_REGEX_MAX_PATTERN_CHARS:
+            raise WorkflowError(
+                f"node {nid}: extract pattern must be at most "
+                f"{USER_REGEX_MAX_PATTERN_CHARS} characters")
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise WorkflowError(
+                f"node {nid}: extract pattern is invalid: {exc}") from exc
     if ntype == "note" and not str(config.get("text") or "").strip():
         raise WorkflowError(f"node {nid}: note needs config.text (why this step exists)")
     if ntype == "human_input" and not config.get("prompt"):
@@ -1429,9 +1461,18 @@ async def _run_node(
                 f"loop has {len(items)} items, over its max_items "
                 f"({max_items}) — raise max_items or split the list first")
         out = []
+        output_chars = 0
         for i, item in enumerate(items):
-            out.append(render_template(config["item_template"], run_input, node_outputs,
-                                       extra={"item": item, "item_index": i}))
+            rendered = render_template(
+                config["item_template"], run_input, node_outputs,
+                extra={"item": item, "item_index": i})
+            output_chars += len(rendered)
+            if output_chars > MAX_LOOP_OUTPUT_CHARS:
+                raise WorkflowError(
+                    f"loop output is too large (over "
+                    f"{MAX_LOOP_OUTPUT_CHARS:,} characters) — split "
+                    "the list or shorten the item template")
+            out.append(rendered)
             if i % 1000 == 999:
                 # D-OPT6-9: yield to the event loop so control endpoints
                 # (pause/cancel) and other requests stay responsive
@@ -1506,7 +1547,15 @@ async def _run_node(
         else:
             text = str(run_input.get("text", "") or "")
         if config.get("pattern"):
-            matches = [m.groupdict() for m in re.finditer(config["pattern"], text)]
+            # P13-STRESS: bounded user regex — a catastrophic pattern
+            # fails honestly instead of hanging the event loop.
+            from .resource_limits import UserRegexError, user_regex_find_all  # noqa: PLC0415
+
+            try:
+                matches = await asyncio.to_thread(
+                    user_regex_find_all, str(config["pattern"]), text)
+            except UserRegexError as exc:
+                raise WorkflowError(f"extract pattern: {exc}") from exc
             return matches if config.get("mode", "all") == "all" else (matches[0] if matches else {})
         path = config["json_path"]
         try:
@@ -1774,16 +1823,28 @@ async def _run_node(
             render_template(config["path"], run_input, node_outputs))
         if not path.is_file():
             raise WorkflowError(f"file not found in workspace: {config['path']}")
-        raw = path.read_bytes()[:262_144]
+        # P13-STRESS: read only the cap (+1 to report truncation) —
+        # read_bytes()[:cap] loaded a huge file whole first.
+        with path.open("rb") as handle:
+            raw = handle.read(262_145)
         return {"path": config["path"],
-                "content": raw.decode("utf-8", errors="replace")}
+                "content": raw[:262_144].decode("utf-8", errors="replace"),
+                "truncated": len(raw) > 262_144}
     if ntype == "file_write":
         path = _workspace_path(
             render_template(config["path"], run_input, node_outputs))
         content = render_template(config.get("content", ""),
                                   run_input, node_outputs)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        # P13-STRESS: atomic replace — a disk-full/crash mid-write
+        # must not truncate the previous file.
+        tmp_path = path.with_name(f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
+        try:
+            tmp_path.write_text(content, encoding="utf-8")
+            os.replace(tmp_path, path)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
         return {"path": config["path"], "bytes": len(content.encode())}
     if ntype == "knowledge_search":
         # Search your own saved knowledge/memory; no files chosen means
@@ -2346,8 +2407,16 @@ async def execute_definition(
                 "nodes": {u: _redact_for_history(node_outputs.get(u))
                           for u in upstream[nid]}}
         if len(json.dumps(snap, default=str)) > 8000:
-            snap = {"input": _redact_for_history(run_input), "nodes": {},
-                    "truncated": True}
+            # P13-STRESS: this used to keep the full run input while
+            # claiming "truncated" — every node's history row then
+            # carried the whole (possibly megabyte) input. Keep the
+            # keys and a bounded preview instead.
+            redacted = _redact_for_history(run_input)
+            keys = (sorted(str(k) for k in redacted)[:50]
+                    if isinstance(redacted, dict) else [])
+            preview = json.dumps(redacted, default=str)[:2000]
+            snap = {"input": {"keys": keys, "preview": preview},
+                    "nodes": {}, "truncated": True}
         return snap
     node_outputs: dict[str, Any] = dict(resume_outputs or {})
     node_results: dict[str, dict] = {}
@@ -3571,29 +3640,73 @@ _SECRET_KEY_RE = re.compile(
 # Bearer ..."), a JSON body ("password": "..."). Template references
 # {{...}} are not secrets and survive; only the literal value goes.
 _SECRET_IN_TEXT_RES = (
-    re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|"
-               r"password|passwd|secret|token|auth)"
+    # P13-STRESS: (?<![A-Za-z]) not \b — client_secret=/my_token=
+    # never matched after "_"; Cookie headers added.
+    re.compile(r"(?i)(?<![A-Za-z])(api[_-]?key|access[_-]?token|"
+               r"refresh[_-]?token|password|passwd|secret|token|auth|"
+               r"credential)"
                r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
     re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(Authorization\s*:\s*)([^\s\"\',}]+"
                r"(?:\s+[^\s\"\',}]+)?)"),
+    re.compile(r"(?i)\b(Cookie|Set-Cookie)(\s*:\s*)([^\n\r]+)"),
 )
+_PRIVATE_KEY_RE = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"(?:.*?-----END [A-Z ]*PRIVATE KEY-----|.*\Z)", re.DOTALL)
+_URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
+_TEMPLATE_REF_RE = re.compile(r"\{\{[^}]*\}\}")
 
 
 def _scrub_secret_text(text: str) -> tuple[str, bool]:
     scrubbed_any = False
+    # Protect template references first: they are not secrets, and the
+    # canonical redactor would otherwise eat {{input.key}} as a value.
+    templates: list[str] = []
+
+    def _protect(match: re.Match) -> str:
+        templates.append(match.group(0))
+        return f"\x00{len(templates) - 1}\x00"
+
+    text = _TEMPLATE_REF_RE.sub(_protect, text)
 
     def _keep_template(match: re.Match) -> str:
         nonlocal scrubbed_any
         value = match.group(match.lastindex)
-        if value.startswith("{{"):
-            return match.group(0)
+        if "\x00" in value:
+            # Keep only when nothing literal-secret-shaped rides
+            # alongside the template (Cookie: {{c}}; session=LEAK).
+            residual = re.sub(r"\x00\d+\x00", "", value)
+            residual = re.sub(r"(?i)\b(bearer|basic)\b", "", residual)
+            if not re.search(r"[A-Za-z0-9._~+/=-]{8,}", residual):
+                return match.group(0)
         scrubbed_any = True
         return match.group(0)[:match.start(match.lastindex)
                                 - match.start()] + ""
 
     for pattern in _SECRET_IN_TEXT_RES:
         text = pattern.sub(_keep_template, text)
+
+    def _userinfo(match: re.Match) -> str:
+        nonlocal scrubbed_any
+        if match.group(2).startswith("\x00"):
+            return match.group(0)
+        scrubbed_any = True
+        return match.group(1) + match.group(3)
+
+    text = _URL_USERINFO_RE.sub(_userinfo, text)
+    if _PRIVATE_KEY_RE.search(text):
+        scrubbed_any = True
+        text = _PRIVATE_KEY_RE.sub("[private key removed]", text)
+    # Bare provider-key shapes via the canonical redactor set.
+    from .response_events import redact_secrets  # noqa: PLC0415 — canonical set, lazy
+
+    redacted = redact_secrets(text)
+    if redacted != text:
+        scrubbed_any = True
+        text = redacted
+    for index, template in enumerate(templates):
+        text = text.replace(f"\x00{index}\x00", template)
     return text, scrubbed_any
 
 

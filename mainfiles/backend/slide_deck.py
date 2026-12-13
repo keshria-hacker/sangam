@@ -77,6 +77,18 @@ def _colour(value, default=None):
     return value if isinstance(value, str) and _HEX.match(value) else default
 
 
+def _unique_id(candidate: str, seen: set[str]) -> str:
+    """First use keeps its id; repeats gain a bounded -2/-3 suffix."""
+    base = candidate or "id"
+    unique, suffix = base, 2
+    while unique in seen:
+        tail = f"-{suffix}"
+        unique = f"{base[:40 - len(tail)]}{tail}"
+        suffix += 1
+    seen.add(unique)
+    return unique
+
+
 def _block(raw, index: int) -> dict:
     if not isinstance(raw, dict):
         raise SlideDeckError(f"Block {index} on a slide is not an object.")
@@ -142,6 +154,7 @@ def parse_deck(content: str) -> dict:
     if len(slides) > MAX_SLIDES:
         raise SlideDeckError(f"A presentation has at most {MAX_SLIDES} slides.")
     out = []
+    seen_slide_ids: set[str] = set()
     for i, raw in enumerate(slides, start=1):
         if not isinstance(raw, dict):
             raise SlideDeckError(f"Slide {i} is not an object.")
@@ -152,11 +165,23 @@ def parse_deck(content: str) -> dict:
         notes = raw.get("notes", "")
         if not isinstance(notes, str) or len(notes) > MAX_NOTES:
             raise SlideDeckError(f"The speaker notes on slide {i} are too long.")
+        # P13-STRESS: duplicate slide/block ids (agent- or import-made
+        # decks) made editor edits hit the wrong slide/block. Keep the
+        # content, disambiguate ids deterministically — never refuse a
+        # deck that previously opened.
+        slide_id = _unique_id(str(raw.get("id") or f"s{i}")[:40],
+                              seen_slide_ids)
+        seen_block_ids: set[str] = set()
+        parsed_blocks = []
+        for j, raw_block in enumerate(blocks, start=1):
+            block = _block(raw_block, j)
+            block["id"] = _unique_id(block["id"], seen_block_ids)
+            parsed_blocks.append(block)
         out.append({
-            "id": str(raw.get("id") or f"s{i}")[:40],
+            "id": slide_id,
             "layout": raw.get("layout") if raw.get("layout") in LAYOUTS else "blank",
             "notes": notes,
-            "blocks": [_block(b, j) for j, b in enumerate(blocks, start=1)],
+            "blocks": parsed_blocks,
         })
     total_image_chars = sum(
         len(block["src"]) for slide in out for block in slide["blocks"]
