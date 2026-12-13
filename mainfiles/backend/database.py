@@ -797,7 +797,7 @@ async def init_db() -> None:
         mcp_catalogue,  # noqa: F401 — P8-BIG-1: mcp_servers table registration
         quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
         eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: eval + trained_models tables
-        life_data, workflows,  # noqa: F401 — P8-LIFE-1 life_entries/workflow_versions
+        life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1 + P17 habits tables
     )
     from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
     async with engine.begin() as conn:
@@ -833,7 +833,7 @@ async def reset_db() -> None:
         mcp_catalogue,  # P8-BIG-1: same trap as init_db
         quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
         eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: same trap as init_db
-        life_data, workflows,  # noqa: F401 — P8-LIFE-1: same trap as init_db
+        life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1/P17: same trap as init_db
     )
     from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
     async with engine.begin() as conn:

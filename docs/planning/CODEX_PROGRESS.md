@@ -6226,3 +6226,17 @@ credit, no branding inside, every phase. Reference batches
 (ref-skills `0105064b` done; ref2, ref3-icons running) merge
 after this milestone. Leftovers recorded in RESUME Phase 16
 section.
+
+## P17-CAPABILITY (2026-12-14; branch `phase17/capability`, base `4be7255a`)
+
+Everyday tools, no-AI first (Calendar page): PDF merge/split/rotate/
+shrink stateless via pypdf (honest original-return when shrink cannot
+help), JSON/CSV/XML tidy+check + CSV↔JSON (XXE refused), password
+maker (secrets, never stored, not an agent tool) + QR any text/link/
+Wi-Fi client-side, bill splitter exact minor-unit settle-up, owner-
+scoped habits+streaks (tables 182, Alembic 64 `p17cap1a2b3c`) + focus
+timer. Read-only `everyday_tool` agent tool 63 -> 64. Routes 1,315,
+modules 111, JS 155. New tests 9 failing-first -> passed; neighbours
+12+14+21 passed; frontend 155/155; slop 0/1; check-arch 0. Record
+`docs/planning/phase17/P17-CAPABILITY.md`. Counts 729/4/0, i18n held,
+flagged untouched, local only.

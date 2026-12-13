@@ -117,7 +117,7 @@ def _all_candidates() -> list[dict[str, str]]:
     ]
     cands += [{"name": name, "description": desc}
               for name, desc in _EXTRA_TOOLS]
-    assert len(cands) == 71, f"expected 71 candidates, got {len(cands)}"  # 63 builtin (P16-LEFTOVERS edit_photo) + 8 extra
+    assert len(cands) == 72, f"expected 72 candidates, got {len(cands)}"  # 64 builtin (P17 everyday_tool) + 8 extra
     return cands
 
 

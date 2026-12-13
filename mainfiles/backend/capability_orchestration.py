@@ -259,6 +259,11 @@ EXPLICIT_TOOL_KEYWORDS = {
         "make this photo black and white", "sharpen this photo",
         "blur this photo", "pixel art from this photo",
     ],
+    "everyday_tool": [
+        "split this bill", "split the bill", "who owes whom",
+        "settle up", "format this json", "tidy this json",
+        "check this csv", "convert csv to json",
+    ],
     "publish_artifact": [
         "publish this artifact", "publish as a page",
         "publish this document", "share this as a page",

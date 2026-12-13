@@ -1566,6 +1566,57 @@ update_task_status_tool = ToolDefinition(
     requires_confirmation=True)
 
 
+async def everyday_tool_handler(action: str, people: list | None = None,
+                                expenses: list | None = None,
+                                currency: str = "INR", kind: str = "json",
+                                format_action: str = "pretty",
+                                text: str = "") -> dict[str, Any]:
+    """Everyday calculations live via a tool (P17-CAPABILITY).
+
+    Read-only and deterministic: split a bill with settle-up transfers,
+    or tidy/check JSON/CSV/XML. Passwords are deliberately refused —
+    a generated password must never land in a chat transcript; the
+    Everyday tools panel makes those. Nothing is stored.
+    """
+    from ..everyday import EverydayError, format_data, split_expenses
+
+    action = (action or "").strip().lower()
+    try:
+        if action == "split_expense":
+            return {"ok": True, **split_expenses(
+                people or [], expenses or [], currency)}
+        if action == "format_data":
+            return format_data(kind, format_action, text)
+    except EverydayError as exc:
+        return {"error": str(exc)}
+    return {"error": "Use action split_expense or format_data. "
+                     "Passwords are made in Everyday tools, never in chat."}
+
+
+everyday_tool_tool = ToolDefinition(
+    name="everyday_tool",
+    description=(
+        "Everyday calculations on this device (no AI provider, no "
+        "cost, nothing stored): action=split_expense splits a bill — "
+        "give people and expenses [{payer, amount, among}] and get "
+        "balances plus who pays whom; action=format_data tidies or "
+        "checks JSON/CSV/XML text (kind + format_action pretty/minify/"
+        "validate/to_json/to_csv)."),
+    parameters={"type": "object", "properties": {
+        "action": {"type": "string",
+                   "enum": ["split_expense", "format_data"]},
+        "people": {"type": "array", "items": {"type": "string"}},
+        "expenses": {"type": "array", "items": {"type": "object"}},
+        "currency": {"type": "string"},
+        "kind": {"type": "string", "enum": ["json", "csv", "xml"]},
+        "format_action": {"type": "string"},
+        "text": {"type": "string", "maxLength": 200000}},
+        "required": ["action"], "additionalProperties": False},
+    handler=everyday_tool_handler, capabilities=["everyday"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
 FEATURE_TOOLS = [
     memory_recall_tool, memory_save_tool, knowledge_search_tool,
     search_chats_tool, list_notes_tool, create_note_tool,
@@ -1582,4 +1633,6 @@ FEATURE_TOOLS = [
     create_task_tool, update_task_status_tool,
     # P16-LEFTOVERS: local photo finishing live via a tool.
     edit_photo_tool,
+    # P17-CAPABILITY: everyday split/format, read-only.
+    everyday_tool_tool,
 ]

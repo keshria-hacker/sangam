@@ -383,6 +383,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `eval_depth_routes.py` | Eval/model depth (Phase 8 P8-EVAL-2): temperature fitting (`/eval-suites/{id}/temperature-fit`), per-skill CI gate, corpus import, visual-vs-text fixture benchmark, preview-template gallery, trained-model/LoRA registry (`/eval-depth/*`); no training or live benchmark claims |
 | `eval_suites_routes.py` | Eval suites (Phase 8 P8-EVAL-1): suites/cases/runs/judges/gates/calibration/proposals (`/eval-suites/*`), owner-scoped; model calls only on an approved suite with an explicit run request |
 | `life_routes.py` | Private life data (Phase 8 P8-LIFE-1): owner-scoped manual records — reminders/money/shopping/places/health (`/life/entries*`), deterministic summary + JSON export (`/life/summary`, `/life/export`), due-reminder notifications, safe calculator + unit converter (`/life/calculate`, `/life/convert`); no connected accounts or purchases |
+| `everyday_routes.py` | Everyday tools (Phase 17 P17-CAPABILITY): PDF merge/split/rotate/shrink, JSON/CSV/XML tidy+check, password maker, bill splitter — stateless, nothing stored — plus owner-scoped habits (`/everyday/*`); focus timer + QR client-side; no AI, no network |
 
 `api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before. Where handler names collide across route modules (`get_run`/`list_runs`/`create_run`), the historically surviving unqualified binding is preserved and every shadowed handler is also exposed under a qualified alias (`runs_get_run`, `security_list_runs`, `data_analysis_create_run`, …) — Phase 6 P6-A; route registration is by decorator side effect and unaffected.
 
@@ -1631,6 +1632,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/life/reminders/notify-due` | Yes | Notify due reminders, deduped (Phase 8 P8-LIFE-1) |
 | POST | `/api/life/calculate` | Yes | Safe calculator (Phase 8 P8-LIFE-1) |
 | POST | `/api/life/convert` | Yes | Unit converter (Phase 8 P8-LIFE-1) |
+| POST | `/api/everyday/pdf` | Yes | PDF merge/split-by-pages/rotate/shrink, stateless download (P17-CAPABILITY) |
+| POST | `/api/everyday/format` | Yes | Tidy/check JSON/CSV/XML, CSV↔JSON, DOCTYPE refused (P17-CAPABILITY) |
+| POST | `/api/everyday/password` | Yes | Password maker, entropy stated, never stored (P17-CAPABILITY) |
+| POST | `/api/everyday/split` | Yes | Bill splitter with settle-up transfers, exact minor units (P17-CAPABILITY) |
+| GET | `/api/everyday/habits` | Yes | Own habits with streaks (P17-CAPABILITY) |
+| POST | `/api/everyday/habits` | Yes | Add habit (P17-CAPABILITY) |
+| POST | `/api/everyday/habits/{habit_id}/check` | Yes | Tick/un-tick a habit day (P17-CAPABILITY) |
+| DELETE | `/api/everyday/habits/{habit_id}` | Yes | Delete habit + check-ins (P17-CAPABILITY) |
 | GET | `/api/workflows/{workflow_id}/versions` | Yes | Workflow version history (Phase 8 P8-LIFE-1) |
 | POST | `/api/workflows/{workflow_id}/versions/{version_id}/restore` | Yes | Restore workflow version (Phase 8 P8-LIFE-1) |
 | GET | `/api/workflows/{workflow_id}/bundle` | Yes | Checksummed workflow bundle export (Phase 8 P8-LIFE-1) |
@@ -2985,6 +2994,8 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `backup_runs` | `mainfiles/backend/backup_jobs.py` |
 | `blind_preferences` | `mainfiles/backend/models.py` |
 | `briefing_deliveries` | `mainfiles/backend/models.py` |
+| `caldav_accounts` | `mainfiles/backend/caldav_sync.py` |
+| `caldav_links` | `mainfiles/backend/caldav_sync.py` |
 | `calendar_events` | `mainfiles/backend/calendar_events.py` |
 | `calendar_subscriptions` | `mainfiles/backend/calendar_events.py` |
 | `chat_generated_media` | `mainfiles/backend/models.py` |
@@ -3000,7 +3011,9 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `crawl_pages` | `mainfiles/backend/crawl_job.py` |
 | `crawl_resume_states` | `mainfiles/backend/crawl_job.py` |
 | `crew_runs` | `mainfiles/backend/crew.py` |
+| `custom_agent_diary_entries` | `mainfiles/backend/models.py` |
 | `custom_agent_knowledge_sources` | `mainfiles/backend/models.py` |
+| `custom_agent_versions` | `mainfiles/backend/models.py` |
 | `custom_agents` | `mainfiles/backend/models.py` |
 | `data_analysis_datasets` | `mainfiles/backend/models.py` |
 | `data_analysis_runs` | `mainfiles/backend/models.py` |
@@ -3020,12 +3033,20 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `engineering_pipelines` | `mainfiles/backend/engineering_pipeline.py` |
 | `engineering_stages` | `mainfiles/backend/engineering_pipeline.py` |
 | `eval_results` | `mainfiles/backend/models.py` |
+| `eval_suite_cases` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_gates` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_proposals` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_results` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_runs` | `mainfiles/backend/eval_suites.py` |
+| `eval_suites` | `mainfiles/backend/eval_suites.py` |
 | `eval_tasks` | `mainfiles/backend/models.py` |
 | `goals` | `mainfiles/backend/goal_models.py` |
 | `gotify_channels` | `mainfiles/backend/gotify.py` |
 | `gotify_delivery_attempts` | `mainfiles/backend/gotify.py` |
 | `group_conversations` | `mainfiles/backend/polish_cluster.py` |
 | `group_messages` | `mainfiles/backend/polish_cluster.py` |
+| `habit_checkins` | `mainfiles/backend/everyday.py` |
+| `habits` | `mainfiles/backend/everyday.py` |
 | `hook_approvals` | `mainfiles/backend/hook_monitor.py` |
 | `hunt_brain_endpoints` | `mainfiles/backend/hunt_campaign.py` |
 | `hunt_campaign_findings` | `mainfiles/backend/hunt_campaign.py` |
@@ -3036,7 +3057,9 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `hunt_learn_records` | `mainfiles/backend/hunt_campaign.py` |
 | `improvement_proposals` | `mainfiles/backend/ledgers.py` |
 | `integration_post_attempts` | `mainfiles/backend/automation_integrations.py` |
+| `learner_progress` | `mainfiles/backend/learn/progress.py` |
 | `ledger_state` | `mainfiles/backend/ledgers.py` |
+| `life_entries` | `mainfiles/backend/life_data.py` |
 | `mcp_servers` | `mainfiles/backend/mcp_catalogue.py` |
 | `media_jobs` | `mainfiles/backend/models.py` |
 | `memory_entities` | `mainfiles/backend/memory/graph.py` |
@@ -3047,6 +3070,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `memory_transcripts` | `mainfiles/backend/memory/transcripts.py` |
 | `messages` | `mainfiles/backend/models.py` |
 | `model_benchmarks` | `mainfiles/backend/model_fit.py` |
+| `model_skill_bindings` | `mainfiles/backend/models.py` |
 | `note_link_index` | `mainfiles/backend/note_graph.py` |
 | `notebook_insights` | `mainfiles/backend/models.py` |
 | `notebook_notes` | `mainfiles/backend/models.py` |
@@ -3085,6 +3109,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `quality_criteria` | `mainfiles/backend/quality_loop.py` |
 | `quality_datasets` | `mainfiles/backend/quality_loop.py` |
 | `quality_measurements` | `mainfiles/backend/quality_loop.py` |
+| `quick_notes` | `mainfiles/backend/quick_notes.py` |
 | `research_jobs` | `mainfiles/backend/research/deep_research.py` |
 | `research_run_ledger` | `mainfiles/backend/research/deep_research.py` |
 | `run_annotations` | `mainfiles/backend/models.py` |
@@ -3113,10 +3138,12 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `team_skill_proposals` | `mainfiles/backend/team_pipeline.py` |
 | `team_tasks` | `mainfiles/backend/team_mailbox.py` |
 | `team_verdicts` | `mainfiles/backend/team_pipeline.py` |
+| `telemetry_configs` | `mainfiles/backend/telemetry_export.py` |
 | `tool_call_journal` | `mainfiles/backend/run_guardrails.py` |
 | `tool_permissions` | `mainfiles/backend/models.py` |
 | `totp_credentials` | `mainfiles/backend/account_security.py` |
 | `totp_recovery_codes` | `mainfiles/backend/account_security.py` |
+| `trained_models` | `mainfiles/backend/eval_depth.py` |
 | `uploaded_files` | `mainfiles/backend/models.py` |
 | `usage_ledger` | `mainfiles/backend/budgets.py` |
 | `user_preferences` | `mainfiles/backend/models.py` |
@@ -3126,9 +3153,12 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workbench_runs` | `mainfiles/backend/models.py` |
 | `workflow_run_events` | `mainfiles/backend/models.py` |
 | `workflow_runs` | `mainfiles/backend/models.py` |
+| `workflow_versions` | `mainfiles/backend/workflows.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 180 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 182 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+
+<!-- 182 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3355,16 +3385,17 @@ mobile; Phase 15 close was suite 6,601 passed-equivalent of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1307 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1315 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
 (P15-OFFICE +2: document change review/apply) → 1306
 (P16-LEFTOVERS +1: owner-only media delete) → 1307
-(P16-CAPABILITY +1: local media-edit capabilities), 0 stale; `/v1/*`
-gateway and `/mcp/*` sit outside `/api` by design), **110 route
-modules**, **180 tables**, **63 Alembic revisions** (single head
-`p15perf1a2b3`), **446 test files** (444 collectable), **155 frontend JS modules**,
+(P16-CAPABILITY +1: local media-edit capabilities) → 1315
+(P17-CAPABILITY +8: everyday PDF/format/password/split/habits), 0 stale; `/v1/*`
+gateway and `/mcp/*` sit outside `/api` by design), **111 route
+modules**, **182 tables**, **64 Alembic revisions** (single head
+`p17cap1a2b3c`), **450 test files**, **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 135 schema
 settings, 63 agent tools, 45 automation step types (46-entry

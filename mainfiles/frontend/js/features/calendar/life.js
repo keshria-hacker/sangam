@@ -4,7 +4,7 @@
  * saved places, health notes, plus a small calculator/converter.
  * Nothing here connects to a bank, shop or health service.
  */
-import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 
@@ -167,4 +167,385 @@ export async function renderLifeSection(container) {
   });
 
   await load();
+  renderEverydaySection(container);
+}
+
+/**
+ * Everyday tools (P17-CAPABILITY) — the weekly jobs, no AI needed:
+ * PDF merge/split/rotate/shrink, tidy-or-check JSON/CSV/XML, password
+ * maker, QR code for any text/link/Wi-Fi, split a bill, habits with
+ * streaks, and a focus timer. Files and text are processed on this
+ * device and not stored; habits are private to your account.
+ */
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+let qrLoadPromise = null;
+function ensureQrLibrary() {
+  if (window.SangamQR) return Promise.resolve(true);
+  if (!qrLoadPromise) {
+    qrLoadPromise = new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = 'js/vendor/qrcode.min.js';
+      script.onload = () => resolve(!!window.SangamQR);
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    });
+  }
+  return qrLoadPromise;
+}
+
+export function renderEverydaySection(container) {
+  const wrap = document.createElement('section');
+  wrap.className = 'calendar-panel';
+  wrap.innerHTML = `
+    <h4>Everyday tools</h4>
+    <p class="settings-hint">No AI, no internet needed. Files and text are
+      handled on this device and not stored. Habits are private to your account.</p>
+
+    <h5>PDF tools</h5>
+    <form data-ev-pdf class="calendar-io">
+      <select name="operation" aria-label="PDF job">
+        <option value="merge">Merge PDFs into one</option>
+        <option value="split">Keep only some pages</option>
+        <option value="rotate">Rotate pages</option>
+        <option value="compress">Shrink file size</option>
+      </select>
+      <input type="file" name="files" accept="application/pdf,.pdf" multiple
+        aria-label="PDF files" required>
+      <input type="text" name="pages" placeholder="Pages, e.g. 1,3-5 (blank = all)"
+        aria-label="Pages" maxlength="100">
+      <select name="angle" aria-label="Rotate by">
+        <option value="90">90°</option><option value="180">180°</option>
+        <option value="270">270°</option>
+      </select>
+      <button type="submit" class="btn-primary btn-sm">Do it &amp; download</button>
+      <span data-ev-pdf-out role="status"></span>
+    </form>
+
+    <h5>Tidy or check data</h5>
+    <form data-ev-format>
+      <div class="calendar-io">
+        <select name="kind" aria-label="Data kind">
+          <option value="json">JSON</option><option value="csv">CSV</option>
+          <option value="xml">XML</option>
+        </select>
+        <select name="action" aria-label="What to do">
+          <option value="pretty">Tidy up</option>
+          <option value="minify">Make smallest</option>
+          <option value="validate">Check only</option>
+          <option value="to_json">CSV → JSON</option>
+          <option value="to_csv">JSON → CSV</option>
+        </select>
+        <button type="submit" class="btn-secondary btn-sm">Go</button>
+        <button type="button" class="btn-secondary btn-sm" data-ev-format-copy>Copy result</button>
+        <span data-ev-format-out role="status"></span>
+      </div>
+      <textarea name="text" rows="6" aria-label="Data to tidy or check"
+        placeholder="Paste JSON, CSV or XML here"></textarea>
+      <textarea data-ev-format-result rows="6" readonly aria-label="Result"
+        placeholder="Result appears here"></textarea>
+    </form>
+
+    <h5>Password maker</h5>
+    <form data-ev-password class="calendar-io">
+      <label>Length <input type="number" name="length" value="16" min="8" max="128"
+        aria-label="Password length"></label>
+      <label><input type="checkbox" name="symbols" checked> Symbols</label>
+      <label><input type="checkbox" name="avoid_ambiguous"> Avoid look-alike letters</label>
+      <button type="submit" class="btn-secondary btn-sm">Make a password</button>
+      <input type="text" data-ev-password-out readonly aria-label="New password"
+        placeholder="New password appears here">
+      <button type="button" class="btn-secondary btn-sm" data-ev-password-copy>Copy</button>
+      <span data-ev-password-note role="status"></span>
+    </form>
+    <p class="settings-hint">Made on this device, never stored or sent anywhere.
+      Save it in your password manager.</p>
+
+    <h5>QR code</h5>
+    <form data-ev-qr class="calendar-io">
+      <select name="qr_kind" aria-label="QR kind">
+        <option value="text">Text or link</option>
+        <option value="wifi">Wi-Fi joining code</option>
+      </select>
+      <input type="text" name="qr_text" placeholder="Text, link, or Wi-Fi name"
+        aria-label="QR text or Wi-Fi name" maxlength="500" required>
+      <input type="text" name="qr_password" placeholder="Wi-Fi password (Wi-Fi only)"
+        aria-label="Wi-Fi password" maxlength="200">
+      <button type="submit" class="btn-secondary btn-sm">Make QR code</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-qr-download>Download picture</button>
+      <span data-ev-qr-out role="status"></span>
+    </form>
+    <div class="qr-wrap"><canvas data-ev-qr-canvas width="220" height="220"
+      aria-label="Your QR code"></canvas></div>
+
+    <h5>Split a bill</h5>
+    <form data-ev-split>
+      <div class="calendar-io">
+        <input type="text" name="people" placeholder="People, e.g. Asha, Ravi, Meera"
+          aria-label="People" required maxlength="500">
+        <button type="submit" class="btn-secondary btn-sm">Work out who pays whom</button>
+        <span data-ev-split-out role="status"></span>
+      </div>
+      <textarea name="expenses" rows="4" aria-label="Expenses"
+        placeholder="One expense per line: Asha 900&#10;Ravi 300 for Ravi, Meera"></textarea>
+      <div data-ev-split-result></div>
+    </form>
+
+    <h5>Habits</h5>
+    <form data-ev-habit-add class="calendar-io">
+      <input type="text" name="title" placeholder="New habit, e.g. Morning walk"
+        aria-label="New habit" required maxlength="120">
+      <button type="submit" class="btn-secondary btn-sm">Add habit</button>
+    </form>
+    <div data-ev-habits><p class="settings-hint">Loading…</p></div>
+
+    <h5>Focus timer</h5>
+    <div class="calendar-io" data-ev-focus>
+      <select data-ev-focus-minutes aria-label="Focus minutes">
+        <option value="5">5 minutes</option>
+        <option value="15">15 minutes</option>
+        <option value="25" selected>25 minutes focus</option>
+        <option value="50">50 minutes</option>
+      </select>
+      <strong data-ev-focus-clock aria-live="polite">25:00</strong>
+      <button type="button" class="btn-primary btn-sm" data-ev-focus-start>Start</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset>Reset</button>
+      <span data-ev-focus-out role="status"></span>
+    </div>
+    <p class="settings-hint">A calm timer for one thing at a time. It beeps
+      softly when the time is done; nothing is recorded.</p>`;
+  container.appendChild(wrap);
+  const fail = (err) => showToast(
+    { type: 'error', title: 'Everyday tools', message: err.message });
+  const $ = (sel) => wrap.querySelector(sel);
+
+  // ---- PDF
+  $('[data-ev-pdf]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const out = $('[data-ev-pdf-out]');
+    const form = new FormData(e.target);
+    out.textContent = 'Working…';
+    try {
+      const response = await apiPostForm('/everyday/pdf', form);
+      const blob = await response.blob();
+      const pages = response.headers.get('X-Sangam-Pages');
+      const before = Number(response.headers.get('X-Sangam-Size-Before') || 0);
+      const after = Number(response.headers.get('X-Sangam-Size-After') || blob.size);
+      downloadBlob(blob, 'sangam-pdf.pdf');
+      out.textContent = form.get('operation') === 'compress' && after >= before
+        ? 'It was already as small as it gets — original downloaded.'
+        : `Done: ${pages} page(s), downloaded.`;
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  // ---- Format
+  $('[data-ev-format]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const out = $('[data-ev-format-out]');
+    try {
+      const data = await apiPost('/everyday/format', {
+        kind: form.get('kind'), action: form.get('action'),
+        text: form.get('text'),
+      }).then(jsonOrThrow);
+      if (data.ok) {
+        $('[data-ev-format-result]').value = data.output || '';
+        out.textContent = data.note || 'Done.';
+      } else {
+        out.textContent = data.error;
+      }
+    } catch (err) { out.textContent = err.message; }
+  });
+  $('[data-ev-format-copy]').addEventListener('click', async () => {
+    const value = $('[data-ev-format-result]').value;
+    if (value) await navigator.clipboard.writeText(value).catch(() => {});
+  });
+
+  // ---- Password
+  $('[data-ev-password]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    try {
+      const data = await apiPost('/everyday/password', {
+        length: Number(form.get('length') || 16),
+        symbols: form.get('symbols') === 'on',
+        avoid_ambiguous: form.get('avoid_ambiguous') === 'on',
+      }).then(jsonOrThrow);
+      $('[data-ev-password-out]').value = data.password;
+      $('[data-ev-password-note]').textContent =
+        `Strength about ${Math.round(data.entropy_bits)} bits.`;
+    } catch (err) { fail(err); }
+  });
+  $('[data-ev-password-copy]').addEventListener('click', async () => {
+    const value = $('[data-ev-password-out]').value;
+    if (value) await navigator.clipboard.writeText(value).catch(() => {});
+  });
+
+  // ---- QR (client-side; the text never leaves the device)
+  $('[data-ev-qr]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const out = $('[data-ev-qr-out]');
+    let payload = String(form.get('qr_text') || '');
+    if (form.get('qr_kind') === 'wifi') {
+      const esc = (s) => String(s).replace(/([\\;,:"])/g, '\\$1');
+      const password = String(form.get('qr_password') || '');
+      payload = `WIFI:T:${password ? 'WPA' : 'nopass'};S:${esc(payload)};`
+        + (password ? `P:${esc(password)};` : '') + ';';
+    }
+    const ok = await ensureQrLibrary();
+    const canvas = $('[data-ev-qr-canvas]');
+    if (ok && window.SangamQR?.drawToCanvas(canvas, payload, 4)) {
+      out.textContent = 'Scan it with a phone camera.';
+    } else {
+      out.textContent = 'That text is too long for a QR code, or the '
+        + 'QR maker could not load.';
+    }
+  });
+  $('[data-ev-qr-download]').addEventListener('click', () => {
+    $('[data-ev-qr-canvas]').toBlob(
+      (blob) => { if (blob) downloadBlob(blob, 'qr-code.png'); });
+  });
+
+  // ---- Split a bill
+  $('[data-ev-split]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const people = String(form.get('people') || '')
+      .split(',').map((s) => s.trim()).filter(Boolean);
+    const expenses = [];
+    for (const line of String(form.get('expenses') || '').split('\n')) {
+      const match = line.trim().match(/^(.+?)\s+([\d.]+)(?:\s+for\s+(.+))?$/i);
+      if (!match) continue;
+      expenses.push({
+        payer: match[1].trim(), amount: Number(match[2]),
+        among: match[3]
+          ? match[3].split(',').map((s) => s.trim()).filter(Boolean)
+          : people,
+      });
+    }
+    const out = $('[data-ev-split-out]');
+    try {
+      const data = await apiPost('/everyday/split',
+        { people, expenses }).then(jsonOrThrow);
+      out.textContent = `Total ${data.currency} ${data.total}.`;
+      $('[data-ev-split-result]').innerHTML = data.transfers.length
+        ? `<ul>${data.transfers.map((t) =>
+          `<li>${escapeHtml(t.from)} pays ${escapeHtml(t.to)} `
+          + `${escapeHtml(data.currency)} ${t.amount}</li>`).join('')}</ul>`
+        : '<p class="settings-hint">All even — nobody owes anything.</p>';
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  // ---- Habits
+  const habitsEl = $('[data-ev-habits]');
+  async function loadHabits() {
+    try {
+      const data = await apiGet('/everyday/habits').then(jsonOrThrow);
+      if (!wrap.isConnected) return;
+      habitsEl.innerHTML = data.habits.length
+        ? `<ul>${data.habits.map((habit) => `<li>
+            <button type="button" class="btn-secondary btn-sm"
+              data-ev-habit-check="${escapeHtml(habit.id)}"
+              aria-pressed="${habit.checked_today ? 'true' : 'false'}"
+              aria-label="Tick ${escapeHtml(habit.title)} for today">
+              ${habit.checked_today ? 'Done today ✓' : 'Tick today'}</button>
+            ${escapeHtml(habit.title)} · ${habit.streak} day streak
+            · last 7 days ${habit.last7.map((d) => (d ? '●' : '○')).join(' ')}
+            <button type="button" class="btn-secondary btn-sm"
+              data-ev-habit-del="${escapeHtml(habit.id)}"
+              aria-label="Delete habit ${escapeHtml(habit.title)}">Delete</button>
+          </li>`).join('')}</ul>`
+        : '<p class="settings-hint">No habits yet. Add one small thing '
+          + 'you want to do daily.</p>';
+      habitsEl.querySelectorAll('[data-ev-habit-check]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await apiPost(
+              `/everyday/habits/${btn.dataset.evHabitCheck}/check`, {})
+              .then(jsonOrThrow);
+            await loadHabits();
+          } catch (err) { fail(err); }
+        });
+      });
+      habitsEl.querySelectorAll('[data-ev-habit-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await apiDelete(`/everyday/habits/${btn.dataset.evHabitDel}`)
+              .then(jsonOrThrow);
+            await loadHabits();
+          } catch (err) { fail(err); }
+        });
+      });
+    } catch (err) {
+      habitsEl.innerHTML = `<p class="settings-hint">Could not load habits: `
+        + `${escapeHtml(err.message)}</p>`;
+    }
+  }
+  $('[data-ev-habit-add]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await apiPost('/everyday/habits',
+        { title: new FormData(e.target).get('title') }).then(jsonOrThrow);
+      e.target.reset();
+      await loadHabits();
+    } catch (err) { fail(err); }
+  });
+  loadHabits();
+
+  // ---- Focus timer (client-side only)
+  const clock = $('[data-ev-focus-clock]');
+  const startBtn = $('[data-ev-focus-start]');
+  const minutesSel = $('[data-ev-focus-minutes]');
+  let remaining = Number(minutesSel.value) * 60;
+  let timer = null;
+  const showClock = () => {
+    clock.textContent = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:`
+      + `${String(remaining % 60).padStart(2, '0')}`;
+  };
+  const stopTimer = (label) => {
+    if (timer) clearInterval(timer);
+    timer = null;
+    startBtn.textContent = label;
+  };
+  minutesSel.addEventListener('change', () => {
+    stopTimer('Start');
+    remaining = Number(minutesSel.value) * 60;
+    showClock();
+  });
+  startBtn.addEventListener('click', () => {
+    if (timer) { stopTimer('Resume'); return; }
+    if (remaining <= 0) remaining = Number(minutesSel.value) * 60;
+    startBtn.textContent = 'Pause';
+    $('[data-ev-focus-out]').textContent = '';
+    timer = setInterval(() => {
+      remaining -= 1;
+      showClock();
+      if (remaining <= 0) {
+        stopTimer('Start again');
+        $('[data-ev-focus-out]').textContent =
+          'Time done. Take a short break.';
+        try {
+          const ctx = new (window.AudioContext
+            || window.webkitAudioContext)();
+          const osc = ctx.createOscillator();
+          osc.frequency.value = 660;
+          osc.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.6);
+        } catch { /* sound is a nicety, never an error */ }
+      }
+    }, 1000);
+  });
+  $('[data-ev-focus-reset]').addEventListener('click', () => {
+    stopTimer('Start');
+    remaining = Number(minutesSel.value) * 60;
+    showClock();
+  });
+  showClock();
 }
