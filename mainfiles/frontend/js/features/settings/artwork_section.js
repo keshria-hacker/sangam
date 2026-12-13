@@ -24,7 +24,7 @@ export function renderArtworkSection(host) {
       ${ARTWORK.filter((a) => a.group === name).map((a) => `
         <button type="button" class="artwork-choice" data-artwork="${a.id}"
                 aria-pressed="${current() === a.id}">
-          <img src="${artworkUrl(a.id, 320)}" alt="" loading="lazy" decoding="async">
+          <img src="${artworkUrl(a.id, 320)}" alt="${escapeHtml(a.label)} — hand-drawn chalk artwork" loading="lazy" decoding="async">
           <span>${escapeHtml(a.label)}</span>
         </button>`).join('')}
     </div>`;

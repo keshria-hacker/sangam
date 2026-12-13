@@ -21,8 +21,12 @@ convert automatically into perfect format):
   the manifest focal point, so the subject is never cropped out.
 - WebP quality favours the hand-made chalk feeling over aggressive squeeze.
 
-Adding artwork later (Vishnu, Shiv, Ganesh, Durga, Lakshmi, more scenes):
-drop the file in the source folder, add one ARTWORK entry below, re-run.
+Adding artwork later (more God images, more scenes): drop the file in
+the source folder, add one ARTWORK entry below, re-run. Then mirror the
+new id in settings_schema.js (chatBackground options),
+backend/schema_migration.py (chatBackground options) and
+backend/poster_design.py (ARTWORK_IDS) — tests/test_p11_artwork.py pins
+that all four lists stay in sync.
 """
 from __future__ import annotations
 
@@ -57,6 +61,13 @@ ARTWORK = [
     ("god-kali", "devotional", "Maa Kali", "god-kali-chalk.webp", (50, 40)),
     ("god-saraswati", "devotional", "Maa Saraswati", "god-saraswati-chalk.webp", (50, 40)),
     ("god-shri-ram", "devotional", "Sri Ram", "god-shri-ram-chalk.webp", (50, 40)),
+    # P11-ART: Vishnu was made in Phase 9 but never integrated; Shiv,
+    # Ganesh, Durga and Lakshmi are the new Phase 11 chalk images.
+    ("god-vishnu", "devotional", "Vishnu Bhagawan", "god-vishnu-chalk.webp", (50, 40)),
+    ("god-shiv", "devotional", "Shiv ji", "god-shiv-chalk.webp", (50, 40)),
+    ("god-ganesh", "devotional", "Ganesh ji", "god-ganesh-chalk.webp", (50, 40)),
+    ("god-durga", "devotional", "Maa Durga", "god-durga-chalk.webp", (50, 40)),
+    ("god-lakshmi", "devotional", "Maa Lakshmi", "god-lakshmi-chalk.webp", (50, 40)),
 ]
 
 DEFAULT_BACKGROUND = "scene-lotus-dawn"  # calmest, most readable scene

@@ -23,6 +23,11 @@ export const ARTWORK = [
   { id: "god-kali", group: "devotional", label: "Maa Kali", focal: [50, 40], widths: [320, 768, 1280] },
   { id: "god-saraswati", group: "devotional", label: "Maa Saraswati", focal: [50, 40], widths: [320, 768, 1280] },
   { id: "god-shri-ram", group: "devotional", label: "Sri Ram", focal: [50, 40], widths: [320, 768, 1280] },
+  { id: "god-vishnu", group: "devotional", label: "Vishnu Bhagawan", focal: [50, 40], widths: [320, 768, 1280] },
+  { id: "god-shiv", group: "devotional", label: "Shiv ji", focal: [50, 40], widths: [320, 768, 1280] },
+  { id: "god-ganesh", group: "devotional", label: "Ganesh ji", focal: [50, 40], widths: [320, 768, 1280] },
+  { id: "god-durga", group: "devotional", label: "Maa Durga", focal: [50, 40], widths: [320, 768, 1280] },
+  { id: "god-lakshmi", group: "devotional", label: "Maa Lakshmi", focal: [50, 40], widths: [320, 768, 1280] },
 ];
 
 export const DEFAULT_BACKGROUND = 'scene-lotus-dawn';
