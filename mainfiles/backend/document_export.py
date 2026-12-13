@@ -409,13 +409,26 @@ def _to_html(title: str, content: str, artifact_type: str) -> bytes:
                          + "".join(f"<li>{html_lib.escape(b)}</li>" for b in bullets)
                          + "</ul></section>")
     else:
-        for kind, payload in _blocks(content):
+        blocks = _blocks(content)
+        headings = [str(payload) for kind, payload in blocks
+                    if kind.startswith("h")]
+        if len(headings) >= 2:
+            # A plain Contents list with jump links (P12) — long
+            # documents stay navigable in the exported page.
+            items = "".join(
+                f'<li><a href="#part-{i}">{html_lib.escape(h)}</a></li>'
+                for i, h in enumerate(headings, 1))
+            parts.append(f"<nav><h2>Contents</h2><ol>{items}</ol></nav>")
+        heading_no = 0
+        for kind, payload in blocks:
             if kind == "table":
                 parts.append("<table>" + "".join(
                     "<tr>" + "".join(f"<td>{html_lib.escape(c)}</td>" for c in r) + "</tr>"
                     for r in payload) + "</table>")  # type: ignore[union-attr]
             elif kind.startswith("h"):
-                parts.append(f"<{kind}>{html_lib.escape(str(payload))}</{kind}>")
+                heading_no += 1
+                parts.append(f'<{kind} id="part-{heading_no}">'
+                             f"{html_lib.escape(str(payload))}</{kind}>")
             elif kind in ("bullet", "number"):
                 parts.append(f"<li>{html_lib.escape(str(payload))}</li>")
             elif kind == "code":
@@ -923,28 +936,71 @@ def _chart_svg(data: dict, width: int = 560, height: int = 300) -> str:  # noqa:
                            f'{esc(format_value(v, "number"))} '
                            f'({v / total * 100:.1f}%)</text>')
         return head + title_svg + slices + legend + "</svg>"
-    left, right, top, bottom = 56, width - 16, 42, height - 42
-    hi, lo = max(*values, 0), min(*values, 0)
+    # Bar/line, one or more series (P12): grouped bars / one line per
+    # series, colour per series, legend when there is more than one.
+    # Gaps (None) draw nothing — never a fake zero.
+    series = data.get("series") or [{"name": title, "values": values}]
+    flat = [v for item in series for v in item["values"] if v is not None]
+    if not flat:
+        return (head + title_svg + f'<text x="{width / 2}" y="{height / 2}" '
+                'text-anchor="middle" font-size="13" fill="#6B5D4F">'
+                'Add numbers in the chart range and it will draw itself.'
+                '</text></svg>')
+    multi = len(series) > 1
+    left, right = 56, width - 16
+    top = 66 if multi else 42
+    bottom = height - 42
+    hi, lo = max(*flat, 0), min(*flat, 0)
     span = (hi - lo) or 1
     y = lambda v: bottom - (v - lo) / span * (bottom - top)  # noqa: E731
     body = (f'<line x1="{left}" y1="{y(0)}" x2="{right}" y2="{y(0)}" '
             f'stroke="#B9A888"/><text x="{left - 6}" y="{y(hi) + 4}" '
             f'text-anchor="end" font-size="11" fill="#6B5D4F">'
             f'{esc(format_value(hi, "number"))}</text>')
-    step = (right - left) / len(values)
+    if multi:
+        lx = left
+        for si, item in enumerate(series):
+            colour = _CHART_COLOURS[si % len(_CHART_COLOURS)]
+            name = str(item["name"])[:18]
+            body += (f'<rect x="{lx}" y="38" width="11" height="11" '
+                     f'fill="{colour}"/><text x="{lx + 15}" y="48" '
+                     f'font-size="12" fill="#262019">{esc(name)}</text>')
+            lx += 24 + len(name) * 7
+            if lx > width - 90:
+                break
+    step = (right - left) / max(1, len(labels))
     if kind == "bar":
-        for i, v in enumerate(values):
-            bw = min(56, step * 0.62)
-            x = left + step * i + (step - bw) / 2
-            body += (f'<rect x="{x:.1f}" y="{min(y(v), y(0)):.1f}" '
-                     f'width="{bw:.1f}" height="{abs(y(0) - y(v)):.1f}" '
-                     f'fill="{_CHART_COLOURS[i % len(_CHART_COLOURS)]}" rx="3"/>')
+        group = step * 0.72
+        bw = min(56, group / len(series))
+        for si, item in enumerate(series):
+            colour = _CHART_COLOURS[si % len(_CHART_COLOURS)]
+            for i, v in enumerate(item["values"]):
+                if v is None:
+                    continue
+                x = left + step * i + (step - group) / 2 + si * bw
+                fill = colour if multi else _CHART_COLOURS[i % len(_CHART_COLOURS)]
+                body += (f'<rect x="{x:.1f}" y="{min(y(v), y(0)):.1f}" '
+                         f'width="{max(1.0, bw - 1):.1f}" '
+                         f'height="{abs(y(0) - y(v)):.1f}" '
+                         f'fill="{fill}" rx="3"/>')
     else:
-        pts = " ".join(f"{left + step * (i + 0.5):.1f},{y(v):.1f}"
-                       for i, v in enumerate(values))
-        body += (f'<polyline points="{pts}" fill="none" stroke="#8A4B12" '
-                 'stroke-width="2.5"/>')
-    every = max(1, -(-len(values) // 12))
+        for si, item in enumerate(series):
+            colour = _CHART_COLOURS[si % len(_CHART_COLOURS)]
+            segment: list[str] = []
+            segments = []
+            for i, v in enumerate(item["values"]):
+                if v is None:
+                    if segment:
+                        segments.append(segment)
+                        segment = []
+                    continue
+                segment.append(f"{left + step * (i + 0.5):.1f},{y(v):.1f}")
+            if segment:
+                segments.append(segment)
+            for points in segments:
+                body += (f'<polyline points="{" ".join(points)}" fill="none" '
+                         f'stroke="{colour}" stroke-width="2.5"/>')
+    every = max(1, -(-len(labels) // 12))
     for i, label in enumerate(labels):
         if i % every == 0:
             body += (f'<text x="{left + step * (i + 0.5):.1f}" y="{bottom + 18}" '
@@ -1011,31 +1067,73 @@ def _sheet_chart_pdf_lines(data: dict, x0: float, top: float,  # noqa: PLR0913,P
                     f"{str(labels[i])[:24]} - {format_value(v, 'number')} "
                     f"({v / total * 100:.1f}%)"))
         return lines
+    # Bar/line, one or more series (P12) — mirrors _chart_svg.
+    series = data.get("series") or [{"name": data["title"],
+                                     "values": values}]
+    flat = [v for item in series for v in item["values"] if v is not None]
+    if not flat:
+        lines.append(_pdf_text(x0, top - 30, 10,
+                               "Add numbers in the chart range and it "
+                               "will draw itself.", colour="6B5D4F"))
+        return lines
+    multi = len(series) > 1
     left, right = x0 + 52, x0 + width - 8
-    plot_top, bottom = top - 26, top - height + 26
-    hi, lo = max(*values, 0), min(*values, 0)
+    plot_top = top - (44 if multi else 26)
+    bottom = top - height + 26
+    hi, lo = max(*flat, 0), min(*flat, 0)
     span = (hi - lo) or 1
     y = lambda v: bottom + (v - lo) / span * (plot_top - bottom)  # noqa: E731
+    if multi:
+        lx = left
+        for si, item in enumerate(series):
+            cr, cg, cb = _rgb(_CHART_COLOURS[si % len(_CHART_COLOURS)])
+            name = str(item["name"])[:18]
+            lines.append(b"%.3f %.3f %.3f rg %.1f %.1f 9 9 re f"
+                         % (cr, cg, cb, lx, top - 32))
+            lines.append(_pdf_text(lx + 13, top - 30, 10, name))
+            lx += 22 + len(name) * 6
+            if lx > x0 + width - 90:
+                break
     lines.append(b"0.725 0.659 0.533 RG %.1f %.1f m %.1f %.1f l S"
                  % (left, y(0), right, y(0)))
     lines.append(_pdf_text(x0, y(hi) - 3, 9, format_value(hi, "number"),
                            colour="6B5D4F"))
-    step = (right - left) / len(values)
+    step = (right - left) / max(1, len(labels))
     if kind == "bar":
-        for i, v in enumerate(values):
-            bw = min(48, step * 0.62)
-            x = left + step * i + (step - bw) / 2
-            cr, cg, cb = _rgb(_CHART_COLOURS[i % len(_CHART_COLOURS)])
-            lines.append(b"%.3f %.3f %.3f rg %.1f %.1f %.1f %.1f re f"
-                         % (cr, cg, cb, x, min(y(v), y(0)), bw,
-                            abs(y(0) - y(v))))
+        group = step * 0.72
+        bw = min(48, group / len(series))
+        for si, item in enumerate(series):
+            for i, v in enumerate(item["values"]):
+                if v is None:
+                    continue
+                colour = (_CHART_COLOURS[si % len(_CHART_COLOURS)] if multi
+                          else _CHART_COLOURS[i % len(_CHART_COLOURS)])
+                cr, cg, cb = _rgb(colour)
+                x = left + step * i + (step - group) / 2 + si * bw
+                lines.append(b"%.3f %.3f %.3f rg %.1f %.1f %.1f %.1f re f"
+                             % (cr, cg, cb, x, min(y(v), y(0)),
+                                max(1.0, bw - 1), abs(y(0) - y(v))))
     else:
-        pts = [(left + step * (i + 0.5), y(v)) for i, v in enumerate(values)]
-        path = [b"0.541 0.294 0.071 RG 2 w %.1f %.1f m" % pts[0]]
-        path += [b"%.1f %.1f l" % p for p in pts[1:]]
-        path.append(b"S")
-        lines.append(b" ".join(path))
-    every = max(1, -(-len(values) // 12))
+        for si, item in enumerate(series):
+            cr, cg, cb = _rgb(_CHART_COLOURS[si % len(_CHART_COLOURS)])
+            segment: list[tuple[float, float]] = []
+            segments = []
+            for i, v in enumerate(item["values"]):
+                if v is None:
+                    if segment:
+                        segments.append(segment)
+                        segment = []
+                    continue
+                segment.append((left + step * (i + 0.5), y(v)))
+            if segment:
+                segments.append(segment)
+            for points in segments:
+                path = [b"%.3f %.3f %.3f RG 2 w %.1f %.1f m"
+                        % (cr, cg, cb, points[0][0], points[0][1])]
+                path += [b"%.1f %.1f l" % point for point in points[1:]]
+                path.append(b"S")
+                lines.append(b" ".join(path))
+    every = max(1, -(-len(labels) // 12))
     for i, label in enumerate(labels):
         if i % every == 0:
             lines.append(_pdf_text(left + step * (i + 0.5) - 14,
@@ -1044,9 +1142,12 @@ def _sheet_chart_pdf_lines(data: dict, x0: float, top: float,  # noqa: PLR0913,P
     return lines
 
 
-def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915 — table, charts and footers in one pass
+def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0912 — table, charts, print area/filter and footers in one pass
     """Print-ready sheet PDF: title, repeating heading row, page
-    numbers, charts drawn after the table. Landscape when wide."""
+    numbers, charts drawn after the table. Landscape when wide.
+    A saved print area limits the table and a saved filter hides its
+    rows (P12, like Excel print); both are stated in the note and
+    neither touches the data in the sheet."""
     from .spreadsheet import (  # noqa: PLC0415 — lazy, same reason
         chart_data,
         col_to_letters,
@@ -1061,16 +1162,22 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915 — 
     max_row = max((parse_ref(r)[0] for r in refs), default=1)
     max_col = max((parse_ref(r)[1] for r in refs), default=1)
     from .spreadsheet import MAX_EXPORT_GRID_CELLS  # noqa: PLC0415 — lazy, same reason
-    if max_row * max_col > MAX_EXPORT_GRID_CELLS:
+    r_start = c_start = 1
+    r_end, c_end = max_row, max_col
+    if sheet.get("print_area"):
+        a, _, b = sheet["print_area"].partition(":")
+        r_start, c_start = parse_ref(a)
+        r_end, c_end = parse_ref(b or a)
+    if (r_end - r_start + 1) * (c_end - c_start + 1) > MAX_EXPORT_GRID_CELLS:
         raise DocumentExportError(
             "This sheet's filled cells span too wide an area to "
             "export as PDF in one file; export as Excel instead.")
-    landscape = max_col > 6
+    landscape = (c_end - c_start + 1) > 6
     page_w, page_h = (842, 595) if landscape else (595, 842)
     margin = 42
     usable = page_w - 2 * margin
     weights = []
-    for col in range(1, max_col + 1):
+    for col in range(c_start, c_end + 1):
         px = sheet["col_widths"].get(col_to_letters(col), 120)
         weights.append(max(60, min(300, px)))
     widths = [usable * w / sum(weights) for w in weights]
@@ -1101,25 +1208,31 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915 — 
         stream.append(b"0.918 0.878 0.800 rg %d %.1f %.1f 20 re f"
                       % (margin, y - 15, usable))
         x = margin
-        for col in range(1, max_col + 1):
+        for i, col in enumerate(range(c_start, c_end + 1)):
             stream.append(_pdf_text(x + 4, y - 10, 10,
-                                    fit(cell_text(1, col), widths[col - 1]),
+                                    fit(cell_text(r_start, col), widths[i]),
                                     bold=True))
-            x += widths[col - 1]
+            x += widths[i]
         y -= 20
 
     new_page(first=True)
     replaced = 0
-    for row in range(2, max_row + 1):
+    saved_filter = sheet.get("filter")
+    hidden = 0
+    for row in range(r_start + 1, r_end + 1):
+        if saved_filter and saved_filter["text"].lower() not in \
+                cell_text(row, saved_filter["col"]).lower():
+            hidden += 1
+            continue
         if y < margin + 24:
             new_page()
         x = margin
-        for col in range(1, max_col + 1):
-            text = fit(cell_text(row, col), widths[col - 1])
+        for i, col in enumerate(range(c_start, c_end + 1)):
+            text = fit(cell_text(row, col), widths[i])
             replaced += len(text.encode("latin-1", "replace")) \
                 - len(text.encode("latin-1", "ignore"))
             stream.append(_pdf_text(x + 4, y - 12, 10, text))
-            x += widths[col - 1]
+            x += widths[i]
         stream.append(b"0.890 0.847 0.753 RG %d %.1f m %d %.1f l S"
                       % (margin, y - 17, page_w - margin, y - 17))
         y -= 18
@@ -1138,10 +1251,20 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915 — 
         lines.append(_pdf_text(page_w - margin - 70, 26, 9,
                                f"Page {i} of {total}", colour="6B5D4F"))
         pages.append(((page_w, page_h), b"\n".join(lines), []))
-    note = ("Some characters are not in the PDF standard font and were "
-            "replaced; export as Excel or HTML to keep every script."
-            if replaced else "")
-    return _pdf_assemble(pages), note
+    notes = []
+    if sheet.get("print_area"):
+        notes.append(f"Printed only the print area "
+                     f"{sheet['print_area']}; clear it in the sheet to "
+                     "print everything.")
+    if saved_filter:
+        notes.append(f"The saved filter hid {hidden} row(s) in this "
+                     "print; the data stays in the sheet — Show all "
+                     "rows clears the filter.")
+    if replaced:
+        notes.append("Some characters are not in the PDF standard font "
+                     "and were replaced; export as Excel or HTML to "
+                     "keep every script.")
+    return _pdf_assemble(pages), " ".join(notes)
 
 
 

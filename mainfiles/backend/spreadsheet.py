@@ -1,13 +1,19 @@
-"""spreadsheet.py — P10-SHEET + P11-OFFICE: grid, formulas, charts.
+"""spreadsheet.py — P10-SHEET + P11/P12-OFFICE: grid, formulas, charts.
 
 A sheet artifact's content is either legacy CSV text (Phase 9) or a JSON
 workbook: {"sangam_sheet": 1, "active": 0, "sheets": [{"name", "cells":
 {"A1": {"v": raw, "fmt": optional}}, "col_widths": {"A": px},
 "rows", "cols", "freeze_rows", "freeze_cols",
-"charts": [{"id", "kind": "bar|line|pie", "title", "range": "A1:B6"}]}]}.
+"filter": {"col", "text"} | None, "print_area": "A1:C9" | None,
+"charts": [{"id", "kind": "bar|line|pie", "title", "range": "A1:B6",
+"multi": true (bar/line only)}]}]}.
 Raw cell text starting with "=" is a formula. Charts read their range
-live (labels in the first column, numbers in the next), so editing the
-numbers redraws the chart in the app, the PDF and the Excel export.
+live, so editing the numbers redraws the chart in the app, the PDF and
+the Excel export. A chart without "multi" keeps the pre-P12 meaning
+(labels in the first column, numbers in the last); a multi bar/line
+chart compares every number column after the labels as its own series.
+Pie is always single-series. The saved filter hides rows in the grid
+and in print (never in data exports); print_area limits print/PDF.
 
 Formulas are parsed by a small hand-written tokenizer + recursive-descent
 parser and evaluated against the workbook — arbitrary code is never run
@@ -54,6 +60,8 @@ DEFAULT_COL_WIDTH = 120
 CHART_KINDS = ("bar", "line", "pie")
 MAX_CHARTS_PER_SHEET = 12
 MAX_CHART_POINTS = 100
+MAX_CHART_SERIES = 8
+MAX_FILTER_CHARS = 80
 MAX_FREEZE = 50
 # P11-STRESS: rectangle exports (CSV/HTML/PDF/Word/text) write every
 # cell in the used rectangle, so one filled cell in the far corner
@@ -117,7 +125,8 @@ def make_ref(row: int, col: int) -> str:
 def _empty_sheet(name: str = "Sheet1") -> dict:
     return {"name": name, "cells": {}, "col_widths": {},
             "rows": DEFAULT_ROWS, "cols": DEFAULT_COLS,
-            "freeze_rows": 0, "freeze_cols": 0, "charts": []}
+            "freeze_rows": 0, "freeze_cols": 0, "charts": [],
+            "filter": None, "print_area": None}
 
 
 def _clean_range(text: object) -> str | None:
@@ -153,13 +162,30 @@ def _clean_charts(raw: object) -> list[dict]:
         while cid in seen:
             cid = f"{cid}x"
         seen.add(cid)
-        charts.append({"id": cid, "kind": item["kind"],
-                       "title": str(item.get("title") or "")[:80],
-                       "range": rng})
+        chart = {"id": cid, "kind": item["kind"],
+                 "title": str(item.get("title") or "")[:80],
+                 "range": rng}
+        # Multi-series is opt-in (P12) and bar/line only: a pie of
+        # several columns would be a lie, so the flag is dropped.
+        if item.get("multi") is True and item["kind"] != "pie":
+            chart["multi"] = True
+        charts.append(chart)
     if len(raw) > MAX_CHARTS_PER_SHEET:
         raise SpreadsheetError(
             f"A sheet can hold at most {MAX_CHARTS_PER_SHEET} charts.")
     return charts
+
+
+def _clean_filter(raw: object) -> dict | None:
+    """Saved row filter {"col", "text"}; malformed extras are dropped
+    rather than sinking the whole workbook (the data matters more)."""
+    if not isinstance(raw, dict):
+        return None
+    col, text = raw.get("col"), str(raw.get("text") or "").strip()
+    if isinstance(col, bool) or not isinstance(col, int) \
+            or not 1 <= col <= MAX_COLS or not text:
+        return None
+    return {"col": col, "text": text[:MAX_FILTER_CHARS]}
 
 
 def _clean_freeze(value: object) -> int:
@@ -237,6 +263,8 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
             "freeze_rows": _clean_freeze(raw.get("freeze_rows")),
             "freeze_cols": _clean_freeze(raw.get("freeze_cols")),
             "charts": _clean_charts(raw.get("charts")),
+            "filter": _clean_filter(raw.get("filter")),
+            "print_area": _clean_range(raw.get("print_area")),
         })
     active = data.get("active") if isinstance(data.get("active"), int) \
         and not isinstance(data.get("active"), bool) else 0
@@ -986,6 +1014,37 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
                        f"{make_ref(min(rows_kept), min(cols_kept))}:"
                        f"{make_ref(max(rows_kept), max(cols_kept))}"})
     sheet["charts"] = charts
+    # Saved filter / print area follow their cells the same way (P12):
+    # deleting the filter column clears the filter; deleting the whole
+    # print area clears it instead of pointing at other data.
+    saved_filter = sheet.get("filter")
+    if saved_filter:
+        if delete_col_at is not None and saved_filter["col"] == delete_col_at:
+            sheet["filter"] = None
+        elif delete_col_at is not None and saved_filter["col"] > delete_col_at:
+            saved_filter["col"] -= 1
+        elif insert_col_at is not None and saved_filter["col"] >= insert_col_at:
+            saved_filter["col"] += 1
+    if sheet.get("print_area"):
+        start, _, end = sheet["print_area"].partition(":")
+        a = moved(*parse_ref(start))
+        b = moved(*parse_ref(end or start))
+        if a is None and b is None:
+            sheet["print_area"] = None
+        else:
+            r1, c1 = parse_ref(start)
+            r2, c2 = parse_ref(end or start)
+            rows_kept = [r for r in (a[0] if a else None,
+                                     b[0] if b else None) if r is not None]
+            cols_kept = [c for c in (a[1] if a else None,
+                                     b[1] if b else None) if c is not None]
+            if delete_row_at is not None and r1 < delete_row_at < r2:
+                rows_kept = [r1, r2 - 1]
+            if delete_col_at is not None and c1 < delete_col_at < c2:
+                cols_kept = [c1, c2 - 1]
+            sheet["print_area"] = (
+                f"{make_ref(min(rows_kept), min(cols_kept))}:"
+                f"{make_ref(max(rows_kept), max(cols_kept))}")
     if insert_row_at and insert_row_at <= sheet.get("freeze_rows", 0):
         sheet["freeze_rows"] += 1
     if insert_col_at and insert_col_at <= sheet.get("freeze_cols", 0):
@@ -1066,16 +1125,31 @@ def fill_range(wb: dict, sheet_idx: int, source_ref: str, target_range: str) -> 
     return normalize_workbook(wb)
 
 
-# ------------------------------------------------------ charts/sort (P11)
-def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
-    """Labels + numbers a chart draws, read live from its range.
+# --------------------------------------------------- charts/sort (P11/P12)
+def _chart_heading(values: dict, row: int, cols, multi: bool) -> bool:
+    """Is the range's first row a heading row? Multi: at least one
+    named (non-numeric, non-blank) series cell. Single: the number
+    cell is not a number (the pre-P12 rule)."""
+    first = [values.get(make_ref(row, c)) for c in cols]
+    if multi:
+        return any(not _plottable(v) and _to_text(v) for v in first)
+    return not _plottable(first[0])
 
-    Two or more columns: first column is the labels, last column the
-    numbers (so a whole marks table charts its Total column; a
-    non-numeric first number cell is a heading and is skipped, and
-    becomes the title when the chart has none). One column: the numbers
-    themselves, labelled 1, 2, 3… Non-numeric values are dropped with
-    their label, never plotted as zero. At most MAX_CHART_POINTS.
+
+def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
+    """Labels + series a chart draws, read live from its range.
+
+    Single-series (the pre-P12 meaning, kept for saved charts and for
+    pie): first column is the labels, last column the numbers — so a
+    whole marks table charts its Total column. Multi-series bar/line
+    ("multi": true, P12): every column after the labels is its own
+    named series (at most MAX_CHART_SERIES), aligned to the labels;
+    a missing/text cell is a gap (None), never plotted as zero, and a
+    row stays while any series has a number in it. A heading row (a
+    non-numeric series cell in the first row) names the series, and
+    names a single-series chart when it has no title. One column: the
+    numbers themselves, labelled 1, 2, 3… At most MAX_CHART_POINTS.
+    "values" mirrors the first series for older readers.
     """
     wb = normalize_workbook(wb)
     _sheet_at(wb, sheet_idx)  # validates the index
@@ -1087,28 +1161,37 @@ def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
     r2, c2 = parse_ref(end)
     values = evaluate_workbook(wb)[sheet_idx]
     title = str(chart.get("title") or "")
+    multi = chart.get("multi") is True and chart["kind"] != "pie" and c2 > c1
+    series_cols = (list(range(c1 + 1, min(c2, c1 + MAX_CHART_SERIES) + 1))
+                   if multi else [c2])
+    first = [values.get(make_ref(r1, c)) for c in series_cols]
+    heading = _chart_heading(values, r1, series_cols, multi)
+    names = []
+    for i, col in enumerate(series_cols):
+        name = _to_text(values.get(make_ref(r1, col))) if heading else ""
+        names.append(name or (f"Series {i + 1}" if multi else title or "Chart"))
+    if not multi and heading and not title:
+        title = _to_text(first[0]) or _to_text(values.get(make_ref(r1, c1)))
+        names = [title or "Chart"]
     labels: list[str] = []
-    numbers: list[float] = []
-    for row in range(r1, r2 + 1):
-        if c2 > c1:
-            label = _to_text(values.get(make_ref(row, c1)))
-            value = values.get(make_ref(row, c2))
-        else:
-            label, value = str(row - r1 + 1), values.get(make_ref(row, c1))
-        if row == r1 and not (isinstance(value, (int, float))
-                              and not isinstance(value, bool)):
-            # Heading row: "Item | Amount" — name the chart after it.
-            if not title:
-                title = _to_text(value) or label
+    series_values: list[list] = [[] for _ in series_cols]
+    for row in range(r1 + (1 if heading else 0), r2 + 1):
+        row_values = [values.get(make_ref(row, c)) for c in series_cols]
+        if not any(_plottable(v) for v in row_values):
             continue
-        if _plottable(value):
-            labels.append(label or str(len(labels) + 1))
-            numbers.append(value)
-        if len(numbers) >= MAX_CHART_POINTS:
+        label = (_to_text(values.get(make_ref(row, c1))) if c2 > c1
+                 else str(row - r1 + 1))
+        labels.append(label or str(len(labels) + 1))
+        for bucket, value in zip(series_values, row_values, strict=True):
+            bucket.append(value if _plottable(value) else None)
+        if len(labels) >= MAX_CHART_POINTS:
             break
+    series = [{"name": name, "values": vals}
+              for name, vals in zip(names, series_values, strict=True)]
     return {"id": chart.get("id", ""), "kind": chart["kind"],
-            "title": title or "Chart", "range": rng,
-            "labels": labels, "values": numbers}
+            "title": title or "Chart", "range": rng, "multi": multi,
+            "labels": labels, "values": series[0]["values"],
+            "series": series}
 
 
 def _plottable(value) -> bool:
@@ -1299,7 +1382,10 @@ def spreadsheet_template(name: str) -> dict:
             {"A": 200, "B": 100, "C": 100, "D": 100, "E": 100,
              "F": 100, "G": 130},
             charts=[{"id": "marks-chart", "kind": "bar",
-                     "title": "Total marks", "range": "A1:E11"}])
+                     "title": "Total marks", "range": "A1:E11"},
+                    {"id": "marks-subjects", "kind": "bar",
+                     "title": "Subject marks", "range": "A1:D11",
+                     "multi": True}])
     if name == "inventory":
         rows = [["Item", "Quantity", "Price each (₹)", "Value (₹)",
                  "Stock note"]]
@@ -1454,32 +1540,57 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915 — cells, freeze, print se
         for cell in ws[1]:
             if cell.value not in (None, ""):
                 cell.font = Font(bold=True)
-        # Charts become real Excel charts over the same cells, anchored
-        # below the data so they never cover it.
         max_row = max((parse_ref(r)[0] for r in sheet["cells"]), default=1)
+        max_col = max((parse_ref(r)[1] for r in sheet["cells"]), default=1)
+        if sheet.get("print_area"):
+            ws.print_area = sheet["print_area"]
+        if sheet.get("filter"):
+            # Real Excel auto-filter: "contains" on the saved column,
+            # over the used range. Excel hides the same rows Sangam
+            # hides in the grid and in print.
+            from openpyxl.worksheet.filters import (  # noqa: PLC0415
+                CustomFilter,
+                CustomFilters,
+                FilterColumn,
+            )
+            ws.auto_filter.ref = f"A1:{make_ref(max_row, max_col)}"
+            ws.auto_filter.filterColumn.append(FilterColumn(
+                colId=sheet["filter"]["col"] - 1,
+                # Excel spells "contains" as equal with *wildcards*.
+                customFilters=CustomFilters(customFilter=[CustomFilter(
+                    operator="equal",
+                    val=f"*{xml_safe(sheet['filter']['text'])}*")])))
+        # Charts become real Excel charts over the same cells, anchored
+        # below the data so they never cover it. A multi chart exports
+        # every series column with a legend; single/pie as before.
         for n, chart in enumerate(sheet["charts"]):
             data_info = chart_data(wb, sheet_idx, chart)
-            if not data_info["values"]:
+            if not data_info["labels"]:
                 continue
             start, _, end = chart["range"].partition(":")
             r1, c1 = parse_ref(start)
             r2, c2 = parse_ref(end)
-            first_value = values_all[sheet_idx].get(make_ref(r1, c2))
-            heading = not (isinstance(first_value, (int, float))
-                           and not isinstance(first_value, bool))
+            multi = data_info["multi"]
+            first_col = c1 + 1 if multi else c2
+            last_col = min(c2, c1 + MAX_CHART_SERIES) if multi else c2
+            heading = _chart_heading(values_all[sheet_idx], r1,
+                                     range(first_col, last_col + 1), multi)
             cls = {"bar": BarChart, "line": LineChart,
                    "pie": PieChart}[chart["kind"]]
             xl_chart = cls()
             xl_chart.title = xml_safe(data_info["title"])[:255]
             xl_chart.style = 2
-            data = Reference(ws, min_col=c2, min_row=r1, max_row=r2)
+            data = Reference(ws, min_col=first_col, max_col=last_col,
+                             min_row=r1, max_row=r2)
             xl_chart.add_data(data, titles_from_data=heading)
             if c2 > c1:
                 cats = Reference(ws, min_col=c1,
                                  min_row=r1 + (1 if heading else 0),
                                  max_row=r2)
                 xl_chart.set_categories(cats)
-            if chart["kind"] != "pie":
+            if multi:
+                xl_chart.legend.position = "b"
+            elif chart["kind"] != "pie":
                 xl_chart.legend = None
             ws.add_chart(xl_chart, f"A{max_row + 2 + n * 16}")
     buf = io.BytesIO()
@@ -1525,7 +1636,6 @@ def _chart_from_xlsx(raw, number: int) -> dict | None:
             "PieChart": "pie"}.get(type(raw).__name__)
     if kind is None or not getattr(raw, "series", None):
         return None
-    series = raw.series[0]
 
     def ref_of(obj):
         formula = getattr(getattr(obj, "numRef", None), "f", None) \
@@ -1536,28 +1646,74 @@ def _chart_from_xlsx(raw, number: int) -> dict | None:
         tail = str(formula).rsplit("!", 1)[-1].replace("$", "")
         return _clean_range(tail)
 
-    values_ref = ref_of(getattr(series, "val", None))
-    cats_ref = ref_of(getattr(getattr(series, "cat", None), "numRef", None)
-                      or getattr(getattr(series, "cat", None), "strRef", None)
-                      or getattr(series, "cat", None))
-    if values_ref is None:
+    # Every series, not just the first (P12): a multi-series Excel
+    # chart comes back as a multi chart over labels + all its columns.
+    parsed = []
+    for series in raw.series[:MAX_CHART_SERIES]:
+        values_ref = ref_of(getattr(series, "val", None))
+        if values_ref is None:
+            continue
+        cats_ref = ref_of(
+            getattr(getattr(series, "cat", None), "numRef", None)
+            or getattr(getattr(series, "cat", None), "strRef", None)
+            or getattr(series, "cat", None))
+        # The series title usually points at the heading cell just
+        # above the values; when it does, the heading row rejoins the
+        # range (best-effort improvement over P11, which lost it).
+        title_ref = ref_of(getattr(getattr(series, "title", None),
+                                   "strRef", None)
+                           or getattr(series, "title", None))
+        parsed.append((values_ref, cats_ref, title_ref))
+    if not parsed:
         return None
-    if cats_ref:
-        a, _, b = cats_ref.partition(":")
-        _, c1 = parse_ref(a)
-        r1, _ = parse_ref(a)
-        r2, c2 = parse_ref(values_ref.partition(":")[2] or values_ref)
-        rng = f"{make_ref(r1, c1)}:{make_ref(r2, c2)}"
-    else:
-        rng = values_ref
+    rows, cols = [], []
+    for values_ref, cats_ref, title_ref in parsed:
+        for ref in (values_ref, cats_ref):
+            if ref:
+                a, _, b = ref.partition(":")
+                rows += [parse_ref(a)[0], parse_ref(b or a)[0]]
+                cols += [parse_ref(a)[1], parse_ref(b or a)[1]]
+        if title_ref:
+            t_row, t_col = parse_ref(title_ref.partition(":")[0])
+            v_row = parse_ref(values_ref.partition(":")[0])[0]
+            if t_row == v_row - 1:
+                rows.append(t_row)
+                cols.append(t_col)
+    rng = (f"{make_ref(min(rows), min(cols))}:"
+           f"{make_ref(max(rows), max(cols))}")
     title = ""
     raw_title = getattr(raw, "title", None)
     try:
         title = raw_title.tx.rich.p[0].r[0].t or ""
     except (AttributeError, IndexError, TypeError):
         title = str(raw_title) if isinstance(raw_title, str) else ""
-    return {"id": f"chart{number}", "kind": kind,
-            "title": str(title)[:80], "range": rng}
+    chart = {"id": f"chart{number}", "kind": kind,
+             "title": str(title)[:80], "range": rng}
+    if len(parsed) > 1 and kind != "pie":
+        chart["multi"] = True
+    return chart
+
+
+def _filter_from_xlsx(ws) -> dict | None:
+    """Best-effort saved filter from an Excel auto-filter: the first
+    "contains" custom filter, else the first exact value (shown as a
+    contains filter — close, and the user can clear it in one click)."""
+    auto = getattr(ws, "auto_filter", None)
+    for column in getattr(auto, "filterColumn", None) or []:
+        custom = getattr(getattr(column, "customFilters", None),
+                         "customFilter", None) or []
+        for item in custom:
+            val = str(getattr(item, "val", "") or "")
+            if getattr(item, "operator", "") == "equal" \
+                    and len(val) > 2 and val.startswith("*") \
+                    and val.endswith("*"):
+                return _clean_filter({"col": column.colId + 1,
+                                      "text": val[1:-1]})
+        exact = getattr(getattr(column, "filters", None), "filter", None)
+        if exact:
+            return _clean_filter({"col": column.colId + 1,
+                                  "text": str(exact[0]).strip("*")})
+    return None
 
 
 def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch per Excel cell type
@@ -1637,12 +1793,18 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
             with contextlib.suppress(SpreadsheetError):
                 fr, fc = parse_ref(str(ws.freeze_panes))
                 freeze_rows, freeze_cols = fr - 1, fc - 1
+        print_area = None
+        if getattr(ws, "print_area", None):
+            tail = str(ws.print_area).rsplit("!", 1)[-1].replace("$", "")
+            print_area = _clean_range(tail.split(",")[0])
         sheet.update({"cells": cells, "col_widths": widths,
                       "rows": max(DEFAULT_ROWS, ws.max_row or 0),
                       "cols": max(DEFAULT_COLS, ws.max_column or 0),
                       "freeze_rows": freeze_rows,
                       "freeze_cols": freeze_cols,
-                      "charts": _charts_from_xlsx(ws)})
+                      "charts": _charts_from_xlsx(ws),
+                      "filter": _filter_from_xlsx(ws),
+                      "print_area": print_area})
         sheets.append(sheet)
     if not sheets:
         raise SpreadsheetError("That Excel file has no sheets.")

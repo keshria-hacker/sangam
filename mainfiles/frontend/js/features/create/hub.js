@@ -618,6 +618,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <button type="button" class="btn-secondary btn-sm" data-doc-insert="bold">Bold</button>
           <button type="button" class="btn-secondary btn-sm" data-doc-insert="list">List</button>
           <button type="button" class="btn-secondary btn-sm" data-doc-insert="table">Insert table</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-outline aria-expanded="false">Contents</button>
           <span class="slide-toolbar-sep" aria-hidden="true"></span>
           <label class="settings-hint">Page
             <select class="provider-key-input" data-page-size aria-label="Page size">
@@ -629,6 +630,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             </select></label>
           <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
         </div>` : ''}
+        ${['doc', 'spec'].includes(a.type)
+          ? '<nav class="create-doc-outline" data-doc-outline-nav hidden aria-label="Document contents"></nav>' : ''}
         ${a.type === 'sheet' ? `
         <div id="ceSheetGrid" class="create-sheet-grid-host"></div>
         <textarea id="ceContent" hidden spellcheck="false"
@@ -802,6 +805,35 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         markDirty();
         doPreview();
         textarea.focus();
+      });
+    });
+    // P12-OFFICE Contents: jump to any heading in a long document.
+    // Rebuilt from the current text each time it opens — no AI, no
+    // saved state to go stale.
+    wrap.querySelector('[data-doc-outline]')?.addEventListener('click', (event) => {
+      const nav = wrap.querySelector('[data-doc-outline-nav]');
+      if (!nav) return;
+      const opening = nav.hidden;
+      nav.hidden = !opening;
+      event.currentTarget.setAttribute('aria-expanded', String(opening));
+      if (!opening) return;
+      const headings = [];
+      let offset = 0;
+      textarea.value.split('\n').forEach((line) => {
+        const m = /^(#{1,6})\s+(.*)$/.exec(line.trim());
+        if (m) headings.push({ level: m[1].length, text: m[2], offset });
+        offset += line.length + 1;
+      });
+      nav.innerHTML = headings.length
+        ? headings.map((h, i) => `<button type="button" class="create-doc-outline-item"
+            data-outline-jump="${i}" style="padding-left:${(h.level - 1) * 14 + 8}px">${escapeHtml(h.text)}</button>`).join('')
+        : '<p class="settings-hint">No headings yet — use the Heading button to add one, then Contents will list it here.</p>';
+      nav.querySelectorAll('[data-outline-jump]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const h = headings[Number(btn.dataset.outlineJump)];
+          textarea.focus();
+          textarea.setSelectionRange(h.offset, h.offset);
+        });
       });
     });
     wrap.querySelector('[data-doc-print]')?.addEventListener('click', () => {

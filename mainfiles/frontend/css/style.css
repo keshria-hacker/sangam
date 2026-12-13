@@ -4150,7 +4150,16 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .revision-diff pre{margin:var(--space-4) 0 0; max-block-size:24rem; min-inline-size:0; overflow:auto; padding:var(--space-4); background:var(--surface);}
 .create-ed-title{flex:1; font-size:var(--text-base); font-weight:600;}
 .create-ver-wrap{position:relative;}
-.create-ed-tools{display:flex; gap:var(--space-6); align-items:center;}
+.create-ed-tools{display:flex; flex-wrap:wrap; gap:var(--space-6); align-items:center;}
+/* P12-OFFICE document Contents: a calm paper list of headings. */
+.create-doc-outline{display:flex; flex-direction:column; align-items:stretch; gap:var(--space-1);
+  background:var(--surface-raised); border:1px solid var(--border-soft);
+  border-radius:var(--radius-10); padding:var(--space-4);}
+.create-doc-outline[hidden]{display:none;}
+.create-doc-outline-item{text-align:left; background:none; border:none; cursor:pointer;
+  color:var(--text-primary); font-size:var(--text-sm); padding-top:var(--space-2);
+  padding-bottom:var(--space-2); border-radius:var(--radius-sm);}
+.create-doc-outline-item:hover{background:var(--bg-elevated);}
 .create-ver-banner{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-5); background:var(--bg-elevated);
   border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-size:var(--text-meta);}
 .create-ed-split{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-6); min-height:420px;}
