@@ -214,10 +214,13 @@ async def export_diagram_svg_endpoint(payload: DiagramExportIrIn, user=Depends(g
     """P3-10 — standalone SVG: styles embedded as concrete attribute
     values, no external references. The diagram must validate first."""
     diagram = _validated_export_diagram(payload)
+    try:
+        svg = export_standalone_svg(
+            diagram, payload.nodes, accent=payload.accent or ACCENT_DEFAULT)
+    except ValueError as exc:  # P12-STRESS: oversized diagram/canvas
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return Response(
-        content=export_standalone_svg(
-            diagram, payload.nodes, accent=payload.accent or ACCENT_DEFAULT
-        ),
+        content=svg,
         media_type="image/svg+xml",
         headers={"Content-Disposition": 'attachment; filename="diagram.svg"'},
     )
@@ -229,8 +232,13 @@ async def export_diagram_png_endpoint(payload: DiagramExportIrIn, user=Depends(g
     (declared dependency; works offline, no system rasteriser). The
     diagram must validate first."""
     diagram = _validated_export_diagram(payload)
+    try:
+        png = render_png_2x(diagram, payload.nodes,
+                            accent=payload.accent or ACCENT_DEFAULT)
+    except ValueError as exc:  # P12-STRESS: oversized diagram/canvas
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return Response(
-        content=render_png_2x(diagram, payload.nodes, accent=payload.accent or ACCENT_DEFAULT),
+        content=png,
         media_type="image/png",
         headers={"Content-Disposition": 'attachment; filename="diagram.png"'},
     )

@@ -22,6 +22,7 @@ Nothing here calls an LLM; it only turns files into text.
 # stay plain function-local imports. Precedent:
 # document_capability.py:140 already imports docx function-level.
 import importlib
+import zipfile
 from pathlib import Path
 
 # name -> (module, attribute); attribute None means the module itself.
@@ -109,6 +110,48 @@ MAX_OCR_PAGES = 10
 # Maximum file size to attempt OCR on (MB) — prevents OOM on huge scans
 MAX_OCR_FILE_SIZE_MB = 50
 
+# P12-STRESS: extraction bounds. Uploads cap at 25 MB on the wire, but
+# Office files are zip archives — a 1 MB .docx can declare gigabytes of
+# XML — and extracted text is stored in the DB and chunked/embedded for
+# RAG, so unbounded extraction is a weak-laptop hang/OOM and a huge DB
+# row. Past these bounds extraction refuses (zip bombs) or truncates
+# with an honest note in the text itself, never silently.
+MAX_EXTRACTED_CHARS = 2_000_000
+MAX_ZIP_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
+MAX_ZIP_MEMBERS = 2000
+MAX_PDF_PAGES = 1000
+MAX_XLSX_SHEETS = 50
+MAX_XLSX_COLS = 256
+MAX_OCR_PIXELS = 64_000_000
+_TRUNCATED_NOTE = ("\n\n[Extracted text truncated at "
+                   f"{MAX_EXTRACTED_CHARS:,} characters — the rest of the "
+                   "file was not indexed. Split the file to index it all.]")
+
+
+def _cap_text(text: str) -> str:
+    if len(text) <= MAX_EXTRACTED_CHARS:
+        return text
+    return text[:MAX_EXTRACTED_CHARS] + _TRUNCATED_NOTE
+
+
+def _zip_guard(path: Path, extension: str) -> str | None:
+    """Refusal message when a zip-based Office file declares more
+    uncompressed data than the budget, checked from the central
+    directory before any member is inflated."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+    except (OSError, zipfile.BadZipFile):
+        return None  # the format parser reports the corruption itself
+    total = sum(info.file_size for info in infos)
+    if len(infos) > MAX_ZIP_MEMBERS or total > MAX_ZIP_UNCOMPRESSED_BYTES:
+        return (f"[This {extension} file is too large to extract safely: "
+                f"it expands to {total / (1024 * 1024):.0f} MB across "
+                f"{len(infos):,} parts (limit "
+                f"{MAX_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024)} MB / "
+                f"{MAX_ZIP_MEMBERS:,} parts). Split it and try again.]")
+    return None
+
 
 def extract_text(path: Path, extension: str) -> str:
     """Dispatches to the right extractor for `extension`.
@@ -118,18 +161,22 @@ def extract_text(path: Path, extension: str) -> str:
     extension = extension.lower().lstrip(".")
 
     try:
+        if extension in ("docx", "pptx", "xlsx"):
+            refusal = _zip_guard(path, extension)
+            if refusal:
+                return refusal
         if extension in PLAIN_TEXT_EXTENSIONS:
             return _extract_plain_text(path)
         if extension == "pdf":
-            return _extract_pdf(path)
+            return _cap_text(_extract_pdf(path))
         if extension == "docx":
-            return _extract_docx(path)
+            return _cap_text(_extract_docx(path))
         if extension == "csv":
-            return _extract_csv(path)
+            return _cap_text(_extract_csv(path))
         if extension == "xlsx":
-            return _extract_xlsx(path)
+            return _cap_text(_extract_xlsx(path))
         if extension == "pptx":
-            return _extract_pptx(path)
+            return _cap_text(_extract_pptx(path))
         if extension in IMAGE_EXTENSIONS:
             return _extract_image_ocr(path)
     except Exception as exc:  # noqa: BLE001 — surfaced to the caller as empty text + logged
@@ -139,7 +186,10 @@ def extract_text(path: Path, extension: str) -> str:
 
 
 def _extract_plain_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8", errors="ignore")
+    # Bounded read: a multi-GB text file on disk (kb_sync) must not be
+    # loaded whole just to keep the first MAX_EXTRACTED_CHARS.
+    with path.open(encoding="utf-8", errors="ignore") as fh:
+        return _cap_text(fh.read(MAX_EXTRACTED_CHARS + 1))
 
 
 def _extract_pdf(path: Path) -> str:
@@ -155,8 +205,19 @@ def _extract_pdf(path: Path) -> str:
 
     try:
         reader = reader_cls(str(path))
-        text_pages = [page.extract_text() or "" for page in reader.pages]
+        pages = reader.pages
+        text_pages = []
+        total = 0
+        for page in pages[:MAX_PDF_PAGES]:
+            text = page.extract_text() or ""
+            text_pages.append(text)
+            total += len(text)
+            if total > MAX_EXTRACTED_CHARS:
+                break
         extracted = "\n\n".join(text_pages)
+        if len(pages) > MAX_PDF_PAGES:
+            extracted += (f"\n\n[PDF has {len(pages):,} pages; only the "
+                          f"first {MAX_PDF_PAGES:,} were extracted.]")
 
         # If the extracted text is nearly empty, the PDF is likely scanned — try OCR
         if len(extracted.strip()) < 100 and _ocr_available():
@@ -236,13 +297,23 @@ def _extract_docx(path: Path) -> str:
         return f"[Could not extract text from this DOCX file: {exc}]"
     try:
         doc = doc_cls(str(path))
-        texts = [p.text for p in doc.paragraphs if p.text]
+        texts: list[str] = []
+        total = 0
+        for paragraph in doc.paragraphs:
+            if paragraph.text:
+                texts.append(paragraph.text)
+                total += len(paragraph.text)
+                if total > MAX_EXTRACTED_CHARS:
+                    return "\n".join(texts)
         # Also extract text from tables
         for table in doc.tables:
             for row in table.rows:
                 for cell in row.cells:
                     if cell.text:
                         texts.append(cell.text)
+                        total += len(cell.text)
+                        if total > MAX_EXTRACTED_CHARS:
+                            return "\n".join(texts)
         return "\n".join(texts)
     except Exception as exc:  # noqa: BLE001
         # surfaced to caller
@@ -279,10 +350,18 @@ def _extract_xlsx(path: Path) -> str:
     try:
         wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
         chunks = []
-        for sheet in wb.worksheets:
+        sheets = wb.worksheets
+        for sheet in sheets[:MAX_XLSX_SHEETS]:
             chunks.append(f"# Sheet: {sheet.title}")
-            for row in sheet.iter_rows(values_only=True, max_row=200):
+            for row in sheet.iter_rows(values_only=True, max_row=200,
+                                       max_col=MAX_XLSX_COLS):
                 chunks.append(", ".join("" if v is None else str(v) for v in row))
+            if (sheet.max_column or 0) > MAX_XLSX_COLS:
+                chunks.append(f"[Sheet has {sheet.max_column:,} columns; "
+                              f"only the first {MAX_XLSX_COLS} were extracted.]")
+        if len(sheets) > MAX_XLSX_SHEETS:
+            chunks.append(f"[Workbook has {len(sheets):,} sheets; only "
+                          f"the first {MAX_XLSX_SHEETS} were extracted.]")
         return "\n".join(chunks)
     except Exception as exc:  # noqa: BLE001
         return f"[Could not extract text from this XLSX file: {exc}]"
@@ -299,11 +378,15 @@ def _extract_pptx(path: Path) -> str:
     try:
         prs = prs_cls(str(path))
         chunks = []
+        total = 0
         for i, slide in enumerate(prs.slides, start=1):
             chunks.append(f"# Slide {i}")
             for shape in slide.shapes:
                 if shape.has_text_frame:
                     chunks.append(shape.text_frame.text)
+                    total += len(shape.text_frame.text)
+                    if total > MAX_EXTRACTED_CHARS:
+                        return "\n".join(chunks)
         return "\n".join(chunks)
     except Exception as exc:  # noqa: BLE001
         return f"[Could not extract text from this PPTX file: {exc}]"
@@ -318,7 +401,7 @@ def _extract_image_ocr(path: Path) -> str:
     # __getattr__ (patchable); resolve them up front so a failed import
     # degrades gracefully.
     try:
-        tesseract, image_cls = _lazy("pytesseract"), _lazy("Image")
+        image_cls = _lazy("Image")
     except ImportError as exc:
         return f"[Could not extract text from this image: {exc}]"
 
@@ -329,6 +412,18 @@ def _extract_image_ocr(path: Path) -> str:
             return f"[Image too large for OCR ({size_mb:.1f} MB > {MAX_OCR_FILE_SIZE_MB} MB limit)]"
 
         image = image_cls.open(path)
+        size = image.size
+        pixels = (size[0] * size[1]
+                  if isinstance(size, tuple) and len(size) == 2
+                  and all(isinstance(v, int) for v in size) else 0)
+        if pixels > MAX_OCR_PIXELS:
+            return (f"[Image too large for OCR ({image.size[0]:,}x"
+                    f"{image.size[1]:,} = {pixels / 1_000_000:.0f} MP > "
+                    f"{MAX_OCR_PIXELS // 1_000_000} MP limit)]")
+        try:
+            tesseract = _lazy("pytesseract")
+        except ImportError as exc:
+            return f"[Could not extract text from this image: {exc}]"
         # Convert to RGB if needed (e.g., RGBA, P mode)
         if image.mode not in ("RGB", "L"):
             image = image.convert("RGB")
@@ -338,6 +433,9 @@ def _extract_image_ocr(path: Path) -> str:
             return "[No text detected in image]"
         return f"[OCR extracted from image]\n\n{text}"
     except Exception as exc:  # noqa: BLE001
+        if "decompression bomb" in str(exc).lower():
+            return ("[Image too large for OCR (declared pixels exceed "
+                    f"the {MAX_OCR_PIXELS // 1_000_000} MP limit)]")
         return f"[Could not extract text from this image: {exc}]"
 
 

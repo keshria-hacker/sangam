@@ -146,6 +146,21 @@ def _expiry(hours: int) -> datetime | None:
     return None if hours == 0 else _now() + timedelta(hours=hours)
 
 
+
+def _safe_max_steps(value) -> int:
+    try:
+        return max(1, min(int(value or 8), 25))
+    except (TypeError, ValueError, OverflowError):
+        return 8
+
+
+def _safe_cost(value) -> float:
+    try:
+        cost = float(value or 0.0)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return max(0.0, min(cost, 100.0)) if cost == cost else 0.0
+
 @router.post("/distribution/pages", status_code=201)
 async def publish_page(payload: PublishIn, request: Request,
                        db: AsyncSession = Depends(get_db),
@@ -869,11 +884,13 @@ async def import_package(payload: PackageImportIn,
                     model_id=(str(item["model_id"])[:128]
                               if item.get("model_id") else None),
                     tool_names=json.dumps(tools),
-                    max_steps=max(1, min(int(item.get("max_steps") or 8), 25)),
+                    # P12-STRESS: int(inf) OverflowErrors; NaN cost is
+                    # not a budget. Both degrade like the agent bundle.
+                    max_steps=_safe_max_steps(item.get("max_steps")),
                     # A shared file must not smuggle automatic approval
                     # or MCP exposure (D-P714-4).
                     approval_policy="default", mcp_enabled=False,
-                    cost_budget=max(0.0, min(float(item.get("cost_budget") or 0.0), 100.0)))
+                    cost_budget=_safe_cost(item.get("cost_budget")))
                 db.add(agent)
                 await db.flush()
                 created.append({"kind": "agent", "id": agent.id, "name": name,
@@ -930,25 +947,45 @@ async def import_package(payload: PackageImportIn,
                     db.add(notebook)
                     await db.flush()
                     note_count = 0
-                    for raw_note in (item.get("notes") or [])[:200]:
+                    # P12-STRESS: dropped notes/sources are reported in
+                    # `skipped`, never silently truncated away.
+                    raw_notes = item.get("notes") or []
+                    if not isinstance(raw_notes, list):
+                        raw_notes = []
+                    dropped_notes = max(0, len(raw_notes) - 200)
+                    for raw_note in raw_notes[:200]:
                         if not isinstance(raw_note, dict):
+                            dropped_notes += 1
                             continue
                         note_title = str(raw_note.get("title") or "").strip()[:200]
                         note_content = str(raw_note.get("content") or "")
                         if not note_title or len(note_content) > 500_000:
+                            dropped_notes += 1
                             continue
                         db.add(NotebookNote(
                             id=f"nbn-{uuid.uuid4().hex[:12]}",
                             notebook_id=notebook.id, user_id=user.id,
                             title=note_title, content=note_content))
                         note_count += 1
+                    if dropped_notes:
+                        skipped.append({
+                            "index": index, "kind": "notebook-notes",
+                            "reason": f"{dropped_notes} note(s) were not "
+                                      "imported (over the 200-note cap, "
+                                      "untitled, or over 500k chars)"})
                     source_count = 0
-                    for raw_source in (item.get("sources") or [])[:200]:
+                    raw_sources = item.get("sources") or []
+                    if not isinstance(raw_sources, list):
+                        raw_sources = []
+                    dropped_sources = max(0, len(raw_sources) - 200)
+                    for raw_source in raw_sources[:200]:
                         if not isinstance(raw_source, dict) \
                                 or raw_source.get("kind") != "url":
+                            dropped_sources += 1
                             continue
                         ref = str(raw_source.get("ref") or "").strip()[:512]
                         if not ref.startswith(("http://", "https://")):
+                            dropped_sources += 1
                             continue
                         mode = str(raw_source.get("context_mode") or "full")
                         if mode not in ("full", "summary", "excluded"):
@@ -966,12 +1003,18 @@ async def import_package(payload: PackageImportIn,
                             source.ingest_status = status
                             source.ingest_error = error or ""
                         source_count += 1
+                    if dropped_sources:
+                        skipped.append({
+                            "index": index, "kind": "notebook-sources",
+                            "reason": f"{dropped_sources} source(s) were "
+                                      "not imported (over the 200-source "
+                                      "cap or not an http(s) URL)"})
                     created.append({"kind": "notebook", "id": notebook.id,
                                     "name": name, "notes": note_count,
                                     "sources": source_count})
             else:
                 raise ValueError(f"unknown item kind: {kind!r}")
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, OverflowError) as exc:
             skipped.append({"index": index, "kind": kind, "reason": str(exc)})
     if not created:
         await db.rollback()

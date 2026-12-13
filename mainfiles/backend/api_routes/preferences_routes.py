@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 
 from fastapi import Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -360,28 +361,86 @@ async def export_my_data(db: AsyncSession = Depends(get_db),
     profile, and own chats+messages. Never the raw database file —
     that would carry other accounts and encrypted provider keys."""
     blob = await _settings(db, current_user.id)
-    chats = list(await db.scalars(select(Chat).where(
-        Chat.owner_id == current_user.id).order_by(Chat.created_at)))
-    out_chats = []
-    for chat in chats:
-        messages = list(await db.scalars(select(Message).where(
-            Message.chat_id == chat.id).order_by(Message.created_at, Message.id)))
-        out_chats.append({
-            "id": chat.id, "title": chat.title, "model": chat.model,
-            "group_name": chat.group_name,
-            "messages": [{"role": m.role, "content": m.content,
-                          "created_at": str(m.created_at)} for m in messages]})
-    payload = {
+    # P12-STRESS: long histories (10k+ chats/messages) used to load
+    # every message into memory with one query per chat. Chat metadata
+    # is listed once; messages stream from ONE joined query and the
+    # JSON body is emitted in chunks, same shape as before.
+    chats = list(await db.execute(select(
+        Chat.id, Chat.title, Chat.model, Chat.group_name).where(
+        Chat.owner_id == current_user.id).order_by(Chat.created_at, Chat.id)))
+    head = {
         "format": "sangam-my-data", "version": 1,
         "exported_at": datetime.now(UTC).isoformat(),
         "username": current_user.username,
         "settings": scrub_settings_for_export(blob),
-        "chats": out_chats,
-        "note": "Provider keys and passwords are never included. "
-                "Import restores settings/personalization; chats import "
-                "through the chat import route.",
     }
-    return JSONResponse(payload, headers={
+    note = ("Provider keys and passwords are never included. "
+            "Import restores settings/personalization; chats import "
+            "through the chat import route.")
+    rows = await db.stream(select(
+        Message.chat_id, Message.role, Message.content, Message.created_at,
+    ).join(Chat, Chat.id == Message.chat_id).where(
+        Chat.owner_id == current_user.id,
+    ).order_by(Chat.created_at, Chat.id, Message.created_at, Message.id,
+               ).execution_options(yield_per=200))
+
+    async def body():
+        chunk = bytearray(
+            (json.dumps(head, ensure_ascii=False)[:-1] + ',"chats":['
+             ).encode("utf-8"))
+        pending = iter(chats)
+        current = next(pending, None)
+        open_chat = False
+        first_message = True
+
+        def open_next(chat_row):
+            meta = {"id": chat_row.id, "title": chat_row.title,
+                    "model": chat_row.model,
+                    "group_name": chat_row.group_name}
+            return (json.dumps(meta, ensure_ascii=False)[:-1]
+                    + ',"messages":[').encode("utf-8")
+
+        async for row in rows:
+            while current is not None and current.id != row.chat_id:
+                if open_chat:
+                    chunk.extend(b"]},")
+                    open_chat = False
+                else:
+                    chunk.extend(open_next(current))
+                    chunk.extend(b"]},")
+                current = next(pending, None)
+            if current is None:
+                break
+            if not open_chat:
+                chunk.extend(open_next(current))
+                open_chat = True
+                first_message = True
+            if not first_message:
+                chunk.extend(b",")
+            first_message = False
+            chunk.extend(json.dumps(
+                {"role": row.role, "content": row.content,
+                 "created_at": str(row.created_at)},
+                ensure_ascii=False).encode("utf-8"))
+            if len(chunk) >= 64 * 1024:
+                yield bytes(chunk)
+                chunk.clear()
+        while current is not None:
+            if open_chat:
+                chunk.extend(b"]},")
+                open_chat = False
+            else:
+                chunk.extend(open_next(current))
+                chunk.extend(b"]},")
+            current = next(pending, None)
+        if chunk.endswith(b","):
+            del chunk[-1:]
+        chunk.extend(b'],"note":')
+        chunk.extend(json.dumps(note).encode("utf-8"))
+        chunk.extend(b"}")
+        yield bytes(chunk)
+
+    return StreamingResponse(body(), media_type="application/json", headers={
         "Content-Disposition": 'attachment; filename="sangam-my-data.json"'})
 
 
@@ -398,6 +457,28 @@ async def import_my_data(payload: DataImportIn,
     async with settings_write_lock(current_user.id):
         """Restore allowlisted settings only; anything else is reported,
         not silently applied. CSS is re-sanitized on the way in."""
+        # P12-STRESS: importable non-schema keys (accountSystemPrompt,
+        # userVariables, pinnedModels...) bypass validate_settings, so
+        # an imported file could park megabytes in the settings blob
+        # that every settings read then carries. Bound keys + sizes.
+        if len(payload.settings) > 200:
+            raise HTTPException(
+                status_code=422,
+                detail="Settings import has too many keys (over 200).")
+        total_chars = 0
+        for key, value in payload.settings.items():
+            try:
+                size = len(json.dumps(value))
+            except (ValueError, RecursionError):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Setting {key!r} is nested too deeply.") from None
+            total_chars += size
+            if size > 100_000 or total_chars > 500_000:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Setting {key!r} is too large to import "
+                           "(100,000 characters per setting, 500,000 total).")
         blob = await _settings(db, current_user.id, for_write=True)
         applied, skipped = [], []
         for key, value in payload.settings.items():

@@ -285,8 +285,11 @@ class RateLimiter:
 # ---------------------------------------------------------------------------
 
 def package_checksum(items: list[dict]) -> str:
-    canonical = json.dumps(items, sort_keys=True, separators=(",", ":"),
-                           ensure_ascii=False)
+    try:
+        canonical = json.dumps(items, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=False)
+    except (ValueError, RecursionError) as exc:  # P12-STRESS: deep nesting
+        raise ValueError("Package contents are nested too deeply.") from exc
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 

@@ -3191,6 +3191,14 @@ def parse_workflow_bundle(bundle: object) -> tuple[str, dict]:
         raise WorkflowError("bundle needs a name and a definition")
     if not name:
         name = "Imported automation"
+    try:
+        encoded = json.dumps(definition, sort_keys=True)
+    except (ValueError, RecursionError) as exc:  # P12-STRESS: deep nesting
+        raise WorkflowError("bundle definition is nested too deeply") from exc
+    if len(encoded) > 2_000_000:
+        raise WorkflowError(
+            "bundle definition is too large (over 2,000,000 characters); "
+            "split the automation into smaller flows")
     checksum = bundle.get("checksum")
     if checksum and bundle.get("format") == BUNDLE_FORMAT:
         core = {"name": bundle.get("name"), "definition": definition}

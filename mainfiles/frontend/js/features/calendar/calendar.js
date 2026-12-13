@@ -369,13 +369,20 @@ export async function renderCalendarPage(bodyEl) {
     }
     if (action === 'new') { openEditor(null); return; }
     if (action === 'export') {
-      const res = await apiFetch('/calendar/export.ics');
-      const blob = await res.blob();
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'sangam-calendar.ics';
-      a.click();
-      URL.revokeObjectURL(a.href);
+      // P12-STRESS: a failed export used to throw uncaught (no
+      // feedback at all). Report it; never download an error body.
+      try {
+        const res = await apiFetch('/calendar/export.ics');
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'sangam-calendar.ics';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Export failed',
+          message: err?.message || String(err) });
+      }
       return;
     }
     await load();
@@ -384,17 +391,26 @@ export async function renderCalendarPage(bodyEl) {
   bodyEl.querySelector('[data-cal-import]').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const data = await (await apiFetch('/calendar/import', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ics_text: text }),
-    })).json();
-    showToast({
-      type: 'success', title: 'Import complete',
-      message: `${data.imported} new, ${data.updated} updated, ${data.skipped} skipped`,
-    });
-    e.target.value = '';
-    await load();
+    // P12-STRESS: a refused import (too large, too many events,
+    // malformed) used to throw uncaught — no toast, and the file
+    // input kept the file so re-picking it did nothing.
+    try {
+      const text = await file.text();
+      const data = await (await apiFetch('/calendar/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ics_text: text }),
+      })).json();
+      showToast({
+        type: 'success', title: 'Import complete',
+        message: `${data.imported} new, ${data.updated} updated, ${data.skipped} skipped`,
+      });
+      await load();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Import failed',
+        message: err?.message || String(err) });
+    } finally {
+      e.target.value = '';
+    }
   });
 
   bodyEl.querySelector('[data-cal-subscribe]').addEventListener('submit', async (e) => {

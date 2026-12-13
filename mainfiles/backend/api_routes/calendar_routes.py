@@ -201,11 +201,25 @@ async def import_calendar(request: Request,
     Dedupes by UID per account: re-importing updates in place.
     """
     content_type = request.headers.get("content-type", "")
+    # P12-STRESS: stream with a cap instead of reading an unbounded
+    # body into memory before parse_ics' 5 MB check ever runs. The
+    # JSON wrapper/escaping gets headroom over the 5 MB text limit.
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 6_000_000:
+            raise HTTPException(
+                status_code=413,
+                detail="iCal file is too large (5 MB limit)")
+        raw.extend(chunk)
     if "application/json" in content_type:
-        payload = await request.json() or {}
-        text = str(payload.get("ics_text") or "")
+        try:
+            payload = json.loads(bytes(raw)) or {}
+        except (ValueError, RecursionError):
+            raise HTTPException(status_code=422,
+                                detail="Request body is not valid JSON") from None
+        text = str(payload.get("ics_text") or "") if isinstance(payload, dict) else ""
     else:
-        text = (await request.body()).decode("utf-8", "replace")
+        text = bytes(raw).decode("utf-8", "replace")
     if not text.strip():
         raise HTTPException(status_code=422, detail="No iCal text supplied")
     try:
