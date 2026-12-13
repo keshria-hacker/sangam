@@ -56,6 +56,11 @@ export async function renderStudioSection(container) {
         <textarea id="studioDub" class="create-ed-input" rows="3" aria-label="Timed subtitle segments and script"
           placeholder='{"segments": [{"start": 0, "end": 2.5, "text": "Hello"}], "script": "Hello"}'></textarea>
         <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
+        <div class="sg-prompt-row">
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="srt" disabled>Download .srt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="vtt" disabled>Download .vtt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="ass" disabled>Download .ass</button>
+        </div>
         <pre id="studioDubOut" class="settings-hint" role="status"></pre>
       </div>
       </details>
@@ -227,6 +232,20 @@ export async function renderStudioSection(container) {
   });
 
   const subtitles = select('#studioDubOut');
+  // P15-CREATIVE: built subtitles download as real files (the panel
+  // promised SRT/VTT/ASS export but only showed text, ASS hidden).
+  let subtitleFiles = {};
+  for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.subtitleDownload;
+      const text = subtitleFiles[kind];
+      if (!text) return;
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = `subtitles.${kind}`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
   bindDraft({
     buttonId: '#studioDubBtn',
     read: () => dubInput.value,
@@ -234,7 +253,11 @@ export async function renderStudioSection(container) {
     async run(source) {
       const res = await apiPost('/voice/dub', JSON.parse(source));
       const data = await res.json();
-      subtitles.textContent = `SRT:\n${data.srt}\nVTT:\n${data.vtt}`;
+      subtitleFiles = { srt: data.srt || '', vtt: data.vtt || '', ass: data.ass || '' };
+      for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+        btn.disabled = !subtitleFiles[btn.dataset.subtitleDownload];
+      }
+      subtitles.textContent = `SRT:\n${data.srt}\nVTT:\n${data.vtt}\nASS:\n${data.ass || ''}`;
     },
   });
 

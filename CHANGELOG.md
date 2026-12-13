@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Phase 15 — P15-CREATIVE local creative finishing (2026-12-13)
+
+- Photo editing without AI: brighter, more contrast, vivid colour,
+  sharpen, blur a little, square crop, smaller JPG (also ±% and
+  convert to PNG/WebP by instruction); phone photos turned upright
+  (EXIF), clear areas flatten on white, 40MP safety bound.
+- Voice studio: download the spoken audio; transcript editable with
+  Copy and Download (.txt). Subtitles download as .srt/.vtt/.ass.
+- Poster: Ctrl+D duplicates a layer. Code editor: saving refuses to
+  overwrite a file changed since you opened it.
+- Counts 729/4/0; language held; flagged decisions untouched; local
+  only, no push.
+
 ### Phase 14 — COMPLETE (2026-12-13)
 
 - Office: slides table block + picture crop, document footnotes

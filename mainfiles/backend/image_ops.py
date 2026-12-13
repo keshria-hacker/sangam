@@ -188,19 +188,50 @@ def feather_mask(mask_bytes: bytes, radius: float = 2.0) -> bytes:
 # vocabulary below, so the server never pretends to have edited what
 # it did not.
 
-def _open_rgb(image_bytes: bytes):
-    """Decode image bytes to a Pillow RGB image (raises UnsupportedOp
-    on unreadable bytes — a caller error, never a silent no-op)."""
+MAX_LOCAL_PIXELS = 40_000_000  # weak-laptop bound for local edits
+
+
+def _open_image(image_bytes: bytes):
+    """Decode + apply EXIF orientation (phone photos are stored
+    sideways with a rotation flag; ignoring it edits a sideways
+    picture). Pixel count is bounded before decoding the raster."""
     try:
-        from PIL import Image
+        from PIL import Image, ImageOps  # noqa: PLC0415 — lazy Pillow
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp("Pillow is not installed for local image editing.") from exc
     try:
         img = Image.open(io.BytesIO(image_bytes))
-        img.load()
-        return img.convert("RGB")
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+    if img.size[0] * img.size[1] > MAX_LOCAL_PIXELS:
+        raise UnsupportedOp(
+            f"This image is {img.size[0]}x{img.size[1]} — too large to "
+            "edit on this device. Resize it smaller first.")
+    try:
+        img.load()
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+    return ImageOps.exif_transpose(img)
+
+
+def _flatten_white(img):
+    """RGBA/LA/P-with-transparency onto white (what a person sees on a
+    page), never Pillow's default black."""
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    rgba = img.convert("RGBA")
+    background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+    return Image.alpha_composite(background, rgba).convert("RGB")
+
+
+def _open_rgb(image_bytes: bytes):
+    """Decode image bytes to a Pillow RGB image (raises UnsupportedOp
+    on unreadable bytes — a caller error, never a silent no-op)."""
+    img = _open_image(image_bytes)
+    if img.mode in ("RGBA", "LA") or (
+            img.mode == "P" and "transparency" in img.info):
+        return _flatten_white(img)
+    return img.convert("RGB")
 
 
 def _encode_png(img) -> list[GeneratedImage]:
@@ -254,7 +285,84 @@ def resize_local(image_bytes: bytes, width: int, height: int) -> tuple[list[Gene
     img = _open_rgb(image_bytes)
     if width < 1 or height < 1:
         raise UnsupportedOp("Resize dimensions must be >= 1.")
+    if width * height > MAX_LOCAL_PIXELS:
+        raise UnsupportedOp(
+            f"Resize to {width}x{height} is too large for this device "
+            f"(max {MAX_LOCAL_PIXELS // 1_000_000} megapixels).")
     return _encode_png(img.resize((width, height), _Image.LANCZOS)), f"local resize to {width}x{height}, not AI upscaling"
+
+
+def adjust_local(image_bytes: bytes, kind: str,
+                 percent: int) -> tuple[list[GeneratedImage], str]:
+    """Brightness/contrast/colour/sharpness by a signed percent
+    (Pillow ImageEnhance; deterministic, no AI)."""
+    from PIL import ImageEnhance  # noqa: PLC0415 — lazy Pillow
+
+    enhancers = {"brightness": ImageEnhance.Brightness,
+                 "contrast": ImageEnhance.Contrast,
+                 "colour": ImageEnhance.Color,
+                 "sharpness": ImageEnhance.Sharpness}
+    if kind not in enhancers:
+        raise UnsupportedOp(f"Unknown adjustment: {kind!r}.")
+    if not -90 <= percent <= 200:
+        raise UnsupportedOp("Adjustment must be between -90% and +200%.")
+    img = _open_rgb(image_bytes)
+    out = enhancers[kind](img).enhance(1 + percent / 100)
+    return _encode_png(out), f"local {kind} {percent:+d}%"
+
+
+def blur_local(image_bytes: bytes,
+               radius: float = 2.0) -> tuple[list[GeneratedImage], str]:
+    from PIL import ImageFilter  # noqa: PLC0415 — lazy Pillow
+
+    if not 0 < radius <= 50:
+        raise UnsupportedOp("Blur radius must be between 0 and 50.")
+    img = _open_rgb(image_bytes)
+    return _encode_png(img.filter(ImageFilter.GaussianBlur(radius))), \
+        f"local blur radius {radius:g}"
+
+
+def crop_aspect_local(image_bytes: bytes, ratio_w: int,
+                      ratio_h: int) -> tuple[list[GeneratedImage], str]:
+    """Centre crop to an aspect ratio (square, 16:9, 4:5, …) — the
+    crop a person actually asks for, without pixel arithmetic."""
+    if ratio_w < 1 or ratio_h < 1 or ratio_w > 100 or ratio_h > 100:
+        raise UnsupportedOp("Crop ratio parts must be between 1 and 100.")
+    img = _open_rgb(image_bytes)
+    w, h = img.size
+    if w * ratio_h > h * ratio_w:
+        new_w, new_h = max(1, h * ratio_w // ratio_h), h
+    else:
+        new_w, new_h = w, max(1, w * ratio_h // ratio_w)
+    left, top = (w - new_w) // 2, (h - new_h) // 2
+    return _encode_png(img.crop((left, top, left + new_w, top + new_h))), \
+        f"local centre crop to {ratio_w}:{ratio_h} ({new_w}x{new_h})"
+
+
+def convert_local(image_bytes: bytes, format: str,
+                  quality: int = 85) -> tuple[list[GeneratedImage], str]:
+    """Convert/compress to JPG, PNG or WebP locally. JPG cannot hold
+    transparency, so clear areas become white (stated in the method);
+    PNG/WebP keep transparency."""
+    fmt = {"jpg": "jpeg", "jpeg": "jpeg", "png": "png",
+           "webp": "webp"}.get((format or "").lower())
+    if fmt is None:
+        raise UnsupportedOp(
+            f"Cannot convert to {format!r} locally — use jpg, png or webp.")
+    if not 1 <= quality <= 100:
+        raise UnsupportedOp("Quality must be between 1 and 100.")
+    img = _open_image(image_bytes)
+    buf = io.BytesIO()
+    if fmt == "jpeg":
+        _flatten_white(img).save(buf, format="JPEG", quality=quality)
+        return [GeneratedImage(buf.getvalue(), "image/jpeg")], \
+            f"local convert to JPG quality {quality} (clear areas become white)"
+    img.convert("RGBA").save(
+        buf, format=fmt.upper(),
+        **({"quality": quality} if fmt == "webp" else {}))
+    label = "PNG" if fmt == "png" else f"WebP quality {quality}"
+    return [GeneratedImage(buf.getvalue(), f"image/{fmt}")], \
+        f"local convert to {label} (transparency kept)"
 
 
 _ROTATE_RE = _re.compile(
@@ -267,9 +375,38 @@ _CROP_RE = _re.compile(
     r"^\s*crop(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
 _RESIZE_RE = _re.compile(
     r"^\s*resize(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
+# P15-CREATIVE local finishing vocabulary. Signed percent adjustments,
+# plain presets ("brighter", "more contrast", "sharpen"), blur, aspect
+# crop and format conversion — all deterministic Pillow, no provider.
+_ADJUST_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?(?P<kind>brightness|contrast|"
+    r"colou?r|saturation|sharpness)\s*(?P<pct>[+-]?\d+)\s*%\s*$")
+_PRESET_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?(?P<preset>brighter|darker|"
+    r"more\s+contrast|less\s+contrast|vivid(?:\s+colou?r)?|"
+    r"more\s+colou?r|less\s+colou?r|sharpen|softer)"
+    r"(?:\s+(?:by\s+)?(?P<pct>[+-]?\d+)\s*%)?\s*$")
+_BLUR_RE = _re.compile(
+    r"^\s*blur(?:\s+(?:a\s+little|slightly))?(?:\s+(?P<r>\d+(?:\.\d+)?))?\s*$")
+_ASPECT_RE = _re.compile(
+    r"^\s*crop(?:\s+to)?\s+(?:(?P<square>square)|(?P<w>\d+)\s*:\s*(?P<h>\d+))\s*$")
+_CONVERT_RE = _re.compile(
+    r"^\s*(?:convert\s+to|save\s+as|make\s+(?:it\s+)?a?)\s*"
+    r"(?P<fmt>jpg|jpeg|png|webp)(?:\s+quality\s+(?P<q>\d+))?\s*$")
+
+_PRESETS = {
+    "brighter": ("brightness", 20), "darker": ("brightness", -20),
+    "more contrast": ("contrast", 20), "less contrast": ("contrast", -20),
+    "vivid": ("colour", 30), "vivid colour": ("colour", 30),
+    "vivid color": ("colour", 30),
+    "more colour": ("colour", 30), "more color": ("colour", 30),
+    "less colour": ("colour", -30), "less color": ("colour", -30),
+    "sharpen": ("sharpness", 50), "softer": ("sharpness", -50),
+}
 
 
-def parse_edit_instruction(instruction: str) -> tuple[str, dict]:
+def parse_edit_instruction(  # noqa: PLR0911, PLR0912 — vocabulary table
+        instruction: str) -> tuple[str, dict]:
     """Map a natural-language edit instruction to one local op.
 
     Returns ``(op_name, kwargs)`` where op_name is one of
@@ -300,10 +437,46 @@ def parse_edit_instruction(instruction: str) -> tuple[str, dict]:
     match = _RESIZE_RE.match(text)
     if match:
         return "resize", {"width": int(match.group("w")), "height": int(match.group("h"))}
+    match = _ASPECT_RE.match(text)
+    if match:
+        if match.group("square"):
+            return "crop_aspect", {"ratio_w": 1, "ratio_h": 1}
+        return "crop_aspect", {"ratio_w": int(match.group("w")),
+                               "ratio_h": int(match.group("h"))}
+    match = _ADJUST_RE.match(text)
+    if match:
+        kind = match.group("kind")
+        kind = "colour" if kind in ("color", "colour", "saturation") else kind
+        percent = int(match.group("pct"))
+        if not -90 <= percent <= 200:
+            raise UnsupportedOp("Adjustment must be between -90% and +200%.")
+        return "adjust", {"kind": kind, "percent": percent}
+    match = _PRESET_RE.match(text)
+    if match:
+        kind, default = _PRESETS[" ".join(match.group("preset").split())]
+        percent = int(match.group("pct")) if match.group("pct") else default
+        # A preset word carries its direction; "darker by 10%" is -10.
+        if match.group("pct") and default < 0:
+            percent = -abs(percent)
+        if not -90 <= percent <= 200:
+            raise UnsupportedOp("Adjustment must be between -90% and +200%.")
+        return "adjust", {"kind": kind, "percent": percent}
+    match = _BLUR_RE.match(text)
+    if match:
+        return "blur", {"radius": float(match.group("r") or 2.0)}
+    match = _CONVERT_RE.match(text)
+    if match:
+        fmt = match.group("fmt")
+        return "convert", {
+            "format": "jpeg" if fmt in ("jpg", "jpeg") else fmt,
+            "quality": int(match.group("q") or 85)}
     raise UnsupportedOp(
         "This edit needs a generation provider (general instruction-driven "
         "editing is provider-dependent). Supported locally: rotate N degrees, "
-        "flip horizontal/vertical, black and white, crop to WxH, resize to WxH.")
+        "flip horizontal/vertical, black and white, crop to WxH or 16:9 or "
+        "square, resize to WxH, brighter/darker, more contrast, vivid "
+        "colour, sharpen, blur a little, brightness/contrast/colour/"
+        "sharpness ±N%, convert to jpg/png/webp.")
 
 
 _LOCAL_EDIT_OPS = {
@@ -312,6 +485,10 @@ _LOCAL_EDIT_OPS = {
     "grayscale": grayscale_local,
     "crop": crop_local,
     "resize": resize_local,
+    "adjust": adjust_local,
+    "blur": blur_local,
+    "crop_aspect": crop_aspect_local,
+    "convert": convert_local,
 }
 
 

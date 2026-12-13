@@ -337,7 +337,15 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsFlip">Flip sideways</button>
           <button class="btn-secondary btn-sm" type="button" id="opsGray">Black and white</button>
           <button class="btn-secondary btn-sm" type="button" id="opsResize">Resize to 800×600</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsBrighter">Brighter</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsContrast">More contrast</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsVivid">Vivid colour</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsSharpen">Sharpen</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsBlur">Blur a little</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsSquare">Square crop</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsJpg">Smaller JPG</button>
         </div>
+        <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
         <div class="image-gen-status hidden" id="opsStatus" role="status"></div>
         <div id="opsDescribeOut"></div>
       </div>
@@ -659,6 +667,14 @@ export async function renderImageTab(bodyEl) {
   bindOperation('#opsFlip', 'edit', { fields: () => ({ instruction: 'flip horizontal' }) });
   bindOperation('#opsGray', 'edit', { fields: () => ({ instruction: 'black and white' }) });
   bindOperation('#opsResize', 'edit', { fields: () => ({ instruction: 'resize to 800x600' }) });
+  // P15-CREATIVE local finishing (same provider-free edit route).
+  bindOperation('#opsBrighter', 'edit', { fields: () => ({ instruction: 'brighter' }) });
+  bindOperation('#opsContrast', 'edit', { fields: () => ({ instruction: 'more contrast' }) });
+  bindOperation('#opsVivid', 'edit', { fields: () => ({ instruction: 'vivid colour' }) });
+  bindOperation('#opsSharpen', 'edit', { fields: () => ({ instruction: 'sharpen' }) });
+  bindOperation('#opsBlur', 'edit', { fields: () => ({ instruction: 'blur a little' }) });
+  bindOperation('#opsSquare', 'edit', { fields: () => ({ instruction: 'crop to square' }) });
+  bindOperation('#opsJpg', 'edit', { fields: () => ({ instruction: 'convert to jpg quality 80' }) });
 
   setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);
 }

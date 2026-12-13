@@ -335,7 +335,7 @@ export async function renderPosterSection(bodyEl) {
                    aria-label="Poster canvas. Select a layer, drag to move it, arrow keys nudge it, Delete removes it."></div>
             </div>
           </div>
-          <p class="settings-hint">Drag to move — layers gently snap to the page centre, edges and each other (hold Alt to move freely) · corner square resizes · top circle turns · double-click words to edit them · arrow keys nudge · Ctrl+Z undo.</p>
+          <p class="settings-hint">Drag to move — layers gently snap to the page centre, edges and each other (hold Alt to move freely) · corner square resizes · top circle turns · double-click words to edit them · arrow keys nudge · Ctrl+D duplicates a layer · Ctrl+Z undo.</p>
           <p class="sr-only" data-poster-status role="status"></p>
         </div>
         <div class="poster-props" data-poster-props></div>
@@ -1139,6 +1139,25 @@ export async function renderPosterSection(bodyEl) {
     if (mod && event.key.toLowerCase() === 'y') {
       event.preventDefault();
       redo();
+      return;
+    }
+    if (mod && event.key.toLowerCase() === 'd') {
+      // P15-CREATIVE: Ctrl+D duplicates the selected layer (the
+      // Duplicate button's keyboard twin); undo removes the copy.
+      event.preventDefault();
+      const current = selected();
+      if (!current) return;
+      commit(() => {
+        const copy = JSON.parse(JSON.stringify(current));
+        copy.id = newLayerId();
+        copy.name = `${current.name} copy`.slice(0, 80);
+        copy.x = round(copy.x + 32);
+        copy.y = round(copy.y + 32);
+        design.layers.splice(design.layers.indexOf(current) + 1, 0, copy);
+        selectedId = copy.id;
+      });
+      announce('Layer duplicated. Undo removes the copy.');
+      stage.focus();
       return;
     }
     if (!layer) return;

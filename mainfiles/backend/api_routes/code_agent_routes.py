@@ -741,6 +741,8 @@ async def workspace_preview_route(path: str, user=Depends(get_current_user)):
 class WorkspaceFileIn(BaseModel):
     path: str
     content: str = ""
+    # P15-CREATIVE: sha256 seen on open; mismatch refuses the save.
+    expected_sha256: str | None = Field(default=None, max_length=64)
 
 
 @router.post("/code-agent/workspace/file")
@@ -750,7 +752,8 @@ async def workspace_write_route(payload: WorkspaceFileIn,
     No model involved; path-contained, secret files refused."""
     from ..code_workspace import write_workspace_file
     return await run_in_threadpool(
-        _ws_call, write_workspace_file, payload.path, payload.content)
+        _ws_call, write_workspace_file, payload.path, payload.content,
+        payload.expected_sha256)
 
 
 class WorkspaceRunIn(BaseModel):

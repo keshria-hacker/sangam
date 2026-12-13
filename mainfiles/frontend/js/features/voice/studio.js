@@ -28,6 +28,9 @@ export function renderVoiceStudio(bodyEl) {
         </div>
         <p id="vsTtsStatus" role="status"></p>
         <audio id="vsAudio" controls class="hidden"></audio>
+        <div class="vs-controls">
+          <a id="vsDownloadAudio" class="btn-secondary hidden" download="sangam-voice.wav">Download audio</a>
+        </div>
       </section>
 
       <section class="vs-section">
@@ -47,7 +50,11 @@ export function renderVoiceStudio(bodyEl) {
           <label class="settings-hint"><input type="checkbox" id="vsSaveNote">
             Save as a voice note (keeps the audio with its transcript)</label>
         </div>
-        <textarea id="vsSttOut" rows="4" aria-label="Transcription" readonly placeholder="Transcription appears here…"></textarea>
+        <textarea id="vsSttOut" rows="4" aria-label="Transcription" placeholder="Transcription appears here — you can fix words before copying…"></textarea>
+        <div class="vs-controls">
+          <button class="btn-secondary" id="vsCopyTranscript" type="button">Copy transcript</button>
+          <button class="btn-secondary" id="vsDownloadTranscript" type="button">Download transcript (.txt)</button>
+        </div>
         <p class="settings-hint">Notetaker: this records your microphone. System audio is only capturable when you share a tab or screen and tick "share audio" in the browser picker — Sangam cannot hear your speakers on its own. The audio is deleted once the transcript is written; only the text stays.</p>
         <label class="settings-hint"><input type="checkbox" id="vsShareAudio"> Also capture shared tab/screen audio (browser will ask you to pick)</label>
       </section>
@@ -81,7 +88,10 @@ export function renderVoiceStudio(bodyEl) {
     voiceSel.value = selected;
   }).catch(() => { /* The default voice is already available. */ });
 
+  const downloadAudio = bodyEl.querySelector('#vsDownloadAudio');
   function releaseAudio() {
+    downloadAudio.classList.add('hidden');
+    downloadAudio.removeAttribute('href');
     if (!audioUrl) return;
     audioEl.pause();
     audioEl.removeAttribute('src');
@@ -117,6 +127,14 @@ export function renderVoiceStudio(bodyEl) {
       audioUrl = URL.createObjectURL(blob);
       audioEl.src = audioUrl;
       audioEl.classList.remove('hidden');
+      // P15-CREATIVE: the spoken audio is downloadable, with the
+      // extension matching what the engine actually returned.
+      const ext = { 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg',
+        'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/x-wav': 'wav' }[
+        (blob.type || '').split(';')[0]] || 'wav';
+      downloadAudio.href = audioUrl;
+      downloadAudio.download = `sangam-voice.${ext}`;
+      downloadAudio.classList.remove('hidden');
       completed = submitted;
       syncDraft();
       ttsStatus.textContent = 'Audio ready.';
@@ -269,6 +287,21 @@ export function renderVoiceStudio(bodyEl) {
       recStatus.textContent = 'Could not start recording.';
       finishJob(session.job, 'failed', error.message);
     }
+  });
+  // P15-CREATIVE: transcript is editable; copy/download what is shown.
+  bodyEl.querySelector('#vsCopyTranscript').addEventListener('click', async () => {
+    if (!output.value.trim()) { recStatus.textContent = 'Nothing to copy yet.'; return; }
+    try {
+      await navigator.clipboard.writeText(output.value);
+      recStatus.textContent = 'Transcript copied.';
+    } catch { output.select(); recStatus.textContent = 'Press Ctrl+C to copy the selected transcript.'; }
+  });
+  bodyEl.querySelector('#vsDownloadTranscript').addEventListener('click', () => {
+    if (!output.value.trim()) { recStatus.textContent = 'Nothing to download yet.'; return; }
+    const url = URL.createObjectURL(new Blob([output.value], { type: 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = 'transcript.txt'; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   void (async () => {
     const el = bodyEl.querySelector('#vsDictStats');
