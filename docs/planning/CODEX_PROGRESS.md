@@ -5808,3 +5808,35 @@ probe 19/19 PASS 0 page errors; failing-first pins 10; isolated
 targeted 78 passed (scratch /tmp, /dev/shm full); frontend
 155/155; slop 0 FAIL/1 WARN. Counts 729/4/0, i18n held, local
 only. Record `docs/planning/phase14/P14-UI7.md`.
+## Phase 14 P14-PERF (2026-12-13, branch `p14-perf`, base `0f97c889`)
+
+Record: `docs/planning/phase14/P14-PERF.md`. Font Awesome font
+subsets: P12 subset the CSS sheet, the fonts stayed full (fa-solid
+156,496 B first paint for 176 used codepoints, fa-brands 117,372 B
+for 5, fa-regular 25,452 B for 47). Generated subset fonts now
+serve the three primary faces (16,456 / 1,552 / 5,812 B; total
+299,320 -> 23,820 B), unicode-range scoped to exactly the kept
+codepoints so non-UI icons fall through to the lazy full sheet +
+full fonts (message HTML as since P12; custom CSS naming Font
+Awesome now triggers it too); alias faces keep full fonts;
+subset-manifest.json pins codepoints/bytes/sha256 to the used-icon
+scan, generator rebuilds sheet-only from the manifest when
+fontTools is absent and fails on drift. Glyph outline/advance
+diffs vs full fonts: 0. First-load text wire 447,656 -> 448,553 B
+gz (budget <455,000 B). Chat-search clause shape: the shipped P13
+correlated-EXISTS FTS leg re-ran MATCH per chat row (seeded 5,000
+chats / 60,000 messages no-match 204 ms CPU, worse than LIKE);
+`chat_text_matches` is now an IN subquery (no-match 2.3 ms, rare
+2.5 ms, common-term ~100 ms vs ~11 ms early-exit accepted),
+semantics identical, and project search (previously plain LIKE,
+~208 ms no-match at that scale) shares it. Files/email FTS measured
+(42-71 ms -> <=0.25 ms) not landed: +172 MB disk on 133 MB seeded
+DB. Cold start breadth-bound, RSS 145 MB, BM25 unchanged, i18n
+split still not free/held, gateway not re-measured. No schema,
+route or Alembic change. Counts 729/4/0, language held, flagged
+untouched, local only.
+Tests: new `tests/test_p14_perf.py` 6; isolated p14+p12+p13 17
+passed; p11+p9_ui_round2+performance_cluster 38 passed + 1 TTFT
+timing flake under parallel load; final p14+p13+p12+TTFT+project
+endpoint tests 20 passed; frontend modules 155/155; ruff clean on
+new tests, generator at base findings.

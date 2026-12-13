@@ -80,6 +80,23 @@
   change; template buttons name their template; sliders and tabs
   meet the 32px comfort floor. Counts stay 729/4/0; i18n held;
   local only.
+### Phase 14 — P14-PERF font subsets + search clause shape (2026-12-13; base `0f97c889`)
+
+- **Font Awesome fonts subset to the icons the UI names:**
+  fa-solid 156,496 -> 16,456 B on first paint, fa-brands
+  117,372 -> 1,552 B, fa-regular 25,452 -> 5,812 B (total
+  299,320 -> 23,820 B). Subset faces are unicode-range scoped, so
+  message-HTML/custom-CSS icons outside the subset still render
+  via the lazy full sheet and full fonts exactly as before.
+  First-load text wire 447,656 -> 448,553 B gz (budget <455,000 B).
+- **Chat/project search clause shape fixed:** the trigram-FTS leg
+  was a correlated EXISTS re-running MATCH per chat row (seeded
+  5,000 chats / 60,000 messages: no-match 204 ms CPU); it now
+  materialises candidates once as an IN subquery (2.3 ms
+  no-match, 2.5 ms rare match), semantics identical, and project
+  search shares the predicate instead of scanning message bodies.
+  Files/email FTS measured but not landed (+172 MB disk cost).
+  Counts stay 729/4/0; i18n held; flagged untouched; local only.
 
 ### Phase 13 — Milestone verification (2026-12-13; complete)
 

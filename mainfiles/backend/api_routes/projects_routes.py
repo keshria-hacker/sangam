@@ -66,7 +66,7 @@ from ..schemas import (
 )
 from ..transcript import serialise_transcript_message
 from .artifacts_routes import current_artifact_text, locked_reply, stage_reply_document
-from .common import get_user_preference, router, visible_chat_scope
+from .common import chat_text_matches, get_user_preference, router, visible_chat_scope
 
 
 class ProjectIn(BaseModel):
@@ -807,12 +807,13 @@ async def search_project(
         raise HTTPException(status_code=422, detail="Enter a search term.")
 
     limit = 25
+    # P14-PERF: same title-or-message predicate as chat search, so
+    # project search gets the P13 trigram-FTS candidate filter (with
+    # exact LIKE verification) instead of scanning every message
+    # body in the project. Semantics identical by construction.
     chats = (await db.execute(
         select(Chat.id, Chat.title)
-        .where(Chat.project_id == project_id, or_(
-            Chat.title.icontains(term, autoescape=True),
-            Chat.messages.any(Message.content.icontains(term, autoescape=True)),
-        ))
+        .where(Chat.project_id == project_id, chat_text_matches(term))
         .order_by(Chat.updated_at.desc(), Chat.id)
         .limit(limit + 1)
     )).mappings().all()

@@ -113,17 +113,26 @@ export function ensureHighlight() {
 
 /** P12-PERF: first load ships a generated Font Awesome subset with
  * every icon Sangam's own UI names (css-subset.min.css, 4.2 KB gzipped
- * vs 21.9 KB for the full 2,465-icon sheet). Model/user raw HTML in a
- * message may still use any fa-* class, so the first rendered message
- * HTML that names one lazy-loads the full sheet once — icons then
- * render exactly as they did when the full sheet was eager. A failed
- * load only leaves those content icons blank; the subset UI is
- * unaffected. */
-export function ensureFullFontAwesome(html) {
-  if (fontAwesomePromise || !/class="[^"]*\bfa-/.test(html || '')) return;
+ * vs 21.9 KB for the full 2,465-icon sheet). P14-PERF subsets the
+ * font files the same way (fa-solid 156 KB -> 16 KB on first paint);
+ * the subset faces carry a unicode-range of exactly the kept
+ * codepoints, so any other icon never matches them. Model/user raw
+ * HTML in a message may still use any fa-* class, so the first
+ * rendered message HTML that names one lazy-loads the full sheet
+ * once — its full faces then cover every icon exactly as they did
+ * when the full sheet was eager. Custom CSS naming Font Awesome
+ * takes the same path (appearance.js). A failed load only leaves
+ * those content icons blank; the subset UI is unaffected. */
+export function ensureFullFontAwesomeSheet() {
+  if (fontAwesomePromise) return;
   fontAwesomePromise = loadStylesheet(
     vendorUrl('assets/fontawesome/css-all.min.css'))
     .catch(() => { fontAwesomePromise = null; });
+}
+
+export function ensureFullFontAwesome(html) {
+  if (!/class="[^"]*\bfa-/.test(html || '')) return;
+  ensureFullFontAwesomeSheet();
 }
 
 let footnoteRenderId = 0;

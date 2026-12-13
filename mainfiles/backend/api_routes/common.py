@@ -118,19 +118,28 @@ def chat_text_matches(term: str):
     (database.ensure_perf_indexes) and the term has at least 3
     characters, the message leg narrows candidates through the FTS
     index and then verifies each candidate with the exact LIKE
-    predicate — semantics byte-identical to the plain icontains scan
-    (53.7 -> ~2.2 ms CPU at 60k messages, seeded), including SQLite
-    LIKE's ASCII-only case folding. Shorter terms, a missing index,
-    or SANGAM_CHAT_FTS=0 keep the plain scan.
+    predicate — semantics byte-identical to the plain icontains scan,
+    including SQLite LIKE's ASCII-only case folding. Shorter terms, a
+    missing index, or SANGAM_CHAT_FTS=0 keep the plain scan.
+
+    P14-PERF: the candidate set is an IN subquery, not a correlated
+    EXISTS. SQLite re-evaluated the EXISTS form's FTS MATCH once per
+    chat row (seeded 5,000 chats / 60,000 messages: no-match search
+    204 ms CPU, worse than the LIKE scan it replaced); the IN form
+    materialises candidates once (no-match 2.3 ms, rare match
+    2.5 ms). A term matching nearly every chat pays candidate
+    materialisation instead of LIMIT early-exit (~100 ms at that
+    extreme scale vs ~11 ms) — the better worst case, and specific
+    search terms are the common case. The LIKE fallback keeps the
+    EXISTS form: short terms match early and exit fast.
     """
     if len(term) >= 3 and chat_fts_ready():
         escaped = (term.replace("\\", "\\\\").replace("%", "\\%")
                    .replace("_", "\\_"))
         message_leg = text(
-            "EXISTS (SELECT 1 FROM messages_fts "
+            "chats.id IN (SELECT msg.chat_id FROM messages_fts "
             "JOIN messages AS msg ON msg.rowid = messages_fts.rowid "
-            "WHERE msg.chat_id = chats.id "
-            "AND messages_fts MATCH :chat_fts_phrase "
+            "WHERE messages_fts MATCH :chat_fts_phrase "
             "AND msg.content LIKE :chat_fts_pattern ESCAPE '\\')"
         ).bindparams(
             chat_fts_phrase='"' + term.replace('"', '""') + '"',
