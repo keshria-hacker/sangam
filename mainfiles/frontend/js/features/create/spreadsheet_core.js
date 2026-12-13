@@ -52,7 +52,7 @@ export function makeRef(row, col) {
 function emptySheet(name = 'Sheet1') {
   return { name, cells: {}, col_widths: {}, rows: 50, cols: 12,
     freeze_rows: 0, freeze_cols: 0, charts: [], filter: null,
-    print_area: null };
+    print_areas: [], print_area: null };
 }
 
 export const CHART_KINDS = ['bar', 'line', 'pie'];
@@ -84,7 +84,22 @@ function cleanCharts(raw) {
     const chart = { id, kind: item.kind,
       title: String(item.title || '').slice(0, 80), range };
     // Multi-series is opt-in (P12), bar/line only — pie stays single.
-    if (item.multi === true && item.kind !== 'pie') chart.multi = true;
+    // "cols" (P13) picks exactly which columns compare, neighbours
+    // or not; labels stay the range's first column.
+    if (item.kind !== 'pie') {
+      const [start, end] = range.split(':');
+      const labelCol = parseRef(start).col;
+      const lastCol = parseRef(end).col;
+      const picked = [];
+      if (Array.isArray(item.cols)) {
+        for (const col of item.cols) {
+          if (Number.isInteger(col) && col > labelCol && col <= lastCol
+            && !picked.includes(col)) picked.push(col);
+        }
+      }
+      if (picked.length) chart.cols = picked.slice(0, 8);
+      if (item.multi === true || picked.length > 1) chart.multi = true;
+    }
     charts.push(chart);
   });
   return charts;
@@ -94,11 +109,31 @@ const cleanFreeze = (v) => (Number.isInteger(v)
   ? Math.max(0, Math.min(50, v)) : 0);
 
 function cleanFilter(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const text = String(raw.text || '').trim();
-  if (!Number.isInteger(raw.col) || raw.col < 1 || raw.col > MAX_COLS
-    || !text) return null;
-  return { col: raw.col, text: text.slice(0, 80) };
+  // A list of {col, text} conditions, every one must match (P13);
+  // a P12 single dict reads as a one-item list. One per column,
+  // last given wins.
+  const items = Array.isArray(raw) ? raw : [raw];
+  const byCol = new Map();
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const text = String(item.text || '').trim();
+    if (!Number.isInteger(item.col) || item.col < 1 || item.col > MAX_COLS
+      || !text) continue;
+    byCol.delete(item.col);
+    byCol.set(item.col, { col: item.col, text: text.slice(0, 80) });
+  }
+  const conditions = [...byCol.values()].slice(0, 8);
+  return conditions.length ? conditions : null;
+}
+
+function cleanPrintAreas(raw) {
+  const items = Array.isArray(raw) ? raw : [raw];
+  const areas = [];
+  for (const item of items) {
+    const cleaned = cleanRange(item);
+    if (cleaned && !areas.includes(cleaned)) areas.push(cleaned);
+  }
+  return areas.slice(0, 8);
 }
 
 function cleanName(name, fallback) {
@@ -138,6 +173,10 @@ export function normalizeWorkbook(data) {
         widths[letters.toUpperCase()] = Math.max(48, Math.min(480, Math.round(Number(px))));
       }
     }
+    // print_areas wins when present; a lone P12 print_area reads as
+    // one area, and print_area is re-derived as the first area.
+    const printAreas = cleanPrintAreas(
+      Array.isArray(raw?.print_areas) ? raw.print_areas : raw?.print_area);
     return {
       name, cells, col_widths: widths,
       rows: Math.max(50, Math.min(MAX_ROWS, raw?.rows || 50), maxRow),
@@ -146,7 +185,8 @@ export function normalizeWorkbook(data) {
       freeze_cols: cleanFreeze(raw?.freeze_cols),
       charts: cleanCharts(raw?.charts),
       filter: cleanFilter(raw?.filter),
-      print_area: cleanRange(raw?.print_area),
+      print_areas: printAreas,
+      print_area: printAreas[0] || null,
     };
   });
   const active = Number.isInteger(data.active) ? data.active : 0;
@@ -703,6 +743,27 @@ function structural(wb, sheetIdx, opts) {
     if (opts.insertCol && c >= opts.insertCol) c += 1;
     return { row: r, col: c };
   };
+  const movedRange = (area) => {
+    // A range after the edit: follows its cells, shrinks when an
+    // edge row/column is deleted, null when wholly deleted.
+    const [start, end] = area.split(':');
+    const a0 = parseRef(start); const b0 = parseRef(end || start);
+    const a = moved(a0.row, a0.col); const b = moved(b0.row, b0.col);
+    if (!a && !b) return null;
+    const top = a ? a.row : a0.row;
+    const left = a ? a.col : a0.col;
+    let bottom; let right;
+    if (b) { bottom = b.row; right = b.col; } else if (opts.deleteRow) {
+      bottom = b0.row - 1; right = b0.col;
+    } else { bottom = b0.row; right = b0.col - 1; }
+    if (opts.deleteRow && a0.row < opts.deleteRow && opts.deleteRow < b0.row) {
+      bottom = b0.row - 1;
+    }
+    if (opts.deleteCol && a0.col < opts.deleteCol && opts.deleteCol < b0.col) {
+      right = b0.col - 1;
+    }
+    return `${makeRef(top, left)}:${makeRef(bottom, right)}`;
+  };
   const rewrite = (raw) => rewriteFormula(raw, (ref) => shiftRef(ref, {
     dRow: opts.insertRow ? 1 : 0, dCol: opts.insertCol ? 1 : 0,
     rowAt: opts.insertRow || null, colAt: opts.insertCol || null,
@@ -722,47 +783,38 @@ function structural(wb, sheetIdx, opts) {
   }
   sheet.col_widths = widths;
   sheet.charts = (sheet.charts || []).flatMap((chart) => {
-    const [start, end] = chart.range.split(':');
-    const a = parseRef(start); const b = parseRef(end || start);
-    const ma = moved(a.row, a.col); const mb = moved(b.row, b.col);
-    if (!ma && !mb) return [];
-    let rowsKept = [ma?.row, mb?.row].filter((v) => v !== undefined);
-    let colsKept = [ma?.col, mb?.col].filter((v) => v !== undefined);
-    if (opts.deleteRow && a.row < opts.deleteRow && opts.deleteRow < b.row) {
-      rowsKept = [a.row, b.row - 1];
+    const range = movedRange(chart.range);
+    if (!range) return [];
+    const kept = { ...chart, range };
+    if (chart.cols) {
+      // Picked series columns move with their data (P13).
+      const picked = [];
+      for (let col of chart.cols) {
+        if (opts.deleteCol && col === opts.deleteCol) continue;
+        if (opts.deleteCol && col > opts.deleteCol) col -= 1;
+        else if (opts.insertCol && col >= opts.insertCol) col += 1;
+        picked.push(col);
+      }
+      if (picked.length) kept.cols = picked;
+      else { delete kept.cols; delete kept.multi; }
     }
-    if (opts.deleteCol && a.col < opts.deleteCol && opts.deleteCol < b.col) {
-      colsKept = [a.col, b.col - 1];
-    }
-    return [{ ...chart, range: `${makeRef(Math.min(...rowsKept),
-      Math.min(...colsKept))}:${makeRef(Math.max(...rowsKept),
-      Math.max(...colsKept))}` }];
+    return [kept];
   });
-  // Saved filter / print area follow their cells (P12, mirrors backend).
+  // Saved filter / print areas follow their cells (P12/P13).
   if (sheet.filter) {
-    if (opts.deleteCol && sheet.filter.col === opts.deleteCol) sheet.filter = null;
-    else if (opts.deleteCol && sheet.filter.col > opts.deleteCol) sheet.filter.col -= 1;
-    else if (opts.insertCol && sheet.filter.col >= opts.insertCol) sheet.filter.col += 1;
-  }
-  if (sheet.print_area) {
-    const [start, end] = sheet.print_area.split(':');
-    const a = parseRef(start); const b = parseRef(end || start);
-    const ma = moved(a.row, a.col); const mb = moved(b.row, b.col);
-    if (!ma && !mb) sheet.print_area = null;
-    else {
-      let rowsKept = [ma?.row, mb?.row].filter((v) => v !== undefined);
-      let colsKept = [ma?.col, mb?.col].filter((v) => v !== undefined);
-      if (opts.deleteRow && a.row < opts.deleteRow && opts.deleteRow < b.row) {
-        rowsKept = [a.row, b.row - 1];
-      }
-      if (opts.deleteCol && a.col < opts.deleteCol && opts.deleteCol < b.col) {
-        colsKept = [a.col, b.col - 1];
-      }
-      sheet.print_area = `${makeRef(Math.min(...rowsKept),
-        Math.min(...colsKept))}:${makeRef(Math.max(...rowsKept),
-        Math.max(...colsKept))}`;
+    const conditions = [];
+    for (const cond of sheet.filter) {
+      let { col } = cond;
+      if (opts.deleteCol && col === opts.deleteCol) continue;
+      if (opts.deleteCol && col > opts.deleteCol) col -= 1;
+      else if (opts.insertCol && col >= opts.insertCol) col += 1;
+      conditions.push({ ...cond, col });
     }
+    sheet.filter = conditions.length ? conditions : null;
   }
+  sheet.print_areas = (sheet.print_areas || []).map(movedRange)
+    .filter(Boolean);
+  sheet.print_area = sheet.print_areas[0] || null;
   if (opts.insertRow && opts.insertRow <= sheet.freeze_rows) sheet.freeze_rows += 1;
   if (opts.insertCol && opts.insertCol <= sheet.freeze_cols) sheet.freeze_cols += 1;
   if (opts.deleteRow && opts.deleteRow <= sheet.freeze_rows) sheet.freeze_rows -= 1;
@@ -809,6 +861,36 @@ export function fillRange(wb, sheetIdx, sourceRef, targetRange) {
   return normalizeWorkbook(book);
 }
 
+/** Does the saved filter hide this row? Every condition must match
+ * (contains, case-insensitive, on the formatted value) — P13. */
+export function rowHiddenByFilter(sheet, values, row) {
+  for (const cond of sheet.filter || []) {
+    const ref = makeRef(row, cond.col);
+    const shown = formatValue(values[ref], sheet.cells[ref]?.fmt || 'general');
+    if (!shown.toLowerCase().includes(cond.text.toLowerCase())) return true;
+  }
+  return false;
+}
+
+/** Find & replace in one sheet's typed values (P13): literal,
+ * case-insensitive, every occurrence; formulas are never rewritten.
+ * Returns [workbook, cellsChanged]. */
+export function replaceInSheet(wb, sheetIdx, find, replacement) {
+  const book = normalizeWorkbook(JSON.parse(JSON.stringify(wb)));
+  const sheet = book.sheets[sheetIdx];
+  const needle = String(find || '');
+  if (!needle.trim() || !sheet) return [book, 0];
+  const pattern = new RegExp(
+    needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  let changed = 0;
+  for (const cell of Object.values(sheet.cells)) {
+    if (cell.v.startsWith('=')) continue;
+    const next = cell.v.replace(pattern, () => String(replacement));
+    if (next !== cell.v) { cell.v = next; changed += 1; }
+  }
+  return [normalizeWorkbook(book), changed];
+}
+
 // --------------------------------------------------- charts/sort (P11/P12)
 /** Labels + series a chart draws, read live from its range (mirrors
  * backend chart_data). Single-series (saved charts, pie): labels in
@@ -825,21 +907,28 @@ export function chartData(wb, sheetIdx, chart) {
   const a = parseRef(start); const b = parseRef(end);
   const values = evaluateWorkbook(book)[sheetIdx];
   let title = String(chart.title || '');
-  const multi = chart.multi === true && chart.kind !== 'pie' && b.col > a.col;
-  const seriesCols = multi
-    ? Array.from({ length: Math.min(b.col, a.col + 8) - a.col },
-      (_, i) => a.col + 1 + i)
-    : [b.col];
+  // Picked columns (P13) compare exactly those, neighbours or not.
+  const picked = chart.kind !== 'pie' && Array.isArray(chart.cols)
+    ? chart.cols.filter((c) => Number.isInteger(c) && c > a.col && c <= b.col)
+      .slice(0, 8)
+    : [];
+  const multi = b.col > a.col && chart.kind !== 'pie'
+    && (picked.length > 1 || (!picked.length && chart.multi === true));
+  const seriesCols = picked.length ? picked
+    : multi
+      ? Array.from({ length: Math.min(b.col, a.col + 8) - a.col },
+        (_, i) => a.col + 1 + i)
+      : [b.col];
   const plottable = (v) => typeof v === 'number' && Number.isFinite(v);
   const first = seriesCols.map((c) => values[makeRef(a.row, c)]);
-  const heading = multi
+  const heading = multi || picked.length
     ? first.some((v) => !plottable(v) && valueToText(v))
     : !plottable(first[0]);
   const names = seriesCols.map((c, i) => {
     const name = heading ? valueToText(values[makeRef(a.row, c)]) : '';
-    return name || (multi ? `Series ${i + 1}` : title || 'Chart');
+    return name || (multi || picked.length ? `Series ${i + 1}` : title || 'Chart');
   });
-  if (!multi && heading && !title) {
+  if (!multi && !picked.length && heading && !title) {
     title = valueToText(first[0]) || valueToText(values[makeRef(a.row, a.col)]);
     names[0] = title || 'Chart';
   }

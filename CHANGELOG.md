@@ -42,6 +42,18 @@
   gate tests 25 passed / 1 skipped (isolated runner). Historical
   sections left historical. Counts stay 729/4/0; i18n held; flagged
   decisions untouched; local only.
+### Phase 13 — Office depth (2026-12-13; in progress)
+
+- **P13-OFFICE:** spreadsheet charts can compare exactly the columns
+  you pick ("Only columns", e.g. B and D — neighbours or not; a pie
+  still uses one column, older charts keep their meaning, Excel
+  round-trips the picks), the saved row filter can cover several
+  columns at once (a row must match every filter; print/PDF hide
+  filtered rows and say so, exports keep every row), a sheet can
+  have several print areas (each prints as its own table), and the
+  sheet gains Find & Replace for typed values — formulas are never
+  changed. Deleting a chart's or print area's first row/column no
+  longer collapses it.
 
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 

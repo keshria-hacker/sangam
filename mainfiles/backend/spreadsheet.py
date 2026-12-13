@@ -4,16 +4,21 @@ A sheet artifact's content is either legacy CSV text (Phase 9) or a JSON
 workbook: {"sangam_sheet": 1, "active": 0, "sheets": [{"name", "cells":
 {"A1": {"v": raw, "fmt": optional}}, "col_widths": {"A": px},
 "rows", "cols", "freeze_rows", "freeze_cols",
-"filter": {"col", "text"} | None, "print_area": "A1:C9" | None,
-"charts": [{"id", "kind": "bar|line|pie", "title", "range": "A1:B6",
-"multi": true (bar/line only)}]}]}.
+"filter": [{"col", "text"}, ...] | None (every condition must match;
+the P12 single {"col", "text"} dict still reads), "print_areas":
+["A1:C9", ...] with "print_area" kept as the derived first area for
+older readers (a lone P12 print_area still reads), "charts": [{"id",
+"kind": "bar|line|pie", "title", "range": "A1:B6", "multi": true
+(bar/line only), "cols": [2, 4] picked series columns (P13)}]}]}.
 Raw cell text starting with "=" is a formula. Charts read their range
 live, so editing the numbers redraws the chart in the app, the PDF and
 the Excel export. A chart without "multi" keeps the pre-P12 meaning
 (labels in the first column, numbers in the last); a multi bar/line
-chart compares every number column after the labels as its own series.
-Pie is always single-series. The saved filter hides rows in the grid
-and in print (never in data exports); print_area limits print/PDF.
+chart compares every number column after the labels as its own series;
+"cols" picks exactly which columns compare (non-contiguous allowed,
+labels stay the range's first column). Pie is always single-series.
+The saved filter hides rows in the grid and in print (never in data
+exports); the print areas limit print/PDF, each area its own table.
 
 Formulas are parsed by a small hand-written tokenizer + recursive-descent
 parser and evaluated against the workbook — arbitrary code is never run
@@ -62,6 +67,8 @@ MAX_CHARTS_PER_SHEET = 12
 MAX_CHART_POINTS = 100
 MAX_CHART_SERIES = 8
 MAX_FILTER_CHARS = 80
+MAX_FILTER_CONDITIONS = 8
+MAX_PRINT_AREAS = 8
 MAX_FREEZE = 50
 # P11-STRESS: rectangle exports (CSV/HTML/PDF/Word/text) write every
 # cell in the used rectangle, so one filled cell in the far corner
@@ -126,7 +133,7 @@ def _empty_sheet(name: str = "Sheet1") -> dict:
     return {"name": name, "cells": {}, "col_widths": {},
             "rows": DEFAULT_ROWS, "cols": DEFAULT_COLS,
             "freeze_rows": 0, "freeze_cols": 0, "charts": [],
-            "filter": None, "print_area": None}
+            "filter": None, "print_areas": [], "print_area": None}
 
 
 def _clean_range(text: object) -> str | None:
@@ -144,7 +151,7 @@ def _clean_range(text: object) -> str | None:
             f"{make_ref(max(r1, r2), max(c1, c2))}")
 
 
-def _clean_charts(raw: object) -> list[dict]:
+def _clean_charts(raw: object) -> list[dict]:  # noqa: PLR0912 — one branch per malformed shape
     if raw is None:
         return []
     if not isinstance(raw, list):
@@ -167,8 +174,26 @@ def _clean_charts(raw: object) -> list[dict]:
                  "range": rng}
         # Multi-series is opt-in (P12) and bar/line only: a pie of
         # several columns would be a lie, so the flag is dropped.
-        if item.get("multi") is True and item["kind"] != "pie":
-            chart["multi"] = True
+        # "cols" (P13) picks exactly which columns compare — they need
+        # not be neighbours; labels stay the range's first column.
+        # Junk/duplicate/label/out-of-range picks are dropped, order
+        # is kept, and picking columns implies multi when >1.
+        if item["kind"] != "pie":
+            start, _, end = rng.partition(":")
+            label_col, last_col = parse_ref(start)[1], parse_ref(end)[1]
+            picked: list[int] = []
+            raw_cols = item.get("cols")
+            if isinstance(raw_cols, list):
+                for col in raw_cols:
+                    if isinstance(col, int) and not isinstance(col, bool) \
+                            and label_col < col <= last_col \
+                            and col not in picked:
+                        picked.append(col)
+            picked = picked[:MAX_CHART_SERIES]
+            if picked:
+                chart["cols"] = picked
+            if item.get("multi") is True or len(picked) > 1:
+                chart["multi"] = True
         charts.append(chart)
     if len(raw) > MAX_CHARTS_PER_SHEET:
         raise SpreadsheetError(
@@ -176,16 +201,38 @@ def _clean_charts(raw: object) -> list[dict]:
     return charts
 
 
-def _clean_filter(raw: object) -> dict | None:
-    """Saved row filter {"col", "text"}; malformed extras are dropped
-    rather than sinking the whole workbook (the data matters more)."""
-    if not isinstance(raw, dict):
-        return None
-    col, text = raw.get("col"), str(raw.get("text") or "").strip()
-    if isinstance(col, bool) or not isinstance(col, int) \
-            or not 1 <= col <= MAX_COLS or not text:
-        return None
-    return {"col": col, "text": text[:MAX_FILTER_CHARS]}
+def _clean_filter(raw: object) -> list[dict] | None:
+    """Saved row filter: a list of {"col", "text"} conditions, every
+    one must match (P13). A P12 single dict reads as a one-item list.
+    Malformed extras are dropped rather than sinking the whole
+    workbook (the data matters more); one condition per column, the
+    last one given wins."""
+    items = raw if isinstance(raw, list) else [raw]
+    by_col: dict[int, dict] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        col = item.get("col")
+        text = str(item.get("text") or "").strip()
+        if isinstance(col, bool) or not isinstance(col, int) \
+                or not 1 <= col <= MAX_COLS or not text:
+            continue
+        by_col.pop(col, None)  # last wins, in last-given position
+        by_col[col] = {"col": col, "text": text[:MAX_FILTER_CHARS]}
+    conditions = list(by_col.values())[:MAX_FILTER_CONDITIONS]
+    return conditions or None
+
+
+def _clean_print_areas(raw: object) -> list[str]:
+    """Print areas (P13): a list of ranges, deduped, junk dropped.
+    Accepts the list, or a lone P12 "print_area" string."""
+    items = raw if isinstance(raw, list) else [raw]
+    areas: list[str] = []
+    for item in items:
+        cleaned = _clean_range(item)
+        if cleaned and cleaned not in areas:
+            areas.append(cleaned)
+    return areas[:MAX_PRINT_AREAS]
 
 
 def _clean_freeze(value: object) -> int:
@@ -256,6 +303,12 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
             and not isinstance(raw.get("rows"), bool) else DEFAULT_ROWS
         cols = raw.get("cols") if isinstance(raw.get("cols"), int) \
             and not isinstance(raw.get("cols"), bool) else DEFAULT_COLS
+        # print_areas wins when present; a lone P12 print_area reads
+        # as one area. print_area is re-derived as the first area so
+        # older readers keep working and the two can never drift.
+        print_areas = _clean_print_areas(
+            raw.get("print_areas") if isinstance(raw.get("print_areas"), list)
+            else raw.get("print_area"))
         sheets.append({
             "name": name, "cells": cells, "col_widths": widths,
             "rows": max(DEFAULT_ROWS, min(MAX_ROWS, rows, ), max_row),
@@ -264,7 +317,8 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
             "freeze_cols": _clean_freeze(raw.get("freeze_cols")),
             "charts": _clean_charts(raw.get("charts")),
             "filter": _clean_filter(raw.get("filter")),
-            "print_area": _clean_range(raw.get("print_area")),
+            "print_areas": print_areas,
+            "print_area": print_areas[0] if print_areas else None,
         })
     active = data.get("active") if isinstance(data.get("active"), int) \
         and not isinstance(data.get("active"), bool) else 0
@@ -961,6 +1015,32 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
             col += 1
         return row, col
 
+    def moved_range(area: str) -> str | None:
+        """A range after the edit: it follows its cells, shrinks when
+        an edge row/column is deleted (the surviving cells shift
+        into its place), and is None when wholly deleted."""
+        start, _, end = area.partition(":")
+        r1, c1 = parse_ref(start)
+        r2, c2 = parse_ref(end or start)
+        a, b = moved(r1, c1), moved(r2, c2)
+        if a is None and b is None:
+            return None
+        # A deleted start edge: the next row/column shifts into its
+        # place, so the start stays put. A deleted end edge pulls
+        # the end back one.
+        top, left = a if a is not None else (r1, c1)
+        if b is not None:
+            bottom, right = b
+        elif delete_row_at is not None:
+            bottom, right = r2 - 1, c2
+        else:
+            bottom, right = r2, c2 - 1
+        if delete_row_at is not None and r1 < delete_row_at < r2:
+            bottom = r2 - 1
+        if delete_col_at is not None and c1 < delete_col_at < c2:
+            right = c2 - 1
+        return f"{make_ref(top, left)}:{make_ref(bottom, right)}"
+
     def rewrite(raw: str) -> str:
         return rewrite_formula(raw, lambda ref: _shift_ref(
             ref, 1 if insert_row_at else 0, 1 if insert_col_at else 0,
@@ -994,57 +1074,51 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
     # goes with it. Freeze lines move with the rows/columns they pin.
     charts = []
     for chart in sheet.get("charts", []):
-        start, _, end = chart["range"].partition(":")
-        a = moved(*parse_ref(start))
-        b = moved(*parse_ref(end or start))
-        if a is None and b is None:
+        rng = moved_range(chart["range"])
+        if rng is None:
             continue
-        # One end deleted: the range shrinks to the surviving end's line.
-        r1, c1 = parse_ref(start)
-        r2, c2 = parse_ref(end or start)
-        rows_kept = [r for r in (a[0] if a else None, b[0] if b else None)
-                     if r is not None]
-        cols_kept = [c for c in (a[1] if a else None, b[1] if b else None)
-                     if c is not None]
-        if delete_row_at is not None and r1 < delete_row_at < r2:
-            rows_kept = [r1, r2 - 1]
-        if delete_col_at is not None and c1 < delete_col_at < c2:
-            cols_kept = [c1, c2 - 1]
-        charts.append({**chart, "range":
-                       f"{make_ref(min(rows_kept), min(cols_kept))}:"
-                       f"{make_ref(max(rows_kept), max(cols_kept))}"})
+        kept = {**chart, "range": rng}
+        if chart.get("cols"):
+            # Picked series columns move with their data (P13);
+            # deleting a picked column drops that series.
+            picked = []
+            for picked_col in chart["cols"]:
+                col = picked_col
+                if delete_col_at is not None and col == delete_col_at:
+                    continue
+                if delete_col_at is not None and col > delete_col_at:
+                    col -= 1
+                elif insert_col_at is not None and col >= insert_col_at:
+                    col += 1
+                picked.append(col)
+            if picked:
+                kept["cols"] = picked
+            else:
+                kept.pop("cols", None)
+                kept.pop("multi", None)
+        charts.append(kept)
     sheet["charts"] = charts
-    # Saved filter / print area follow their cells the same way (P12):
-    # deleting the filter column clears the filter; deleting the whole
-    # print area clears it instead of pointing at other data.
-    saved_filter = sheet.get("filter")
-    if saved_filter:
-        if delete_col_at is not None and saved_filter["col"] == delete_col_at:
-            sheet["filter"] = None
-        elif delete_col_at is not None and saved_filter["col"] > delete_col_at:
-            saved_filter["col"] -= 1
-        elif insert_col_at is not None and saved_filter["col"] >= insert_col_at:
-            saved_filter["col"] += 1
-    if sheet.get("print_area"):
-        start, _, end = sheet["print_area"].partition(":")
-        a = moved(*parse_ref(start))
-        b = moved(*parse_ref(end or start))
-        if a is None and b is None:
-            sheet["print_area"] = None
-        else:
-            r1, c1 = parse_ref(start)
-            r2, c2 = parse_ref(end or start)
-            rows_kept = [r for r in (a[0] if a else None,
-                                     b[0] if b else None) if r is not None]
-            cols_kept = [c for c in (a[1] if a else None,
-                                     b[1] if b else None) if c is not None]
-            if delete_row_at is not None and r1 < delete_row_at < r2:
-                rows_kept = [r1, r2 - 1]
-            if delete_col_at is not None and c1 < delete_col_at < c2:
-                cols_kept = [c1, c2 - 1]
-            sheet["print_area"] = (
-                f"{make_ref(min(rows_kept), min(cols_kept))}:"
-                f"{make_ref(max(rows_kept), max(cols_kept))}")
+    # Saved filter / print areas follow their cells the same way
+    # (P12/P13): deleting a filter column drops only its condition;
+    # deleting a whole print area drops it instead of pointing at
+    # other data.
+    if sheet.get("filter"):
+        conditions = []
+        for cond in sheet["filter"]:
+            col = cond["col"]
+            if delete_col_at is not None and col == delete_col_at:
+                continue
+            if delete_col_at is not None and col > delete_col_at:
+                col -= 1
+            elif insert_col_at is not None and col >= insert_col_at:
+                col += 1
+            conditions.append({**cond, "col": col})
+        sheet["filter"] = conditions or None
+
+    sheet["print_areas"] = [kept for area in sheet.get("print_areas", [])
+                            if (kept := moved_range(area)) is not None]
+    sheet["print_area"] = (sheet["print_areas"][0]
+                           if sheet["print_areas"] else None)
     if insert_row_at and insert_row_at <= sheet.get("freeze_rows", 0):
         sheet["freeze_rows"] += 1
     if insert_col_at and insert_col_at <= sheet.get("freeze_cols", 0):
@@ -1125,6 +1199,43 @@ def fill_range(wb: dict, sheet_idx: int, source_ref: str, target_range: str) -> 
     return normalize_workbook(wb)
 
 
+def row_hidden_by_filter(sheet: dict, values: dict, row: int) -> bool:
+    """Does the saved filter hide this row? Every condition must
+    match (contains, case-insensitive, on the formatted value) for
+    the row to show (P13; one condition = the P12 behaviour)."""
+    for cond in sheet.get("filter") or []:
+        ref = make_ref(row, cond["col"])
+        shown = format_value(values.get(ref),
+                             sheet["cells"].get(ref, {}).get("fmt", "general"))
+        if cond["text"].lower() not in shown.lower():
+            return True
+    return False
+
+
+def replace_in_sheet(wb: dict, sheet_idx: int, find: str,
+                     replacement: str) -> tuple[dict, int]:
+    """Find & replace in one sheet's typed values (P13): literal,
+    case-insensitive, every occurrence. Formulas are never rewritten
+    — a formula is instructions, not text. Returns (workbook, cells
+    changed); an empty search changes nothing."""
+    wb = normalize_workbook(copy.deepcopy(wb))
+    sheet = _sheet_at(wb, sheet_idx)
+    needle = str(find or "")
+    if not needle.strip():
+        return wb, 0
+    pattern = re.compile(re.escape(needle), re.IGNORECASE)
+    changed = 0
+    for cell in sheet["cells"].values():
+        raw = cell["v"]
+        if raw.startswith("="):
+            continue
+        new = pattern.sub(lambda _m: str(replacement), raw)
+        if new != raw:
+            cell["v"] = new
+            changed += 1
+    return normalize_workbook(wb), changed
+
+
 # --------------------------------------------------- charts/sort (P11/P12)
 def _chart_heading(values: dict, row: int, cols, multi: bool) -> bool:
     """Is the range's first row a heading row? Multi: at least one
@@ -1161,16 +1272,30 @@ def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
     r2, c2 = parse_ref(end)
     values = evaluate_workbook(wb)[sheet_idx]
     title = str(chart.get("title") or "")
-    multi = chart.get("multi") is True and chart["kind"] != "pie" and c2 > c1
-    series_cols = (list(range(c1 + 1, min(c2, c1 + MAX_CHART_SERIES) + 1))
-                   if multi else [c2])
+    # Picked columns (P13) compare exactly those, neighbours or not;
+    # one picked column is a single-series chart of that column.
+    picked = [c for c in chart.get("cols") or []
+              if isinstance(c, int) and not isinstance(c, bool)
+              and c1 < c <= c2][:MAX_CHART_SERIES] \
+        if chart["kind"] != "pie" else []
+    multi = c2 > c1 and chart["kind"] != "pie" and (
+        len(picked) > 1 or (not picked and chart.get("multi") is True))
+    if picked:
+        series_cols = picked
+    elif multi:
+        series_cols = list(range(c1 + 1, min(c2, c1 + MAX_CHART_SERIES) + 1))
+    else:
+        series_cols = [c2]
     first = [values.get(make_ref(r1, c)) for c in series_cols]
-    heading = _chart_heading(values, r1, series_cols, multi)
+    # A picked-column chart reads its heading like a multi chart, so
+    # the picked column's own name titles it.
+    heading = _chart_heading(values, r1, series_cols, multi or bool(picked))
     names = []
     for i, col in enumerate(series_cols):
         name = _to_text(values.get(make_ref(r1, col))) if heading else ""
-        names.append(name or (f"Series {i + 1}" if multi else title or "Chart"))
-    if not multi and heading and not title:
+        names.append(name or (f"Series {i + 1}" if multi or picked
+                              else title or "Chart"))
+    if not multi and not picked and heading and not title:
         title = _to_text(first[0]) or _to_text(values.get(make_ref(r1, c1)))
         names = [title or "Chart"]
     labels: list[str] = []
@@ -1500,7 +1625,7 @@ _XLSX_FORMATS = {"currency": "₹#,##0.00", "number": "#,##0.00",
                  "percent": "0.00%", "date": "dd mmm yyyy"}
 
 
-def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915 — cells, freeze, print setup and charts in one pass
+def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, print setup and charts in one pass
     from openpyxl import Workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
     from openpyxl.chart import BarChart, LineChart, PieChart, Reference  # noqa: PLC0415
     from openpyxl.styles import Font  # noqa: PLC0415 — same lazy import
@@ -1542,24 +1667,26 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915 — cells, freeze, print se
                 cell.font = Font(bold=True)
         max_row = max((parse_ref(r)[0] for r in sheet["cells"]), default=1)
         max_col = max((parse_ref(r)[1] for r in sheet["cells"]), default=1)
-        if sheet.get("print_area"):
-            ws.print_area = sheet["print_area"]
+        if sheet.get("print_areas"):
+            # Excel print areas are comma-separated ranges (P13).
+            ws.print_area = ",".join(sheet["print_areas"])
         if sheet.get("filter"):
-            # Real Excel auto-filter: "contains" on the saved column,
-            # over the used range. Excel hides the same rows Sangam
-            # hides in the grid and in print.
+            # Real Excel auto-filter: "contains" on every saved
+            # condition column, over the used range. Excel hides the
+            # same rows Sangam hides in the grid and in print.
             from openpyxl.worksheet.filters import (  # noqa: PLC0415
                 CustomFilter,
                 CustomFilters,
                 FilterColumn,
             )
             ws.auto_filter.ref = f"A1:{make_ref(max_row, max_col)}"
-            ws.auto_filter.filterColumn.append(FilterColumn(
-                colId=sheet["filter"]["col"] - 1,
-                # Excel spells "contains" as equal with *wildcards*.
-                customFilters=CustomFilters(customFilter=[CustomFilter(
-                    operator="equal",
-                    val=f"*{xml_safe(sheet['filter']['text'])}*")])))
+            for cond in sheet["filter"]:
+                ws.auto_filter.filterColumn.append(FilterColumn(
+                    colId=cond["col"] - 1,
+                    # Excel spells "contains" as equal with *wildcards*.
+                    customFilters=CustomFilters(customFilter=[CustomFilter(
+                        operator="equal",
+                        val=f"*{xml_safe(cond['text'])}*")])))
         # Charts become real Excel charts over the same cells, anchored
         # below the data so they never cover it. A multi chart exports
         # every series column with a legend; single/pie as before.
@@ -1571,18 +1698,34 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915 — cells, freeze, print se
             r1, c1 = parse_ref(start)
             r2, c2 = parse_ref(end)
             multi = data_info["multi"]
-            first_col = c1 + 1 if multi else c2
-            last_col = min(c2, c1 + MAX_CHART_SERIES) if multi else c2
+            picked = chart.get("cols") if chart["kind"] != "pie" else None
+            if picked:
+                series_cols = picked
+            elif multi:
+                series_cols = list(range(
+                    c1 + 1, min(c2, c1 + MAX_CHART_SERIES) + 1))
+            else:
+                series_cols = [c2]
             heading = _chart_heading(values_all[sheet_idx], r1,
-                                     range(first_col, last_col + 1), multi)
+                                     series_cols, multi or bool(picked))
             cls = {"bar": BarChart, "line": LineChart,
                    "pie": PieChart}[chart["kind"]]
             xl_chart = cls()
             xl_chart.title = xml_safe(data_info["title"])[:255]
             xl_chart.style = 2
-            data = Reference(ws, min_col=first_col, max_col=last_col,
-                             min_row=r1, max_row=r2)
-            xl_chart.add_data(data, titles_from_data=heading)
+            if picked:
+                # One reference per picked column (P13): Excel series
+                # need not be neighbours.
+                for col in series_cols:
+                    xl_chart.add_data(
+                        Reference(ws, min_col=col, max_col=col,
+                                  min_row=r1, max_row=r2),
+                        titles_from_data=heading)
+            else:
+                data = Reference(ws, min_col=series_cols[0],
+                                 max_col=series_cols[-1],
+                                 min_row=r1, max_row=r2)
+                xl_chart.add_data(data, titles_from_data=heading)
             if c2 > c1:
                 cats = Reference(ws, min_col=c1,
                                  min_row=r1 + (1 if heading else 0),
@@ -1691,29 +1834,42 @@ def _chart_from_xlsx(raw, number: int) -> dict | None:
              "title": str(title)[:80], "range": rng}
     if len(parsed) > 1 and kind != "pie":
         chart["multi"] = True
+        # Non-neighbour series columns come back as picked columns
+        # (P13); a contiguous block stays plain multi, as before.
+        series_cols = [parse_ref(v.partition(":")[0])[1]
+                       for v, _c, _t in parsed]
+        label_col = min(cols)
+        if series_cols != list(range(label_col + 1,
+                                     label_col + 1 + len(series_cols))):
+            chart["cols"] = series_cols
     return chart
 
 
-def _filter_from_xlsx(ws) -> dict | None:
-    """Best-effort saved filter from an Excel auto-filter: the first
-    "contains" custom filter, else the first exact value (shown as a
-    contains filter — close, and the user can clear it in one click)."""
+def _filter_from_xlsx(ws) -> list[dict] | None:
+    """Best-effort saved filter from an Excel auto-filter: every
+    column's "contains" custom filter, else its first exact value
+    (shown as a contains filter — close, and the user can clear it
+    in one click)."""
     auto = getattr(ws, "auto_filter", None)
+    conditions = []
     for column in getattr(auto, "filterColumn", None) or []:
         custom = getattr(getattr(column, "customFilters", None),
                          "customFilter", None) or []
+        found = None
         for item in custom:
             val = str(getattr(item, "val", "") or "")
             if getattr(item, "operator", "") == "equal" \
                     and len(val) > 2 and val.startswith("*") \
                     and val.endswith("*"):
-                return _clean_filter({"col": column.colId + 1,
-                                      "text": val[1:-1]})
-        exact = getattr(getattr(column, "filters", None), "filter", None)
-        if exact:
-            return _clean_filter({"col": column.colId + 1,
-                                  "text": str(exact[0]).strip("*")})
-    return None
+                found = val[1:-1]
+                break
+        if found is None:
+            exact = getattr(getattr(column, "filters", None), "filter", None)
+            if exact:
+                found = str(exact[0]).strip("*")
+        if found:
+            conditions.append({"col": column.colId + 1, "text": found})
+    return _clean_filter(conditions)
 
 
 def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch per Excel cell type
@@ -1793,10 +1949,15 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
             with contextlib.suppress(SpreadsheetError):
                 fr, fc = parse_ref(str(ws.freeze_panes))
                 freeze_rows, freeze_cols = fr - 1, fc - 1
-        print_area = None
+        print_areas = []
         if getattr(ws, "print_area", None):
-            tail = str(ws.print_area).rsplit("!", 1)[-1].replace("$", "")
-            print_area = _clean_range(tail.split(",")[0])
+            # One or more areas, each possibly sheet-qualified:
+            # "'Sheet1'!$A$1:$B$2,'Sheet1'!$D$1:$E$2" (P13).
+            for part in str(ws.print_area).split(","):
+                tail = part.rsplit("!", 1)[-1].replace("$", "").strip()
+                cleaned = _clean_range(tail)
+                if cleaned and cleaned not in print_areas:
+                    print_areas.append(cleaned)
         sheet.update({"cells": cells, "col_widths": widths,
                       "rows": max(DEFAULT_ROWS, ws.max_row or 0),
                       "cols": max(DEFAULT_COLS, ws.max_column or 0),
@@ -1804,7 +1965,7 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                       "freeze_cols": freeze_cols,
                       "charts": _charts_from_xlsx(ws),
                       "filter": _filter_from_xlsx(ws),
-                      "print_area": print_area})
+                      "print_areas": print_areas})
         sheets.append(sheet)
     if not sheets:
         raise SpreadsheetError("That Excel file has no sheets.")

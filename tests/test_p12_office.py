@@ -141,7 +141,8 @@ def test_saved_filter_and_print_area_model_and_structure():
     wb = _wb(_SALES, filter={"col": 3, "text": " 4 "},
              print_area="b4:a1")
     sheet = wb["sheets"][0]
-    assert sheet["filter"] == {"col": 3, "text": "4"}
+    # P13: filter normalises to a list of conditions (legacy dict reads).
+    assert sheet["filter"] == [{"col": 3, "text": "4"}]
     assert sheet["print_area"] == "A1:B4"
     # Malformed extras are dropped, never sink the workbook.
     wb2 = _wb(_SALES, filter={"col": "x", "text": ""},
@@ -149,7 +150,7 @@ def test_saved_filter_and_print_area_model_and_structure():
     assert wb2["sheets"][0]["filter"] is None
     assert wb2["sheets"][0]["print_area"] is None
     # Structural edits: filter column follows / clears; print area moves.
-    assert delete_col(wb, 0, 2)["sheets"][0]["filter"]["col"] == 2
+    assert delete_col(wb, 0, 2)["sheets"][0]["filter"][0]["col"] == 2
     assert delete_col(wb, 0, 3)["sheets"][0]["filter"] is None
     assert insert_row(wb, 0, 1)["sheets"][0]["print_area"] == "A2:B5"
 
@@ -164,7 +165,7 @@ def test_filter_and_print_area_xlsx_round_trip():
     assert ws.auto_filter.ref == "A1:C4"
     assert "A1:C3" in str(ws.print_area).replace("$", "")
     back = import_xlsx(data)["sheets"][0]
-    assert back["filter"] == {"col": 1, "text": "jan"}
+    assert back["filter"] == [{"col": 1, "text": "jan"}]
     assert back["print_area"] == "A1:C3"
 
 
@@ -233,5 +234,5 @@ console.log(JSON.stringify({
     got = json.loads(out.stdout.strip().splitlines()[-1])
     assert got == {"names": ["Sales", "Expenses"], "gaps": [4, None],
                    "legend": True, "pieMulti": False,
-                   "filter": {"col": 3, "text": "4"},
+                   "filter": [{"col": 3, "text": "4"}],
                    "printArea": "A1:C3", "filterAfterDelete": None}

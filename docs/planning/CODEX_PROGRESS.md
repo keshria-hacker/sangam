@@ -5538,3 +5538,26 @@ system-font dependent in poster raster (language held). Numbers
 pinned to base `0e00e50c` — coordinator re-consolidates after later
 Phase 13 batches land. Counts 729/4/0; i18n held; flagged untouched;
 local only, coordinator merges.
+## P13-OFFICE (2026-12-13, branch `p13-office`, base `0e00e50c`)
+
+Record: `docs/planning/phase13/P13-OFFICE.md`. Closes the three
+recorded P12 sheet limits + find & replace, mirrored Python/JS:
+chart `"cols": [2, 4]` picks exactly which (possibly non-neighbour)
+columns compare — labels stay the first column, one pick is a
+single-series chart of that column, pie drops it, XLSX native series
+per pick and non-neighbour import recovers `cols`; saved filter is
+now a list of conditions a row must all match (P12 single dict still
+reads; normalised shape deliberately changed, P12 tests updated;
+grid/print/PDF hide, data exports keep, XLSX auto-filter all
+columns); `print_areas` list with `print_area` re-derived as the
+first area (lone P12 area still reads; each area its own print/PDF
+table, XLSX comma areas round-trip); find & replace in typed values
+only, formulas never rewritten, honest count. Genuine bug fixed:
+deleting a chart/print-area range's first row/column collapsed the
+other dimension (D1:E2 → D2:D2) — shared moved-range shrink in both
+engines. Evidence: 15 new tests failing-first (14/15), p13+p12
+27 passed, neighbours 210 passed + 25 /dev/shm disk-full artifacts
+re-proven standalone (153 passed), frontend 155/155, slop 0 FAIL/1
+WARN, ruff at/below base. Counts 729/4/0, Partials stay, language
+held, flagged untouched, local only. Deferred: slides table/crop,
+doc footnotes/track-changes, chart axis extras, filter dropdowns.

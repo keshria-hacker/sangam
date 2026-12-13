@@ -1142,45 +1142,43 @@ def _sheet_chart_pdf_lines(data: dict, x0: float, top: float,  # noqa: PLR0913,P
     return lines
 
 
-def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0912 — table, charts, print area/filter and footers in one pass
+def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0912 — table, charts, print areas/filter and footers in one pass
     """Print-ready sheet PDF: title, repeating heading row, page
     numbers, charts drawn after the table. Landscape when wide.
-    A saved print area limits the table and a saved filter hides its
+    Saved print areas limit the table — each area is its own table
+    starting on a fresh page (P13) — and a saved filter hides its
     rows (P12, like Excel print); both are stated in the note and
     neither touches the data in the sheet."""
     from .spreadsheet import (  # noqa: PLC0415 — lazy, same reason
+        MAX_EXPORT_GRID_CELLS,
         chart_data,
         col_to_letters,
         evaluate_workbook,
         format_value,
         make_ref,
         parse_ref,
-    )  # noqa: PLC0415
+        row_hidden_by_filter,
+    )
     sheet = wb["sheets"][wb.get("active", 0)]
     values = evaluate_workbook(wb)[wb.get("active", 0)]
     refs = list(sheet["cells"])
     max_row = max((parse_ref(r)[0] for r in refs), default=1)
     max_col = max((parse_ref(r)[1] for r in refs), default=1)
-    from .spreadsheet import MAX_EXPORT_GRID_CELLS  # noqa: PLC0415 — lazy, same reason
-    r_start = c_start = 1
-    r_end, c_end = max_row, max_col
-    if sheet.get("print_area"):
-        a, _, b = sheet["print_area"].partition(":")
-        r_start, c_start = parse_ref(a)
-        r_end, c_end = parse_ref(b or a)
-    if (r_end - r_start + 1) * (c_end - c_start + 1) > MAX_EXPORT_GRID_CELLS:
+    areas = []
+    for area in sheet.get("print_areas") or []:
+        a, _, b = area.partition(":")
+        areas.append((*parse_ref(a), *parse_ref(b or a)))
+    if not areas:
+        areas = [(1, 1, max_row, max_col)]
+    if sum((r2 - r1 + 1) * (c2 - c1 + 1)
+           for r1, c1, r2, c2 in areas) > MAX_EXPORT_GRID_CELLS:
         raise DocumentExportError(
             "This sheet's filled cells span too wide an area to "
             "export as PDF in one file; export as Excel instead.")
-    landscape = (c_end - c_start + 1) > 6
+    landscape = max(c2 - c1 + 1 for _r1, c1, _r2, c2 in areas) > 6
     page_w, page_h = (842, 595) if landscape else (595, 842)
     margin = 42
     usable = page_w - 2 * margin
-    weights = []
-    for col in range(c_start, c_end + 1):
-        px = sheet["col_widths"].get(col_to_letters(col), 120)
-        weights.append(max(60, min(300, px)))
-    widths = [usable * w / sum(weights) for w in weights]
 
     def cell_text(row, col):
         ref = make_ref(row, col)
@@ -1194,51 +1192,64 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
     pages_streams: list[list[bytes]] = []
     stream: list[bytes] = []
     y = page_h - margin
-
-    def new_page(first=False):
-        nonlocal stream, y
-        if stream:
-            pages_streams.append(stream)
-        stream = [b"0.973 0.953 0.910 rg 0 0 %d %d re f" % (page_w, page_h)]
-        y = page_h - margin
-        if first:
-            stream.append(_pdf_text(margin, y, 16, title, bold=True))
-            y -= 26
-        # Heading row repeats on every page.
-        stream.append(b"0.918 0.878 0.800 rg %d %.1f %.1f 20 re f"
-                      % (margin, y - 15, usable))
-        x = margin
-        for i, col in enumerate(range(c_start, c_end + 1)):
-            stream.append(_pdf_text(x + 4, y - 10, 10,
-                                    fit(cell_text(r_start, col), widths[i]),
-                                    bold=True))
-            x += widths[i]
-        y -= 20
-
-    new_page(first=True)
     replaced = 0
-    saved_filter = sheet.get("filter")
     hidden = 0
-    for row in range(r_start + 1, r_end + 1):
-        if saved_filter and saved_filter["text"].lower() not in \
-                cell_text(row, saved_filter["col"]).lower():
-            hidden += 1
-            continue
-        if y < margin + 24:
-            new_page()
-        x = margin
-        for i, col in enumerate(range(c_start, c_end + 1)):
-            text = fit(cell_text(row, col), widths[i])
-            replaced += len(text.encode("latin-1", "replace")) \
-                - len(text.encode("latin-1", "ignore"))
-            stream.append(_pdf_text(x + 4, y - 12, 10, text))
-            x += widths[i]
-        stream.append(b"0.890 0.847 0.753 RG %d %.1f m %d %.1f l S"
-                      % (margin, y - 17, page_w - margin, y - 17))
-        y -= 18
+
+    for area_idx, (r_start, c_start, r_end, c_end) in enumerate(areas):
+        weights = []
+        for col in range(c_start, c_end + 1):
+            px = sheet["col_widths"].get(col_to_letters(col), 120)
+            weights.append(max(60, min(300, px)))
+        widths = [usable * w / sum(weights) for w in weights]
+
+        def new_page(first=False, widths=widths, r_start=r_start,
+                     c_start=c_start, c_end=c_end):
+            nonlocal stream, y
+            if stream:
+                pages_streams.append(stream)
+            stream = [b"0.973 0.953 0.910 rg 0 0 %d %d re f"
+                      % (page_w, page_h)]
+            y = page_h - margin
+            if first:
+                stream.append(_pdf_text(margin, y, 16, title, bold=True))
+                y -= 26
+            # Heading row repeats on every page of this area.
+            stream.append(b"0.918 0.878 0.800 rg %d %.1f %.1f 20 re f"
+                          % (margin, y - 15, usable))
+            x = margin
+            for i, col in enumerate(range(c_start, c_end + 1)):
+                stream.append(_pdf_text(x + 4, y - 10, 10,
+                                        fit(cell_text(r_start, col),
+                                            widths[i]),
+                                        bold=True))
+                x += widths[i]
+            y -= 20
+
+        new_page(first=area_idx == 0)
+        for row in range(r_start + 1, r_end + 1):
+            if row_hidden_by_filter(sheet, values, row):
+                hidden += 1
+                continue
+            if y < margin + 24:
+                new_page()
+            x = margin
+            for i, col in enumerate(range(c_start, c_end + 1)):
+                text = fit(cell_text(row, col), widths[i])
+                replaced += len(text.encode("latin-1", "replace")) \
+                    - len(text.encode("latin-1", "ignore"))
+                stream.append(_pdf_text(x + 4, y - 12, 10, text))
+                x += widths[i]
+            stream.append(b"0.890 0.847 0.753 RG %d %.1f m %d %.1f l S"
+                          % (margin, y - 17, page_w - margin, y - 17))
+            y -= 18
     for chart in sheet.get("charts", []):
         if y < margin + 300:
-            new_page()
+            # A chart page carries no table heading.
+            if stream:
+                pages_streams.append(stream)
+            stream = [b"0.973 0.953 0.910 rg 0 0 %d %d re f"
+                      % (page_w, page_h)]
+            y = page_h - margin
         stream.extend(_sheet_chart_pdf_lines(
             chart_data(wb, wb.get("active", 0), chart),
             margin, y - 10, usable, 260))
@@ -1246,17 +1257,19 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
     pages_streams.append(stream)
     total = len(pages_streams)
     pages = []
-    for i, lines in enumerate(pages_streams, 1):
-        lines.append(_pdf_text(margin, 26, 9, title, colour="6B5D4F"))
-        lines.append(_pdf_text(page_w - margin - 70, 26, 9,
-                               f"Page {i} of {total}", colour="6B5D4F"))
-        pages.append(((page_w, page_h), b"\n".join(lines), []))
+    for i, page_lines in enumerate(pages_streams, 1):
+        page_lines.append(_pdf_text(margin, 26, 9, title,
+                                    colour="6B5D4F"))
+        page_lines.append(_pdf_text(page_w - margin - 70, 26, 9,
+                                    f"Page {i} of {total}",
+                                    colour="6B5D4F"))
+        pages.append(((page_w, page_h), b"\n".join(page_lines), []))
     notes = []
-    if sheet.get("print_area"):
-        notes.append(f"Printed only the print area "
-                     f"{sheet['print_area']}; clear it in the sheet to "
-                     "print everything.")
-    if saved_filter:
+    if sheet.get("print_areas"):
+        notes.append("Printed only the print area(s) "
+                     + ", ".join(sheet["print_areas"])
+                     + "; clear them in the sheet to print everything.")
+    if sheet.get("filter"):
         notes.append(f"The saved filter hid {hidden} row(s) in this "
                      "print; the data stays in the sheet — Show all "
                      "rows clears the filter.")
