@@ -54,6 +54,19 @@
   sheet gains Find & Replace for typed values — formulas are never
   changed. Deleting a chart's or print area's first row/column no
   longer collapses it.
+### Phase 13 — P13-PERF: history indexes + chat-search FTS (2026-12-13)
+
+- **P13-PERF:** long chat lists, long histories and chat search are
+  faster at scale, with search results exactly as before. The chat
+  list ordering and the per-chat history page/summary now use
+  covering indexes (existing databases upgrade in place at startup),
+  and message search narrows candidates through a derived trigram
+  full-text index before verifying with the same substring check as
+  before — seeded at 5,000 chats / 60,000 messages, search drops
+  from ~54–91 ms to ~2–3 ms and the history summary from ~9.6 ms to
+  ~1.4 ms. The derived index costs disk space (about 1.7x the
+  message text); `SANGAM_CHAT_FTS=0` removes it and restores the
+  previous search path. Counts stay 729/4/0.
 
 ### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
 

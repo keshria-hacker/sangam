@@ -344,7 +344,16 @@ class Message(Base):
     chat: Mapped["Chat"] = relationship(back_populates="messages")
 
 
-message_history_index = Index("ix_messages_chat_history", Message.chat_id, Message.created_at)
+# P13-PERF: (chat_id, created_at, id) — the trailing id makes the
+# index covering for the ordered history page and the count+revision
+# summary (10k-message summary 9.58 -> 1.40 ms CPU, seeded). Existing
+# databases carry the two-column shape under the same name;
+# database.ensure_perf_indexes upgrades it in place.
+message_history_index = Index(
+    "ix_messages_chat_history", Message.chat_id, Message.created_at, Message.id)
+# P13-PERF: the chat list/search ordering (updated_at DESC, id) —
+# 5,000-chat list page 1.01 -> 0.14 ms CPU, no temp B-tree sort.
+chat_list_index = Index("ix_chats_updated_id", Chat.updated_at.desc(), Chat.id)
 
 
 class ChatReplyOrigin(Base):

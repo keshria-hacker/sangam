@@ -421,6 +421,119 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
             pass
 
 
+# ---------------------------------------------------------------------------
+# P13-PERF: history indexes + chat-search FTS (measured-not-landed in
+# P12-PERF; numbers in tests/test_p13_perf.py). The FTS table is a
+# derived trigram index over messages.content — dropping it loses
+# nothing, search falls back to the exact LIKE scan. Kill switch:
+# SANGAM_CHAT_FTS=0 (or off/null/false/no) drops the derived index and
+# its sync triggers at startup and search uses LIKE, as before.
+# ---------------------------------------------------------------------------
+
+_chat_fts_ready = False
+
+_FTS_TRIGGERS = ("trg_messages_fts_ai", "trg_messages_fts_ad",
+                 "trg_messages_fts_au")
+
+
+def chat_fts_enabled() -> bool:
+    return os.environ.get("SANGAM_CHAT_FTS", "").strip().lower() not in (
+        "0", "off", "null", "false", "no")
+
+
+def chat_fts_ready() -> bool:
+    """True only after ensure_perf_indexes verified the FTS table in
+    this process; the search clause never references a table whose
+    existence startup has not confirmed."""
+    return _chat_fts_ready and chat_fts_enabled()
+
+
+def _set_chat_fts_ready(value: bool) -> None:
+    global _chat_fts_ready
+    _chat_fts_ready = value
+
+
+async def ensure_perf_indexes(conn: Any) -> None:
+    """Idempotently bring the perf indexes to their current shape.
+
+    Runs inside the init_db transaction on every startup: upgrades a
+    pre-P13 two-column history index in place, creates the chat-list
+    index, and creates/backfills the trigram FTS index (one-time
+    backfill; triggers keep it synced afterwards). Best effort like
+    _rebuild_provider_keys_pk: an FTS failure (e.g. SQLite built
+    without FTS5) leaves search on the LIKE path, never breaks
+    startup. A mocked connection (health-check tests) is tolerated
+    the same way.
+    """
+    from sqlalchemy import text
+
+    from .models import chat_list_index, message_history_index
+
+    try:
+        cols = [row[2] for row in (await conn.execute(
+            text("PRAGMA index_info(ix_messages_chat_history)"))).fetchall()]
+    except Exception:
+        return
+    try:
+        cols = list(cols)
+    except Exception:
+        return
+    if cols and cols != ["chat_id", "created_at", "id"]:
+        await conn.execute(text("DROP INDEX ix_messages_chat_history"))
+    await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
+    await conn.execute(CreateIndex(chat_list_index, if_not_exists=True))
+
+    if not chat_fts_enabled():
+        for trigger in _FTS_TRIGGERS:
+            await conn.execute(text(f"DROP TRIGGER IF EXISTS {trigger}"))
+        await conn.execute(text("DROP TABLE IF EXISTS messages_fts"))
+        _set_chat_fts_ready(False)
+        return
+    try:
+        await conn.execute(text("SAVEPOINT sangam_chat_fts"))
+        existing = {row[0] for row in (await conn.execute(text(
+            "SELECT name FROM sqlite_master WHERE name = 'messages_fts' "
+            "OR name IN ('trg_messages_fts_ai', 'trg_messages_fts_ad', "
+            "'trg_messages_fts_au')"))).fetchall()}
+        if "messages_fts" not in existing:
+            await conn.execute(text(
+                "CREATE VIRTUAL TABLE messages_fts USING fts5("
+                "content, content='messages', content_rowid='rowid', "
+                "tokenize='trigram')"))
+        await conn.execute(text(
+            "CREATE TRIGGER IF NOT EXISTS trg_messages_fts_ai "
+            "AFTER INSERT ON messages BEGIN "
+            "INSERT INTO messages_fts(rowid, content) "
+            "VALUES (new.rowid, new.content); END"))
+        await conn.execute(text(
+            "CREATE TRIGGER IF NOT EXISTS trg_messages_fts_ad "
+            "AFTER DELETE ON messages BEGIN "
+            "INSERT INTO messages_fts(messages_fts, rowid, content) "
+            "VALUES ('delete', old.rowid, old.content); END"))
+        await conn.execute(text(
+            "CREATE TRIGGER IF NOT EXISTS trg_messages_fts_au "
+            "AFTER UPDATE OF content ON messages BEGIN "
+            "INSERT INTO messages_fts(messages_fts, rowid, content) "
+            "VALUES ('delete', old.rowid, old.content); "
+            "INSERT INTO messages_fts(rowid, content) "
+            "VALUES (new.rowid, new.content); END"))
+        if existing != {"messages_fts", *_FTS_TRIGGERS}:
+            # New table, or triggers were missing (kill switch was on,
+            # reset_db recreated messages): contents cannot be trusted
+            # to be in sync, so rebuild from the messages table.
+            await conn.execute(text(
+                "INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')"))
+        await conn.execute(text("RELEASE sangam_chat_fts"))
+        _set_chat_fts_ready(True)
+    except Exception:
+        try:
+            await conn.execute(text("ROLLBACK TO sangam_chat_fts"))
+            await conn.execute(text("RELEASE sangam_chat_fts"))
+        except Exception:
+            pass
+        _set_chat_fts_ready(False)
+
+
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
 
@@ -464,12 +577,11 @@ async def init_db() -> None:
         life_data, workflows,  # noqa: F401 — P8-LIFE-1 life_entries/workflow_versions
     )
     from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
-    from .models import message_history_index
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _add_missing_columns(conn)
         await _rebuild_provider_keys_pk(conn)
-        await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
+        await ensure_perf_indexes(conn)
 
 
 async def reset_db() -> None:
@@ -504,6 +616,10 @@ async def reset_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+        # drop_all removes the FTS sync triggers with messages but not
+        # the derived FTS table; ensure rebuilds it against the fresh
+        # (empty) messages table instead of leaving stale candidates.
+        await ensure_perf_indexes(conn)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession]:
