@@ -114,9 +114,12 @@ class _FakeResponse:
     def __init__(self, lines):
         self._lines = lines
 
-    async def aiter_lines(self):
+    async def aiter_bytes(self, chunk_size=None):
+        # P14-STRESS: iter_json_sse reads bounded byte chunks so a
+        # single endless line cannot buffer unboundedly.
+        del chunk_size
         for line in self._lines:
-            yield line
+            yield (line + "\n").encode()
 
 
 def _collect_sse(lines):

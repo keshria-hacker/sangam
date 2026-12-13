@@ -97,6 +97,18 @@
   search shares the predicate instead of scanning message bodies.
   Files/email FTS measured but not landed (+172 MB disk cost).
   Counts stay 729/4/0; i18n held; flagged untouched; local only.
+### Phase 14 — P14-STRESS body cap + edge hunt (2026-12-13; branch `p14-stress`)
+
+- **Global request-body cap** (recorded P12/P13 leftover): ordinary
+  routes 8 MiB, recorded large tier 40 MiB (imports, chat, gateway,
+  artifact/poster content, base64 media), multipart uploads at the
+  upload cap + overhead; honest plain-language 413, chunked bodies
+  counted while streaming, bad Content-Length fails closed.
+- Share-link tokens in URL paths are redacted from logs, and the
+  redacting filter now covers uvicorn's access log; provider stream
+  lines are bounded before buffering; deeply nested JSON is an
+  honest 422 instead of a 500. Counts stay 729/4/0; language held;
+  local only.
 
 ### Phase 13 — Milestone verification (2026-12-13; complete)
 

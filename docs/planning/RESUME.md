@@ -6616,3 +6616,19 @@ batches. Counts 729/4/0, i18n held, flagged untouched, local only.
   final run with project-search endpoint tests), frontend modules
   155/155, ruff clean on new tests. Counts 729/4/0, i18n held,
   flagged untouched, local only, coordinator merges.
+- **P14-STRESS (Phase 14, branch `p14-stress`, base `0f97c889`)**:
+  recorded leftover closed — global request-body cap
+  (`middleware/body_limit.py`): ordinary routes 8 MiB, recorded
+  large tier 40 MiB floor (imports/chat/compare/gateway/artifact/
+  poster/media-import/image-edit; grows with MAX_UPLOAD_SIZE_MB),
+  multipart uploads upload-cap + 1 MiB overhead (bounds disk
+  spooling); declared oversize 413 plain-language before handler,
+  chunked counted while streaming, malformed/conflicting
+  Content-Length 400. Also: share-link tokens in URL paths now
+  redacted in both canonical pattern sets; redacting filter
+  attached to uvicorn loggers (access log bypassed it);
+  provider SSE/NDJSON lines bounded before buffering
+  (`iter_bounded_lines`, Ollama/NVIDIA included); deeply nested
+  JSON 422 instead of 500. Failing-first 12, new tests 14 passed.
+  Record: `docs/planning/phase14/P14-STRESS.md`. Counts 729/4/0,
+  language held, flagged untouched, local only, no push.

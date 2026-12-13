@@ -87,6 +87,8 @@ _SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"(?i)(secret|password|passwd|token|client_secret)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
+    # P14-STRESS: share-link tokens in URL paths (see response_events).
+    re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),
 ]
 
 

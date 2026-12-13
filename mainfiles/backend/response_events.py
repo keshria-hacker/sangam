@@ -292,6 +292,10 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(api[_-]?key|secret|password|passwd|token|client_secret)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
+    # P14-STRESS: share-link tokens ride in the URL path
+    # (/notes/shared/<token>, /agents/shared/<token>), so request
+    # logs carried a live credential. Keep the route, drop the token.
+    re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),
 ]
 
 

@@ -5840,3 +5840,18 @@ passed; p11+p9_ui_round2+performance_cluster 38 passed + 1 TTFT
 timing flake under parallel load; final p14+p13+p12+TTFT+project
 endpoint tests 20 passed; frontend modules 155/155; ruff clean on
 new tests, generator at base findings.
+## P14-STRESS (Phase 14, branch `p14-stress`, base `0f97c889`)
+
+Global request-body cap closes the P12/P13 leftover: ordinary
+8 MiB / large 40 MiB floor (recorded exemptions: imports, chat,
+compare, gateway surfaces, artifact/poster content, media import,
+image edit; grows with MAX_UPLOAD_SIZE_MB) / multipart upload
+cap + 1 MiB. Declared oversize refused 413 plain-language before
+the handler; chunked counted streaming; bad/conflicting
+Content-Length 400. P1 also: share-link path tokens redacted
+(both canonical sets), redacting filter attached to uvicorn
+loggers (access log bypass). P2: provider stream lines bounded
+before buffering (`iter_bounded_lines`; SSE + Ollama + NVIDIA),
+deeply nested JSON 422 not 500. Failing-first 12; new 14 passed.
+Record `docs/planning/phase14/P14-STRESS.md`. Counts 729/4/0,
+language held, flagged untouched, local only.

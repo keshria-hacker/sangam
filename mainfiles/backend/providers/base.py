@@ -112,6 +112,42 @@ class ProviderStreamChunk:
 SSE_FRAME_MAX_BYTES = 4 * 1024 * 1024
 
 
+async def iter_bounded_lines(
+    response: httpx.Response, max_line_bytes: int,
+) -> AsyncIterator[str]:
+    """Yield decoded lines, refusing any line over ``max_line_bytes``.
+
+    P14-STRESS: ``aiter_lines`` buffers a whole line before the
+    caller can check its size, so one endless line (broken/hostile
+    provider or proxy) grew memory without bound despite the frame
+    cap. Reading bounded byte chunks and checking the partial line
+    as it grows keeps the buffer at the cap plus one chunk. CRLF
+    and a final unterminated line behave as ``aiter_lines`` did;
+    undecodable bytes are replaced, never a crash.
+    """
+    buffer = bytearray()
+    async for chunk in response.aiter_bytes(chunk_size=65536):
+        buffer.extend(chunk)
+        while True:
+            newline = buffer.find(b"\n")
+            if newline < 0:
+                if len(buffer) > max_line_bytes:
+                    raise RuntimeError(
+                        "The provider stream frame exceeded the size limit")
+                break
+            if newline > max_line_bytes:
+                raise RuntimeError(
+                    "The provider stream frame exceeded the size limit")
+            line = bytes(buffer[:newline])
+            del buffer[:newline + 1]
+            yield line.decode("utf-8", "replace").rstrip("\r")
+    if buffer:
+        if len(buffer) > max_line_bytes:
+            raise RuntimeError(
+                "The provider stream frame exceeded the size limit")
+        yield bytes(buffer).decode("utf-8", "replace").rstrip("\r")
+
+
 async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
     """Yield JSON-object frames from a provider SSE stream.
 
@@ -139,7 +175,7 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             ) from exc
         return frame if isinstance(frame, dict) else None
 
-    async for line in response.aiter_lines():
+    async for line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):
         if line.startswith("data:"):
             payload = line[5:].lstrip(" ")
             size += len(payload) + 1
