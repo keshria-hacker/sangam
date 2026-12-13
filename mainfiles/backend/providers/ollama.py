@@ -13,7 +13,14 @@ from ..http_client import async_client
 
 from ..config import settings
 from ..response_events import FinishReason, ModelCapabilities, UsageInfo, normalize_finish_reason
-from .base import NON_CHAT_MARKERS, BaseProvider, ModelInfo, ProviderStreamChunk
+from .base import (
+    NON_CHAT_MARKERS,
+    SSE_FRAME_MAX_BYTES,
+    BaseProvider,
+    ModelInfo,
+    ProviderStreamChunk,
+    iter_bounded_lines,
+)
 from .inaccessible import is_inaccessible
 from .resilience import provider_stream_connect_timeout, provider_stream_timeout
 
@@ -257,7 +264,7 @@ class OllamaProvider(BaseProvider):
                         payload["think"] = levels[reasoning_effort]
                 async with client.stream("POST", endpoint, json=payload) as response:
                     response.raise_for_status()
-                    async for line in response.aiter_lines():
+                    async for line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):  # P14-STRESS bounded line
                         if not line:
                             continue
                         try:

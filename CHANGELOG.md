@@ -5,6 +5,19 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 14 — P14-STRESS body cap + edge hunt (2026-12-13; branch `p14-stress`)
+
+- **Global request-body cap** (recorded P12/P13 leftover): ordinary
+  routes 8 MiB, recorded large tier 40 MiB (imports, chat, gateway,
+  artifact/poster content, base64 media), multipart uploads at the
+  upload cap + overhead; honest plain-language 413, chunked bodies
+  counted while streaming, bad Content-Length fails closed.
+- Share-link tokens in URL paths are redacted from logs, and the
+  redacting filter now covers uvicorn's access log; provider stream
+  lines are bounded before buffering; deeply nested JSON is an
+  honest 422 instead of a 500. Counts stay 729/4/0; language held;
+  local only.
+
 ### Phase 13 — Milestone verification (2026-12-13; complete)
 
 - **P13-MILESTONE:** full-suite verification in reconciled sections

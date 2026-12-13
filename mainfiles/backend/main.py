@@ -691,6 +691,15 @@ def create_app() -> FastAPI:
 
             await self.app(scope, receive, send_with_headers)
 
+    # P14-STRESS global request-body cap (innermost, so logging /
+    # request-id / security headers wrap its honest 413s): ordinary
+    # routes 8 MiB, recorded large tier (imports/chat/gateway/
+    # office content) 40 MiB, multipart uploads MAX_UPLOAD_SIZE_MB
+    # + overhead. See backend/middleware/body_limit.py.
+    from .middleware.body_limit import BodyLimitMiddleware
+
+    app.add_middleware(BodyLimitMiddleware)
+
     # Request logging middleware (innermost - runs SECOND on request, after request_id is set)
     app.add_middleware(RequestLoggingMiddleware)
 

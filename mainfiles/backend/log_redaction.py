@@ -54,11 +54,23 @@ class RedactingFilter(logging.Filter):
 
 
 def install_redacting_filter() -> None:
-    """Attach the redacting filter to the root stdlib logger (once)."""
+    """Attach the redacting filter to the root stdlib logger (once).
+
+    P14-STRESS: uvicorn's loggers do not propagate to root
+    (``propagate: False`` in its logging config), so its access log
+    — which records the full request line, query string included —
+    bypassed redaction entirely (webhook/download ``?token=`` and
+    share-link paths landed in the terminal/log verbatim). Attach
+    to those loggers explicitly; the app is imported after uvicorn
+    configures logging, so the filter survives on the logger.
+    """
     global _INSTALLED
     if _INSTALLED:
         return
-    logging.getLogger().addFilter(RedactingFilter())
+    for name in (None, "uvicorn", "uvicorn.access", "uvicorn.error"):
+        logger = logging.getLogger(name)
+        if not any(isinstance(f, RedactingFilter) for f in logger.filters):
+            logger.addFilter(RedactingFilter())
     _INSTALLED = True
 
 

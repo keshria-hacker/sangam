@@ -9,7 +9,13 @@ from ..http_client import async_client
 
 from ..config import settings
 from ..response_events import normalize_finish_reason, normalize_usage
-from .base import BaseProvider, ModelInfo, ProviderStreamChunk
+from .base import (
+    SSE_FRAME_MAX_BYTES,
+    BaseProvider,
+    ModelInfo,
+    ProviderStreamChunk,
+    iter_bounded_lines,
+)
 from .inaccessible import track_inaccessible
 from .resilience import (
     CATALOG_FETCH_TIMEOUT_SECONDS,
@@ -143,7 +149,7 @@ class NVIDIAProvider(BaseProvider):
                 client.stream("POST", endpoint, json=payload, headers=headers) as response,
             ):
                 response.raise_for_status()
-                async for line in response.aiter_lines():
+                async for line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):  # P14-STRESS bounded line
                         if not line:
                             continue
                         if line.startswith("data: "):
