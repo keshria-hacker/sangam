@@ -49,7 +49,14 @@ Guarantees, all unit-tested:
   dead letter — the run row is kept, never deleted.
 * Idempotency: a run requested with an ``idempotency_key`` that
   already has a finished run for the same workflow returns that run
-  without re-executing.
+  without re-executing. Inside a run, every internal save step
+  (note/calendar/task/email draft/inbox notify/memory/file append)
+  carries a stable intent key derived from the logical run + step +
+  rendered payload (P15-AUTO-AGENT): a retry or a resume that re-runs
+  the step recognises the same intent and does not create it twice,
+  while a new run (or an edited step) is a new intent and creates
+  anew. External HTTP steps send that key as an ``Idempotency-Key``
+  header — dedupe there is the other server's choice, never claimed.
 * Replay: re-running a finished run with the same input creates a
   new run row linked via ``replay_of``.
 * Scheduling: ``next_run`` is computed with the existing automation
@@ -110,6 +117,7 @@ Guarantees, all unit-tested:
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 
 import asyncio
@@ -120,9 +128,13 @@ from .http_client import async_client  # P9-PERF: shared SSL context
 from .jsonutil import loads_or
 import os
 import re
+import time as _time
 import uuid
 from datetime import datetime, UTC
+from pathlib import Path
 from typing import Any
+
+from sqlalchemy import select as _sa_select
 
 NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               # Batch 3 node library (engine unchanged: same validation,
@@ -850,6 +862,257 @@ MAY_HAVE_APPLIED_NODE_TYPES = frozenset({
     "task_create", "workflow",
 })
 
+# P15-AUTO-AGENT bounded idempotency: step types whose effect Sangam
+# itself controls, so a retry/resume of the same intent is recognised
+# and NOT applied twice. The intent key is a hash of (logical-run
+# scope, step id, type, rendered payload): the same run retrying or
+# resuming derives the same key; a new run, a replay, a re-run-from-
+# step, or an edited step (different rendered payload) derives a new
+# one and creates anew, exactly as the author asked. Internal rows
+# use the key as (part of) their primary key / existing dedup column,
+# so no new table is needed. What stays honestly unpreventable:
+# llm/agent/skill/image/voice spend, Gotify pushes, and any external
+# server that ignores the Idempotency-Key header http_request/notify
+# now send.
+INTENT_DEDUPED_NODE_TYPES = frozenset({
+    "memory_save", "calendar_create", "note_create", "email",
+    "file_write", "file_append", "email_draft", "task_create",
+    "workflow",
+})
+
+# The logical-run scope for intent keys. A contextvar (not a _run_node
+# parameter) so the step signature every wrapper/monkeypatch already
+# uses is unchanged, and parallel runs in one process never share a
+# scope. execute_definition sets it; a direct _run_node call (Test
+# this step) has no scope and keeps the old random-id behaviour —
+# each explicit test is a new intent.
+_INTENT_SCOPE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "sangam_workflow_intent_scope", default=None)
+
+# A resumed run row carries its inherited scope in the existing
+# idempotency_key column under this prefix: resume is the same
+# logical operation, so its steps must derive the original run's
+# intent keys. Replay / re-run-from-step rows get no such key — they
+# are explicit new executions with their own scope (their run id).
+_RESUME_SCOPE_PREFIX = "sangam-resume-scope:"
+
+
+def intent_scope_for_run(run: Any) -> str:
+    """The intent scope a run row executes under (P15-AUTO-AGENT)."""
+    key = str(getattr(run, "idempotency_key", "") or "")
+    if key.startswith(_RESUME_SCOPE_PREFIX):
+        inherited = key[len(_RESUME_SCOPE_PREFIX):].strip()
+        if inherited:
+            return inherited
+    return str(run.id)
+
+
+def _intent_key(node: dict, payload: Any) -> str | None:
+    """Stable intent key for one step effect, or None without a scope.
+
+    ``payload`` is the rendered effect (title/body/recipients/…), so
+    editing the step or redirecting the input before resume is a new
+    intent, while an unchanged retry/resume is the same one.
+    """
+    scope = _INTENT_SCOPE.get()
+    if not scope:
+        return None
+    material = json.dumps(
+        {"scope": scope, "node": node.get("id"),
+         "type": node.get("type"), "payload": payload},
+        sort_keys=True, default=str)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _retry_history_note(node: dict) -> str | None:
+    """Plain history note for a retried may-have-applied step.
+
+    P14 labelled every such retry "may now exist twice". P15 prevents
+    the duplicate where Sangam controls the surface, sends a stable
+    Idempotency-Key where the other side decides, and keeps the
+    honest warning only where exactly-once is impossible here.
+    """
+    ntype = node["type"]
+    if ntype not in MAY_HAVE_APPLIED_NODE_TYPES:
+        return None
+    config = node.get("config") or {}
+    if ntype in INTENT_DEDUPED_NODE_TYPES or (
+            ntype == "notify"
+            and config.get("channel", "inbox") == "inbox"):
+        return ("This step was retried after a failure. Sangam checks "
+                "for the same save before creating, so a retry does "
+                "not make a duplicate.")
+    if ntype == "http_request" or (
+            ntype == "notify"
+            and config.get("channel") in ("ntfy", "webhook")):
+        return ("This step was retried after a failure. Sangam sent "
+                "the same Idempotency-Key on every attempt, so the "
+                "other side can recognise the retry — whether it "
+                "does is up to that server.")
+    return ("This step was retried after a failure. An earlier "
+            "attempt may already have done something (like saving "
+            "or sending), so that may now exist twice.")
+
+
+async def _existing_or_commit(db: Any, row: Any, model: Any,
+                              row_id: str, user_id: str | None):
+    """Commit ``row``, or return the identical-intent row already there.
+
+    Returns (row, deduplicated). The pre-check in each handler covers
+    the ordinary retry; this covers the race where two attempts of
+    the same intent commit at once — the deterministic primary key
+    makes the second commit fail, and it then reads the winner.
+    A row owned by someone else is never returned or touched.
+    """
+    db.add(row)
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        existing = await db.get(model, row_id)
+        if existing is not None and existing.user_id == user_id:
+            return existing, True
+        raise
+    await db.refresh(row)
+    return row, False
+
+
+async def _draft_for_intent(  # noqa: PLR0913,PLR0917 — identity + rendered draft fields
+        db: Any, node: dict, user_id: str,
+        to_list: list, subject: str, body: str,
+        mode: str):
+    """The email draft for one step intent (P15-AUTO-AGENT).
+
+    Returns (draft, deduplicated, account). A retry/resume finds the
+    draft it already saved; if that draft was already sent, the
+    caller must not send again. An unsent draft from an interrupted
+    send-mode step is completed by the caller, not duplicated.
+    Draft-only steps never send — there is no send path here at all.
+    """
+    from .email_inbox import EmailAccount, EmailDraft
+
+    account = (await db.execute(
+        _sa_select(EmailAccount).where(EmailAccount.user_id == user_id)
+    )).scalars().first()
+    key = _intent_key(node, {"user_id": user_id, "to": to_list,
+                             "subject": subject, "body": body,
+                             "mode": mode})
+    if key:
+        draft = await db.get(EmailDraft, key[:12])
+        if draft is not None and draft.user_id == user_id:
+            return draft, True, account
+        draft = EmailDraft(
+            id=key[:12], user_id=user_id,
+            to_json=json.dumps(to_list), subject=subject, body=body,
+            source="automation", status="draft")
+        if account is not None:
+            draft.account_id = account.id
+        draft, deduplicated = await _existing_or_commit(
+            db, draft, EmailDraft, key[:12], user_id)
+        return draft, deduplicated, account
+    draft = EmailDraft(
+        user_id=user_id, to_json=json.dumps(to_list), subject=subject,
+        body=body, source="automation", status="draft")
+    if account is not None:
+        draft.account_id = account.id
+    db.add(draft)
+    await db.commit()
+    await db.refresh(draft)
+    return draft, False, account
+
+
+def _append_once(path: Any, content: str, key: str | None,
+                 display_path: str) -> dict:
+    """Append ``content`` once per intent (P15-AUTO-AGENT).
+
+    Appending has no primary key to lean on, so a tiny ledger record
+    per intent lives in ``<workspace>/.sangam-intents/`` (hash + sizes
+    only, never the content; records older than 30 days are pruned).
+    The record is written ``pending`` with the file size before the
+    append, then ``done`` after it. A retry/resume that finds
+    ``done`` appends nothing; one that finds ``pending`` (a crash or
+    stop mid-append) checks the bytes: a completed append is
+    recognised, a partial append is finished with only the missing
+    remainder, and a file that changed some other way in between is
+    appended to honestly with a note — never silently guessed.
+    Without an intent key (Test this step) it appends as before.
+    """
+    from .config import settings
+
+    encoded = content.encode("utf-8")
+    if not key:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(content)
+        return {"path": display_path, "bytes": len(encoded),
+                "size": path.stat().st_size}
+    root = Path(settings.WORKSPACE_ROOT).resolve()
+    ledger_dir = root / ".sangam-intents"
+    ledger_dir.mkdir(parents=True, exist_ok=True)
+    # Bounded housekeeping: intent records only need to outlive a
+    # run's retries/resume window.
+    try:
+        cutoff = _time.time() - 30 * 24 * 3600
+        for stale in list(ledger_dir.glob("*.json"))[:1000]:
+            if stale.stat().st_mtime < cutoff:
+                stale.unlink(missing_ok=True)
+    except OSError:
+        pass  # housekeeping never blocks the append
+    record_path = ledger_dir / f"{key}.json"
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = None
+    rel = path.relative_to(root).as_posix() \
+        if root in path.parents or path.parent == root else str(path)
+    if isinstance(record, dict) and record.get("path") == rel:
+        size_now = path.stat().st_size if path.is_file() else 0
+        if record.get("state") == "done":
+            return {"path": display_path, "bytes": len(encoded),
+                    "size": size_now, "deduplicated": True}
+        if record.get("state") == "pending":
+            size_before = int(record.get("size_before") or 0)
+            landed = size_now - size_before
+            if 0 <= landed <= len(encoded) and path.is_file():
+                with path.open("rb") as handle:
+                    handle.seek(size_before)
+                    tail = handle.read(landed)
+                if tail == encoded[:landed]:
+                    if landed < len(encoded):
+                        with path.open("ab") as handle:
+                            handle.write(encoded[landed:])
+                    _write_intent_record(record_path, record, "done")
+                    return {"path": display_path, "bytes": len(encoded),
+                            "size": path.stat().st_size,
+                            "deduplicated": True}
+            # The file changed some other way since the interrupted
+            # append: append and say so, rather than guess.
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(content)
+            _write_intent_record(record_path, record, "done")
+            return {"path": display_path, "bytes": len(encoded),
+                    "size": path.stat().st_size,
+                    "note": "The file changed since an interrupted "
+                            "append, so this text was appended again; "
+                            "check the file for a duplicate."}
+    record = {"path": rel, "state": "pending",
+              "size_before": path.stat().st_size if path.is_file() else 0,
+              "content_sha256": hashlib.sha256(encoded).hexdigest()}
+    _write_intent_record(record_path, record, "pending")
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(content)
+    _write_intent_record(record_path, record, "done")
+    return {"path": display_path, "bytes": len(encoded),
+            "size": path.stat().st_size}
+
+
+def _write_intent_record(record_path: Any, record: dict,
+                         state: str) -> None:
+    record = {**record, "state": state}
+    tmp_path = record_path.with_name(
+        f".{record_path.name}.tmp-{uuid.uuid4().hex[:8]}")
+    tmp_path.write_text(json.dumps(record), encoding="utf-8")
+    tmp_path.replace(record_path)
+
 
 class _StopRequested(Exception):
     """A pause/cancel landed while a step (or its retry backoff) ran."""
@@ -1245,8 +1508,13 @@ async def _run_node(
                 for key, value in mapping.items()}
         else:
             child_input = dict(run_input or {})
+        # P15-AUTO-AGENT: the child's intent scope derives from this
+        # step, so a parent retry/resume re-derives the child's same
+        # intent keys and its internal saves are not duplicated.
+        _scope = _INTENT_SCOPE.get()
         outputs, results, error = await execute_definition(
             child_definition, child_input, db=db, user_id=user_id,
+            intent_scope=(f"{_scope}:{node['id']}" if _scope else None),
             _subworkflow_chain=(*subworkflow_chain, child_id))
         if error:
             if error.startswith("awaiting_input:"):
@@ -1327,7 +1595,11 @@ async def _run_node(
         kind = config.get("kind", "semantic")
         if kind not in ("episodic", "semantic", "procedural"):
             raise WorkflowError(f"unknown memory kind: {kind}")
-        record = await save_memory(content, kind=MemoryKind(kind), user_id=user_id or "")
+        key = _intent_key(node, {"user_id": user_id or "",
+                                 "content": content, "kind": kind})
+        record = await save_memory(
+            content, kind=MemoryKind(kind), user_id=user_id or "",
+            record_id=key[:12] if key else None)
         return {"memory_id": record.id if record else None}
     if ntype == "http_fetch":
         import httpx
@@ -1670,6 +1942,18 @@ async def _run_node(
                    if body is not None else None)
         if content and not any(k.lower() == "content-type" for k in headers):
             headers["Content-Type"] = "application/json"
+        # P15-AUTO-AGENT: a stable Idempotency-Key on every attempt of
+        # a mutating request, so a server that honours the header can
+        # dedupe a retry whose first attempt already landed. The
+        # author's own header always wins; safe methods need none.
+        method = str(config.get("method", "GET")).upper()
+        if method != "GET" and not any(
+                k.lower() == "idempotency-key" for k in headers):
+            key = _intent_key(node, {"user_id": user_id or "",
+                                     "method": method, "url": url,
+                                     "body": content})
+            if key:
+                headers["Idempotency-Key"] = key
         async with async_client(timeout=30, follow_redirects=False) as client:
             async with client.stream(
                     config.get("method", "GET"), url, headers=headers,
@@ -1693,16 +1977,28 @@ async def _run_node(
         if channel == "inbox":
             if db is None or not user_id:
                 raise WorkflowError("notify (inbox) needs your account")
+            from .models import Notification
             from .notifications import record_notification
 
+            # P15-AUTO-AGENT: the inbox dedup key is the step's
+            # intent key, not a fresh random id per attempt — a
+            # retry/resume records the same notification once.
+            key = _intent_key(node, {"user_id": user_id,
+                                     "title": title, "message": message})
+            dedup_key = (f"wf-notify:{key[:48]}" if key
+                         else f"wf-notify:{uuid.uuid4().hex}")
+            existing = (await db.execute(_sa_select(Notification).where(
+                Notification.dedup_key == dedup_key))).scalars().first()
             row = await record_notification(
-                db, user_id=user_id,
-                dedup_key=f"wf-notify:{uuid.uuid4().hex}",
+                db, user_id=user_id, dedup_key=dedup_key,
                 kind="workflow_notify", title=title[:200], body=message,
                 source_type="workflow", source_id=node["id"])
             await db.commit()
-            return {"channel": "inbox", "delivered": row is not None,
-                    "title": title}
+            out = {"channel": "inbox", "delivered": row is not None,
+                   "title": title}
+            if existing is not None:
+                out["deduplicated"] = True
+            return out
         if channel == "gotify":
             if db is None or not user_id:
                 raise WorkflowError("notify (push) needs your account")
@@ -1731,6 +2027,11 @@ async def _run_node(
                    else json.dumps({"title": title, "message": message}))
         if channel == "webhook":
             headers["Content-Type"] = "application/json"
+        key = _intent_key(node, {"user_id": user_id or "",
+                                 "channel": channel, "url": url,
+                                 "title": title, "message": message})
+        if key:
+            headers["Idempotency-Key"] = key
         async with async_client(timeout=15, follow_redirects=False) as client:
             resp = await client.post(url, headers=headers, content=payload)
         if resp.status_code >= 400:
@@ -1758,12 +2059,36 @@ async def _run_node(
             fields = normalise_event_payload(payload)
         except ValueError as exc:
             raise WorkflowError(f"calendar step: {exc}") from exc
-        event = CalendarEvent(user_id=user_id, source="automation", **fields)
-        db.add(event)
-        await db.commit()
-        await db.refresh(event)
-        return {"id": event.id, "title": event.title,
-                "starts_at": event.starts_at.isoformat()}
+        # P15-AUTO-AGENT: the intent key rides the existing
+        # (user_id, external_uid) unique constraint — a retry/resume
+        # finds the event it already created instead of adding one.
+        key = _intent_key(node, {"user_id": user_id, "payload": payload})
+        if key:
+            existing = (await db.execute(_sa_select(CalendarEvent).where(
+                CalendarEvent.user_id == user_id,
+                CalendarEvent.external_uid == f"sangam-wf:{key[:40]}",
+            ))).scalars().first()
+            if existing is not None:
+                return {"id": existing.id, "title": existing.title,
+                        "starts_at": existing.starts_at.isoformat(),
+                        "deduplicated": True}
+            event = CalendarEvent(
+                id=key[:12], user_id=user_id, source="automation",
+                external_uid=f"sangam-wf:{key[:40]}", **fields)
+            event, deduplicated = await _existing_or_commit(
+                db, event, CalendarEvent, event.id, user_id)
+        else:
+            event = CalendarEvent(user_id=user_id, source="automation",
+                                  **fields)
+            db.add(event)
+            await db.commit()
+            await db.refresh(event)
+            deduplicated = False
+        out = {"id": event.id, "title": event.title,
+               "starts_at": event.starts_at.isoformat()}
+        if deduplicated:
+            out["deduplicated"] = True
+        return out
     if ntype == "note_create":
         if db is None or not user_id:
             raise WorkflowError("note step needs your account")
@@ -1772,37 +2097,51 @@ async def _run_node(
         title, body = validate_note(
             render_template(config.get("title", ""), run_input, node_outputs),
             render_template(config.get("body", ""), run_input, node_outputs))
-        note = QuickNote(user_id=user_id, title=title, body=body)
-        db.add(note)
-        await db.commit()
-        await db.refresh(note)
+        # P15-AUTO-AGENT: deterministic id from the intent key, so a
+        # retry/resume recognises the note it already saved.
+        key = _intent_key(node, {"user_id": user_id, "title": title,
+                                 "body": body})
+        deduplicated = False
+        if key:
+            note = await db.get(QuickNote, key[:12])
+            if note is not None and note.user_id == user_id:
+                deduplicated = True
+            else:
+                note, deduplicated = await _existing_or_commit(
+                    db, QuickNote(id=key[:12], user_id=user_id,
+                                  title=title, body=body),
+                    QuickNote, key[:12], user_id)
+        else:
+            note = QuickNote(user_id=user_id, title=title, body=body)
+            db.add(note)
+            await db.commit()
+            await db.refresh(note)
         out = note_out(note)
-        return {"id": out["id"], "title": out["title"]}
+        result = {"id": out["id"], "title": out["title"]}
+        if deduplicated:
+            result["deduplicated"] = True
+        return result
     if ntype == "email":
         if db is None or not user_id:
             raise WorkflowError("email step needs your account")
-        from sqlalchemy import select as _select
-
-        from .email_inbox import EmailAccount, EmailDraft
-
         to = render_template(str(config["to"]), run_input, node_outputs)
-        draft = EmailDraft(
-            user_id=user_id,
-            to_json=json.dumps([a.strip() for a in to.split(",") if a.strip()]),
-            subject=render_template(config["subject"], run_input, node_outputs)[:500],
-            body=render_template(config.get("body", ""), run_input, node_outputs),
-            source="automation", status="draft")
-        account = (await db.execute(
-            _select(EmailAccount).where(EmailAccount.user_id == user_id)
-        )).scalars().first()
-        if account is not None:
-            draft.account_id = account.id
-        db.add(draft)
-        await db.commit()
-        await db.refresh(draft)
-        if config.get("mode", "draft") == "send":
+        mode = config.get("mode", "draft")
+        draft, deduplicated, account = await _draft_for_intent(
+            db, node, user_id,
+            [a.strip() for a in to.split(",") if a.strip()],
+            render_template(config["subject"], run_input,
+                            node_outputs)[:500],
+            render_template(config.get("body", ""), run_input,
+                            node_outputs),
+            mode)
+        if mode == "send":
             # confirm_send was validated at save time: this send IS the
             # user's own automation instruction, never a model decision.
+            if draft.status == "sent":
+                # P15-AUTO-AGENT: an earlier attempt already sent
+                # this exact intent; never send it twice.
+                return {"id": draft.id, "status": "sent",
+                        "deduplicated": True}
             if account is None:
                 raise WorkflowError(
                     "no email account is set up, so the draft cannot be sent")
@@ -1810,7 +2149,10 @@ async def _run_node(
 
             sent = await send_draft(db, account, draft)
             return {"id": draft.id, "status": sent.get("status", "sent")}
-        return {"id": draft.id, "status": "draft"}
+        out = {"id": draft.id, "status": "draft"}
+        if deduplicated:
+            out["deduplicated"] = True
+        return out
     if ntype == "diagram":
         from .diagrams import lint_mermaid
 
@@ -1836,6 +2178,14 @@ async def _run_node(
         content = render_template(config.get("content", ""),
                                   run_input, node_outputs)
         path.parent.mkdir(parents=True, exist_ok=True)
+        # P15-AUTO-AGENT: writing the same bytes again is recognised
+        # as the same intent and skipped (mtime and all) instead of
+        # rewriting the file on every retry/resume.
+        encoded = content.encode("utf-8")
+        if path.is_file() and path.stat().st_size == len(encoded) \
+                and path.read_bytes() == encoded:
+            return {"path": config["path"], "bytes": len(encoded),
+                    "deduplicated": True}
         # P13-STRESS: atomic replace — a disk-full/crash mid-write
         # must not truncate the previous file.
         tmp_path = path.with_name(f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
@@ -2010,6 +2360,8 @@ async def _run_node(
             if not path.is_file() or (
                     resolved != root and root not in resolved.parents):
                 continue  # never list through a link out of the workspace
+            if ".sangam-intents" in resolved.relative_to(root).parts:
+                continue  # P15 append-intent ledger, not a user file
             files.append(resolved.relative_to(root).as_posix())
             if len(files) >= int(config.get("limit", 100)):
                 break
@@ -2017,15 +2369,16 @@ async def _run_node(
         return {"files": files, "count": len(files),
                 "truncated": truncated}
     if ntype == "file_append":
-        path = _workspace_path(
-            render_template(config["path"], run_input, node_outputs))
+        rendered_path = render_template(config["path"], run_input,
+                                        node_outputs)
+        path = _workspace_path(rendered_path)
         content = render_template(config.get("content", ""),
                                   run_input, node_outputs)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(content)
-        return {"path": config["path"], "bytes": len(content.encode()),
-                "size": path.stat().st_size}
+        key = _intent_key(node, {"user_id": user_id or "",
+                                 "path": rendered_path,
+                                 "content": content})
+        return _append_once(path, content, key, config["path"])
     if ntype == "calendar_list":
         if db is None or not user_id:
             raise WorkflowError("calendar step needs your account")
@@ -2110,46 +2463,57 @@ async def _run_node(
         # step at all. The human reviews and sends from the inbox.
         if db is None or not user_id:
             raise WorkflowError("email step needs your account")
-        from sqlalchemy import select as _select
-
-        from .email_inbox import EmailAccount, EmailDraft
-
         to = render_template(str(config["to"]), run_input, node_outputs)
-        draft = EmailDraft(
-            user_id=user_id,
-            to_json=json.dumps([a.strip() for a in to.split(",") if a.strip()]),
-            subject=render_template(config["subject"], run_input,
-                                    node_outputs)[:500],
-            body=render_template(config.get("body", ""), run_input,
-                                 node_outputs),
-            source="automation", status="draft")
-        account = (await db.execute(
-            _select(EmailAccount).where(EmailAccount.user_id == user_id)
-        )).scalars().first()
-        if account is not None:
-            draft.account_id = account.id
-        db.add(draft)
-        await db.commit()
-        await db.refresh(draft)
-        return {"id": draft.id, "status": "draft", "sent": False,
-                "note": "Draft saved — review and send it yourself."}
+        draft, deduplicated, _account = await _draft_for_intent(
+            db, node, user_id,
+            [a.strip() for a in to.split(",") if a.strip()],
+            render_template(config["subject"], run_input,
+                            node_outputs)[:500],
+            render_template(config.get("body", ""), run_input,
+                            node_outputs),
+            "draft")
+        out = {"id": draft.id, "status": "draft", "sent": False,
+               "note": "Draft saved — review and send it yourself."}
+        if deduplicated:
+            out["deduplicated"] = True
+        return out
     if ntype == "task_create":
         if db is None or not user_id:
             raise WorkflowError("task step needs your account")
         from .goal_models import Task
 
-        task = Task(
-            id=f"task-{uuid.uuid4().hex[:12]}", user_id=user_id,
-            title=render_template(config["title"], run_input,
-                                  node_outputs)[:200],
-            description=render_template(config.get("description", ""),
-                                        run_input, node_outputs),
-            status="todo", priority=config.get("priority", "medium"))
-        db.add(task)
-        await db.commit()
-        await db.refresh(task)
-        return {"id": task.id, "title": task.title,
-                "status": task.status, "priority": task.priority}
+        title = render_template(config["title"], run_input,
+                                node_outputs)[:200]
+        description = render_template(config.get("description", ""),
+                                      run_input, node_outputs)
+        priority = config.get("priority", "medium")
+        key = _intent_key(node, {"user_id": user_id, "title": title,
+                                 "description": description,
+                                 "priority": priority})
+        deduplicated = False
+        if key:
+            task = await db.get(Task, f"task-{key[:12]}")
+            if task is not None and task.user_id == user_id:
+                deduplicated = True
+            else:
+                task, deduplicated = await _existing_or_commit(
+                    db, Task(id=f"task-{key[:12]}", user_id=user_id,
+                             title=title, description=description,
+                             status="todo", priority=priority),
+                    Task, f"task-{key[:12]}", user_id)
+        else:
+            task = Task(
+                id=f"task-{uuid.uuid4().hex[:12]}", user_id=user_id,
+                title=title, description=description,
+                status="todo", priority=priority)
+            db.add(task)
+            await db.commit()
+            await db.refresh(task)
+        out = {"id": task.id, "title": task.title,
+               "status": task.status, "priority": task.priority}
+        if deduplicated:
+            out["deduplicated"] = True
+        return out
     if ntype == "task_list":
         if db is None or not user_id:
             raise WorkflowError("task step needs your account")
@@ -2358,7 +2722,41 @@ def app_form_schema(definition: dict, workflow_name: str = "") -> dict:
             "description": str(app.get("description") or ""),
             "inputs": inputs}
 
-async def execute_definition(
+async def execute_definition(  # noqa: PLR0913 — engine options, keyword-only
+    definition: dict,
+    run_input: dict,
+    *,
+    on_node_done=None,
+    db: Any = None,
+    user_id: str | None = None,
+    resume_outputs: dict | None = None,
+    resume_results: dict | None = None,
+    should_stop=None,
+    stop_probe=None,
+    intent_scope: str | None = None,
+    _subworkflow_chain: tuple = (),
+) -> tuple[dict, dict, str | None]:
+    """Execute a definition under one logical-run intent scope.
+
+    ``intent_scope`` (P15-AUTO-AGENT) identifies the logical run for
+    step intent keys: retries inside this execution and a later
+    resume of the same run (which inherits the scope) derive the
+    same keys and do not duplicate internal saves. Callers that do
+    not name a scope get a fresh ephemeral one per execution, so
+    retries still dedupe and separate executions never merge.
+    """
+    token = _INTENT_SCOPE.set(intent_scope or f"run-{uuid.uuid4().hex}")
+    try:
+        return await _execute_definition(
+            definition, run_input, on_node_done=on_node_done, db=db,
+            user_id=user_id, resume_outputs=resume_outputs,
+            resume_results=resume_results, should_stop=should_stop,
+            stop_probe=stop_probe, _subworkflow_chain=_subworkflow_chain)
+    finally:
+        _INTENT_SCOPE.reset(token)
+
+
+async def _execute_definition(
     definition: dict,
     run_input: dict,
     *,
@@ -2669,10 +3067,28 @@ async def execute_definition(
                 note = ("Cancelled while this step was running. It "
                         "did not finish.")
             if may_have_applied:
-                note += (" It may already have done something (like "
-                         "saving or sending)"
-                         + (", so that may happen twice."
-                            if stopped == "pause" else "."))
+                # P15-AUTO-AGENT: internal saves are recognised on
+                # resume and not duplicated; only effects Sangam
+                # cannot dedupe keep the "may happen twice" warning.
+                retry_note = _retry_history_note(node) or ""
+                if "does not make a duplicate" in retry_note:
+                    note += (" It may already have done something "
+                             "(like saving), but Sangam will "
+                             "recognise the same save on resume and "
+                             "not do it twice."
+                             if stopped == "pause" else
+                             " It may already have done something "
+                             "(like saving).")
+                elif "Idempotency-Key" in retry_note:
+                    note += (" It may already have reached the other "
+                             "side; Sangam sent a stable "
+                             "Idempotency-Key so that side can "
+                             "recognise a resume.")
+                else:
+                    note += (" It may already have done something "
+                             "(like saving or sending)"
+                             + (", so that may happen twice."
+                                if stopped == "pause" else "."))
             node_results[nid] = {
                 "status": "pending", "output": None, "error": None,
                 "attempts": attempts, "interrupted": True,
@@ -2689,16 +3105,13 @@ async def execute_definition(
                    "retry_delays": retry_delays,
                    **_checkpoint_note(nid),
                    **_timing(started_mono, started_iso)}
-        if attempts > 1 and node["type"] in MAY_HAVE_APPLIED_NODE_TYPES:
-            # P14-AUTO-AGENT retry honesty: the author asked for
-            # retries, but a failed attempt of a saving/sending step
-            # may already have applied its effect before failing —
-            # history must say the effect may now exist twice, not
-            # leave a clean-looking single success/failure.
-            history["note"] = (
-                "This step was retried after a failure. An earlier "
-                "attempt may already have done something (like saving "
-                "or sending), so that may now exist twice.")
+        if attempts > 1:
+            # P14 retry honesty, P15 prevention: history says
+            # plainly whether the retry could duplicate, was
+            # recognised, or carried an Idempotency-Key.
+            retry_note = _retry_history_note(node)
+            if retry_note:
+                history["note"] = retry_note
         if last_error is not None:
             error_text = _error_text(last_error, node_id=nid,
                                      timeout=timeout)
@@ -3268,6 +3681,7 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
             definition, run_input, db=db, user_id=wf.user_id,
             on_node_done=_persist, should_stop=_boundary_stop,
             stop_probe=workflow_run_stop_probe(run.id),
+            intent_scope=run.id,
             _subworkflow_chain=(wf.id,))
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
@@ -3338,6 +3752,12 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
         output_json=_json.dumps(resume_outputs),
         node_results_json=_json.dumps(resume_results),
         replay_of=old_run.id,
+        # P15-AUTO-AGENT: resume inherits the original logical run's
+        # intent scope, so a step that landed before the pause/failure
+        # is recognised on resume instead of duplicated. (Replay and
+        # re-run-from-step deliberately do not inherit.)
+        idempotency_key=(
+            f"{_RESUME_SCOPE_PREFIX}{intent_scope_for_run(old_run)}"),
         started_at=datetime.now(UTC),
     )
     db.add(run)
@@ -3440,6 +3860,7 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                     stop_probe=workflow_run_stop_probe(run_id),
                     resume_outputs=resume_outputs or None,
                     resume_results=resume_results or None,
+                    intent_scope=intent_scope_for_run(run),
                     _subworkflow_chain=(wf.id,))
             except WorkflowError as exc:
                 outputs, results, error = {}, {}, str(exc)

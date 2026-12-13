@@ -126,6 +126,9 @@ def test_branched_failure_records_fingerprint_and_reruns_when_fixed():
 
 # ---------------------------------------------------------------------------
 # Retry honesty: a possibly-applied effect may now exist twice
+# (P15-AUTO-AGENT: internal saves are recognised and not duplicated,
+# so the note now says that instead of warning — see
+# tests/test_p15_auto_agent.py for the prevention evidence.)
 # ---------------------------------------------------------------------------
 
 def test_retry_of_side_effect_step_notes_possible_duplicate(monkeypatch):
@@ -147,7 +150,7 @@ def test_retry_of_side_effect_step_notes_possible_duplicate(monkeypatch):
     _outputs, results, error = _run(wf.execute_definition(definition, {}))
     assert error is None and results["save"]["attempts"] == 2
     note = results["save"].get("note") or ""
-    assert "twice" in note, results["save"]
+    assert "does not make a duplicate" in note, results["save"]
 
 
 def test_retry_of_pure_step_has_no_duplicate_alarm(monkeypatch):

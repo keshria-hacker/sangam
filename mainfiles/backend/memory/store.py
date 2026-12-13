@@ -132,6 +132,7 @@ async def save_memory(
     confidence: float = 0.0,
     valid_from: str = "",
     valid_until: str = "",
+    record_id: str | None = None,
 ) -> MemoryRecord | None:
     """Persist one memory record. Returns the record, or None on failure.
 
@@ -148,6 +149,12 @@ async def save_memory(
     live bench must seed them faithfully or the temporal / recency
     / access signals the shipped scorer relies on flatten to
     nothing. Production callers leave them unset (now / now / 0).
+
+    ``record_id`` (P15-AUTO-AGENT): a caller with a stable intent
+    key (an automation step retrying/resuming) passes the same id on
+    every attempt; an existing record with that id is returned
+    instead of saving a duplicate. Another owner's record under that
+    id is never returned or overwritten.
     """
     try:
         content = (content or "").strip()
@@ -163,8 +170,12 @@ async def save_memory(
             content = scan["redacted_text"]
         if isinstance(kind, str):
             kind = MemoryKind(kind)
+        if record_id:
+            existing = await get_memory(record_id)
+            if existing is not None:
+                return existing if existing.user_id == user_id else None
         record = MemoryRecord(
-            id=uuid.uuid4().hex[:12],
+            id=record_id or uuid.uuid4().hex[:12],
             content=content[:2000],
             kind=kind,
             chat_id=chat_id,
@@ -204,6 +215,12 @@ async def save_memory(
         _bump_mutation_version()
         return record
     except Exception as exc:  # noqa: BLE001 — memory must never break chat
+        # A same-intent race: the winning attempt's record is the
+        # result, not a failure.
+        if record_id:
+            existing = await get_memory(record_id)
+            if existing is not None and existing.user_id == user_id:
+                return existing
         logger.warning("save_memory failed: %s", exc)
         return None
 

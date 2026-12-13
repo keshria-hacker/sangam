@@ -17,17 +17,33 @@ two parallel writes to one file cannot interleave.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any
 
 from .registry import ToolRegistry, registry
-from .schemas import ToolCall, ToolResult
+from .schemas import ToolCall, ToolResult, repair_tool_arguments
 
 logger = logging.getLogger(__name__)
 
 # Tools whose handler mutates a file identified by a `path` argument.
 _MUTATING_FILE_TOOLS = frozenset({"write_file", "edit_file"})
+
+# P15-AUTO-AGENT: create/save tools where the identical call twice in
+# one model batch is a weaker model repeating itself, not two
+# intentions (two notes with the same title AND body, two identical
+# drafts). Within one execute_multiple batch the duplicate is not
+# run again; it reports the first result and says so plainly. Across
+# batches/turns nothing is suppressed — the user may ask again. If
+# the first attempt failed, the identical call runs for real: it is
+# a genuine retry, not a duplicate.
+_DEDUPE_CREATE_TOOLS = frozenset({
+    "create_note", "create_artifact", "create_task", "create_goal",
+    "create_project", "create_automation", "create_eval_task",
+    "calendar_create_event", "email_create_draft", "memory_save",
+    "add_life_entry",
+})
 
 
 class ToolExecutionError(Exception):
@@ -496,7 +512,80 @@ class ToolExecutor:
                 results_by_id[result.tool_call_id] = result
         return [results_by_id[c.id] for c in calls]
 
+    def _dedupe_key(self, tool_call) -> str | None:
+        """Identity of a create call for in-batch dedupe, or None."""
+        if tool_call.name not in _DEDUPE_CREATE_TOOLS:
+            return None
+        arguments = dict(tool_call.arguments)
+        tool_def = self.registry.get(tool_call.name)
+        if tool_def is not None:
+            # Two shapes that repair to the same call are the same
+            # intent (e.g. tags "a" vs ["a"]).
+            arguments, _notes = repair_tool_arguments(
+                tool_def.parameters, arguments)
+        try:
+            material = json.dumps(arguments, sort_keys=True,
+                                  default=str)
+        except (TypeError, ValueError):
+            return None
+        return f"{tool_call.name}:{material}"
+
     async def execute_multiple(self, tool_calls):
+        # P15-AUTO-AGENT: identical create calls in one batch run
+        # once (see _DEDUPE_CREATE_TOOLS). First occurrences run as
+        # before; a duplicate of a successful create reports that
+        # result instead of creating a second thing, while a
+        # duplicate of a failed create runs for real.
+        first_index: dict[str, int] = {}
+        duplicate_of: dict[int, int] = {}
+        for i, tc in enumerate(tool_calls):
+            key = self._dedupe_key(tc)
+            if key is None:
+                continue
+            if key in first_index:
+                duplicate_of[i] = first_index[key]
+            else:
+                first_index[key] = i
+        if not duplicate_of:
+            return await self._execute_batch(tool_calls)
+        firsts = [tc for i, tc in enumerate(tool_calls)
+                  if i not in duplicate_of]
+        first_results = await self._execute_batch(firsts)
+        by_index = {i: first_results[pos]
+                    for pos, i in enumerate(
+                        i for i in range(len(tool_calls))
+                        if i not in duplicate_of)}
+        # The latest successful result per intent, so a third copy
+        # after a failed first and successful second still dedupes.
+        success_by_key: dict[str, ToolResult] = {}
+        for i, result in by_index.items():
+            key = self._dedupe_key(tool_calls[i])
+            if key and not result.is_error:
+                success_by_key[key] = result
+        for i in sorted(duplicate_of):
+            tc = tool_calls[i]
+            key = self._dedupe_key(tc)
+            prior = success_by_key.get(key) if key else None
+            if prior is not None:
+                data = (dict(prior.data) if isinstance(prior.data, dict)
+                        else prior.data)
+                if isinstance(data, dict):
+                    data["deduplicated"] = True
+                by_index[i] = ToolResult(
+                    tool_call_id=tc.id, name=tc.name,
+                    content=prior.content + (
+                        f"\n[Duplicate {tc.name} call with identical "
+                        "arguments was not run again; the result "
+                        "above is the one that was created.]"),
+                    data=data, error=None, is_error=False)
+            else:
+                result = (await self._execute_batch([tc]))[0]
+                by_index[i] = result
+                if key and not result.is_error:
+                    success_by_key[key] = result
+        return [by_index[i] for i in range(len(tool_calls))]
+
+    async def _execute_batch(self, tool_calls):
         # D-AB-4 (SG-0277): track in-flight tasks so cancel_all()
         # genuinely interrupts them. Tasks are removed on completion
         # (or on cancellation of the gather) — the registry never
