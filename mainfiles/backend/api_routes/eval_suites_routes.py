@@ -132,7 +132,7 @@ class ApplyIn(BaseModel):
 def _loads(text: str, fallback):
     try:
         return json.loads(text or "")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return fallback
 
 
@@ -522,9 +522,13 @@ async def import_jsonl(suite_id: str, payload: ImportIn,
         try:
             raw = json.loads(line)
             cleaned = _clean_case(CaseIn(**raw))
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, RecursionError) as exc:
+            # P16-STRESS: a deeply nested line is a 422 naming the
+            # line, not a RecursionError 500.
             await db.rollback()
-            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            detail = exc.detail if isinstance(exc, HTTPException) else (
+                "JSON is nested too deeply"
+                if isinstance(exc, RecursionError) else str(exc))
             raise HTTPException(status_code=422,
                                 detail=f"Line {number}: {detail}") from exc
         db.add(EvalSuiteCase(

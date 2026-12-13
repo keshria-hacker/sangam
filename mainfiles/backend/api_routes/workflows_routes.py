@@ -1073,7 +1073,7 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     raw_body = await request.body()
     try:
         payload = json.loads(raw_body or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):  # P16-STRESS: deep nesting
         raise HTTPException(status_code=400, detail="Invalid JSON body") from None
     wf = await db.get(Workflow, workflow_id)
     authed = False

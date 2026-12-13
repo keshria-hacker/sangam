@@ -3362,6 +3362,7 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 gateway and `/mcp/*` sit outside `/api` by design), **110 route
 modules**, **180 tables**, **63 Alembic revisions** (single head
 `p15perf1a2b3`), **441 test files** (439 collectable), **155 frontend JS modules**,
+`p15perf1a2b3`), **441 test files** (439 collectable; +1 P16-PERF-STRESS, branch `phase16/perf-stress` unmerged — measured artifact-version/compare wins, 40 MP cap on all local image ops, kb-status threadpool + honest 503, deep-JSON honest errors, SQLite synchronous NORMAL as explicit env opt-in only), **155 frontend JS modules**,
 29 feature tabs, Work 11 sections, Create 10 sub-views, Knowledge 12,
 Library 5, Settings 12 categories × 33 custom sections, 135 schema
 settings, 63 agent tools, 45 automation step types (46-entry

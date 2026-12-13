@@ -44,6 +44,23 @@
   longer crashes the agent loop. Email still has no send tool.
   Record: `docs/planning/phase16/P16-AUTO-AGENT.md`.
   Counts 729/4/0; local only, no push.
+### Phase 16 — P16-PERF-STRESS (2026-12-14; base `1f35f0e8`, not merged)
+
+- Measured scale wins + honest edges: artifact version list no
+  longer loads every version's content to report its size
+  (154 -> 36 ms at 300 x ~119 KB); image compare counts via
+  histogram (709 -> 7 ms at 12 MP); the 40 MP weak-laptop pixel
+  cap now covers upscale (input + output), border-mask, feather,
+  remove-background and compare (a 337 KB PNG can declare
+  108 MP); knowledge-base status scans off the event loop and an
+  unreachable index is an honest 503 instead of fabricated zeros;
+  deeply nested JSON gets honest 400/parse-error/422 on the
+  workflow webhook, MCP endpoints and eval JSONL import instead
+  of a 500; analytics fallback history is a bounded window.
+  SQLite durability stays FULL by default;
+  `SANGAM_DB_SYNCHRONOUS=normal` is an explicit weak-laptop
+  opt-in. Record: `docs/planning/phase16/P16-PERF-STRESS.md`.
+  Counts 729/4/0; first-load 451,191 B gz unchanged; local only.
 
 ### Phase 15 COMPLETE (2026-12-14)
 

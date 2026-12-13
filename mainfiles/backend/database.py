@@ -58,6 +58,26 @@ def _create_engine():
     return create_async_engine(settings.DATABASE_URL, **_engine_kwargs)
 
 
+def _sqlite_synchronous() -> str | None:
+    """Opt-in WAL durability/performance trade (P16-PERF).
+
+    Measured on this disk: a single-row commit costs ~23 ms at the
+    SQLite default (FULL fsync per commit) vs ~0.04 ms at NORMAL,
+    and Sangam commits on every chat turn / audit / usage row — a
+    real weak-laptop tax. But NORMAL in WAL can roll back the last
+    transaction(s) on power loss (never corruption, never app-crash
+    loss), so it is NOT the default: durability wins unless the
+    operator explicitly sets ``SANGAM_DB_SYNCHRONOUS=normal``.
+    ``full`` pins the default explicitly. Anything else is ignored
+    (never interpolated into SQL)."""
+    value = os.environ.get("SANGAM_DB_SYNCHRONOUS", "").strip().lower()
+    if value == "normal":
+        return "NORMAL"
+    if value == "full":
+        return "FULL"
+    return None
+
+
 def get_engine():
     """Get or create the async engine (lazy initialization)."""
     global _engine
@@ -69,6 +89,9 @@ def get_engine():
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys = ON")
             cursor.execute("PRAGMA journal_mode = WAL")
+            synchronous = _sqlite_synchronous()
+            if synchronous is not None:
+                cursor.execute(f"PRAGMA synchronous = {synchronous}")
             cursor.close()
     return _engine
 

@@ -6828,3 +6828,25 @@ merged, not pushed): data-filled lists named per item, roving,
 one primary; error+retry; attachment remove named. Probe 13/13,
 targeted 87 passed. Full record:
 docs/planning/phase16/P16-UI9.md. Counts 729/4/0; i18n held.
+## Phase 16 — P16-PERF-STRESS batch (2026-12-14, branch `phase16/perf-stress`, base `1f35f0e8`, NOT merged)
+
+Measured-only perf + stress/edge. Wins: artifact version list
+154 -> 36 ms CPU / ~36 MB -> no content rows (SQL `length()`);
+image compare 709 -> 7 ms (histogram); 40 MP pixel cap now on
+upscale (in+out)/border-mask/feather/remove-background/compare
+(a 337 KB PNG can declare 108 MP); kb-status index scan off the
+event loop + unreachable store is honest 503, not fabricated
+zeros; deeply nested JSON is honest 400/parse-error/422 on the
+public webhook, both MCP endpoints and eval JSONL import (was
+RecursionError 500); analytics fallback history bounded to
+count + last-10 window. Decision: SQLite WAL synchronous stays
+FULL by default (23 ms/commit measured vs 0.04 NORMAL) —
+`SANGAM_DB_SYNCHRONOUS=normal` is explicit opt-in only, no
+silent durability trade. Measured-not-landed: analytics SQL
+`json_extract` aggregation (corrupt row would 500), composite
+analytics index (slower seeded), cache/mmap pragmas (no win).
+No route/table/Alembic/frontend change; first-load 451,191 B gz
+unchanged. Tests: new `test_p16_perf_stress` 6 (5 failing-first),
+neighbours 38 + 41 + 21 passed. Counts 729/4/0, i18n held,
+flagged untouched, local only, no push. Record:
+`docs/planning/phase16/P16-PERF-STRESS.md`.

@@ -6142,3 +6142,19 @@ Chromium, pins 5 failing-first, targeted 87 passed, modules
 155/155, slop 0 FAIL/1 WARN. Record:
 docs/planning/phase16/P16-UI9.md. Counts 729/4/0; i18n held;
 local only, no push, no merge.
+## Phase 16 P16-PERF-STRESS (2026-12-14, branch `phase16/perf-stress`, base `1f35f0e8`, not merged)
+
+Profile-first (seeded CPU medians): artifact versions 300x119 KB
+154 ms/~36 MB -> SQL `length()` 36 ms/no content; compare 12 MP
+709 -> 7 ms histogram; pixel bomb 337 KB = 108 MP. Fixed:
+version-list content load, kb-status sync Chroma scan on event
+loop + dishonest zeros on unreachable store (now threadpool +
+503), 40 MP cap bypass in upscale/border/feather/remove-bg/
+compare (+upscale output), RecursionError 500 on deep JSON
+(webhook/MCP/eval-import), unbounded analytics fallback list.
+SQLite synchronous: FULL default kept, NORMAL explicit env
+opt-in (23 vs 0.04 ms/commit). Measured-not-landed: analytics
+json_extract agg (corrupt-row 500), composite index (slower),
+cache pragmas (no win). New tests 6 (5 failing-first);
+neighbours 38+41+21 passed; first-load 451,191 B gz unchanged;
+counts 729/4/0. Record: `docs/planning/phase16/P16-PERF-STRESS.md`.
