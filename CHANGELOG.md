@@ -5,6 +5,19 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 14 — P14-OFFICE slides table/crop + document footnotes (2026-12-13; branch `p14-office`)
+
+- Slides gain a **table block** (Add table, double-click to type,
+  add/remove rows and columns) that exports as a native PowerPoint
+  table, a drawn PDF/handout grid, a Word table, and a Markdown
+  table that re-opens as a table; pictures gain **crop** sliders
+  exported as native PowerPoint crop and clipped PDF pictures.
+- Document **footnotes** (`[^label]`) now export honestly: real
+  Word footnotes, linked HTML notes, numbered PDF/text notes and
+  a PowerPoint Notes slide; Markdown keeps the native syntax.
+  Track-changes-lite deferred with a recorded reason. Counts stay
+  729/4/0; local only.
+
 ### Phase 13 — Milestone verification (2026-12-13; complete)
 
 - **P13-MILESTONE:** full-suite verification in reconciled sections

@@ -5762,3 +5762,13 @@ schema settings, 62 tools, 45 step types / 46 catalogue, 19
 artwork / 64 variants, first-load 447,656 B gz (budget <455,000).
 Counts 729/4/0 verified, Partials stay, i18n held, flagged
 untouched, local only, no push.
+
+## P14-OFFICE (Phase 14, branch `p14-office`, base `0f97c889`)
+
+Slides table block + picture crop + document footnotes; record
+`docs/planning/phase14/P14-OFFICE.md`. Failing-first 10/10, then
+10 passed; + export cluster 34 passed; neighbours 194 passed
+(3 /dev/shm disk-full artifacts re-run green standalone).
+Frontend 155/155, slop 0 FAIL/1 WARN, ruff at/below base.
+Track-changes-lite deferred honestly (recorded). Counts 729/4/0,
+local only, not merged/pushed by this batch.

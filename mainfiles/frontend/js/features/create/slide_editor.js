@@ -124,7 +124,23 @@ function blockHtml(block, theme) {
     return `<div class="slide-block slide-shape" data-block="${block.id}" style="${style};background:${escapeHtml(block.fill || theme.accent)};border-radius:${radius}" aria-label="Shape"></div>`;
   }
   if (block.kind === 'image') {
-    return `<div class="slide-block" data-block="${block.id}" style="${style}"><img class="slide-picture" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Picture')}" draggable="false"></div>`;
+    const crop = block.crop || {};
+    const fw = 1 - (crop.l || 0) - (crop.r || 0);
+    const fh = 1 - (crop.t || 0) - (crop.b || 0);
+    const imgStyle = (crop.l || crop.t || crop.r || crop.b)
+      ? ` style="position:relative;width:${100 / fw}%;height:${100 / fh}%;`
+        + `left:${-100 * (crop.l || 0) / fw}%;top:${-100 * (crop.t || 0) / fh}%;object-fit:fill"`
+      : '';
+    return `<div class="slide-block" data-block="${block.id}" style="${style}"><img class="slide-picture" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Picture')}" draggable="false"${imgStyle}></div>`;
+  }
+  if (block.kind === 'table') {
+    const rows = Array.isArray(block.rows) && block.rows.length ? block.rows : [['']];
+    const size = `${(block.size || 18) / 12.8}cqw`;
+    const body = rows.map((row, r) => `<tr>${row.map((cell) => {
+      const tag = r === 0 && block.header !== false ? 'th' : 'td';
+      return `<${tag}>${escapeHtml(String(cell ?? ''))}</${tag}>`;
+    }).join('')}</tr>`).join('');
+    return `<div class="slide-block" data-block="${block.id}" style="${style}"><table class="slide-table" style="font-size:${size};color:${theme.ink}">${body}</table></div>`;
   }
   const size = `${(block.size || 20) / 12.8}cqw`;
   return `<div class="slide-block slide-text" data-block="${block.id}" style="${style};font-size:${size};font-weight:${block.bold ? '700' : '400'};text-align:${block.align || 'left'};color:${escapeHtml(block.color || theme.ink)}">${escapeHtml(block.text || '')}</div>`;
@@ -163,6 +179,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
             <option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="line">Line</option>
           </select></label>
         <button type="button" class="btn-secondary btn-sm" data-act="add-shape" ${readOnly ? 'disabled' : ''}>Add shape</button>
+        <button type="button" class="btn-secondary btn-sm" data-act="add-table" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-table" aria-hidden="true"></i> Add table</button>
         <span class="slide-toolbar-sep" aria-hidden="true"></span>
         <label class="settings-hint">Look
           <select class="provider-key-input" data-theme-picker ${readOnly ? 'disabled' : ''}>
@@ -185,6 +202,21 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         <button type="button" class="btn-secondary btn-sm" data-bact="forward">Bring to front</button>
         <button type="button" class="btn-secondary btn-sm" data-bact="duplicate">Copy block</button>
         <button type="button" class="btn-danger btn-sm" data-bact="delete">Delete block</button>
+        <span data-table-tools hidden>
+          <button type="button" class="btn-secondary btn-sm" data-bact="add-row">Add row</button>
+          <button type="button" class="btn-secondary btn-sm" data-bact="add-column">Add column</button>
+          <button type="button" class="btn-secondary btn-sm" data-bact="remove-row">Remove row</button>
+          <button type="button" class="btn-secondary btn-sm" data-bact="remove-column">Remove column</button>
+          <span class="settings-hint">Double-click the table to type in it — one row per line, cells separated by |</span>
+        </span>
+        <span data-crop-tools hidden>
+          <span class="settings-hint">Crop picture:</span>
+          ${['l|Left', 'r|Right', 't|Top', 'b|Bottom'].map((pair) => {
+            const [edge, label] = pair.split('|');
+            return `<label class="settings-hint">${label} <input type="range" min="0" max="60" step="1" value="0" data-crop="${edge}" aria-label="Crop ${label.toLowerCase()} of picture"></label>`;
+          }).join('')}
+          <button type="button" class="btn-secondary btn-sm" data-bact="reset-crop">Show whole picture</button>
+        </span>
       </div>
       <div class="slide-workspace">
         <ol class="slide-list" aria-label="Slides — drag to reorder"></ol>
@@ -290,15 +322,26 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     toolsEl.hidden = !block || readOnly;
     if (!block) return;
     toolsEl.querySelector('[data-block-kind]').textContent =
-      block.kind === 'text' ? 'Text block' : block.kind === 'image' ? 'Picture' : 'Shape';
+      block.kind === 'text' ? 'Text block' : block.kind === 'image' ? 'Picture'
+        : block.kind === 'table' ? 'Table' : 'Shape';
     toolsEl.querySelectorAll('[data-bact]').forEach((btn) => {
-      const textOnly = ['smaller', 'bigger', 'bold', 'align'].includes(btn.dataset.bact);
-      btn.disabled = textOnly && block.kind !== 'text';
+      const textOnly = ['bold', 'align'].includes(btn.dataset.bact);
+      const sized = ['smaller', 'bigger'].includes(btn.dataset.bact);
+      btn.disabled = (textOnly && block.kind !== 'text')
+        || (sized && !['text', 'table'].includes(block.kind));
     });
+    toolsEl.querySelector('[data-table-tools]').hidden = block.kind !== 'table';
+    const cropTools = toolsEl.querySelector('[data-crop-tools]');
+    cropTools.hidden = block.kind !== 'image';
+    if (block.kind === 'image') {
+      cropTools.querySelectorAll('[data-crop]').forEach((input) => {
+        input.value = Math.round(((block.crop || {})[input.dataset.crop] || 0) * 100);
+      });
+    }
     const colour = toolsEl.querySelector('[data-block-colour]');
     colour.value = block.kind === 'shape' ? (block.fill || '#8A4B12')
       : (block.color || theme().ink);
-    colour.disabled = block.kind === 'image';
+    colour.disabled = block.kind === 'image' || block.kind === 'table';
   }
 
   function render() { renderList(); renderCanvas(); }
@@ -351,7 +394,29 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
   }
 
   function editText(block, el) {
-    if (readOnly || block.kind !== 'text') return;
+    if (readOnly) return;
+    if (block.kind === 'table') {
+      selectedId = block.id;
+      const area = document.createElement('textarea');
+      area.className = 'slide-text-edit';
+      area.value = block.rows.map((row) => row.join(' | ')).join('\n');
+      area.setAttribute('aria-label', 'Edit table — one row per line, cells separated by |');
+      el.replaceChildren(area);
+      area.focus();
+      area.addEventListener('blur', () => {
+        const rows = area.value.split('\n').map((line) => line.trim())
+          .filter(Boolean).slice(0, 12)
+          .map((line) => line.split('|').map((c) => c.trim().slice(0, 200)).slice(0, 8));
+        if (rows.length) {
+          const width = Math.max(...rows.map((r) => r.length));
+          block.rows = rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
+        }
+        render(); emit();
+      });
+      area.addEventListener('pointerdown', (e) => e.stopPropagation());
+      return;
+    }
+    if (block.kind !== 'text') return;
     selectedId = block.id;
     const area = document.createElement('textarea');
     area.className = 'slide-text-edit';
@@ -371,7 +436,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
   themePicker.addEventListener('change', () => { deck.theme = themePicker.value; render(); emit(); });
   applyLayout.addEventListener('change', () => {
     const texts = slide().blocks.filter((b) => b.kind === 'text');
-    const pictures = slide().blocks.filter((b) => b.kind === 'image');
+    const pictures = slide().blocks.filter((b) => b.kind === 'image' || b.kind === 'table');
     slide().layout = applyLayout.value;
     slide().blocks = [...layoutBlocks(applyLayout.value,
       texts[0]?.text || '', texts[1]?.text || ''), ...pictures];
@@ -409,6 +474,11 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         const block = { id: nextId('b'), kind: 'shape', shape,
           x: 38, y: shape === 'line' ? 50 : 38, w: 24, h: shape === 'line' ? 1.2 : 20,
           fill: theme().accent };
+        slide().blocks.push(block); selectedId = block.id;
+      } else if (act === 'add-table') {
+        const block = { id: nextId('b'), kind: 'table', x: 14, y: 28, w: 72, h: 42,
+          header: true, size: 18,
+          rows: [['Item', 'Detail'], ['', ''], ['', '']] };
         slide().blocks.push(block); selectedId = block.id;
       } else if (act === 'add-picture') {
         container.querySelector('[data-picture-file]').click();
@@ -499,11 +569,35 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         copy.x = clamp(copy.x + 3, 0, 100 - copy.w);
         copy.y = clamp(copy.y + 3, 0, 100 - copy.h);
         slide().blocks.push(copy); selectedId = copy.id;
+      } else if (act === 'add-row' && block.kind === 'table') {
+        if (block.rows.length < 12) block.rows.push(block.rows[0].map(() => ''));
+      } else if (act === 'add-column' && block.kind === 'table') {
+        if (block.rows[0].length < 8) block.rows.forEach((row) => row.push(''));
+      } else if (act === 'remove-row' && block.kind === 'table') {
+        if (block.rows.length > 1) block.rows.pop();
+      } else if (act === 'remove-column' && block.kind === 'table') {
+        if (block.rows[0].length > 1) block.rows.forEach((row) => row.pop());
+      } else if (act === 'reset-crop' && block.kind === 'image') {
+        delete block.crop;
       } else if (act === 'delete') {
         slide().blocks = slide().blocks.filter((b) => b.id !== block.id);
         selectedId = null;
       }
       render(); emit();
+    });
+  });
+  toolsEl.querySelectorAll('[data-crop]').forEach((input) => {
+    input.addEventListener('input', () => {
+      const block = selected();
+      if (!block || block.kind !== 'image' || readOnly) return;
+      const crop = { l: 0, t: 0, r: 0, b: 0, ...(block.crop || {}) };
+      crop[input.dataset.crop] = Number(input.value) / 100;
+      // Keep a visible slice: opposite edges never meet.
+      if (crop.l + crop.r > 0.9) crop[input.dataset.crop] = 0.9 - (input.dataset.crop === 'l' ? crop.r : crop.l);
+      if (crop.t + crop.b > 0.9) crop[input.dataset.crop] = 0.9 - (input.dataset.crop === 't' ? crop.b : crop.t);
+      if (crop.l || crop.t || crop.r || crop.b) block.crop = crop;
+      else delete block.crop;
+      renderCanvas(); emit();
     });
   });
   toolsEl.querySelector('[data-block-colour]').addEventListener('input', (e) => {
