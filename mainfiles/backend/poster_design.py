@@ -82,7 +82,7 @@ ARTWORK_IDS = frozenset({
     "welcome-krishna-chalk", "welcome-krishna-oil",
     "scene-lotus-dawn", "scene-diya", "scene-peacock-feather",
     "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan",
-    "scene-marigold-bells", "scene-yamuna-flute",
+    "scene-marigold-bells", "scene-yamuna-flute", "scene-tulsi-sandhya",
     "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram",
     "god-vishnu", "god-shiv", "god-ganesh", "god-durga", "god-lakshmi",
 })

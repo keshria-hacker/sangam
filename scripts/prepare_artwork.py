@@ -56,6 +56,9 @@ ARTWORK = [
     ("scene-banyan", "scene", "Banyan tree", "bg-banyan-chalk.webp", (50, 50)),
     ("scene-marigold-bells", "scene", "Marigold & bells", "bg-marigold-bells-chalk.webp", (50, 50)),
     ("scene-yamuna-flute", "scene", "Yamuna & flute", "bg-yamuna-flute-chalk.webp", (50, 55)),
+    # P16-ART: Tulsi at sandhya — empty scene (plant, lit diya,
+    # fireflies), focal low-left where the subjects sit.
+    ("scene-tulsi-sandhya", "scene", "Tulsi at sandhya", "bg-tulsi-sandhya-chalk.webp", (25, 70)),
     # Devotional — God images, secondary option, never the default.
     ("god-hanuman", "devotional", "Sri Hanuman", "god-hanuman-chalk.webp", (45, 58)),
     ("god-kali", "devotional", "Maa Kali", "god-kali-chalk.webp", (50, 40)),

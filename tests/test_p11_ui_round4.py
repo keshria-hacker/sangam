@@ -46,7 +46,7 @@ def test_artwork_url_clamps_to_existing_variant():
     entries = re.findall(
         r'\{ id: "([^"]+)", group: "[^"]+", label: "[^"]+", '
         r'focal: \[(\d+), (\d+)\], widths: \[([0-9, ]+)\] \}', manifest)
-    assert len(entries) == 19
+    assert len(entries) == 20  # 19 + P16-ART scene-tulsi-sandhya
     for art_id, _fx, _fy, widths in entries:
         available = [int(w) for w in widths.split(",")]
         for requested in (320, 768, 1280):

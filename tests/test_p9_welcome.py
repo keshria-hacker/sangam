@@ -104,6 +104,8 @@ def test_chalk_backgrounds_lazy_and_optional():
     for art_id in ("scene-lotus-dawn", "scene-diya", "scene-peacock-feather",
                    "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan",
                    "scene-marigold-bells", "scene-yamuna-flute",
+                   # P16-ART addition (pinned in detail by test_p16_artwork).
+                   "scene-tulsi-sandhya",
                    "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram",
                    # P11-ART additions (pinned in detail by test_p11_artwork).
                    "god-vishnu", "god-shiv", "god-ganesh", "god-durga",
