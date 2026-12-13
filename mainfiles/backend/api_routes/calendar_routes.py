@@ -61,6 +61,7 @@ async def _own_subscription(db, user, sub_id: str) -> CalendarSubscription:
 @router.get("/calendar/events")
 async def list_calendar_events(start: str | None = None, end: str | None = None,
                                q: str | None = None,
+                               limit: int = 50, offset: int = 0,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
     """Expanded occurrences overlapping [start, end) (default: next 30d).
@@ -78,14 +79,25 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
         if len(needle) > 200:
             raise HTTPException(status_code=422,
                                 detail="Search text is too long (200 max)")
-        rows = (await db.execute(select(CalendarEvent).where(
+        # P15-CAPABILITY: limit/offset page the ordered matches and
+        # total is exact (it used to cap at the 200 fetched rows,
+        # and matches past the first 50 were unreachable).
+        if not 1 <= limit <= 50 or offset < 0:
+            raise HTTPException(
+                status_code=422,
+                detail="limit must be 1-50 and offset must not be negative")
+        match = select(CalendarEvent).where(
             CalendarEvent.user_id == user.id,
             or_(CalendarEvent.title.icontains(needle, autoescape=True),
                 CalendarEvent.location.icontains(needle, autoescape=True),
                 CalendarEvent.description.icontains(needle,
-                                                    autoescape=True)),
-        ).order_by(CalendarEvent.starts_at.desc()).limit(200))
-        ).scalars().all()
+                                                    autoescape=True)))
+        from sqlalchemy import func
+
+        total = (await db.execute(
+            select(func.count()).select_from(match.subquery()))).scalar() or 0
+        rows = (await db.execute(match.order_by(
+            CalendarEvent.starts_at.desc()).limit(1000))).scalars().all()
         now_aware = datetime.now(UTC)
         now = now_aware.replace(tzinfo=None)
         # P13-CAPABILITY: resolve each match to the occurrence the
@@ -103,7 +115,7 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
                           key=lambda r: r[1])
         past = sorted((r for r in resolved if r[2] < now),
                       key=lambda r: r[1], reverse=True)
-        ordered = (upcoming + past)[:50]
+        ordered = (upcoming + past)[offset:offset + limit]
         return {"events": [{
             "event_id": ev.id, "title": ev.title,
             "location": ev.location, "all_day": bool(ev.all_day),
@@ -111,7 +123,8 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
             "occurrence_start": iso_utc(start),
             "occurrence_end": iso_utc(end),
             "recurring": bool(ev.recurrence_json),
-        } for ev, start, end in ordered], "total": len(rows),
+        } for ev, start, end in ordered], "total": total,
+            "has_more": offset + len(ordered) < total,
             "search": needle}
     try:
         window_start = parse_instant(start) if start else datetime.now(UTC)

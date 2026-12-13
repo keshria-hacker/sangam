@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 15 — P15-CAPABILITY older things stay findable (2026-12-13; base `d799a663`)
+
+- Saved-diagram picker: search by name/words inside + Load more
+  (was 50 most recent only), honest showing/no-match/error states.
+- Memory edit in Settings can move a memory into a chosen visible
+  chat (chat picker + chat search; backend already validated).
+- Research history pages past 50 (`limit`/`offset`, exact
+  `total`/`has_more`) with Load older research.
+- Notes attach picker: search + Load more; `/notes?q=` wildcards
+  are literal (`%` no longer matches every note), offset paging.
+- Projects and goals/tasks gain search (`q=` name/title +
+  instructions/description, wildcards literal) with search boxes.
+- Calendar search pages past 50 matches; total is exact (was
+  capped at 200 fetched rows).
+- No new routes (1,303), counts 729/4/0, i18n held, flagged
+  untouched, local only, no push. Record:
+  `docs/planning/phase15/P15-CAPABILITY.md`.
+
 ### Phase 14 — COMPLETE (2026-12-13)
 
 - Office: slides table block + picture crop, document footnotes

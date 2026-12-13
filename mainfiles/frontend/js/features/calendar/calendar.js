@@ -468,34 +468,64 @@ export async function renderCalendarPage(bodyEl) {
 
   // P12-CAPABILITY: search across all time, not just the visible
   // window. Results reuse the agenda rows; clicking opens the editor.
+  // P15-CAPABILITY: Load more pages past the first 50 matches and
+  // the heading count is exact (it used to cap at 200 fetched rows).
   const searchResults = bodyEl.querySelector('[data-cal-search-results]');
   const searchClear = bodyEl.querySelector('[data-cal-search-clear]');
-  bodyEl.querySelector('[data-cal-search-form]')
-    .addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const q = bodyEl.querySelector('[data-cal-search]').value.trim();
-      if (!q) { searchResults.innerHTML = ''; searchClear.hidden = true; return; }
-      try {
-        const data = await (await apiFetch(
-          `/calendar/events?q=${encodeURIComponent(q)}`)).json();
-        const hits = data.events || [];
-        searchClear.hidden = false;
-        searchResults.innerHTML = hits.length
-          ? `<div class="calendar-agenda"><h4>${data.total} match${data.total === 1 ? '' : 'es'} for “${escapeHtml(q)}”</h4>${
-            hits.map((ev) => `<div class="calendar-agenda-row">${eventChip(ev)}
+  let searchOffset = 0;
+  let searchTerm = '';
+  const searchRow = (ev) => `<div class="calendar-agenda-row">${eventChip(ev)}
               <span class="settings-hint">${escapeHtml(fmtDay(new Date(ev.occurrence_start)))}
               ${ev.all_day ? '· All day' : `· ${fmtTime(ev.occurrence_start)}`}
               ${ev.location ? `· ${escapeHtml(ev.location)}` : ''}
-              ${ev.recurring ? '· repeats (next time shown)' : ''}</span></div>`).join('')}</div>`
+              ${ev.recurring ? '· repeats (next time shown)' : ''}</span></div>`;
+  async function runSearch(append = false) {
+    const q = append ? searchTerm
+      : bodyEl.querySelector('[data-cal-search]').value.trim();
+    if (!q) { searchResults.innerHTML = ''; searchClear.hidden = true; return; }
+    if (!append) { searchOffset = 0; searchTerm = q; }
+    try {
+      const params = new URLSearchParams({
+        q, limit: '50', offset: String(searchOffset),
+      });
+      const data = await (await apiFetch(`/calendar/events?${params}`)).json();
+      const hits = data.events || [];
+      searchClear.hidden = false;
+      searchOffset += hits.length;
+      if (append) {
+        searchResults.querySelector('[data-cal-search-list]')
+          ?.insertAdjacentHTML('beforeend', hits.map(searchRow).join(''));
+      } else {
+        searchResults.innerHTML = hits.length
+          ? `<div class="calendar-agenda"><h4>${data.total} match${data.total === 1 ? '' : 'es'} for “${escapeHtml(q)}”</h4><div data-cal-search-list>${
+            hits.map(searchRow).join('')}</div></div>`
           : `<p class="settings-hint">No events match “${escapeHtml(q)}”.</p>`;
-      } catch (err) {
-        searchResults.innerHTML = `<p class="team-error" role="alert">Search failed: ${escapeHtml(err?.message || String(err))}</p>`;
       }
+      searchResults.querySelector('[data-cal-search-more]')?.remove();
+      if (data.has_more) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn-secondary btn-sm';
+        more.setAttribute('data-cal-search-more', '');
+        more.textContent = `Load more matches (showing ${searchOffset} of ${data.total})`;
+        more.addEventListener('click', () => { void runSearch(true); });
+        searchResults.append(more);
+      }
+    } catch (err) {
+      searchResults.innerHTML = `<p class="team-error" role="alert">Search failed: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  }
+  bodyEl.querySelector('[data-cal-search-form]')
+    .addEventListener('submit', (e) => {
+      e.preventDefault();
+      void runSearch();
     });
   searchClear.addEventListener('click', () => {
     bodyEl.querySelector('[data-cal-search]').value = '';
     searchResults.innerHTML = '';
     searchClear.hidden = true;
+    searchTerm = '';
+    searchOffset = 0;
   });
 
   bodyEl.querySelector('[data-cal-import]').addEventListener('change', async (e) => {

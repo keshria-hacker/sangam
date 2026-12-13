@@ -20,9 +20,9 @@ importing this module from api.py (routes are not self-mounting).
 """
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -104,11 +104,18 @@ async def create_goal(
 
 @router.get("/goals")
 async def list_goals(
+    q: str = Query(default="", max_length=200),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    # P15-CAPABILITY: q searches title + description (case-insensitive,
+    # wildcards literal); goals/tasks had no search at all.
+    stmt = select(Goal).where(Goal.user_id == user.id)
+    if needle := q.strip():
+        stmt = stmt.where(or_(
+            Goal.title.icontains(needle, autoescape=True),
+            Goal.description.icontains(needle, autoescape=True)))
     goals = (await db.execute(
-        select(Goal).where(Goal.user_id == user.id)
-        .order_by(desc(Goal.created_at), desc(Goal.id))
+        stmt.order_by(desc(Goal.created_at), desc(Goal.id))
     )).scalars().all()
     out = []
     for g in goals:
@@ -218,10 +225,18 @@ async def list_goal_tasks(
 async def list_tasks(
     goal_id: str | None = None, project_id: str | None = None,
     open_only: bool = True,
+    q: str = Query(default="", max_length=200),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    # P15-CAPABILITY: q searches title + description, composing with
+    # open_only / goal / project scoping (never widening it).
     if open_only:
         rows = await open_tasks(db, user.id, goal_id=goal_id, project_id=project_id)
+        if needle := q.strip():
+            lowered = needle.lower()
+            rows = [r for r in rows
+                    if lowered in (r.title or "").lower()
+                    or lowered in (r.description or "").lower()]
     else:
         stmt = select(Task).where(Task.user_id == user.id).order_by(
             desc(Task.created_at), desc(Task.id))
@@ -229,6 +244,10 @@ async def list_tasks(
             stmt = stmt.where(Task.goal_id == goal_id)
         if project_id is not None:
             stmt = stmt.where(Task.project_id == project_id)
+        if needle := q.strip():
+            stmt = stmt.where(or_(
+                Task.title.icontains(needle, autoescape=True),
+                Task.description.icontains(needle, autoescape=True)))
         rows = (await db.execute(stmt)).scalars().all()
     return {"tasks": [task_out(r) for r in rows]}
 

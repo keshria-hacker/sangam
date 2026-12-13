@@ -1472,27 +1472,36 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   // P7-11: attach-note checkboxes in the Sources panel.
+  // P15-CAPABILITY: search + Load more — the picker used to stop at
+  // the 100 most recent notes with no way to older ones. Ticked
+  // notes stay ticked across searches/pages (ids are the state).
   async function renderNotePickerNotes(panel) {
     const box = panel.querySelector('[data-note-picker-notes]');
     if (!box) return;
-    box.innerHTML = '<p class="settings-hint">Loading notes…</p>';
-    try {
-      const data = await (await apiFetch('/notes?limit=100')).json();
-      const notes = data.notes || [];
-      if (!panel.isConnected) return;
-      if (!notes.length) {
-        box.innerHTML = '<p class="settings-hint">No notes yet — add some in Knowledge → Notebooks.</p>';
-        return;
-      }
-      box.innerHTML = notes.map((note) => `
+    box.innerHTML = `
+      <input type="search" class="provider-key-input" data-note-picker-search
+        placeholder="Search notes by title or words inside…"
+        aria-label="Search notes" maxlength="200">
+      <div data-note-picker-list><p class="settings-hint">Loading notes…</p></div>
+      <button type="button" class="btn-secondary btn-sm" data-note-picker-more hidden>Load more notes</button>
+      <span class="settings-hint" data-note-picker-status role="status"></span>`;
+    const searchInput = box.querySelector('[data-note-picker-search]');
+    const list = box.querySelector('[data-note-picker-list]');
+    const moreBtn = box.querySelector('[data-note-picker-more]');
+    const statusEl = box.querySelector('[data-note-picker-status]');
+    let offset = 0;
+    let request = 0;
+    let timer = null;
+    const noteRow = (note) => `
         <label class="settings-hint" style="display:flex;gap:var(--space-4);align-items:center;">
           <input type="checkbox" data-note-picker-note="${escapeHtml(note.id)}"
             ${chatAttachedNoteIds.includes(note.id) ? 'checked' : ''}
             aria-label="Attach note ${escapeHtml(note.title)} to the next message">
           <span class="kn-chip">note</span>
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(note.title)}${note.notebook_name ? ` · ${escapeHtml(note.notebook_name)}` : ''}</span>
-        </label>`).join('');
-      box.querySelectorAll('[data-note-picker-note]').forEach((checkbox) => {
+        </label>`;
+    const wire = (root) => root.querySelectorAll('[data-note-picker-note]')
+      .forEach((checkbox) => {
         checkbox.addEventListener('change', () => {
           const id = checkbox.dataset.notePickerNote;
           if (checkbox.checked) {
@@ -1501,16 +1510,55 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               showToast({ type: 'info', title: 'Up to 5 notes per message' });
               return;
             }
-            chatAttachedNoteIds = [...chatAttachedNoteIds, id];
+            if (!chatAttachedNoteIds.includes(id)) {
+              chatAttachedNoteIds = [...chatAttachedNoteIds, id];
+            }
           } else {
             chatAttachedNoteIds = chatAttachedNoteIds.filter((x) => x !== id);
           }
           updateSourcesButton();
         });
       });
-    } catch {
-      if (panel.isConnected) box.innerHTML = '<p class="settings-hint">Could not load notes.</p>';
+    async function load(append = false) {
+      const current = ++request;
+      const needle = searchInput.value.trim();
+      if (!append) offset = 0;
+      const params = new URLSearchParams({
+        limit: '50', offset: String(offset),
+      });
+      if (needle) params.set('q', needle);
+      try {
+        const data = await (await apiFetch(`/notes?${params}`)).json();
+        if (!panel.isConnected || current !== request) return;
+        const notes = data.notes || [];
+        if (append) {
+          list.insertAdjacentHTML('beforeend', notes.map(noteRow).join(''));
+        } else if (!notes.length) {
+          list.innerHTML = `<p class="settings-hint">${needle
+            ? 'No notes match that search.'
+            : 'No notes yet — add some in Knowledge → Notebooks.'}</p>`;
+        } else {
+          list.innerHTML = notes.map(noteRow).join('');
+        }
+        wire(list);
+        offset += notes.length;
+        moreBtn.hidden = !data.has_more;
+        statusEl.textContent = data.total
+          ? `Showing ${offset} of ${data.total}.` : '';
+      } catch {
+        if (panel.isConnected && current === request) {
+          list.innerHTML = '<p class="settings-hint">Could not load notes.</p>';
+          moreBtn.hidden = true;
+          statusEl.textContent = '';
+        }
+      }
     }
+    searchInput.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { void load(); }, 250);
+    });
+    moreBtn.addEventListener('click', () => { void load(true); });
+    await load();
   }
 
   async function openNotebookSourcePicker() {

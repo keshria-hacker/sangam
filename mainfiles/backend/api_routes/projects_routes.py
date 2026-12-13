@@ -586,8 +586,15 @@ def _apply_project_input(project: Project, payload: ProjectIn) -> None:
 
 
 @router.get("/projects")
-async def list_projects(archived: bool = False, shared: bool = False, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def list_projects(archived: bool = False, shared: bool = False, q: str = Query(default="", max_length=200), db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    # P15-CAPABILITY: q searches name + instructions (case-insensitive,
+    # wildcards literal) — the project list had no search at all, so a
+    # long list meant scrolling. Archived/shared scoping is unchanged.
     state = Project.archived_at.is_not(None) if archived else Project.archived_at.is_(None)
+    needle = q.strip()
+    match = or_(Project.name.icontains(needle, autoescape=True),
+                Project.instructions.icontains(needle, autoescape=True)) \
+        if needle else None
     if shared:
         # SG-0732 (D-WF2-12): projects shared WITH the caller. The
         # default list stays owned-only; shared entries carry the
@@ -596,14 +603,18 @@ async def list_projects(archived: bool = False, shared: bool = False, db: AsyncS
             select(Project, ProjectMember.role, User.username)
             .join(ProjectMember, ProjectMember.project_id == Project.id)
             .join(User, User.id == Project.user_id)
-            .where(ProjectMember.user_id == user.id, state)
+            .where(ProjectMember.user_id == user.id, state,
+                   *([match] if match is not None else []))
             .order_by(Project.name, Project.id)
         )).all()
         return JSONResponse({"projects": [
             {**_project_settings(project), "role": role, "shared_by": username}
             for project, role, username in rows
         ]}, headers={"Cache-Control": "no-store"})
-    projects = await db.scalars(select(Project).where(Project.user_id == user.id, state).order_by(Project.name, Project.id))
+    projects = await db.scalars(select(Project).where(
+        Project.user_id == user.id, state,
+        *([match] if match is not None else []))
+        .order_by(Project.name, Project.id))
     return JSONResponse({"projects": [_project_settings(project) for project in projects]},
                         headers={"Cache-Control": "no-store"})
 

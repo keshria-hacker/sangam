@@ -85,6 +85,8 @@ export async function renderResearchWorkspace(body) {
       </form>
       <label>Search past research <input type="search" class="provider-key-input" data-jobs-search maxlength="200" placeholder="Search question, report, or source…"></label>
       <label>Recent research <select class="provider-key-input" data-jobs><option value="">Choose a job</option></select></label>
+      <button type="button" class="btn-secondary btn-sm" data-jobs-more hidden>Load older research</button>
+      <span class="settings-hint" data-jobs-status role="status"></span>
       <button type="button" class="btn-secondary btn-sm" data-jobs-delete disabled>Delete chosen research</button>
       <p role="status"></p>
       <section data-results aria-label="Research results"></section>
@@ -96,6 +98,8 @@ export async function renderResearchWorkspace(body) {
   const recipient = wireResearchRecipient(form);
   const jobs = body.querySelector('[data-jobs]');
   const jobsSearch = body.querySelector('[data-jobs-search]');
+  const jobsMore = body.querySelector('[data-jobs-more]');
+  const jobsStatus = body.querySelector('[data-jobs-status]');
   const jobsDelete = body.querySelector('[data-jobs-delete]');
   const status = body.querySelector('[role="status"]');
   const results = body.querySelector('[data-results]');
@@ -291,21 +295,43 @@ export async function renderResearchWorkspace(body) {
     }
   }
 
-  async function loadJobs(selected = '', owner = revision) {
+  // P15-CAPABILITY: history pages past the first 50 (offset), with
+  // an honest count; searching resets to the first page.
+  let jobsOffset = 0;
+  async function loadJobs(selected = '', owner = revision, append = false) {
     try {
       const needle = jobsSearch.value.trim();
-      const path = needle ? `/research/jobs?q=${encodeURIComponent(needle)}` : '/research/jobs';
-      const { jobs: items } = await (await apiGet(path)).json();
+      if (!append) jobsOffset = 0;
+      const params = new URLSearchParams({
+        limit: '50', offset: String(jobsOffset),
+      });
+      if (needle) params.set('q', needle);
+      const data = await (await apiGet(`/research/jobs?${params}`)).json();
       if (!body.isConnected || owner !== revision) return;
-      jobs.replaceChildren(new Option(
-        needle && !items.length ? 'No research matches' : 'Choose a job', ''),
-        ...items.map((job) => new Option(`${job.question} (${job.status})`, job.id)));
-      jobs.value = selected;
+      const items = data.jobs || [];
+      const options = items.map(
+        (job) => new Option(`${job.question} (${job.status})`, job.id));
+      if (append) jobs.append(...options);
+      else {
+        jobs.replaceChildren(new Option(
+          needle && !items.length ? 'No research matches' : 'Choose a job', ''),
+          ...options);
+      }
+      jobsOffset += items.length;
+      jobsMore.hidden = !data.has_more;
+      jobsStatus.textContent = data.total
+        ? `Showing ${jobsOffset} of ${data.total}.` : '';
+      if (selected) jobs.value = selected;
       jobsDelete.disabled = !jobs.value;
     } catch {
-      if (body.isConnected && owner === revision) jobs.replaceChildren(new Option('Research history unavailable', ''));
+      if (body.isConnected && owner === revision) {
+        jobs.replaceChildren(new Option('Research history unavailable', ''));
+        jobsMore.hidden = true;
+        jobsStatus.textContent = '';
+      }
     }
   }
+  jobsMore.addEventListener('click', () => { void loadJobs(jobs.value, revision, true); });
 
   let jobsSearchTimer = null;
   jobsSearch.addEventListener('input', () => {
