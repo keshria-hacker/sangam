@@ -13,6 +13,10 @@ video_frames (video media_id -> ffprobe probe + timestamped frame
 inventory, frames saved as image media attachments), video_summary
 (video media_id -> frame inventory + audio-track transcript +
 deterministic extractive summary, timestamps on the frames),
+local_edit (P16-CAPABILITY: trim/join/GIF/extract/mute/speed/shrink/
+poster for video and trim/join/clean/even-volume/cut-silence/speed/
+volume-fade for audio, run by the system ffmpeg on this computer —
+no AI, no key, no network; see backend/local_media_edit.py),
 video / music (P8-MEDIA-1: prompt -> provider-generated media via
 backend/media_gen.py adapters, polled to completion; the user's
 per-job provider key is held only in the background-task closure
@@ -43,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
              "video_frames", "video_summary", "motion",
-             "video", "music"}
+             "video", "music", "local_edit"}
 # NOTE on naming: the legacy ``dub`` kind voices a script (text -> audio).
 # True dubbing (source audio -> timed segments -> fitted subtitles) is
 # the separate POST /voice/dub route; it is NOT this kind, and docs/UI
@@ -119,6 +123,11 @@ class MediaJobIn(BaseModel):
     provider_base_url: str | None = Field(default=None, max_length=500)
     model: str | None = Field(default=None, max_length=200)
     lyrics: str | None = Field(default=None, max_length=8000)
+    # P16-CAPABILITY local edit: operation id + input media ids +
+    # bounded options (whitelisted in backend/local_media_edit.py).
+    operation: str | None = Field(default=None, max_length=60)
+    media_ids: list[str] | None = Field(default=None, max_length=20)
+    edit_options: dict | None = None
     duration_seconds: int | None = Field(default=None, ge=1, le=600)
 
 
@@ -633,6 +642,10 @@ async def _execute_media_job(job_id: str, user_id: str,
                 else:
                     result["audio_note"] = ("This video has no audio track, "
                                             "so there is no transcript to summarize.")
+            elif job.kind == "local_edit":
+                # P16-CAPABILITY: ffmpeg on this computer; no engine
+                # recipient exists and none is recorded.
+                result = _run_local_edit(inp, user_id)
             elif job.kind == "motion":
                 # P3-41 motion explainer studio: Manim-style scene ->
                 # MP4 + per-step storyboard frames (the manimgx inspect
@@ -723,6 +736,54 @@ async def _execute_media_job(job_id: str, user_id: str,
         await db.commit()
 
 
+def _load_edit_inputs(media_ids: list[str], operation: str, user_id: str):
+    """Resolve local-edit inputs to stored paths, owner-scoped with
+    the same legacy allowance as the video kinds. Wrong kind or a
+    file this account cannot see is a plain error, never a guess."""
+    from ..local_media_edit import OPERATIONS
+    from .media_routes import _stored_media_file, load_media_attachment
+
+    want = OPERATIONS[operation]["kind"]
+    paths = []
+    for media_id in media_ids:
+        attachment = load_media_attachment(
+            media_id, user_id=user_id, require_owner=False)
+        if attachment is None:
+            raise RuntimeError(f"Media not found: {media_id}")
+        if attachment.kind != want:
+            raise RuntimeError(
+                f"{OPERATIONS[operation]['label']} needs {want} files; "
+                f"{media_id} is {attachment.kind}.")
+        path = _stored_media_file(attachment)
+        if path is None:
+            raise RuntimeError(f"Media file not found on disk: {media_id}")
+        paths.append(path)
+    return paths
+
+
+def _run_local_edit(inp: dict, user_id: str) -> dict:
+    import tempfile
+    from pathlib import Path
+
+    from ..local_media_edit import OPERATIONS, run_operation
+    from .media_routes import save_media_file
+
+    operation = inp.get("operation") or ""
+    media_ids = inp.get("media_ids") or ([inp["media_id"]] if inp.get("media_id") else [])
+    paths = _load_edit_inputs(list(media_ids), operation, user_id)
+    with tempfile.TemporaryDirectory(prefix="sangam-local-edit-") as tmp:
+        done = run_operation(operation, paths, Path(tmp), inp.get("edit_options"))
+        att = save_media_file(Path(done["path"]).read_bytes(),
+                              done["filename"], done["mime_type"],
+                              owner_id=user_id)
+    return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
+            "operation": operation,
+            "operation_label": OPERATIONS[operation]["label"],
+            "output": done["output"], "note": done["note"],
+            "ran_on": "this computer"}
+
+
+
 def _validate_motion_payload(payload: MediaJobIn) -> None:
     """P3-41: validate a motion job up front (422, not a job that fails
     later) — the AST gate runs here too so a blocked import never even
@@ -773,6 +834,28 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         raise HTTPException(status_code=422, detail="image needs prompt")
     if payload.kind == "motion":
         _validate_motion_payload(payload)
+    if payload.kind == "local_edit":
+        # Honest unavailable + bad options synchronously (422), not a
+        # job that fails later: no ffmpeg / unknown edit / wrong
+        # files = no job.
+        from ..local_media_edit import LocalEditError, capabilities, validate_operation
+
+        media_ids = payload.media_ids or ([payload.media_id] if payload.media_id else [])
+        if not payload.operation:
+            raise HTTPException(status_code=422, detail="local_edit needs operation")
+        if not media_ids:
+            raise HTTPException(status_code=422, detail="local_edit needs media_ids")
+        if not capabilities()["available"]:
+            raise HTTPException(
+                status_code=422,
+                detail="ffmpeg is not installed on this computer, so local "
+                       "video/audio editing is unavailable here. Install "
+                       "ffmpeg to enable it; nothing was sent anywhere.")
+        try:
+            validate_operation(payload.operation, payload.edit_options, len(media_ids))
+            _load_edit_inputs(list(media_ids), payload.operation, user.id)
+        except (LocalEditError, RuntimeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.kind in ("video", "music"):
         if not (payload.prompt or "").strip():
             raise HTTPException(
@@ -822,6 +905,14 @@ async def media_gen_status_route(user=Depends(get_current_user)):
     from ..media_gen import media_gen_status
 
     return media_gen_status()
+
+
+@router.get("/media-edit/capabilities")
+async def media_edit_capabilities_route(user=Depends(get_current_user)):
+    """P16-CAPABILITY: honest local-edit availability for the UI."""
+    from ..local_media_edit import capabilities
+
+    return capabilities()
 
 
 @router.get("/media-jobs")

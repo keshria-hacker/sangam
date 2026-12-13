@@ -6850,3 +6850,11 @@ unchanged. Tests: new `test_p16_perf_stress` 6 (5 failing-first),
 neighbours 38 + 41 + 21 passed. Counts 729/4/0, i18n held,
 flagged untouched, local only, no push. Record:
 `docs/planning/phase16/P16-PERF-STRESS.md`.
+- **Phase 16 P16-CAPABILITY (branch `phase16/capability`, base
+  `1f35f0e8`)**: local no-AI video/audio editing via system ffmpeg
+  (`backend/local_media_edit.py`, `local_edit` media-job kind,
+  `GET /media-edit/capabilities`, Media-tab plain-language panel,
+  MOV/MKV/FLAC upload). Video trim/join/GIF/extract/mute/speed/
+  shrink/poster; audio trim/join/clean (not-AI labelled)/even-
+  volume/cut-silence/speed/volume-fade. Missing ffmpeg degrades
+  plainly. Counts unchanged 729/4/0; not merged/pushed by batch.

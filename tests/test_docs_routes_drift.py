@@ -447,8 +447,10 @@ def test_docs_table_matches_live_routes():
     # (track-changes-lite) — pin 1303 -> 1305.
     # P16-LEFTOVERS: +1 route — DELETE /api/media/{media_id}
     # (owner-only media delete for agent undo) — pin 1305 -> 1306.
-    assert len(live) == 1306, f"expected 1306 live routes, found {len(live)}"
-    assert len(table) == 1306, f"expected 1306 §13.2 rows, found {len(table)}"
+    # P16-CAPABILITY: +1 route — GET /api/media-edit/capabilities
+    # (local no-AI editing) — merged pin 1306 -> 1307, row added too.
+    assert len(live) == 1307, f"expected 1307 live routes, found {len(live)}"
+    assert len(table) == 1307, f"expected 1307 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

@@ -49,6 +49,12 @@ ALLOWED_MEDIA: dict[str, tuple[str, list[str]]] = {
     # kinds (video_frames / video_summary); they never flow into chat
     # image parts (media_content_parts filters kind == "image").
     "mp4": ("video", ["video/mp4"]),
+    # P16-CAPABILITY: phone/screen recordings arrive as MOV/MKV too;
+    # local editing outputs MP4, which plays everywhere. FLAC is the
+    # common lossless audio format.
+    "mov": ("video", ["video/quicktime"]),
+    "mkv": ("video", ["video/x-matroska", "video/matroska"]),
+    "flac": ("audio", ["audio/flac", "audio/x-flac"]),
 }
 
 
