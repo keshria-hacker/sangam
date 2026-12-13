@@ -1842,7 +1842,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             files_chat.press('Enter')
             prompts = page.locator('[id="tabbody-tool-library"]')
             expect(prompts.get_by_role('heading', name='Prompt templates')).to_be_visible()
-            prompts.get_by_role('button', name='Use in chat').last.click()
+            # P15-UI8: template buttons are named per template
+            # ("Use template <name> in chat"); target the action hook.
+            prompts.locator('[data-use-tpl]').last.click()
             # P7-11: a template with {{variables}} asks for values first.
             page.get_by_role('textbox', name='diff').fill('smoke diff')
             page.get_by_role('button', name='Use prompt').click()

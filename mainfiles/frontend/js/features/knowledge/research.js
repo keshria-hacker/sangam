@@ -101,7 +101,9 @@ export async function renderResearchWorkspace(body) {
   const jobsMore = body.querySelector('[data-jobs-more]');
   const jobsStatus = body.querySelector('[data-jobs-status]');
   const jobsDelete = body.querySelector('[data-jobs-delete]');
-  const status = body.querySelector('[role="status"]');
+  // The jobs-history status span also has role=status and sits earlier
+  // in the DOM; the run status is the section's own <p role=status>.
+  const status = body.querySelector('p[role="status"]');
   const results = body.querySelector('[data-results]');
   let revision = 0;
   let retryJob;

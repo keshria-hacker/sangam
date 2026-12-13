@@ -3324,9 +3324,9 @@ def verify_research_workspace(page, url):
     def route_research(route):
         request = route.request
         job = {'id': 'rj-example', 'question': 'Fixture question', 'status': 'done'}
-        if request.url.endswith('/jobs') and request.method == 'GET':
+        if request.url.split('?')[0].endswith('/jobs') and request.method == 'GET':
             route.fulfill(json={'jobs': [job, *created]})
-        elif request.url.endswith('/jobs') and request.method == 'POST':
+        elif request.url.split('?')[0].endswith('/jobs') and request.method == 'POST':
             created.append({'id': 'rj-draft', 'question': request.post_data_json['question'], 'status': 'queued'})
             route.fulfill(status=201, json=created[-1])
         elif request.url.endswith('/jobs/rj-draft/run') and request.method == 'POST':
@@ -3376,7 +3376,7 @@ def verify_research_workspace(page, url):
         question.fill('Keep this newer question')
         search_setup['provider'] = 'brave'
         pending[0].fulfill(status=409, json={'detail': 'The web search provider changed.'})
-        expect(page.get_by_role('status')).to_contain_text('The web search provider changed.')
+        expect(page.locator('p[role="status"]')).to_contain_text('The web search provider changed.')
         expect(form.locator('[data-search-provider]')).to_contain_text('Brave Search receives your question')
         expect(question).to_have_value('Keep this newer question')
         expect(form).to_have_attribute('data-workspace-draft', 'true')
@@ -3387,7 +3387,7 @@ def verify_research_workspace(page, url):
         page.wait_for_function("document.body.dataset.researchPending === '2'")
         assert pending[1].request.post_data_json == {'expected_search_provider': 'brave', 'focus': 'web'}
         pending[1].fulfill(json={**created[0], 'status': 'done'})
-        expect(page.get_by_role('status')).to_contain_text('done')
+        expect(page.locator('p[role="status"]')).to_contain_text('done')
         expect(form).to_have_attribute('data-workspace-draft', 'false')
         assert len(created) == 1
         print('PASS: Research discloses the provider, honors disabled web search and retries after a recipient change')
@@ -3406,7 +3406,7 @@ def verify_research_report_keyboard_scroll(page, url):
 
     def route_research(route):
         request = route.request
-        if request.url.endswith('/jobs') and request.method == 'GET':
+        if request.url.split('?')[0].endswith('/jobs') and request.method == 'GET':
             route.fulfill(json={'jobs': [{'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done'}]})
         elif request.url.endswith('/jobs/rj-report') and request.method == 'GET':
             route.fulfill(json={'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done',
@@ -7252,7 +7252,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         def route_research(route):
             request = route.request
-            if request.url.endswith('/jobs') and request.method == 'GET':
+            if request.url.split('?')[0].endswith('/jobs') and request.method == 'GET':
                 route.fulfill(json={'jobs': [{'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done'}]})
             elif request.url.endswith('/jobs/rj-report') and request.method == 'GET':
                 route.fulfill(json={'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done',
