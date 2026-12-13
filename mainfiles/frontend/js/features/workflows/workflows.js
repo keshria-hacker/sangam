@@ -974,7 +974,49 @@ const CANVAS_NODE_TYPES = {
   task_list: { status: '', limit: 20 },
 };
 
+// P11-PALETTE: calm, grouped, searchable step palette. Plain language
+// first (group name + one-line purpose), developer depth one glance
+// deeper (the step type in small mono text). Groups collapse so the
+// canvas opens on a short list, not a wall of every step; search looks
+// through name, description, type and plain-word keywords, and opens
+// every group that has a match. No step is ever hidden for good: a
+// catalogue entry whose category is unknown lands in "More".
 const PALETTE_CATEGORIES = ['Start', 'Do', 'Think (AI)', 'Decide', 'Data', 'Send'];
+const PALETTE_GROUP_HINTS = {
+  Start: 'How it begins',
+  Do: 'Get things done',
+  'Think (AI)': 'Ask a model',
+  Decide: 'Choose, repeat, wait',
+  Data: 'Read and shape information',
+  Send: 'Tell someone',
+  More: 'More steps',
+  'Recently used': 'Steps you added lately',
+};
+const PALETTE_RECENT_KEY = 'sangam.wfPaletteRecent';
+const PALETTE_RECENT_MAX = 6;
+
+function paletteRecentTypes() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PALETTE_RECENT_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter((t) => typeof t === 'string') : [];
+  } catch { return []; }
+}
+
+function paletteRememberType(type) {
+  try {
+    const next = [type, ...paletteRecentTypes().filter((t) => t !== type)]
+      .slice(0, PALETTE_RECENT_MAX);
+    localStorage.setItem(PALETTE_RECENT_KEY, JSON.stringify(next));
+  } catch { /* private mode: recents are a nicety, never an error */ }
+}
+
+function paletteMatches(entry, query) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const haystack = [entry.label, entry.description, entry.type, entry.category,
+    ...(entry.keywords || [])].join(' ').toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
 
 let catalogCache = null;
 async function loadCatalog() {
@@ -1033,6 +1075,10 @@ async function openCanvas(bodyEl, workflowId) {
   let viewMode = window.matchMedia?.('(max-width: 640px)').matches ? 'list' : 'canvas';
   let connectFrom = null;
   let paletteQuery = '';
+  // Start + Do open by default (the two a first flow needs); the rest
+  // are one tap away. Searching opens every group with a match.
+  const paletteOpenGroups = new Set(['Start', 'Do', 'Recently used']);
+  let paletteFocusType = null; // restore focus after add-triggered render
   const playground = { outputs: {}, results: {}, next: null, done: false };
   const invalidConfigs = new Map();
   const syncDraft = () => setWorkspaceDraftStatus(box, invalidConfigs.size > 0 || JSON.stringify(def) !== saved);
@@ -1064,6 +1110,98 @@ async function openCanvas(bodyEl, workflowId) {
     return cls;
   }
 
+  function paletteGroups() {
+    const entries = [...catalog.values()];
+    const groups = [];
+    if (!paletteQuery.trim()) {
+      const recent = paletteRecentTypes()
+        .map((type) => catalog.get(type)).filter(Boolean);
+      if (recent.length) groups.push({ name: 'Recently used', items: recent });
+    }
+    for (const cat of PALETTE_CATEGORIES) {
+      const items = entries.filter((e) => e.category === cat
+        && paletteMatches(e, paletteQuery));
+      if (items.length) groups.push({ name: cat, items });
+    }
+    const more = entries.filter((e) => !PALETTE_CATEGORIES.includes(e.category)
+      && paletteMatches(e, paletteQuery));
+    if (more.length) groups.push({ name: 'More', items: more });
+    return groups;
+  }
+
+  function paletteItemHtml(entry) {
+    return `<li><button class="wf-palette-item" type="button" draggable="true"
+      data-add-type="${escapeHtml(entry.type)}"
+      aria-label="Add step: ${escapeHtml(entry.label)}. ${escapeHtml(entry.description)}">
+      <span class="wf-palette-item-main">
+        <span class="wf-palette-item-label">${escapeHtml(entry.label)}</span>
+        <span class="wf-palette-item-desc">${escapeHtml(entry.description)}</span>
+      </span>
+      <span class="wf-palette-item-type" aria-hidden="true">${escapeHtml(entry.type)}</span>
+    </button></li>`;
+  }
+
+  function paletteGroupsHtml() {
+    const groups = paletteGroups();
+    const searching = Boolean(paletteQuery.trim());
+    if (!groups.length) {
+      return `<div class="wf-palette-empty">
+        <p>No step matches “${escapeHtml(paletteQuery.trim())}”.</p>
+        <p class="settings-hint">Try a plainer word — like email, file, wait or picture — or clear the search to see every step.</p>
+        <button class="btn-secondary" type="button" id="wfPaletteClear">Clear search</button>
+      </div>`;
+    }
+    return groups.map((group) => {
+      const open = searching || paletteOpenGroups.has(group.name);
+      const panelId = `wfPaletteGroup-${group.name.replace(/[^A-Za-z0-9]+/g, '-')}`;
+      return `<section class="wf-palette-group">
+        <button class="wf-palette-group-head" type="button" data-palette-group="${escapeHtml(group.name)}"
+          aria-expanded="${open}" aria-controls="${panelId}">
+          <span class="wf-palette-group-name">${escapeHtml(group.name)}</span>
+          <span class="wf-palette-group-hint">${escapeHtml(PALETTE_GROUP_HINTS[group.name] || '')}</span>
+          <span class="wf-palette-count">${group.items.length}</span>
+          <span class="wf-palette-chevron" aria-hidden="true">${open ? '▾' : '▸'}</span>
+        </button>
+        <ul class="wf-palette-items" id="${panelId}"${open ? '' : ' hidden'}>
+          ${group.items.map(paletteItemHtml).join('')}
+        </ul>
+      </section>`;
+    }).join('');
+  }
+
+  function paletteStatusText() {
+    const total = catalog.size;
+    if (!paletteQuery.trim()) return `${total} steps. Open a group, or search.`;
+    const shown = paletteGroups()
+      .reduce((sum, g) => sum + g.items.length, 0);
+    return shown === 1 ? '1 step matches.' : `${shown} steps match.`;
+  }
+
+  function paletteHtml() {
+    return `<div class="wf-palette" role="group" aria-label="Add a step">
+      <div class="wf-palette-top">
+        <span class="wf-palette-title">Add a step</span>
+        <span class="settings-hint">Click to add it, or drag it onto the canvas.</span>
+      </div>
+      <input type="search" id="wfPaletteSearch" class="provider-key-input wf-palette-search"
+        placeholder="Search steps — try email, file, wait…" aria-label="Search steps"
+        autocomplete="off" value="${escapeHtml(paletteQuery)}">
+      <p class="settings-hint wf-palette-status" id="wfPaletteStatus" role="status">${escapeHtml(paletteStatusText())}</p>
+      <div id="wfPaletteGroups">${paletteGroupsHtml()}</div>
+    </div>`;
+  }
+
+  // Search re-renders only the groups, so typing never loses focus or
+  // caret position (the old palette rebuilt the whole canvas per key).
+  function refreshPalette() {
+    const groups = box.querySelector('#wfPaletteGroups');
+    if (!groups) return;
+    groups.innerHTML = paletteGroupsHtml();
+    const status = box.querySelector('#wfPaletteStatus');
+    if (status) status.textContent = paletteStatusText();
+    wirePaletteItems();
+  }
+
   function render() {
     if (state.canvasTitle) state.canvasTitle.textContent = `Canvas · ${wf.name}`;
     const subgraphNames = Object.keys(def.subgraphs || {});
@@ -1079,17 +1217,7 @@ async function openCanvas(bodyEl, workflowId) {
           </select></label>
           <span class="settings-hint">Webhook and form starts are always available for this automation.</span>
         </div>
-        <div class="wf-palette" role="group" aria-label="Step palette">
-          <input type="search" id="wfPaletteSearch" class="provider-key-input" placeholder="Search steps…" aria-label="Search steps" value="${escapeHtml(paletteQuery)}">
-          ${PALETTE_CATEGORIES.map((cat) => {
-            const items = [...catalog.values()].filter((e) => e.category === cat
-              && (!paletteQuery || `${e.label} ${e.description} ${e.type}`.toLowerCase().includes(paletteQuery.toLowerCase())));
-            if (!items.length) return '';
-            return `<div class="wf-palette-group"><span class="settings-hint">${escapeHtml(cat)}</span>
-              ${items.map((e) => `<button class="btn-secondary wf-palette-btn" type="button" data-add-type="${escapeHtml(e.type)}" title="${escapeHtml(e.description)}">${escapeHtml(e.label)}</button>`).join('')}
-            </div>`;
-          }).join('') || '<p class="settings-hint">No step matches that search.</p>'}
-        </div>
+        ${paletteHtml()}
         <div class="kn-mem-controls">
           <input type="text" id="wfAiAsk" class="provider-key-input flex-1" placeholder="Ask AI to change or explain this flow…" aria-label="Ask AI about this flow">
           <button class="btn-secondary" id="wfAiEditBtn" type="button">AI edit</button>
@@ -1464,6 +1592,68 @@ async function openCanvas(bodyEl, workflowId) {
     });
   }
 
+  function addNodeOfType(type, x, y) {
+    let base = type;
+    let i = 1;
+    while (def.nodes.some((n) => n.id === base)) base = `${type}${++i}`;
+    const config = { ...(CANVAS_NODE_TYPES[type] || {}) };
+    if (type === 'subgraph') config.subgraph = Object.keys(def.subgraphs || {})[0] || '';
+    def.nodes.push({ id: base, type, config,
+      x: typeof x === 'number' ? Math.round(x) : 20 + (def.nodes.length % 3) * 220,
+      y: typeof y === 'number' ? Math.round(y) : 20 + Math.floor(def.nodes.length / 3) * 110 });
+    selectedId = base;
+    paletteRememberType(type);
+    paletteFocusType = type;
+    render();
+  }
+
+  function wirePaletteItems() {
+    box.querySelector('#wfPaletteClear')?.addEventListener('click', () => {
+      paletteQuery = '';
+      const search = box.querySelector('#wfPaletteSearch');
+      if (search) { search.value = ''; search.focus(); }
+      refreshPalette();
+    });
+    box.querySelectorAll('[data-palette-group]').forEach((head) => {
+      head.addEventListener('click', () => {
+        const name = head.dataset.paletteGroup;
+        if (paletteOpenGroups.has(name)) paletteOpenGroups.delete(name);
+        else paletteOpenGroups.add(name);
+        refreshPalette();
+        box.querySelector(`[data-palette-group="${CSS.escape(name)}"]`)?.focus();
+      });
+    });
+    const items = [...box.querySelectorAll('#wfPaletteGroups [data-add-type]')];
+    const visibleItems = () => items.filter((el) => !el.closest('[hidden]'));
+    items.forEach((btn) => {
+      btn.addEventListener('click', () => addNodeOfType(btn.dataset.addType));
+      btn.addEventListener('dragstart', (e) => {
+        e.dataTransfer?.setData('application/x-sangam-step', btn.dataset.addType);
+        e.dataTransfer?.setData('text/plain', btn.dataset.addType);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+      });
+      btn.addEventListener('keydown', (e) => {
+        const visible = visibleItems();
+        const index = visible.indexOf(btn);
+        if (e.key === 'ArrowDown' && index < visible.length - 1) {
+          e.preventDefault(); visible[index + 1].focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (index > 0) visible[index - 1].focus();
+          else box.querySelector('#wfPaletteSearch')?.focus();
+        } else if (e.key === 'Home' && visible.length) {
+          e.preventDefault(); visible[0].focus();
+        } else if (e.key === 'End' && visible.length) {
+          e.preventDefault(); visible[visible.length - 1].focus();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          box.querySelector('#wfPaletteSearch')?.focus();
+        }
+        // Enter / Space: native button click adds the step.
+      });
+    });
+  }
+
   async function latestRunId() {
     const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs`)).json();
     return (data.runs || [])[0]?.id || null;
@@ -1546,15 +1736,58 @@ async function openCanvas(bodyEl, workflowId) {
       lastResults = null;
       render();
     });
-    box.querySelector('#wfPaletteSearch')?.addEventListener('input', (e) => {
+    const paletteSearch = box.querySelector('#wfPaletteSearch');
+    paletteSearch?.addEventListener('input', (e) => {
       paletteQuery = e.target.value;
-      render();
-      const search = box.querySelector('#wfPaletteSearch');
-      search?.focus();
-      search?.setSelectionRange(search.value.length, search.value.length);
+      refreshPalette();
     });
-    box.querySelectorAll('[data-add-type]').forEach((btn) => {
-      btn.addEventListener('click', () => addNodeOfType(btn.dataset.addType));
+    paletteSearch?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && paletteQuery) {
+        e.preventDefault();
+        paletteQuery = '';
+        paletteSearch.value = '';
+        refreshPalette();
+      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+        const first = box.querySelector('#wfPaletteGroups [data-add-type]:not([hidden])');
+        const visible = [...box.querySelectorAll('#wfPaletteGroups [data-add-type]')]
+          .find((el) => !el.closest('[hidden]'));
+        if (visible || first) {
+          e.preventDefault();
+          (visible || first).focus();
+        }
+      }
+    });
+    wirePaletteItems();
+    if (paletteFocusType) {
+      const target = [...box.querySelectorAll('[data-add-type]')]
+        .find((el) => el.dataset.addType === paletteFocusType
+          && !el.closest('[hidden]'));
+      paletteFocusType = null;
+      target?.focus();
+    }
+    // Drag a palette step onto the canvas to place it where it lands;
+    // click-to-add (and keyboard Enter) keeps working everywhere,
+    // including touch screens and list view.
+    const canvasArea = box.querySelector('#wfCanvasArea');
+    canvasArea?.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types?.includes('application/x-sangam-step')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    });
+    canvasArea?.addEventListener('drop', (e) => {
+      const type = e.dataTransfer?.getData('application/x-sangam-step');
+      if (!type || !catalog.has(type)) return;
+      e.preventDefault();
+      if (viewMode === 'canvas') {
+        const inner = box.querySelector('.wf-canvas-inner');
+        const rect = inner.getBoundingClientRect();
+        addNodeOfType(type,
+          Math.max(0, (e.clientX - rect.left) / zoom - 76),
+          Math.max(0, (e.clientY - rect.top) / zoom - 30));
+      } else {
+        addNodeOfType(type);
+      }
     });
     const aiAsk = async (mode) => {
       const ask = box.querySelector('#wfAiAsk').value.trim()
@@ -1592,17 +1825,6 @@ async function openCanvas(bodyEl, workflowId) {
       syncDraft();
       showStatus('Start changed — Save to keep it.');
     });
-    function addNodeOfType(type) {
-      let base = type;
-      let i = 1;
-      while (def.nodes.some((n) => n.id === base)) base = `${type}${++i}`;
-      const config = { ...(CANVAS_NODE_TYPES[type] || {}) };
-      if (type === 'subgraph') config.subgraph = Object.keys(def.subgraphs || {})[0] || '';
-      def.nodes.push({ id: base, type, config,
-        x: 20 + (def.nodes.length % 3) * 220, y: 20 + Math.floor(def.nodes.length / 3) * 110 });
-      selectedId = base;
-      render();
-    }
     box.querySelector('#wfCanvasSaveBtn').addEventListener('click', async () => {
       if (busy) return;
       if (invalidConfigs.size) {

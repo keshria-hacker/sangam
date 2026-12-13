@@ -269,8 +269,64 @@ NODE_CATALOG: list[dict] = [
 ]
 
 
+# P11-PALETTE: plain-language search synonyms per step type, so the
+# palette search finds a step by the word a beginner would type
+# ("mail", "sleep", "picture") as well as by label/description/type.
+# Every catalogue type must have an entry (pinned by tests).
+NODE_KEYWORDS: dict[str, list[str]] = {
+    "text": ["message", "words", "template", "write text"],
+    "transform": ["uppercase", "lowercase", "capitalise", "trim", "reverse text"],
+    "condition": ["if", "compare", "branch", "check", "gate"],
+    "loop": ["repeat", "each", "for each", "iterate", "list items"],
+    "code": ["expression", "calculate", "formula", "maths"],
+    "extract": ["regex", "json path", "pull out", "parse", "find in text"],
+    "prompt_transform": ["prompt", "system prompt", "instructions"],
+    "llm": ["ai", "model", "ask ai", "chat", "generate text", "summarise"],
+    "agent": ["ai team", "agents", "delegate"],
+    "skill": ["skill", "registered skill"],
+    "retrieve": ["search files", "documents", "citations", "rag"],
+    "memory_save": ["remember", "save memory", "store"],
+    "http_fetch": ["web page", "download page", "url", "website text"],
+    "crawl": ["website", "spider", "pages", "scrape"],
+    "tool": ["web search", "search web", "code map"],
+    "human_input": ["ask me", "approval", "pause", "human", "confirm"],
+    "note": ["comment", "why", "explain step"],
+    "trigger": ["start", "begin", "schedule", "webhook", "when", "form"],
+    "set_data": ["variable", "value", "fields", "set"],
+    "switch": ["choose", "path", "branch", "cases", "route"],
+    "merge": ["combine", "join", "collect", "together"],
+    "split": ["list", "items", "separate"],
+    "wait": ["sleep", "pause", "delay", "seconds"],
+    "http_request": ["api", "http", "request", "post", "get", "webhook call"],
+    "notify": ["tell me", "notification", "alert", "push", "message me"],
+    "calendar_create": ["event", "meeting", "appointment", "schedule event"],
+    "note_create": ["note", "write note", "save note"],
+    "email": ["mail", "send email", "message"],
+    "diagram": ["chart", "flowchart", "mermaid", "drawing"],
+    "file_read": ["open file", "read", "document"],
+    "file_write": ["save file", "write", "export"],
+    "knowledge_search": ["search memory", "recall", "find knowledge"],
+    "image_generate": ["picture", "image", "draw", "photo", "art"],
+    "voice_speak": ["speak", "voice", "audio", "say", "tts", "read aloud"],
+    "data_transform": ["filter", "sort", "dedupe", "clean list", "sum", "aggregate"],
+    "date_time": ["date", "time", "today", "now", "calendar date"],
+    "file_list": ["folder", "files", "directory", "list"],
+    "file_append": ["log", "append", "add line", "running log"],
+    "calendar_list": ["events", "schedule", "upcoming", "agenda"],
+    "note_search": ["find notes", "search notes", "my notes"],
+    "email_list": ["inbox", "mail", "recent email", "messages"],
+    "email_draft": ["mail", "draft", "write email"],
+    "task_create": ["todo", "task", "reminder task", "add task"],
+    "task_list": ["todo", "tasks", "my tasks", "list tasks"],
+    "subgraph": ["group", "reuse", "sub-flow", "nested"],
+}
+
+
 def node_catalog() -> list[dict]:
-    return copy.deepcopy(NODE_CATALOG)
+    catalog = copy.deepcopy(NODE_CATALOG)
+    for entry in catalog:
+        entry["keywords"] = list(NODE_KEYWORDS.get(entry["type"], []))
+    return catalog
 
 
 # ---------------------------------------------------------------- templates
