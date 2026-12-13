@@ -47,7 +47,8 @@ BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats",
 # keep their old shape; calendar/email join when chosen (daily brief).
 DEFAULT_BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats")
 # SG-0733 reuses the same "needs attention" workflow-run statuses.
-WORKFLOW_ATTENTION_STATUSES = ("failed", "paused", "awaiting_input", "interrupted")
+WORKFLOW_ATTENTION_STATUSES = ("failed", "succeeded_with_errors",
+                               "paused", "awaiting_input", "interrupted")
 # SG-0733: tasks that were started but are not done.
 OPEN_TASK_STATUSES = ("todo", "in_progress", "in_review", "blocked")
 
@@ -828,6 +829,17 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                         "budget_blocked", ok=False, notify=True, detail=block)
 
     elif auto_action == "agent":
+        # P11-AUTO-AGENT: the lifetime model-run cap applies to plain
+        # scheduled runs too, not only check-triggered ones.
+        max_model_cap = config.get("max_model_runs")
+        if isinstance(max_model_cap, int) \
+                and not isinstance(max_model_cap, bool) \
+                and (auto.model_runs or 0) >= max_model_cap:
+            return await _finish_early(
+                "capped", ok=True, disable=True, notify=True,
+                detail=(f"'{auto_name}' reached its model-run cap "
+                        f"({max_model_cap}) and was disabled without "
+                        "calling the model."))
         # Plain scheduled agent runs get the same pre-spend budget
         # gate; a hard-stop budget refuses before the model call.
         from .run_guardrails import check_budget, worst_case_estimate
@@ -955,12 +967,19 @@ async def execute_automation(auto: Any, db: Any) -> dict:
         # so a detected change retries instead of being lost.
         if hasattr(target, "total_runs"):
             target.total_runs = (target.total_runs or 0) + 1
+        # P11-AUTO-AGENT: a failed agent run still spent the model —
+        # count it toward max_model_runs, or failures bypass the cap
+        # forever. No model resolved = no spend, honestly not counted.
+        if auto_action == "agent" and check_error is None and model_id \
+                and hasattr(target, "model_runs"):
+            target.model_runs = (target.model_runs or 0) + 1
         if auto_id:
             _record_run(
                 db, run_id=run_id, auto_id=auto_id, user_id=user_id,
                 status="check_failed" if check_error is not None else "failed",
                 changed=bool(changed),
-                model_invoked=auto_action == "agent" and check_error is None,
+                model_invoked=(auto_action == "agent"
+                               and check_error is None and bool(model_id)),
                 before=before_state, after=after_state, diff=diff,
                 detail=detail)
         await record_automation_notification(

@@ -81,7 +81,7 @@ async function openAppForm(bodyEl, workflow) {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ inputs }),
         })).json();
-        status.textContent = `Run ${data.status}. See Workflow runs below.`;
+        status.textContent = `Run ${runStatusLabel(data.status)}. See Workflow runs below.`;
         void loadRuns(bodyEl, workflow);
       } catch (err) {
         status.textContent = `Could not run: ${err?.message || String(err)}`;
@@ -487,7 +487,7 @@ async function loadWorkflows(bodyEl) {
           })).json();
           draft.submitted = submitted;
           syncRunDrafts(state);
-          setRunStatus(state, id, `Run ${data.status}.`);
+          setRunStatus(state, id, `Run ${runStatusLabel(data.status)}.`);
           // Background run (D-WF-2): the 202 response only starts it;
           // poll the single-run endpoint for the live outcome.
           if (data.id && data.status === 'running') void pollRun(bodyEl, workflow, data.id);
@@ -585,6 +585,13 @@ function syncRunDrafts(state) {
   setWorkspaceDraftStatus(state.list, [...state.drafts.values()].some(({ value, submitted }) => value !== submitted));
 }
 
+function runStatusLabel(status) {
+  // Plain language for terminal states (P11-AUTO-AGENT).
+  return status === 'succeeded_with_errors'
+    ? 'finished, but some steps failed'
+    : String(status || '').replaceAll('_', ' ');
+}
+
 function setRunStatus(state, id, message) {
   state.status.set(id, message);
   syncRunControls(state);
@@ -641,8 +648,8 @@ async function pollRun(bodyEl, workflow, runId) {
       return;
     }
     if (!bodyEl.isConnected) return;
-    if (state.selection?.id === workflowId) setRunStatus(state, workflowId, `Run ${data.status}.`);
-    if (['succeeded', 'failed', 'cancelled', 'awaiting_input', 'paused', 'interrupted'].includes(data.status)) {
+    if (state.selection?.id === workflowId) setRunStatus(state, workflowId, `Run ${runStatusLabel(data.status)}.`);
+    if (['succeeded', 'succeeded_with_errors', 'failed', 'cancelled', 'awaiting_input', 'paused', 'interrupted'].includes(data.status)) {
       if (state.selection?.id === workflowId) void loadRuns(bodyEl, workflow);
       return;
     }
@@ -1881,8 +1888,8 @@ async function openCanvas(bodyEl, workflowId) {
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
         if (!ownsCanvas()) return;
         lastResults = data.node_results || null;
-        showStatus(`Run ${data.status}.`);
-        setRunStatus(state, workflowId, `Run ${data.status}.`);
+        showStatus(`Run ${runStatusLabel(data.status)}.`);
+        setRunStatus(state, workflowId, `Run ${runStatusLabel(data.status)}.`);
         if (data.id && data.status === 'running') void pollRun(bodyEl, workflow, data.id);
         render();
         if (state.selection?.id === workflowId) void loadRuns(bodyEl, workflow);

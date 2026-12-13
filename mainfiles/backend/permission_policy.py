@@ -111,7 +111,11 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      "update_note", "delete_note", "update_artifact",
      "delete_artifact", "set_automation_enabled",
      "delete_automation", "delete_life_entry", "create_project",
-     "create_goal", "create_task", "update_task_status"}
+     "create_goal", "create_task", "update_task_status",
+     # P11-AUTO-AGENT audit: matrix-"ask" spend/persist tools that
+     # were missing here, so the code-agent path (which narrows
+     # approval to this list) never asked for them.
+     "generate_image", "render_motion_scene", "diary_write"}
 )
 
 

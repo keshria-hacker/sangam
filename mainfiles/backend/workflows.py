@@ -88,6 +88,15 @@ Guarantees, all unit-tested:
   flow continues instead of dead-lettering). Node results carry
   started/finished/duration for history inspection, and
   ``plan_rerun_from_step`` re-runs one step plus its downstream.
+* P11-AUTO-AGENT reliability: a step timeout is a named failure
+  (never error "" finalizing as success); a flow that completed via
+  continue-on-error / error branches finalizes
+  ``succeeded_with_errors``; resume reuses branched/continued failure
+  checkpoints instead of re-applying their side effects; history
+  snapshots/errors scrub secret-named values; idempotency keys match
+  in-flight runs too; event fingerprints key on newest-id/set only
+  (reads/deletes/midnight do not fire); the Wait step also takes
+  ``until`` (ISO time, same 60s cap — longer waits use a schedule).
 * Summary (D-WF-8, SG-0645): ``run_summary`` derives
   completed/failed/skipped/awaiting_input/pending counts from the
   node results + definition, never stored separately.
@@ -479,13 +488,24 @@ def _validate_new_node(node: dict) -> None:
     if ntype == "split" and not (config.get("source") or config.get("items")):
         raise WorkflowError(f"node {nid}: split needs source or items")
     if ntype == "wait":
-        try:
-            seconds = float(config.get("seconds", 0))
-        except (TypeError, ValueError) as exc:
-            raise WorkflowError(f"node {nid}: wait seconds must be a number") from exc
-        if not 0 <= seconds <= MAX_WAIT_SECONDS:
-            raise WorkflowError(
-                f"node {nid}: wait seconds must be 0..{MAX_WAIT_SECONDS}")
+        until = config.get("until")
+        if until is not None and str(until).strip():
+            # P11-AUTO-AGENT wait-until: an ISO time (template allowed,
+            # resolved at run time). A literal that does not parse is
+            # refused at save time, not discovered mid-run.
+            if "{{" not in str(until) and _parse_wait_until(str(until)) is None:
+                raise WorkflowError(
+                    f"node {nid}: wait until must be an ISO time like "
+                    "2026-12-13T09:30:00+05:30 (or use seconds)")
+        else:
+            try:
+                seconds = float(config.get("seconds", 0))
+            except (TypeError, ValueError) as exc:
+                raise WorkflowError(f"node {nid}: wait seconds must be a number") from exc
+            if isinstance(config.get("seconds"), bool) \
+                    or not 0 <= seconds <= MAX_WAIT_SECONDS:
+                raise WorkflowError(
+                    f"node {nid}: wait seconds must be 0..{MAX_WAIT_SECONDS}")
     if ntype == "http_request":
         if config.get("method", "GET") not in HTTP_METHODS:
             raise WorkflowError(
@@ -618,6 +638,34 @@ def _validate_new_node(node: dict) -> None:
 
 def _truthy(text: str) -> bool:
     return text.strip().lower() not in ("", "false", "0", "no", "none", "null")
+
+
+def _parse_wait_until(text: str):
+    """ISO datetime for wait-until, or None. Naive means UTC."""
+    try:
+        parsed = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _error_text(exc: BaseException, *, node_id: str | None = None,
+                timeout: float | None = None) -> str:
+    """Honest, non-empty, secret-scrubbed error text for history.
+
+    P11-AUTO-AGENT: ``str(asyncio.TimeoutError())`` is "" — a timed-out
+    step recorded error "" and the run finalized as succeeded. A
+    timeout now names the step and its limit; any other empty-message
+    exception names its type. Secret-bearing text (a URL query token,
+    an Authorization echo) is scrubbed before it is persisted.
+    """
+    if isinstance(exc, TimeoutError):
+        where = f"Step '{node_id}' " if node_id else "Step "
+        limit = f" after {timeout:g}s" if timeout else ""
+        text = f"{where}timed out{limit}."
+    else:
+        text = str(exc).strip() or f"{type(exc).__name__} (no message)"
+    return _scrub_secret_text(text)[0][:500]
 
 
 # --- Cross-workspace run controls (D-WF-4, SG-0635) -----------------------
@@ -1290,6 +1338,25 @@ async def _run_node(
         items = raw if isinstance(raw, list) else [raw]
         return {"items": items, "count": len(items)}
     if ntype == "wait":
+        until_raw = config.get("until")
+        if until_raw is not None and str(until_raw).strip():
+            until_text = render_template(
+                str(until_raw), run_input, node_outputs).strip()
+            until = _parse_wait_until(until_text)
+            if until is None:
+                raise WorkflowError(
+                    f"wait until {until_text!r} is not an ISO time")
+            seconds = (until - datetime.now(UTC)).total_seconds()
+            if seconds > MAX_WAIT_SECONDS:
+                raise WorkflowError(
+                    f"wait until is {seconds:.0f}s away; a Wait step "
+                    f"pauses at most {MAX_WAIT_SECONDS}s — use a "
+                    "schedule trigger for longer waits")
+            seconds = max(0.0, seconds)
+            if seconds:
+                await asyncio.sleep(seconds)
+            return {"waited_seconds": round(seconds, 3),
+                    "until": until_text}
         seconds = float(config.get("seconds", 0))
         if seconds:
             await asyncio.sleep(seconds)
@@ -2016,10 +2083,15 @@ async def execute_definition(
                     (_time.monotonic() - started_mono) * 1000, 3)}
 
     def _input_snapshot(nid: str) -> dict:
-        snap = {"input": run_input,
-                "nodes": {u: node_outputs.get(u) for u in upstream[nid]}}
+        # P11-AUTO-AGENT: history is inspectable, credentials are not.
+        # Secret-named values (nested too) and secret-bearing strings
+        # are redacted in the snapshot only — execution and downstream
+        # outputs keep the real values.
+        snap = {"input": _redact_for_history(run_input),
+                "nodes": {u: _redact_for_history(node_outputs.get(u))
+                          for u in upstream[nid]}}
         if len(json.dumps(snap, default=str)) > 8000:
-            snap = {"input": run_input, "nodes": {},
+            snap = {"input": _redact_for_history(run_input), "nodes": {},
                     "truncated": True}
         return snap
     node_outputs: dict[str, Any] = dict(resume_outputs or {})
@@ -2030,13 +2102,21 @@ async def execute_definition(
     stopped: str | None = None
     stop_node: str | None = None
     for nid in order:
-        if resume_results and resume_results.get(nid, {}).get("status") == "succeeded":
+        resume_status = (resume_results or {}).get(nid, {}).get("status")
+        if resume_status in ("succeeded", "failed_branched",
+                             "failed_continued"):
             # Checkpoint reuse (D-WF-4): never re-execute a node that
             # already succeeded — non-idempotent nodes (llm, agent)
-            # must not run twice for one logical run.
+            # must not run twice for one logical run. P11-AUTO-AGENT:
+            # a branched/continued failure is likewise a terminal,
+            # handled outcome for this logical run (the rescue path
+            # already consumed it); re-running it on resume could
+            # apply its partial side effects twice. Its outcome stays
+            # "error" so error-gated rescue steps still run.
             node_results[nid] = dict(resume_results[nid])
             node_outputs[nid] = (resume_outputs or {}).get(nid)
-            outcomes[nid] = "success"
+            outcomes[nid] = "success" if resume_status == "succeeded" \
+                else "error"
             await _notify(nid, node_results[nid])
             continue
         if stopped is not None:
@@ -2135,7 +2215,8 @@ async def execute_definition(
                 break
             except Exception as exc:  # noqa: BLE001 — recorded, then retried/failed
                 last_error = exc
-                attempt_errors.append(str(exc)[:500])
+                attempt_errors.append(_error_text(
+                    exc, node_id=nid, timeout=timeout))
                 if attempt < retries:
                     # P10-AUTO exponential backoff: retry_delay_seconds
                     # is the first wait, doubling each retry (capped).
@@ -2156,6 +2237,8 @@ async def execute_definition(
                    "retry_delays": retry_delays,
                    **_timing(started_mono, started_iso)}
         if last_error is not None:
+            error_text = _error_text(last_error, node_id=nid,
+                                     timeout=timeout)
             outcomes[nid] = "error"
             branched = node.get("on_error") == "branch" or nid in error_out
             if branched or node.get("on_error") == "continue":
@@ -2165,23 +2248,23 @@ async def execute_definition(
                 # itself the instruction to branch, even when the
                 # step's own on_error still says stop.
                 node_outputs[nid] = {
-                    "error": str(last_error)[:500],
+                    "error": error_text,
                     "branch": "error", "step": nid, "attempts": attempts}
                 node_results[nid] = {
                     "status": ("failed_branched" if branched
                                else "failed_continued"),
                     "output": node_outputs[nid],
-                    "error": str(last_error)[:500], "attempts": attempts,
+                    "error": error_text, "attempts": attempts,
                     "input": _input_snapshot(nid), **history,
                 }
             else:
                 node_results[nid] = {
                     "status": "failed", "output": None,
-                    "error": str(last_error)[:500], "attempts": attempts,
+                    "error": error_text, "attempts": attempts,
                     "input": _input_snapshot(nid), **history,
                 }
                 failed = True
-                failure_error = str(last_error)[:500]
+                failure_error = error_text
         else:
             outcomes[nid] = "success"
             node_outputs[nid] = output
@@ -2260,7 +2343,10 @@ async def test_single_node(node: dict, run_input: dict,
                 "error": None, "prompt": exc.prompt}
     except Exception as exc:  # noqa: BLE001 — shown next to the step
         return {"status": "failed", "output": None,
-                "error": str(exc)[:500]}
+                "error": _error_text(
+                    exc, node_id=node.get("id"),
+                    timeout=node.get("timeout_seconds",
+                                     DEFAULT_TIMEOUT_SECONDS))}
     return {"status": "succeeded", "output": output, "error": None}
 
 
@@ -2367,11 +2453,17 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
     if kind == "email":
         from .email_inbox import EmailMessageRow
 
+        # P11-AUTO-AGENT: key on the newest message id overall.
+        # Unread count changed when mail was READ, firing a "new
+        # email" flow for the opposite event.
         row = (await db.execute(
             select(func.count(), func.max(EmailMessageRow.id)).where(
                 EmailMessageRow.user_id == user_id,
                 EmailMessageRow.seen.is_(False))
         )).one()
+        newest_id = (await db.execute(
+            select(func.max(EmailMessageRow.id)).where(
+                EmailMessageRow.user_id == user_id))).scalar()
         newest = (await db.execute(
             select(EmailMessageRow).where(
                 EmailMessageRow.user_id == user_id)
@@ -2380,7 +2472,7 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
         payload = {"unread": row[0],
                    "subject": newest.subject if newest else "",
                    "sender": newest.sender if newest else ""}
-        return f"email:{row[0]}:{row[1] or ''}", payload
+        return f"email:{newest_id or ''}", payload
     if kind == "calendar":
         from .calendar_events import CalendarEvent
 
@@ -2393,8 +2485,9 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
         payload = {"events": [{"title": r.title,
                                "starts_at": r.starts_at.isoformat()}
                               for r in rows]}
-        return (f"calendar:{today}:{len(rows)}:"
-                + ",".join(r.id for r in rows)), payload
+        # No date in the fingerprint: midnight alone (same/empty set)
+        # is not an event; today's set changing is.
+        return ("calendar:" + ",".join(r.id for r in rows)), payload
     if kind == "chat":
         from .models import Chat, Message
 
@@ -2403,7 +2496,8 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
             .join(Chat, Chat.id == Message.chat_id)
             .where(Chat.owner_id == user_id, Message.role == "user")
         )).one()
-        return f"chat:{row[0]}:{row[1] or ''}", {"messages": row[0]}
+        # Newest id only: deleting a chat must not fire "new chat".
+        return f"chat:{row[1] or ''}", {"messages": row[0]}
     if kind == "file":
         path = _workspace_path(str(config.get("path") or ""))
         if path.is_dir():
@@ -2457,8 +2551,15 @@ async def poll_event_triggers(db: Any) -> int:
         await db.commit()
         if previous is None:
             continue  # baseline: enabling never replays history
-        await run_workflow_row(
-            wf, db, {"trigger": kind, **payload})
+        try:
+            await run_workflow_row(
+                wf, db, {"trigger": kind, **payload})
+        except Exception:  # noqa: BLE001 — one bad flow never stops others
+            try:
+                await db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            continue
         fired += 1
     return fired
 
@@ -2499,8 +2600,24 @@ def _finalize_run(run: Any, outputs: dict, results: dict, error: str | None) -> 
         run.status = "cancelled"
         run.finished_at = datetime.now(UTC)
     else:
-        run.error = error
-        run.status = "failed" if error else "succeeded"
+        partial = [nid for nid, result in (results or {}).items()
+                   if isinstance(result, dict)
+                   and result.get("status") in ("failed_branched",
+                                                "failed_continued")]
+        if error:
+            run.error = error
+            run.status = "failed"
+        elif partial:
+            # P11-AUTO-AGENT: the flow completed only because failures
+            # were branched/continued past — say so in the terminal
+            # status instead of a clean "succeeded".
+            run.error = ("Finished, but these steps failed and the "
+                         "flow continued past them: "
+                         + ", ".join(sorted(partial)))
+            run.status = "succeeded_with_errors"
+        else:
+            run.error = None
+            run.status = "succeeded"
         run.finished_at = datetime.now(UTC)
 
 
@@ -2510,7 +2627,7 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
                            on_node_done=None, should_stop=None) -> Any:
     """Persist + execute one workflow run (used by routes and scheduler).
 
-    Idempotency: if ``idempotency_key`` matches a finished run of the
+    Idempotency: if ``idempotency_key`` matches a finished or in-flight run of the
     same workflow, that run is returned without re-executing.
 
     Synchronous execution: the caller awaits the whole run. Manual
@@ -2526,7 +2643,13 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
             select(WorkflowRun).where(
                 WorkflowRun.workflow_id == wf.id,
                 WorkflowRun.idempotency_key == idempotency_key,
-                WorkflowRun.status.in_(["succeeded", "failed"]),
+                # P11-AUTO-AGENT: an in-flight run with this key is
+                # the same operation — return it instead of executing
+                # a duplicate. Cancelled/interrupted runs are excluded:
+                # a retry after those is a genuine new attempt.
+                WorkflowRun.status.in_(
+                    ["succeeded", "succeeded_with_errors", "failed",
+                     "running", "paused", "awaiting_input"]),
             )
         )).scalars().first()
         if existing:
@@ -2563,7 +2686,8 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
         db, run,
         {"awaiting_input": "run.awaiting_input", "paused": "run.paused",
          "cancelled": "run.cancelled", "failed": "run.failed",
-         "succeeded": "run.succeeded"}[run.status],
+         "succeeded": "run.succeeded",
+         "succeeded_with_errors": "run.succeeded_with_errors"}.get(run.status, f"run.{run.status}"),
         run.error or "")
     # SG-0647 (D-SN-9b): the completion/attention notification records
     # in the same commit as the run's terminal state, so the two can
@@ -2605,10 +2729,13 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
         merged.update(input_patch)
     old_results = loads_or(old_run.node_results_json, {})
     old_outputs = loads_or(old_run.output_json, {})
-    # Only succeeded nodes are reused; failed / skipped / pending /
-    # awaiting nodes are (re-)evaluated against the merged input.
+    # Succeeded nodes are reused, and so are branched/continued
+    # failures (terminal handled outcomes — P11-AUTO-AGENT); failed /
+    # skipped / pending / awaiting nodes are (re-)evaluated against
+    # the merged input.
     resume_results = {nid: r for nid, r in old_results.items()
-                      if isinstance(r, dict) and r.get("status") == "succeeded"}
+                      if isinstance(r, dict) and r.get("status") in
+                      ("succeeded", "failed_branched", "failed_continued")}
     resume_outputs = {nid: old_outputs[nid] for nid in resume_results if nid in old_outputs}
     run = WorkflowRun(
         id=f"wfr-{uuid.uuid4().hex[:12]}",
@@ -2671,7 +2798,8 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
 
             async def _persist(nid: str, result: dict) -> None:
                 checkpoint_results[nid] = result
-                if result.get("status") == "succeeded":
+                if result.get("status") in ("succeeded", "failed_branched",
+                                            "failed_continued"):
                     checkpoint_outputs[nid] = result.get("output")
                 run.node_results_json = _json.dumps(checkpoint_results)
                 run.output_json = _json.dumps(checkpoint_outputs)
@@ -2695,13 +2823,16 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
             except WorkflowError as exc:
                 outputs, results, error = {}, {}, str(exc)
             except Exception as exc:  # noqa: BLE001 — executor crash is a run failure, never a lost run
-                outputs, results, error = checkpoint_outputs, checkpoint_results, str(exc)[:500]
+                outputs, results, error = (checkpoint_outputs,
+                                           checkpoint_results,
+                                           _error_text(exc))
             _finalize_run(run, outputs, results, error)
             await _record_workflow_event(
                 db, run,
                 {"awaiting_input": "run.awaiting_input", "paused": "run.paused",
                  "cancelled": "run.cancelled", "failed": "run.failed",
-                 "succeeded": "run.succeeded"}[run.status],
+                 "succeeded": "run.succeeded",
+         "succeeded_with_errors": "run.succeeded_with_errors"}.get(run.status, f"run.{run.status}"),
                 run.error or "")
             # SG-0647 (D-SN-9c): same notification as run_workflow_row,
             # for manual/replay/resume runs (the background path).
@@ -2800,7 +2931,15 @@ async def start_workflow_scheduler(app=None) -> None:
                 for wf in rows:
                     due_at = wf.next_run
                     try:
-                        await run_workflow_row(wf, db, {})
+                        # P11-AUTO-AGENT: the due slot is the
+                        # idempotency key, so a crash/re-tick of the
+                        # same slot returns the existing run instead
+                        # of executing the flow twice.
+                        await run_workflow_row(
+                            wf, db, {},
+                            idempotency_key=(
+                                f"sched:{wf.id}:"
+                                f"{due_at.isoformat() if due_at else ''}"))
                     except Exception as exc:
                         # SG-0647 (D-SN-9d): a scheduler execution that
                         # raises is still recorded. ``run_workflow_row``
@@ -2982,6 +3121,29 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
         if changed:
             scrubbed.append(path)
             return cleaned
+    return value
+
+
+def _redact_for_history(value: Any) -> Any:
+    """Copy of a value safe to persist in run history (P11-AUTO-AGENT).
+
+    Secret-named keys (any depth) become "[redacted]"; secret-bearing
+    strings (Authorization/Bearer/api_key=...) are scrubbed in place.
+    Ordinary values pass through unchanged so history stays useful.
+    Execution never sees this copy.
+    """
+    if isinstance(value, dict):
+        return {
+            key: ("[redacted]"
+                  if _SECRET_KEY_RE.search(str(key))
+                  and isinstance(item, (str, int, float))
+                  and str(item).strip()
+                  else _redact_for_history(item))
+            for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_for_history(item) for item in value]
+    if isinstance(value, str) and value.strip():
+        return _scrub_secret_text(value)[0]
     return value
 
 

@@ -92,6 +92,10 @@ def workflow_kind_for_status(status: str) -> str:
     """Notification kind for a workflow run's terminal status."""
     if status == "succeeded":
         return "workflow_completed"
+    if status == "succeeded_with_errors":
+        # Finished, but steps failed along the way — attention, not
+        # a clean "completed successfully" (P11-AUTO-AGENT).
+        return "workflow_attention"
     if status == "failed":
         return "workflow_failed"
     return "workflow_attention"
@@ -188,6 +192,10 @@ async def record_workflow_run_notification(
     if kind == "workflow_completed":
         title = f"Workflow {workflow_name} finished"
         body = "The scheduled workflow run completed successfully."
+    elif run.status == "succeeded_with_errors":
+        title = f"Workflow {workflow_name} finished with errors"
+        body = (f"The scheduled workflow run finished, but some steps "
+                f"failed: {(run.error or '')[:500]}")
     elif kind == "workflow_failed":
         title = f"Workflow {workflow_name} failed"
         body = f"The scheduled workflow run failed: {(run.error or 'unknown error')[:500]}"
@@ -251,7 +259,8 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
         select(WorkflowRun).where(
             WorkflowRun.user_id == user_id,
             WorkflowRun.status.in_(
-                ("succeeded", "failed", "cancelled", "interrupted",
+                ("succeeded", "succeeded_with_errors", "failed",
+                 "cancelled", "interrupted",
                  "paused", "awaiting_input")),
         )
     )).scalars().all()

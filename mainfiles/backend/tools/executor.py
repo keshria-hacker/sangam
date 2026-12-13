@@ -56,6 +56,25 @@ class ToolValidationError(ToolExecutionError):
 RETRYABLE_EXCEPTIONS = (TimeoutError, ConnectionError, OSError)
 
 
+def _suggest_tool_name(name: str, known: list[str]) -> str | None:
+    """Closest registered tool name for a misspelled call, or None.
+
+    Exact after normalising case and -/space to _ wins; otherwise a
+    single difflib match at >=0.8. Ambiguous or distant names get no
+    suggestion rather than a wrong one.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return None
+    normalised = name.strip().lower().replace("-", "_").replace(" ", "_")
+    for candidate in known:
+        if candidate.lower() == normalised:
+            return candidate
+    import difflib
+
+    matches = difflib.get_close_matches(normalised, known, n=2, cutoff=0.8)
+    return matches[0] if len(matches) == 1 else None
+
+
 class ToolExecutor:
     def __init__(
         self,
@@ -117,6 +136,23 @@ class ToolExecutor:
     async def _execute_inner(self, tool_call: ToolCall) -> ToolResult:
         start_time = time.time()
         tool_def = self.registry.get(tool_call.name)
+        repair_notes: list[str] = []
+
+        if tool_def is not None and self.registry.is_enabled(tool_call.name):
+            # P10-AGENT weaker-model repair: coerce unambiguous
+            # argument mistakes (numbers as strings, invented extra
+            # keys, enum case) before validation, and report every
+            # repair in the result. Ambiguous values are left for
+            # validation to reject. P11-AUTO-AGENT: repair runs
+            # BEFORE the before-hooks, so guards judge the arguments
+            # that will actually execute, not the pre-repair shape.
+            from .schemas import repair_tool_arguments
+
+            repaired_args, repair_notes = repair_tool_arguments(
+                tool_def.parameters, dict(tool_call.arguments))
+            if repair_notes:
+                tool_call = ToolCall(id=tool_call.id, name=tool_call.name,
+                                     arguments=repaired_args)
 
         # Hook point 1 — before_tool_call, consulted on EVERY call,
         # including calls to unknown tools (a guard may deny by pattern).
@@ -133,10 +169,22 @@ class ToolExecutor:
                 )
 
         if not tool_def:
+            # P11-AUTO-AGENT: teach the recovery. A weaker model that
+            # wrote "create-note" / "Create_Note" / "creat_note" gets
+            # the exact name to retry with. The call is NEVER silently
+            # renamed and run: approval gates key on the exact name,
+            # so renaming here could execute a gated delete/publish/
+            # spend the user never approved.
+            suggestion = _suggest_tool_name(
+                tool_call.name, self.registry.list_all())
+            hint = (f" Did you mean '{suggestion}'? Retry with that "
+                    "exact tool name." if suggestion else
+                    " Use one of the tool names you were offered, "
+                    "spelled exactly.")
             return ToolResult(
                 tool_call_id=tool_call.id,
                 name=tool_call.name,
-                content=f"Error: Unknown tool '{tool_call.name}'",
+                content=f"Error: Unknown tool '{tool_call.name}'.{hint}",
                 error=f"Unknown tool: {tool_call.name}",
                 is_error=True,
             )
@@ -149,18 +197,6 @@ class ToolExecutor:
                 error=f"Tool disabled: {tool_call.name}",
                 is_error=True,
             )
-
-        # P10-AGENT weaker-model repair: coerce unambiguous argument
-        # mistakes (numbers as strings, invented extra keys, enum
-        # case) before validation, and report every repair in the
-        # result. Ambiguous values are left for validation to reject.
-        from .schemas import repair_tool_arguments
-
-        repaired_args, repair_notes = repair_tool_arguments(
-            tool_def.parameters, dict(tool_call.arguments))
-        if repair_notes:
-            tool_call = ToolCall(id=tool_call.id, name=tool_call.name,
-                                 arguments=repaired_args)
         valid, error = self._validate_arguments(tool_def, tool_call.arguments)
         if not valid:
             # Teach the retry: name the expected arguments so the
