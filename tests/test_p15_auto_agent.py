@@ -290,7 +290,15 @@ def test_http_request_retry_sends_stable_idempotency_key(monkeypatch):
     import backend.workflows as wf
     import httpx
 
-    monkeypatch.setattr(ingest, "validate_url", lambda _url: None)
+    # P15-STRESS integration: http_request now resolves once and pins
+    # the connection. Keep this test at the transport seam by
+    # returning an already-validated public target; the real pinning
+    # behaviour is covered by test_p15_stress.py.
+    monkeypatch.setattr(
+        ingest, "resolve_url",
+        lambda url: ingest.PinnedTarget(
+            url=url, scheme="https", host="api.example.com", port=None,
+            addresses=("93.184.216.34",)))
     seen: list[dict] = []
     state = {"fail_first": True}
 
@@ -302,7 +310,7 @@ def test_http_request_retry_sends_stable_idempotency_key(monkeypatch):
         return httpx.Response(200, json={"ok": True})
 
     monkeypatch.setattr(
-        wf, "async_client",
+        ingest, "async_client",
         lambda **kw: httpx.AsyncClient(
             transport=httpx.MockTransport(handler),
             **{k: v for k, v in kw.items() if k in ("timeout",)}))
