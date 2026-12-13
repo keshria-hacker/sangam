@@ -22,6 +22,7 @@ Scope (D-VC-11): the 64 builtin tools (21 + P8-CODE-1 git x4 +
 P8-AGENT-2 ask_user/wait_timer/diary_write + P9-AGENT-LIVE feature x20
 + P10-AGENT feature x14 + P16-LEFTOVERS edit_photo
 + P17-EXTRACT extract_web_page) registered by
++ P17-CAPABILITY everyday_tool) registered by
 ``register_builtin_tools``. MCP-bridged tools and extension-registered
 tools are out of scope — their result shapes are provider- /
 third-party-defined, not Sangam-defined — and ``validate_tool_result_shape``
@@ -385,6 +386,15 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
     }, ["ok", "url", "title", "markdown", "headings", "links",
         "images", "tables", "metadata", "word_count",
         "reading_time_minutes", "truncated"]),
+    # everyday_tool_handler returns the split/format dicts (P17).
+    "everyday_tool": _schema({
+        "ok": {"type": "boolean"},
+        "balances": {"type": "array"},
+        "transfers": {"type": "array"},
+        "output": {"type": "string"},
+        "error": {"type": "string"},
+        "note": {"type": "string"},
+    }, ["ok"]),
     "publish_artifact": _schema({
         "ok": {"const": True}, "page": _TOOL_RESULT,
         "url": {"type": "string"}, "note": {"type": "string"},

@@ -7193,3 +7193,26 @@ browser-driver extraction is a possible later batch); save
 refetches the page (preview content is never trusted from the
 client); live-network leg unexercised (no live fetch in tests by
 design).
+## Phase 17 P17-CAPABILITY (2026-12-14; branch `phase17/capability`, base `4be7255a`)
+
+Record: `docs/planning/phase17/P17-CAPABILITY.md`. Daily-driver gaps
+audited in code (calculator/unit converter/money records/QR-for-pairing
+already existed, not repeated) and closed no-AI first, Calendar page
+"Everyday tools": PDF merge/split-by-pages/rotate/shrink (stateless,
+lossless shrink returns original honestly when it cannot help),
+JSON/CSV/XML tidy+check + CSV↔JSON (DOCTYPE/ENTITY refused), password
+maker (`secrets`, entropy stated, never stored, deliberately not an
+agent tool) + QR for any text/link/Wi-Fi (existing vendor encoder,
+client-side), bill splitter with exact minor-unit settle-up, owner-
+scoped habits with streaks (2 tables, Alembic 64 head `p17cap1a2b3c`)
++ client-side focus timer. Agent: read-only `everyday_tool` 63 -> 64
+(split/format only; email still no send tool). Routes 1,307 -> 1,315,
+modules 111, tables 182, JS 155 (lazy calendar module, first-load
+untouched). Evidence: new `tests/test_p17_capability.py` 9 failing-first
+-> 9 passed; neighbours 12 + 14 + 21 passed (one combined run hit
+shared /dev/shm disk-full, same files green in smaller groups);
+frontend 155/155, slop 0 FAIL/1 WARN, `--check-arch` 0, ruff new tests
+clean. Counts 729/4/0; i18n held; flagged untouched; local only, no
+push, coordinator merges. Leftovers: lossless-only PDF shrink,
+equal-shares single-currency split (nothing stored), habit days UTC,
+focus timer no reload persistence/history.

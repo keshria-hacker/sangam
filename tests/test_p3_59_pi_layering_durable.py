@@ -822,6 +822,7 @@ def test_audit_tool_surface_verdicts():
     # diary_write, all keep with recorded reasons (FIX-1).
     # P9-AGENT-LIVE: +20 feature tools, all keep with reasons.
     # P10-AGENT: +14 feature tools, all keep with reasons.
+    # P17-CAPABILITY: +1 everyday_tool (keep) — 64 registered.
     assert audit["counts"] == {"registered": 64, "keep": 61, "flag": 3,
                                "unreviewed": 0}
     by_name = {t["name"]: t for t in audit["tools"]}

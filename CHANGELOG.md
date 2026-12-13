@@ -67,6 +67,16 @@
   Routes 1,308. Paywalled, JavaScript-only, blocked or
   robots-disallowed pages fail in plain language — never invented
   content. Counts 729/4/0; i18n held; local only, no push.
+### Phase 17 — P17-CAPABILITY everyday tools (2026-12-14)
+
+- The weekly jobs, no AI needed, on the Calendar page: PDF merge /
+  keep-only-pages / rotate / shrink (stateless, honest when shrink
+  cannot help), tidy-or-check JSON/CSV/XML with CSV↔JSON, password
+  maker (never stored, never in chat) + QR code for any text, link
+  or Wi-Fi, split-a-bill with exact settle-up, habits with streaks,
+  and a focus timer. Agent gains one read-only `everyday_tool`
+  (64 tools). Routes 1,315, tables 182, Alembic 64. Counts 729/4/0;
+  language held; local only.
 
 ### Phase 16 COMPLETE (2026-12-14)
 

@@ -140,6 +140,7 @@ def test_new_tools_registered_everywhere_with_tiers():
     names = set(registry.list_all())
     assert names >= NEW_TOOLS
     assert len(names) == 64  # 48 + P10-AGENT 14 + P16 edit_photo + P17 extract_web_page
+    assert len(names) == 64  # 48 + P10 14 + P16 edit_photo + P17 everyday_tool
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
     assert set(TOOL_RESULT_SCHEMAS) == names

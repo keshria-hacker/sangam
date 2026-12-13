@@ -199,6 +199,7 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "create_task", "update_task_status",
                     "edit_photo",  # P16-LEFTOVERS local photo edit
                     "extract_web_page"]  # P17-EXTRACT read a web page
+                    "edit_photo", "everyday_tool"]  # P16 photo edit; P17 everyday
 
 
 @dataclass

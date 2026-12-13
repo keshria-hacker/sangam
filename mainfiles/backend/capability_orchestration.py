@@ -265,6 +265,10 @@ EXPLICIT_TOOL_KEYWORDS = {
         "what does this page say", "what does this link say",
         "summarise this page", "summarize this page",
         "summarise this link", "summarize this link",
+    "everyday_tool": [
+        "split this bill", "split the bill", "who owes whom",
+        "settle up", "format this json", "tidy this json",
+        "check this csv", "convert csv to json",
     ],
     "publish_artifact": [
         "publish this artifact", "publish as a page",

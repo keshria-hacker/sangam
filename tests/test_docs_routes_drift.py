@@ -456,6 +456,10 @@ def test_docs_table_matches_live_routes():
     # pin 1307 -> 1308, row added too.
     assert len(live) == 1308, f"expected 1308 live routes, found {len(live)}"
     assert len(table) == 1308, f"expected 1308 §13.2 rows, found {len(table)}"
+    # P17-CAPABILITY: +8 routes — /everyday/pdf|format|password|split
+    # + habits CRUD — pin 1307 -> 1315, rows added too.
+    assert len(live) == 1315, f"expected 1315 live routes, found {len(live)}"
+    assert len(table) == 1315, f"expected 1315 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

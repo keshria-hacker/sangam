@@ -7,6 +7,7 @@ and programmatic tools; P8-CODE-1 typed git tools and P8-AGENT-2
 ask_user/wait_timer/diary_write; P9-AGENT-LIVE feature tools x20;
 P10-AGENT feature tools x14; P16-LEFTOVERS edit_photo;
 P17-EXTRACT extract_web_page) (P3-21 count pin). This module is the design
+P17-CAPABILITY everyday_tool) (P3-21 count pin). This module is the design
 check, not a deletion spree (D-P59-4): it enumerates the registered
 tools, classifies each against pi's four, and returns a per-tool
 verdict — ``keep`` with the reason, or ``flag`` as a candidate for
@@ -163,6 +164,9 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
     "extract_web_page": ("other", "keep",
                          "P17-EXTRACT structured web page read, "
                          "read-only, SSRF-pinned + robots-respecting"),
+    "everyday_tool": ("other", "keep",
+                      "P17-CAPABILITY bill split + data format, "
+                      "read-only pure compute; passwords refused"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "
