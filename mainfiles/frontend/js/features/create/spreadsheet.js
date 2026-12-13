@@ -14,7 +14,8 @@ import {
   chartData, chartSvg, colToLetters, deleteCol, deleteRow,
   evaluateWorkbook, fillRange, formatValue, insertCol, insertRow,
   lettersToCol, makeRef, normalizeWorkbook, parseCsv, parseWorkbook,
-  rewriteFormula, serializeWorkbook, sortRange, valueToText,
+  replaceInSheet, rewriteFormula, rowHiddenByFilter, serializeWorkbook,
+  sortRange, valueToText,
 } from './spreadsheet_core.js';
 
 console.log('[Module] create/spreadsheet.js loaded');
@@ -106,6 +107,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="add-chart"
           title="Select labels and numbers first, then add the chart">Add chart from selection</button>
         <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-chart-multi" checked> Compare all number columns</label>
+        <label class="settings-hint">Only columns
+          <input class="provider-key-input sheet-chart-cols" type="text" size="8"
+            aria-label="Only these columns in the chart, like B, D"
+            placeholder="e.g. B, D">
+        </label>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="freeze"
           title="Keep the rows above and columns left of the active cell on screen">Freeze here</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="unfreeze">Unfreeze</button>
@@ -121,8 +127,23 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="filter-clear">Show all rows</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="print-area"
           title="Print and PDF then cover only the selected cells">Print only selection</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="print-area-add"
+          title="Add the selected cells as another print area">Add print area</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="print-area-clear">Clear print area</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="print">Print</button>
+      </div>
+      <div class="sheet-toolbar sheet-toolbar-3" role="toolbar" aria-label="Find and replace">
+        <label class="settings-hint">Find
+          <input class="provider-key-input sheet-find" type="text" size="14"
+            aria-label="Find text in this sheet" placeholder="find text">
+        </label>
+        <label class="settings-hint">Replace with
+          <input class="provider-key-input sheet-replace" type="text" size="14"
+            aria-label="Replacement text" placeholder="new text">
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="replace-all"
+          title="Replace in typed values only — formulas are not changed">Replace all</button>
+        <span class="settings-hint">Typed values only — formulas are not changed.</span>
       </div>
       <div class="sheet-formula-bar">
         <span class="sheet-ref" aria-hidden="true">A1</span>
@@ -131,7 +152,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           aria-label="Formula bar — type a value or a formula like =SUM(B2:B5)"
           placeholder="Type a value, or a formula like =SUM(B2:B5)">
       </div>
-      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column; a pie chart uses the last number column. The filter is saved with the sheet.</p>
+      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time.</p>
       <div class="sheet-scroll">
         <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
       </div>
@@ -189,15 +210,14 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const filter = current.filter || null;
     const filterInput = container.querySelector('.sheet-filter');
     if (filterInput && document.activeElement !== filterInput) {
-      filterInput.value = filter ? filter.text : '';
+      // Show this column's own condition, if it has one.
+      filterInput.value = filter?.find((c) => c.col === sel.col)?.text || '';
     }
     let hiddenRows = 0;
     for (let row = 1; row <= rowsShown; row += 1) {
-      if (filter && row > Math.max(1, freezeRows)) {
-        const ref = makeRef(row, filter.col);
-        const shown = formatValue(values[ref],
-          current.cells[ref]?.fmt || 'general').toLowerCase();
-        if (!shown.includes(filter.text.toLowerCase())) { hiddenRows += 1; continue; }
+      if (filter && row > Math.max(1, freezeRows)
+        && rowHiddenByFilter(current, values, row)) {
+        hiddenRows += 1; continue;
       }
       const frozenRow = row <= freezeRows;
       html += `<tr><th class="sheet-rowhead${row >= r1 && row <= r2 ? ' sheet-head-active' : ''}${frozenRow ? ' sheet-frozen' : ''}"
@@ -246,9 +266,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       ? `Sum ${formatValue(nums.reduce((a, b) => a + b, 0), 'number')} · Average ${
         formatValue(nums.reduce((a, b) => a + b, 0) / nums.length, 'number')} · ${nums.length} numbers`
       : '')
-      + (filter ? `${nums.length ? ' · ' : ''}Saved filter on column ${
-        colToLetters(filter.col)}: ${hiddenRows} rows hidden` : '')
-      + (current.print_area ? ` · Print area ${current.print_area}` : '')
+      + (filter ? `${nums.length ? ' · ' : ''}Saved filter (${
+        filter.map((c) => `${colToLetters(c.col)} has “${c.text}”`).join(', ')
+      }): ${hiddenRows} rows hidden` : '')
+      + (current.print_areas?.length
+        ? ` · Print area${current.print_areas.length > 1 ? 's' : ''} ${
+          current.print_areas.join(', ')}` : '')
       + ((current.freeze_rows || current.freeze_cols)
         ? ` · Frozen: ${current.freeze_rows} row(s), ${current.freeze_cols} column(s)` : '');
 
@@ -392,6 +415,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     if (editing) return;
     const key = event.key;
     const mod = event.ctrlKey || event.metaKey;
+    if (mod && key.toLowerCase() === 'f') {
+      event.preventDefault();
+      container.querySelector('.sheet-find')?.focus();
+      return;
+    }
     if (mod && key.toLowerCase() === 'z') { event.preventDefault(); undo(); return; }
     if (mod && key.toLowerCase() === 'd') { event.preventDefault(); fillDown(); return; }
     if (mod && key.toLowerCase() === 'r') { event.preventDefault(); fillRight(); return; }
@@ -607,7 +635,23 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const compareAll = container.querySelector('.sheet-chart-multi')?.checked;
     const chart = { id: `chart${Date.now().toString(36)}`, kind, title: '',
       range: `${makeRef(r1, c1)}:${makeRef(r2, c2)}` };
-    if (compareAll && kind !== 'pie' && c2 - c1 >= 2) chart.multi = true;
+    const onlyText = container.querySelector('.sheet-chart-cols')?.value.trim();
+    if (onlyText && kind !== 'pie') {
+      // "B, D" — compare exactly those columns of the selection.
+      const picked = onlyText.split(/[\s,]+/).filter(Boolean)
+        .map((letters) => (/^[A-Za-z]{1,3}$/.test(letters)
+          ? lettersToCol(letters) : NaN));
+      if (picked.some((col) => !(col > c1 && col <= c2))) {
+        statusEl.textContent = `Only columns must name columns inside `
+          + `the selection, after the labels — like ${colToLetters(c1 + 1)}, `
+          + `${colToLetters(Math.min(c2, c1 + 2))}.`;
+        return;
+      }
+      chart.cols = [...new Set(picked)];
+      if (chart.cols.length > 1) chart.multi = true;
+    } else if (compareAll && kind !== 'pie' && c2 - c1 >= 2) {
+      chart.multi = true;
+    }
     charts.push(chart);
     next.sheets[sheetIdx].charts = charts;
     commit(next);
@@ -617,52 +661,52 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const current = sheet();
     const values = evaluateWorkbook(wb)[sheetIdx];
     const refs = Object.keys(current.cells);
-    let maxRow = refs.length
+    const usedRow = refs.length
       ? Math.max(...refs.map((r) => Number(r.replace(/^[A-Z]+/, '')))) : 1;
-    let maxCol = refs.length
+    const usedCol = refs.length
       ? Math.max(...refs.map((r) => lettersToCol(r.replace(/[0-9]+$/, '')))) : 1;
-    let firstRow = 1; let firstCol = 1;
-    if (current.print_area) {
-      // Print only the saved area (P12), like the PDF export.
-      const [a, b] = current.print_area.split(':');
-      firstRow = Number(a.replace(/^[A-Z]+/, ''));
-      firstCol = lettersToCol(a.replace(/[0-9]+$/, ''));
-      maxRow = Number((b || a).replace(/^[A-Z]+/, ''));
-      maxCol = lettersToCol((b || a).replace(/[0-9]+$/, ''));
-    }
-    if ((maxRow - firstRow + 1) * (maxCol - firstCol + 1) > 250000) {
+    // Every saved print area prints as its own table (P13); with no
+    // area, the whole used sheet prints, as before.
+    const areas = (current.print_areas?.length ? current.print_areas
+      : [`A1:${makeRef(usedRow, usedCol)}`]).map((area) => {
+      const [a, b] = area.split(':');
+      return {
+        r1: Number(a.replace(/^[A-Z]+/, '')),
+        c1: lettersToCol(a.replace(/[0-9]+$/, '')),
+        r2: Number((b || a).replace(/^[A-Z]+/, '')),
+        c2: lettersToCol((b || a).replace(/[0-9]+$/, '')),
+      };
+    });
+    const cells = areas.reduce(
+      (n, a) => n + (a.r2 - a.r1 + 1) * (a.c2 - a.c1 + 1), 0);
+    if (cells > 250000) {
       // One far-corner cell must not build a million-cell print page
       // (same cap as the backend rectangle exports).
       statusEl.textContent = 'This sheet spans too wide an area to '
         + 'print in one page — export as Excel instead.';
       return;
     }
-    const filter = current.filter || null;
-    const rowShown = (row) => {
-      if (!filter || row === firstRow) return true;
-      const ref = makeRef(row, filter.col);
-      return formatValue(values[ref], current.cells[ref]?.fmt || 'general')
-        .toLowerCase().includes(filter.text.toLowerCase());
-    };
-    let table = '<table><thead><tr>';
-    for (let col = firstCol; col <= maxCol; col += 1) {
-      const ref = makeRef(firstRow, col);
-      table += `<th>${escapeHtml(formatValue(values[ref],
-        current.cells[ref]?.fmt || 'general'))}</th>`;
-    }
-    table += '</tr></thead><tbody>';
-    for (let row = firstRow + 1; row <= maxRow; row += 1) {
-      if (!rowShown(row)) continue;
-      table += '<tr>';
-      for (let col = firstCol; col <= maxCol; col += 1) {
-        const ref = makeRef(row, col);
-        const numeric = typeof values[ref] === 'number';
-        table += `<td${numeric ? ' class="num"' : ''}>${escapeHtml(
-          formatValue(values[ref], current.cells[ref]?.fmt || 'general'))}</td>`;
+    const tables = areas.map(({ r1, c1, r2, c2 }) => {
+      let table = '<table><thead><tr>';
+      for (let col = c1; col <= c2; col += 1) {
+        const ref = makeRef(r1, col);
+        table += `<th>${escapeHtml(formatValue(values[ref],
+          current.cells[ref]?.fmt || 'general'))}</th>`;
       }
-      table += '</tr>';
-    }
-    table += '</tbody></table>';
+      table += '</tr></thead><tbody>';
+      for (let row = r1 + 1; row <= r2; row += 1) {
+        if (rowHiddenByFilter(current, values, row)) continue;
+        table += '<tr>';
+        for (let col = c1; col <= c2; col += 1) {
+          const ref = makeRef(row, col);
+          const numeric = typeof values[ref] === 'number';
+          table += `<td${numeric ? ' class="num"' : ''}>${escapeHtml(
+            formatValue(values[ref], current.cells[ref]?.fmt || 'general'))}</td>`;
+        }
+        table += '</tr>';
+      }
+      return `${table}</tbody></table>`;
+    }).join('');
     const charts = (current.charts || []).map((chart) => {
       try { return chartSvg(chartData(wb, sheetIdx, chart)); }
       catch { return ''; }
@@ -675,12 +719,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">
       <title>${escapeHtml(current.name)}</title><style>
       body{font-family:system-ui,sans-serif;color:#262019;margin:24px}
-      h1{font-size:18px} table{border-collapse:collapse;width:100%}
+      h1{font-size:18px} table{border-collapse:collapse;width:100%;page-break-after:always}
+      table:last-of-type{page-break-after:auto}
       th,td{border:1px solid #CBBFA5;padding:5px 8px;text-align:left;font-size:13px}
       th{background:#F3EDE0} td.num{text-align:right}
       thead{display:table-header-group} figure{margin:18px 0}
       @page{margin:14mm} @media print{body{margin:0}}
-      </style></head><body><h1>${escapeHtml(current.name)}</h1>${table}${charts}
+      </style></head><body><h1>${escapeHtml(current.name)}</h1>${tables}${charts}
       <script>window.onload=()=>window.print()<\/script></body></html>`);
     win.document.close();
   }
@@ -731,9 +776,15 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           { descending: act === 'sort-desc', hasHeader }));
       } catch (err) { statusEl.textContent = err.message; return; }
     } else if (act === 'filter-apply') {
+      // Add/replace this column's condition; other columns' filters
+      // stay, and a row must match every one (P13). Empty text
+      // removes this column's condition.
       const text = container.querySelector('.sheet-filter').value.trim();
       const next = JSON.parse(serializeWorkbook(wb));
-      next.sheets[sheetIdx].filter = text ? { col: sel.col, text } : null;
+      const kept = (next.sheets[sheetIdx].filter || [])
+        .filter((c) => c.col !== sel.col);
+      if (text) kept.push({ col: sel.col, text });
+      next.sheets[sheetIdx].filter = kept.length ? kept : null;
       commit(next);
       return;
     } else if (act === 'filter-clear') {
@@ -741,17 +792,33 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       next.sheets[sheetIdx].filter = null;
       commit(next);
       return;
-    } else if (act === 'print-area') {
+    } else if (act === 'print-area' || act === 'print-area-add') {
       const { r1, r2, c1, c2 } = range();
+      const area = `${makeRef(r1, c1)}:${makeRef(r2, c2)}`;
       const next = JSON.parse(serializeWorkbook(wb));
-      next.sheets[sheetIdx].print_area =
-        `${makeRef(r1, c1)}:${makeRef(r2, c2)}`;
+      const areas = act === 'print-area-add'
+        ? [...(next.sheets[sheetIdx].print_areas || []), area] : [area];
+      next.sheets[sheetIdx].print_areas = [...new Set(areas)].slice(0, 8);
       commit(next);
       return;
     } else if (act === 'print-area-clear') {
       const next = JSON.parse(serializeWorkbook(wb));
-      next.sheets[sheetIdx].print_area = null;
+      next.sheets[sheetIdx].print_areas = [];
       commit(next);
+      return;
+    } else if (act === 'replace-all') {
+      const find = container.querySelector('.sheet-find').value;
+      const replacement = container.querySelector('.sheet-replace').value;
+      if (!find.trim()) {
+        statusEl.textContent = 'Type the text to find first.';
+        return;
+      }
+      const [next, changed] = replaceInSheet(wb, sheetIdx, find, replacement);
+      if (changed) commit(next);
+      statusEl.textContent = changed
+        ? `Replaced in ${changed} cell${changed === 1 ? '' : 's'}. `
+          + 'Formulas were not changed.'
+        : `No typed cell contains “${find}” — formulas are not searched.`;
       return;
     } else if (act === 'print') { printSheet(); return; }
     else if (act === 'fill-down') { fillDown(); return; }

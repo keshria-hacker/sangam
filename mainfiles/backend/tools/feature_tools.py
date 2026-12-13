@@ -266,9 +266,11 @@ create_note_tool = ToolDefinition(
 # P10-AGENT + P10-DESIGN: every type the Create hub offers
 # (artifact_capability ARTIFACT_TYPES). Content formats match the hub
 # hints: sheet is CSV rows or workbook JSON (cells, freeze_rows/cols,
-# filter {col, text}, print_area, charts [{kind: bar|line|pie, title,
-# range, multi}] — labels first column; single/pie numbers last, a
-# multi bar/line compares every number column as its own series),
+# filter [{col, text}, ...] (every condition must match),
+# print_areas ["A1:C9", ...], charts [{kind: bar|line|pie, title,
+# range, multi, cols}] — labels first column; single/pie numbers
+# last, a multi bar/line compares every number column as its own
+# series, cols [2, 4] compares exactly those columns),
 # slides is "# Title / - point / ---" markdown or deck
 # JSON (layouts incl. section/quote/comparison/picture-left), chart is
 # chart JSON, poster is design JSON. Sheet templates (budget/marks/
@@ -392,7 +394,7 @@ create_artifact_tool = ToolDefinition(
     parameters={"type": "object", "properties": {
         "title": {"type": "string"},
         "content": {"type": "string",
-                    "description": "Full content: Markdown for doc/spec (tables as | a | b | rows), CSV rows or workbook JSON {sangam_sheet:1, sheets:[{name, cells:{A1:{v,fmt}}, freeze_rows, filter:{col,text}, print_area, charts:[{kind:bar|line|pie,title,range,multi}]}]} for sheet (multi:true on bar/line compares every number column; pie/single uses the last), '# Title' + '- point' + '---' between slides or deck JSON {sangam_slides:1, theme, slides:[{layout, notes, blocks}]} for slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart, layout shortcut or design JSON for poster (see tool description)"},
+                    "description": "Full content: Markdown for doc/spec (tables as | a | b | rows), CSV rows or workbook JSON {sangam_sheet:1, sheets:[{name, cells:{A1:{v,fmt}}, freeze_rows, filter:[{col,text}], print_areas:[...], charts:[{kind:bar|line|pie,title,range,multi,cols}]}]} for sheet (multi:true on bar/line compares every number column, cols:[2,4] compares exactly those columns; pie/single uses the last), '# Title' + '- point' + '---' between slides or deck JSON {sangam_slides:1, theme, slides:[{layout, notes, blocks}]} for slides, Mermaid for diagram, HTML for design/html, chart JSON {title, kind, rows:[{label, value}]} for chart, layout shortcut or design JSON for poster (see tool description)"},
         "type": {"type": "string", "enum": list(_ARTIFACT_TOOL_TYPES),
                  "default": "doc"},
         "language": {"type": "string"}},
