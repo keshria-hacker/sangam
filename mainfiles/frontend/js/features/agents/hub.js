@@ -3,11 +3,11 @@
  *
  * Exports renderAgentHub(bodyEl). Parent wires it as a tab renderer.
  */
-import { apiFetch, parseSSE } from '../../shared/http.js';
+import { apiFetch, getApiBaseUrl, parseSSE } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
@@ -27,7 +27,8 @@ const BUILTINS = [
 ];
 
 const ALL_TOOLS = ['web_search', 'read_file', 'list_files', 'write_file', 'edit_file',
-  'run_bash', 'execute_code', 'code_map', 'generate_image'];
+  'run_bash', 'execute_code', 'code_map', 'generate_image',
+  'ask_user', 'wait_timer', 'diary_write'];
 
 let modelsCache = null;
 let modelsPartialProviders = [];
@@ -60,21 +61,337 @@ function modelSupportsTools(model) {
   return Boolean(caps.tools || caps.chart_tools);
 }
 
+
+/** P8-BIG-1 delegate surface: background hand-off to a saved agent. */
+async function wireDelegatePanel(bodyEl) {
+  const panel = bodyEl.querySelector('#hubDelegate');
+  if (!panel) return;
+  const select = panel.querySelector('[data-delegate-agent]');
+  const form = panel.querySelector('[data-delegate-form]');
+  const status = panel.querySelector('[data-delegate-status]');
+  const runsEl = panel.querySelector('[data-delegate-runs]');
+
+  async function refreshRuns() {
+    try {
+      const res = await apiFetch('/delegated-runs');
+      const data = await res.json();
+      const runs = data.runs || [];
+      runsEl.innerHTML = runs.length ? `<div class="lib-list">${runs.map((r) => `
+        <div class="lib-row">
+          <div class="lib-row-main">
+            <strong>${escapeHtml(r.title.replace(/^Delegated · /, ''))}</strong>
+            <span class="settings-hint">${escapeHtml(r.created_at ? new Date(r.created_at).toLocaleString() : '')}${r.error ? ` · ${escapeHtml(r.error)}` : ''}</span>
+          </div>
+          <span class="lib-status ${r.status === 'done' ? 'on' : 'off'}">${escapeHtml(r.status === 'running' ? 'Working…' : r.status)}</span>
+        </div>`).join('')}</div>`
+        : '<p class="settings-hint">Nothing delegated yet.</p>';
+      if (runs.some((r) => r.status === 'running') && panel.isConnected) {
+        setTimeout(() => { if (panel.isConnected) refreshRuns(); }, 5000);
+      }
+    } catch {
+      runsEl.innerHTML = '<p class="settings-hint">Could not load delegated tasks.</p>';
+    }
+  }
+
+  try {
+    const res = await apiFetch('/agents');
+    const data = await res.json();
+    const agents = Array.isArray(data) ? data : (data.agents || []);
+    select.innerHTML = agents.length
+      ? agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')
+      : '<option value="">Create an agent first (above)</option>';
+    select.disabled = !agents.length;
+  } catch {
+    select.innerHTML = '<option value="">Could not load agents</option>';
+  } finally {
+    select.removeAttribute('aria-busy');
+  }
+  refreshRuns();
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const agentId = select.value;
+    const task = form.querySelector('[name="task"]').value.trim();
+    if (!agentId) { status.textContent = 'Choose an agent first — if none is listed, create one above.'; return; }
+    if (!task) { status.textContent = 'Write the task first.'; return; }
+    const btn = form.querySelector('[type="submit"]');
+    btn.disabled = true;
+    status.textContent = 'Handing it over…';
+    try {
+      const res = await apiFetch(`/agents/${agentId}/delegate`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task,
+          goal: form.querySelector('[name="goal"]')?.value.trim() || null,
+          checklist: (form.querySelector('[name="checklist"]')?.value || '')
+            .split('\n').map((s) => s.trim()).filter(Boolean) }),
+      });
+      const data = await res.json();
+      status.textContent = data.message || 'Delegated.';
+      form.querySelector('[name="task"]').value = '';
+      showToast({ type: 'success', title: 'Task delegated' });
+      refreshRuns();
+    } catch (err) {
+      status.textContent = err?.message || String(err);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+
+/** P8-AGENT-1: suggest-only routing + bundle import with dry-run. */
+function wireRouteImport(bodyEl) {
+  const routeForm = bodyEl.querySelector('[data-route-form]');
+  routeForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const out = bodyEl.querySelector('[data-route-result]');
+    const task = routeForm.querySelector('[name="route_task"]').value.trim();
+    if (!task) return;
+    try {
+      const data = await (await apiFetch('/agents/route', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task }),
+      })).json();
+      const s = data.suggestions || [];
+      out.textContent = s.length
+        ? s.map((x) => `${x.name} (${x.reasons.join('; ')})`).join(' · ')
+        : 'No agent matches yet — add tags or skills to your agents.';
+    } catch (err) { out.textContent = err?.message || String(err); }
+  });
+  const importForm = bodyEl.querySelector('[data-import-form]');
+  const goBtn = bodyEl.querySelector('[data-import-go]');
+  const result = bodyEl.querySelector('[data-import-result]');
+  const readBundle = () => JSON.parse(
+    importForm.querySelector('[name="bundle"]').value);
+  importForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const data = await (await apiFetch('/agents/import/dry-run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bundle: readBundle() }),
+      })).json();
+      if (!data.ok) {
+        result.textContent = `Cannot import: ${(data.errors || []).join('; ')}`;
+        goBtn.hidden = true;
+        return;
+      }
+      const notes = [...(data.warnings || []),
+        ...(data.dropped_tools?.length
+          ? [`Unknown tools dropped: ${data.dropped_tools.join(', ')}`] : [])];
+      result.textContent = `Ready: "${data.name}" with `
+        + `${data.agent.tool_names.length} tools, ${data.agent.skill_names.length} skills.`
+        + (notes.length ? ` ${notes.join(' ')}` : '');
+      goBtn.hidden = false;
+    } catch (err) {
+      result.textContent = `Not valid JSON: ${err?.message || err}`;
+      goBtn.hidden = true;
+    }
+  });
+  goBtn?.addEventListener('click', async () => {
+    try {
+      const data = await (await apiFetch('/agents/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bundle: readBundle() }),
+      })).json();
+      showToast({ type: 'success', title: `Imported "${data.agent.name}"` });
+      goBtn.hidden = true;
+      result.textContent = '';
+      importForm.reset();
+      if (bodyEl.isConnected) await loadMine(bodyEl);
+    } catch (err) { result.textContent = err?.message || String(err); }
+  });
+}
+
+/** P8-AGENT-2: per-agent diary (the agent's own home). */
+async function openDiary(bodyEl, agent) {
+  const wrap = bodyEl.querySelector('#hubFormWrap');
+  if (!wrap) return;
+  wrap.innerHTML = `<div class="sp-custom-section" data-diary>
+    <h4>${escapeHtml(agent.name)} — diary</h4>
+    <p class="settings-hint">Notes, decisions and run summaries. The newest
+    entries are shown to the agent at the start of each run.</p>
+    <div data-diary-list><p class="settings-hint">Loading…</p></div>
+    <form class="lib-form" data-diary-form>
+      <label>Title <input type="text" name="title" required maxlength="200"></label>
+      <label>Note <textarea name="body" rows="2" maxlength="4000"></textarea></label>
+      <button class="btn-primary btn-sm" type="submit">Add to diary</button>
+      <button class="btn-secondary btn-sm" type="button" data-diary-close>Close</button>
+    </form></div>`;
+  wrap.scrollIntoView({ block: 'nearest' });
+  const list = wrap.querySelector('[data-diary-list]');
+  const refresh = async () => {
+    try {
+      const data = await (await apiFetch(
+        `/agents/${encodeURIComponent(agent.id)}/diary`)).json();
+      const entries = data.entries || [];
+      list.innerHTML = entries.length ? entries.map((e) => `
+        <div class="lib-row"><div class="lib-row-main">
+          <strong>${escapeHtml(e.title)}</strong>
+          <span class="settings-hint">${escapeHtml(e.kind)} · ${escapeHtml(e.created_at ? new Date(e.created_at).toLocaleString() : '')}</span>
+          ${e.body ? `<span>${escapeHtml(e.body)}</span>` : ''}
+        </div>
+        <button class="btn-secondary btn-sm" data-diary-del="${escapeHtml(e.id)}"
+          aria-label="Delete diary entry ${escapeHtml(e.title)}">Delete</button></div>`).join('')
+        : '<p class="settings-hint">No diary entries yet. Runs add summaries here automatically.</p>';
+      list.querySelectorAll('[data-diary-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const title = btn.getAttribute('aria-label').replace('Delete diary entry ', '');
+          const ok = await showConfirmDialog({
+            title: 'Delete diary entry?',
+            message: `“${title}” will be permanently deleted.`,
+            confirmLabel: 'Delete',
+          });
+          if (!ok) return;
+          try {
+            await apiFetch(`/agents/${encodeURIComponent(agent.id)}/diary/${encodeURIComponent(btn.dataset.diaryDel)}`,
+              { method: 'DELETE' });
+            refresh();
+          } catch (err) {
+            showToast({ type: 'error', title: 'Diary entry could not be deleted',
+              message: err?.message || String(err) });
+          }
+        });
+      });
+    } catch (err) {
+      list.innerHTML = `<p class="settings-hint" role="alert">Could not load diary: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  };
+  wrap.querySelector('[data-diary-form]')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    await apiFetch(`/agents/${encodeURIComponent(agent.id)}/diary`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: form.title.value.trim(),
+                             body: form.body.value, kind: 'note' }),
+    });
+    form.reset();
+    refresh();
+  });
+  wrap.querySelector('[data-diary-close]')?.addEventListener('click',
+    () => { wrap.innerHTML = ''; });
+  refresh();
+}
+
+/** P8-AGENT-2: skill graph, registry freshness, per-model skill
+ *  bindings, dry-route preview and two-axis code review. Plain,
+ *  grouped text — the graph is readable without a canvas. */
+function wireDepthPanel(bodyEl) {
+  const panel = bodyEl.querySelector('#hubDepth');
+  if (!panel) return;
+  const out = panel.querySelector('[data-depth-result]');
+  const show = (text) => { out.textContent = text; };
+
+  panel.querySelector('[data-depth-graph]')?.addEventListener('click', async () => {
+    try {
+      const g = await (await apiFetch('/agents/skill-graph')).json();
+      const byKind = {};
+      (g.nodes || []).forEach((n) => {
+        (byKind[n.kind] = byKind[n.kind] || []).push(
+          n.label + (n.kind === 'skill' && !n.installed ? ' (missing)' : ''));
+      });
+      const lines = Object.entries(byKind).map(
+        ([kind, labels]) => `${kind}s (${labels.length}): ${labels.join(', ')}`);
+      lines.push(`connections: ${(g.edges || []).length}`);
+      if (g.missing_skills?.length) {
+        lines.push(`bound but not installed: ${g.missing_skills.join(', ')}`);
+      }
+      show(lines.join('\n') || 'No skills, agents or bindings yet.');
+    } catch (err) { show(err?.message || String(err)); }
+  });
+
+  const freshness = async (refresh) => {
+    try {
+      const r = await (await apiFetch(
+        refresh ? '/agents/registry-freshness/refresh'
+                : '/agents/registry-freshness',
+        refresh ? { method: 'POST' } : undefined)).json();
+      const lines = [`${r.skills_loaded} skills loaded · checked ${new Date(r.checked_at).toLocaleTimeString()} (${r.scope})`];
+      (r.packs || []).forEach((pk) => lines.push(
+        `${pk.name}: v${pk.version}${pk.pinned_version ? ` (pinned ${pk.pinned_version})` : ' (unpinned)'}`
+        + `${pk.enabled ? ' · on' : ' · off'} · ${pk.skill_count} skills`
+        + (pk.update_available ? ' · UPDATE AVAILABLE' : '')));
+      if (r.bound_missing_skills?.length) {
+        lines.push(`bound but missing: ${r.bound_missing_skills.join(', ')}`);
+      }
+      lines.push(r.fresh ? 'Everything is fresh.' : 'See updates/missing above — applying them is your choice in Skills.');
+      show(lines.join('\n'));
+    } catch (err) { show(err?.message || String(err)); }
+  };
+  panel.querySelector('[data-depth-fresh]')?.addEventListener('click',
+    () => freshness(false));
+  panel.querySelector('[data-depth-refresh]')?.addEventListener('click',
+    () => freshness(true));
+
+  panel.querySelector('[data-model-skills-form]')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    try {
+      const data = await (await apiFetch('/agents/model-skills', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model_id: form.model_id.value.trim(),
+          skill_names: form.skill_names.value.split(',')
+            .map((x) => x.trim()).filter(Boolean),
+        }),
+      })).json();
+      show(`Model ${data.model_id} now binds: ${data.skill_names.join(', ') || '(none)'}. `
+        + 'Agent runs on this model get these skills too.');
+    } catch (err) { show(err?.message || String(err)); }
+  });
+
+  panel.querySelector('[data-dry-route-form]')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const task = ev.target.task.value.trim();
+    if (!task) return;
+    try {
+      const data = await (await apiFetch('/agents/route/dry-run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task }),
+      })).json();
+      const w = data.would_run;
+      show(w ? `Would run: ${w.agent_name} on ${w.model_id || 'default model'} `
+        + `(${w.approval_policy}, up to ${w.max_steps} steps)\n`
+        + `tools: ${w.tools.join(', ') || 'none'}\n`
+        + `skills: ${w.skills_applied.join(', ') || 'none'}`
+        + (w.skills_missing.length ? ` · missing: ${w.skills_missing.join(', ')}` : '')
+        + `\nknowledge sources: ${w.knowledge_sources} · diary entries: ${w.diary_entries_used}`
+        + '\nPreview only — nothing was run.'
+        : 'No agent matches yet — add tags or skills to your agents.');
+    } catch (err) { show(err?.message || String(err)); }
+  });
+
+  panel.querySelector('[data-two-axis-form]')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    show('Reviewing on both axes…');
+    try {
+      const data = await (await apiFetch('/agents/code-review/two-axis', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diff: form.diff.value, spec: form.spec.value,
+                               standards: form.standards.value }),
+      })).json();
+      show(`Standards verdict: ${data.standards.verdict || 'not stated'}\n`
+        + `${data.standards.findings}\n\n`
+        + `Spec verdict: ${data.spec.verdict || 'not stated'}\n`
+        + `${data.spec.findings}\n\n${data.note}`);
+    } catch (err) { show(err?.message || String(err)); }
+  });
+}
+
 export async function renderAgentHub(bodyEl) {
   bodyEl.innerHTML = `
     <div class="agent-hub">
       <div class="hub-header">
-        <button class="btn-primary btn-sm" id="hubNew"><i class="fa-solid fa-plus"></i> New agent</button>
+        <button class="btn-primary btn-sm" id="hubNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New agent</button>
+        <button class="btn-secondary btn-sm" id="hubBuild4"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Build in 4 steps</button>
       </div>
+      <p class="settings-hint" id="hubSetupPresetNote" hidden></p>
       <div class="sp-custom-section" id="hubRuntime">
         <p class="settings-hint" id="hubRunShapeNote">Run shape: Single agent. Open Advanced below to change how a run is shaped.</p>
         <details class="advanced-section">
           <summary>Advanced: run shape</summary>
-        <h3 class="sp-section-title"><i class="fa-solid fa-diagram-project"></i> Run mode &amp; task plan</h3>
-        <p class="settings-hint">Pick how a run is shaped before you start it: a single agent,
-          one fresh agent per task (tasks run in order, each reviewed before the next),
-          a team inbox run that drains its inbox first, or a step-by-step run with blocking edges.
-          Previewing a plan below runs no agent and changes nothing — it only shows the order.</p>
+        <h3 class="sp-section-title"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Run mode &amp; task plan</h3>
+        <p class="settings-hint">Previewing a plan runs no agent — it only shows the order.</p>
         <label class="settings-hint">Run mode
           <select id="hubRunMode" class="provider-key-input">
             <option value="single">Single agent</option>
@@ -86,27 +403,141 @@ export async function renderAgentHub(bodyEl) {
         <label class="settings-hint">Tasks (one per line, use "A &gt; B" to mean B waits for A)
           <textarea id="hubFlowTasks" class="provider-key-input" rows="3" placeholder="Research&#10;Draft > Research&#10;Review > Draft"></textarea>
         </label>
-        <button class="btn-secondary btn-sm" id="hubFlowPreview"><i class="fa-solid fa-list-check"></i> Preview plan</button>
+        <button class="btn-secondary btn-sm" id="hubFlowPreview"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Preview plan</button>
         <div id="hubFlowResult"><p class="settings-hint">No plan previewed yet. Enter tasks and preview to see the run order.</p></div>
         </details>
       </div>
       <div id="hubFormWrap"></div>
-      <h4 class="hub-section-title">Built-in agents</h4>
-      <div class="hub-grid" id="hubBuiltins"></div>
-      <h4 class="hub-section-title">My agents</h4>
-      <div class="hub-grid" id="hubMine"><p class="settings-hint">Loading…</p></div>
+      <div id="hubBuilderWrap"></div>
+      <!-- P4-A4 (F-P2-25): your agents first, the catalogue second. -->
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">My agents</h4></div>
+        <div class="hub-grid" id="hubMine"><p class="settings-hint" role="status">Loading agents…</p></div>
+        <details><summary>Which agent fits a task? · Import an agent</summary>
+          <form class="lib-form" data-route-form>
+            <label>Task <input type="text" name="route_task" maxlength="2000"
+              placeholder="e.g. review my API design"></label>
+            <button class="btn-secondary btn-sm" type="submit">Suggest an agent</button>
+            <span class="settings-hint" role="status" data-route-result></span>
+          </form>
+          <form class="lib-form" data-import-form>
+            <label>Agent bundle (JSON from Export)
+              <textarea name="bundle" rows="4" placeholder='{"format":"sangam-agent-bundle",…}'></textarea></label>
+            <button class="btn-secondary btn-sm" type="submit" data-import-preview>Preview import</button>
+            <button class="btn-primary btn-sm" type="button" data-import-go hidden>Import</button>
+            <span class="settings-hint" role="status" data-import-result></span>
+          </form>
+          <p class="settings-hint">Import never installs skill code and never turns on MCP —
+          skills stay references you enable separately.</p>
+        </details>
+      </div>
+      <div class="sg-panel" id="hubDelegate">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Delegate a task</h4></div>
+        <p class="settings-hint">Hand a task to one of your agents and walk away. It runs in the
+        background with the agent's usual tools, budgets and approval rules — you can close this
+        tab. The result lands in Runs and you get a notification when it finishes.</p>
+        <form class="lib-form" data-delegate-form>
+          <label>Agent <select name="agent" data-delegate-agent required disabled aria-busy="true">
+            <option value="">Loading your agents…</option></select></label>
+          <label>Task <textarea name="task" rows="3" required maxlength="20000"
+            placeholder="e.g. Research the three best local backup tools and summarise the trade-offs"></textarea></label>
+          <details><summary>Why it matters + checklist (optional)</summary>
+          <label>Why this matters <input type="text" name="goal" maxlength="1000"
+            placeholder="e.g. Choosing a backup tool before the disk swap"></label>
+          <label>Checklist (one per line) <textarea name="checklist" rows="3"
+            placeholder="Compare prices&#10;Check restore steps"></textarea></label>
+          </details>
+          <button class="btn-secondary btn-sm" type="submit">Delegate</button>
+          <span class="settings-hint" role="status" data-delegate-status></span>
+        </form>
+        <div data-delegate-runs><p class="settings-hint">Loading delegated tasks…</p></div>
+      </div>
+      <div class="sg-panel" id="hubDepth">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Skills &amp; routing</h4></div>
+        <details><summary>Skill graph, freshness, model skills, dry-route, two-axis review</summary>
+        <p class="settings-hint">See how skills, packs, agents and models connect;
+        check the local skill registry is fresh; bind skills to a model;
+        preview who would run a task; or review a change on two axes
+        (Standards vs Spec, judged separately).</p>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" type="button" data-depth-graph>Skill graph</button>
+          <button class="btn-secondary btn-sm" type="button" data-depth-fresh>Check freshness</button>
+          <button class="btn-secondary btn-sm" type="button" data-depth-refresh>Reload registry &amp; check</button>
+        </div>
+        <form class="lib-form" data-model-skills-form>
+          <label>Model id <input type="text" name="model_id" required maxlength="128"
+            placeholder="e.g. gpt-4o"></label>
+          <label>Skills for this model (comma separated)
+            <input type="text" name="skill_names" maxlength="500"
+              placeholder="debugging, api-design"></label>
+          <button class="btn-secondary btn-sm" type="submit">Bind skills to model</button>
+        </form>
+        <form class="lib-form" data-dry-route-form>
+          <label>Preview a task (runs nothing)
+            <input type="text" name="task" required maxlength="2000"
+              placeholder="e.g. review my API design"></label>
+          <button class="btn-secondary btn-sm" type="submit">Dry-route preview</button>
+        </form>
+        <form class="lib-form" data-two-axis-form>
+          <label>Change to review (diff or code)
+            <textarea name="diff" rows="4" required maxlength="60000"></textarea></label>
+          <label>Specification (what it should do)
+            <textarea name="spec" rows="2" required maxlength="8000"></textarea></label>
+          <label>Codebase standards (optional)
+            <textarea name="standards" rows="2" maxlength="8000"></textarea></label>
+          <button class="btn-secondary btn-sm" type="submit">Two-axis review</button>
+        </form>
+        <pre class="settings-hint" role="status" data-depth-result style="white-space:pre-wrap"></pre>
+        </details>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Built-in agents</h4></div>
+        <div class="hub-grid" id="hubBuiltins"></div>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Agent templates</h4></div>
+        <p class="settings-hint">Starter personas. Use one to create an agent you can edit and run.</p>
+      <div class="lib-prompt-controls">
+        <label>Division
+          <select id="hubTemplateDivision" class="provider-key-input" aria-label="Template division">
+            <option value="">All divisions</option>
+            <option value="engineering">Engineering</option>
+            <option value="testing">Testing</option>
+            <option value="security">Security</option>
+            <option value="research">Research</option>
+            <option value="specialist">Specialists (health, finance, legal, GIS…)</option>
+          </select>
+        </label>
+      </div>
+        <div class="hub-grid" id="hubTemplates"><p class="settings-hint" role="status">Loading templates…</p></div>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Repository workers</h4></div>
+        <p class="settings-hint">Output always waits for your click — nothing is pushed or merged by the agent.</p>
+        <div class="hub-grid" id="hubRepoTemplates"><p class="settings-hint" role="status">Loading repository workers…</p></div>
+      </div>
+      <div class="sg-panel">
+        <div class="sg-panel-head"><h4 class="sg-panel-title">Monday routines</h4></div>
+        <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Automations.</p>
+        <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
+      </div>
+      <div id="hubGroupChat"></div>
       <div id="hubRunWrap"></div>
     </div>`;
 
+  wireDelegatePanel(bodyEl);
+  wireRouteImport(bodyEl);
+  wireDepthPanel(bodyEl);
   // Built-ins
   const bi = bodyEl.querySelector('#hubBuiltins');
   bi.innerHTML = BUILTINS.map((b) => `
     <div class="hub-card">
-      <div class="hub-card-head"><i class="fa-solid ${b.icon}"></i><strong>${escapeHtml(b.name)}</strong></div>
+      <div class="hub-card-head"><i class="fa-solid ${b.icon}" aria-hidden="true"></i><strong>${escapeHtml(b.name)}</strong></div>
       <p>${escapeHtml(b.desc)}</p>
       <div class="hub-tools">${b.tools.map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
-      <button class="btn-secondary btn-sm" data-builtin="${b.id}"><i class="fa-solid fa-play"></i> Run</button>
+      <button class="btn-secondary btn-sm" data-builtin="${b.id}" data-builtin-action aria-label="Run ${escapeHtml(b.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run</button>
     </div>`).join('');
+  syncRovingTabStops(bi, '[data-builtin-action]');
   bi.querySelectorAll('[data-builtin]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const b = BUILTINS.find((x) => x.id === btn.dataset.builtin);
@@ -114,7 +545,26 @@ export async function renderAgentHub(bodyEl) {
     });
   });
 
+  // P7-17: conversational group chat section.
+  import('../polish/polish.js').then((m) => {
+    const host = bodyEl.querySelector('#hubGroupChat');
+    if (host && bodyEl.isConnected) return m.renderGroupChatSection(host);
+  }).catch(() => {
+    const host = bodyEl.querySelector('#hubGroupChat');
+    if (host?.isConnected) host.innerHTML = '<p class="settings-hint" role="alert">Group chat could not load. Reload Sangam to try again.</p>';
+  });
   bodyEl.querySelector('#hubNew')?.addEventListener('click', () => openForm(bodyEl, null));
+  bodyEl.querySelector('#hubBuild4')?.addEventListener('click', () => openBuilder4(bodyEl));
+  // P3-45: the applied setup preset name is shown where agent defaults
+  // are displayed. Best-effort: a missing backend leaves the note hidden.
+  import('../setup-presets/setup_presets.js').then((m) => m.fetchAppliedSetupPreset())
+    .then((applied) => {
+      if (!applied || !bodyEl.isConnected) return;
+      const note = bodyEl.querySelector('#hubSetupPresetNote');
+      if (!note) return;
+      note.hidden = false;
+      note.textContent = `Setup preset: ${applied.label} — agent defaults from the ${applied.label} preset are active. Change it in Settings → Setup presets.`;
+    }).catch(() => {});
   const runtime = bodyEl.querySelector('#hubRuntime');
   const tasksInput = bodyEl.querySelector('#hubFlowTasks');
   const result = bodyEl.querySelector('#hubFlowResult');
@@ -180,7 +630,206 @@ export async function renderAgentHub(bodyEl) {
     }
   });
   await loadMine(bodyEl);
+  await loadTemplates(bodyEl);
+  await loadRepoTemplates(bodyEl);
+  await loadRoutineTemplates(bodyEl);
+  bodyEl.querySelector('#hubTemplateDivision')?.addEventListener('change', () => loadTemplates(bodyEl));
 }
+
+/** P3-13: curated agent templates — browse by division, instantiate to
+ *  create a ready-made custom agent. */
+async function loadTemplates(bodyEl) {
+  const wrap = bodyEl.querySelector('#hubTemplates');
+  if (!wrap) return;
+  const division = bodyEl.querySelector('#hubTemplateDivision')?.value || '';
+  try {
+    const url = division ? `/agent-templates?division=${encodeURIComponent(division)}` : '/agent-templates';
+    const templates = await (await apiFetch(url)).json();
+    if (!templates.length) {
+      wrap.innerHTML = '<p class="settings-hint">No templates in this division.</p>';
+      return;
+    }
+    wrap.innerHTML = templates.map((t) => `
+      <div class="hub-card" data-template-slug="${escapeHtml(t.slug)}">
+        <div class="hub-card-head"><i class="fa-solid fa-id-card" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <p>${escapeHtml(t.tagline || '')}</p>
+        <div class="settings-hint">${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}</div>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" data-template-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Use template</button>
+        </div>
+      </div>`).join('');
+    syncRovingTabStops(wrap, '[data-template-instantiate]');
+    wrap.querySelectorAll('[data-template-instantiate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const card = btn.closest('[data-template-slug]');
+        const slug = card?.dataset.templateSlug;
+        if (!slug) return;
+        btn.disabled = true;
+        try {
+          const data = await (await apiFetch(`/agent-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
+          showToast({ type: 'success', title: data.created ? `Agent "${data.agent.name}" created` : `Agent "${data.agent.name}" already exists` });
+          if (bodyEl.isConnected) await loadMine(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not instantiate template', message: err?.message });
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (e) {
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load templates: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+/** P3-72: nine repo-agent templates; output waits for your click. */
+async function loadRepoTemplates(bodyEl) {
+  const wrap = bodyEl.querySelector('#hubRepoTemplates');
+  if (!wrap) return;
+  try {
+    const templates = await (await apiFetch('/repo-agent-templates')).json();
+    wrap.innerHTML = templates.map((t) => `
+      <div class="hub-card" data-repo-slug="${escapeHtml(t.slug)}">
+        <div class="hub-card-head"><i class="fa-solid fa-code-branch" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <p>${escapeHtml(t.tagline || '')}</p>
+        <div class="settings-hint">Output waits for your click · asks before every tool call</div>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" data-repo-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Use template</button>
+        </div>
+      </div>`).join('');
+    syncRovingTabStops(wrap, '[data-repo-instantiate]');
+    wrap.querySelectorAll('[data-repo-instantiate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const slug = btn.closest('[data-repo-slug]')?.dataset.repoSlug;
+        if (!slug) return;
+        btn.disabled = true;
+        try {
+          const data = await (await apiFetch(`/repo-agent-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
+          showToast({ type: 'success', title: data.created ? `Agent "${data.agent.name}" created` : `Agent "${data.agent.name}" already exists` });
+          if (bodyEl.isConnected) await loadMine(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not instantiate', message: err?.message });
+        } finally { btn.disabled = false; }
+      });
+    });
+  } catch (e) {
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load repository workers: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+/** P3-72: Monday routine templates (created disabled). */
+async function loadRoutineTemplates(bodyEl) {
+  const wrap = bodyEl.querySelector('#hubRoutineTemplates');
+  if (!wrap) return;
+  try {
+    const templates = await (await apiFetch('/routine-templates')).json();
+    wrap.innerHTML = templates.map((t) => `
+      <div class="hub-card" data-routine-slug="${escapeHtml(t.slug)}">
+        <div class="hub-card-head"><i class="fa-solid fa-calendar-week" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <p>${escapeHtml(t.description || '')}</p>
+        <div class="settings-hint">${escapeHtml(t.note || '')}</div>
+        <div class="hub-actions">
+          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine: ${escapeHtml(t.name)} (starts disabled)"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add routine (disabled)</button>
+        </div>
+      </div>`).join('');
+    syncRovingTabStops(wrap, '[data-routine-instantiate]');
+    wrap.querySelectorAll('[data-routine-instantiate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const slug = btn.closest('[data-routine-slug]')?.dataset.routineSlug;
+        if (!slug) return;
+        btn.disabled = true;
+        try {
+          const data = await (await apiFetch(`/routine-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
+          showToast({ type: 'success', title: data.created ? `Routine "${data.name}" added (disabled)` : `Routine "${data.name}" already exists`, message: 'Enable it in Automations when you are ready.' });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not add routine', message: err?.message });
+        } finally { btn.disabled = false; }
+      });
+    });
+  } catch (e) {
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load routines: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+/** P3-72 (C7): make your own agent in 4 steps, over POST /agents.
+ * Team import already exists in Teams (roster JSON, preview first). */
+function openBuilder4(bodyEl) {
+  const wrap = bodyEl.querySelector('#hubBuilderWrap');
+  if (!wrap) return;
+  const state = { step: 1, name: '', job: '', instructions: '', tools: [], policy: 'default' };
+  const stepNames = ['Name & job', 'Instructions', 'Tools & approvals', 'Review & create'];
+  function render() {
+    const steps = stepNames.map((n, i) =>
+      `<span class="builder-step${state.step === i + 1 ? ' active' : ''}">${i + 1}. ${escapeHtml(n)}</span>`).join('');
+    let body = '';
+    if (state.step === 1) {
+      body = `<label class="settings-hint">Name <input class="provider-key-input" data-b-name maxlength="100" value="${escapeHtml(state.name)}"></label>
+        <label class="settings-hint">Job in one line <input class="provider-key-input" data-b-job maxlength="500" value="${escapeHtml(state.job)}"></label>`;
+    } else if (state.step === 2) {
+      body = `<label class="settings-hint">Instructions <textarea class="provider-key-input" data-b-instructions rows="5">${escapeHtml(state.instructions)}</textarea></label>`;
+    } else if (state.step === 3) {
+      body = `<div>${ALL_TOOLS.map((t) => `<label class="approval-option"><input type="checkbox" data-b-tool="${escapeHtml(t)}" ${state.tools.includes(t) ? 'checked' : ''}> ${escapeHtml(t)}</label>`).join('')}</div>
+        <label class="settings-hint">Approvals <select class="provider-key-input" data-b-policy>
+          <option value="default" ${state.policy === 'default' ? 'selected' : ''}>Ask for sensitive tools</option>
+          <option value="always_ask" ${state.policy === 'always_ask' ? 'selected' : ''}>Ask before every tool call</option>
+          <option value="automatic" ${state.policy === 'automatic' ? 'selected' : ''}>Automatic (denials still apply)</option>
+        </select></label>`;
+    } else {
+      body = `<p><strong>${escapeHtml(state.name)}</strong> — ${escapeHtml(state.job)}</p>
+        <p class="settings-hint">Tools: ${escapeHtml(state.tools.join(', ') || 'none')} · Approvals: ${escapeHtml(state.policy)}</p>
+        <p class="settings-hint">Importing a whole team instead? Teams has roster import with a dry-run preview.</p>`;
+    }
+    wrap.innerHTML = `<div class="sp-custom-section" data-builder4>
+      <h3 class="sp-section-title">Build an agent in 4 steps</h3>
+      <div class="builder-steps">${steps}</div>
+      ${body}
+      <div class="hub-actions">
+        ${state.step > 1 ? '<button class="btn-secondary btn-sm" data-b-back>Back</button>' : ''}
+        ${state.step < 4 ? '<button class="btn-primary btn-sm" data-b-next>Next</button>'
+          : '<button class="btn-primary btn-sm" data-b-create>Create agent</button>'}
+        <button class="btn-secondary btn-sm" data-b-cancel>Cancel</button>
+      </div></div>`;
+    const collect = () => {
+      state.name = wrap.querySelector('[data-b-name]')?.value ?? state.name;
+      state.job = wrap.querySelector('[data-b-job]')?.value ?? state.job;
+      state.instructions = wrap.querySelector('[data-b-instructions]')?.value ?? state.instructions;
+      const checked = [...wrap.querySelectorAll('[data-b-tool]:checked')].map((i) => i.dataset.bTool);
+      if (wrap.querySelector('[data-b-tool]')) state.tools = checked;
+      state.policy = wrap.querySelector('[data-b-policy]')?.value ?? state.policy;
+    };
+    wrap.querySelector('[data-b-back]')?.addEventListener('click', () => { collect(); state.step -= 1; render(); });
+    wrap.querySelector('[data-b-cancel]')?.addEventListener('click', () => { wrap.innerHTML = ''; });
+    wrap.querySelector('[data-b-next]')?.addEventListener('click', () => {
+      collect();
+      if (state.step === 1 && !state.name.trim()) {
+        showToast({ type: 'error', title: 'Give the agent a name first.' });
+        return;
+      }
+      state.step += 1; render();
+    });
+    wrap.querySelector('[data-b-create]')?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const res = await apiFetch('/agents', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: state.name.trim(), description: state.job.trim(),
+            system_prompt: state.instructions.trim() || state.job.trim(),
+            tool_names: state.tools, approval_policy: state.policy,
+          }),
+        });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Create failed (${res.status})`);
+        showToast({ type: 'success', title: `Agent "${state.name.trim()}" created` });
+        wrap.innerHTML = '';
+        if (bodyEl.isConnected) await loadMine(bodyEl);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not create agent', message: err?.message || String(err) });
+        e.currentTarget.disabled = false;
+      }
+    });
+  }
+  render();
+}
+
 
 async function loadMine(bodyEl) {
   const wrap = bodyEl.querySelector('#hubMine');
@@ -190,22 +839,32 @@ async function loadMine(bodyEl) {
       // REF-9 (M-P29, principle 4): the empty state names the job and
       // carries the one action that fills it, in the empty state itself.
       wrap.innerHTML = '<div class="hub-empty"><p class="settings-hint">No custom agents yet. Create one to get started.</p>'
-        + '<button class="btn-primary btn-sm" type="button" data-create-agent>Create an agent</button></div>';
+        + '<button class="btn-secondary btn-sm" type="button" data-create-agent>Create an agent</button></div>';
       wrap.querySelector('[data-create-agent]').addEventListener('click', () => openForm(bodyEl, null));
       return;
     }
     wrap.innerHTML = agents.map((a) => `
       <div class="hub-card" data-id="${escapeHtml(a.id)}">
-        <div class="hub-card-head"><i class="fa-solid fa-robot"></i><strong>${escapeHtml(a.name)}</strong></div>
+        <div class="hub-card-head"><span class="hub-avatar" data-avatar-color="${escapeHtml(a.avatar_color || 'slate')}" aria-hidden="true">${escapeHtml(a.avatar_initials || a.name.slice(0, 2).toUpperCase())}</span><strong>${escapeHtml(a.name)}</strong>${a.share_visibility === 'link' ? ' <span class="settings-hint">shared by link</span>' : ''}</div>
         <p>${escapeHtml(a.description || 'No description.')}</p>
         <div class="hub-tools">${(a.tool_names || []).map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
-        <div class="settings-hint">${escapeHtml(a.approval_policy || 'default')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}</div>
+        <div class="settings-hint">${escapeHtml({ default: 'Asks before changes', read_only: 'Read-only', automatic: 'Automatic', always_ask: 'Always asks' }[a.approval_policy] || a.approval_policy || 'Asks before changes')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}${a.mcp_enabled ? ' · <span data-mcp-badge>Tool server on</span>' : ''} · Version ${a.config_version || 1}</div>
+        ${(a.skill_names || []).length ? `<div class="settings-hint">Skills: ${(a.skill_names).map(escapeHtml).join(', ')}</div>` : ''}
+        ${(a.tags || []).length ? `<div class="settings-hint">Tags: ${(a.tags).map(escapeHtml).join(', ')}</div>` : ''}
+        <div class="settings-hint" data-agent-stats></div>
+        ${(a.suggested_prompts || []).map((s) => `<button class="btn-secondary btn-sm" data-suggested="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join(' ')}
         <div class="hub-actions">
-          <button class="btn-primary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run</button>
-          <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm" data-act="run" data-agent-action aria-label="Run ${escapeHtml(a.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-agent-action aria-label="Edit ${escapeHtml(a.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
+          <button class="btn-secondary btn-sm" data-act="duplicate" data-agent-action aria-label="Duplicate ${escapeHtml(a.name)}">Duplicate</button>
+          <button class="btn-secondary btn-sm" data-act="export" data-agent-action aria-label="Export ${escapeHtml(a.name)}">Export</button>
+          <button class="btn-secondary btn-sm" data-act="history" data-agent-action aria-label="History ${escapeHtml(a.name)}">History</button>
+          <button class="btn-secondary btn-sm" data-act="diary" data-agent-action aria-label="Diary ${escapeHtml(a.name)}">Diary</button>
+          <button class="btn-secondary btn-sm" data-act="share" data-agent-action aria-label="Share ${escapeHtml(a.name)}">${a.share_visibility === 'link' ? 'Sharing on' : 'Share'}</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-agent-action aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`).join('');
+    syncRovingTabStops(wrap, '[data-agent-action]');
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       card.querySelector('[data-act="run"]')?.addEventListener('click', async () => {
@@ -230,6 +889,92 @@ async function loadMine(bodyEl) {
           }
         }
       });
+      const statsEl = card.querySelector('[data-agent-stats]');
+      apiFetch(`/agents/${encodeURIComponent(id)}/stats`).then((r) => r.json())
+        .then((s) => {
+          if (!statsEl?.isConnected || !s.runs) return;
+          statsEl.textContent = `${s.runs} runs`
+            + (s.success_rate != null ? ` · ${Math.round(s.success_rate * 100)}% finished ok` : '')
+            + (s.cost_usd ? ` · $${Number(s.cost_usd).toFixed(2)}` : '');
+        }).catch(() => {});
+      card.querySelectorAll('[data-suggested]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const agent = agents.find((x) => x.id === id);
+          openRunPanel(bodyEl, { name: agent.name, agentId: id,
+            tools: agent.tool_names || [], modelId: agent.model_id || null,
+            task: btn.dataset.suggested });
+        });
+      });
+      card.querySelector('[data-act="duplicate"]')?.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/agents/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
+          showToast({ type: 'success', title: 'Agent duplicated' });
+          await loadMine(bodyEl);
+        } catch (e) { showToast({ type: 'error', title: 'Duplicate failed', message: e?.message }); }
+      });
+      card.querySelector('[data-act="export"]')?.addEventListener('click', async () => {
+        try {
+          const bundle = await (await apiFetch(`/agents/${encodeURIComponent(id)}/export`)).json();
+          await navigator.clipboard.writeText(JSON.stringify(bundle, null, 2));
+          showToast({ type: 'success', title: 'Bundle copied — paste it into Import anywhere' });
+        } catch (e) { showToast({ type: 'error', title: 'Export failed', message: e?.message }); }
+      });
+      card.querySelector('[data-act="history"]')?.addEventListener('click', async () => {
+        try {
+          const data = await (await apiFetch(`/agents/${encodeURIComponent(id)}/versions`)).json();
+          const older = (data.versions || []).filter((v) => !v.current);
+          if (!older.length) {
+            showToast({ type: 'info', title: 'No earlier versions yet' });
+            return;
+          }
+          const pick = older[0];
+          const ok = await showConfirmDialog({
+            title: `Restore version ${pick.version}?`,
+            message: `Current version is ${data.current_version}. Restoring saves as a new version; nothing is lost.`,
+            confirmLabel: `Restore v${pick.version}`,
+          });
+          if (!ok) return;
+          await apiFetch(`/agents/${encodeURIComponent(id)}/versions/${pick.version}/restore`,
+            { method: 'POST' });
+          showToast({ type: 'success', title: `Restored version ${pick.version}` });
+          await loadMine(bodyEl);
+        } catch (e) { showToast({ type: 'error', title: 'History failed', message: e?.message }); }
+      });
+      card.querySelector('[data-act="diary"]')?.addEventListener('click', async () => {
+        const agent = agents.find((x) => x.id === id);
+        openDiary(bodyEl, agent);
+      });
+      card.querySelector('[data-act="share"]')?.addEventListener('click', async () => {
+        const agent = agents.find((x) => x.id === id);
+        const turningOn = agent.share_visibility !== 'link';
+        const ok = await showConfirmDialog({
+          title: turningOn ? `Share "${agent.name}" by link?` : `Stop sharing "${agent.name}"?`,
+          message: turningOn
+            ? 'Anyone with the link sees a read-only card (name, description, avatar, suggested tasks). Your instructions, tools and skills stay private.'
+            : 'The link stops working immediately.',
+          confirmLabel: turningOn ? 'Share by link' : 'Stop sharing',
+        });
+        if (!ok) return;
+        try {
+          const data = await (await apiFetch(`/agents/${encodeURIComponent(id)}/share`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ visibility: turningOn ? 'link' : 'private' }),
+          })).json();
+          if (turningOn && data.share_path) {
+            const link = `${window.location.origin}${data.share_path}`;
+            try {
+              await navigator.clipboard.writeText(link);
+              showToast({ type: 'success', title: 'Share link copied' });
+            } catch {
+              showToast({ type: 'error', title: 'Sharing is on, but the link could not be copied',
+                message: link });
+            }
+          } else {
+            showToast({ type: 'success', title: 'Sharing off — link revoked' });
+          }
+          await loadMine(bodyEl);
+        } catch (e) { showToast({ type: 'error', title: 'Share failed', message: e?.message }); }
+      });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         const approvedDelete = await showConfirmDialog({
           title: `Delete agent "${card.querySelector('strong').textContent}"?`,
@@ -247,11 +992,35 @@ async function loadMine(bodyEl) {
       });
     });
   } catch (e) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load agents: ${escapeHtml(e?.message || e)}</p>`;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load agents: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 
 const agentFormReads = new WeakMap();
+
+/** P3-33: the agent's MCP endpoint — same origin as the API base, minus /api. */
+function mcpEndpointUrl(agentId) {
+  return `${getApiBaseUrl().replace(/\/api\/?$/, '')}/mcp/agents/${agentId}`;
+}
+
+/** P3-33: Claude Desktop-style client config for one agent (no real credential inside). */
+function mcpClientConfig(agent) {
+  const slug = (agent.name || 'sangam-agent').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'sangam-agent';
+  return JSON.stringify({ mcpServers: { [`sangam-${slug}`]: {
+    url: mcpEndpointUrl(agent.id),
+    headers: { Authorization: 'Bearer <your Sangam API token>' },
+  } } }, null, 2);
+}
+
+async function copyMcpText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast({ type: 'success', title: `${label} copied` });
+  } catch {
+    showToast({ type: 'error', title: `Could not copy ${label}` });
+  }
+}
 
 async function openForm(bodyEl, agent) {
   agentFormReads.delete(bodyEl);
@@ -273,6 +1042,17 @@ async function openForm(bodyEl, agent) {
       <h4>${isEdit ? 'Edit agent' : 'New agent'}</h4>
       <label>Name<input type="text" name="name" required maxlength="100" value="${escapeHtml(agent?.name || '')}" class="provider-key-input"></label>
       <label>Description<input type="text" name="description" maxlength="500" value="${escapeHtml(agent?.description || '')}" class="provider-key-input"></label>
+      <details class="hub-character">
+        <summary>Character builder (optional)</summary>
+        <p class="settings-hint">Describe the character in parts, then compose them into the system prompt below and review it before saving. The composed prompt is what gets stored.</p>
+        <label>Identity<input type="text" data-character="identity" maxlength="300" placeholder="a retired lighthouse keeper who now debugs servers" class="provider-key-input"></label>
+        <label>Personality<input type="text" data-character="personality" maxlength="300" placeholder="dry humour, patient, blunt about bad ideas" class="provider-key-input"></label>
+        <label>Speaking style<input type="text" data-character="style" maxlength="300" placeholder="short sentences, nautical metaphors, no exclamation marks" class="provider-key-input"></label>
+        <label>Greeting<input type="text" data-character="greeting" maxlength="300" placeholder="Mind the rocks. What broke?" class="provider-key-input"></label>
+        <label>Example exchange<textarea data-character="example" rows="3" maxlength="1000" placeholder="User: The deploy failed again.&#10;Assistant: Then we check the lamp first — logs before theories." class="provider-key-input"></textarea></label>
+        <button type="button" class="btn-secondary btn-sm" data-character-compose>Compose system prompt from character</button>
+        <span role="status" data-character-result></span>
+      </details>
       <label>System prompt<textarea name="system_prompt" rows="4" class="provider-key-input" placeholder="You are a helpful assistant…">${escapeHtml(agent?.system_prompt || '')}</textarea></label>
       <label>Model<select name="model_id" class="provider-key-input">
         <option value="">Default model</option>
@@ -282,13 +1062,51 @@ async function openForm(bodyEl, agent) {
         ${ALL_TOOLS.map((t) => `
           <label class="popover-check"><input type="checkbox" name="tool" value="${t}"${(agent?.tool_names || []).includes(t) ? ' checked' : ''}> <span>${escapeHtml(t)}</span></label>`).join('')}
       </fieldset>
+      <fieldset class="hub-tools-field"><legend>Skills (bound procedures)</legend>
+        <div data-skill-list><span class="settings-hint">Loading skills…</span></div>
+      </fieldset>
+      <label>Tags (comma separated)<input type="text" name="tags" maxlength="300"
+        value="${escapeHtml((agent?.tags || []).join(', '))}" class="provider-key-input"
+        placeholder="research, writing"></label>
+      <label>Suggested tasks (one per line)<textarea name="suggested_prompts" rows="2"
+        class="provider-key-input" placeholder="Review my latest draft">${escapeHtml((agent?.suggested_prompts || []).join('\n'))}</textarea></label>
       <label>Max steps<input type="number" name="max_steps" min="1" max="25" value="${agent?.max_steps || 8}" class="provider-key-input"></label>
       <label>Approval policy<select name="approval_policy" class="provider-key-input">
         <option value="default"${agent?.approval_policy === 'default' || !agent ? ' selected' : ''}>Default (ask before file writes / commands)</option>
-        <option value="automatic"${agent?.approval_policy === 'automatic' ? ' selected' : ''}>Automatic (never ask)</option>
+        <option value="read_only"${agent?.approval_policy === 'read_only' ? ' selected' : ''}>Read-only (no writes, commands or calendar/email changes)</option>
+        <option value="automatic"${agent?.approval_policy === 'automatic' ? ' selected' : ''}>Automatic (still asks before writes / commands)</option>
         <option value="always_ask"${agent?.approval_policy === 'always_ask' ? ' selected' : ''}>Always ask (approve every tool)</option>
       </select></label>
       <label>Cost budget (USD, 0 = no limit)<input type="number" name="cost_budget" min="0" max="100" step="0.01" value="${agent?.cost_budget || 0}" class="provider-key-input"></label>
+      <fieldset class="hub-tools-field"><legend>Look &amp; voice</legend>
+        <label>Avatar initials<input type="text" name="avatar_initials" maxlength="2"
+          value="${escapeHtml(agent?.avatar_initials || '')}" class="provider-key-input"
+          placeholder="Auto from name"></label>
+        <label>Avatar colour<select name="avatar_color" class="provider-key-input">
+          ${['slate', 'teal', 'amber', 'rose', 'indigo', 'green', 'stone'].map((c) =>
+            `<option value="${c}"${(agent?.avatar_color || 'slate') === c ? ' selected' : ''}>${c}</option>`).join('')}
+        </select></label>
+        <label>Background<select name="background" class="provider-key-input">
+          ${['plain', 'soft', 'grid', 'dots', 'lines'].map((b) =>
+            `<option value="${b}"${(agent?.background || 'plain') === b ? ' selected' : ''}>${b}</option>`).join('')}
+        </select></label>
+        <label>Voice (optional)<input type="text" name="voice_id" maxlength="64"
+          value="${escapeHtml(agent?.voice_id || '')}" class="provider-key-input"
+          placeholder="Voice name for read-aloud, e.g. en-US-AriaNeural"></label>
+      </fieldset>
+      <fieldset class="hub-tools-field"><legend>MCP server</legend>
+        <label class="popover-check"><input type="checkbox" name="mcp_enabled" data-mcp-toggle${agent?.mcp_enabled ? ' checked' : ''}> <span>Expose this agent as an MCP server</span></label>
+        <p class="settings-hint">When on, MCP clients (e.g. Claude Desktop) can list and call this agent's tools at the endpoint below, with your Sangam sign-in. When off, the endpoint answers 404 and never runs the agent.</p>
+        <div data-mcp-details hidden>
+          ${isEdit ? `
+          <label>Endpoint<input type="text" readonly value="${escapeHtml(mcpEndpointUrl(agent.id))}" data-mcp-endpoint class="provider-key-input"></label>
+          <button type="button" class="btn-secondary btn-sm" data-mcp-copy-endpoint>Copy endpoint URL</button>
+          <label>Client config (Claude Desktop)<textarea readonly rows="8" data-mcp-config class="provider-key-input">${escapeHtml(mcpClientConfig(agent))}</textarea></label>
+          <button type="button" class="btn-secondary btn-sm" data-mcp-copy-config>Copy client config</button>
+          <p class="settings-hint">Replace <code>&lt;your Sangam API token&gt;</code> with a token from your account. The config never contains a real credential.</p>`
+          : '<p class="settings-hint">Save the agent first — the endpoint URL and client config appear here once it exists.</p>'}
+        </div>
+      </fieldset>
       <div class="hub-form-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save' : 'Create'}</button>
         <button type="button" class="btn-secondary btn-sm" id="hubFormCancel">Cancel</button>
@@ -298,9 +1116,65 @@ async function openForm(bodyEl, agent) {
   // Fill the model list after the form is visible — discovery can be slow or
   // blocked, and the form must never wait on it to appear.
   const form = wrap.querySelector('#hubForm');
+  // P3-69 (D-P3-69-4): character builder — compose the structured
+  // fields into the system prompt for review; nothing is saved until
+  // the form itself is submitted, and empty fields are omitted, never
+  // filled with invented character traits.
+  form.querySelector('[data-character-compose]')?.addEventListener('click', () => {
+    const field = (key) => form.querySelector(`[data-character="${key}"]`)?.value.trim() || '';
+    const name = form.elements.name?.value.trim() || 'this agent';
+    const lines = [];
+    if (field('identity')) lines.push(`You are ${name}, ${field('identity')}.`);
+    if (field('personality')) lines.push(`Personality: ${field('personality')}.`);
+    if (field('style')) lines.push(`Speaking style: ${field('style')}.`);
+    if (field('greeting')) lines.push(`Open conversations in character, in the spirit of: "${field('greeting')}"`);
+    if (field('example')) lines.push(`Example exchange:\n${field('example')}`);
+    const resultEl = form.querySelector('[data-character-result]');
+    if (!lines.length) {
+      if (resultEl) resultEl.textContent = 'Fill in at least one character field first.';
+      return;
+    }
+    lines.push('Stay in character while remaining genuinely helpful; if character and correctness conflict, correctness wins.');
+    const promptEl = form.elements.system_prompt;
+    promptEl.value = lines.join('\n');
+    promptEl.dispatchEvent(new Event('input', { bubbles: true }));
+    if (resultEl) resultEl.textContent = 'Composed below — review it before saving.';
+    promptEl.focus();
+  });
+  // P3-33: the MCP details block follows the toggle (edit mode only has
+  // an endpoint to show; a new agent gets one after its first save).
+  const mcpToggle = form.querySelector('[data-mcp-toggle]');
+  const mcpDetails = form.querySelector('[data-mcp-details]');
+  const syncMcpDetails = () => { if (mcpDetails) mcpDetails.hidden = !mcpToggle?.checked; };
+  mcpToggle?.addEventListener('change', syncMcpDetails);
+  syncMcpDetails();
+  form.querySelector('[data-mcp-copy-endpoint]')?.addEventListener('click', () => {
+    copyMcpText(form.querySelector('[data-mcp-endpoint]')?.value || '', 'Endpoint URL');
+  });
+  form.querySelector('[data-mcp-copy-config]')?.addEventListener('click', () => {
+    copyMcpText(form.querySelector('[data-mcp-config]')?.value || '', 'Client config');
+  });
   // SG-0720: knowledge sources live outside the form so their controls
   // never pollute the form's draft fingerprint or submit payload.
   loadAgentKnowledge(wrap.querySelector('#hubKnowledge'), isEdit ? agent.id : null);
+  // P8-AGENT-1: bound-skill checkboxes from the live registry. Bound
+  // skills that are no longer loaded stay visible and checked so a
+  // save never silently drops the binding.
+  apiFetch('/skills').then((r) => r.json()).then((skills) => {
+    const host = form.querySelector('[data-skill-list]');
+    if (!host?.isConnected) return;
+    const bound = agent?.skill_names || [];
+    const known = new Set((skills || []).map((s) => s.id));
+    const rows = (skills || []).map((s) => ({ id: s.id, label: s.name || s.id }));
+    bound.filter((id) => !known.has(id))
+      .forEach((id) => rows.push({ id, label: `${id} (not available)` }));
+    host.innerHTML = rows.length ? rows.map((s) => `
+      <label class="popover-check"><input type="checkbox" name="skill" value="${escapeHtml(s.id)}"${bound.includes(s.id) ? ' checked' : ''}> <span>${escapeHtml(s.label)}</span></label>`).join('')
+      : '<span class="settings-hint">No skills loaded yet.</span>';
+  }).catch(() => {
+    const host = form.querySelector('[data-skill-list]');
+    if (host) host.innerHTML = '<span class="settings-hint">Could not load skills.</span>';
+  });
   const cancel = form.querySelector('#hubFormCancel');
   const fingerprint = () => JSON.stringify([...new FormData(form)]);
   const baseline = fingerprint();
@@ -344,6 +1218,15 @@ async function openForm(bodyEl, agent) {
       max_steps: parseInt(fd.get('max_steps'), 10) || 8,
       approval_policy: fd.get('approval_policy') || 'default',
       cost_budget: parseFloat(fd.get('cost_budget')) || 0,
+      mcp_enabled: fd.get('mcp_enabled') === 'on',
+      skill_names: fd.getAll('skill'),
+      avatar_initials: fd.get('avatar_initials') || null,
+      avatar_color: fd.get('avatar_color') || null,
+      background: fd.get('background') || null,
+      voice_id: fd.get('voice_id') || null,
+      tags: (fd.get('tags') || '').split(',').map((s) => s.trim()).filter(Boolean),
+      suggested_prompts: (fd.get('suggested_prompts') || '')
+        .split('\n').map((s) => s.trim()).filter(Boolean),
     };
     saving = true;
     form.setAttribute('aria-busy', 'true');
@@ -429,7 +1312,7 @@ async function loadAgentKnowledge(container, agentId) {
           <div class="lib-card" data-id="${escapeHtml(s.id)}">
             <div class="lib-card-head"><strong>${escapeHtml(s.kind)}</strong><span class="lib-kind">${escapeHtml(s.ref)}</span></div>
             <div class="lib-card-foot">
-              <button type="button" class="btn-secondary btn-sm hub-danger" data-knowledge-remove>Remove</button>
+              <button type="button" class="btn-secondary btn-sm hub-danger" data-knowledge-remove aria-label="Remove knowledge source ${escapeHtml(s.kind)} ${escapeHtml(s.ref)}">Remove</button>
             </div>
           </div>`).join('');
         list.querySelectorAll('.lib-card').forEach((card) => {
@@ -445,7 +1328,9 @@ async function loadAgentKnowledge(container, agentId) {
         });
       }
     } catch (err) {
-      list.innerHTML = `<p class="settings-hint">Could not load knowledge sources: ${escapeHtml(err?.message || err)}</p>`;
+      list.innerHTML = `<p class="settings-hint" role="alert">Could not load knowledge sources: ${escapeHtml(err?.message || err)}</p>
+        <button type="button" class="btn-secondary btn-sm" data-knowledge-retry>Try again</button>`;
+      list.querySelector('[data-knowledge-retry]')?.addEventListener('click', refresh);
     }
   }
 
@@ -501,14 +1386,14 @@ async function openRunPanel(bodyEl, target) {
   const needsTools = runTools.length > 0;
   wrap.innerHTML = `
     <div class="hub-run">
-      <h4><i class="fa-solid fa-play"></i> Run: ${escapeHtml(target.name)}</h4>
+      <h4><i class="fa-solid fa-play" aria-hidden="true"></i> Run: ${escapeHtml(target.name)}</h4>
       <div class="hub-run-input">
-        <input type="text" id="hubTask" class="provider-key-input" placeholder="Describe the task…" aria-label="Task">
+        <input type="text" id="hubTask" class="provider-key-input" placeholder="Describe the task…" aria-label="Task" value="${escapeHtml(target.task || '')}">
         <button class="btn-primary btn-sm" id="hubRunBtn">Run</button>
-        <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop"></i> Stop</button>
+        <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
       </div>
       <label class="settings-hint">Model
-        <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run">
+        <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run" disabled aria-busy="true">
           <option value="">Loading models…</option>
         </select>
       </label>
@@ -587,12 +1472,15 @@ async function openRunPanel(bodyEl, target) {
         if (first) modelSelect.value = first.id;
       }
     }
+    modelSelect.disabled = !models.length;
+    modelSelect.removeAttribute('aria-busy');
     syncModelNote();
   }).catch(() => {
     if (!modelSelect?.isConnected) return;
     runModels = [];
     modelSelect.replaceChildren(
       new Option('No model available — link a provider or start Ollama', ''));
+    modelSelect.removeAttribute('aria-busy');
     syncModelNote();
   });
   modelSelect.addEventListener('change', syncModelNote);
@@ -721,6 +1609,8 @@ async function openRunPanel(bodyEl, target) {
 // Sub-views: Agents (hub) | Teams | Compare | Runs | Approvals.
 // Teams and Compare were separate tabs; Runs is now only a link to the
 // Runs (no duplicate list); Approvals shows the policy.
+// P4-A4 (F-P2-31): the Runs sub-view is labelled "Agent runs" — Work's
+// Runs tab is the same word for a different destination.
 // ---------------------------------------------------------------------------
 
 const AGENT_SUBVIEWS = [
@@ -728,7 +1618,11 @@ const AGENT_SUBVIEWS = [
   { id: 'tasks',     label: 'Tasks',     icon: 'fa-list-check' },
   { id: 'teams',     label: 'Teams',     icon: 'fa-users' },
   { id: 'compare',   label: 'Compare',   icon: 'fa-scale-balanced' },
-  { id: 'runs',      label: 'Runs',      icon: 'fa-clock-rotate-left' },
+  // P3-32: Prompt IDE lives here, next to Compare — it runs through
+  // the compare seam, so it is a sub-view of this page, not a new
+  // feature tab (feature-tab count stays 25).
+  { id: 'prompt-ide', label: 'Prompt IDE', icon: 'fa-flask' },
+  { id: 'runs',      label: 'Agent runs', icon: 'fa-clock-rotate-left' },
   { id: 'automations', label: 'Automations', icon: 'fa-clock' },
   { id: 'approvals', label: 'Approvals', icon: 'fa-shield-halved' },
 ];
@@ -741,7 +1635,7 @@ export async function renderAgentsPage(bodyEl) {
         ${AGENT_SUBVIEWS.map((t, i) => `
           <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
             data-agentsub="${t.id}" aria-selected="${i === 0}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <div class="agents-subbody" id="agentsSubBody"></div>
@@ -773,6 +1667,10 @@ async function renderAgentSubview(container, id) {
       const { renderCompareTab } = await import('../compare/compare.js');
       if (!container.isConnected) return;
       await renderCompareTab(container);
+    } else if (id === 'prompt-ide') {
+      const { renderPromptIdeTab } = await import('../work/prompt-ide.js');
+      if (!container.isConnected) return;
+      await renderPromptIdeTab(container);
     } else if (id === 'runs') {
       await renderRunsHistory(container);
     } else if (id === 'automations') {
@@ -814,10 +1712,14 @@ const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked',
 async function renderTasksView(container) {
   container.innerHTML = `
     <div class="hub-tasks">
-      <h3 class="sp-section-title"><i class="fa-solid fa-list-check"></i> Tasks</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Tasks</h3>
       <p class="settings-hint">Your tasks across goals and projects. Changing a status here updates the task itself — it never starts a run.</p>
+      <label>Search goals and tasks
+        <input type="search" class="provider-key-input" data-goal-task-search
+          placeholder="Search by title or description…" maxlength="200">
+      </label>
       <div class="hub-goals">
-        <h3 class="sp-section-title"><i class="fa-solid fa-bullseye"></i> Goals</h3>
+        <h3 class="sp-section-title"><i class="fa-solid fa-bullseye" aria-hidden="true"></i> Goals</h3>
         <p class="settings-hint">Goals group your tasks. Select a goal to see only its tasks.</p>
         <form class="lib-prompt-controls" data-goal-create>
           <label>New goal
@@ -830,6 +1732,7 @@ async function renderTasksView(container) {
         </form>
         <p class="settings-hint" data-goal-status role="status">Loading goals…</p>
         <ul data-goal-list></ul>
+        <button type="button" class="btn-secondary btn-sm" data-goal-more hidden>Show more goals</button>
       </div>
       <p class="settings-hint" data-goal-filter hidden>Showing tasks for goal “<span data-goal-filter-name></span>”. <button type="button" class="btn-secondary btn-sm" data-goal-clear>Show all tasks</button></p>
       <form class="lib-prompt-controls" data-task-filter>
@@ -858,6 +1761,7 @@ async function renderTasksView(container) {
       </form>
       <p class="settings-hint" data-task-status role="status">Loading tasks…</p>
       <ul data-task-list></ul>
+      <button type="button" class="btn-secondary btn-sm" data-task-more hidden>Show more tasks</button>
     </div>`;
   const statusEl = container.querySelector('[data-task-status]');
   const list = container.querySelector('[data-task-list]');
@@ -872,22 +1776,32 @@ async function renderTasksView(container) {
   const goalDescInput = container.querySelector('[data-goal-description]');
   const goalFilterEl = container.querySelector('[data-goal-filter]');
   const goalFilterName = container.querySelector('[data-goal-filter-name]');
+  const searchInput = container.querySelector('[data-goal-task-search]');
   let tasks = [];
   let goals = [];
+  // P15-CAPABILITY: search filters both lists server-side; this map
+  // remembers every goal seen so a matching task still names its
+  // goal even when the goal itself does not match the search.
+  const knownGoals = new Map();
   let selectedGoalId = null;
   let request = 0;
+  // P19-EVERYDAY: paged lists with exact totals; status/goal/search
+  // filter on the server so a page is never filtered after the fact.
+  let goalLimit = 100;
+  let taskLimit = 100;
+  let goalTotal = 0;
+  let taskTotal = 0;
 
   function goalById(id) {
-    return goals.find((g) => g.id === id) || null;
+    return knownGoals.get(id) || goals.find((g) => g.id === id) || null;
   }
+  const searchQuery = () => {
+    const needle = searchInput.value.trim();
+    return needle ? `q=${encodeURIComponent(needle)}` : '';
+  };
 
   function visibleTasks() {
-    let rows = tasks;
-    if (selectedGoalId) rows = rows.filter((t) => t.goal_id === selectedGoalId);
-    const show = showSel.value;
-    if (show === 'all') return rows;
-    if (show === 'open') return rows.filter((t) => !['done', 'cancelled'].includes(t.status));
-    return rows.filter((t) => t.status === show);
+    return tasks; // already filtered server-side (P19-EVERYDAY)
   }
 
   function renderGoalFilter() {
@@ -898,14 +1812,22 @@ async function renderTasksView(container) {
 
   function selectGoal(goalId) {
     selectedGoalId = goalId;
+    taskLimit = 100;
     renderGoalFilter();
     renderGoals();
-    render();
+    void loadTasks();
   }
 
   function renderGoals() {
+    const more = container.querySelector('[data-goal-more]');
+    if (more) more.hidden = !(goals.length < goalTotal);
+    if (goals.length) {
+      goalStatusEl.textContent = `Showing ${goals.length} of ${goalTotal} goals.`;
+    }
     if (!goals.length) {
-      goalList.innerHTML = '<li><p class="settings-hint">No goals yet. Create one above to group your tasks.</p></li>';
+      goalList.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
+        ? 'No goals match that search.'
+        : 'No goals yet. Create one above to group your tasks.'}</p></li>`;
       return;
     }
     goalList.replaceChildren(...goals.map((goal) => {
@@ -940,9 +1862,13 @@ async function renderTasksView(container) {
   async function loadGoals() {
     goalStatusEl.textContent = 'Loading goals…';
     try {
-      const data = await (await apiFetch('/goals')).json();
+      const qs = searchQuery();
+      const data = await (await apiFetch(
+        `/goals?limit=${goalLimit}${qs ? `&${qs}` : ''}`)).json();
       if (!container.isConnected) return;
       goals = data.goals || [];
+      goalTotal = data.total ?? goals.length;
+      goals.forEach((g) => knownGoals.set(g.id, g));
       goalStatusEl.textContent = '';
       renderGoals();
     } catch (err) {
@@ -952,8 +1878,15 @@ async function renderTasksView(container) {
 
   function render() {
     const rows = visibleTasks();
+    const more = container.querySelector('[data-task-more]');
+    if (more) more.hidden = !(rows.length < taskTotal);
+    if (rows.length) {
+      statusEl.textContent = `Showing ${rows.length} of ${taskTotal} tasks.`;
+    }
     if (!rows.length) {
-      list.innerHTML = '<li><p class="settings-hint">No tasks match this filter.</p></li>';
+      list.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
+        ? 'No tasks match that search.'
+        : 'No tasks match this filter.'}</p></li>`;
       return;
     }
     list.replaceChildren(...rows.map((task) => {
@@ -1011,9 +1944,17 @@ async function renderTasksView(container) {
     const current = ++request;
     statusEl.textContent = 'Loading tasks…';
     try {
-      const data = await (await apiFetch('/tasks?open_only=false')).json();
+      const params = new URLSearchParams({ limit: String(taskLimit) });
+      const show = showSel.value;
+      params.set('open_only', show === 'open' ? 'true' : 'false');
+      if (!['open', 'all'].includes(show)) params.set('status', show);
+      if (selectedGoalId) params.set('goal_id', selectedGoalId);
+      const needle = searchInput.value.trim();
+      if (needle) params.set('q', needle);
+      const data = await (await apiFetch(`/tasks?${params}`)).json();
       if (current !== request || !container.isConnected) return;
       tasks = data.tasks || [];
+      taskTotal = data.total ?? tasks.length;
       statusEl.textContent = tasks.length ? '' : 'No tasks yet. Create a goal above to group tasks, or add one to a project below.';
       render();
     } catch (err) {
@@ -1034,7 +1975,21 @@ async function renderTasksView(container) {
     }
   }
 
-  showSel.addEventListener('change', render);
+  showSel.addEventListener('change', () => { taskLimit = 100; void loadTasks(); });
+  container.querySelector('[data-goal-more]')?.addEventListener('click', () => {
+    goalLimit += 100; void loadGoals();
+  });
+  container.querySelector('[data-task-more]')?.addEventListener('click', () => {
+    taskLimit += 100; void loadTasks();
+  });
+  let searchTimer = null;
+  searchInput.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      goalLimit = 100; taskLimit = 100;
+      void loadGoals(); void loadTasks();
+    }, 250);
+  });
   container.querySelector('[data-task-refresh]')?.addEventListener('click', loadTasks);
   container.querySelector('[data-goal-clear]')?.addEventListener('click', () => selectGoal(null));
   goalCreateForm.addEventListener('submit', async (event) => {
@@ -1093,7 +2048,7 @@ async function renderTasksView(container) {
 async function renderRunsHistory(container) {
   container.innerHTML = `
     <h3>Agent runs</h3>
-    <p class="settings-hint">Agent runs — filtered view of Runs. Agent runs only; the full run history lives in Runs.</p>
+    <p class="settings-hint">Agent activity only. The full history lives in Work › Activity.</p>
     <button type="button" class="btn-primary btn-sm" id="hubSeeAllRuns">See all runs</button>
     <div data-agent-runs role="region" aria-label="Agent runs"><p class="settings-hint">Loading agent runs…</p></div>`;
   container.querySelector('#hubSeeAllRuns')?.addEventListener('click', () => {
@@ -1127,19 +2082,35 @@ to block inside the chat stream. */
 function renderApprovalsView(container) {
   container.innerHTML = `
     <div class="sp-custom-section">
-      <h3 class="sp-section-title"><i class="fa-solid fa-shield-halved"></i> Approval policy</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Approval policy</h3>
       <p class="settings-hint">When an agent wants to use a gated tool, it pauses and asks
         you to approve inline in the run. Configure which tools need approval in
         Settings → Agents &amp; Safety.</p>
       <div class="sp-section-body" data-approval-policy><p class="settings-hint">Loading…</p></div>
     </div>
     <div class="sp-custom-section">
-      <h3 class="sp-section-title"><i class="fa-solid fa-bell"></i> Needs you</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-bell" aria-hidden="true"></i> Needs you</h3>
       <p class="settings-hint">Risky calls waiting for a decision. The run keeps working on
         independent tasks while these wait — approving here (or from a paired device)
         releases exactly one waiting call.</p>
       <div data-approval-tray><p class="settings-hint">Loading tray…</p></div>
-      <button class="btn-secondary btn-sm" data-tray-refresh><i class="fa-solid fa-rotate"></i> Refresh tray</button>
+      <button class="btn-secondary btn-sm" data-tray-refresh><i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh tray</button>
+    </div>
+    <div class="sp-custom-section">
+      <h3 class="sp-section-title"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Always allowed</h3>
+      <p class="settings-hint">Tools you chose "Always" for in the approval strip. Revoking returns the tool to asking. Denied-by-rule calls stay denied either way.</p>
+      <div data-always-list><p class="settings-hint">Loading…</p></div>
+    </div>
+    <div class="sp-custom-section">
+      <h3 class="sp-section-title"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Insights</h3>
+      <div data-insights><p class="settings-hint">Loading…</p></div>
+    </div>
+    <div class="sp-custom-section">
+      <h3 class="sp-section-title"><i class="fa-solid fa-users" aria-hidden="true"></i> Team lead report</h3>
+      <p class="settings-hint">One consolidated report for a team run: verdicts, findings, unmet goals.</p>
+      <label class="settings-hint">Team run id <input class="provider-key-input" data-lead-run-id></label>
+      <button class="btn-secondary btn-sm" data-lead-load>Load lead report</button>
+      <div data-lead-report></div>
     </div>`;
   const trayEl = container.querySelector('[data-approval-tray]');
   async function loadTray() {
@@ -1154,8 +2125,8 @@ function renderApprovalsView(container) {
         <div class="run-row" data-tray-id="${escapeHtml(t.id)}">
           <div class="run-main"><strong>${escapeHtml(t.tool)}</strong>
             <span class="settings-hint">${escapeHtml(t.args_preview || '')}</span></div>
-          <button class="btn-primary btn-sm" data-tray-decide="approve">Approve</button>
-          <button class="btn-secondary btn-sm" data-tray-decide="deny">Deny</button>
+          <button class="btn-primary btn-sm" data-tray-decide="approve" aria-label="Approve ${escapeHtml(t.tool)}">Approve</button>
+          <button class="btn-secondary btn-sm" data-tray-decide="deny" aria-label="Deny ${escapeHtml(t.tool)}">Deny</button>
         </div>`).join('');
       trayEl.querySelectorAll('[data-tray-id]').forEach((row) => {
         row.querySelectorAll('[data-tray-decide]').forEach((btn) => {
@@ -1180,9 +2151,86 @@ function renderApprovalsView(container) {
   import('../../shared/settings_store.js').then(({ getSetting }) => {
     const req = getSetting('requireApproval') || [];
     body.innerHTML = req.length
-      ? `<ul class="lib-risks">${req.map((t) => `<li><i class="fa-solid fa-check"></i> ${escapeHtml(t)}</li>`).join('')}</ul>`
+      ? `<ul class="lib-risks">${req.map((t) => `<li><i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t)}</li>`).join('')}</ul>`
       : '<p class="settings-hint">No tools require approval right now.</p>';
   }).catch(() => {
     body.innerHTML = '<p class="settings-hint">Could not load policy.</p>';
   });
+  loadAlwaysList(container);
+  loadInsights(container);
+  container.querySelector('[data-lead-load]')?.addEventListener('click', async () => {
+    const runId = container.querySelector('[data-lead-run-id]')?.value.trim();
+    const out = container.querySelector('[data-lead-report]');
+    if (!runId || !out) return;
+    try {
+      const r = await (await apiFetch(`/teams/pipeline/${encodeURIComponent(runId)}/lead-report`)).json();
+      out.innerHTML = `<p><strong>${escapeHtml(r.headline || '')}</strong></p>
+        <p class="settings-hint">Status ${escapeHtml(r.status || '')} · fix iterations ${r.fix_iterations}/${r.fix_bound}${Object.keys(r.verdicts || {}).length ? ` · verdicts: ${escapeHtml(Object.entries(r.verdicts).map(([k, v]) => `${k}: ${v}`).join(', '))}` : ''}</p>
+        ${(r.findings || []).map((f) => `<p class="settings-hint">${escapeHtml(f.severity || '')} ${escapeHtml(f.summary || '')} (${escapeHtml(f.reviewer_role || '')})</p>`).join('')}
+        ${(r.unmet_goals || []).length ? `<p class="settings-hint">Unmet goals: ${escapeHtml(r.unmet_goals.join('; '))}</p>` : ''}`;
+    } catch (err) {
+      out.innerHTML = `<p class="team-error">Could not load lead report: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  });
+}
+
+/** P3-72: stored always-allow choices with revoke. */
+async function loadAlwaysList(container) {
+  const el = container.querySelector('[data-always-list]');
+  if (!el) return;
+  try {
+    const data = await (await apiFetch('/permissions/tools')).json();
+    const stored = (data.tools || []).filter((t) => t.choice !== 'ask');
+    if (!stored.length) {
+      el.innerHTML = '<p class="settings-hint">No stored always-allow or always-deny choices.</p>';
+      return;
+    }
+    el.innerHTML = stored.map((t) => `
+      <div class="run-row" data-always-tool="${escapeHtml(t.tool)}">
+        <div class="run-main"><strong>${escapeHtml(t.tool)}</strong>
+          <span class="settings-hint">${escapeHtml(t.choice)}</span></div>
+        <button class="btn-secondary btn-sm" data-always-revoke aria-label="Revoke stored choice for ${escapeHtml(t.tool)}">Revoke</button>
+      </div>`).join('');
+    el.querySelectorAll('[data-always-revoke]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tool = btn.closest('[data-always-tool]')?.dataset.alwaysTool;
+        await apiFetch(`/permissions/tools/${encodeURIComponent(tool)}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ choice: 'ask' }),
+        });
+        showToast({ type: 'success', title: `${tool} will ask again.` });
+        await loadAlwaysList(container);
+      });
+    });
+  } catch (err) {
+    el.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
+}
+
+/** P3-72: repeated-task proposals, memory ranking, weekly recap. */
+async function loadInsights(container) {
+  const el = container.querySelector('[data-insights]');
+  if (!el) return;
+  try {
+    const [repeated, memory, recap] = await Promise.all([
+      apiFetch('/insights/repeated-tasks').then((r) => r.json()),
+      apiFetch('/insights/memory-effectiveness').then((r) => r.json()),
+      apiFetch('/insights/weekly-recap').then((r) => r.json()),
+    ]);
+    const proposals = (repeated.proposals || []).map((p) => `
+      <p><strong>${escapeHtml(p.name)}</strong> <span class="settings-hint">asked ${p.count} times — ${escapeHtml(p.proposal)}</span></p>`).join('')
+      || '<p class="settings-hint">No repeated task found yet (needs the same kind of ask at least 3 times).</p>';
+    const memories = (memory.memories || []).slice(0, 5).map((m) => `
+      <p class="settings-hint">${escapeHtml(m.content)} — ${escapeHtml(m.basis)}</p>`).join('')
+      || '<p class="settings-hint">No memories recorded yet.</p>';
+    el.innerHTML = `
+      <h4>Tasks you keep asking for</h4>${proposals}
+      <p class="settings-hint">${escapeHtml(repeated.note || '')}</p>
+      <h4>Memories that help most</h4>${memories}
+      ${(memory.memories || []).length > 5 ? `<p class="settings-hint">Showing the 5 memories that help most of ${(memory.memories || []).length}.</p>` : ''}
+      <h4>Your week</h4>
+      <p class="settings-hint">${recap.runs} run(s) · ${recap.tokens} tokens · $${Number(recap.cost_usd || 0).toFixed(2)} · ${recap.approvals_decided} approval(s) decided · ${recap.chats} chat(s), ${recap.messages} message(s)${recap.busiest_day ? ` · busiest day ${escapeHtml(recap.busiest_day.date)} (${recap.busiest_day.runs} runs)` : ''}${recap.top_model ? ` · top model ${escapeHtml(recap.top_model.model)}` : ''}</p>`;
+  } catch (err) {
+    el.innerHTML = `<p class="team-error">Could not load insights: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
 }

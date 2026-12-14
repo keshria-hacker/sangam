@@ -21,10 +21,12 @@ what was said. A WAV that is not PCM (or not a WAV at all) raises
 from __future__ import annotations
 
 import io
-import struct
 import wave
+from typing import TYPE_CHECKING
 
-import numpy as np
+if TYPE_CHECKING:  # lazy at runtime (P4-G7 cold start)
+    import numpy as np
+
 
 FRAME_MS = 20
 MIN_SPEECH_MS = 100
@@ -39,6 +41,9 @@ def decode_pcm_wav(data: bytes) -> tuple[np.ndarray, int]:
     Supports 8/16/24/32-bit PCM, mono or stereo (stereo is averaged to
     mono). Raises ValueError for anything that is not a readable PCM WAV.
     """
+    # P4-G7: numpy only serves VAD maths; importing it at module level
+    # taxed every cold start (~0.07 s).
+    import numpy as np
     if not data:
         raise ValueError("Empty audio: no WAV data to segment.")
     try:
@@ -85,6 +90,7 @@ def detect_voice_activity(
     frame_ms, threshold}`` where each segment is ``{start, end, duration}``
     in seconds. Pure silence yields ``segments: []``.
     """
+    import numpy as np
     samples, rate = decode_pcm_wav(data)
     duration_s = len(samples) / rate
     frame_len = max(1, int(rate * frame_ms / 1000))

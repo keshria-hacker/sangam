@@ -23,7 +23,6 @@ import uuid
 from typing import Any, AsyncIterator
 
 from .definitions import AgentSpec, TeamDefinition, get_team
-from .runner import TeamError
 from ..feature_flags import is_enabled
 
 # (user_id, run_id, agent_id) -> asyncio.Task for live specialist producers.

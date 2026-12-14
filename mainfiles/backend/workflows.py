@@ -49,7 +49,14 @@ Guarantees, all unit-tested:
   dead letter — the run row is kept, never deleted.
 * Idempotency: a run requested with an ``idempotency_key`` that
   already has a finished run for the same workflow returns that run
-  without re-executing.
+  without re-executing. Inside a run, every internal save step
+  (note/calendar/task/email draft/inbox notify/memory/file append)
+  carries a stable intent key derived from the logical run + step +
+  rendered payload (P15-AUTO-AGENT): a retry or a resume that re-runs
+  the step recognises the same intent and does not create it twice,
+  while a new run (or an edited step) is a new intent and creates
+  anew. External HTTP steps send that key as an ``Idempotency-Key``
+  header — dedupe there is the other server's choice, never claimed.
 * Replay: re-running a finished run with the same input creates a
   new run row linked via ``replay_of``.
 * Scheduling: ``next_run`` is computed with the existing automation
@@ -69,14 +76,40 @@ Guarantees, all unit-tested:
   left ``running`` as ``interrupted``; they resume from checkpoint.
 * Pause / cancel / redirect (D-WF-4, SG-0635): in-process flags
   (same pattern as media-job cancel, SG-0429) are checked between
-  nodes; a pause or cancel takes effect at the next node boundary
-  and keeps completed outputs. ``resume_workflow_row`` resumes a
+  nodes AND polled while a node runs (P12-AUTO-AGENT): a pause or
+  cancel interrupts a long Wait/HTTP/loop/agent step or a retry
+  backoff promptly instead of waiting for the node boundary. The
+  interrupted step stays ``pending`` (marked ``interrupted``; steps
+  that may already have applied a side effect say so) and re-runs on
+  resume; completed outputs are kept. Cancellation is cooperative —
+  a step that never yields to the event loop (pure CPU) or shields
+  itself from cancellation still finishes its current await. ``resume_workflow_row`` resumes a
   paused / awaiting_input / failed / interrupted run from its
   checkpoint — succeeded nodes are reused, never re-executed — and
   an ``input_patch`` redirects the remaining nodes' input.
 * Audit trail (D-WF-6, SG-0640): every lifecycle transition and
   human decision is recorded as a ``WorkflowRunEvent`` row (actor +
   timestamp); per-node outcomes live in ``node_results_json``.
+* P10-AUTO depth: ten more steps over Sangam's own surfaces
+  (data_transform, date_time, file_list/file_append, calendar_list,
+  note_search, email_list, email_draft — draft only, never sends —
+  task_create/task_list); per-step retry with exponential backoff
+  (``retry_delay_seconds`` base, delays + attempt errors recorded),
+  continue-on-error, and error branches (an edge may carry
+  ``on: "error"`` / ``on: "success"``; a failed step with an error
+  edge hands the rescue path ``{error, branch: "error"}`` and the
+  flow continues instead of dead-lettering). Node results carry
+  started/finished/duration for history inspection, and
+  ``plan_rerun_from_step`` re-runs one step plus its downstream.
+* P11-AUTO-AGENT reliability: a step timeout is a named failure
+  (never error "" finalizing as success); a flow that completed via
+  continue-on-error / error branches finalizes
+  ``succeeded_with_errors``; resume reuses branched/continued failure
+  checkpoints instead of re-applying their side effects; history
+  snapshots/errors scrub secret-named values; idempotency keys match
+  in-flight runs too; event fingerprints key on newest-id/set only
+  (reads/deletes/midnight do not fire); the Wait step also takes
+  ``until`` (ISO time, same 60s cap — longer waits use a schedule).
 * Summary (D-WF-8, SG-0645): ``run_summary`` derives
   completed/failed/skipped/awaiting_input/pending counts from the
   node results + definition, never stored separately.
@@ -84,16 +117,24 @@ Guarantees, all unit-tested:
 
 from __future__ import annotations
 
+import contextvars
+import hashlib
+
 import asyncio
 import json
 import json as _json
 
+from .http_client import async_client  # P9-PERF: shared SSL context
 from .jsonutil import loads_or
 import os
 import re
+import time as _time
 import uuid
 from datetime import datetime, UTC
+from pathlib import Path
 from typing import Any
+
+from sqlalchemy import select as _sa_select
 
 NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               # Batch 3 node library (engine unchanged: same validation,
@@ -103,7 +144,69 @@ NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               # Batch 12: human-in-the-loop pause node.
               "human_input",
               # Skills cluster (SG-0103): typed skill execution node.
-              "skill"}
+              "skill",
+              # P8-LIFE-1: rationale note node (records text, calls nothing).
+              "note",
+              # P9-AUTO: n8n-class builder library (ideas only, own code).
+              # Start / Decide / Data / Do / Send steps a beginner can
+              # place on the canvas; every one runs through this same
+              # engine (validation, timeouts, retries, dead letters).
+              "trigger", "switch", "merge", "split", "wait", "set_data",
+              "http_request", "notify", "calendar_create", "note_create",
+              "email", "diagram", "file_read", "file_write",
+              "knowledge_search", "image_generate", "voice_speak",
+              # P10-AUTO: depth over Sangam's own surfaces.
+              "data_transform", "date_time", "file_list", "file_append",
+              "calendar_list", "note_search", "email_list", "email_draft",
+              "task_create", "task_list",
+              # P13-AUTO-AGENT: reuse a saved workflow as one step.
+              "workflow",
+              # P17-EXTRACT: read one web page as clean structured
+              # content (read-only; SSRF-pinned, robots-respecting).
+              "web_extract"}
+
+# P9-AUTO trigger kinds (the Start step + workflow-level trigger).
+TRIGGER_KINDS = ("manual", "schedule", "webhook", "email", "calendar",
+                 "file", "chat", "form")
+EVENT_TRIGGER_KINDS = ("email", "calendar", "file", "chat")
+NOTIFY_CHANNELS = ("inbox", "gotify", "ntfy", "webhook")
+HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+MAX_NODES = 100
+MAX_WAIT_SECONDS = 60
+# P13-STRESS: one rendered template / one loop's total output may not
+# amplify a small definition into unbounded memory + history JSON.
+# Generous vs established shapes (200k-item loops render ~2M chars).
+MAX_RENDER_CHARS = 8_000_000
+MAX_LOOP_OUTPUT_CHARS = 16_000_000
+# P10-AUTO step vocabularies (plain names, validated at save time).
+DATA_TRANSFORM_OPS = ("filter", "sort", "dedupe", "pick", "pluck",
+                      "aggregate", "limit", "reverse")
+AGGREGATE_FNS = ("sum", "avg", "min", "max", "count")
+DATE_TIME_OPS = ("now", "add", "format")
+TASK_PRIORITIES = ("low", "medium", "high")
+EDGE_ON = ("success", "error")
+
+
+def validate_workflow_trigger(trigger: Any) -> str | None:
+    """Workflow-level trigger: manual | schedule expr | event:<kind>.
+
+    Webhook and form are always available per workflow (token URL /
+    app form), so they need no trigger value of their own.
+    """
+    if not isinstance(trigger, str) or not trigger.strip():
+        return "Trigger must be manual, a schedule, or event:<kind>."
+    value = trigger.strip()
+    if value == "manual":
+        return None
+    if value.startswith("event:"):
+        kind = value[len("event:"):]
+        if kind in EVENT_TRIGGER_KINDS:
+            return None
+        return (f"Unknown event trigger: {kind}. Use one of: "
+                + ", ".join(f"event:{k}" for k in EVENT_TRIGGER_KINDS))
+    from .automations import validate_automation
+
+    return validate_automation(value, "agent")
 
 
 class HumanInputNeeded(Exception):
@@ -145,7 +248,7 @@ def _coerce_skill_output(node_id: str, value: Any, output_type: str) -> Any:
                     f"skill node {node_id}: output {text!r} is not an integer") from exc
             if not as_float.is_integer():
                 raise WorkflowError(
-                    f"skill node {node_id}: output {text!r} is not an integer")
+                    f"skill node {node_id}: output {text!r} is not an integer") from None
             return int(as_float)
     if output_type == "number":
         try:
@@ -177,17 +280,35 @@ def _coerce_skill_output(node_id: str, value: Any, output_type: str) -> Any:
 # excluded from workflows by design — a non-interactive run must never
 # silently write files or run shell commands.
 TOOL_NODE_TOOLS = {"web_search", "code_map"}
-CONDITION_OPS = {"==", "!=", ">", "<", ">=", "<=", "contains"}
+CONDITION_OPS = {"==", "!=", ">", "<", ">=", "<=", "contains",
+                 "not_contains", "starts_with", "ends_with",
+                 "is_empty", "is_not_empty"}
 SAFE_BUILTINS = {"len": len, "str": str, "int": int, "float": float,
                  "abs": abs, "min": min, "max": max, "sorted": sorted}
 DEFAULT_TIMEOUT_SECONDS = 30
-MAX_RETRIES = 2
+MAX_RETRIES = 5  # P10-AUTO: was 2; backoff keeps this bounded
 
 _TEMPLATE_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}")
 
 
 class WorkflowError(ValueError):
     """Validation or execution failure; message is safe to return."""
+
+
+def _expanded(definition: dict) -> dict:
+    """Flatten subgraph instances (P7-15) for the flat engine.
+
+    A definition without subgraph nodes passes through untouched, so
+    every pre-canvas definition behaves exactly as before.
+    """
+    from .graph_canvas import GraphCanvasError, expand_definition, has_subgraphs
+
+    if not has_subgraphs(definition):
+        return definition
+    try:
+        return expand_definition(definition)
+    except GraphCanvasError as exc:
+        raise WorkflowError(str(exc)) from exc
 
 
 def validate_definition(definition: dict) -> list[str]:
@@ -199,12 +320,27 @@ def validate_definition(definition: dict) -> list[str]:
     """
     if not isinstance(definition, dict):
         raise WorkflowError("definition must be an object")
+    definition = _expanded(definition)
     nodes = definition.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise WorkflowError("definition.nodes must be a non-empty list")
+    if len(nodes) > MAX_NODES:
+        raise WorkflowError(f"a workflow may have at most {MAX_NODES} steps")
+    settings_block = definition.get("settings")
+    if settings_block is not None:
+        if not isinstance(settings_block, dict):
+            raise WorkflowError("definition.settings must be an object")
+        cap = settings_block.get("max_runs_per_day")
+        if cap is not None and (not isinstance(cap, int)
+                                or isinstance(cap, bool)
+                                or not 1 <= cap <= 10_000):
+            raise WorkflowError(
+                "settings.max_runs_per_day must be an integer 1..10000")
     edges = definition.get("edges", [])
     if not isinstance(edges, list):
         raise WorkflowError("definition.edges must be a list")
+    if len(edges) > 5_000:
+        raise WorkflowError("a workflow may have at most 5000 wires")
     seen: set[str] = set()
     by_id: dict[str, dict] = {}
     for node in nodes:
@@ -218,11 +354,27 @@ def validate_definition(definition: dict) -> list[str]:
         if not isinstance(config, dict):
             raise WorkflowError(f"node {node['id']}: config must be an object")
         retries = node.get("retries", 0)
-        if not isinstance(retries, int) or not 0 <= retries <= MAX_RETRIES:
+        if not isinstance(retries, int) or isinstance(retries, bool) \
+                or not 0 <= retries <= MAX_RETRIES:
             raise WorkflowError(f"node {node['id']}: retries must be 0..{MAX_RETRIES}")
+        retry_delay = node.get("retry_delay_seconds")
+        if retry_delay is not None and (
+                not isinstance(retry_delay, (int, float))
+                or isinstance(retry_delay, bool)
+                or not 0 <= retry_delay <= 60):
+            raise WorkflowError(
+                f"node {node['id']}: retry_delay_seconds must be 0..60 "
+                "(the first wait; each retry waits twice as long)")
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
-        if not isinstance(timeout, (int, float)) or not 1 <= timeout <= 300:
+        if not isinstance(timeout, (int, float)) \
+                or isinstance(timeout, bool) or not 1 <= timeout <= 300:
             raise WorkflowError(f"node {node['id']}: timeout_seconds must be 1..300")
+        # P9-AUTO: what happens when this step fails after retries.
+        if node.get("on_error", "stop") not in ("stop", "continue", "branch"):
+            raise WorkflowError(
+                f"node {node['id']}: on_error must be 'stop', 'continue' "
+                "or 'branch' (branch: run the steps wired with "
+                "on='error' and keep the flow going)")
         if node["type"] == "transform" and (
             not isinstance(config.get("op"), str) or config["op"] not in TRANSFORM_OPS
         ):
@@ -239,6 +391,10 @@ def validate_definition(definition: dict) -> list[str]:
             raise WorkflowError(f"edge references unknown node: {edge}")
         if edge["from"] == edge["to"]:
             raise WorkflowError(f"self-edge on node {edge['from']}")
+        if edge.get("on") is not None and edge["on"] not in EDGE_ON:
+            raise WorkflowError(
+                "edge 'on' must be 'success' or 'error' "
+                "(leave it out for a normal wire)")
         outgoing[edge["from"]].append(edge["to"])
         indegree[edge["to"]] += 1
     # Kahn's algorithm; leftover indegree > 0 means a cycle.
@@ -274,13 +430,74 @@ def render_template(template: str, run_input: dict, node_outputs: dict,
     ``{{item}}`` / ``{{item_index}}``).
     """
     context = {"input": run_input, "nodes": node_outputs, **(extra or {})}
+    rendered_chars = [0]
 
     def _replace(match: re.Match) -> str:
         value = _lookup(match.group(1), context)
-        if isinstance(value, (dict, list)):
-            return json.dumps(value)
-        return str(value) if value is not None else ""
+        text = (json.dumps(value) if isinstance(value, (dict, list))
+                else str(value) if value is not None else "")
+        rendered_chars[0] += len(text)
+        if rendered_chars[0] > MAX_RENDER_CHARS:
+            # P13-STRESS: repeated placeholders over one large output
+            # amplified without bound; refuse before building it all.
+            raise WorkflowError(
+                f"rendered text is too large (over "
+                f"{MAX_RENDER_CHARS:,} characters) — split the step "
+                "or pass less data between steps")
+        return text
+
+    # Only placeholder expansion is capped: literal template text is
+    # already bounded by the definition the author sent (a 2M-item
+    # loop's items JSON is legitimately ~15M chars — P12 pause test).
     return _TEMPLATE_RE.sub(_replace, template or "")
+
+
+def _unresolved_template_refs(node: dict, run_input: dict,
+                              node_outputs: dict) -> list[str]:
+    """Template refs in a step that resolve to nothing (P13).
+
+    ``{{input.typo}}`` / ``{{nodes.ghost}}`` render as "" — sometimes
+    intended, often a typo, and previously invisible in run history
+    (the step "succeeded" with empty text and debugging meant
+    guessing). The step still runs; its history record now names the
+    missing references. A present-but-empty value is the user's data
+    and is NOT flagged. Loop ``{{item}}``/``{{item_index}}`` are
+    supplied per iteration, never flagged.
+    """
+    # Walk config strings (never json.dumps the whole config: a loop
+    # step's items can be megabytes of data, and scanning it would
+    # delay the step itself). Very long strings are data, not
+    # templates, and are skipped.
+    texts: list[str] = []
+
+    def _collect(value: Any) -> None:
+        if isinstance(value, str):
+            if len(value) <= 20_000:
+                texts.append(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                _collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                _collect(item)
+
+    _collect(node.get("config") or {})
+    if node.get("run_if") is not None:
+        texts.append(str(node["run_if"]))
+    blob = " ".join(texts)
+    context = {"input": run_input or {}, "nodes": node_outputs or {}}
+    unresolved: list[str] = []
+    for ref in sorted(set(_TEMPLATE_RE.findall(blob))):
+        if ref.split(".")[0] in ("item", "item_index"):
+            continue
+        cur: Any = context
+        for part in ref.split("."):
+            if isinstance(cur, dict) and part in cur:
+                cur = cur[part]
+            else:
+                unresolved.append(ref)
+                break
+    return unresolved
 
 
 def _validate_new_node(node: dict) -> None:
@@ -299,8 +516,17 @@ def _validate_new_node(node: dict) -> None:
             raise WorkflowError(f"node {nid}: condition op must be one of {sorted(CONDITION_OPS)}")
         if "left" not in config or "right" not in config:
             raise WorkflowError(f"node {nid}: condition needs left and right")
-    if ntype == "loop" and (not config.get("items") or not config.get("item_template")):
-        raise WorkflowError(f"node {nid}: loop needs items and item_template")
+    if ntype == "loop":
+        if not config.get("items") or not config.get("item_template"):
+            raise WorkflowError(f"node {nid}: loop needs items and item_template")
+        # Default stays generous: long loops are an established shape
+        # (they yield to the event loop); max_items is the author's
+        # own tighter guard when they want one.
+        max_items = config.get("max_items", 2_000_000)
+        if not isinstance(max_items, int) or isinstance(max_items, bool) \
+                or not 1 <= max_items <= 5_000_000:
+            raise WorkflowError(
+                f"node {nid}: loop max_items must be 1..5000000")
     if ntype == "crawl":
         if not config.get("url"):
             raise WorkflowError(f"node {nid}: crawl needs config.url")
@@ -313,8 +539,40 @@ def _validate_new_node(node: dict) -> None:
             raise WorkflowError(f"node {nid}: crawl max_pages must be 1..20")
         if not 0 <= max_depth <= 2:
             raise WorkflowError(f"node {nid}: crawl max_depth must be 0..2")
+    if ntype == "web_extract" and not str(config.get("url") or "").strip():
+        raise WorkflowError(f"node {nid}: web_extract needs config.url")
     if ntype == "extract" and not (config.get("pattern") or config.get("json_path")):
         raise WorkflowError(f"node {nid}: extract needs pattern or json_path")
+    if ntype == "workflow":
+        # P13-AUTO-AGENT sub-workflow reuse: the child is resolved at
+        # run time (owner-scoped, must be enabled); validation covers
+        # the shape so a step with no target cannot be saved.
+        if not isinstance(config.get("workflow_id"), str) \
+                or not config["workflow_id"].strip():
+            raise WorkflowError(
+                f"node {nid}: workflow needs config.workflow_id "
+                "(a saved workflow to run as this step)")
+        if config.get("input") is not None \
+                and not isinstance(config["input"], dict):
+            raise WorkflowError(
+                f"node {nid}: workflow input must be an object of "
+                "name -> value/template")
+    if ntype == "extract" and config.get("pattern"):
+        from .resource_limits import USER_REGEX_MAX_PATTERN_CHARS  # noqa: PLC0415 — lazy: leaf bound
+
+        pattern = config["pattern"]
+        if not isinstance(pattern, str) \
+                or len(pattern) > USER_REGEX_MAX_PATTERN_CHARS:
+            raise WorkflowError(
+                f"node {nid}: extract pattern must be at most "
+                f"{USER_REGEX_MAX_PATTERN_CHARS} characters")
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise WorkflowError(
+                f"node {nid}: extract pattern is invalid: {exc}") from exc
+    if ntype == "note" and not str(config.get("text") or "").strip():
+        raise WorkflowError(f"node {nid}: note needs config.text (why this step exists)")
     if ntype == "human_input" and not config.get("prompt"):
         raise WorkflowError(f"node {nid}: human_input needs config.prompt")
     if ntype == "skill":
@@ -331,10 +589,202 @@ def _validate_new_node(node: dict) -> None:
         if output_type not in SKILL_OUTPUT_TYPES:
             raise WorkflowError(
                 f"node {nid}: skill output_type must be one of {sorted(SKILL_OUTPUT_TYPES)}")
+    # --- P9-AUTO builder library ---
+    if ntype == "trigger" and config.get("kind", "manual") not in TRIGGER_KINDS:
+        raise WorkflowError(
+            f"node {nid}: trigger kind must be one of {list(TRIGGER_KINDS)}")
+    if ntype == "set_data" and not isinstance(config.get("fields"), dict):
+        raise WorkflowError(f"node {nid}: set_data needs config.fields (an object)")
+    if ntype == "switch":
+        if "value" not in config or not isinstance(config.get("cases"), list) \
+                or not config["cases"]:
+            raise WorkflowError(f"node {nid}: switch needs value and a non-empty cases list")
+        for case in config["cases"]:
+            if not isinstance(case, dict) or "equals" not in case \
+                    or not str(case.get("label") or "").strip():
+                raise WorkflowError(
+                    f"node {nid}: each switch case needs equals and a label")
+    if ntype == "split" and not (config.get("source") or config.get("items")):
+        raise WorkflowError(f"node {nid}: split needs source or items")
+    if ntype == "wait":
+        until = config.get("until")
+        if until is not None and str(until).strip():
+            # P11-AUTO-AGENT wait-until: an ISO time (template allowed,
+            # resolved at run time). A literal that does not parse is
+            # refused at save time, not discovered mid-run.
+            if "{{" not in str(until) and _parse_wait_until(str(until)) is None:
+                raise WorkflowError(
+                    f"node {nid}: wait until must be an ISO time like "
+                    "2026-12-13T09:30:00+05:30 (or use seconds)")
+        else:
+            try:
+                seconds = float(config.get("seconds", 0))
+            except (TypeError, ValueError) as exc:
+                raise WorkflowError(f"node {nid}: wait seconds must be a number") from exc
+            if isinstance(config.get("seconds"), bool) \
+                    or not 0 <= seconds <= MAX_WAIT_SECONDS:
+                raise WorkflowError(
+                    f"node {nid}: wait seconds must be 0..{MAX_WAIT_SECONDS}")
+    if ntype == "http_request":
+        if config.get("method", "GET") not in HTTP_METHODS:
+            raise WorkflowError(
+                f"node {nid}: http_request method must be one of {list(HTTP_METHODS)}")
+        if not str(config.get("url") or "").strip():
+            raise WorkflowError(f"node {nid}: http_request needs config.url")
+        if "headers" in config and not isinstance(config["headers"], dict):
+            raise WorkflowError(f"node {nid}: http_request headers must be an object")
+    if ntype == "notify":
+        if config.get("channel", "inbox") not in NOTIFY_CHANNELS:
+            raise WorkflowError(
+                f"node {nid}: notify channel must be one of {list(NOTIFY_CHANNELS)}")
+        if config.get("channel") in ("ntfy", "webhook") \
+                and not str(config.get("url") or "").strip():
+            raise WorkflowError(
+                f"node {nid}: notify channel {config['channel']} needs config.url")
+        if not (config.get("title") or config.get("message")):
+            raise WorkflowError(f"node {nid}: notify needs a title or message")
+    if ntype == "calendar_create" and not (
+            config.get("title") and config.get("starts_at")):
+        raise WorkflowError(
+            f"node {nid}: calendar_create needs title and starts_at")
+    if ntype == "note_create" and not (config.get("title") or config.get("body")):
+        raise WorkflowError(f"node {nid}: note_create needs a title or body")
+    if ntype == "email":
+        if not (config.get("to") and config.get("subject")):
+            raise WorkflowError(f"node {nid}: email needs to and subject")
+        mode = config.get("mode", "draft")
+        if mode not in ("draft", "send"):
+            raise WorkflowError(f"node {nid}: email mode must be draft or send")
+        # Sending is the automation the user built — their instruction —
+        # but it must be an explicit, separate confirmation in the step,
+        # never the accidental default.
+        if mode == "send" and config.get("confirm_send") is not True:
+            raise WorkflowError(
+                f"node {nid}: email mode 'send' needs confirm_send: true "
+                "(or keep mode 'draft' and send it yourself)")
+    if ntype == "diagram" and not str(config.get("source") or "").strip():
+        raise WorkflowError(f"node {nid}: diagram needs config.source")
+    if ntype in ("file_read", "file_write") \
+            and not str(config.get("path") or "").strip():
+        raise WorkflowError(f"node {nid}: {ntype} needs config.path")
+    if ntype == "knowledge_search" and not str(config.get("query") or "").strip():
+        raise WorkflowError(f"node {nid}: knowledge_search needs config.query")
+    if ntype == "image_generate" and not str(config.get("prompt") or "").strip():
+        raise WorkflowError(f"node {nid}: image_generate needs config.prompt")
+    if ntype == "voice_speak" and not str(config.get("text") or "").strip():
+        raise WorkflowError(f"node {nid}: voice_speak needs config.text")
+    # --- P10-AUTO depth steps ---
+    if ntype == "data_transform":
+        if config.get("op") not in DATA_TRANSFORM_OPS:
+            raise WorkflowError(
+                f"node {nid}: data_transform op must be one of "
+                f"{list(DATA_TRANSFORM_OPS)}")
+        if config["op"] in ("filter", "sort", "pluck") \
+                and not str(config.get("field") or "").strip() \
+                and config["op"] != "sort":
+            raise WorkflowError(
+                f"node {nid}: data_transform {config['op']} needs a field")
+        if config["op"] == "filter" and config.get("compare", "==") \
+                not in CONDITION_OPS:
+            raise WorkflowError(
+                f"node {nid}: data_transform compare must be one of "
+                f"{sorted(CONDITION_OPS)}")
+        if config["op"] == "pick" and not (
+                isinstance(config.get("fields"), list) and config["fields"]):
+            raise WorkflowError(
+                f"node {nid}: data_transform pick needs fields (a list)")
+        if config["op"] == "aggregate" and config.get("fn", "count") \
+                not in AGGREGATE_FNS:
+            raise WorkflowError(
+                f"node {nid}: data_transform fn must be one of "
+                f"{list(AGGREGATE_FNS)}")
+        if config["op"] == "limit":
+            limit = config.get("limit", 10)
+            if not isinstance(limit, int) or isinstance(limit, bool) \
+                    or not 0 <= limit <= 10_000:
+                raise WorkflowError(
+                    f"node {nid}: data_transform limit must be 0..10000")
+    if ntype == "date_time":
+        if config.get("op", "now") not in DATE_TIME_OPS:
+            raise WorkflowError(
+                f"node {nid}: date_time op must be one of {list(DATE_TIME_OPS)}")
+        for key in ("days", "hours", "minutes"):
+            value = config.get(key, 0)
+            if not isinstance(value, (int, float)) \
+                    or isinstance(value, bool) or not -3660 <= value <= 3660:
+                raise WorkflowError(
+                    f"node {nid}: date_time {key} must be a number "
+                    "between -3660 and 3660")
+    if ntype == "file_list":
+        limit = config.get("limit", 100)
+        if not isinstance(limit, int) or isinstance(limit, bool) \
+                or not 1 <= limit <= 500:
+            raise WorkflowError(f"node {nid}: file_list limit must be 1..500")
+    if ntype == "file_append" and not str(config.get("path") or "").strip():
+        raise WorkflowError(f"node {nid}: file_append needs config.path")
+    if ntype == "calendar_list":
+        days = config.get("days_ahead", 7)
+        limit = config.get("limit", 20)
+        if not isinstance(days, int) or isinstance(days, bool) \
+                or not 0 <= days <= 3650:
+            raise WorkflowError(
+                f"node {nid}: calendar_list days_ahead must be 0..3650")
+        if not isinstance(limit, int) or isinstance(limit, bool) \
+                or not 1 <= limit <= 100:
+            raise WorkflowError(f"node {nid}: calendar_list limit must be 1..100")
+    if ntype in ("note_search", "email_list", "task_list"):
+        limit = config.get("limit", 20)
+        if not isinstance(limit, int) or isinstance(limit, bool) \
+                or not 1 <= limit <= 100:
+            raise WorkflowError(f"node {nid}: {ntype} limit must be 1..100")
+    if ntype == "email_draft":
+        if not (config.get("to") and config.get("subject")):
+            raise WorkflowError(f"node {nid}: email_draft needs to and subject")
+        if config.get("mode") not in (None, "draft"):
+            raise WorkflowError(
+                f"node {nid}: email_draft never sends — it only writes "
+                "a draft you review and send yourself")
+    if ntype == "task_create":
+        if not str(config.get("title") or "").strip():
+            raise WorkflowError(f"node {nid}: task_create needs a title")
+        if config.get("priority", "medium") not in TASK_PRIORITIES:
+            raise WorkflowError(
+                f"node {nid}: task_create priority must be one of "
+                f"{list(TASK_PRIORITIES)}")
+    if ntype == "llm" and config.get("output_format", "text") not in ("text", "json"):
+        raise WorkflowError(f"node {nid}: llm output_format must be text or json")
 
 
 def _truthy(text: str) -> bool:
     return text.strip().lower() not in ("", "false", "0", "no", "none", "null")
+
+
+def _parse_wait_until(text: str):
+    """ISO datetime for wait-until, or None. Naive means UTC."""
+    try:
+        parsed = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _error_text(exc: BaseException, *, node_id: str | None = None,
+                timeout: float | None = None) -> str:
+    """Honest, non-empty, secret-scrubbed error text for history.
+
+    P11-AUTO-AGENT: ``str(asyncio.TimeoutError())`` is "" — a timed-out
+    step recorded error "" and the run finalized as succeeded. A
+    timeout now names the step and its limit; any other empty-message
+    exception names its type. Secret-bearing text (a URL query token,
+    an Authorization echo) is scrubbed before it is persisted.
+    """
+    if isinstance(exc, TimeoutError):
+        where = f"Step '{node_id}' " if node_id else "Step "
+        limit = f" after {timeout:g}s" if timeout else ""
+        text = f"{where}timed out{limit}."
+    else:
+        text = str(exc).strip() or f"{type(exc).__name__} (no message)"
+    return _scrub_secret_text(text)[0][:500]
 
 
 # --- Cross-workspace run controls (D-WF-4, SG-0635) -----------------------
@@ -380,6 +830,358 @@ def clear_workflow_run_controls(run_id: str) -> None:
     _clear_workflow_run_cancel(run_id)
 
 
+def workflow_run_stop_probe(run_id: str):
+    """Non-consuming pause/cancel probe for one run (P12-AUTO-AGENT).
+
+    ``execute_definition`` polls this while a step runs; unlike the
+    boundary ``should_stop`` it never clears the flag, so a stop that
+    lands just as a step completes is still honoured at the next
+    boundary. Cancel wins over pause. The executor clears the flags
+    when the run settles.
+    """
+    def probe() -> str | None:
+        if run_id in _CANCELLED_WORKFLOW_RUNS:
+            return "cancel"
+        if run_id in _PAUSED_WORKFLOW_RUNS:
+            return "pause"
+        return None
+
+    return probe
+
+
+# How often a running step is checked for a pause/cancel request.
+# 50 ms keeps the stop feeling instant without busy-polling; the check
+# itself is two set lookups.
+STOP_POLL_SECONDS = 0.05
+
+# Step types whose effect may already have landed before a stop
+# interrupts them (a draft saved, a webhook sent, model budget spent).
+# Their interrupted history record says so plainly, because resume
+# re-runs the step and the effect may happen twice. Read-only steps
+# (http_fetch, crawl, lists/searches, the tool node's read-only
+# allowlist) and pure transforms are not listed.
+MAY_HAVE_APPLIED_NODE_TYPES = frozenset({
+    "memory_save", "llm", "agent", "skill", "http_request", "notify",
+    "calendar_create", "note_create", "email", "file_write",
+    "image_generate", "voice_speak", "file_append", "email_draft",
+    "task_create", "workflow",
+})
+
+# P15-AUTO-AGENT bounded idempotency: step types whose effect Sangam
+# itself controls, so a retry/resume of the same intent is recognised
+# and NOT applied twice. The intent key is a hash of (logical-run
+# scope, step id, type, rendered payload): the same run retrying or
+# resuming derives the same key; a new run, a replay, a re-run-from-
+# step, or an edited step (different rendered payload) derives a new
+# one and creates anew, exactly as the author asked. Internal rows
+# use the key as (part of) their primary key / existing dedup column,
+# so no new table is needed. What stays honestly unpreventable:
+# llm/agent/skill/image/voice spend, Gotify pushes, and any external
+# server that ignores the Idempotency-Key header http_request/notify
+# now send.
+INTENT_DEDUPED_NODE_TYPES = frozenset({
+    "memory_save", "calendar_create", "note_create", "email",
+    "file_write", "file_append", "email_draft", "task_create",
+    "workflow",
+})
+
+# The logical-run scope for intent keys. A contextvar (not a _run_node
+# parameter) so the step signature every wrapper/monkeypatch already
+# uses is unchanged, and parallel runs in one process never share a
+# scope. execute_definition sets it; a direct _run_node call (Test
+# this step) has no scope and keeps the old random-id behaviour —
+# each explicit test is a new intent.
+_INTENT_SCOPE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "sangam_workflow_intent_scope", default=None)
+
+# A resumed run row carries its inherited scope in the existing
+# idempotency_key column under this prefix: resume is the same
+# logical operation, so its steps must derive the original run's
+# intent keys. Replay / re-run-from-step rows get no such key — they
+# are explicit new executions with their own scope (their run id).
+_RESUME_SCOPE_PREFIX = "sangam-resume-scope:"
+
+
+def intent_scope_for_run(run: Any) -> str:
+    """The intent scope a run row executes under (P15-AUTO-AGENT)."""
+    key = str(getattr(run, "idempotency_key", "") or "")
+    if key.startswith(_RESUME_SCOPE_PREFIX):
+        inherited = key[len(_RESUME_SCOPE_PREFIX):].strip()
+        if inherited:
+            return inherited
+    return str(run.id)
+
+
+def _intent_key(node: dict, payload: Any) -> str | None:
+    """Stable intent key for one step effect, or None without a scope.
+
+    ``payload`` is the rendered effect (title/body/recipients/…), so
+    editing the step or redirecting the input before resume is a new
+    intent, while an unchanged retry/resume is the same one.
+    """
+    scope = _INTENT_SCOPE.get()
+    if not scope:
+        return None
+    material = json.dumps(
+        {"scope": scope, "node": node.get("id"),
+         "type": node.get("type"), "payload": payload},
+        sort_keys=True, default=str)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _retry_history_note(node: dict) -> str | None:
+    """Plain history note for a retried may-have-applied step.
+
+    P14 labelled every such retry "may now exist twice". P15 prevents
+    the duplicate where Sangam controls the surface, sends a stable
+    Idempotency-Key where the other side decides, and keeps the
+    honest warning only where exactly-once is impossible here.
+    """
+    ntype = node["type"]
+    if ntype not in MAY_HAVE_APPLIED_NODE_TYPES:
+        return None
+    config = node.get("config") or {}
+    if ntype in INTENT_DEDUPED_NODE_TYPES or (
+            ntype == "notify"
+            and config.get("channel", "inbox") == "inbox"):
+        return ("This step was retried after a failure. Sangam checks "
+                "for the same save before creating, so a retry does "
+                "not make a duplicate.")
+    if ntype == "http_request" or (
+            ntype == "notify"
+            and config.get("channel") in ("ntfy", "webhook")):
+        return ("This step was retried after a failure. Sangam sent "
+                "the same Idempotency-Key on every attempt, so the "
+                "other side can recognise the retry — whether it "
+                "does is up to that server.")
+    return ("This step was retried after a failure. An earlier "
+            "attempt may already have done something (like saving "
+            "or sending), so that may now exist twice.")
+
+
+async def _existing_or_commit(db: Any, row: Any, model: Any,
+                              row_id: str, user_id: str | None):
+    """Commit ``row``, or return the identical-intent row already there.
+
+    Returns (row, deduplicated). The pre-check in each handler covers
+    the ordinary retry; this covers the race where two attempts of
+    the same intent commit at once — the deterministic primary key
+    makes the second commit fail, and it then reads the winner.
+    A row owned by someone else is never returned or touched.
+    """
+    db.add(row)
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        existing = await db.get(model, row_id)
+        if existing is not None and existing.user_id == user_id:
+            return existing, True
+        raise
+    await db.refresh(row)
+    return row, False
+
+
+async def _draft_for_intent(  # noqa: PLR0913,PLR0917 — identity + rendered draft fields
+        db: Any, node: dict, user_id: str,
+        to_list: list, subject: str, body: str,
+        mode: str):
+    """The email draft for one step intent (P15-AUTO-AGENT).
+
+    Returns (draft, deduplicated, account). A retry/resume finds the
+    draft it already saved; if that draft was already sent, the
+    caller must not send again. An unsent draft from an interrupted
+    send-mode step is completed by the caller, not duplicated.
+    Draft-only steps never send — there is no send path here at all.
+    """
+    from .email_inbox import EmailAccount, EmailDraft
+
+    account = (await db.execute(
+        _sa_select(EmailAccount).where(EmailAccount.user_id == user_id)
+    )).scalars().first()
+    key = _intent_key(node, {"user_id": user_id, "to": to_list,
+                             "subject": subject, "body": body,
+                             "mode": mode})
+    if key:
+        draft = await db.get(EmailDraft, key[:12])
+        if draft is not None and draft.user_id == user_id:
+            return draft, True, account
+        draft = EmailDraft(
+            id=key[:12], user_id=user_id,
+            to_json=json.dumps(to_list), subject=subject, body=body,
+            source="automation", status="draft")
+        if account is not None:
+            draft.account_id = account.id
+        draft, deduplicated = await _existing_or_commit(
+            db, draft, EmailDraft, key[:12], user_id)
+        return draft, deduplicated, account
+    draft = EmailDraft(
+        user_id=user_id, to_json=json.dumps(to_list), subject=subject,
+        body=body, source="automation", status="draft")
+    if account is not None:
+        draft.account_id = account.id
+    db.add(draft)
+    await db.commit()
+    await db.refresh(draft)
+    return draft, False, account
+
+
+def _append_once(path: Any, content: str, key: str | None,
+                 display_path: str) -> dict:
+    """Append ``content`` once per intent (P15-AUTO-AGENT).
+
+    Appending has no primary key to lean on, so a tiny ledger record
+    per intent lives in ``<workspace>/.sangam-intents/`` (hash + sizes
+    only, never the content; records older than 30 days are pruned).
+    The record is written ``pending`` with the file size before the
+    append, then ``done`` after it. A retry/resume that finds
+    ``done`` appends nothing; one that finds ``pending`` (a crash or
+    stop mid-append) checks the bytes: a completed append is
+    recognised, a partial append is finished with only the missing
+    remainder, and a file that changed some other way in between is
+    appended to honestly with a note — never silently guessed.
+    Without an intent key (Test this step) it appends as before.
+    """
+    from .config import settings
+
+    encoded = content.encode("utf-8")
+    if not key:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(content)
+        return {"path": display_path, "bytes": len(encoded),
+                "size": path.stat().st_size}
+    root = Path(settings.WORKSPACE_ROOT).resolve()
+    ledger_dir = root / ".sangam-intents"
+    ledger_dir.mkdir(parents=True, exist_ok=True)
+    # Bounded housekeeping: intent records only need to outlive a
+    # run's retries/resume window.
+    try:
+        cutoff = _time.time() - 30 * 24 * 3600
+        for stale in list(ledger_dir.glob("*.json"))[:1000]:
+            if stale.stat().st_mtime < cutoff:
+                stale.unlink(missing_ok=True)
+    except OSError:
+        pass  # housekeeping never blocks the append
+    record_path = ledger_dir / f"{key}.json"
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = None
+    rel = path.relative_to(root).as_posix() \
+        if root in path.parents or path.parent == root else str(path)
+    if isinstance(record, dict) and record.get("path") == rel:
+        size_now = path.stat().st_size if path.is_file() else 0
+        if record.get("state") == "done":
+            return {"path": display_path, "bytes": len(encoded),
+                    "size": size_now, "deduplicated": True}
+        if record.get("state") == "pending":
+            size_before = int(record.get("size_before") or 0)
+            landed = size_now - size_before
+            if 0 <= landed <= len(encoded) and path.is_file():
+                with path.open("rb") as handle:
+                    handle.seek(size_before)
+                    tail = handle.read(landed)
+                if tail == encoded[:landed]:
+                    if landed < len(encoded):
+                        with path.open("ab") as handle:
+                            handle.write(encoded[landed:])
+                    _write_intent_record(record_path, record, "done")
+                    return {"path": display_path, "bytes": len(encoded),
+                            "size": path.stat().st_size,
+                            "deduplicated": True}
+            # The file changed some other way since the interrupted
+            # append: append and say so, rather than guess.
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(content)
+            _write_intent_record(record_path, record, "done")
+            return {"path": display_path, "bytes": len(encoded),
+                    "size": path.stat().st_size,
+                    "note": "The file changed since an interrupted "
+                            "append, so this text was appended again; "
+                            "check the file for a duplicate."}
+    record = {"path": rel, "state": "pending",
+              "size_before": path.stat().st_size if path.is_file() else 0,
+              "content_sha256": hashlib.sha256(encoded).hexdigest()}
+    _write_intent_record(record_path, record, "pending")
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(content)
+    _write_intent_record(record_path, record, "done")
+    return {"path": display_path, "bytes": len(encoded),
+            "size": path.stat().st_size}
+
+
+def _write_intent_record(record_path: Any, record: dict,
+                         state: str) -> None:
+    record = {**record, "state": state}
+    tmp_path = record_path.with_name(
+        f".{record_path.name}.tmp-{uuid.uuid4().hex[:8]}")
+    tmp_path.write_text(json.dumps(record), encoding="utf-8")
+    tmp_path.replace(record_path)
+
+
+class _StopRequested(Exception):
+    """A pause/cancel landed while a step (or its retry backoff) ran."""
+
+    def __init__(self, action: str):
+        super().__init__(action)
+        self.action = action
+
+
+async def _await_or_stop(coro, *, timeout: float | None, stop_probe):
+    """Await ``coro`` under a timeout, interruptible by pause/cancel.
+
+    Replaces ``asyncio.wait_for`` in the engine (P12-AUTO-AGENT): the
+    step runs as a task polled every ``STOP_POLL_SECONDS``; a stop
+    request cancels the task and waits for it to actually settle (no
+    orphan side effects running on behind the checkpoint), then
+    raises ``_StopRequested``. If the step completed cleanly in the
+    same instant the stop landed, its real result wins and the stop
+    is honoured at the next node boundary instead — discarding a
+    finished step would re-run it on resume for nothing. A timeout
+    cancels and settles the same way, then raises ``TimeoutError``
+    (the old ``wait_for`` contract). Outer cancellation cancels the
+    step task too, so nothing is left running behind.
+    """
+    import time as _time
+
+    task = asyncio.ensure_future(coro)
+    deadline = (_time.monotonic() + timeout) if timeout else None
+    try:
+        while True:
+            if task.done():
+                return task.result()
+            slice_seconds = STOP_POLL_SECONDS if stop_probe else None
+            if deadline is not None:
+                remaining = deadline - _time.monotonic()
+                if remaining <= 0:
+                    task.cancel()
+                    await asyncio.wait({task})
+                    if task.done() and not task.cancelled() \
+                            and task.exception() is None:
+                        return task.result()
+                    raise TimeoutError
+                slice_seconds = (remaining if slice_seconds is None
+                                 else min(slice_seconds, remaining))
+            await asyncio.wait({task}, timeout=slice_seconds)
+            if task.done():
+                return task.result()
+            if stop_probe is not None:
+                try:
+                    action = stop_probe()
+                except Exception:  # noqa: BLE001 — a probe bug never kills a run
+                    action = None
+                if action in ("pause", "cancel"):
+                    task.cancel()
+                    await asyncio.wait({task})
+                    if not task.cancelled() and task.exception() is None:
+                        return task.result()
+                    raise _StopRequested(action)
+    except BaseException:
+        if not task.done():
+            task.cancel()
+        raise
+
+
 def run_summary(definition: dict, node_results: dict) -> dict:
     """Final per-step summary (D-WF-8, SG-0645), derived — never stored.
 
@@ -388,6 +1190,10 @@ def run_summary(definition: dict, node_results: dict) -> dict:
     (blocked, with its node id + prompt), pending (not yet recorded —
     unexecuted, or the run was paused/cancelled mid-flight).
     """
+    try:
+        definition = _expanded(definition or {})
+    except WorkflowError:
+        definition = definition or {}
     node_ids = [n["id"] for n in (definition or {}).get("nodes") or []
                 if isinstance(n, dict) and isinstance(n.get("id"), str)]
     counts = {"completed": 0, "failed": 0, "skipped": 0,
@@ -397,7 +1203,7 @@ def run_summary(definition: dict, node_results: dict) -> dict:
         status = (node_results or {}).get(nid, {}).get("status")
         if status == "succeeded":
             counts["completed"] += 1
-        elif status == "failed":
+        elif status in ("failed", "failed_continued", "failed_branched"):
             counts["failed"] += 1
         elif status == "skipped":
             counts["skipped"] += 1
@@ -419,6 +1225,16 @@ def run_summary(definition: dict, node_results: dict) -> dict:
 import ast as _ast
 
 
+# P4-B2 (P2-13): a workflow ``code`` node is the workflow author's own
+# input, but an unbounded ``*`` is still a self-DoS: ``"x" * 10**9``
+# allocates ~1 GB before anything notices. Repetition and
+# concatenation results over this many characters/elements are
+# refused instead of allocated. The bound is on the *result* size,
+# checked from the operand lengths before allocating, so the check
+# itself never allocates.
+MAX_REPEAT_RESULT = 1_000_000
+
+
 def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
     if isinstance(tree, _ast.Expression):
         return _eval_expr(tree.body, variables)
@@ -431,14 +1247,59 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
     if isinstance(tree, _ast.BinOp):
         left, right = _eval_expr(tree.left, variables), _eval_expr(tree.right, variables)
         if isinstance(tree.op, _ast.Add):
+            if isinstance(left, (str, bytes, list, tuple)) and isinstance(right, type(left)):
+                if len(left) + len(right) > MAX_REPEAT_RESULT:
+                    raise WorkflowError(
+                        "code node: concatenation result over "
+                        f"{MAX_REPEAT_RESULT:,} characters/elements")
             return left + right
         if isinstance(tree.op, _ast.Sub):
             return left - right
         if isinstance(tree.op, _ast.Mult):
+            seq, times = None, None
+            if isinstance(left, (str, bytes, list, tuple)) and isinstance(right, int):
+                seq, times = left, right
+            elif isinstance(right, (str, bytes, list, tuple)) and isinstance(left, int):
+                seq, times = right, left
+            if seq is not None and times is not None and times > 0:
+                if len(seq) * times > MAX_REPEAT_RESULT:
+                    raise WorkflowError(
+                        "code node: repetition result over "
+                        f"{MAX_REPEAT_RESULT:,} characters/elements")
             return left * right
         if isinstance(tree.op, _ast.Div):
             return left / right
         if isinstance(tree.op, _ast.Mod):
+            # P20-AUTO-AGENT: "%100000000d" % 1 allocated the padding
+            # before any cap saw it (the calculator route accepts a
+            # 200-char expression). Bound format width/precision and
+            # the result, like concatenation/repetition above.
+            if isinstance(left, (str, bytes)):
+                for width in re.findall(
+                        rb"%[-+ #0]*(?:\d+)?(?:\.(\d+))?|"
+                        rb"%[-+ #0]*(\d+)",
+                        left if isinstance(left, bytes)
+                        else left.encode()):
+                    digits = width[0] or width[1]
+                    if digits and (len(digits) > 9
+                                   or int(digits) > MAX_REPEAT_RESULT):
+                        raise WorkflowError(
+                            "code node: format width over "
+                            f"{MAX_REPEAT_RESULT:,} characters")
+                star_widths = right if isinstance(right, tuple) else (right,)
+                if b"*" in (left if isinstance(left, bytes)
+                            else left.encode()) and any(
+                        isinstance(v, int) and abs(v) > MAX_REPEAT_RESULT
+                        for v in star_widths):
+                    raise WorkflowError(
+                        "code node: format width over "
+                        f"{MAX_REPEAT_RESULT:,} characters")
+                result = left % right
+                if len(result) > MAX_REPEAT_RESULT:
+                    raise WorkflowError(
+                        "code node: format result over "
+                        f"{MAX_REPEAT_RESULT:,} characters")
+                return result
             return left % right
         if isinstance(tree.op, _ast.FloorDiv):
             return left // right
@@ -464,8 +1325,17 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
             return left in right
         raise WorkflowError("code node: comparison not allowed")
     if isinstance(tree, _ast.BoolOp):
-        values = [_eval_expr(v, variables) for v in tree.values]
-        return all(values) if isinstance(tree.op, _ast.And) else any(values)
+        # P20-AUTO-AGENT: Python short-circuit semantics — the old
+        # eager evaluation raised on "False and missing" and returned
+        # a bool where the operand value belongs ("x and y").
+        result = None
+        for value_node in tree.values:
+            result = _eval_expr(value_node, variables)
+            if isinstance(tree.op, _ast.And) and not result:
+                return result
+            if isinstance(tree.op, _ast.Or) and result:
+                return result
+        return result
     if isinstance(tree, _ast.IfExp):
         return _eval_expr(tree.body, variables) if _eval_expr(tree.test, variables) else _eval_expr(tree.orelse, variables)
     if isinstance(tree, ( _ast.List, _ast.Tuple)):
@@ -484,13 +1354,157 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
     """Evaluate a restricted expression. Raises WorkflowError on anything else."""
     try:
         tree = _ast.parse(expression, mode="eval")
-    except SyntaxError as exc:
+    except (SyntaxError, ValueError, RecursionError) as exc:
         raise WorkflowError(f"code node: invalid expression: {exc}") from exc
-    return _eval_expr(tree, variables)
+    try:
+        return _eval_expr(tree, variables)
+    except WorkflowError:
+        raise
+    except (ArithmeticError, TypeError, KeyError, IndexError,
+            ValueError, RecursionError) as exc:
+        # P20-AUTO-AGENT: division by zero / missing key / unhashable
+        # dict key escaped as raw exceptions; the contract is
+        # WorkflowError on anything the expression cannot do.
+        raise WorkflowError(f"code node: {exc}") from exc
+
+
+def _coerce_scalar(value: Any) -> Any:
+    """'7' -> 7, 'true' -> True, JSON text -> parsed; else unchanged."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if text.lower() in ("true", "false"):
+        return text.lower() == "true"
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        number = float(text)
+    except ValueError:
+        pass
+    else:
+        # P20-AUTO-AGENT: "nan"/"inf"/"1e999" (and a 5000-digit int
+        # overflowing float) coerced to non-finite numbers that then
+        # compared silently in conditions/filters. They stay text.
+        if number == number and number not in (float("inf"), float("-inf")):
+            return number
+        return value
+    if text[:1] in "[{":
+        try:
+            return json.loads(text)
+        except (ValueError, RecursionError):
+            pass
+    return value
+
+
+def _render_value(value: Any, run_input: dict, node_outputs: dict) -> Any:
+    if isinstance(value, str):
+        return _coerce_scalar(render_template(value, run_input, node_outputs))
+    if isinstance(value, dict):
+        return {k: _render_value(v, run_input, node_outputs)
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [_render_value(v, run_input, node_outputs) for v in value]
+    return value
+
+
+def _workspace_path(raw: str):
+    """Resolve a step's file path inside the workspace — never outside."""
+    from pathlib import Path
+
+    from .config import settings
+
+    root = Path(settings.WORKSPACE_ROOT).resolve()
+    target = (root / raw).resolve()
+    if target != root and root not in target.parents:
+        raise WorkflowError(
+            "file steps stay inside your Sangam workspace folder")
+    return target
+
+
+async def _integration_secret(db: Any, user_id: str | None,
+                              integration_id: Any) -> str:
+    """Credential reuse (P9-AUTO): a step may name a saved integration;
+    its encrypted secret is used as the bearer token and never appears
+    in the definition, the run record, or any response."""
+    if not integration_id:
+        return ""
+    if db is None or not user_id:
+        raise WorkflowError("this step's saved credential needs your account")
+    from .automation_integrations import AutomationIntegration
+
+    row = await db.get(AutomationIntegration, str(integration_id))
+    if row is None or row.user_id != user_id:
+        raise WorkflowError("saved credential not found for this account")
+    try:
+        return row.get_secret()
+    except Exception as exc:  # noqa: BLE001 — never leak the value
+        raise WorkflowError("saved credential could not be decrypted") from exc
+
+
+def _source_items(config: dict, run_input: dict,
+                  node_outputs: dict) -> list:
+    """The list a data step works on: config.source path, config.items,
+    or the previous step's items/list output."""
+    if config.get("source"):
+        raw = _lookup(str(config["source"]),
+                      {"nodes": node_outputs, "input": run_input})
+    elif "items" in config:
+        raw = _render_value(config.get("items"), run_input, node_outputs)
+    elif node_outputs:
+        raw = list(node_outputs.values())[-1]
+    else:
+        raw = run_input.get("items", [])
+    if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+        raw = raw["items"]
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (ValueError, RecursionError):
+            raw = [part.strip() for part in raw.split(",") if part.strip()]
+    return raw if isinstance(raw, list) else [raw]
+
+
+def _field_of(item: Any, field: str | None) -> Any:
+    if not field:
+        return item
+    return _lookup(field, item) if isinstance(item, dict) else ""
+
+
+def _compare_values(left: Any, op: str, right: Any) -> bool:
+    left, right = _coerce_scalar(left), _coerce_scalar(right)
+    if op == "==":
+        return left == right or str(left) == str(right)
+    if op == "!=":
+        return not _compare_values(left, "==", right)
+    if op == "contains":
+        return str(right) in str(left)
+    if op == "not_contains":
+        return str(right) not in str(left)
+    if op == "starts_with":
+        return str(left).startswith(str(right))
+    if op == "ends_with":
+        return str(left).endswith(str(right))
+    if op == "is_empty":
+        return left in ("", None, [], {})
+    if op == "is_not_empty":
+        return left not in ("", None, [], {})
+    try:
+        return {">": left > right, "<": left < right,
+                ">=": left >= right, "<=": left <= right}[op]
+    except TypeError:
+        return {">": str(left) > str(right), "<": str(left) < str(right),
+                ">=": str(left) >= str(right),
+                "<=": str(left) <= str(right)}[op]
+
+
+MAX_SUBWORKFLOW_DEPTH = 3
 
 
 async def _run_node(
-    node: dict, run_input: dict, node_outputs: dict, db: Any = None, user_id: str | None = None,
+    node: dict, run_input: dict, node_outputs: dict, db: Any = None,
+    user_id: str | None = None, subworkflow_chain: tuple = (),
 ) -> Any:
     """Execute one node (no retries/timeout here — the caller wraps).
 
@@ -501,6 +1515,85 @@ async def _run_node(
     """
     ntype = node["type"]
     config = node.get("config") or {}
+    if ntype == "workflow":
+        # P13-AUTO-AGENT sub-workflow reuse: run one of the owner's
+        # other saved workflows as this step, so a shared flow lives
+        # in one place instead of copy-pasted subgraphs drifting.
+        # Owner-scoped by id (another account's workflow is "not
+        # found"), a disabled child stays off, cycles are refused by
+        # name, and nesting is depth-capped. The child runs through
+        # this same engine; its outputs + per-step statuses come back
+        # as this step's output ({{nodes.<step>.outputs.<child step>}}).
+        # A child that needs human input fails this step honestly —
+        # pausing the parent checkpoint across a child would re-run
+        # the child's earlier side effects on resume.
+        if db is None or not user_id:
+            raise WorkflowError(
+                "workflow step needs a database session and owner")
+        child_id = str(config.get("workflow_id") or "").strip()
+        if child_id in subworkflow_chain:
+            raise WorkflowError(
+                "workflow step would run itself in a cycle "
+                f"({' -> '.join([*subworkflow_chain, child_id])}); "
+                "refused")
+        if len(subworkflow_chain) > MAX_SUBWORKFLOW_DEPTH:
+            raise WorkflowError(
+                f"workflow steps nest at most {MAX_SUBWORKFLOW_DEPTH} "
+                "levels deep; refused")
+        from sqlalchemy import select
+
+        from .models import Workflow
+
+        child = (await db.execute(select(Workflow).where(
+            Workflow.id == child_id,
+            Workflow.user_id == user_id))).scalars().first()
+        if child is None:
+            raise WorkflowError(
+                f"workflow step: saved workflow {child_id!r} not found")
+        if not child.enabled:
+            raise WorkflowError(
+                f"workflow step: '{child.name}' is disabled, so it "
+                "did not run. Enable it first if this step should "
+                "run it.")
+        child_definition = loads_or(child.definition_json, None)
+        if not isinstance(child_definition, dict):
+            raise WorkflowError(
+                f"workflow step: '{child.name}' has a corrupt "
+                "definition and cannot run")
+        mapping = config.get("input")
+        if isinstance(mapping, dict):
+            child_input = {
+                key: (render_template(value, run_input, node_outputs)
+                      if isinstance(value, str) else value)
+                for key, value in mapping.items()}
+        else:
+            child_input = dict(run_input or {})
+        # P15-AUTO-AGENT: the child's intent scope derives from this
+        # step, so a parent retry/resume re-derives the child's same
+        # intent keys and its internal saves are not duplicated.
+        _scope = _INTENT_SCOPE.get()
+        outputs, results, error = await execute_definition(
+            child_definition, child_input, db=db, user_id=user_id,
+            intent_scope=(f"{_scope}:{node['id']}" if _scope else None),
+            _subworkflow_chain=(*subworkflow_chain, child_id))
+        if error:
+            if error.startswith("awaiting_input:"):
+                raise WorkflowError(
+                    f"workflow step: '{child.name}' needs human "
+                    f"input at step {error.split(':', 1)[1]}, so it "
+                    "cannot finish inside another flow. Run it "
+                    "directly instead.")
+            raise WorkflowError(
+                f"workflow step: '{child.name}' failed: {error}")
+        return {"workflow": child.name, "workflow_id": child_id,
+                "outputs": outputs,
+                "steps": {nid: r.get("status")
+                          for nid, r in results.items()
+                          if isinstance(r, dict)}}
+    if ntype == "note":
+        # Rationale node: output is its text (templatable downstream);
+        # no model/tool call, so a run records why, not just what.
+        return render_template(config.get("text", ""), run_input, node_outputs)
     if ntype == "text":
         return render_template(config.get("template", ""), run_input, node_outputs)
     if ntype == "transform":
@@ -509,7 +1602,17 @@ async def _run_node(
         if source:
             text = str(_lookup(source, {"nodes": node_outputs, "input": run_input}) or "")
         elif node_outputs:
-            text = str(list(node_outputs.values())[-1] or "")
+            last = list(node_outputs.values())[-1]
+            if isinstance(last, dict):
+                # A Start step hands over {kind, input}; a data step
+                # hands over named fields. Pick the human text field
+                # instead of stringifying the whole object.
+                inner = last.get("input") if isinstance(last.get("input"), dict) else {}
+                text = str(last.get("text") or last.get("message")
+                           or inner.get("text") or run_input.get("text", "")
+                           or "")
+            else:
+                text = str(last or "")
         else:
             text = str(run_input.get("text", "") or "")
         if op == "upper":
@@ -524,9 +1627,7 @@ async def _run_node(
             return text.title()
         raise WorkflowError(f"unknown transform op: {op}")
     if ntype == "retrieve":
-        from sqlalchemy import select
 
-        from .models import UploadedFile
         from .rag import retrieve_hybrid_chunks
         from .rag_visibility import rag_visible_file_ids
 
@@ -554,7 +1655,11 @@ async def _run_node(
         kind = config.get("kind", "semantic")
         if kind not in ("episodic", "semantic", "procedural"):
             raise WorkflowError(f"unknown memory kind: {kind}")
-        record = await save_memory(content, kind=MemoryKind(kind), user_id=user_id or "")
+        key = _intent_key(node, {"user_id": user_id or "",
+                                 "content": content, "kind": kind})
+        record = await save_memory(
+            content, kind=MemoryKind(kind), user_id=user_id or "",
+            record_id=key[:12] if key else None)
         return {"memory_id": record.id if record else None}
     if ntype == "http_fetch":
         import httpx
@@ -564,11 +1669,41 @@ async def _run_node(
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
         validate_url(url)  # raises IngestUrlError (a ValueError) on rejection
-        async with httpx.AsyncClient(timeout=http_fetch_timeout(), follow_redirects=False) as client:
-            resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
-        if resp.status_code != 200:
-            raise WorkflowError(f"http_fetch returned HTTP {resp.status_code}")
-        return html_to_text(resp.content.decode("utf-8", errors="replace"))[:4000]
+        from .ingest_url import MAX_BODY_BYTES, BodyTooLarge, get_capped
+
+        try:
+            status, _headers, body = await get_capped(
+                url, max_bytes=MAX_BODY_BYTES,
+                headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+        except BodyTooLarge:
+            raise WorkflowError("http_fetch page exceeds 2 MB limit") from None
+        if status != 200:
+            raise WorkflowError(f"http_fetch returned HTTP {status}")
+        return html_to_text(body.decode("utf-8", errors="replace"))[:4000]
+    if ntype == "web_extract":
+        # P17-EXTRACT: structured page read for later steps. The
+        # extractor owns SSRF pinning, robots, caps and honest
+        # paywall/JS errors; Markdown is capped so run history stays
+        # bounded, with the truncation stated.
+        from .web_extract import ExtractError, extract_url
+
+        url = render_template(config.get("url", ""), run_input, node_outputs).strip()
+        try:
+            result = await extract_url(url)
+        except ExtractError as exc:
+            raise WorkflowError(str(exc)) from exc
+        if len(result["markdown"]) > 20000:
+            result = {**result, "markdown": result["markdown"][:20000],
+                      "truncated": True}
+        # P18-EXTRACT: tables now carry records + CSV too; bound the
+        # run-history payload the same way Markdown is bounded.
+        result = {**result,
+                  "tables": [{**t, "rows": t["rows"][:20],
+                              "records": t["records"][:20],
+                              "csv": t["csv"][:4000]}
+                             for t in result["tables"][:5]],
+                  "entries": result["entries"][:50]}
+        return result
     if ntype == "llm":
         if db is None:
             raise WorkflowError("llm node needs a database session (provider keys)")
@@ -585,7 +1720,25 @@ async def _run_node(
                                              temperature=float(config.get("temperature", 0.7)),
                                              user_id=user_id):
             parts.append(chunk if isinstance(chunk, str) else (getattr(chunk, "text", None) or ""))
-        return "".join(parts)
+        text = "".join(parts)
+        if config.get("output_format") == "json":
+            # Structured output (P9-AUTO): parse, optionally check the
+            # named fields are present; a non-JSON reply fails the step
+            # honestly instead of passing prose downstream as data.
+            cleaned = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+            try:
+                parsed = json.loads(cleaned)
+            except ValueError as exc:
+                raise WorkflowError(
+                    "model did not return JSON for this step") from exc
+            fields = config.get("output_fields") or []
+            if fields and isinstance(parsed, dict):
+                missing = [f for f in fields if f not in parsed]
+                if missing:
+                    raise WorkflowError(
+                        f"model JSON is missing field(s): {', '.join(missing)}")
+            return parsed
+        return text
     if ntype == "agent":
         if db is None:
             raise WorkflowError("agent node needs a database session")
@@ -633,6 +1786,16 @@ async def _run_node(
             value = left_v != right_v
         elif op == "contains":
             value = str(right) in str(left)
+        elif op == "not_contains":
+            value = str(right) not in str(left)
+        elif op == "starts_with":
+            value = str(left).startswith(str(right))
+        elif op == "ends_with":
+            value = str(left).endswith(str(right))
+        elif op == "is_empty":
+            value = not str(left).strip()
+        elif op == "is_not_empty":
+            value = bool(str(left).strip())
         else:
             try:
                 value = {"<": left_v < right_v, ">": left_v > right_v,
@@ -648,10 +1811,24 @@ async def _run_node(
             items = [p.strip() for p in raw_items.split(",") if p.strip()]
         if not isinstance(items, list):
             items = [items]
+        max_items = int(config.get("max_items", 2_000_000))
+        if len(items) > max_items:
+            raise WorkflowError(
+                f"loop has {len(items)} items, over its max_items "
+                f"({max_items}) — raise max_items or split the list first")
         out = []
+        output_chars = 0
         for i, item in enumerate(items):
-            out.append(render_template(config["item_template"], run_input, node_outputs,
-                                       extra={"item": item, "item_index": i}))
+            rendered = render_template(
+                config["item_template"], run_input, node_outputs,
+                extra={"item": item, "item_index": i})
+            output_chars += len(rendered)
+            if output_chars > MAX_LOOP_OUTPUT_CHARS:
+                raise WorkflowError(
+                    f"loop output is too large (over "
+                    f"{MAX_LOOP_OUTPUT_CHARS:,} characters) — split "
+                    "the list or shorten the item template")
+            out.append(rendered)
             if i % 1000 == 999:
                 # D-OPT6-9: yield to the event loop so control endpoints
                 # (pause/cancel) and other requests stay responsive
@@ -666,7 +1843,7 @@ async def _run_node(
         from urllib.parse import urljoin, urlparse
 
         from .config import http_fetch_timeout
-        from .ingest_url import html_to_text, validate_url
+        from .ingest_url import html_to_text
         from html.parser import HTMLParser
 
         class _Links(HTMLParser):
@@ -688,29 +1865,38 @@ async def _run_node(
         seen: set[str] = set()
         queue: list[tuple[str, int]] = [(start, 0)]
         pages: list[dict] = []
-        async with httpx.AsyncClient(timeout=http_fetch_timeout(), follow_redirects=False) as client:
-            while queue and len(pages) < max_pages:
-                url, depth = queue.pop(0)
-                if url in seen:
-                    continue
-                seen.add(url)
-                try:
-                    validate_url(url)
-                    resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+        while queue and len(pages) < max_pages:
+            url, depth = queue.pop(0)
+            if url in seen:
+                continue
+            seen.add(url)
+            try:
+                from .ingest_url import (
+                    MAX_BODY_BYTES,
+                    pinned_stream,
+                    read_capped,
+                    resolve_url,
+                )
+
+                async with pinned_stream(
+                        resolve_url(url), "GET",
+                        headers={"User-Agent": "Sangam/1.0 (+local-first)"},
+                        timeout=http_fetch_timeout()) as resp:
                     if resp.status_code != 200:
                         continue
-                    html = resp.content.decode("utf-8", errors="replace")
-                except Exception:
-                    continue
-                parser = _Links()
-                parser.feed(html)
-                pages.append({"url": url, "text": html_to_text(html)[:2000],
-                              "links": [l for l in parser.links if l.startswith("http")][:50]})
-                if depth < max_depth:
-                    for link in parser.links:
-                        absolute = urljoin(url, link)
-                        if urlparse(absolute).netloc == host and absolute not in seen:
-                            queue.append((absolute, depth + 1))
+                    html = (await read_capped(resp, MAX_BODY_BYTES)).decode(
+                        "utf-8", errors="replace")
+            except Exception:
+                continue
+            parser = _Links()
+            parser.feed(html)
+            pages.append({"url": url, "text": html_to_text(html)[:2000],
+                          "links": [l for l in parser.links if l.startswith("http")][:50]})
+            if depth < max_depth:
+                for link in parser.links:
+                    absolute = urljoin(url, link)
+                    if urlparse(absolute).netloc == host and absolute not in seen:
+                        queue.append((absolute, depth + 1))
         return pages
     if ntype == "extract":
         source = config.get("source")
@@ -721,7 +1907,15 @@ async def _run_node(
         else:
             text = str(run_input.get("text", "") or "")
         if config.get("pattern"):
-            matches = [m.groupdict() for m in re.finditer(config["pattern"], text)]
+            # P13-STRESS: bounded user regex — a catastrophic pattern
+            # fails honestly instead of hanging the event loop.
+            from .resource_limits import UserRegexError, user_regex_find_all  # noqa: PLC0415
+
+            try:
+                matches = await asyncio.to_thread(
+                    user_regex_find_all, str(config["pattern"]), text)
+            except UserRegexError as exc:
+                raise WorkflowError(f"extract pattern: {exc}") from exc
             return matches if config.get("mode", "all") == "all" else (matches[0] if matches else {})
         path = config["json_path"]
         try:
@@ -763,10 +1957,866 @@ async def _run_node(
             raise WorkflowError(f"skill node {node['id']}: skill returned no result")
         return _coerce_skill_output(
             node["id"], result.result, config.get("output_type", "string"))
+    # --- P9-AUTO builder library ---
+    if ntype == "trigger":
+        # The Start step: passes the run input through, tagged with how
+        # the flow was started, so later steps can read {{nodes.start}}.
+        return {"kind": config.get("kind", "manual"), "input": run_input}
+    if ntype == "set_data":
+        return {key: _render_value(value, run_input, node_outputs)
+                for key, value in (config.get("fields") or {}).items()}
+    if ntype == "switch":
+        value = _render_value(config.get("value"), run_input, node_outputs)
+        for case in config.get("cases") or []:
+            if _coerce_scalar(case.get("equals")) == value \
+                    or str(case.get("equals")) == str(value):
+                return {"branch": case["label"], "value": value}
+        return {"branch": config.get("default", "default"), "value": value}
+    if ntype == "merge":
+        # Everything wired into this step, by step id. (Upstream ids are
+        # the outputs present so far; the canvas wires the intent.)
+        wanted = config.get("from") if isinstance(config.get("from"), list) else None
+        return {nid: out for nid, out in node_outputs.items()
+                if wanted is None or nid in wanted}
+    if ntype == "split":
+        if config.get("source"):
+            raw = _lookup(str(config["source"]),
+                          {"nodes": node_outputs, "input": run_input})
+        else:
+            raw = _render_value(config.get("items"), run_input, node_outputs)
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                raw = [p.strip() for p in raw.split(",") if p.strip()]
+        items = raw if isinstance(raw, list) else [raw]
+        return {"items": items, "count": len(items)}
+    if ntype == "wait":
+        until_raw = config.get("until")
+        if until_raw is not None and str(until_raw).strip():
+            until_text = render_template(
+                str(until_raw), run_input, node_outputs).strip()
+            until = _parse_wait_until(until_text)
+            if until is None:
+                raise WorkflowError(
+                    f"wait until {until_text!r} is not an ISO time")
+            seconds = (until - datetime.now(UTC)).total_seconds()
+            if seconds > MAX_WAIT_SECONDS:
+                raise WorkflowError(
+                    f"wait until is {seconds:.0f}s away; a Wait step "
+                    f"pauses at most {MAX_WAIT_SECONDS}s — use a "
+                    "schedule trigger for longer waits")
+            seconds = max(0.0, seconds)
+            if seconds:
+                await asyncio.sleep(seconds)
+            return {"waited_seconds": round(seconds, 3),
+                    "until": until_text}
+        seconds = float(config.get("seconds", 0))
+        if seconds:
+            await asyncio.sleep(seconds)
+        return {"waited_seconds": seconds}
+    if ntype == "http_request":
+        from .ingest_url import MAX_BODY_BYTES, pinned_stream, read_capped, resolve_url
+
+        url = render_template(config.get("url", ""), run_input, node_outputs).strip()
+        target = resolve_url(url)  # SSRF guard + pin, same as fetch/crawl
+        headers = {str(k): render_template(str(v), run_input, node_outputs)
+                   for k, v in (config.get("headers") or {}).items()}
+        secret = await _integration_secret(db, user_id, config.get("integration_id"))
+        if secret and not any(k.lower() == "authorization" for k in headers):
+            headers["Authorization"] = f"Bearer {secret}"
+        body = config.get("body")
+        content = (render_template(str(body), run_input, node_outputs)
+                   if body is not None else None)
+        if content and not any(k.lower() == "content-type" for k in headers):
+            headers["Content-Type"] = "application/json"
+        # P15-AUTO-AGENT: a stable Idempotency-Key on every attempt of
+        # a mutating request, so a server that honours the header can
+        # dedupe a retry whose first attempt already landed. The
+        # author's own header always wins; safe methods need none.
+        method = str(config.get("method", "GET")).upper()
+        if method != "GET" and not any(
+                k.lower() == "idempotency-key" for k in headers):
+            key = _intent_key(node, {"user_id": user_id or "",
+                                     "method": method, "url": url,
+                                     "body": content})
+            if key:
+                headers["Idempotency-Key"] = key
+        async with pinned_stream(
+                target, config.get("method", "GET"), headers=headers,
+                content=content, timeout=30) as resp:
+            raw = await read_capped(resp, MAX_BODY_BYTES)
+            status = resp.status_code
+        text = raw.decode("utf-8", errors="replace")
+        try:
+            parsed: Any = json.loads(text)
+        except ValueError:
+            parsed = None
+        if status >= 400 and config.get("fail_on_error", True):
+            raise WorkflowError(f"http_request returned HTTP {status}")
+        return {"status": status, "json": parsed, "text": text[:4000]}
+    if ntype == "notify":
+        channel = config.get("channel", "inbox")
+        title = render_template(config.get("title", "Sangam automation"),
+                                run_input, node_outputs)
+        message = render_template(config.get("message", ""),
+                                  run_input, node_outputs)
+        if channel == "inbox":
+            if db is None or not user_id:
+                raise WorkflowError("notify (inbox) needs your account")
+            from .models import Notification
+            from .notifications import record_notification
+
+            # P15-AUTO-AGENT: the inbox dedup key is the step's
+            # intent key, not a fresh random id per attempt — a
+            # retry/resume records the same notification once.
+            key = _intent_key(node, {"user_id": user_id,
+                                     "title": title, "message": message})
+            dedup_key = (f"wf-notify:{key[:48]}" if key
+                         else f"wf-notify:{uuid.uuid4().hex}")
+            existing = (await db.execute(_sa_select(Notification).where(
+                Notification.dedup_key == dedup_key))).scalars().first()
+            row = await record_notification(
+                db, user_id=user_id, dedup_key=dedup_key,
+                kind="workflow_notify", title=title[:200], body=message,
+                source_type="workflow", source_id=node["id"])
+            await db.commit()
+            out = {"channel": "inbox", "delivered": row is not None,
+                   "title": title}
+            if existing is not None:
+                out["deduplicated"] = True
+            return out
+        if channel == "gotify":
+            if db is None or not user_id:
+                raise WorkflowError("notify (push) needs your account")
+            from .gotify import deliver_event
+
+            attempt = await deliver_event(
+                db, user_id=user_id, event_type="workflow_completed",
+                title=title, body=message)
+            await db.commit()
+            if attempt is None:
+                raise WorkflowError(
+                    "push notifications are not set up or are turned off "
+                    "for this account")
+            return {"channel": "gotify", "status": attempt.get("status"),
+                    "title": title}
+        # ntfy / generic webhook: user-supplied URL, SSRF-guarded + pinned.
+        from .ingest_url import MAX_BODY_BYTES, pinned_request, resolve_url
+
+        url = render_template(config.get("url", ""), run_input, node_outputs).strip()
+        target = resolve_url(url)
+        secret = await _integration_secret(db, user_id, config.get("integration_id"))
+        headers = {"Title": title[:200]}
+        if secret:
+            headers["Authorization"] = f"Bearer {secret}"
+        payload = (message if channel == "ntfy"
+                   else json.dumps({"title": title, "message": message}))
+        if channel == "webhook":
+            headers["Content-Type"] = "application/json"
+        key = _intent_key(node, {"user_id": user_id or "",
+                                 "channel": channel, "url": url,
+                                 "title": title, "message": message})
+        if key:
+            headers["Idempotency-Key"] = key
+        resp = await pinned_request(
+            target, "POST", headers=headers, content=payload,
+            timeout=15, max_bytes=MAX_BODY_BYTES)
+        if resp.status_code >= 400:
+            raise WorkflowError(f"notify returned HTTP {resp.status_code}")
+        return {"channel": channel, "status": resp.status_code, "title": title}
+    if ntype == "calendar_create":
+        if db is None or not user_id:
+            raise WorkflowError("calendar step needs your account")
+        from .calendar_events import CalendarEvent, normalise_event_payload
+
+        payload = {
+            "title": render_template(config["title"], run_input, node_outputs),
+            "starts_at": render_template(str(config["starts_at"]),
+                                         run_input, node_outputs),
+            "description": render_template(config.get("description", ""),
+                                           run_input, node_outputs),
+            "location": render_template(config.get("location", ""),
+                                        run_input, node_outputs),
+            "timezone": config.get("timezone", "UTC"),
+        }
+        if config.get("ends_at"):
+            payload["ends_at"] = render_template(
+                str(config["ends_at"]), run_input, node_outputs)
+        try:
+            fields = normalise_event_payload(payload)
+        except ValueError as exc:
+            raise WorkflowError(f"calendar step: {exc}") from exc
+        # P15-AUTO-AGENT: the intent key rides the existing
+        # (user_id, external_uid) unique constraint — a retry/resume
+        # finds the event it already created instead of adding one.
+        key = _intent_key(node, {"user_id": user_id, "payload": payload})
+        if key:
+            existing = (await db.execute(_sa_select(CalendarEvent).where(
+                CalendarEvent.user_id == user_id,
+                CalendarEvent.external_uid == f"sangam-wf:{key[:40]}",
+            ))).scalars().first()
+            if existing is not None:
+                return {"id": existing.id, "title": existing.title,
+                        "starts_at": existing.starts_at.isoformat(),
+                        "deduplicated": True}
+            event = CalendarEvent(
+                id=key[:12], user_id=user_id, source="automation",
+                external_uid=f"sangam-wf:{key[:40]}", **fields)
+            event, deduplicated = await _existing_or_commit(
+                db, event, CalendarEvent, event.id, user_id)
+        else:
+            event = CalendarEvent(user_id=user_id, source="automation",
+                                  **fields)
+            db.add(event)
+            await db.commit()
+            await db.refresh(event)
+            deduplicated = False
+        out = {"id": event.id, "title": event.title,
+               "starts_at": event.starts_at.isoformat()}
+        if deduplicated:
+            out["deduplicated"] = True
+        return out
+    if ntype == "note_create":
+        if db is None or not user_id:
+            raise WorkflowError("note step needs your account")
+        from .quick_notes import QuickNote, note_out, validate_note
+
+        title, body = validate_note(
+            render_template(config.get("title", ""), run_input, node_outputs),
+            render_template(config.get("body", ""), run_input, node_outputs))
+        # P15-AUTO-AGENT: deterministic id from the intent key, so a
+        # retry/resume recognises the note it already saved.
+        key = _intent_key(node, {"user_id": user_id, "title": title,
+                                 "body": body})
+        deduplicated = False
+        if key:
+            note = await db.get(QuickNote, key[:12])
+            if note is not None and note.user_id == user_id:
+                deduplicated = True
+            else:
+                note, deduplicated = await _existing_or_commit(
+                    db, QuickNote(id=key[:12], user_id=user_id,
+                                  title=title, body=body),
+                    QuickNote, key[:12], user_id)
+        else:
+            note = QuickNote(user_id=user_id, title=title, body=body)
+            db.add(note)
+            await db.commit()
+            await db.refresh(note)
+        out = note_out(note)
+        result = {"id": out["id"], "title": out["title"]}
+        if deduplicated:
+            result["deduplicated"] = True
+        return result
+    if ntype == "email":
+        if db is None or not user_id:
+            raise WorkflowError("email step needs your account")
+        to = render_template(str(config["to"]), run_input, node_outputs)
+        mode = config.get("mode", "draft")
+        draft, deduplicated, account = await _draft_for_intent(
+            db, node, user_id,
+            [a.strip() for a in to.split(",") if a.strip()],
+            render_template(config["subject"], run_input,
+                            node_outputs)[:500],
+            render_template(config.get("body", ""), run_input,
+                            node_outputs),
+            mode)
+        if mode == "send":
+            # confirm_send was validated at save time: this send IS the
+            # user's own automation instruction, never a model decision.
+            if draft.status == "sent":
+                # P15-AUTO-AGENT: an earlier attempt already sent
+                # this exact intent; never send it twice.
+                return {"id": draft.id, "status": "sent",
+                        "deduplicated": True}
+            if account is None:
+                raise WorkflowError(
+                    "no email account is set up, so the draft cannot be sent")
+            from .email_inbox import send_draft
+
+            sent = await send_draft(db, account, draft)
+            return {"id": draft.id, "status": sent.get("status", "sent")}
+        out = {"id": draft.id, "status": "draft"}
+        if deduplicated:
+            out["deduplicated"] = True
+        return out
+    if ntype == "diagram":
+        from .diagrams import lint_mermaid
+
+        source = render_template(config["source"], run_input, node_outputs)
+        issues = lint_mermaid(source)
+        return {"ok": not any(i.get("level") == "error" for i in issues),
+                "source": source, "issues": issues}
+    if ntype == "file_read":
+        path = _workspace_path(
+            render_template(config["path"], run_input, node_outputs))
+        if not path.is_file():
+            raise WorkflowError(f"file not found in workspace: {config['path']}")
+        # P13-STRESS: read only the cap (+1 to report truncation) —
+        # read_bytes()[:cap] loaded a huge file whole first.
+        with path.open("rb") as handle:
+            raw = handle.read(262_145)
+        return {"path": config["path"],
+                "content": raw[:262_144].decode("utf-8", errors="replace"),
+                "truncated": len(raw) > 262_144}
+    if ntype == "file_write":
+        path = _workspace_path(
+            render_template(config["path"], run_input, node_outputs))
+        content = render_template(config.get("content", ""),
+                                  run_input, node_outputs)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # P15-AUTO-AGENT: writing the same bytes again is recognised
+        # as the same intent and skipped (mtime and all) instead of
+        # rewriting the file on every retry/resume.
+        encoded = content.encode("utf-8")
+        if path.is_file() and path.stat().st_size == len(encoded) \
+                and path.read_bytes() == encoded:
+            return {"path": config["path"], "bytes": len(encoded),
+                    "deduplicated": True}
+        # P13-STRESS: atomic replace — a disk-full/crash mid-write
+        # must not truncate the previous file.
+        tmp_path = path.with_name(f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
+        try:
+            tmp_path.write_text(content, encoding="utf-8")
+            os.replace(tmp_path, path)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        return {"path": config["path"], "bytes": len(content.encode())}
+    if ntype == "knowledge_search":
+        # Search your own saved knowledge/memory; no files chosen means
+        # memory recall, chosen files mean cited retrieval (retrieve).
+        query = render_template(config["query"], run_input, node_outputs)
+        if config.get("file_ids"):
+            if db is None:
+                raise WorkflowError("knowledge search over files needs your account")
+            from .rag import retrieve_hybrid_chunks
+            from .rag_visibility import rag_visible_file_ids
+
+            visible = await rag_visible_file_ids(db, user_id, config["file_ids"])
+            chunks = (retrieve_hybrid_chunks(
+                query, visible, top_k=int(config.get("top_k", 5)))
+                if visible else [])
+            return [c.get("citation", {}) for c in chunks]
+        from .memory import recall
+
+        hits = await recall(query, user_id=user_id or "",
+                            top_k=int(config.get("top_k", 5)))
+        return [{"content": getattr(h, "content", str(h))} for h in hits]
+    if ntype == "image_generate":
+        prompt = render_template(config["prompt"], run_input, node_outputs)
+        try:
+            from .image_gen.service import generate_images
+
+            images = await asyncio.to_thread(
+                generate_images, prompt, owner_id=user_id)
+        except Exception as exc:  # noqa: BLE001 — honest unavailable
+            raise WorkflowError(
+                f"image generation is not available: {exc}") from exc
+        return {"images": [getattr(i, "id", str(i)) for i in images],
+                "prompt": prompt}
+    if ntype == "voice_speak":
+        text = render_template(config["text"], run_input, node_outputs)
+        try:
+            from .voice_engine import LocalSpeechEngine
+
+            engine = LocalSpeechEngine()
+            audio, mime = await asyncio.to_thread(
+                engine.synthesize, text, config.get("voice") or None)
+        except Exception as exc:  # noqa: BLE001 — honest unavailable
+            raise WorkflowError(
+                f"voice is not available: {exc}") from exc
+        return {"mime": mime, "bytes": len(audio), "text": text[:200]}
+    # --- P10-AUTO depth steps ---
+    if ntype == "data_transform":
+        items = _source_items(config, run_input, node_outputs)
+        if len(items) > 100_000:
+            raise WorkflowError(
+                "data_transform works on at most 100,000 items — "
+                "filter or split the list first")
+        op = config["op"]
+        field = str(config.get("field") or "") or None
+        if op == "aggregate":
+            fn = config.get("fn", "count")
+            numbers = []
+            for item in items:
+                value = _coerce_scalar(_field_of(item, field))
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    numbers.append(value)
+            if fn == "count":
+                value = len(items)
+            elif not numbers:
+                value = 0 if fn == "sum" else None
+            elif fn == "sum":
+                value = sum(numbers)
+            elif fn == "avg":
+                value = sum(numbers) / len(numbers)
+            elif fn == "min":
+                value = min(numbers)
+            else:
+                value = max(numbers)
+            return {"value": value, "count": len(items), "fn": fn}
+        if op == "filter":
+            wanted = _render_value(config.get("value"), run_input,
+                                   node_outputs)
+            items = [item for item in items if _compare_values(
+                _field_of(item, field), config.get("compare", "=="), wanted)]
+        elif op == "sort":
+            def _sort_key(item: Any) -> tuple:
+                value = _coerce_scalar(_field_of(item, field))
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    return (0, float(value), "")
+                return (1, 0.0, str(value))
+            items = sorted(items, key=_sort_key,
+                           reverse=bool(config.get("reverse")))
+        elif op == "dedupe":
+            seen_keys: set[str] = set()
+            unique = []
+            for item in items:
+                key = json.dumps(_field_of(item, field), sort_keys=True,
+                                 default=str)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    unique.append(item)
+            items = unique
+        elif op == "pick":
+            fields = [str(f) for f in config.get("fields") or []]
+            items = [{f: _field_of(item, f) for f in fields}
+                     if isinstance(item, dict) else item
+                     for item in items]
+        elif op == "pluck":
+            items = [_field_of(item, field) for item in items]
+        elif op == "limit":
+            items = items[:int(config.get("limit", 10))]
+        elif op == "reverse":
+            items = list(reversed(items))
+        return {"items": items, "count": len(items)}
+    if ntype == "date_time":
+        from datetime import timedelta
+
+        op = config.get("op", "now")
+        raw = render_template(str(config.get("value") or ""),
+                              run_input, node_outputs).strip()
+        if op == "now" or not raw:
+            moment = datetime.now(UTC)
+        else:
+            try:
+                moment = datetime.fromisoformat(
+                    raw.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise WorkflowError(
+                    f"date_time could not read {raw[:60]!r} as a date "
+                    "(use e.g. 2030-01-01T09:00:00Z)") from exc
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=UTC)
+        if op == "add":
+            moment = moment + timedelta(
+                days=float(config.get("days", 0)),
+                hours=float(config.get("hours", 0)),
+                minutes=float(config.get("minutes", 0)))
+        fmt = str(config.get("format") or "%Y-%m-%d %H:%M")
+        return {"iso": moment.astimezone(UTC).isoformat(),
+                "date": moment.date().isoformat(),
+                "time": moment.strftime("%H:%M"),
+                "formatted": moment.strftime(fmt)}
+    if ntype == "file_list":
+        from pathlib import Path
+
+        from .config import settings as _settings
+
+        root = Path(_settings.WORKSPACE_ROOT).resolve()
+        folder = _workspace_path(render_template(
+            str(config.get("path") or "."), run_input, node_outputs))
+        if not folder.is_dir():
+            raise WorkflowError(
+                f"folder not found in workspace: {config.get('path')}")
+        pattern = str(config.get("pattern") or "*")
+        found = (folder.rglob(pattern) if config.get("recursive")
+                 else folder.glob(pattern))
+        files = []
+        scanned = 0
+        truncated = False
+        for path in found:
+            scanned += 1
+            if scanned > 50_000:
+                truncated = True  # huge tree: stop, say so honestly
+                break
+            resolved = path.resolve()
+            if not path.is_file() or (
+                    resolved != root and root not in resolved.parents):
+                continue  # never list through a link out of the workspace
+            if ".sangam-intents" in resolved.relative_to(root).parts:
+                continue  # P15 append-intent ledger, not a user file
+            files.append(resolved.relative_to(root).as_posix())
+            if len(files) >= int(config.get("limit", 100)):
+                break
+        files.sort()
+        return {"files": files, "count": len(files),
+                "truncated": truncated}
+    if ntype == "file_append":
+        rendered_path = render_template(config["path"], run_input,
+                                        node_outputs)
+        path = _workspace_path(rendered_path)
+        content = render_template(config.get("content", ""),
+                                  run_input, node_outputs)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        key = _intent_key(node, {"user_id": user_id or "",
+                                 "path": rendered_path,
+                                 "content": content})
+        return _append_once(path, content, key, config["path"])
+    if ntype == "calendar_list":
+        if db is None or not user_id:
+            raise WorkflowError("calendar step needs your account")
+        from datetime import timedelta
+
+        from sqlalchemy import select as _select
+
+        from .calendar_events import CalendarEvent
+
+        now = datetime.now(UTC).replace(tzinfo=None)
+        horizon = now + timedelta(days=int(config.get("days_ahead", 7)))
+        rows = (await db.execute(
+            _select(CalendarEvent).where(
+                CalendarEvent.user_id == user_id,
+                CalendarEvent.starts_at >= now.replace(
+                    hour=0, minute=0, second=0, microsecond=0),
+                CalendarEvent.starts_at <= horizon)
+            .order_by(CalendarEvent.starts_at)
+            .limit(int(config.get("limit", 20))))).scalars().all()
+        events = [{"id": r.id, "title": r.title,
+                   "starts_at": r.starts_at.isoformat(),
+                   "ends_at": r.ends_at.isoformat() if r.ends_at else None,
+                   "location": r.location or ""} for r in rows]
+        return {"events": events, "count": len(events)}
+    if ntype == "note_search":
+        if db is None or not user_id:
+            raise WorkflowError("note step needs your account")
+        from sqlalchemy import desc as _desc
+        from sqlalchemy import or_ as _or
+        from sqlalchemy import select as _select
+
+        from .quick_notes import QuickNote
+
+        query = render_template(str(config.get("query") or ""),
+                                run_input, node_outputs).strip()
+        stmt = _select(QuickNote).where(QuickNote.user_id == user_id)
+        if query:
+            pattern = "%" + query.replace("\\", "\\\\") \
+                .replace("%", "\\%").replace("_", "\\_") + "%"
+            stmt = stmt.where(_or(
+                QuickNote.title.ilike(pattern, escape="\\"),
+                QuickNote.body.ilike(pattern, escape="\\")))
+        rows = (await db.execute(
+            stmt.order_by(_desc(QuickNote.updated_at))
+            .limit(int(config.get("limit", 20))))).scalars().all()
+        notes = [{"id": r.id, "title": r.title,
+                  "body": (r.body or "")[:500],
+                  "pinned": bool(r.pinned)} for r in rows]
+        return {"notes": notes, "count": len(notes)}
+    if ntype == "email_list":
+        if db is None or not user_id:
+            raise WorkflowError("email step needs your account")
+        from sqlalchemy import or_ as _or
+        from sqlalchemy import select as _select
+
+        from .email_inbox import EmailMessageRow
+
+        stmt = _select(EmailMessageRow).where(
+            EmailMessageRow.user_id == user_id)
+        if config.get("unread_only"):
+            stmt = stmt.where(EmailMessageRow.seen.is_(False))
+        query = render_template(str(config.get("query") or ""),
+                                run_input, node_outputs).strip()
+        if query:
+            pattern = "%" + query.replace("\\", "\\\\") \
+                .replace("%", "\\%").replace("_", "\\_") + "%"
+            stmt = stmt.where(_or(
+                EmailMessageRow.subject.ilike(pattern, escape="\\"),
+                EmailMessageRow.sender.ilike(pattern, escape="\\")))
+        rows = (await db.execute(
+            stmt.order_by(EmailMessageRow.date_at.desc().nulls_last())
+            .limit(int(config.get("limit", 20))))).scalars().all()
+        # Subjects/senders/snippets only — bodies stay in the inbox
+        # surface; a flow that needs one asks the human.
+        emails = [{"id": r.id, "subject": r.subject, "sender": r.sender,
+                   "snippet": r.snippet, "seen": bool(r.seen),
+                   "date_at": r.date_at.isoformat() if r.date_at else None}
+                  for r in rows]
+        return {"emails": emails, "count": len(emails)}
+    if ntype == "email_draft":
+        # Draft only, by construction: there is no send path in this
+        # step at all. The human reviews and sends from the inbox.
+        if db is None or not user_id:
+            raise WorkflowError("email step needs your account")
+        to = render_template(str(config["to"]), run_input, node_outputs)
+        draft, deduplicated, _account = await _draft_for_intent(
+            db, node, user_id,
+            [a.strip() for a in to.split(",") if a.strip()],
+            render_template(config["subject"], run_input,
+                            node_outputs)[:500],
+            render_template(config.get("body", ""), run_input,
+                            node_outputs),
+            "draft")
+        out = {"id": draft.id, "status": "draft", "sent": False,
+               "note": "Draft saved — review and send it yourself."}
+        if deduplicated:
+            out["deduplicated"] = True
+        return out
+    if ntype == "task_create":
+        if db is None or not user_id:
+            raise WorkflowError("task step needs your account")
+        from .goal_models import Task
+
+        title = render_template(config["title"], run_input,
+                                node_outputs)[:200]
+        description = render_template(config.get("description", ""),
+                                      run_input, node_outputs)
+        priority = config.get("priority", "medium")
+        key = _intent_key(node, {"user_id": user_id, "title": title,
+                                 "description": description,
+                                 "priority": priority})
+        deduplicated = False
+        if key:
+            task = await db.get(Task, f"task-{key[:12]}")
+            if task is not None and task.user_id == user_id:
+                deduplicated = True
+            else:
+                task, deduplicated = await _existing_or_commit(
+                    db, Task(id=f"task-{key[:12]}", user_id=user_id,
+                             title=title, description=description,
+                             status="todo", priority=priority),
+                    Task, f"task-{key[:12]}", user_id)
+        else:
+            task = Task(
+                id=f"task-{uuid.uuid4().hex[:12]}", user_id=user_id,
+                title=title, description=description,
+                status="todo", priority=priority)
+            db.add(task)
+            await db.commit()
+            await db.refresh(task)
+        out = {"id": task.id, "title": task.title,
+               "status": task.status, "priority": task.priority}
+        if deduplicated:
+            out["deduplicated"] = True
+        return out
+    if ntype == "task_list":
+        if db is None or not user_id:
+            raise WorkflowError("task step needs your account")
+        from sqlalchemy import desc as _desc
+        from sqlalchemy import select as _select
+
+        from .goal_models import TASK_STATUSES, Task
+
+        stmt = _select(Task).where(Task.user_id == user_id)
+        status = str(config.get("status") or "").strip()
+        if status:
+            if status not in TASK_STATUSES:
+                raise WorkflowError(
+                    f"task_list status must be one of {list(TASK_STATUSES)}")
+            stmt = stmt.where(Task.status == status)
+        rows = (await db.execute(
+            stmt.order_by(_desc(Task.updated_at))
+            .limit(int(config.get("limit", 20))))).scalars().all()
+        tasks = [{"id": r.id, "title": r.title, "status": r.status,
+                  "priority": r.priority} for r in rows]
+        return {"tasks": tasks, "count": len(tasks)}
     raise WorkflowError(f"unknown node type: {ntype}")
 
 
-async def execute_definition(
+
+def node_fingerprint(node: dict) -> str:
+    """Stable hash of a node's executable identity (P3-76, D-P3-76-3):
+    type + config + run_if. Partial re-execution compares these."""
+    material = json.dumps(
+        {"type": node.get("type"), "config": node.get("config") or {},
+         "run_if": node.get("run_if")},
+        sort_keys=True, default=str)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
+
+
+def _stale_checkpoint_nodes(definition: dict, order: list[str],
+                            resume_results: dict | None) -> tuple[set, set]:
+    """Checkpoint nodes that must NOT be reused on resume (P14-AUTO-AGENT).
+
+    Returns (changed, stale): ``changed`` are checkpoint nodes whose
+    recorded fingerprint no longer matches the step as now written —
+    the user edited the step after the checkpoint, so reusing its old
+    output would pass off a result the current step never produced.
+    ``stale`` adds everything downstream of a changed node (wires +
+    template refs): those steps consumed the old output, so their
+    checkpoint results are stale even though their own config is
+    untouched. A checkpoint entry with no fingerprint (pre-fingerprint
+    runs, older branched failures) cannot prove a change and keeps
+    the long-standing reuse behaviour — never a surprise re-run of a
+    step that may have applied a side effect.
+    """
+    by_id = {n["id"]: n for n in definition["nodes"]}
+    checkpoint = resume_results or {}
+    changed = {
+        nid for nid in order
+        if isinstance(checkpoint.get(nid), dict)
+        and checkpoint[nid].get("status") in (
+            "succeeded", "failed_branched", "failed_continued")
+        and checkpoint[nid].get("fingerprint")
+        and checkpoint[nid]["fingerprint"] != node_fingerprint(by_id[nid])
+    }
+    if not changed:
+        return changed, set()
+    upstream = _upstream_map(definition, order)
+    stale = set(changed)
+    grew = True
+    while grew:
+        grew = False
+        for nid in order:
+            if nid not in stale and upstream[nid] & stale:
+                stale.add(nid)
+                grew = True
+    return changed, stale
+
+
+def plan_partial_rerun(definition: dict, old_results: dict) -> dict:
+    """Which nodes re-run vs reuse (P3-76 partial re-execution).
+
+    A node re-runs when it is new, its fingerprint changed since the
+    old run, it did not succeed before, or any upstream dependency
+    re-runs (edges + ``{{nodes.x}}`` template refs). Succeeded,
+    unchanged, unaffected nodes are reused from the checkpoint.
+    Pre-batch runs carry no fingerprints: nothing is provably
+    unchanged, so everything re-runs and ``fingerprints_missing``
+    says why.
+    """
+    definition = _expanded(definition)
+    order = validate_definition(definition)
+    by_id = {n["id"]: n for n in definition["nodes"]}
+    # P17-AUTO-AGENT: corrupt stored history (non-object top level or
+    # entries) degrades to "nothing reusable", like
+    # plan_rerun_from_step — it used to crash the rerun endpoints.
+    if not isinstance(old_results, dict):
+        old_results = {}
+    fingerprints_missing = any(
+        isinstance(old_results.get(nid), dict)
+        and old_results[nid].get("status") == "succeeded"
+        and not old_results[nid].get("fingerprint")
+        for nid in order)
+    # upstream[nid] = nodes nid depends on
+    upstream: dict[str, set[str]] = {nid: set() for nid in order}
+    for edge in definition.get("edges") or []:
+        if isinstance(edge, dict) and edge.get("from") in upstream and edge.get("to") in upstream:
+            upstream[edge["to"]].add(edge["from"])
+    for nid, node in by_id.items():
+        text = str(node.get("config") or {}) + str(node.get("run_if") or "")
+        for ref in re.findall(r"nodes\.([A-Za-z0-9_-]+)", text):
+            if ref in upstream and ref != nid:
+                upstream[nid].add(ref)
+    rerun: list[str] = []
+    reuse: list[str] = []
+    rerun_set: set[str] = set()
+    for nid in order:
+        old = old_results.get(nid)
+        if not isinstance(old, dict):
+            old = {}
+        changed = (
+            old.get("status") != "succeeded"
+            or not old.get("fingerprint")
+            or old.get("fingerprint") != node_fingerprint(by_id[nid])
+            or bool(upstream[nid] & rerun_set))
+        if changed:
+            rerun.append(nid)
+            rerun_set.add(nid)
+        else:
+            reuse.append(nid)
+    return {"rerun": rerun, "reuse": reuse,
+            "fingerprints_missing": fingerprints_missing}
+
+
+def _upstream_map(definition: dict, order: list[str]) -> dict[str, set[str]]:
+    """Dependencies per node: wires plus ``{{nodes.x}}`` template refs."""
+    by_id = {n["id"]: n for n in definition["nodes"]}
+    upstream: dict[str, set[str]] = {nid: set() for nid in order}
+    for edge in definition.get("edges") or []:
+        if isinstance(edge, dict) and edge.get("from") in upstream \
+                and edge.get("to") in upstream:
+            upstream[edge["to"]].add(edge["from"])
+    for nid, node in by_id.items():
+        text = str(node.get("config") or {}) + str(node.get("run_if") or "")
+        for ref in re.findall(r"nodes\.([A-Za-z0-9_-]+)", text):
+            if ref in upstream and ref != nid:
+                upstream[nid].add(ref)
+    return upstream
+
+
+def plan_rerun_from_step(definition: dict, old_results: dict,
+                         from_node: str) -> dict:
+    """Re-run from one step (P10-AUTO): that step and everything
+    downstream of it (wires + template refs) run again; steps that
+    succeeded before and are not downstream are reused from the
+    checkpoint. A step that never succeeded cannot be reused, so it
+    re-runs too — the plan says exactly what will happen."""
+    definition = _expanded(definition)
+    order = validate_definition(definition)
+    if from_node not in order:
+        raise WorkflowError(f"no step named {from_node!r} in this automation")
+    upstream = _upstream_map(definition, order)
+    if not isinstance(old_results, dict):
+        old_results = {}  # corrupt stored history: re-run, never crash
+    rerun: list[str] = []
+    reuse: list[str] = []
+    rerun_set: set[str] = set()
+    for nid in order:
+        old = old_results.get(nid)
+        if not isinstance(old, dict):
+            old = {}
+        must = (nid == from_node
+                or bool(upstream[nid] & rerun_set)
+                or old.get("status") != "succeeded")
+        if must:
+            rerun.append(nid)
+            rerun_set.add(nid)
+        else:
+            reuse.append(nid)
+    return {"from_node": from_node, "rerun": rerun, "reuse": reuse}
+
+
+def app_form_schema(definition: dict, workflow_name: str = "") -> dict:
+    """App Mode form (P3-76): named inputs only.
+
+    Declared ``definition.app.inputs`` wins; otherwise inputs are
+    derived from ``{{input.x}}`` template references in node configs.
+    """
+    definition = _expanded(definition)
+    app = definition.get("app") if isinstance(definition.get("app"), dict) else {}
+    declared = app.get("inputs") if isinstance(app.get("inputs"), list) else None
+    inputs: list[dict] = []
+    if declared:
+        for item in declared:
+            if isinstance(item, dict) and item.get("name"):
+                inputs.append({
+                    "name": str(item["name"]),
+                    "label": str(item.get("label") or item["name"]),
+                    "type": str(item.get("type") or "text"),
+                    "required": bool(item.get("required", True)),
+                    "default": item.get("default"),
+                    "options": item.get("options") if isinstance(item.get("options"), list) else None,
+                    "help": str(item.get("help") or ""),
+                })
+    else:
+        names: list[str] = []
+        for node in definition.get("nodes") or []:
+            text = str(node.get("config") or {}) + str(node.get("run_if") or "")
+            for name in re.findall(r"input\.([A-Za-z0-9_-]+)", text):
+                if name not in names:
+                    names.append(name)
+        inputs = [{"name": n, "label": n.replace("_", " ").title(),
+                   "type": "text", "required": True, "default": None}
+                  for n in names]
+    return {"title": str(app.get("title") or workflow_name or "Workflow app"),
+            "description": str(app.get("description") or ""),
+            "inputs": inputs}
+
+async def execute_definition(  # noqa: PLR0913 — engine options, keyword-only
     definition: dict,
     run_input: dict,
     *,
@@ -776,6 +2826,42 @@ async def execute_definition(
     resume_outputs: dict | None = None,
     resume_results: dict | None = None,
     should_stop=None,
+    stop_probe=None,
+    intent_scope: str | None = None,
+    _subworkflow_chain: tuple = (),
+) -> tuple[dict, dict, str | None]:
+    """Execute a definition under one logical-run intent scope.
+
+    ``intent_scope`` (P15-AUTO-AGENT) identifies the logical run for
+    step intent keys: retries inside this execution and a later
+    resume of the same run (which inherits the scope) derive the
+    same keys and do not duplicate internal saves. Callers that do
+    not name a scope get a fresh ephemeral one per execution, so
+    retries still dedupe and separate executions never merge.
+    """
+    token = _INTENT_SCOPE.set(intent_scope or f"run-{uuid.uuid4().hex}")
+    try:
+        return await _execute_definition(
+            definition, run_input, on_node_done=on_node_done, db=db,
+            user_id=user_id, resume_outputs=resume_outputs,
+            resume_results=resume_results, should_stop=should_stop,
+            stop_probe=stop_probe, _subworkflow_chain=_subworkflow_chain)
+    finally:
+        _INTENT_SCOPE.reset(token)
+
+
+async def _execute_definition(
+    definition: dict,
+    run_input: dict,
+    *,
+    on_node_done=None,
+    db: Any = None,
+    user_id: str | None = None,
+    resume_outputs: dict | None = None,
+    resume_results: dict | None = None,
+    should_stop=None,
+    stop_probe=None,
+    _subworkflow_chain: tuple = (),
 ) -> tuple[dict, dict, str | None]:
     """Execute a validated definition.
 
@@ -788,16 +2874,28 @@ async def execute_definition(
     returns an awaitable) so the caller can persist a live checkpoint
     (D-WF-3). ``resume_outputs``/``resume_results`` carry the
     checkpoint of a paused/failed/interrupted run: nodes recorded as
-    ``succeeded`` there are reused without re-executing (D-WF-4);
+    ``succeeded`` there are reused without re-executing (D-WF-4),
+    unless the step was edited since the checkpoint (fingerprint
+    mismatch, P14-AUTO-AGENT) — then it and everything downstream
+    re-run, with a plain ``checkpoint_note`` in history;
     every other node is (re-)evaluated, so a failed node re-runs and
     ``run_if`` gates are re-checked against the (possibly patched)
     input. ``should_stop`` is called before each node and returns
-    "pause" | "cancel" | None; a stop takes effect at the next node
-    boundary, marks the remaining nodes ``pending`` (not skipped —
-    they have not run yet and may run on resume), and returns
-    ``paused:<node_id>`` / ``cancelled:<node_id>`` as the error.
+    "pause" | "cancel" | None. ``stop_probe`` (P12-AUTO-AGENT) is a
+    non-consuming variant polled *while* a node runs (and during its
+    retry backoff): a stop interrupts the running node promptly
+    instead of waiting for the boundary. Either way the stopped node
+    and the remaining nodes are marked ``pending`` (not skipped —
+    they have not finished and may run on resume; an interrupted node
+    is marked ``interrupted`` with its attempt count and, for steps
+    that may already have applied a side effect, a plain note saying
+    resume may apply it twice), and ``paused:<node_id>`` /
+    ``cancelled:<node_id>`` is returned as the error. ``should_stop``
+    stays boundary-only and is never polled, so counting callers
+    (playground stepping) keep their exact semantics.
     """
     import inspect as _inspect
+    import time as _time
 
     async def _notify(nid: str, result: dict) -> None:
         if not on_node_done:
@@ -806,9 +2904,80 @@ async def execute_definition(
         if _inspect.isawaitable(outcome):
             await outcome
 
+    definition = _expanded(definition)
     order = validate_definition(definition)
     by_id = {n["id"]: n for n in definition["nodes"]}
+    # P9-AUTO: per-step input inspection — each result records the run
+    # input plus the outputs wired into it (bounded), so execution
+    # history shows exactly what a step saw.
+    upstream: dict[str, list[str]] = {nid: [] for nid in by_id}
+    # P10-AUTO error branches: an edge may carry on="error"/"success".
+    # Only explicitly gated wires gate — a normal wire keeps the
+    # long-standing behaviour (the step runs in topo order), so every
+    # pre-P10 definition behaves exactly as before.
+    gated_in: dict[str, list[tuple[str, str]]] = {nid: [] for nid in by_id}
+    error_out: set[str] = set()
+    for edge in definition.get("edges") or []:
+        if isinstance(edge, dict) and edge.get("to") in upstream \
+                and edge.get("from") in by_id:
+            upstream[edge["to"]].append(edge["from"])
+            if edge.get("on") in EDGE_ON:
+                gated_in[edge["to"]].append((edge["from"], edge["on"]))
+                if edge["on"] == "error":
+                    error_out.add(edge["from"])
+    outcomes: dict[str, str] = {}  # nid -> success | error | skipped
+
+    def _timing(started_mono: float, started_iso: str) -> dict:
+        return {"started_at": started_iso,
+                "finished_at": datetime.now(UTC).isoformat(),
+                "duration_ms": round(
+                    (_time.monotonic() - started_mono) * 1000, 3)}
+
+    def _input_snapshot(nid: str) -> dict:
+        # P11-AUTO-AGENT: history is inspectable, credentials are not.
+        # Secret-named values (nested too) and secret-bearing strings
+        # are redacted in the snapshot only — execution and downstream
+        # outputs keep the real values.
+        snap = {"input": _redact_for_history(run_input),
+                "nodes": {u: _redact_for_history(node_outputs.get(u))
+                          for u in upstream[nid]}}
+        if len(json.dumps(snap, default=str)) > 8000:
+            # P13-STRESS: this used to keep the full run input while
+            # claiming "truncated" — every node's history row then
+            # carried the whole (possibly megabyte) input. Keep the
+            # keys and a bounded preview instead.
+            redacted = _redact_for_history(run_input)
+            keys = (sorted(str(k) for k in redacted)[:50]
+                    if isinstance(redacted, dict) else [])
+            preview = json.dumps(redacted, default=str)[:2000]
+            snap = {"input": {"keys": keys, "preview": preview},
+                    "nodes": {}, "truncated": True}
+        return snap
+    # P14-AUTO-AGENT resume-after-edit: a checkpoint node whose step
+    # was edited since the checkpoint (fingerprint mismatch), and
+    # everything downstream of it, re-runs instead of reusing a stale
+    # result; history says so in plain language.
+    changed_checkpoint, stale_checkpoint = _stale_checkpoint_nodes(
+        definition, order, resume_results)
+
+    def _checkpoint_note(nid: str) -> dict:
+        if nid in changed_checkpoint:
+            return {"checkpoint_note":
+                    "This step changed since the checkpoint, so it ran "
+                    "again instead of reusing the old result."}
+        if nid in stale_checkpoint:
+            return {"checkpoint_note":
+                    "An earlier step changed since the checkpoint, so "
+                    "this step ran again instead of reusing the old "
+                    "result."}
+        return {}
+
     node_outputs: dict[str, Any] = dict(resume_outputs or {})
+    # Stale checkpoint outputs are dropped up front: if a changed step
+    # is skipped this time (run_if / branch), downstream must see
+    # "nothing", never the pre-edit value.
+    for _stale_nid in stale_checkpoint:
+        node_outputs.pop(_stale_nid, None)
     node_results: dict[str, dict] = {}
     failed = False
     failure_error: str | None = None
@@ -816,12 +2985,22 @@ async def execute_definition(
     stopped: str | None = None
     stop_node: str | None = None
     for nid in order:
-        if resume_results and resume_results.get(nid, {}).get("status") == "succeeded":
+        resume_status = (resume_results or {}).get(nid, {}).get("status")
+        if resume_status in ("succeeded", "failed_branched",
+                             "failed_continued") \
+                and nid not in stale_checkpoint:
             # Checkpoint reuse (D-WF-4): never re-execute a node that
             # already succeeded — non-idempotent nodes (llm, agent)
-            # must not run twice for one logical run.
+            # must not run twice for one logical run. P11-AUTO-AGENT:
+            # a branched/continued failure is likewise a terminal,
+            # handled outcome for this logical run (the rescue path
+            # already consumed it); re-running it on resume could
+            # apply its partial side effects twice. Its outcome stays
+            # "error" so error-gated rescue steps still run.
             node_results[nid] = dict(resume_results[nid])
             node_outputs[nid] = (resume_outputs or {}).get(nid)
+            outcomes[nid] = "success" if resume_status == "succeeded" \
+                else "error"
             await _notify(nid, node_results[nid])
             continue
         if stopped is not None:
@@ -846,6 +3025,31 @@ async def execute_definition(
                 await _notify(nid, node_results[nid])
                 continue
         node = by_id[nid]
+        if "pinned_output" in node:
+            # P9-AUTO pin/mock data: the step does not run; downstream
+            # steps see the pinned value. Marked pinned in history so
+            # a mock is never mistaken for a real result.
+            node_outputs[nid] = node["pinned_output"]
+            _now = datetime.now(UTC).isoformat()
+            node_results[nid] = {"status": "succeeded",
+                                 "output": node["pinned_output"],
+                                 "error": None, "attempts": 0,
+                                 "pinned": True,
+                                 "input": _input_snapshot(nid),
+                                 "started_at": _now, "finished_at": _now,
+                                 "duration_ms": 0,
+                                 "fingerprint": node_fingerprint(node),
+                                 **_checkpoint_note(nid)}
+            outcomes[nid] = "success"
+            await _notify(nid, node_results[nid])
+            continue
+        # P13-AUTO-AGENT: name template refs that resolve to nothing
+        # in this step's history record (debugging depth; the step
+        # still runs — empty may be intended).
+        unresolved = _unresolved_template_refs(node, run_input,
+                                               node_outputs)
+        unresolved_field = ({"unresolved_refs": unresolved}
+                            if unresolved else {})
         # Batch 3: run_if gates a node on a rendered condition (e.g. the
         # output of a condition node: {{nodes.check.branch}} == 'true' is
         # expressed as run_if "{{nodes.check.branch}}" — truthy runs).
@@ -853,50 +3057,602 @@ async def execute_definition(
             rendered = render_template(str(node["run_if"]), run_input, node_outputs)
             if not _truthy(rendered):
                 node_results[nid] = {"status": "skipped", "output": None,
-                                     "error": None, "attempts": 0, "reason": "run_if false"}
+                                     "error": None, "attempts": 0,
+                                     "reason": "run_if false",
+                                     "input": _input_snapshot(nid),
+                                     "duration_ms": 0,
+                                     **unresolved_field,
+                                     **_checkpoint_note(nid)}
+                outcomes[nid] = "skipped"
                 await _notify(nid, node_results[nid])
                 continue
+        if gated_in[nid] and not any(
+                outcomes.get(src) == want for src, want in gated_in[nid]):
+            wants = "/".join(sorted({want for _src, want in gated_in[nid]}))
+            node_results[nid] = {
+                "status": "skipped", "output": None, "error": None,
+                "attempts": 0, "duration_ms": 0,
+                "reason": f"{wants} branch not taken",
+                "input": _input_snapshot(nid), **unresolved_field,
+                **_checkpoint_note(nid)}
+            outcomes[nid] = "skipped"
+            await _notify(nid, node_results[nid])
+            continue
         retries = node.get("retries", 0)
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
         attempts = 0
         last_error: Exception | None = None
         output: Any = None
+        attempt_errors: list[str] = []
+        retry_delays: list[float] = []
+        interrupted_action: str | None = None
+        started_mono = _time.monotonic()
+        started_iso = datetime.now(UTC).isoformat()
         for attempt in range(retries + 1):
             attempts = attempt + 1
             try:
-                output = await asyncio.wait_for(
-                    _run_node(node, run_input, node_outputs, db=db, user_id=user_id), timeout=timeout
-                )
+                seen_outputs = (
+                    {u: node_outputs[u] for u in upstream[nid]
+                     if u in node_outputs}
+                    if node["type"] == "merge" else node_outputs)
+                output = await _await_or_stop(
+                    _run_node(node, run_input, seen_outputs, db=db,
+                              user_id=user_id,
+                              **({"subworkflow_chain": _subworkflow_chain}
+                                 if node["type"] == "workflow" else {})),
+                    timeout=timeout, stop_probe=stop_probe)
                 last_error = None
+                break
+            except _StopRequested as exc:
+                # P12-AUTO-AGENT: pause/cancel landed mid-step. Not a
+                # failure, never retried, never a phantom success: the
+                # step stays pending and re-runs on resume.
+                interrupted_action = exc.action
                 break
             except HumanInputNeeded as exc:
                 # A pause is not a failure and is never retried: record
                 # it and stop the run here; resume replays from input.
                 node_results[nid] = {"status": "awaiting_input", "output": None,
                                      "error": None, "attempts": attempts,
-                                     "prompt": exc.prompt}
+                                     "prompt": exc.prompt,
+                                     **unresolved_field,
+                                     **_checkpoint_note(nid)}
                 awaiting_node = nid
                 failure_error = f"awaiting_input:{nid}"
                 break
             except Exception as exc:  # noqa: BLE001 — recorded, then retried/failed
                 last_error = exc
+                attempt_errors.append(_error_text(
+                    exc, node_id=nid, timeout=timeout))
                 if attempt < retries:
-                    await asyncio.sleep(0.05 * (attempt + 1))
+                    # P10-AUTO exponential backoff: retry_delay_seconds
+                    # is the first wait, doubling each retry (capped).
+                    # Unset keeps the old short linear pause.
+                    base = node.get("retry_delay_seconds")
+                    delay = (min(float(base) * (2 ** attempt), 60.0)
+                             if base is not None
+                             else 0.05 * (attempt + 1))
+                    retry_delays.append(delay)
+                    if delay:
+                        try:
+                            # A stop during the backoff ends the step
+                            # now — no further attempt is started.
+                            await _await_or_stop(
+                                asyncio.sleep(delay), timeout=None,
+                                stop_probe=stop_probe)
+                        except _StopRequested as exc:
+                            interrupted_action = exc.action
+                            break
         if awaiting_node is not None:
+            node_results[nid].update(_timing(started_mono, started_iso))
+            outcomes[nid] = "skipped"
             await _notify(nid, node_results[nid])
             continue
-        if last_error is not None:
+        if interrupted_action is not None:
+            stopped = interrupted_action
+            stop_node = nid
+            failure_error = (
+                f"{'paused' if stopped == 'pause' else 'cancelled'}:{nid}")
+            may_have_applied = node["type"] in MAY_HAVE_APPLIED_NODE_TYPES
+            if stopped == "pause":
+                note = ("Paused while this step was running. It will "
+                        "run again when you resume.")
+            else:
+                note = ("Cancelled while this step was running. It "
+                        "did not finish.")
+            if may_have_applied:
+                # P15-AUTO-AGENT: internal saves are recognised on
+                # resume and not duplicated; only effects Sangam
+                # cannot dedupe keep the "may happen twice" warning.
+                retry_note = _retry_history_note(node) or ""
+                if "does not make a duplicate" in retry_note:
+                    note += (" It may already have done something "
+                             "(like saving), but Sangam will "
+                             "recognise the same save on resume and "
+                             "not do it twice."
+                             if stopped == "pause" else
+                             " It may already have done something "
+                             "(like saving).")
+                elif "Idempotency-Key" in retry_note:
+                    note += (" It may already have reached the other "
+                             "side; Sangam sent a stable "
+                             "Idempotency-Key so that side can "
+                             "recognise a resume.")
+                else:
+                    note += (" It may already have done something "
+                             "(like saving or sending)"
+                             + (", so that may happen twice."
+                                if stopped == "pause" else "."))
             node_results[nid] = {
-                "status": "failed", "output": None,
-                "error": str(last_error)[:500], "attempts": attempts,
-            }
-            failed = True
-            failure_error = str(last_error)[:500]
+                "status": "pending", "output": None, "error": None,
+                "attempts": attempts, "interrupted": True,
+                "may_have_applied": may_have_applied, "note": note,
+                "reason": f"{stopped} during {nid}",
+                "input": _input_snapshot(nid),
+                "attempt_errors": attempt_errors,
+                "retry_delays": retry_delays,
+                **unresolved_field, **_checkpoint_note(nid),
+                **_timing(started_mono, started_iso)}
+            await _notify(nid, node_results[nid])
+            continue
+        history = {"attempt_errors": attempt_errors,
+                   "retry_delays": retry_delays,
+                   **_checkpoint_note(nid),
+                   **_timing(started_mono, started_iso)}
+        if attempts > 1:
+            # P14 retry honesty, P15 prevention: history says
+            # plainly whether the retry could duplicate, was
+            # recognised, or carried an Idempotency-Key.
+            retry_note = _retry_history_note(node)
+            if retry_note:
+                history["note"] = retry_note
+        if last_error is not None:
+            error_text = _error_text(last_error, node_id=nid,
+                                     timeout=timeout)
+            outcomes[nid] = "error"
+            branched = node.get("on_error") == "branch" or nid in error_out
+            if branched or node.get("on_error") == "continue":
+                # Continue-on-error (P9) / error branch (P10): record
+                # the failure, hand downstream an {error} value, and
+                # keep the flow going. Explicit on="error" wiring is
+                # itself the instruction to branch, even when the
+                # step's own on_error still says stop.
+                node_outputs[nid] = {
+                    "error": error_text,
+                    "branch": "error", "step": nid, "attempts": attempts}
+                node_results[nid] = {
+                    "status": ("failed_branched" if branched
+                               else "failed_continued"),
+                    "output": node_outputs[nid],
+                    "error": error_text, "attempts": attempts,
+                    "input": _input_snapshot(nid), **history,
+                    **unresolved_field,
+                    # P14-AUTO-AGENT: fingerprint handled failures too,
+                    # so resume can tell "same step, handled" from
+                    # "step fixed since" (the latter re-runs).
+                    "fingerprint": node_fingerprint(node),
+                }
+            else:
+                node_results[nid] = {
+                    "status": "failed", "output": None,
+                    "error": error_text, "attempts": attempts,
+                    "input": _input_snapshot(nid), **history,
+                    **unresolved_field,
+                    "fingerprint": node_fingerprint(node),
+                }
+                failed = True
+                failure_error = error_text
         else:
+            outcomes[nid] = "success"
             node_outputs[nid] = output
-            node_results[nid] = {"status": "succeeded", "output": output, "error": None, "attempts": attempts}
+            node_results[nid] = {"status": "succeeded", "output": output, "error": None,
+                                 "attempts": attempts,
+                                 "input": _input_snapshot(nid), **history,
+                                 **unresolved_field,
+                                 "fingerprint": node_fingerprint(node)}
         await _notify(nid, node_results[nid])
     return node_outputs, node_results, failure_error
+
+
+async def playground_step(definition: dict, run_input: dict,
+                          outputs: dict | None = None,
+                          results: dict | None = None,
+                          *, steps: int = 1, db: Any = None,
+                          user_id: str | None = None) -> dict:
+    """Playground step control (P7-15): advance a graph by ``steps``
+    nodes from a client-held checkpoint, persisting nothing.
+
+    Succeeded nodes in ``results`` are reused (never re-executed, the
+    same checkpoint rule as resume); the next ``steps`` nodes in
+    topological order run for real through the engine — same
+    validation, timeouts, retries and dead letters as a saved run.
+    Returns the new checkpoint plus ``done`` / ``next_node`` so the
+    canvas can colour nodes and offer Step / Run-to-end / Reset.
+    """
+    if not isinstance(steps, int) or not 1 <= steps <= 50:
+        raise WorkflowError("steps must be 1..50")
+    expanded = _expanded(definition)
+    order = validate_definition(expanded)
+    seen = {"count": 0}
+
+    def should_stop() -> str | None:
+        seen["count"] += 1
+        return "pause" if seen["count"] > steps else None
+
+    new_outputs, new_results, error = await execute_definition(
+        expanded, run_input or {}, db=db, user_id=user_id,
+        resume_outputs=outputs or {}, resume_results=results or {},
+        should_stop=should_stop)
+    # A pause at the step boundary is the control working, not an error.
+    if error and error.startswith("paused:"):
+        error = None
+    pending = [nid for nid in order
+               if new_results.get(nid, {}).get("status") in (None, "pending")]
+    return {"outputs": new_outputs, "node_results": new_results,
+            "error": error, "order": order,
+            "done": not pending and not error,
+            "next_node": pending[0] if pending else None}
+
+
+# --- P9-AUTO: test one step, AI drafting, event triggers -----------------
+
+async def test_single_node(node: dict, run_input: dict,
+                           node_outputs: dict | None = None, *,
+                           db: Any = None, user_id: str | None = None) -> dict:
+    """Run ONE step with sample input (the canvas 'Test this step').
+
+    Persists nothing. A pinned step returns its pinned value. Errors
+    come back as data, not exceptions, so the canvas can show them
+    next to the step.
+    """
+    if not isinstance(node, dict):
+        raise WorkflowError("node must be an object")
+    validate_definition({"nodes": [node], "edges": []})
+    if "pinned_output" in node:
+        return {"status": "succeeded", "output": node["pinned_output"],
+                "pinned": True, "error": None}
+    unresolved = _unresolved_template_refs(node, run_input or {},
+                                           node_outputs or {})
+    unresolved_field = ({"unresolved_refs": unresolved}
+                        if unresolved else {})
+    try:
+        output = await asyncio.wait_for(
+            _run_node(node, run_input or {}, node_outputs or {},
+                      db=db, user_id=user_id),
+            timeout=node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
+    except HumanInputNeeded as exc:
+        return {"status": "awaiting_input", "output": None,
+                "error": None, "prompt": exc.prompt,
+                **unresolved_field}
+    except Exception as exc:  # noqa: BLE001 — shown next to the step
+        return {"status": "failed", "output": None,
+                **unresolved_field,
+                "error": _error_text(
+                    exc, node_id=node.get("id"),
+                    timeout=node.get("timeout_seconds",
+                                     DEFAULT_TIMEOUT_SECONDS))}
+    return {"status": "succeeded", "output": output, "error": None,
+            **unresolved_field}
+
+
+class NoModelAvailable(WorkflowError):
+    """AI drafting asked for, but no model is connected (honest 409)."""
+
+
+async def ai_assist(mode: str, description: str,
+                    definition: dict | None = None, *,
+                    db: Any = None, user_id: str | None = None) -> dict:
+    """Describe-it drafting / editing / explaining / debugging (P9-AUTO).
+
+    Uses whatever model the user has connected (any provider or a
+    local model, via the existing gateway routing). The result is a
+    DRAFT for the canvas: never saved, never activated — the human
+    reviews, edits, and saves. With no model connected this raises
+    NoModelAvailable; hand-building is unaffected.
+    """
+    if mode not in ("draft", "edit", "explain", "debug"):
+        raise WorkflowError("mode must be draft, edit, explain, or debug")
+    if db is None:
+        raise NoModelAvailable("AI drafting needs a connected model")
+    from .llm import default_model_id, stream_completion
+
+    model = await default_model_id(db, user_id=user_id)
+    if not model:
+        raise NoModelAvailable(
+            "No model is connected yet. Connect any model (or a free "
+            "local one) to draft with AI — building by hand works "
+            "without one.")
+    from .graph_canvas import node_catalog
+
+    catalogue = "; ".join(
+        f"{e['type']} ({e['label']}): {e['description']}"
+        for e in node_catalog())
+    if mode in ("explain", "debug"):
+        system = ("You explain Sangam automations in plain, friendly "
+                  "language. Be brief and concrete.")
+        user = (f"Automation definition (JSON):\n"
+                f"{json.dumps(definition or {}, default=str)[:6000]}\n\n"
+                f"Question: {description}")
+        if mode == "debug":
+            user += ("\nPoint at the most likely broken step and say "
+                     "exactly what to change.")
+    else:
+        system = (
+            "You draft Sangam automations. Reply with ONLY a JSON "
+            "object: {\"name\": str, \"definition\": {\"nodes\": [...], "
+            "\"edges\": [{\"from\": id, \"to\": id}]}}. Each node: "
+            "{\"id\": short_id, \"type\": one of the step types, "
+            "\"config\": {...}, \"x\": number, \"y\": number}. Start "
+            "with a trigger step. Templates use {{input.name}} and "
+            "{{nodes.step_id}}. Step types: " + catalogue)
+        user = description
+        if mode == "edit" and definition:
+            user = (f"Current automation (JSON):\n"
+                    f"{json.dumps(definition, default=str)[:6000]}\n\n"
+                    f"Change it as asked: {description}")
+    parts: list[str] = []
+    async for chunk in stream_completion(
+            model, [{"role": "system", "content": system},
+                    {"role": "user", "content": user}],
+            db, temperature=0.2, user_id=user_id):
+        parts.append(chunk if isinstance(chunk, str)
+                     else (getattr(chunk, "text", None) or ""))
+    text = "".join(parts).strip()
+    if mode in ("explain", "debug"):
+        return {"mode": mode, "explanation": text,
+                "saved": False, "activated": False}
+    cleaned = text.removeprefix("```json").removeprefix("```") \
+        .removesuffix("```").strip()
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise WorkflowError(
+            "The model did not return a usable draft — try describing "
+            "it again, or build it by hand.")
+    try:
+        draft = json.loads(cleaned[start:end + 1])
+    except ValueError as exc:
+        raise WorkflowError(
+            "The model did not return a usable draft — try describing "
+            "it again, or build it by hand.") from exc
+    draft_definition = draft.get("definition") or draft
+    # The draft must pass the same validation as a hand-built flow
+    # before it ever reaches the canvas.
+    validate_definition(draft_definition)
+    return {"mode": mode,
+            "name": str(draft.get("name") or "AI draft")[:200],
+            "definition": draft_definition,
+            "saved": False, "activated": False}
+
+
+async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
+                                    user_id: str) -> tuple[str, dict]:
+    """Cheap 'did something new happen?' fingerprint + run input.
+
+    Mirrors the P7-10 check-first idea: compare a small fingerprint,
+    run the flow only on change. First sight is a baseline (the
+    caller records it without firing), so enabling a trigger never
+    replays history.
+    """
+    from sqlalchemy import func, select
+
+    if kind == "email":
+        from .email_inbox import EmailMessageRow
+
+        # P11-AUTO-AGENT: unread count changed when mail was READ,
+        # firing a "new email" flow for the opposite event.
+        # P12-AUTO-AGENT: message ids are random hex, so max(id) almost
+        # never moved for a genuinely new message (missed trigger) and
+        # moved when the lexicographic-max row was deleted (phantom).
+        # Key on the newest row's creation time instead; the poller
+        # fires only when it advances, so deletions stay silent.
+        row = (await db.execute(
+            select(func.count()).where(
+                EmailMessageRow.user_id == user_id,
+                EmailMessageRow.seen.is_(False))
+        )).one()
+        total = (await db.execute(
+            select(func.count()).where(
+                EmailMessageRow.user_id == user_id))).scalar()
+        newest_created = (await db.execute(
+            select(func.max(EmailMessageRow.created_at)).where(
+                EmailMessageRow.user_id == user_id))).scalar()
+        newest = (await db.execute(
+            select(EmailMessageRow).where(
+                EmailMessageRow.user_id == user_id)
+            .order_by(EmailMessageRow.created_at.desc())
+            .limit(1))).scalars().first()
+        payload = {"unread": row[0],
+                   "subject": newest.subject if newest else "",
+                   "sender": newest.sender if newest else ""}
+        stamp = (newest_created.isoformat()
+                 if isinstance(newest_created, datetime)
+                 else str(newest_created or ""))
+        # Total count breaks same-instant ties; reading mail
+        # changes neither stamp nor total.
+        return f"email:{stamp}|{total or 0}", payload
+    if kind == "calendar":
+        from .calendar_events import CalendarEvent
+
+        today = datetime.now(UTC).date()
+        rows = (await db.execute(
+            select(CalendarEvent).where(
+                CalendarEvent.user_id == user_id,
+                func.date(CalendarEvent.starts_at) == today.isoformat())
+            .order_by(CalendarEvent.starts_at))).scalars().all()
+        payload = {"events": [{"title": r.title,
+                               "starts_at": r.starts_at.isoformat()}
+                              for r in rows]}
+        # No date in the fingerprint: midnight alone (same/empty set)
+        # is not an event; today's set changing is.
+        return ("calendar:" + ",".join(r.id for r in rows)), payload
+    if kind == "chat":
+        from .models import Chat, Message
+
+        # P12-AUTO-AGENT: same random-hex-id trap as email — key on
+        # the newest user message's creation time; the poller fires
+        # only when it advances, so deleting a chat stays silent.
+        row = (await db.execute(
+            select(func.count(), func.max(Message.created_at))
+            .join(Chat, Chat.id == Message.chat_id)
+            .where(Chat.owner_id == user_id, Message.role == "user")
+        )).one()
+        stamp = (row[1].isoformat() if isinstance(row[1], datetime)
+                 else str(row[1] or ""))
+        return f"chat:{stamp}|{row[0]}", {"messages": row[0]}
+    if kind == "file":
+        path = _workspace_path(str(config.get("path") or ""))
+        if path.is_dir():
+            entries = sorted(
+                (p.name, p.stat().st_mtime_ns, p.stat().st_size)
+                for p in path.iterdir() if p.is_file())
+            digest = hashlib.sha256(
+                json.dumps(entries).encode()).hexdigest()[:16]
+            return f"file:{digest}", {"files": [e[0] for e in entries]}
+        if path.is_file():
+            stat = path.stat()
+            return (f"file:{stat.st_mtime_ns}:{stat.st_size}",
+                    {"path": str(config.get("path"))})
+        return "file:missing", {"path": str(config.get("path") or "")}
+    raise WorkflowError(f"unknown event trigger kind: {kind}")
+
+
+def _trigger_should_fire(kind: str, previous: str,
+                         fingerprint: str) -> bool:
+    """Did a genuinely new event happen, or did state just move?
+
+    Email/chat fingerprints carry the newest row's creation stamp and
+    fire only when it advances (a deletion moves it backwards). A
+    stored stamp that does not parse (pre-P12 random-id fingerprints)
+    is a format change: re-baseline silently. The file trigger fires
+    on appearance/change, never on disappearance. Calendar keeps
+    change semantics (today's set gaining or losing an event).
+    """
+    if kind in ("email", "chat"):
+        def _stamp(value: str):
+            text = value.split(":", 1)[1] if ":" in value else ""
+            stamp_text, _, count_text = text.partition("|")
+            if not stamp_text:
+                return None
+            try:
+                parsed = datetime.fromisoformat(stamp_text)
+                count = int(count_text) if count_text else 0
+            except ValueError:
+                return "unparseable"
+            if not parsed.tzinfo:
+                parsed = parsed.replace(tzinfo=UTC)
+            return (parsed, count)
+
+        before, after = _stamp(previous), _stamp(fingerprint)
+        if before == "unparseable" or after == "unparseable":
+            return False
+        if after is None:
+            return False
+        return before is None or after > before
+    if kind == "file":
+        return fingerprint != "file:missing"
+    return True
+
+
+async def poll_event_triggers(db: Any) -> int:
+    """Fire enabled event-triggered workflows whose fingerprint moved.
+
+    State lives in definition.settings._trigger_state (internal;
+    version is not bumped for a state write). Returns flows fired.
+    """
+    from sqlalchemy import select
+
+    from .models import Workflow
+
+    rows = (await db.execute(
+        select(Workflow).where(
+            Workflow.enabled.is_(True),
+            Workflow.trigger.like("event:%")))).scalars().all()
+    fired = 0
+    for wf in rows:
+        # P16-AUTO-AGENT: the whole per-flow body is guarded — corrupt
+        # stored state in one flow (e.g. settings that is not an
+        # object) used to crash the poll and starve every later flow.
+        wf_id = wf.id
+        try:
+            kind = wf.trigger[len("event:"):]
+            definition = loads_or(wf.definition_json, {})
+            nodes = definition.get("nodes")
+            trigger_node = next(
+                (n for n in nodes if isinstance(n, dict)
+                 and n.get("type") == "trigger"), {}) \
+                if isinstance(nodes, list) else {}
+            config = trigger_node.get("config")
+            if not isinstance(config, dict):
+                config = {}
+            try:
+                fingerprint, payload = await event_trigger_fingerprint(
+                    kind, config, db, wf.user_id)
+            except Exception:  # noqa: BLE001 — one bad flow never stops others
+                continue
+            settings_block = definition.get("settings")
+            if not isinstance(settings_block, dict):
+                settings_block = {}
+                definition["settings"] = settings_block
+            previous = settings_block.get("_trigger_state")
+            if previous == fingerprint:
+                continue
+            settings_block["_trigger_state"] = fingerprint
+            wf.definition_json = json.dumps(definition)
+            await db.commit()
+            if previous is None:
+                continue  # baseline: enabling never replays history
+            if not _trigger_should_fire(kind, previous, fingerprint):
+                # P12-AUTO-AGENT: the fingerprint moved backwards (the
+                # newest row was deleted), the watched file disappeared,
+                # or the stored state predates the current fingerprint
+                # format — record the new baseline, do not fire a
+                # "new event" flow for a non-event.
+                continue
+            # P16-AUTO-AGENT: the fingerprint above is already
+            # committed (so a crash mid-run cannot re-fire), but a
+            # fire that raises before any run row exists must not
+            # consume the event silently — restore the previous
+            # fingerprint so the next poll retries it, exactly like
+            # the automation check state. If a run row WAS created,
+            # the event is consumed and its record is the history.
+            from sqlalchemy import func as _func
+
+            from .models import WorkflowRun as _WFR
+
+            runs_before = (await db.execute(
+                select(_func.count()).where(
+                    _WFR.workflow_id == wf_id))).scalar() or 0
+            try:
+                await run_workflow_row(
+                    wf, db, {"trigger": kind, **payload})
+            except Exception:  # noqa: BLE001 — one bad flow never stops others
+                try:
+                    await db.rollback()
+                    runs_after = (await db.execute(
+                        select(_func.count()).where(
+                            _WFR.workflow_id == wf_id))).scalar() or 0
+                    if runs_after <= runs_before:
+                        settings_block["_trigger_state"] = previous
+                        # Reload: the rollback expired the row, and
+                        # touching an expired async instance can raise.
+                        fresh = await db.get(Workflow, wf_id)
+                        if fresh is not None:
+                            fresh.definition_json = json.dumps(definition)
+                            await db.commit()
+                except Exception:  # noqa: BLE001
+                    try:
+                        await db.rollback()
+                    except Exception:  # noqa: BLE001
+                        pass
+                continue
+            fired += 1
+        except Exception:  # noqa: BLE001 — one bad flow never stops others
+            try:
+                await db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            continue
+    return fired
 
 
 async def _record_workflow_event(db: Any, run: Any, event: str, detail: str = "") -> None:
@@ -935,36 +3691,77 @@ def _finalize_run(run: Any, outputs: dict, results: dict, error: str | None) -> 
         run.status = "cancelled"
         run.finished_at = datetime.now(UTC)
     else:
-        run.error = error
-        run.status = "failed" if error else "succeeded"
+        partial = [nid for nid, result in (results or {}).items()
+                   if isinstance(result, dict)
+                   and result.get("status") in ("failed_branched",
+                                                "failed_continued")]
+        if error:
+            run.error = error
+            run.status = "failed"
+        elif partial:
+            # P11-AUTO-AGENT: the flow completed only because failures
+            # were branched/continued past — say so in the terminal
+            # status instead of a clean "succeeded".
+            run.error = ("Finished, but these steps failed and the "
+                         "flow continued past them: "
+                         + ", ".join(sorted(partial)))
+            run.status = "succeeded_with_errors"
+        else:
+            run.error = None
+            run.status = "succeeded"
         run.finished_at = datetime.now(UTC)
+
+
+#: Run statuses that claim an idempotency key (P19-AUTO-AGENT): a
+#: finished or in-flight run is the same operation; cancelled /
+#: interrupted runs free the key for a genuine retry. Mirrors the
+#: partial unique index on workflow_runs.
+IDEMPOTENCY_CLAIM_STATUSES = (
+    "pending", "running", "paused", "awaiting_input",
+    "succeeded", "succeeded_with_errors", "failed")
+
+
+async def _existing_idempotent_run(db: Any, workflow_id: str,
+                                   idempotency_key: str) -> Any:
+    """The run already claiming this key, oldest first, or None."""
+    from sqlalchemy import select  # noqa: PLC0415 — lazy: models import cycle
+
+    from .models import WorkflowRun  # noqa: PLC0415 — lazy: models import cycle
+
+    return (await db.execute(
+        select(WorkflowRun).where(
+            WorkflowRun.workflow_id == workflow_id,
+            WorkflowRun.idempotency_key == idempotency_key,
+            WorkflowRun.status.in_(IDEMPOTENCY_CLAIM_STATUSES),
+        ).order_by(WorkflowRun.started_at, WorkflowRun.id)
+    )).scalars().first()
 
 
 async def run_workflow_row(wf: Any, db: Any, run_input: dict,
                            *, idempotency_key: str | None = None,
                            replay_of: str | None = None,
-                           on_node_done=None, should_stop=None) -> Any:
+                           on_node_done=None, should_stop=None,
+                           schedule_note: str = "") -> Any:
     """Persist + execute one workflow run (used by routes and scheduler).
 
-    Idempotency: if ``idempotency_key`` matches a finished run of the
+    Idempotency: if ``idempotency_key`` matches a finished or in-flight run of the
     same workflow, that run is returned without re-executing.
 
     Synchronous execution: the caller awaits the whole run. Manual
     runs, replays and resumes use the background executor instead
     (D-WF-2); this stays the path for webhooks and the scheduler.
     """
-    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415 — lazy: models import cycle
 
-    from .models import WorkflowRun
+    from .models import WorkflowRun  # noqa: PLC0415 — lazy: models import cycle
 
+    # P19-AUTO-AGENT: an empty key is no key (it would otherwise be
+    # stored and collide with every other empty key).
+    idempotency_key = idempotency_key or None
+    wf_id = wf.id  # scalar: a rollback below expires the row
     if idempotency_key:
-        existing = (await db.execute(
-            select(WorkflowRun).where(
-                WorkflowRun.workflow_id == wf.id,
-                WorkflowRun.idempotency_key == idempotency_key,
-                WorkflowRun.status.in_(["succeeded", "failed"]),
-            )
-        )).scalars().first()
+        existing = await _existing_idempotent_run(
+            db, wf.id, idempotency_key)
         if existing:
             return existing
     # D-STAB6-3: a corrupt stored definition cannot run — raise the
@@ -984,22 +3781,90 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
         started_at=datetime.now(UTC),
     )
     db.add(run)
-    await db.flush()
-    await _record_workflow_event(db, run, "run.started",
-                                 f"Workflow {wf.name} started"
-                                 + (f" (replay of {replay_of})" if replay_of else ""))
+    try:
+        await db.flush()
+        await _record_workflow_event(db, run, "run.started",
+                                     f"Workflow {wf.name} started"
+                                     + (f" (replay of {replay_of})" if replay_of else "")
+                                     + (f". {schedule_note}" if schedule_note else ""))
+        # P12-AUTO-AGENT: commit the running row before executing, like
+        # the background path — otherwise a synchronous run is invisible
+        # (unpollable, uncancellable) to every other session until it
+        # finishes, and a crash mid-run leaves no record at all.
+        await db.commit()
+    except IntegrityError:
+        # P19-AUTO-AGENT: a concurrent request with the same
+        # idempotency key inserted first (the partial unique index
+        # refused this row). That run IS this operation: return it
+        # instead of executing a duplicate or erroring.
+        await db.rollback()
+        if idempotency_key:
+            existing = await _existing_idempotent_run(
+                db, wf_id, idempotency_key)
+            if existing is not None:
+                return existing
+        raise
+    # Live checkpoint per node, same as the background executor, so
+    # status is readable mid-run and an interrupted step's record is
+    # durable. A caller-supplied on_node_done still runs.
+    checkpoint_results: dict = {}
+    checkpoint_outputs: dict = {}
+
+    async def _persist(nid: str, result: dict) -> None:
+        checkpoint_results[nid] = result
+        if result.get("status") in ("succeeded", "failed_branched",
+                                    "failed_continued"):
+            checkpoint_outputs[nid] = result.get("output")
+        run.node_results_json = _json.dumps(checkpoint_results)
+        run.output_json = _json.dumps(checkpoint_outputs)
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            await db.refresh(run)
+            run.node_results_json = _json.dumps(checkpoint_results)
+            run.output_json = _json.dumps(checkpoint_outputs)
+            await db.commit()
+        if on_node_done is not None:
+            import inspect as _inspect
+
+            outcome = on_node_done(nid, result)
+            if _inspect.isawaitable(outcome):
+                await outcome
+
+    # P12-AUTO-AGENT: synchronous-path runs (scheduler, webhook, event
+    # trigger) honour pause/cancel for their own run id too — before
+    # this only background runs wired the flags, so pressing Cancel on
+    # a scheduled run did nothing until it finished by itself. A
+    # caller-supplied should_stop still wins at boundaries.
+    def _boundary_stop() -> str | None:
+        if should_stop is not None:
+            action = should_stop()
+            if action in ("pause", "cancel"):
+                return action
+        probe_action = workflow_run_stop_probe(run.id)()
+        if probe_action is not None:
+            clear_workflow_run_controls(run.id)
+        return probe_action
+
     try:
         outputs, results, error = await execute_definition(
             definition, run_input, db=db, user_id=wf.user_id,
-            on_node_done=on_node_done, should_stop=should_stop)
+            on_node_done=_persist, should_stop=_boundary_stop,
+            stop_probe=workflow_run_stop_probe(run.id),
+            intent_scope=run.id,
+            _subworkflow_chain=(wf.id,))
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
+    finally:
+        clear_workflow_run_controls(run.id)
     _finalize_run(run, outputs, results, error)
     await _record_workflow_event(
         db, run,
         {"awaiting_input": "run.awaiting_input", "paused": "run.paused",
          "cancelled": "run.cancelled", "failed": "run.failed",
-         "succeeded": "run.succeeded"}[run.status],
+         "succeeded": "run.succeeded",
+         "succeeded_with_errors": "run.succeeded_with_errors"}.get(run.status, f"run.{run.status}"),
         run.error or "")
     # SG-0647 (D-SN-9b): the completion/attention notification records
     # in the same commit as the run's terminal state, so the two can
@@ -1028,7 +3893,32 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
     """
     if old_run.status not in ("paused", "awaiting_input", "failed", "interrupted"):
         raise WorkflowError(f"run is {old_run.status}, not resumable")
-    from .models import WorkflowRun
+    old_run_id = old_run.id  # scalar: a rollback below expires the row
+    from sqlalchemy import select  # noqa: PLC0415 — lazy: models import cycle
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415 — lazy: models import cycle
+
+    from .models import WorkflowRun  # noqa: PLC0415 — lazy: models import cycle
+
+    # P19-AUTO-AGENT: one live resume per parent. A double-click (or
+    # a second tab) resuming the same paused run used to create two
+    # live resumed runs executing the remaining steps twice. The
+    # partial unique index enforces this under concurrency; this
+    # check gives the plain-language refusal. A settled resume
+    # (failed/succeeded/cancelled) frees the parent for a new attempt.
+    live_resume = (await db.execute(
+        select(WorkflowRun).where(
+            WorkflowRun.replay_of == old_run.id,
+            WorkflowRun.idempotency_key.like(
+                f"{_RESUME_SCOPE_PREFIX}%"),
+            WorkflowRun.status.in_(
+                ["pending", "running", "paused", "awaiting_input"]),
+        ).order_by(WorkflowRun.started_at, WorkflowRun.id)
+    )).scalars().first()
+    if live_resume is not None:
+        raise WorkflowError(
+            f"run {old_run.id} is already being resumed "
+            f"(run {live_resume.id} is {live_resume.status}); "
+            "wait for it or resume that run instead")
 
     # D-STAB6-3: corrupt old input/results degrade to {} — the resume
     # replays with no checkpoint reuse; nodes re-execute.
@@ -1041,10 +3931,13 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
         merged.update(input_patch)
     old_results = loads_or(old_run.node_results_json, {})
     old_outputs = loads_or(old_run.output_json, {})
-    # Only succeeded nodes are reused; failed / skipped / pending /
-    # awaiting nodes are (re-)evaluated against the merged input.
+    # Succeeded nodes are reused, and so are branched/continued
+    # failures (terminal handled outcomes — P11-AUTO-AGENT); failed /
+    # skipped / pending / awaiting nodes are (re-)evaluated against
+    # the merged input.
     resume_results = {nid: r for nid, r in old_results.items()
-                      if isinstance(r, dict) and r.get("status") == "succeeded"}
+                      if isinstance(r, dict) and r.get("status") in
+                      ("succeeded", "failed_branched", "failed_continued")}
     resume_outputs = {nid: old_outputs[nid] for nid in resume_results if nid in old_outputs}
     run = WorkflowRun(
         id=f"wfr-{uuid.uuid4().hex[:12]}",
@@ -1055,14 +3948,43 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
         output_json=_json.dumps(resume_outputs),
         node_results_json=_json.dumps(resume_results),
         replay_of=old_run.id,
+        # P15-AUTO-AGENT: resume inherits the original logical run's
+        # intent scope, so a step that landed before the pause/failure
+        # is recognised on resume instead of duplicated. (Replay and
+        # re-run-from-step deliberately do not inherit.)
+        idempotency_key=(
+            f"{_RESUME_SCOPE_PREFIX}{intent_scope_for_run(old_run)}"),
         started_at=datetime.now(UTC),
     )
     db.add(run)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        # P19-AUTO-AGENT: a concurrent resume inserted first.
+        await db.rollback()
+        raise WorkflowError(
+            f"run {old_run_id} is already being resumed; "
+            "wait for that resume or resume it instead") from exc
+    # P14-AUTO-AGENT: the event must not claim reuse for checkpoint
+    # steps that were edited since the old run — those (and anything
+    # downstream) run again in execute_definition.
+    stale_checkpoint: set = set()
+    try:
+        _definition = _expanded(loads_or(wf.definition_json, {}))
+        _order = validate_definition(_definition)
+        _changed, stale_checkpoint = _stale_checkpoint_nodes(
+            _definition, _order, resume_results)
+    except Exception:  # noqa: BLE001 — invalid edited definition:
+        stale_checkpoint = set()  # execution surfaces that honestly
+    reused = len([nid for nid in resume_results
+                  if nid not in stale_checkpoint])
     await _record_workflow_event(
         db, run, "run.resumed",
         f"Resumed from {old_run.id} ({old_run.status}); "
-        f"{len(resume_results)} node(s) reused from checkpoint"
+        f"{reused} node(s) reused from checkpoint"
+        + (f"; {len(stale_checkpoint & set(resume_results))} "
+           "checkpoint node(s) changed since the run and will run "
+           "again" if stale_checkpoint & set(resume_results) else "")
         + ("; input redirected" if input_patch else ""))
     clear_workflow_run_controls(old_run.id)
     await db.commit()
@@ -1073,11 +3995,10 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
 async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
     """Background executor (D-WF-2, SG-0637): runs a pre-created run
     row on its own session, persisting the checkpoint after every
-    node (D-WF-3) and honouring pause/cancel flags between nodes
-    (D-WF-4). Never raises: a failure to load the run is a no-op,
+    node (D-WF-3) and honouring pause/cancel flags between nodes and
+    mid-node (D-WF-4, P12-AUTO-AGENT). Never raises: a failure to load the run is a no-op,
     and an executor crash is recorded on the run row as a failure.
     """
-    from sqlalchemy import select
 
     from .database import AsyncSessionLocal
     from .models import Workflow, WorkflowRun
@@ -1088,15 +4009,53 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
             if run is None or run.user_id != user_id or run.status != "running":
                 return
             wf = await db.get(Workflow, run.workflow_id)
+
+            async def _fail_honestly(message: str) -> None:
+                # P16-AUTO-AGENT: corrupt stored state (or a deleted
+                # workflow) used to kill this executor silently and
+                # leave the run "running" until a restart — record
+                # the failure on the run itself, with its event and
+                # notification, like every other terminal state.
+                _finalize_run(run, {}, {}, message)
+                await _record_workflow_event(db, run, "run.failed", message)
+                try:
+                    from .notifications import (
+                        record_workflow_run_notification,
+                    )
+
+                    await record_workflow_run_notification(
+                        db, run, wf.name if wf is not None
+                        else run.workflow_id)
+                except Exception:  # noqa: BLE001 — failure still records
+                    pass
+                await db.commit()
+
             if wf is None:
+                await _fail_honestly(
+                    "This run's workflow no longer exists, so it "
+                    "cannot run.")
                 return
-            definition = _json.loads(wf.definition_json or "{}")
-            run_input = _json.loads(run.input_json or "{}")
+            definition = loads_or(wf.definition_json, None)
+            if not isinstance(definition, dict):
+                await _fail_honestly(
+                    f"Workflow {wf.id}: stored definition is corrupt "
+                    "and cannot run")
+                return
+            run_input = loads_or(run.input_json or "{}", None)
             # Resume-from-checkpoint runs carry their checkpoint in the
             # new row's node_results/output (written by the route when
             # it creates the resumed run); ordinary runs start empty.
-            resume_results = _json.loads(run.node_results_json or "{}")
-            resume_outputs = _json.loads(run.output_json or "{}")
+            resume_results = loads_or(run.node_results_json or "{}", None)
+            resume_outputs = loads_or(run.output_json or "{}", None)
+            for _label, _value in (("run input", run_input),
+                                   ("checkpoint results", resume_results),
+                                   ("checkpoint outputs", resume_outputs)):
+                if not isinstance(_value, dict):
+                    await _fail_honestly(
+                        f"This run's stored {_label} is corrupt and "
+                        "cannot be resumed or run. Start a fresh run "
+                        "instead.")
+                    return
             checkpoint_results: dict = dict(resume_results)
             checkpoint_outputs: dict = dict(resume_outputs)
             await _record_workflow_event(db, run, "run.started",
@@ -1108,11 +4067,23 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
 
             async def _persist(nid: str, result: dict) -> None:
                 checkpoint_results[nid] = result
-                if result.get("status") == "succeeded":
+                if result.get("status") in ("succeeded", "failed_branched",
+                                            "failed_continued"):
                     checkpoint_outputs[nid] = result.get("output")
                 run.node_results_json = _json.dumps(checkpoint_results)
                 run.output_json = _json.dumps(checkpoint_outputs)
-                await db.commit()
+                try:
+                    await db.commit()
+                except Exception:
+                    # P12-AUTO-AGENT: a step interrupted mid-write can
+                    # leave the session unusable; roll its partial work
+                    # back and persist the checkpoint on a clean
+                    # session instead of losing the whole run record.
+                    await db.rollback()
+                    await db.refresh(run)
+                    run.node_results_json = _json.dumps(checkpoint_results)
+                    run.output_json = _json.dumps(checkpoint_outputs)
+                    await db.commit()
 
             def _should_stop() -> str | None:
                 if is_workflow_run_cancel_requested(run_id):
@@ -1127,18 +4098,47 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                 outputs, results, error = await execute_definition(
                     definition, run_input, db=db, user_id=wf.user_id,
                     on_node_done=_persist, should_stop=_should_stop,
+                    stop_probe=workflow_run_stop_probe(run_id),
                     resume_outputs=resume_outputs or None,
-                    resume_results=resume_results or None)
+                    resume_results=resume_results or None,
+                    intent_scope=intent_scope_for_run(run),
+                    _subworkflow_chain=(wf.id,))
             except WorkflowError as exc:
                 outputs, results, error = {}, {}, str(exc)
             except Exception as exc:  # noqa: BLE001 — executor crash is a run failure, never a lost run
-                outputs, results, error = checkpoint_outputs, checkpoint_results, str(exc)[:500]
+                outputs, results, error = (checkpoint_outputs,
+                                           checkpoint_results,
+                                           _error_text(exc))
+                try:
+                    await db.rollback()
+                    await db.refresh(run)
+                except Exception:  # noqa: BLE001 — finalize still tries
+                    pass
+            finally:
+                # The probe is non-consuming; once the run settles its
+                # flags must not linger (a resume is a new run id, but
+                # a stale flag would misreport a later control call).
+                clear_workflow_run_controls(run_id)
+            # P12-AUTO-AGENT: a cancel of the just-paused/awaiting run
+            # may have finalized it while this executor was settling;
+            # never overwrite that terminal state with "paused".
+            try:
+                await db.refresh(run)
+            except Exception:  # noqa: BLE001 — finalize still tries
+                pass
+            if run.status == "cancelled" and error and error.startswith(
+                    ("paused:", "awaiting_input:")):
+                run.node_results_json = _json.dumps(results)
+                run.output_json = _json.dumps(outputs)
+                await db.commit()
+                return
             _finalize_run(run, outputs, results, error)
             await _record_workflow_event(
                 db, run,
                 {"awaiting_input": "run.awaiting_input", "paused": "run.paused",
                  "cancelled": "run.cancelled", "failed": "run.failed",
-                 "succeeded": "run.succeeded"}[run.status],
+                 "succeeded": "run.succeeded",
+         "succeeded_with_errors": "run.succeeded_with_errors"}.get(run.status, f"run.{run.status}"),
                 run.error or "")
             # SG-0647 (D-SN-9c): same notification as run_workflow_row,
             # for manual/replay/resume runs (the background path).
@@ -1204,6 +4204,117 @@ async def reconcile_interrupted_workflow_runs() -> int:
         return 0
 
 
+async def run_due_workflows_once(db: Any,
+                                 now: datetime | None = None) -> list[dict]:
+    """One scheduler tick: run due scheduled workflows (P13).
+
+    Extracted from the opt-in loop so the tick itself is testable.
+    A due slot runs once, late; later slots that also passed while
+    Sangam was off are skipped (never a burst catch-up) and counted
+    into the run's started event, so history says plainly how many
+    scheduled runs were missed instead of them vanishing.
+    """
+    from sqlalchemy import select
+
+    from .automations import (missed_runs_note, missed_schedule_slots,
+                              parse_schedule)
+    from .models import Workflow
+
+    now = now or datetime.now(UTC)
+    rows = (await db.execute(
+        select(Workflow).where(
+            Workflow.enabled.is_(True),
+            Workflow.trigger != "manual",
+            Workflow.next_run.is_not(None),
+            Workflow.next_run <= now,
+        )
+    )).scalars().all()
+    await poll_event_triggers(db)
+    results: list[dict] = []
+    for wf in rows:
+        due_at = wf.next_run
+        missed = missed_schedule_slots(wf.trigger, due_at, now)
+        run_id = None
+        ok = True
+        try:
+            # P11-AUTO-AGENT: the due slot is the idempotency key, so
+            # a crash/re-tick of the same slot returns the existing
+            # run instead of executing the flow twice.
+            slot_key = (f"sched:{wf.id}:"
+                        f"{due_at.isoformat() if due_at else ''}")
+            run = await run_workflow_row(
+                wf, db, {},
+                idempotency_key=slot_key,
+                schedule_note=missed_runs_note(missed).strip())
+            run_id = run.id
+            ok = run.status not in ("failed",)
+        except Exception as exc:
+            ok = False
+            # SG-0647 (D-SN-9d): a scheduler execution that raises is
+            # still recorded. ``run_workflow_row`` creates the run
+            # row FIRST, so a raise after that leaves a stuck
+            # "running" run row in this session — the query below
+            # flushes it into view, and the run-keyed attention
+            # notification records it (the iteration-end commit
+            # persists both). Only when no run row exists at all (the
+            # raise happened before creation) is the slot-keyed
+            # failure notification used, so a re-tick of the same due
+            # slot dedups. Best effort: a broken session fails the
+            # recording and the iteration-end commit, and the next
+            # tick retries the still-due workflow.
+            try:
+                from .models import WorkflowRun as _WFR
+
+                from .notifications import (
+                    dedup_key_for_workflow_slot,
+                    record_notification,
+                    record_workflow_run_notification,
+                )
+
+                # P19-AUTO-AGENT: only THIS slot's run may be
+                # finalised here — any other running run of the
+                # workflow (a concurrent manual run) is not this
+                # failure and must be left alone.
+                stuck = (await db.execute(
+                    select(_WFR).where(
+                        _WFR.workflow_id == wf.id,
+                        _WFR.status == "running",
+                        _WFR.idempotency_key == slot_key,
+                    ).order_by(_WFR.started_at.desc())
+                )).scalars().first()
+                if stuck is not None:
+                    # The raise left a "running" run row: it genuinely
+                    # failed, so finalize it as failed (with its
+                    # event) instead of leaving a stale "running"
+                    # row — the notification then records the failure.
+                    stuck.status = "failed"
+                    stuck.error = (missed_runs_note(missed)
+                                   + str(exc))[:500]
+                    stuck.finished_at = datetime.now(UTC)
+                    run_id = stuck.id
+                    await _record_workflow_event(
+                        db, stuck, "run.failed", stuck.error)
+                    await record_workflow_run_notification(db, stuck, wf.name)
+                else:
+                    await record_notification(
+                        db, user_id=wf.user_id,
+                        dedup_key=dedup_key_for_workflow_slot(wf.id, due_at),
+                        kind="workflow_failed",
+                        title=f"Workflow {wf.name} failed",
+                        body=(missed_runs_note(missed)
+                              + "The scheduled workflow run failed "
+                                f"before starting: {str(exc)[:500]}"),
+                        source_type="workflow", source_id=wf.id)
+            except Exception:  # noqa: BLE001 — the tick never dies
+                pass
+        wf.next_run = parse_schedule(wf.trigger, now)
+        await db.commit()
+        results.append({"workflow_id": wf.id, "name": wf.name,
+                        "ok": ok, "run_id": run_id,
+                        "missed_runs": missed})
+    return results
+
+
 async def start_workflow_scheduler(app=None) -> None:
     """Opt-in scheduler loop (SANGAM_WORKFLOW_SCHEDULER=1).
 
@@ -1213,84 +4324,298 @@ async def start_workflow_scheduler(app=None) -> None:
     """
     if os.environ.get("SANGAM_WORKFLOW_SCHEDULER") != "1":
         return
-    from sqlalchemy import select
-
-    from .automations import parse_schedule
-    from .models import Workflow
-
     while True:
         await asyncio.sleep(30)
         try:
             from .database import AsyncSessionLocal
 
             async with AsyncSessionLocal() as db:
-                now = datetime.now(UTC)
-                rows = (await db.execute(
-                    select(Workflow).where(
-                        Workflow.enabled.is_(True),
-                        Workflow.trigger != "manual",
-                        Workflow.next_run.is_not(None),
-                        Workflow.next_run <= now,
-                    )
-                )).scalars().all()
-                for wf in rows:
-                    due_at = wf.next_run
-                    try:
-                        await run_workflow_row(wf, db, {})
-                    except Exception as exc:
-                        # SG-0647 (D-SN-9d): a scheduler execution that
-                        # raises is still recorded. ``run_workflow_row``
-                        # creates the run row FIRST, so a raise after
-                        # that leaves a stuck "running" run row in this
-                        # session — the query below flushes it into
-                        # view, and the run-keyed attention notification
-                        # records it (the iteration-end commit persists
-                        # both). Only when no run row exists at all
-                        # (the raise happened before creation) is the
-                        # slot-keyed failure notification used, so a
-                        # re-tick of the same due slot dedups. Best
-                        # effort: a broken session fails the recording
-                        # and the iteration-end commit, and the next
-                        # tick retries the still-due workflow.
-                        try:
-                            from .models import WorkflowRun as _WFR
-
-                            from .notifications import (
-                                dedup_key_for_workflow_slot,
-                                record_notification,
-                                record_workflow_run_notification,
-                            )
-
-                            stuck = (await db.execute(
-                                select(_WFR).where(
-                                    _WFR.workflow_id == wf.id,
-                                    _WFR.status == "running",
-                                ).order_by(_WFR.started_at.desc())
-                            )).scalars().first()
-                            if stuck is not None:
-                                # The raise left a "running" run row: it
-                                # genuinely failed, so finalize it as
-                                # failed (with its event) instead of
-                                # leaving a stale "running" row — the
-                                # notification then records the failure.
-                                stuck.status = "failed"
-                                stuck.error = str(exc)[:500]
-                                stuck.finished_at = datetime.now(UTC)
-                                await _record_workflow_event(
-                                    db, stuck, "run.failed", stuck.error)
-                                await record_workflow_run_notification(db, stuck, wf.name)
-                            else:
-                                await record_notification(
-                                    db, user_id=wf.user_id,
-                                    dedup_key=dedup_key_for_workflow_slot(wf.id, due_at),
-                                    kind="workflow_failed",
-                                    title=f"Workflow {wf.name} failed",
-                                    body=(f"The scheduled workflow run failed before "
-                                          f"starting: {str(exc)[:500]}"),
-                                    source_type="workflow", source_id=wf.id)
-                        except Exception:  # noqa: BLE001 — the loop never dies
-                            pass
-                    wf.next_run = parse_schedule(wf.trigger)
-                    await db.commit()
+                await run_due_workflows_once(db)
         except Exception:
             pass
+
+
+# --- P8-LIFE-1 workflow depth: refs check, diff, bundle, versions ---
+
+def check_template_refs(definition: dict) -> list[str]:
+    """Warnings for {{nodes.<id>}} refs that cannot resolve.
+
+    A typo previously rendered as "" silently. Input keys are only
+    known at run time, so only node refs are checked: unknown node,
+    self-reference, or a node that is not upstream of the referrer.
+    """
+    try:
+        expanded = _expanded(definition)
+        order = validate_definition(expanded)
+    except WorkflowError:
+        return []
+    nodes = expanded.get("nodes") or []
+    ids = {n["id"] for n in nodes if isinstance(n, dict)}
+    position = {nid: i for i, nid in enumerate(order)}
+    warnings: list[str] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        blob = json.dumps(node.get("config") or {})
+        for ref in sorted(set(_TEMPLATE_RE.findall(blob))):
+            if not ref.startswith("nodes."):
+                continue
+            target = ref.split(".")[1] if len(ref.split(".")) > 1 else ""
+            if target not in ids:
+                warnings.append(
+                    f"node {node['id']}: {{{{{ref}}}}} names no node in this workflow")
+            elif target == node["id"]:
+                warnings.append(f"node {node['id']}: {{{{{ref}}}}} refers to itself")
+            elif position.get(target, 0) > position.get(node["id"], 0):
+                warnings.append(
+                    f"node {node['id']}: {{{{{ref}}}}} runs after it, so it will be empty")
+    return warnings
+
+
+def definition_diff(old: dict, new: dict) -> dict:
+    """Deterministic node/edge diff between two definitions."""
+    def nodes_of(d):
+        return {n["id"]: n for n in (d or {}).get("nodes") or []
+                if isinstance(n, dict) and n.get("id")}
+    def edges_of(d):
+        return {(e.get("from"), e.get("to")) for e in (d or {}).get("edges") or []
+                if isinstance(e, dict)}
+    old_n, new_n = nodes_of(old), nodes_of(new)
+    changed = []
+    for nid in sorted(old_n.keys() & new_n.keys()):
+        if json.dumps(old_n[nid], sort_keys=True) != json.dumps(new_n[nid], sort_keys=True):
+            fields = sorted(k for k in set(old_n[nid]) | set(new_n[nid])
+                            if old_n[nid].get(k) != new_n[nid].get(k))
+            changed.append({"id": nid, "fields": fields})
+    return {
+        "added_nodes": sorted(new_n.keys() - old_n.keys()),
+        "removed_nodes": sorted(old_n.keys() - new_n.keys()),
+        "changed_nodes": changed,
+        "added_edges": [list(e) for e in sorted(edges_of(new) - edges_of(old))],
+        "removed_edges": [list(e) for e in sorted(edges_of(old) - edges_of(new))],
+    }
+
+
+BUNDLE_FORMAT = "sangam-workflow-bundle"
+
+# P10-AUTO: literal credentials typed into a step (an Authorization
+# header, an api_key field) must never ride along in an exported
+# bundle. Saved credentials are referenced by integration_id — an
+# opaque id, not a secret — and stay; the importer re-links their own.
+_SECRET_KEY_RE = re.compile(
+    r"(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
+    r"password|passwd|secret|cookie|bearer|auth|token|credential)",
+    re.IGNORECASE)
+# Literal credentials hide inside plain strings too (P10-STRESS): a
+# URL query (?api_key=...), a header line in a list ("Authorization:
+# Bearer ..."), a JSON body ("password": "..."). Template references
+# {{...}} are not secrets and survive; only the literal value goes.
+_SECRET_IN_TEXT_RES = (
+    # P13-STRESS: (?<![A-Za-z]) not \b — client_secret=/my_token=
+    # never matched after "_"; Cookie headers added.
+    re.compile(r"(?i)(?<![A-Za-z])(api[_-]?key|access[_-]?token|"
+               r"refresh[_-]?token|password|passwd|secret|token|auth|"
+               r"credential)"
+               r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
+    re.compile(r"(?i)(Authorization\s*:\s*)([^\s\"\',}]+"
+               r"(?:\s+[^\s\"\',}]+)?)"),
+    re.compile(r"(?i)\b(Cookie|Set-Cookie)(\s*:\s*)([^\n\r]+)"),
+)
+_PRIVATE_KEY_RE = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"(?:.*?-----END [A-Z ]*PRIVATE KEY-----|.*\Z)", re.DOTALL)
+_URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
+_TEMPLATE_REF_RE = re.compile(r"\{\{[^}]*\}\}")
+
+
+def _scrub_secret_text(text: str) -> tuple[str, bool]:
+    scrubbed_any = False
+    # Protect template references first: they are not secrets, and the
+    # canonical redactor would otherwise eat {{input.key}} as a value.
+    templates: list[str] = []
+
+    def _protect(match: re.Match) -> str:
+        templates.append(match.group(0))
+        return f"\x00{len(templates) - 1}\x00"
+
+    text = _TEMPLATE_REF_RE.sub(_protect, text)
+
+    def _keep_template(match: re.Match) -> str:
+        nonlocal scrubbed_any
+        value = match.group(match.lastindex)
+        if "\x00" in value:
+            # Keep only when nothing literal-secret-shaped rides
+            # alongside the template (Cookie: {{c}}; session=LEAK).
+            residual = re.sub(r"\x00\d+\x00", "", value)
+            residual = re.sub(r"(?i)\b(bearer|basic)\b", "", residual)
+            if not re.search(r"[A-Za-z0-9._~+/=-]{8,}", residual):
+                return match.group(0)
+        scrubbed_any = True
+        return match.group(0)[:match.start(match.lastindex)
+                                - match.start()] + ""
+
+    for pattern in _SECRET_IN_TEXT_RES:
+        text = pattern.sub(_keep_template, text)
+
+    def _userinfo(match: re.Match) -> str:
+        nonlocal scrubbed_any
+        if match.group(2).startswith("\x00"):
+            return match.group(0)
+        scrubbed_any = True
+        return match.group(1) + match.group(3)
+
+    text = _URL_USERINFO_RE.sub(_userinfo, text)
+    if _PRIVATE_KEY_RE.search(text):
+        scrubbed_any = True
+        text = _PRIVATE_KEY_RE.sub("[private key removed]", text)
+    # Bare provider-key shapes via the canonical redactor set.
+    from .response_events import redact_secrets  # noqa: PLC0415 — canonical set, lazy
+
+    redacted = redact_secrets(text)
+    if redacted != text:
+        scrubbed_any = True
+        text = redacted
+    for index, template in enumerate(templates):
+        text = text.replace(f"\x00{index}\x00", template)
+    return text, scrubbed_any
+
+
+def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            child = f"{path}.{key}" if path else str(key)
+            if _SECRET_KEY_RE.search(str(key)) and isinstance(item, str) \
+                    and item.strip() and "{{" not in item:
+                out[key] = ""
+                scrubbed.append(child)
+            else:
+                out[key] = _scrub_secrets(item, child, scrubbed)
+        return out
+    if isinstance(value, list):
+        return [_scrub_secrets(item, f"{path}[{i}]", scrubbed)
+                for i, item in enumerate(value)]
+    if isinstance(value, str) and value.strip():
+        cleaned, changed = _scrub_secret_text(value)
+        if changed:
+            scrubbed.append(path)
+            return cleaned
+    return value
+
+
+def _redact_for_history(value: Any) -> Any:
+    """Copy of a value safe to persist in run history (P11-AUTO-AGENT).
+
+    Secret-named keys (any depth) become "[redacted]"; secret-bearing
+    strings (Authorization/Bearer/api_key=...) are scrubbed in place.
+    Ordinary values pass through unchanged so history stays useful.
+    Execution never sees this copy.
+    """
+    if isinstance(value, dict):
+        return {
+            key: ("[redacted]"
+                  if _SECRET_KEY_RE.search(str(key))
+                  and isinstance(item, (str, int, float))
+                  and str(item).strip()
+                  else _redact_for_history(item))
+            for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_for_history(item) for item in value]
+    if isinstance(value, str) and value.strip():
+        return _scrub_secret_text(value)[0]
+    return value
+
+
+def workflow_bundle(name: str, definition: dict) -> dict:
+    """Shareable bundle; owner/webhook secrets never ride along.
+
+    P10-AUTO: literal credential values inside step configs are
+    blanked and named in ``scrubbed`` so the sharer knows what the
+    importer must fill in again. The checksum covers the scrubbed
+    core, so a tampered bundle still fails import.
+    """
+    scrubbed: list[str] = []
+    clean = _scrub_secrets(definition, "definition", scrubbed)
+    core = {"name": name, "definition": clean}
+    checksum = hashlib.sha256(
+        json.dumps(core, sort_keys=True).encode()).hexdigest()
+    return {"format": BUNDLE_FORMAT, "version": 1, **core,
+            "checksum": checksum, "scrubbed": scrubbed,
+            "readme": "Import in Sangam: Workflows -> Import bundle. "
+                      "Runs manually and starts paused; no keys or "
+                      "secrets are included."}
+
+
+def parse_workflow_bundle(bundle: object) -> tuple[str, dict]:
+    """Parse an exported bundle OR plain automation JSON (P10-AUTO).
+
+    Accepted shapes: a Sangam bundle (checksum verified when
+    present), ``{"name": ..., "definition": {...}}``, or a raw
+    definition ``{"nodes": [...], "edges": [...]}`` — the JSON a
+    person hand-wrote or copied from the canvas. Every shape goes
+    through the same validation as a hand-built flow, and the route
+    creates it paused/manual: importing never activates anything.
+    """
+    if not isinstance(bundle, dict):
+        raise WorkflowError("import needs a JSON object")
+    if bundle.get("format") not in (None, BUNDLE_FORMAT):
+        raise WorkflowError("not a Sangam workflow bundle")
+    if isinstance(bundle.get("nodes"), list):
+        definition = bundle
+        name = "Imported automation"
+    else:
+        definition = bundle.get("definition")
+        name = " ".join(str(bundle.get("name") or "").split())[:200]
+    if not isinstance(definition, dict):
+        raise WorkflowError("bundle needs a name and a definition")
+    if not name:
+        name = "Imported automation"
+    try:
+        encoded = json.dumps(definition, sort_keys=True)
+    except (ValueError, RecursionError) as exc:  # P12-STRESS: deep nesting
+        raise WorkflowError("bundle definition is nested too deeply") from exc
+    if len(encoded) > 2_000_000:
+        raise WorkflowError(
+            "bundle definition is too large (over 2,000,000 characters); "
+            "split the automation into smaller flows")
+    checksum = bundle.get("checksum")
+    if checksum and bundle.get("format") == BUNDLE_FORMAT:
+        core = {"name": bundle.get("name"), "definition": definition}
+        actual = hashlib.sha256(
+            json.dumps(core, sort_keys=True).encode()).hexdigest()
+        if actual != checksum:
+            raise WorkflowError("bundle checksum does not match its contents")
+    validate_definition(definition)
+    return name, definition
+
+
+def _version_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+try:
+    from sqlalchemy import DateTime as _DateTime
+    from sqlalchemy import Integer as _Integer
+    from sqlalchemy import String as _String
+    from sqlalchemy import Text as _Text
+    from sqlalchemy.orm import Mapped as _Mapped
+    from sqlalchemy.orm import mapped_column as _mapped_column
+
+    from .database import Base as _Base
+
+    class WorkflowVersion(_Base):
+        """Previous definition snapshot taken on every update."""
+
+        __tablename__ = "workflow_versions"
+
+        id: _Mapped[str] = _mapped_column(_String(12), primary_key=True, default=_version_id)
+        workflow_id: _Mapped[str] = _mapped_column(_String(32), index=True)
+        user_id: _Mapped[str] = _mapped_column(_String(64), index=True)
+        version: _Mapped[int] = _mapped_column(_Integer, default=1)
+        name: _Mapped[str] = _mapped_column(_String(200), default="")
+        definition_json: _Mapped[str] = _mapped_column(_Text, default="{}")
+        created_at: _Mapped[datetime] = _mapped_column(
+            _DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
+except Exception:  # pragma: no cover - sqlalchemy always present in app
+    WorkflowVersion = None  # type: ignore[assignment]

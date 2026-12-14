@@ -71,7 +71,6 @@ def analyze_image(data: bytes) -> dict:
         raise ValueError(f"Not a readable image: {exc}") from exc
     # Luminance stats (stdlib statistics over a downsampled copy so a
     # huge image stays cheap).
-    from PIL import Image as _Image
 
     small_lum = lum.copy()
     small_lum.thumbnail((256, 256))

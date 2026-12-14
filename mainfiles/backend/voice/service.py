@@ -10,6 +10,12 @@ from __future__ import annotations
 import logging
 import re
 
+from backend.voice_engine import (
+    configured_base_url,
+    get_request_base_url,
+    reset_local_engine_for_testing,
+)
+
 from ..config import settings
 from ..feature_flags import is_enabled
 from .engines import (
@@ -37,12 +43,31 @@ def reset_voice_for_testing() -> None:
     global _tts_engine, _stt_engine, _tts_resolved, _stt_resolved
     _tts_engine = _stt_engine = None
     _tts_resolved = _stt_resolved = False
+    reset_local_engine_for_testing()
+
+
+def _is_local_speech(engine: object | None) -> bool:
+    return getattr(engine, "name", None) == "local-speech"
 
 
 def _tts() -> object | None:
     global _tts_engine, _tts_resolved
+    # P3-9: a per-request local-engine override (the caller's own
+    # voiceEngineBaseUrl setting) must win over the cached engine, and
+    # must not leak into the next request once the override is gone.
+    # The cached engine is re-resolved whenever what it points at no
+    # longer matches the effective base URL.
+    override = get_request_base_url()
+    effective = configured_base_url()
+    if _is_local_speech(_tts_engine):
+        if getattr(_tts_engine, "base_url", None) != effective:
+            _tts_engine, _tts_resolved = None, False
+    elif override:
+        _tts_engine, _tts_resolved = None, False
     if not _tts_resolved:
-        _tts_engine = resolve_tts_engine(settings.VOICE_TTS_ENGINE)
+        _tts_engine = resolve_tts_engine(
+            "local" if override else settings.VOICE_TTS_ENGINE
+        )
         _tts_resolved = True
         logger.info("voice TTS engine: %s", getattr(_tts_engine, "name", None))
     return _tts_engine
@@ -50,8 +75,17 @@ def _tts() -> object | None:
 
 def _stt() -> object | None:
     global _stt_engine, _stt_resolved
+    override = get_request_base_url()
+    effective = configured_base_url()
+    if _is_local_speech(_stt_engine):
+        if getattr(_stt_engine, "base_url", None) != effective:
+            _stt_engine, _stt_resolved = None, False
+    elif override:
+        _stt_engine, _stt_resolved = None, False
     if not _stt_resolved:
-        _stt_engine = resolve_stt_engine(settings.VOICE_STT_ENGINE)
+        _stt_engine = resolve_stt_engine(
+            "local" if override else settings.VOICE_STT_ENGINE
+        )
         _stt_resolved = True
         logger.info("voice STT engine: %s", getattr(_stt_engine, "name", None))
     return _stt_engine
@@ -68,7 +102,23 @@ def _clean_for_tts(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def synthesize(text: str, voice_id: str | None = None) -> tuple[bytes, str]:
+def _accepts(fn, param: str) -> bool:
+    import inspect
+
+    try:
+        return param in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def tts_speed_supported() -> bool:
+    """True when the active TTS engine takes a real speed parameter."""
+    engine = _tts()
+    return bool(engine) and _accepts(engine.synthesize, "speed")  # type: ignore[union-attr]
+
+
+def synthesize(text: str, voice_id: str | None = None,
+               speed: float | None = None) -> tuple[bytes, str]:
     """Text -> (wav_bytes, mime). Raises VoiceError on any failure."""
     cleaned = _clean_for_tts(text)
     if not cleaned:
@@ -79,10 +129,21 @@ def synthesize(text: str, voice_id: str | None = None) -> tuple[bytes, str]:
         )
     engine = _tts()
     if engine is None:
+        local_base = configured_base_url()
+        if local_base:
+            raise VoiceError(
+                f"Local speech engine at {local_base} is unreachable. "
+                "Check the engine is running, then Test connection in Voice settings."
+            )
         raise VoiceError(
             "No TTS engine available. Install `kokoro` or set VOICE_OPENAI_BASE_URL."
         )
     try:
+        # P8-MEDIA-1: speed goes only to engines that accept it
+        # (kokoro / OpenAI-compat); others keep their natural pace and
+        # the route reports speed_applied=false instead of pretending.
+        if speed and _accepts(engine.synthesize, "speed"):  # type: ignore[union-attr]
+            return engine.synthesize(cleaned, voice_id, speed=speed)  # type: ignore[union-attr]
         return engine.synthesize(cleaned, voice_id)  # type: ignore[union-attr]
     except VoiceError:
         raise
@@ -91,17 +152,28 @@ def synthesize(text: str, voice_id: str | None = None) -> tuple[bytes, str]:
         raise VoiceError(f"Speech synthesis failed: {exc}") from exc
 
 
-def transcribe(audio: bytes, filename: str = "audio.webm") -> str:
+def transcribe(audio: bytes, filename: str = "audio.webm",
+               language: str | None = None) -> str:
     """Audio bytes -> transcript text. Raises VoiceError on any failure."""
     if not audio:
         raise VoiceError("Empty audio.")
     engine = _stt()
     if engine is None:
+        local_base = configured_base_url()
+        if local_base:
+            raise VoiceError(
+                f"Local speech engine at {local_base} is unreachable. "
+                "Check the engine is running, then Test connection in Voice settings."
+            )
         raise VoiceError(
             "No STT engine available. Install `faster-whisper` or set VOICE_OPENAI_BASE_URL."
         )
     try:
-        text = engine.transcribe(audio, filename)  # type: ignore[union-attr]
+        # P8-MEDIA-1: language hint only to engines that accept it.
+        if language and _accepts(engine.transcribe, "language"):  # type: ignore[union-attr]
+            text = engine.transcribe(audio, filename, language=language)  # type: ignore[union-attr]
+        else:
+            text = engine.transcribe(audio, filename)  # type: ignore[union-attr]
     except VoiceError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -127,6 +199,12 @@ def transcribe_with_language(
         raise VoiceError("Empty audio.")
     engine = _stt()
     if engine is None:
+        local_base = configured_base_url()
+        if local_base:
+            raise VoiceError(
+                f"Local speech engine at {local_base} is unreachable. "
+                "Check the engine is running, then Test connection in Voice settings."
+            )
         raise VoiceError(
             "No STT engine available. Install `faster-whisper` or set VOICE_OPENAI_BASE_URL."
         )
@@ -206,6 +284,8 @@ def voice_status() -> dict:
     return {
         "enabled": is_enabled("voice"),
         "tts_engine": getattr(tts, "name", None),
+        "tts_speed_supported": bool(tts) and _accepts(tts.synthesize, "speed"),  # type: ignore[union-attr]
+        "stt_language_hint_supported": bool(stt) and _accepts(stt.transcribe, "language"),  # type: ignore[union-attr]
         "max_tts_chars": settings.VOICE_MAX_TTS_CHARS,
         "stt_engine": getattr(stt, "name", None),
         "engines": [
@@ -271,6 +351,11 @@ def describe_recipient(kind: str) -> dict[str, str] | None:
     name = getattr(engine, "name", None) or "unknown"
     if name in ("kokoro", "faster-whisper"):
         return {"provider": "local", "engine": name, "endpoint": "local"}
+    if name == "local-speech":
+        # P3-9: the local speech engine is a separate local service;
+        # the endpoint is its own base URL, never a brand name.
+        base = configured_base_url() or "local"
+        return {"provider": "local", "engine": name, "endpoint": base}
     if name == "openai":
         base = (settings.VOICE_OPENAI_BASE_URL or "").strip()
         host = urlparse(base).hostname if base else ""

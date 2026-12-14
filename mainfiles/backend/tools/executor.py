@@ -17,17 +17,34 @@ two parallel writes to one file cannot interleave.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from .registry import ToolRegistry, registry
-from .schemas import ToolCall, ToolResult
+from .schemas import ToolCall, ToolResult, repair_tool_arguments
 
 logger = logging.getLogger(__name__)
 
 # Tools whose handler mutates a file identified by a `path` argument.
 _MUTATING_FILE_TOOLS = frozenset({"write_file", "edit_file"})
+
+# P15-AUTO-AGENT: create/save tools where the identical call twice in
+# one model batch is a weaker model repeating itself, not two
+# intentions (two notes with the same title AND body, two identical
+# drafts). Within one execute_multiple batch the duplicate is not
+# run again; it reports the first result and says so plainly. Across
+# batches/turns nothing is suppressed — the user may ask again. If
+# the first attempt failed, the identical call runs for real: it is
+# a genuine retry, not a duplicate.
+_DEDUPE_CREATE_TOOLS = frozenset({
+    "create_note", "create_artifact", "create_task", "create_goal",
+    "create_project", "create_automation", "create_eval_task",
+    "calendar_create_event", "email_create_draft", "memory_save",
+    "add_life_entry",
+})
 
 
 class ToolExecutionError(Exception):
@@ -54,6 +71,47 @@ class ToolValidationError(ToolExecutionError):
 # failed write may have partially applied, and a retry could apply it
 # twice — the read_only gate in _execute_with_retries enforces that.
 RETRYABLE_EXCEPTIONS = (TimeoutError, ConnectionError, OSError)
+
+
+class _SyncHandlerTimeout(TimeoutError):
+    """Executor timeout of a sync handler whose thread still runs.
+
+    P22-AUTO-AGENT: a thread cannot be cancelled, so the timed-out
+    attempt is still executing — retrying ran the same handler
+    concurrently with itself (duplicate spend/effects from a
+    supposedly read-only call). Distinct from a handler-raised
+    TimeoutError and from an async handler's timeout (cancelled
+    cleanly, still retryable); never retried.
+    """
+
+
+def _suggest_tool_name(name: str, known: list[str]) -> str | None:
+    """Closest registered tool name for a misspelled call, or None.
+
+    Exact after normalising case and -/space to _ wins; otherwise a
+    single difflib match at >=0.8. Ambiguous or distant names get no
+    suggestion rather than a wrong one.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return None
+    normalised = name.strip().lower().replace("-", "_").replace(" ", "_")
+    for candidate in known:
+        if candidate.lower() == normalised:
+            return candidate
+    # P14-AUTO-AGENT: weaker models namespace the name the way some
+    # providers present tools ("functions.create_note",
+    # "tools.delete_note"). The exact suffix is the suggestion —
+    # still never renamed-and-run, so approval gates see the exact
+    # name on the retry.
+    if "." in normalised:
+        suffix = normalised.rsplit(".", 1)[1]
+        for candidate in known:
+            if candidate.lower() == suffix:
+                return candidate
+    import difflib
+
+    matches = difflib.get_close_matches(normalised, known, n=2, cutoff=0.8)
+    return matches[0] if len(matches) == 1 else None
 
 
 class ToolExecutor:
@@ -86,10 +144,29 @@ class ToolExecutor:
         path = arguments.get("path")
         if not isinstance(path, str) or not path:
             return None
-        lock = self._mutation_locks.get(path)
+        # P20-AUTO-AGENT: key by the resolved file, as the module
+        # docstring always claimed — "a.txt", "./a.txt" and
+        # "sub/../a.txt" are one file and must serialise, while the
+        # same relative path under two isolated run roots is two
+        # files and must not. Resolve exactly as the handlers do
+        # (per-run tool root when set, else the workspace root).
+        raw = Path(path)
+        if raw.is_absolute():
+            key = str(raw.resolve())
+        else:
+            try:
+                from .builtin import _get_workspace_root  # noqa: PLC0415
+
+                root = _get_workspace_root()
+            except Exception:  # noqa: BLE001 — fall back to config
+                from ..config import settings  # noqa: PLC0415, TID252
+
+                root = Path(settings.WORKSPACE_ROOT).resolve()
+            key = str((root / raw).resolve())
+        lock = self._mutation_locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
-            self._mutation_locks[path] = lock
+            self._mutation_locks[key] = lock
         return lock
 
     async def execute(self, tool_call: ToolCall) -> ToolResult:
@@ -116,7 +193,37 @@ class ToolExecutor:
 
     async def _execute_inner(self, tool_call: ToolCall) -> ToolResult:
         start_time = time.time()
+        # P18-AUTO-AGENT: refuse oversized/deep arguments before
+        # repair, hooks or the handler ever see them.
+        from .schemas import tool_argument_bounds_error
+
+        bounds_error = tool_argument_bounds_error(tool_call.arguments)
+        if bounds_error is not None:
+            return ToolResult(
+                tool_call_id=tool_call.id,
+                name=tool_call.name,
+                content=f"Error: {bounds_error}",
+                error=bounds_error,
+                is_error=True,
+            )
         tool_def = self.registry.get(tool_call.name)
+        repair_notes: list[str] = []
+
+        if tool_def is not None and self.registry.is_enabled(tool_call.name):
+            # P10-AGENT weaker-model repair: coerce unambiguous
+            # argument mistakes (numbers as strings, invented extra
+            # keys, enum case) before validation, and report every
+            # repair in the result. Ambiguous values are left for
+            # validation to reject. P11-AUTO-AGENT: repair runs
+            # BEFORE the before-hooks, so guards judge the arguments
+            # that will actually execute, not the pre-repair shape.
+            from .schemas import repair_tool_arguments
+
+            repaired_args, repair_notes = repair_tool_arguments(
+                tool_def.parameters, dict(tool_call.arguments))
+            if repair_notes:
+                tool_call = ToolCall(id=tool_call.id, name=tool_call.name,
+                                     arguments=repaired_args)
 
         # Hook point 1 — before_tool_call, consulted on EVERY call,
         # including calls to unknown tools (a guard may deny by pattern).
@@ -133,10 +240,22 @@ class ToolExecutor:
                 )
 
         if not tool_def:
+            # P11-AUTO-AGENT: teach the recovery. A weaker model that
+            # wrote "create-note" / "Create_Note" / "creat_note" gets
+            # the exact name to retry with. The call is NEVER silently
+            # renamed and run: approval gates key on the exact name,
+            # so renaming here could execute a gated delete/publish/
+            # spend the user never approved.
+            suggestion = _suggest_tool_name(
+                tool_call.name, self.registry.list_all())
+            hint = (f" Did you mean '{suggestion}'? Retry with that "
+                    "exact tool name." if suggestion else
+                    " Use one of the tool names you were offered, "
+                    "spelled exactly.")
             return ToolResult(
                 tool_call_id=tool_call.id,
                 name=tool_call.name,
-                content=f"Error: Unknown tool '{tool_call.name}'",
+                content=f"Error: Unknown tool '{tool_call.name}'.{hint}",
                 error=f"Unknown tool: {tool_call.name}",
                 is_error=True,
             )
@@ -149,13 +268,23 @@ class ToolExecutor:
                 error=f"Tool disabled: {tool_call.name}",
                 is_error=True,
             )
-
         valid, error = self._validate_arguments(tool_def, tool_call.arguments)
         if not valid:
+            # Teach the retry: name the expected arguments so the
+            # model can correct itself next round instead of guessing.
+            properties = tool_def.parameters.get("properties") or {}
+            required = tool_def.parameters.get("required") or []
+            expected = ", ".join(
+                f"{name}{'*' if name in required else ''} "
+                f"({(properties.get(name) or {}).get('type', 'value')})"
+                for name in properties) or "no arguments"
             return ToolResult(
                 tool_call_id=tool_call.id,
                 name=tool_call.name,
-                content=f"Error: Invalid arguments - {error}",
+                content=(f"Error: Invalid arguments - {error}. "
+                         f"Expected arguments for {tool_call.name}: "
+                         f"{expected} (* = required). "
+                         "Retry with corrected arguments."),
                 error=f"Validation error: {error}",
                 is_error=True,
             )
@@ -174,8 +303,17 @@ class ToolExecutor:
             duration = time.time() - start_time
             logger.info(f"Tool '{tool_call.name}' executed in {duration:.2f}s")
 
-            # Check if handler returned an error dict
-            is_handler_error = isinstance(result, dict) and "error" in result
+            # Check if handler returned an error dict. P19-AUTO-AGENT:
+            # ok=False is a failure too (P18 fixed the undo
+            # descriptor; the executor still counted it as success,
+            # so an identical duplicate create was suppressed as
+            # "deduplicated" instead of retried).
+            # P20-AUTO-AGENT: {"ok": True, "error": None} is a success
+            # shape, not a failure — only a truthy error value counts
+            # (matching undo_descriptor). A non-text error value is
+            # stringified below instead of crashing ToolResult.
+            is_handler_error = isinstance(result, dict) and (
+                bool(result.get("error")) or result.get("ok") is False)
 
             # SG-0284: a failed integration gets its tailored fallback
             # message appended (D-AB-6) so the model can relay it and
@@ -240,7 +378,23 @@ class ToolExecutor:
                         is_error=True,
                     )
 
+            # P10-AGENT: every successful mutating result carries its
+            # undo descriptor (delete / restore / honest cannot-undo)
+            # and any argument repairs, so the activity card and the
+            # model both see exactly what happened.
+            if isinstance(result, dict) and not is_handler_error:
+                from .undo import undo_descriptor
+
+                descriptor = undo_descriptor(tool_call.name, result)
+                if descriptor is not None:
+                    result = {**result, "undo": descriptor}
+                if repair_notes:
+                    result = {**result,
+                              "repaired_arguments": repair_notes}
             content = str(result)
+            if repair_notes and not is_handler_error:
+                content += ("\n[Arguments repaired: "
+                            + "; ".join(repair_notes) + "]")
             if shape_warning:
                 content = f"{shape_warning}\n{content}"
             if fallback:
@@ -254,7 +408,10 @@ class ToolExecutor:
                 content=content,
                 data=result if isinstance(result, dict) else None,
                 is_error=is_handler_error,
-                error=result.get("error") if is_handler_error else None,
+                error=(str(result.get("error"))[:1000]
+                       if result.get("error")
+                       else "tool reported ok=false")
+                if is_handler_error else None,
             )
 
         except TimeoutError:
@@ -317,7 +474,9 @@ class ToolExecutor:
                 return await self._execute_with_timeout(
                     tool_def.handler, tool_call.arguments)
             except RETRYABLE_EXCEPTIONS as exc:
-                if not tool_def.read_only or attempts > self.max_retries:
+                if isinstance(exc, _SyncHandlerTimeout) \
+                        or not tool_def.read_only \
+                        or attempts > self.max_retries:
                     raise
                 logger.warning(
                     f"Tool '{tool_call.name}' transient failure "
@@ -340,24 +499,105 @@ class ToolExecutor:
         from ..agent_runtime.loop import plan_tool_calls
 
         calls: list[ToolCall] = []
-        planned: list[dict] = []
+        raw_reads: list[list[str]] = []
         for raw in tool_calls or []:
             if isinstance(raw, ToolCall):
                 call = raw
                 reads: list[str] = []
-            else:
+            elif isinstance(raw, dict):
+                # P20-AUTO-AGENT: weak-model shapes — arguments as a
+                # JSON string, reads as one id string — run; anything
+                # unusable refuses with a plain ValueError (the
+                # planner's own refusal type), never AttributeError /
+                # TypeError from deep in the normalisation.
+                raw_args = raw["args"] if "args" in raw \
+                    else raw.get("arguments")
+                if raw_args is None:
+                    arguments: dict = {}
+                elif isinstance(raw_args, dict):
+                    arguments = dict(raw_args)
+                elif isinstance(raw_args, str):
+                    try:
+                        parsed_args = json.loads(raw_args)
+                    except ValueError:
+                        parsed_args = None
+                    if not isinstance(parsed_args, dict):
+                        raise ValueError(
+                            "tool call arguments must be an object")
+                    arguments = parsed_args
+                else:
+                    raise ValueError(
+                        "tool call arguments must be an object")
                 call = ToolCall(
                     id=str(raw.get("id", "")),
                     name=str(raw.get("name", "")),
-                    arguments=dict(raw.get("args") or raw.get("arguments") or {}),
+                    arguments=arguments,
                 )
-                reads = [str(r) for r in (raw.get("reads") or [])]
+                raw_reads_value = raw.get("reads")
+                if raw_reads_value is None:
+                    reads = []
+                elif isinstance(raw_reads_value, str):
+                    reads = [raw_reads_value]
+                elif isinstance(raw_reads_value, (list, tuple)):
+                    reads = [str(r) for r in raw_reads_value]
+                else:
+                    raise ValueError(
+                        "tool call reads must be a list of call ids")
+            else:
+                raise ValueError(  # noqa: TRY004 — planner refusal type
+                    "tool calls must be objects with id, name and "
+                    "arguments")
             calls.append(call)
-            planned.append({"id": call.id, "name": call.name,
-                            "args": dict(call.arguments), "reads": reads})
+            raw_reads.append(reads)
+        # P19-AUTO-AGENT: a weaker model may reuse one call id for
+        # different calls (or omit ids). The planner keys by id and
+        # refuses duplicates, so plan under a synthetic per-position
+        # id and map results back by position — every call executes
+        # exactly once, in input order. A reads edge naming a
+        # duplicated id binds to its first occurrence; an unknown
+        # reads id still reaches the planner and is refused there.
+        first_index_of: dict[str, int] = {}
+        for i, call in enumerate(calls):
+            first_index_of.setdefault(call.id, i)
+        planned = []
+        for i, call in enumerate(calls):
+            planned.append({
+                "id": f"#{i}", "name": call.name,
+                "args": dict(call.arguments),
+                "reads": [f"#{first_index_of[r]}" if r in first_index_of
+                          else r for r in raw_reads[i]]})
         groups = plan_tool_calls(planned)
-        by_id = {c.id: c for c in calls}
-        results_by_id: dict[str, ToolResult] = {}
+        results_by_index: dict[int, ToolResult] = {}
+        # P21-AUTO-AGENT: a call that declares it reads another call's
+        # result must not run when that result is a failure — the
+        # input it needs never arrived, so a dependent mutation would
+        # run blind. Blocked dependents (transitively) report an
+        # honest not-run error; independent siblings still execute.
+        dep_indices = [
+            [first_index_of[r] for r in raw_reads[i]
+             if r in first_index_of]
+            for i in range(len(calls))]
+
+        def _index_of(planned_call) -> int:
+            return int(planned_call.id[1:])
+
+        def _blocked_result(index: int) -> ToolResult | None:
+            for dep in dep_indices[index]:
+                dep_result = results_by_index.get(dep)
+                if dep_result is not None and dep_result.is_error:
+                    call = calls[index]
+                    return ToolResult(
+                        tool_call_id=call.id, name=call.name,
+                        content=(
+                            f"Error: {call.name} was not run: it reads "
+                            f"the result of call {calls[dep].id!r} "
+                            f"({calls[dep].name}), which failed, so "
+                            "the input it needs never arrived. Fix "
+                            "that call and retry."),
+                        error=(f"dependency {calls[dep].id!r} failed; "
+                               "call not run"),
+                        is_error=True)
+            return None
         # D-CODE-5 (SG-0260): context gathering before code changes.
         # Before the first group containing a mutating file call
         # executes, gather the targets' graph context (outline,
@@ -368,14 +608,29 @@ class ToolExecutor:
         # group still runs. No synthetic tool result is emitted: an
         # orphan tool_call_id would break strict providers.
         context_attached = False
+        # P22-AUTO-AGENT: one dedupe memory for the whole planned
+        # batch, across dependency groups (see execute_multiple).
+        dedupe_state: dict[str, ToolResult] = {}
         for group in groups:
+            runnable = []
+            for entry in group:
+                blocked = _blocked_result(_index_of(entry))
+                if blocked is not None:
+                    results_by_index[_index_of(entry)] = blocked
+                else:
+                    runnable.append(entry)
+            group = runnable
             pending_context = None
             if not context_attached and any(
-                    by_id[c.id].name in _MUTATING_FILE_TOOLS for c in group):
-                targets = [by_id[c.id].arguments.get("path")
+                    calls[_index_of(c)].name in _MUTATING_FILE_TOOLS
+                    for c in group):
+                targets = [calls[_index_of(c)].arguments.get("path")
                            for c in group
-                           if by_id[c.id].name in _MUTATING_FILE_TOOLS
-                           and isinstance(by_id[c.id].arguments.get("path"), str)]
+                           if calls[_index_of(c)].name
+                           in _MUTATING_FILE_TOOLS
+                           and isinstance(
+                               calls[_index_of(c)].arguments.get("path"),
+                               str)]
                 try:
                     from ..code_graph_queries import (
                         format_edit_context,
@@ -397,7 +652,8 @@ class ToolExecutor:
                         f"- Context gathering failed ({exc}); proceeding without it.")
                 context_attached = True
             group_results = await self.execute_multiple(
-                [by_id[c.id] for c in group])
+                [calls[_index_of(c)] for c in group],
+                _dedupe_state=dedupe_state)
             if pending_context is not None:
                 for result in group_results:
                     if result.name in _MUTATING_FILE_TOOLS:
@@ -408,23 +664,107 @@ class ToolExecutor:
                         result.data = data
                         break
                 pending_context = None
-            for result in group_results:
-                results_by_id[result.tool_call_id] = result
-        return [results_by_id[c.id] for c in calls]
+            for entry, result in zip(group, group_results):
+                results_by_index[_index_of(entry)] = result
+        return [results_by_index[i] for i in range(len(calls))]
 
-    async def execute_multiple(self, tool_calls):
+    def _dedupe_key(self, tool_call) -> str | None:
+        """Identity of a create call for in-batch dedupe, or None."""
+        if tool_call.name not in _DEDUPE_CREATE_TOOLS:
+            return None
+        arguments = dict(tool_call.arguments)
+        tool_def = self.registry.get(tool_call.name)
+        if tool_def is not None:
+            # Two shapes that repair to the same call are the same
+            # intent (e.g. tags "a" vs ["a"]).
+            arguments, _notes = repair_tool_arguments(
+                tool_def.parameters, arguments)
+        try:
+            material = json.dumps(arguments, sort_keys=True,
+                                  default=str)
+        except (TypeError, ValueError):
+            return None
+        return f"{tool_call.name}:{material}"
+
+    async def execute_multiple(self, tool_calls, _dedupe_state=None):
+        # P15-AUTO-AGENT: identical create calls in one batch run
+        # once (see _DEDUPE_CREATE_TOOLS). First occurrences run as
+        # before; a duplicate of a successful create reports that
+        # result instead of creating a second thing, while a
+        # duplicate of a failed create runs for real.
+        # P22-AUTO-AGENT: execute_planned passes one shared
+        # _dedupe_state across its dependency groups — identical
+        # creates split across groups are still one batch repeating
+        # itself, and each group alone could not see the duplicate.
+        first_index: dict[str, int] = {}
+        duplicate_of: dict[int, int] = {}
+        for i, tc in enumerate(tool_calls):
+            key = self._dedupe_key(tc)
+            if key is None:
+                continue
+            if key in first_index or (
+                    _dedupe_state is not None and key in _dedupe_state):
+                duplicate_of[i] = first_index.get(key, -1)
+            else:
+                first_index[key] = i
+        if not duplicate_of and _dedupe_state is None:
+            return await self._execute_batch(tool_calls)
+        firsts = [tc for i, tc in enumerate(tool_calls)
+                  if i not in duplicate_of]
+        first_results = await self._execute_batch(firsts)
+        by_index = {i: first_results[pos]
+                    for pos, i in enumerate(
+                        i for i in range(len(tool_calls))
+                        if i not in duplicate_of)}
+        # The latest successful result per intent, so a third copy
+        # after a failed first and successful second still dedupes.
+        success_by_key: dict[str, ToolResult] = dict(_dedupe_state or {})
+        for i, result in by_index.items():
+            key = self._dedupe_key(tool_calls[i])
+            if key and not result.is_error:
+                success_by_key[key] = result
+        for i in sorted(duplicate_of):
+            tc = tool_calls[i]
+            key = self._dedupe_key(tc)
+            prior = success_by_key.get(key) if key else None
+            if prior is not None:
+                data = (dict(prior.data) if isinstance(prior.data, dict)
+                        else prior.data)
+                if isinstance(data, dict):
+                    data["deduplicated"] = True
+                by_index[i] = ToolResult(
+                    tool_call_id=tc.id, name=tc.name,
+                    content=prior.content + (
+                        f"\n[Duplicate {tc.name} call with identical "
+                        "arguments was not run again; the result "
+                        "above is the one that was created.]"),
+                    data=data, error=None, is_error=False)
+            else:
+                result = (await self._execute_batch([tc]))[0]
+                by_index[i] = result
+                if key and not result.is_error:
+                    success_by_key[key] = result
+        if _dedupe_state is not None:
+            _dedupe_state.update(success_by_key)
+        return [by_index[i] for i in range(len(tool_calls))]
+
+    async def _execute_batch(self, tool_calls):
         # D-AB-4 (SG-0277): track in-flight tasks so cancel_all()
         # genuinely interrupts them. Tasks are removed on completion
         # (or on cancellation of the gather) — the registry never
         # holds a finished task.
         tasks = [asyncio.create_task(self.execute(tc)) for tc in tool_calls]
-        for tc, task in zip(tool_calls, tasks):
-            self._active_tasks[tc.id] = task
+        # P19-AUTO-AGENT: keyed by task identity, not call id — two
+        # calls reusing one id (or two concurrent batches) used to
+        # overwrite each other, so cancel_all() missed a live task
+        # and one batch's cleanup deregistered another's.
+        for task in tasks:
+            self._active_tasks[id(task)] = task
         try:
             results = await asyncio.gather(*tasks, return_exceptions=True)
         finally:
-            for tc in tool_calls:
-                self._active_tasks.pop(tc.id, None)
+            for task in tasks:
+                self._active_tasks.pop(id(task), None)
 
         final_results = []
         for i, result in enumerate(results):
@@ -468,12 +808,22 @@ class ToolExecutor:
 
         if asyncio.iscoroutinefunction(handler):
             return await asyncio.wait_for(handler(**arguments), timeout=timeout)
-        else:
-            loop = asyncio.get_event_loop()
+        loop = asyncio.get_event_loop()
+        future = loop.run_in_executor(None, lambda: handler(**arguments))
+        try:
             return await asyncio.wait_for(
-                loop.run_in_executor(None, lambda: handler(**arguments)),
-                timeout=timeout
-            )
+                asyncio.shield(future), timeout=timeout)
+        except TimeoutError:
+            if not future.done():
+                # P22-AUTO-AGENT: the thread is still running and
+                # cannot be cancelled — mark it so the retry loop
+                # never starts a concurrent duplicate. A handler
+                # that itself raised TimeoutError is done here and
+                # keeps the ordinary retryable shape.
+                raise _SyncHandlerTimeout(
+                    f"sync handler still running after {timeout}s"
+                ) from None
+            raise
 
     def cancel_all(self):
         for task in self._active_tasks.values():

@@ -76,3 +76,10 @@ Never trust a single index to define what exists:
   over.
 - Prefer the publisher's version over an aggregator copy when
   they disagree.
+
+## Validation checklist
+- [ ] Scope and inclusion criteria are stated before mapping.
+- [ ] Each theme lists key claim, key evidence, and leading sources.
+- [ ] Gaps are ranked by importance × tractability.
+- [ ] The citation-verify skill was run over the draft before presenting it.
+- [ ] The synthesis takeaway states what is known, what is not, and the next step.

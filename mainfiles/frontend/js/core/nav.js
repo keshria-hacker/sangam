@@ -18,11 +18,11 @@ console.log('[Module] nav.js loaded');
 // the other top-level views.
 // REF-10 (D-REF-16-A / OQ-1): Overview is first — it is the front door.
 export const NAV_ITEMS = [
-  { id: 'home',      label: 'Overview',  icon: 'fa-house',            action: 'view:home' },
-  { id: 'work',      label: 'Work',      icon: 'fa-briefcase',        action: 'view:work' },
-  { id: 'create',    label: 'Create',    icon: 'fa-wand-magic-sparkles', action: 'view:create' },
-  { id: 'knowledge', label: 'Knowledge', icon: 'fa-brain',            action: 'view:knowledge' },
-  { id: 'library',   label: 'Library',   icon: 'fa-book',            action: 'view:library' },
+  { id: 'home',      label: 'Overview', i18nKey: 'overview',  icon: 'fa-house',            action: 'view:home' },
+  { id: 'work',      label: 'Work', i18nKey: 'work',      icon: 'fa-briefcase',        action: 'view:work' },
+  { id: 'create',    label: 'Create', i18nKey: 'create',    icon: 'fa-wand-magic-sparkles', action: 'view:create' },
+  { id: 'knowledge', label: 'Knowledge', i18nKey: 'knowledge', icon: 'fa-brain',            action: 'view:knowledge' },
+  { id: 'library',   label: 'Library', i18nKey: 'library',   icon: 'fa-book',            action: 'view:library' },
 ];
 
 let handlers = {};

@@ -30,3 +30,9 @@ tags: [research, citations, writing]
   single old studies for contested claims.
 
 Text to audit: {{text}}
+
+## Validation checklist
+- [ ] Every factual claim that needs a citation is listed with its attached citation.
+- [ ] Mismatches are flagged [unsupported], [overstated], or [misattributed].
+- [ ] References follow one consistent style (author, year, title, venue, DOI).
+- [ ] Claims citing reviews-of-reviews are flagged to go to the primary source.

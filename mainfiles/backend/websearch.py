@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 
 from .config import http_fetch_timeout, settings
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 
 @dataclass
@@ -41,6 +42,10 @@ class SearchResult:
     # source earns no recency bonus and no penalty (see
     # ``_recency_bonus`` in research/deep_research.py).
     published_at: str | None = None
+    # P3-76 (#82): result kind (web|image|video) + direct media URL
+    # when the provider supplies one (SearxNG image/video categories).
+    kind: str = "web"
+    media_url: str | None = None
 
     def to_context(self) -> str:
         return f"- {self.title} ({self.url}): {self.snippet}"
@@ -72,32 +77,83 @@ _DDG_HEADERS = {
 }
 
 
-WebSearchProvider = Literal["duckduckgo", "tavily", "brave"]
+WebSearchProvider = Literal["duckduckgo", "tavily", "brave", "searxng", "exa", "serper"]
 
 
 def configured_search_provider() -> WebSearchProvider:
     provider = (settings.WEB_SEARCH_PROVIDER or "").strip().lower()
     if provider == "tavily" and settings.WEB_SEARCH_API_KEY:
         return "tavily"
+    if provider == "searxng" and settings.SEARXNG_BASE_URL:
+        return "searxng"
     if provider in {"brave", "bravesearch"} and settings.WEB_SEARCH_API_KEY:
         return "brave"
+    if provider == "exa" and settings.WEB_SEARCH_API_KEY:
+        return "exa"
+    if provider == "serper" and settings.WEB_SEARCH_API_KEY:
+        return "serper"
     return "duckduckgo"
+
+
+def provider_status() -> dict:
+    """Configured providers; key presence as boolean only, never a key."""
+    return {
+        "configured": configured_search_provider(),
+        "providers": [
+            {"id": "duckduckgo", "label": "DuckDuckGo (no key)", "ready": True},
+            {"id": "tavily", "label": "Tavily",
+             "ready": bool(settings.WEB_SEARCH_API_KEY)},
+            {"id": "brave", "label": "Brave",
+             "ready": bool(settings.WEB_SEARCH_API_KEY)},
+            {"id": "searxng", "label": "SearXNG (self-hosted)",
+             "ready": bool(settings.SEARXNG_BASE_URL)},
+            {"id": "exa", "label": "Exa",
+             "ready": bool(settings.WEB_SEARCH_API_KEY)},
+            {"id": "serper", "label": "Serper (Google results)",
+             "ready": bool(settings.WEB_SEARCH_API_KEY)},
+        ],
+    }
+
+
+def resolve_provider(choice: str | None) -> tuple[WebSearchProvider, str]:
+    """User choice honoured when ready; otherwise honest fallback."""
+    wanted = (choice or "auto").strip().lower()
+    if wanted in ("", "auto"):
+        return configured_search_provider(), ""
+    ready = {p["id"]: p["ready"] for p in provider_status()["providers"]}
+    if wanted in ready and ready[wanted]:
+        return wanted, ""  # type: ignore[return-value]
+    fallback = configured_search_provider()
+    return fallback, (f"{wanted} is not configured on this Sangam, "
+                      f"so {fallback} answered instead.")
 
 
 async def web_search(
     query: str, max_results: int | None = None, *, provider: WebSearchProvider | None = None,
+    category: str = "general",
 ) -> list[SearchResult]:
     """Run a web search and return parsed results. Raises ``RuntimeError`` on
     network/parse failure so the caller can surface a helpful message."""
     max_results = max_results or settings.WEB_SEARCH_MAX_RESULTS
     provider = provider or configured_search_provider()
 
+    if provider == "searxng":
+        return await _search_searxng(query, max_results, category=category)
+    if category != "general":
+        raise RuntimeError(
+            f"Image/video search needs a provider that supports it "
+            f"(configured: {provider}); set WEB_SEARCH_PROVIDER=searxng "
+            f"with SEARXNG_BASE_URL to enable it.")
     if provider != "duckduckgo" and not settings.WEB_SEARCH_API_KEY:
         raise RuntimeError("The configured search provider key is unavailable.")
     if provider == "tavily":
         return await _search_tavily(query, max_results)
     if provider == "brave":
         return await _search_brave(query, max_results)
+    if provider == "exa":
+        return await _search_exa(query, max_results)
+    if provider == "serper":
+        return await _search_serper(query, max_results)
     return await _search_duckduckgo(query, max_results)
 
 
@@ -147,7 +203,7 @@ def _search_client(*, timeout: httpx.Timeout) -> httpx.AsyncClient:
     ``_outbound_proxy``), CA bundle from the standard env vars (see
     ``_search_verify``). Search only contacts public search hosts, so
     ignoring ``no_proxy`` bypasses here is inert."""
-    return httpx.AsyncClient(timeout=timeout, trust_env=False,
+    return async_client(timeout=timeout, trust_env=False,
                              proxy=_outbound_proxy(), verify=_search_verify())
 
 
@@ -490,9 +546,112 @@ async def _search_brave(query: str, max_results: int) -> list[SearchResult]:
     return results
 
 
+async def _search_exa(query: str, max_results: int) -> list[SearchResult]:
+    """Exa adapter (P8-EXT-1, Open WebUI row #22): neural search with
+    highlights as snippets. Same key field as Tavily/Brave — the
+    operator sets WEB_SEARCH_PROVIDER=exa with their Exa key."""
+    try:
+        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+            response = await client.post(
+                "https://api.exa.ai/search",
+                json={"query": query, "numResults": max_results,
+                      "contents": {"highlights": True}},
+                headers={"x-api-key": settings.WEB_SEARCH_API_KEY,
+                         "Content-Type": "application/json"},
+            )
+            response.raise_for_status()
+            data = response.json()
+    except httpx.HTTPError as exc:
+        raise _request_failure("Exa", exc) from exc
+    results: list[SearchResult] = []
+    for item in (data.get("results") or [])[:max_results]:
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        highlights = item.get("highlights") or []
+        snippet = " ".join(str(h) for h in highlights if h) \
+            or str(item.get("text") or "")
+        results.append(SearchResult(
+            title=str(item.get("title") or item["url"])[:300],
+            url=str(item["url"]),
+            snippet=snippet[:400],
+            published_at=item.get("publishedDate") or None,
+        ))
+    if not results:
+        raise RuntimeError("Web search returned no results for this query.")
+    return results
+
+
+async def _search_serper(query: str, max_results: int) -> list[SearchResult]:
+    """Serper adapter (P8-EXT-1): Google results via serper.dev.
+    WEB_SEARCH_PROVIDER=serper with the Serper key in the shared
+    WEB_SEARCH_API_KEY field."""
+    try:
+        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+            response = await client.post(
+                "https://google.serper.dev/search",
+                json={"q": query, "num": max_results},
+                headers={"X-API-KEY": settings.WEB_SEARCH_API_KEY,
+                         "Content-Type": "application/json"},
+            )
+            response.raise_for_status()
+            data = response.json()
+    except httpx.HTTPError as exc:
+        raise _request_failure("Serper", exc) from exc
+    results: list[SearchResult] = []
+    for item in (data.get("organic") or [])[:max_results]:
+        if not isinstance(item, dict) or not item.get("link"):
+            continue
+        results.append(SearchResult(
+            title=str(item.get("title") or item["link"])[:300],
+            url=str(item["link"]),
+            snippet=str(item.get("snippet") or "")[:400],
+            published_at=item.get("date") or None,
+        ))
+    if not results:
+        raise RuntimeError("Web search returned no results for this query.")
+    return results
+
+
 def format_context(query: str, results: list[SearchResult]) -> str:
     """Format retrieved source evidence for inclusion with the user turn."""
     if not results:
         return ""
     lines = "\n".join(result.to_context() for result in results)
     return f"Web search results for the user's question ({query}):\n{lines}"
+
+
+async def _search_searxng(query: str, max_results: int, *,
+                          category: str = "general") -> list[SearchResult]:
+    """SearxNG JSON API adapter (P3-76, #82): general/images/videos
+    categories on the operator's own instance. Unset instance or a
+    non-JSON reply is an honest RuntimeError, never empty results."""
+    base = (settings.SEARXNG_BASE_URL or "").rstrip("/")
+    if not base:
+        raise RuntimeError(
+            "SearxNG is selected but SEARXNG_BASE_URL is not configured.")
+    if category not in ("general", "images", "videos"):
+        raise RuntimeError(f"Unknown SearxNG category: {category}")
+    kind = {"general": "web", "images": "image", "videos": "video"}[category]
+    try:
+        async with _search_client(timeout=httpx.Timeout(15)) as client:
+            resp = await client.get(
+                f"{base}/search",
+                params={"q": query, "format": "json", "categories": category},
+                headers={"Accept": "application/json"})
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"SearxNG search failed at {base}: {exc}") from exc
+    results = []
+    for item in (data.get("results") or [])[:max_results]:
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        results.append(SearchResult(
+            title=str(item.get("title") or item["url"])[:300],
+            url=str(item["url"]),
+            snippet=str(item.get("content") or "")[:500],
+            published_at=item.get("publishedDate") or None,
+            kind=kind,
+            media_url=item.get("img_src") or item.get("thumbnail") or None,
+        ))
+    return results

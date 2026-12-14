@@ -87,15 +87,8 @@ export function stopJob(id) {
 }
 
 /** Stop all running jobs. */
-export function stopAllJobs() {
-  for (const job of getActiveJobs()) stopJob(job.id);
-}
 
 /** Mark a job as seen (clears the unread dot). */
-export function markSeen(id) {
-  const job = jobs.get(id);
-  if (job) { job.seen = true; emit(); }
-}
 
 function maybeNotify(message, urgent = false) {
   try {
@@ -108,10 +101,3 @@ function maybeNotify(message, urgent = false) {
 }
 
 /** Prune finished jobs older than 24h. */
-export function pruneJobs() {
-  const cutoff = Date.now() - 24 * 3600 * 1000;
-  for (const [id, job] of jobs) {
-    if (job.endedAt && job.endedAt < cutoff) jobs.delete(id);
-  }
-  emit();
-}

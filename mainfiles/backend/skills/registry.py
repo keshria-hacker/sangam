@@ -277,6 +277,9 @@ class SkillDefinition:
     # ``bootstrap_command`` serves the body from the tool at run time
     # (see skills/bootstrap.py — approval-gated, capped, scanned).
     allowed_tools: list[str] = field(default_factory=list)
+    # P3-71: executable preconditions declared in frontmatter, checked
+    # by the executor before the procedure runs (skills/assertions.py).
+    assertions: list[str] = field(default_factory=list)
     compatibility: str = ""
     bootstrap_command: str = ""
     last_reviewed: str = ""
@@ -448,6 +451,8 @@ def _parse_skill_file(skill_file: Path) -> SkillDefinition | None:
             allowed_tools=[str(t) for t in
                            (metadata.get("allowed_tools") or [])
                            if isinstance(t, (str, int))],
+            assertions=[str(a) for a in (metadata.get("assertions") or [])
+                        if isinstance(a, str)],
             compatibility=str(compat),
             bootstrap_command=str(metadata.get("bootstrap_command") or ""),
             last_reviewed=str(metadata.get("last_reviewed") or ""),

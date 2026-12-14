@@ -9,6 +9,13 @@ Usage:
   python -m cli media jobs
   python -m cli media create tts --text "Hello"
   python -m cli runs list
+  python -m cli chat "hello" [--model auto] [--effort high] [--json] [--resume]
+  python -m cli models [--json]
+  python -m cli notify "Build done" [--message ...]
+  python -m cli doctor [--live] [--fix]
+  python -m cli gate [--checks health,doctor,models]
+  python -m cli rpc            (JSON-lines on stdin/stdout)
+  python -m cli interactive    (REPL: /model /effort /models /clear /exit)
   python -m cli backup <output.zip>
   python -m cli restore <backup.zip> --data-dir <dir> [--confirm]
   python -m cli migrate-project <snapshot.json> <out.json>
@@ -175,6 +182,240 @@ def cmd_restore(args) -> int:
     return 0
 
 
+# ------------------------------------------------- P8-MISC-1 CLI depth
+# Chat/models/notify/doctor/gate/rpc/interactive against a running
+# Sangam with a personal API token (SANGAM_TOKEN; chat scope to
+# chat, notify scope to notify). Print mode is the default; --json
+# is machine-readable; rpc is JSON-lines; interactive is a plain
+# REPL with slash commands and a resumable session file. No TUI
+# framework, no packaging — this file run with Python is the shape.
+
+def _session_path(args) -> Path:
+    return Path(getattr(args, "session", None)
+                or os.environ.get("SANGAM_CLI_SESSION")
+                or Path.home() / ".sangam-cli-session.json")
+
+
+def _load_session(args) -> dict:
+    path = _session_path(args)
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("messages"), list):
+                return data
+        except ValueError:
+            pass
+    return {"model": "auto", "effort": None, "messages": []}
+
+
+def _save_session(args, session: dict) -> None:
+    path = _session_path(args)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(session), encoding="utf-8")
+
+
+def cmd_chat(args) -> int:
+    prompt = args.prompt or sys.stdin.read().strip()
+    if not prompt:
+        print("Error: give a prompt or pipe one on stdin.", file=sys.stderr)
+        return 2
+    session = _load_session(args) if args.resume else {
+        "model": args.model, "effort": args.effort, "messages": []}
+    model = args.model or session.get("model") or "auto"
+    effort = args.effort or session.get("effort")
+    messages = list(session.get("messages") or []) + [
+        {"role": "user", "content": prompt}]
+    result = _client(args).chat(prompt, model=model, messages=messages,
+                                effort=effort, seed=args.seed,
+                                temperature=args.temperature)
+    if args.resume or args.save_session:
+        session.update(model=model, effort=effort,
+                       messages=messages + [
+                           {"role": "assistant", "content": result["text"]}])
+        _save_session(args, session)
+    if args.json:
+        _print_json({"text": result["text"], "model": result["model"],
+                     "usage": result["usage"]})
+    else:
+        print(result["text"])
+    return 0
+
+
+def cmd_models(args) -> int:
+    models = _client(args).models()
+    if args.json:
+        _print_json(models)
+    else:
+        for m in models:
+            print(m.get("id") if isinstance(m, dict) else m)
+        if not models:
+            print("No models available. Add a provider key or start "
+                  "a local model in Sangam.")
+    return 0
+
+
+def cmd_notify(args) -> int:
+    result = _client(args).notify(args.title, message=args.message,
+                                  priority=args.priority)
+    _print_json(result) if args.json else print(
+        f"Notification sent (id {result.get('id')}).")
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    """Doctor: --live probes the running server; --fix applies only
+    safe local fixes (session dir/file), never server mutation."""
+    fixes = []
+    if args.fix:
+        path = _session_path(args)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                try:
+                    json.loads(path.read_text(encoding="utf-8"))
+                except ValueError:
+                    path.rename(str(path) + ".bak")
+                    fixes.append(f"Moved corrupt session file to {path}.bak")
+            if not fixes:
+                fixes.append("Session file is healthy; nothing to fix locally.")
+        except OSError as exc:
+            fixes.append(f"Could not fix session file: {exc}")
+    report: dict = {"fixes": fixes}
+    if args.live or not args.fix:
+        client = _client(args)
+        try:
+            report["health"] = client.health()
+        except Exception as exc:  # noqa: BLE001
+            report["health"] = {"ok": False, "error": str(exc)[:300]}
+        try:
+            report["doctor"] = client.doctor()
+        except SangamError as exc:
+            report["doctor"] = {"status": "unreachable", "error": str(exc)[:300]}
+    if args.json:
+        _print_json(report)
+    else:
+        for fix in fixes:
+            print(f"fix: {fix}")
+        doctor = report.get("doctor") or {}
+        print(f"health: {report.get('health')}")
+        print(f"doctor: {doctor.get('status', 'not checked')}")
+        for check in doctor.get("checks") or []:
+            if check.get("status") != "ok":
+                print(f"  {check.get('name')}: {check.get('status')} "
+                      f"{check.get('detail', '')} "
+                      f"{check.get('fix_hint') or ''}")
+    doctor = report.get("doctor") or {}
+    return 0 if doctor.get("status") in ("ok", "warn", None) and \
+        report.get("health", {}).get("ok", True) is not False else 1
+
+
+def cmd_gate(args) -> int:
+    checks = tuple(c.strip() for c in args.checks.split(",") if c.strip())
+    result = _client(args).gate(checks)
+    if args.json:
+        _print_json(result)
+    else:
+        for check in result["checks"]:
+            print(f"{'PASS' if check['ok'] else 'FAIL'} "
+                  f"{check['check']}: {check['detail']}")
+    return 0 if result["ok"] else 1
+
+
+def cmd_rpc(args) -> int:
+    """JSON-lines RPC: one {"method": "chat|models|health|notify",
+    "params": {...}, "id": ...} per stdin line, one JSON reply per
+    stdout line. Errors are replies, never tracebacks."""
+    client = _client(args)
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+            method = req.get("method")
+            params = req.get("params") or {}
+            if method == "chat":
+                result = client.chat(params.get("prompt", ""),
+                                     model=params.get("model", "auto"),
+                                     effort=params.get("effort"))
+                result = {"text": result["text"], "model": result["model"]}
+            elif method == "models":
+                result = client.models()
+            elif method == "health":
+                result = client.health()
+            elif method == "notify":
+                result = client.notify(params.get("title", ""),
+                                       message=params.get("message", ""))
+            else:
+                raise ValueError(f"Unknown method {method!r}")
+            reply = {"id": req.get("id"), "result": result}
+        except Exception as exc:  # noqa: BLE001
+            reply = {"id": None, "error": str(exc)[:300]}
+            try:
+                reply["id"] = json.loads(line).get("id")
+            except ValueError:
+                pass
+        print(json.dumps(reply), flush=True)
+    return 0
+
+
+def cmd_interactive(args) -> int:
+    """Plain REPL: chat with slash commands (/model, /effort,
+    /models, /clear, /exit). Session resumes from the session file
+    unless --new. Permission/model/effort pickers are slash commands
+    here — the honest terminal shape without a TUI framework."""
+    client = _client(args)
+    session = {"model": args.model or "auto", "effort": args.effort,
+               "messages": []} if args.new else _load_session(args)
+    if args.model:
+        session["model"] = args.model
+    print("Sangam CLI — /model <id>, /effort <level>, /models, "
+          "/clear, /exit")
+    while True:
+        try:
+            line = input("you> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not line:
+            continue
+        if line in ("/exit", "/quit"):
+            break
+        if line == "/clear":
+            session["messages"] = []
+            _save_session(args, session)
+            print("History cleared.")
+            continue
+        if line == "/models":
+            for m in client.models():
+                print(" ", m.get("id") if isinstance(m, dict) else m)
+            continue
+        if line.startswith("/model "):
+            session["model"] = line.split(None, 1)[1].strip()
+            _save_session(args, session)
+            print(f"Model: {session['model']}")
+            continue
+        if line.startswith("/effort "):
+            session["effort"] = line.split(None, 1)[1].strip() or None
+            _save_session(args, session)
+            print(f"Effort: {session['effort']}")
+            continue
+        messages = list(session["messages"]) + [
+            {"role": "user", "content": line}]
+        try:
+            result = client.chat(line, model=session.get("model") or "auto",
+                                 messages=messages,
+                                 effort=session.get("effort"))
+        except SangamError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            continue
+        print(result["text"])
+        session["messages"] = messages + [
+            {"role": "assistant", "content": result["text"]}]
+        _save_session(args, session)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sangam")
     p.add_argument("--url", default=os.environ.get("SANGAM_URL", "http://127.0.0.1:8001"))
@@ -225,6 +466,52 @@ def build_parser() -> argparse.ArgumentParser:
     mg.add_argument("input")
     mg.add_argument("output")
     mg.set_defaults(func=cmd_migrate_project)
+
+    # P8-MISC-1 CLI depth (PAT auth via SANGAM_TOKEN).
+    chat = sub.add_parser("chat", help="Send one message (print mode)")
+    chat.add_argument("prompt", nargs="?", default="")
+    chat.add_argument("--model", default=None)
+    chat.add_argument("--effort", default=None)
+    chat.add_argument("--temperature", type=float, default=None)
+    chat.add_argument("--seed", type=int, default=None)
+    chat.add_argument("--json", action="store_true")
+    chat.add_argument("--resume", action="store_true")
+    chat.add_argument("--save-session", action="store_true")
+    chat.add_argument("--session", default=None)
+    chat.set_defaults(func=cmd_chat)
+
+    models = sub.add_parser("models", help="List gateway models")
+    models.add_argument("--json", action="store_true")
+    models.set_defaults(func=cmd_models)
+
+    notify = sub.add_parser("notify", help="Send a notification to Sangam")
+    notify.add_argument("title")
+    notify.add_argument("--message", default="")
+    notify.add_argument("--priority", type=int, default=5)
+    notify.add_argument("--json", action="store_true")
+    notify.set_defaults(func=cmd_notify)
+
+    doctor = sub.add_parser("doctor", help="Check Sangam health")
+    doctor.add_argument("--live", action="store_true")
+    doctor.add_argument("--fix", action="store_true")
+    doctor.add_argument("--json", action="store_true")
+    doctor.add_argument("--session", default=None)
+    doctor.set_defaults(func=cmd_doctor)
+
+    gate = sub.add_parser("gate", help="CI gate: exit non-zero on failure")
+    gate.add_argument("--checks", default="health,doctor")
+    gate.add_argument("--json", action="store_true")
+    gate.set_defaults(func=cmd_gate)
+
+    sub.add_parser("rpc", help="JSON-lines RPC on stdin/stdout").set_defaults(
+        func=cmd_rpc)
+
+    repl = sub.add_parser("interactive", help="Interactive chat REPL")
+    repl.add_argument("--model", default=None)
+    repl.add_argument("--effort", default=None)
+    repl.add_argument("--new", action="store_true")
+    repl.add_argument("--session", default=None)
+    repl.set_defaults(func=cmd_interactive)
     return p
 
 

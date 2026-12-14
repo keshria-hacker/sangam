@@ -20,7 +20,7 @@ nice->nit) so old reviews still parse.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 SEVERITIES = ("blocker", "suggestion", "nit")
 

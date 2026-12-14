@@ -3,7 +3,7 @@
  * Main entry point - bootstraps all feature modules.
  */
 
-import { initAppState, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
+import { initAppState, getModels, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
 import { initElements as initChatElements, initChatEvents, handleSend, regenerate, runGeneration, stopGeneration, autoResizeTextarea, scrollToBottom, buildMessageNode, renderMessages, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
 import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderProviderStatusList, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
 import { openSettings } from './features/settings/open.js';
@@ -11,7 +11,7 @@ import { applyAppearance, initAppearance } from './features/settings/appearance.
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth, logout } from './features/auth/auth.js';
 import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
 import { trapFocus } from './shared/focus_trap.js';
-import { setLang } from './shared/i18n.js';
+import { resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
 import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from './shared/shortcuts.js';
 // SG-0175 (D-EXT-6): registers the built-in palette contributions
@@ -25,7 +25,7 @@ import { initElements as initSidebarElements, initSidebar, openMobileSidebar, cl
 import { showToast, initToasts } from './shared/toast.js';
 import { getApiBaseUrl } from './shared/http.js';
 import { injectMarkdownCSP } from './shared/markdown.js';
-import { $, $$ } from './shared/utils.js';
+import { $, prefersReducedMotion } from './shared/utils.js';
 
 // Global elements that cross module boundaries
 let elements = {};
@@ -244,9 +244,10 @@ function initGlobalListeners() {
       e.preventDefault();
       const lastMsg = (workspace ? workspace.getMessages() : getMessages()).findLast((m) => m.role === 'assistant');
       if (lastMsg && lastMsg.content) {
-        navigator.clipboard.writeText(lastMsg.content).then(() => {
+        navigator.clipboard?.writeText(lastMsg.content).then(() => {
           showToast({ type: 'success', message: 'Last response copied to clipboard.' });
-        });
+        }).catch(() => showToast({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' }));
+        if (!navigator.clipboard) showToast({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' });
       } else {
         showToast({ type: 'info', message: 'No assistant message to copy.' });
       }
@@ -304,6 +305,96 @@ function initGlobalListeners() {
         showToast({ type: 'info', title: changed ? (on ? 'Web search on for the next reply' : 'Web search off') : 'Web search unavailable' });
       });
     }
+    // P8-CHAT-1 shortcut expansion.
+    if (action === 'toggle-format-bar') {
+      e.preventDefault();
+      const composer = (workspace ? document.querySelector('.tool-tab-body .composer') : null)
+        || document.querySelector('#chatView .composer, .composer');
+      composer?.dispatchEvent(new CustomEvent('sangam:toggle-format-bar'));
+    }
+    if (action === 'edit-last-prompt') {
+      e.preventDefault();
+      const buttons = document.querySelectorAll('.msg.user .msg-edit-btn');
+      const last = buttons[buttons.length - 1];
+      if (last) last.click();
+      else showToast({ type: 'info', message: 'No prompt to edit yet.' });
+    }
+    if (action === 'export-chat') {
+      e.preventDefault();
+      const chatId = workspace ? workspace.getActiveChatId() : getActiveChatId();
+      if (!chatId) showToast({ type: 'info', message: 'No saved chat to export.' });
+      else import('./shared/downloads.js').then(({ downloadConversationExport }) =>
+        downloadConversationExport(chatId, 'markdown')).then(() =>
+        showToast({ type: 'success', title: 'Chat exported' })).catch((err) =>
+        showToast({ type: 'error', title: 'Export failed', message: err.message }));
+    }
+    if (action === 'side-chat') {
+      e.preventDefault();
+      const buttons = document.querySelectorAll('.side-chat-btn');
+      const last = buttons[buttons.length - 1];
+      if (last) last.click();
+      else showToast({ type: 'info', message: 'Open a saved chat with a reply first.' });
+    }
+    // P8-AGENT-2 shortcut breadth: tabs, destinations, composer.
+    if (action && (action.startsWith('tab-') || action === 'next-tab'
+        || action === 'prev-tab' || action === 'close-tab')) {
+      e.preventDefault();
+      import('./features/tabs/tabs.js').then((m) => {
+        const tabs = m.getOpenWorkspaceTabs();
+        const active = m.getActiveTabId();
+        if (action.startsWith('tab-')) {
+          const target = tabs[Number(action.slice(4)) - 1];
+          if (target) m.switchTab(target.id);
+          else showToast({ type: 'info', message: 'That tab is not open.' });
+        } else if (action === 'close-tab') {
+          if (active === 'main') {
+            showToast({ type: 'info', message: 'Chat stays open.' });
+          } else m.closeTab(active);
+        } else {
+          const idx = tabs.findIndex((t) => t.id === active);
+          const step = action === 'next-tab' ? 1 : -1;
+          const target = tabs[(idx + step + tabs.length) % tabs.length];
+          if (target) m.switchTab(target.id);
+        }
+      }).catch(() => {});
+    }
+    const DESTINATIONS = {
+      'open-agents': 'work.agents', 'open-skills': 'library.skills',
+      'open-library': 'library', 'open-knowledge': 'knowledge',
+      'open-code': 'work.code', 'open-home': 'home',
+    };
+    if (action && DESTINATIONS[action]) {
+      e.preventDefault();
+      openToolTab(DESTINATIONS[action]);
+    }
+    if (action === 'focus-search') {
+      e.preventDefault();
+      document.querySelector('#searchChats')?.focus();
+    }
+    if (action === 'stop-generation' || action === 'attach-file'
+        || action === 'voice-input') {
+      e.preventDefault();
+      const selector = action === 'stop-generation'
+        ? '#stopBtn:not(.hidden), [data-chat-field="stopBtn"]:not(.hidden)'
+        : action === 'attach-file'
+          ? '#attachBtn, [data-chat-field="attachBtn"]'
+          : '#micBtn:not(.hidden)';
+      const btn = document.querySelector(selector);
+      if (btn) btn.click();
+      else showToast({ type: 'info', message: action === 'stop-generation'
+        ? 'Nothing is generating.' : 'That control is not available here.' });
+    }
+    if (action === 'scroll-top' || action === 'scroll-bottom') {
+      e.preventDefault();
+      const scroller = document.querySelector('#messages')
+        || document.scrollingElement;
+      if (scroller) {
+        scroller.scrollTo({
+          top: action === 'scroll-top' ? 0 : scroller.scrollHeight,
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        });
+      }
+    }
     // Shortcuts help
     if (action === 'shortcuts-help') {
       e.preventDefault();
@@ -332,8 +423,8 @@ function initGlobalListeners() {
     const expanded = detail.classList.toggle('expanded');
     elements.errorDetailToggle.setAttribute('aria-expanded', String(expanded));
     elements.errorDetailToggle.innerHTML = expanded
-      ? `<i class="fa-solid fa-chevron-up"></i> Hide details`
-      : `<i class="fa-solid fa-chevron-down"></i> Show details`;
+      ? `<i class="fa-solid fa-chevron-up" aria-hidden="true"></i> Hide details`
+      : `<i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Show details`;
   });
 
   // (Footer Settings button removed in Phase 8 B1; the sidebar rail that
@@ -386,6 +477,29 @@ function setupGlobalNamespace() {
   };
 }
 
+/** P7-2b: revoked/expired/LAN-off device token -> plain panel, once. */
+function initDeviceAuthPanel() {
+  window.addEventListener('sangam:device-auth', (event) => {
+    if (document.getElementById('sangam-device-auth-panel')) return;
+    const messages = {
+      device_revoked: 'This device was revoked on the laptop.',
+      device_expired: "This device's access expired (90 days).",
+      lan_disabled: 'LAN access is off on your laptop — turn it on in Settings → Devices.',
+    };
+    const panel = document.createElement('div');
+    panel.id = 'sangam-device-auth-panel';
+    panel.className = 'auth-overlay';
+    panel.innerHTML = `<div class="auth-card" role="alertdialog" aria-labelledby="deviceAuthTitle">
+      <h1 id="deviceAuthTitle">Pair again</h1>
+      <p>${messages[event.detail] || 'This device is no longer signed in.'}</p>
+      <p class="auth-note">Start a new pairing in Settings → Devices on the laptop,
+        then scan the fresh QR code with this phone.</p>
+      <a class="auth-submit pair-again-link" href="/pair">Pair this device</a>
+    </div>`;
+    document.body.appendChild(panel);
+  });
+}
+
 /**
  * Main bootstrap function - called after auth succeeds.
  */
@@ -406,14 +520,32 @@ export async function startApplication() {
   } catch (e) { console.warn('[settings] startup load failed', e); }
   // Apply saved appearance settings (theme/font/density from settings store)
   applyAppearance();
+  // P7-11b: landing page mode (overview default / chat / search).
+  try {
+    const { getSetting: _gs } = await import('./shared/settings_store.js');
+    const landing = _gs('landingMode');
+    if (landing === 'chat') {
+      document.querySelector('[data-chat-field="messageInput"]')?.focus();
+    } else if (landing === 'search') {
+      document.dispatchEvent(new KeyboardEvent('keydown',
+        { key: 'k', ctrlKey: true, bubbles: true }));
+    }
+  } catch { /* landing preference is best-effort */ }
 
   // i18n: apply the language setting
-  try { setLang(getSetting('language') || 'en'); } catch {}
+  try { setLang(resolveInitialLang(getSetting('language'), navigator.languages)); } catch {}
 
-  // PWA: register the service worker (safe no-op if unsupported)
+  // PWA: register the service worker. Failure is recorded (Devices
+  // diagnostics reads it) instead of swallowed — over LAN HTTP there
+  // is no secure context, so registration legitimately fails there.
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').catch((err) => {
+      window.__sangamSwError = String(err && err.message || err);
+    });
+  } else {
+    window.__sangamSwError = 'service workers unsupported in this browser';
   }
+  initDeviceAuthPanel();
 
   // Initialize toast system
   initToasts();
@@ -443,22 +575,56 @@ export async function startApplication() {
       if (rememberedChat) await openDefaultChatConversation(rememberedChat);
       else await chatStartNewChat({ preserveDraft: true });
     }
+    // P8-CHAT-1 URL params: ?chat=<id> opens a chat, ?model=<id>
+    // selects a model, ?prompt=<text> prefills the composer (sent only
+    // with explicit &send=1). Params are stripped after consuming so a
+    // reload never re-sends. (?q= search entry is unchanged.)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlChat = params.get('chat');
+      const urlModel = params.get('model');
+      const urlPrompt = params.get('prompt');
+      if (urlChat || urlModel || urlPrompt) {
+        const url = new URL(window.location.href);
+        for (const key of ['chat', 'model', 'prompt', 'send']) url.searchParams.delete(key);
+        window.history.replaceState(null, '', url);
+        if (urlChat && /^[a-f0-9]{12}$/.test(urlChat)) {
+          await openDefaultChatConversation(urlChat);
+        }
+        if (urlModel) {
+          const model = getModels().find((item) => item.id === urlModel);
+          if (model) selectModel(model);
+          else showToast({ type: 'info', title: 'That model is not available', message: urlModel });
+        }
+        if (urlPrompt && elements.messageInput) {
+          elements.messageInput.value = urlPrompt.slice(0, 32000);
+          elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+          autoResizeTextarea();
+          elements.messageInput.focus();
+          if (params.get('send') === '1') void handleSend();
+        }
+      }
+    } catch { /* URL params are best-effort */ }
     // Voice: show mic/speak UI only when the backend flag is on.
-    import('./features/voice/voice.js').then((m) => m.initVoice()).catch(() => {});
+    import('./features/voice/voice.js').then((m) => m.initVoice()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Image generation: show the composer button only when the flag is on.
-    import('./features/image/image.js').then((m) => m.initImage()).catch(() => {});
+    import('./features/image/image.js').then((m) => m.initImage()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Agent teams: show the teams button only when the flag is on.
-    import('./features/teams/teams.js').then((m) => m.initTeams()).catch(() => {});
+    import('./features/teams/teams.js').then((m) => m.initTeams()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Learning mode: show the learn button only when the flag is on.
-    import('./features/learn/learn.js').then((m) => m.initLearn()).catch(() => {});
+    import('./features/learn/learn.js').then((m) => m.initLearn()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Analytics: show the usage button only when the flag is on.
-    import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => {});
+    import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // OPT-7 (D-OPT7-6): notifications bell (sidebar footer + mobile topbar).
-    import('./features/notifications/notifications.js').then((m) => m.initNotifications()).catch(() => {});
+    import('./features/notifications/notifications.js').then((m) => m.initNotifications()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    // P7-17: /?q=… browser search-engine entry opens focused search.
+    import('./features/polish/polish.js').then((m) => m.initSearchEntry()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    // P3-72: approval strip under the tab strip (5s poll, live-runs interval).
+    import('./features/approvals/strip.js').then((m) => m.initApprovalStrip()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Command palette (Ctrl+P).
-    import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => {});
+    import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Batch 1: guided first-run setup in Chat when no provider is ready.
-    import('./features/setup/setup.js').then((m) => m.maybeShowFirstRunSetup()).catch(() => {});
+    import('./features/setup/setup.js').then((m) => m.maybeShowFirstRunSetup()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Note: no "Connected" toast on every load — the topbar connection pulse
     // already shows backend status, and a toast here blocks mobile nav.
   } catch (err) {
@@ -469,17 +635,17 @@ export async function startApplication() {
     elements.backendDownState.classList.remove('hidden');
     elements.backendDownState.innerHTML = `
       <div class="backend-down-header">
-        <i class="fa-solid fa-plug-circle-xmark"></i>
-        <strong>Backend not reachable at ${getApiBaseUrl()}</strong>
+        <i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i>
+        <strong>Sangam is not responding</strong>
       </div>
-      <p>The frontend loads fine on its own, but nothing (providers, models, chat) can work until the FastAPI backend is actually running. Start it with:</p>
+      <p>This page loaded, but chat and models need Sangam itself running (expected at ${getApiBaseUrl()}). Start it with:</p>
       <pre>./start.sh          <span class="comment"># Mac/Linux, from the project root</span>
 start.bat           <span class="comment"># Windows, from the project root</span></pre>
-      <p>Then click Retry below. Using a different port or host? Open Settings → Connection to change the backend URL.</p>
+      <p>Then click Retry below. Using a different port or host? Open Settings → Connection to change the Sangam address.</p>
       <button class="btn-secondary" id="retryBackendBtn">Retry connection</button>
     `;
     document.getElementById('retryBackendBtn').addEventListener('click', () => startApplication());
-    showToast({ type: 'error', title: 'Backend unreachable', message: 'See the message in the chat window for the exact fix.', duration: 6000 });
+    showToast({ type: 'error', title: 'Sangam is not responding', message: 'See the message in the chat window for the exact fix.', duration: 6000 });
   }
 }
 
@@ -487,6 +653,12 @@ start.bat           <span class="comment"># Windows, from the project root</span
  * Initialize the application.
  */
 async function init() {
+  // P7-2b: pre-auth phone pair page — no login gate, no app boot.
+  if (window.location.pathname === '/pair' || window.location.pathname === '/pair/') {
+    const { renderPairPage } = await import('./features/auth/pair.js');
+    renderPairPage();
+    return;
+  }
   // Initialize DOM references
   initDOM();
 

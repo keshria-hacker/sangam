@@ -7,16 +7,20 @@ import { showToast, showError } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
-import { initSettingsAccount } from '../../shared/settings_store.js';
+import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';
+import { t } from '../../shared/i18n.js';
+import { initWelcomePanel, markKnownUser, storedWelcomeLang } from './welcome.js';
 import { openSettings } from '../settings/open.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
-import { initDraftRecovery, setDraftRecoveryEnabled } from '../chat/draft_recovery.js';
+import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
 import { initDocumentDraftRecovery, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
 
 console.log('[Module] auth.js loaded');
 
 let elements = {};
+/** P9-FLOW welcome->sign-in stage controls (welcome.js). */
+let _welcomeFlow = null;
 /** @type {AbortController|null} — allows cleanup of popup listeners on re-init */
 let _popupController = null;
 /** @type {Element|null} — stores the element focused before popup opened */
@@ -42,10 +46,13 @@ export function initElements() {
     authPasswordRules: $('#authPasswordRules'),
     authConfirmWrap: $('#authConfirmWrap'),
     authConfirmPassword: $('#authConfirmPassword'),
+    authTotpWrap: $('#authTotpWrap'),
+    authTotp: $('#authTotp'),
     authError: $('#authError'),
     authSubmit: $('#authSubmit'),
     authNote: $('#authNote'),
     authForgotLink: $('#authForgotLink'),
+    authPairLink: $('#authPairLink'),
     authForgotBtn: $('#authForgotBtn'),
     authForgotForm: $('#authForgotForm'),
     authForgotUsername: $('#authForgotUsername'),
@@ -82,6 +89,43 @@ export function initElements() {
 
 
 /**
+ * P6-B: show an auth form error tied to its fields. The error element
+ * already announces via role="alert"; this adds the missing half —
+ * aria-invalid + aria-describedby on the offending fields and focus on
+ * the first one (focus previously fell to <body> on a failed submit,
+ * so a keyboard user lost their place). Typing in a field clears its
+ * invalid mark.
+ */
+function showAuthError(errorEl, fields, message) {
+  errorEl.textContent = message;
+  errorEl.classList.remove('hidden');
+  for (const field of fields) {
+    if (!field) continue;
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', errorEl.id);
+    field.addEventListener('input', () => {
+      field.removeAttribute('aria-invalid');
+      if (field.getAttribute('aria-describedby') === errorEl.id) {
+        field.removeAttribute('aria-describedby');
+      }
+    }, { once: true });
+  }
+  fields.find(Boolean)?.focus();
+}
+
+/** Hide an auth error and clear its fields' invalid marks. */
+function clearAuthError(errorEl, fields) {
+  errorEl.classList.add('hidden');
+  for (const field of fields) {
+    if (!field) continue;
+    field.removeAttribute('aria-invalid');
+    if (field.getAttribute('aria-describedby') === errorEl.id) {
+      field.removeAttribute('aria-describedby');
+    }
+  }
+}
+
+/**
  * Logout the current user.
  */
 export async function logout() {
@@ -93,17 +137,17 @@ export async function logout() {
 
     if (res.ok) {
       initSettingsAccount(null);
-      setDraftRecoveryEnabled(false);
+      clearDraftRecoveryForLogout();
       setDocumentDraftRecoveryEnabled(false);
       initTunePresetAccount(null);
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
       // Reload the page to show the auth screen
       window.location.reload();
     } else {
-      throw new Error('Logout failed');
+      throw new Error('Sign out failed');
     }
   } catch (err) {
-    showToast({ type: 'error', title: 'Logout failed', message: err.message });
+    showToast({ type: 'error', title: 'Sign out failed', message: err.message });
   }
 }
 
@@ -148,6 +192,18 @@ export function initProfilePopup() {
     if (!elements.profilePopup.classList.contains('show')) return;
     if (e.key === 'Escape') {
       hideProfilePopup();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp'
+        || e.key === 'Home' || e.key === 'End') {
+      // P6-B: the popup is a short action list — arrows move through
+      // it like the other menus, Tab still traps inside the dialog.
+      const items = [...elements.profilePopup.querySelectorAll('button')];
+      if (!items.length) return;
+      e.preventDefault();
+      const index = items.indexOf(document.activeElement);
+      const next = e.key === 'Home' ? 0
+        : e.key === 'End' ? items.length - 1
+        : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
     } else if (e.key === 'Tab') {
       // Trap focus inside popup
       const focusable = elements.profilePopup.querySelectorAll(
@@ -178,9 +234,9 @@ export function initProfilePopup() {
   elements.logoutBtn?.addEventListener('click', async () => {
     hideProfilePopup();
     const approvedLogout = await showConfirmDialog({
-      title: 'Log out?',
-      message: 'Are you sure you want to log out?',
-      confirmLabel: 'Log out',
+      title: 'Sign out?',
+      message: 'You will need to sign in again to use Sangam on this device.',
+      confirmLabel: 'Sign out',
       danger: false,
     });
     if (approvedLogout) {
@@ -298,8 +354,12 @@ async function fetchAuthProbe(path, timeout, token = null) {
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const response = await fetch(`${getApiBaseUrl()}${path}`, { headers, signal: controller.signal });
-    return { status: response.status, ok: response.ok, data: response.ok ? await response.json() : null };
+    const response = await fetch(`${getApiBaseUrl()}${path}`,
+      { headers, credentials: 'include', signal: controller.signal });
+    let data = null;
+    try { data = await response.json(); } catch { data = null; }
+    return { status: response.status, ok: response.ok,
+             data: response.ok ? data : null, detail: data?.detail || null };
   } finally {
     clearTimeout(timer);
   }
@@ -314,6 +374,28 @@ function showAuthConnectionRetry(title, detail) {
   elements.authRetryBtn?.focus();
 }
 
+/** P11-UI4: the auth overlay claims aria-modal="true", so the app
+ * behind it must really be unreachable — Tab used to walk through the
+ * whole workspace behind the welcome screen. `inert` on the shell and
+ * mobile topbar makes the claim true; removed the moment sign-in
+ * completes. index.html ships both inert (overlay is up first). */
+function syncAuthInert() {
+  const modal = !elements.authOverlay.classList.contains('hidden');
+  document.querySelectorAll('.app-shell, .mobile-topbar, .skip-link').forEach((el) => {
+    el.toggleAttribute('inert', modal);
+  });
+}
+
+function showAuthOverlay() {
+  elements.authOverlay.classList.remove('hidden');
+  syncAuthInert();
+}
+
+function hideAuthOverlay() {
+  elements.authOverlay.classList.add('hidden');
+  syncAuthInert();
+}
+
 /** Check the backend and open the saved account or the sign-in form. */
 export async function initializeAuth() {
   initElements();
@@ -321,7 +403,7 @@ export async function initializeAuth() {
 
   // Show loading overlay
   elements.authOverlay.setAttribute('aria-labelledby', 'authLoadingText');
-  elements.authOverlay.classList.remove('hidden');
+  showAuthOverlay();
   elements.authLoading.classList.remove('hidden');
   elements.authLoadingRetry.classList.add('hidden');
   elements.authLoadingText.classList.remove('auth-loading-text--done');
@@ -337,10 +419,10 @@ export async function initializeAuth() {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       if (attempt === 1) {
-        elements.authLoadingText.textContent = 'Connecting to backend';
-        elements.authLoadingSub.textContent = 'Establishing secure connection…';
+        elements.authLoadingText.textContent = 'Opening Sangam';
+        elements.authLoadingSub.textContent = 'One moment…';
       } else {
-        elements.authLoadingText.textContent = `Connecting to backend (attempt ${attempt}/${maxRetries})`;
+        elements.authLoadingText.textContent = `Opening Sangam (attempt ${attempt}/${maxRetries})`;
         elements.authLoadingSub.textContent = 'Still trying…';
       }
 
@@ -376,9 +458,9 @@ export async function initializeAuth() {
   if (lastError) {
     // All retries exhausted
     const detail = lastError.name === 'AbortError'
-      ? 'Backend took too long to respond. Make sure the server is running, then click Retry.'
+      ? 'Sangam took too long to respond. Make sure Sangam is running, then click Retry.'
       : `Could not connect: ${lastError.message}`;
-    showAuthConnectionRetry('Could not reach the backend', detail);
+    showAuthConnectionRetry('Could not reach Sangam', detail);
     return;
   }
 
@@ -394,7 +476,7 @@ export async function initializeAuth() {
         throw new Error('Session check unavailable');
       }
     } catch {
-      showAuthConnectionRetry('Could not verify the saved session', 'Retry when the backend is available.');
+      showAuthConnectionRetry('Could not verify the saved session', 'Retry when Sangam is available.');
       return;
     }
     if (localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) !== token) {
@@ -404,7 +486,8 @@ export async function initializeAuth() {
     if (response.status !== 401) {
       const { username } = response.data;
       setProfile(username);
-      elements.authOverlay.classList.add('hidden');
+      markKnownUser();
+      hideAuthOverlay();
       initSettingsAccount(username);
       initDraftRecovery(username);
       initDocumentDraftRecovery(username);
@@ -414,6 +497,29 @@ export async function initializeAuth() {
       return;
     }
     localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+  } else {
+    // P7-2b: no stored token — a paired phone carries an HttpOnly
+    // device cookie instead. Probe /auth/me with credentials; a 401
+    // just falls through to the sign-in form (with the pair link).
+    try {
+      const response = await fetchAuthProbe('/auth/me', 6000);
+      if (response.ok && typeof response.data?.username === 'string' && response.data.username) {
+        const { username } = response.data;
+        setProfile(username);
+        markKnownUser();
+        hideAuthOverlay();
+        initSettingsAccount(username);
+        initDraftRecovery(username);
+        initDocumentDraftRecovery(username);
+        initTunePresetAccount(username);
+        restoreWorkspaceSession(username);
+        startApplication();
+        return;
+      }
+      if (['device_revoked', 'device_expired', 'lan_disabled'].includes(response.detail)) {
+        window.__sangamDeviceAuthDetail = response.detail;
+      }
+    } catch { /* sign-in form below */ }
   }
 
   // Transition to auth form
@@ -421,21 +527,52 @@ export async function initializeAuth() {
   elements.authLoadingRetry.classList.add('hidden');
   elements.authOverlay.setAttribute('aria-labelledby', 'authTitle');
   const registering = status.registration_open;
-  elements.authTitle.textContent = registering ? 'Create your Sangam account' : 'Sign in to Sangam';
+  const deviceDetail = window.__sangamDeviceAuthDetail;
+  // P9-FLOW: first screen is pure welcome (artwork, Namaste/shloka,
+  // language, Begin — no fields); click/tap/Enter shows sign-in with
+  // the language carried through. Greeting off = plain sign-in. A
+  // device warning must be seen at once, so it starts at sign-in.
+  _welcomeFlow = initWelcomePanel(elements.authForm, {
+    registering, startAtSignin: Boolean(deviceDetail),
+  });
+  const paintAuthWords = () => {
+    elements.authTitle.textContent = t(registering ? 'welcome_create_account' : 'welcome_sign_in');
+    elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
+  };
+  elements.authForm.addEventListener('sangam:welcome-lang', paintAuthWords);
+  paintAuthWords();
   elements.authDescription.textContent = registering
     ? 'Create the local account that protects your providers and conversations.'
     : 'Use your local account to access your providers and conversations.';
   elements.authConfirmWrap.classList.toggle('hidden', !registering);
   elements.authConfirmPassword.required = registering;
+  // P7-2: the code field starts hidden; it appears only when the
+  // server answers totp_required after a correct password.
+  elements.authTotpWrap?.classList.add('hidden');
+  if (elements.authTotp) elements.authTotp.value = '';
   // REF-3 (M-P22): the password rules are visible on the form before
   // submit, not discovered from the first failed submit.
   elements.authPasswordRules?.classList.toggle('hidden', !registering);
   elements.authPassword.autocomplete = registering ? 'new-password' : 'current-password';
-  elements.authSubmit.textContent = registering ? 'Create account' : 'Sign in';
   elements.authForm.dataset.mode = registering ? 'register' : 'login';
   elements.authForgotLink.classList.toggle('hidden', registering);
+  // P7-2b: on a LAN address, pairing is the no-password path in.
+  const onLan = !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+  elements.authPairLink?.classList.toggle('hidden', !onLan || registering);
+  if (deviceDetail) {
+    const messages = {
+      device_revoked: 'This device was revoked on the laptop — pair again from Settings → Devices there.',
+      device_expired: "This device's access expired — pair again from Settings → Devices on the laptop.",
+      lan_disabled: 'LAN access is off on your laptop — turn it on in Settings → Devices.',
+    };
+    if (messages[deviceDetail]) {
+      showAuthError(elements.authError, [elements.authUsername], messages[deviceDetail]);
+    }
+  }
   elements.authForm.classList.remove('hidden');
-  elements.authUsername.focus();
+  // Focus lives with the stage (welcome.js): Begin on the welcome
+  // step, username once sign-in shows — never scroll past the art.
+  _welcomeFlow?.present();
 }
 
 /**
@@ -471,15 +608,22 @@ export function setStartApplicationCallback(fn) {
  */
 async function submitAuthForm(event) {
   event.preventDefault();
+  // Enter on the pure-welcome step means "Begin", never a submit.
+  if (elements.authForm.dataset.stage === 'welcome') {
+    _welcomeFlow?.advance();
+    return;
+  }
   const registering = elements.authForm.dataset.mode === 'register';
   const username = elements.authUsername.value.trim();
   const password = elements.authPassword.value;
 
-  elements.authError.classList.add('hidden');
+  clearAuthError(elements.authError,
+    [elements.authUsername, elements.authPassword, elements.authConfirmPassword]);
 
   if (registering && password !== elements.authConfirmPassword.value) {
-    elements.authError.textContent = 'Passwords do not match.';
-    elements.authError.classList.remove('hidden');
+    showAuthError(elements.authError,
+      [elements.authConfirmPassword, elements.authPassword],
+      'Passwords do not match.');
     return;
   }
 
@@ -487,19 +631,34 @@ async function submitAuthForm(event) {
   elements.authSubmit.textContent = registering ? 'Creating account…' : 'Signing in…';
 
   try {
+    const payload = { username, password };
+    const totpCode = elements.authTotp?.value.trim();
+    if (!registering && totpCode) payload.totp_code = totpCode;
     const response = await fetch(`${getApiBaseUrl()}/auth/${registering ? 'register' : 'login'}`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify(payload),
     });
     const data = await response.json();
+    if (!response.ok && data.detail === 'totp_required') {
+      // P7-2: password was right; this account also needs a code.
+      elements.authTotpWrap?.classList.remove('hidden');
+      showAuthError(elements.authError, [elements.authTotp],
+        'Enter the 6-digit code from your authenticator app (or a recovery code).');
+      return;
+    }
     if (!response.ok) throw new Error(data.detail || 'Could not authenticate');
 
     localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
     setProfile(data.username);
-    elements.authOverlay.classList.add('hidden');
+    markKnownUser();
+    hideAuthOverlay();
     initSettingsAccount(data.username);
+    // Carry the welcome language choice into the account when the
+    // settings schema has that option; otherwise it stays stored on
+    // this device until its pack lands (honest, never dropped).
+    setSetting('language', storedWelcomeLang());
     initDraftRecovery(data.username);
     initDocumentDraftRecovery(data.username);
     initTunePresetAccount(data.username);
@@ -507,11 +666,11 @@ async function submitAuthForm(event) {
     showToast({ type: 'success', title: registering ? 'Account created' : 'Signed in', message: `Welcome, ${data.username}.` });
     startApplication();
   } catch (err) {
-    elements.authError.textContent = err.message;
-    elements.authError.classList.remove('hidden');
+    showAuthError(elements.authError,
+      [elements.authUsername, elements.authPassword], err.message);
   } finally {
     elements.authSubmit.disabled = false;
-    elements.authSubmit.textContent = registering ? 'Create account' : 'Sign in';
+    elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
   }
 }
 
@@ -520,6 +679,7 @@ async function submitAuthForm(event) {
  */
 function showLoginForm() {
   elements.authForm.classList.remove('hidden');
+  _welcomeFlow?.showSignin();
   elements.authForgotForm.classList.add('hidden');
   elements.authResetForm.classList.add('hidden');
   elements.authForgotError.classList.add('hidden');
@@ -557,8 +717,8 @@ export function initAuth() {
   elements.authForgotSubmit?.addEventListener('click', async () => {
     const username = elements.authForgotUsername.value.trim();
     if (!username) {
-      elements.authForgotError.textContent = 'Please enter your username.';
-      elements.authForgotError.classList.remove('hidden');
+      showAuthError(elements.authForgotError,
+        [elements.authForgotUsername], 'Please enter your username.');
       return;
     }
     elements.authForgotError.classList.add('hidden');
@@ -578,12 +738,13 @@ export function initAuth() {
         elements.authForgotSubmit.classList.add('hidden');
       } else {
         // Username didn't exist - vague message
-        elements.authForgotError.textContent = data.message || 'Could not process request.';
-        elements.authForgotError.classList.remove('hidden');
+        showAuthError(elements.authForgotError,
+          [elements.authForgotUsername],
+          data.message || 'Could not process request.');
       }
     } catch (err) {
-      elements.authForgotError.textContent = err.message;
-      elements.authForgotError.classList.remove('hidden');
+      showAuthError(elements.authForgotError,
+        [elements.authForgotUsername], err.message);
     } finally {
       elements.authForgotSubmit.disabled = false;
       elements.authForgotSubmit.textContent = 'Send reset token';
@@ -595,7 +756,7 @@ export function initAuth() {
     try {
       await navigator.clipboard.writeText(elements.authTokenText.textContent);
       const original = elements.authCopyToken.innerHTML;
-      elements.authCopyToken.innerHTML = '<i class="fa-solid fa-check"></i> Copied!';
+      elements.authCopyToken.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Copied!';
       setTimeout(() => { elements.authCopyToken.innerHTML = original; }, 2000);
     } catch {
       // Fallback: select the text
@@ -604,6 +765,9 @@ export function initAuth() {
       const sel = window.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(range);
+      const original = elements.authCopyToken.innerHTML;
+      elements.authCopyToken.innerHTML = 'Selected — press Ctrl+C';
+      setTimeout(() => { elements.authCopyToken.innerHTML = original; }, 2500);
     }
   });
 
@@ -629,18 +793,20 @@ export function initAuth() {
     elements.authResetSuccess.classList.add('hidden');
 
     if (!token) {
-      elements.authResetError.textContent = 'Please enter the reset token.';
-      elements.authResetError.classList.remove('hidden');
+      showAuthError(elements.authResetError,
+        [elements.authResetToken], 'Please enter the reset token.');
       return;
     }
     if (password.length < 10) {
-      elements.authResetError.textContent = 'Password must be at least 10 characters.';
-      elements.authResetError.classList.remove('hidden');
+      showAuthError(elements.authResetError,
+        [elements.authResetPassword],
+        'Password must be at least 10 characters.');
       return;
     }
     if (password !== confirm) {
-      elements.authResetError.textContent = 'Passwords do not match.';
-      elements.authResetError.classList.remove('hidden');
+      showAuthError(elements.authResetError,
+        [elements.authResetConfirm, elements.authResetPassword],
+        'Passwords do not match.');
       return;
     }
 
@@ -660,9 +826,10 @@ export function initAuth() {
       elements.authResetToken.disabled = true;
       elements.authResetPassword.disabled = true;
       elements.authResetConfirm.disabled = true;
+      elements.authResetBack?.focus();
     } catch (err) {
-      elements.authResetError.textContent = err.message;
-      elements.authResetError.classList.remove('hidden');
+      showAuthError(elements.authResetError,
+        [elements.authResetToken], err.message);
     } finally {
       elements.authResetSubmit.disabled = false;
       elements.authResetSubmit.textContent = 'Reset password';

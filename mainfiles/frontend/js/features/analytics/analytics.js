@@ -56,8 +56,36 @@ function renderUsage(summary, providers) {
       ${countLabel(summary.duration_samples)} with reply timing. The server measures timing from the start of streaming.</p>${table}`;
 }
 
-function renderStreamHealth(health) {
-  if (!health?.numbered_streams && !health?.render_updates) {
+/**
+ * P3-26 usage ledger: tokens + estimated cost per provider and model,
+ * plus the turns the router moved to a fallback provider. Rows come
+ * from the account's own recorded Chat requests; a model with no
+ * reported tokens shows "Unavailable", never a guessed number.
+ */
+function renderProviderLedger(rows, fallbacks) {
+  const table = rows.length ? `<div class="analytics-table-scroll" role="region" aria-label="Scroll provider and model usage" tabindex="0">
+    <table class="cmp-lb">
+      <caption>Chat usage by provider and model</caption>
+      <thead><tr><th scope="col">Provider</th><th scope="col">Model</th><th scope="col">Requests</th>
+        <th scope="col">Input tokens</th><th scope="col">Output tokens</th><th scope="col">Estimated cost</th></tr></thead>
+      <tbody>${rows.map((row) => `<tr><th scope="row">${escapeHtml(row.provider)}</th>
+        <td>${escapeHtml(row.model)}</td><td>${countLabel(row.messages)}</td>
+        <td>${countLabel(row.input_tokens)}</td><td>${countLabel(row.output_tokens)}</td>
+        <td>${costLabel(row.cost_usd)}</td></tr>`).join('')}</tbody>
+    </table></div>`
+    : '<p class="analytics-empty">No per-model usage recorded in this period.</p>';
+  const recent = (fallbacks?.recent || []).map((entry) => {
+    const why = entry.reason === 'quota_exceeded' ? 'quota exhausted'
+      : entry.reason === 'rate_limit' ? 'rate limit' : (entry.reason || 'provider error');
+    return `<li>${escapeHtml(entry.from_model || '?')} → ${escapeHtml(entry.to_model || '?')} (${escapeHtml(why)})</li>`;
+  }).join('');
+  const fallbackNote = fallbacks?.count
+    ? `<p class="settings-hint">${countLabel(fallbacks.count)} request${fallbacks.count === 1 ? '' : 's'} switched to a fallback provider in this period.</p>${recent ? `<ul>${recent}</ul>` : ''}`
+    : '<p class="settings-hint">No provider fallbacks in this period.</p>';
+  return `<h4>Usage by provider and model</h4>${table}${fallbackNote}`;
+}
+
+function renderStreamHealth(health) {  if (!health?.numbered_streams && !health?.render_updates) {
     return '<p class="analytics-empty">No Chat stream measurements recorded in this period.</p>';
   }
   return `<dl class="analytics-usage">
@@ -150,6 +178,7 @@ async function loadStats(content, status, days, signal) {
     content.innerHTML = `
       <h4>Chat usage</h4>
       ${renderUsage(stats.summary, stats.by_provider || [])}
+      ${renderProviderLedger(stats.by_provider_model || [], stats.fallbacks || null)}
       <h4>Chat stream health</h4>
       ${renderStreamHealth(stats.stream_health)}
       <div class="astat-total"><strong>${countLabel(stats.total_events)}</strong><span>events in ${countLabel(stats.days)} days</span></div>

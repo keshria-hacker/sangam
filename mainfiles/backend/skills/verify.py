@@ -39,10 +39,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
 
+from backend.json_store import atomic_write_text
+
+from .checklist import MIN_CHECKLIST_ITEMS, parse_validation_checklist
 from .packs import PACKS_LOCK_FILE, PACKS_ROOT, SKILLS_CONFIG_ROOT
 
 LOCK_FILE = SKILLS_CONFIG_ROOT / "skills-lock.json"
@@ -69,6 +73,8 @@ ALLOWED_FRONTMATTER_KEYS = {
     # bootstrap. ``allowed_tools`` must be a list of tool names;
     # ``bootstrap_command`` must be a single shell-free command.
     "allowed_tools", "bootstrap_command", "last_reviewed",
+    # P3-71: executable preconditions (skills/assertions.py).
+    "assertions",
 }
 # Anthropic guidance: SKILL.md under 500 lines; deeper material goes to
 # references/ and is lazy-loaded, never pasted into the body.
@@ -133,7 +139,10 @@ def skill_files(skill_dir: Path) -> list[Path]:
         if not p.is_file():
             continue
         rel = p.relative_to(skill_dir)
-        if "__pycache__" in rel.parts or ".git" in rel.parts:
+        # .skill-history is Sangam-managed save history (P3-71), not
+        # bundle content: recording a save must not change the hash.
+        if ("__pycache__" in rel.parts or ".git" in rel.parts
+                or ".skill-history" in rel.parts):
             continue
         out.append(p)
     return out
@@ -166,7 +175,7 @@ def read_lock() -> dict:
 
 def _write_lock(data: dict) -> None:
     LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    LOCK_FILE.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    atomic_write_text(LOCK_FILE, json.dumps(data, indent=2, sort_keys=True))
 
 
 def read_packs_lock() -> dict:
@@ -179,7 +188,7 @@ def read_packs_lock() -> dict:
 
 def _write_packs_lock(data: dict) -> None:
     PACKS_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PACKS_LOCK_FILE.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    atomic_write_text(PACKS_LOCK_FILE, json.dumps(data, indent=2, sort_keys=True))
 
 
 def pin_pack(pack: str, version: str | None) -> dict:
@@ -254,8 +263,14 @@ def dry_run_install(source: Path) -> dict:
          "sha256": file_hash(p), "size": p.stat().st_size}
         for p in skill_files(source)
     ]
+    # P3-73: the plan shows replacement + backup before applying.
+    will_replace = (USER_SKILLS_ROOT / name).is_dir()
     return {"name": name, "destination": f"config/skills/{name}",
-            "files": files, "file_count": len(files)}
+            "files": files, "file_count": len(files),
+            "will_replace": will_replace,
+            "backup_destination": (
+                f"config/skill-backups/{name}-<timestamp>"
+                if will_replace else None)}
 
 
 def _slug(value: str | None) -> str:
@@ -330,24 +345,89 @@ def remove_skill(name: str) -> dict:
 
 
 def install_skill(source: Path, version: str = "1.0.0") -> dict:
-    """Copy a local skill dir into the user skills root + lock its hash."""
+    """Copy a local skill dir into the user skills root + lock its hash.
+
+    P3-57: the install is an ingest — the copied skill gets a
+    deterministic prompt-injection review recorded in the audit store,
+    and the lock entry records the bundle hash + audit verdict
+    (source + bundle hash, the autoskills skills-lock model).
+    """
     preview = dry_run_install(source)
     name = preview["name"]
     dest = USER_SKILLS_ROOT / name
     USER_SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
+    # P3-71 versioned save: an install over an existing skill is an
+    # edit, not a silent overwrite — carry the save history across the
+    # replace and record the change (identical reinstall records
+    # nothing; see skills/versioning.py).
+    from .versioning import HISTORY_DIR_NAME, record_save  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+    prior_md = dest / "SKILL.md"
+    prior_text = (prior_md.read_text(encoding="utf-8")
+                  if prior_md.is_file() else None)
+    prior_history = dest / HISTORY_DIR_NAME
+    saved_history = None
+    if prior_history.is_dir():
+        saved_history = Path(tempfile.mkdtemp(prefix="sangam-skill-history-"))
+        shutil.copytree(prior_history, saved_history / HISTORY_DIR_NAME)
+    # P3-73 backup-before-install: the full existing skill dir is
+    # copied aside BEFORE it is replaced (sibling of the skills root
+    # so backups are never listed as installed skills).
+    backup_path = None
+    if dest.is_dir():
+        from datetime import UTC, datetime  # noqa: PLC0415
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
+        backup_root = USER_SKILLS_ROOT.parent / "skill-backups"
+        backup_root.mkdir(parents=True, exist_ok=True)
+        backup_path = backup_root / f"{name}-{stamp}"
+        shutil.copytree(dest, backup_path)
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(source, dest, ignore=shutil.ignore_patterns("__pycache__", ".git"))
+    shutil.copytree(source, dest, ignore=shutil.ignore_patterns(
+        "__pycache__", ".git", HISTORY_DIR_NAME))
+    if saved_history is not None:
+        shutil.copytree(saved_history / HISTORY_DIR_NAME,
+                        dest / HISTORY_DIR_NAME)
+        shutil.rmtree(saved_history, ignore_errors=True)
+    elif (Path(source) / HISTORY_DIR_NAME).is_dir():
+        # First install of a drafted skill: carry the draft's save
+        # history across publish instead of dropping it.
+        shutil.copytree(Path(source) / HISTORY_DIR_NAME,
+                        dest / HISTORY_DIR_NAME)
+    new_md = dest / "SKILL.md"
+    changelog_entry = None
+    if prior_text is not None and new_md.is_file():
+        changelog_entry = record_save(
+            dest, prior_text, new_md.read_text(encoding="utf-8"),
+            note=f"install version {version}")
+    bundle_hash = compute_skill_hash(dest)
+    # The review must never break an install that already copied: a
+    # scan failure records an "unrecorded" verdict, not an exception.
+    try:
+        from .audit import record_audit  # noqa: PLC0415 — lazy: audit imports verify (circular at top level)
+
+        audit = record_audit(dest)
+        audit_summary = {"verdict": audit["verdict"],
+                         "reviewed_at": audit["reviewed_at"],
+                         "reviewer": audit["reviewer"]}
+    except Exception:  # noqa: BLE001 — audit is recorded, not fatal
+        audit_summary = {"verdict": "unrecorded", "reviewed_at": None,
+                         "reviewer": None}
     lock = read_lock()
     lock[name] = {
         "version": version,
-        "hash": compute_skill_hash(dest),
+        "hash": bundle_hash,
+        "bundle_hash": bundle_hash,
         "source": str(source),
         "files": [f["path"] for f in preview["files"]],
+        "audit": audit_summary,
     }
     _write_lock(lock)
-    return {"name": name, "version": version, "hash": lock[name]["hash"],
-            "files": preview["files"], "file_count": preview["file_count"]}
+    return {"name": name, "version": version, "hash": bundle_hash,
+            "bundle_hash": bundle_hash, "audit": audit_summary,
+            "files": preview["files"], "file_count": preview["file_count"],
+            "changelog_entry": changelog_entry,
+            "backup": str(backup_path) if backup_path else None}
 
 
 # ------------------------------------------------------------------ checks
@@ -474,6 +554,20 @@ def run_skill_checks(skill_dir: Path) -> dict:
             "unknown frontmatter keys: " + ", ".join(unknown))
     else:
         add("frontmatter-keys", "passed")
+    # P3-71: declared assertions must parse in the closed DSL — an
+    # unparseable guard fails authoring, and fails closed at run time.
+    declared_assertions = data.get("assertions")
+    if declared_assertions is None:
+        add("assertions", "skipped", "none declared")
+    else:
+        from .assertions import parse_assertions  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+        try:
+            parsed_assertions = parse_assertions(declared_assertions)
+            add("assertions", "passed",
+                f"{len(parsed_assertions)} declared")
+        except ValueError as exc:
+            add("assertions", "failed", str(exc))
     # -- Batch 11: agentskills.io spec identifier (D-STAB11-4) --------
     # Sangam dialect: the spec's `name` (slug matching the parent dir)
     # lives in Sangam's `id`; `name` holds the human display title.
@@ -649,6 +743,31 @@ def run_skill_checks(skill_dir: Path) -> dict:
             add("scripts-manifest", "failed", str(exc))
     else:
         add("scripts-manifest", "skipped", "no scripts.json")
+
+    # -- Phase 3 P3-22: validation checklist (reference #7) ----------
+    # A skill that carries a `## Validation checklist` section must
+    # carry a real one: at least MIN_CHECKLIST_ITEMS non-empty unique
+    # items, so the agent-loop gate in skills/checklist.py has
+    # something to run. Absent is "skipped", not "failed" — most
+    # skills have no checklist and the generic validator must not
+    # newly fail them; presence on the science-essentials pack is
+    # enforced by the P3-22 pack test instead.
+    items = parse_validation_checklist(parsed["text"])
+    if not items:
+        add("validation-checklist", "skipped", "no Validation checklist section")
+    else:
+        texts = [item["item"] for item in items]
+        dupes = sorted({t for t in texts if texts.count(t) > 1})
+        if len(items) < MIN_CHECKLIST_ITEMS:
+            add("validation-checklist", "failed",
+                f"only {len(items)} checklist item(s) "
+                f"(min {MIN_CHECKLIST_ITEMS})")
+        elif dupes:
+            add("validation-checklist", "failed",
+                "duplicate checklist items: " + "; ".join(dupes))
+        else:
+            add("validation-checklist", "passed",
+                f"{len(items)} checklist item(s)")
 
     passed = sum(1 for c in checks if c["status"] == "passed")
     failed = sum(1 for c in checks if c["status"] == "failed")
