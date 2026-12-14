@@ -7131,3 +7131,29 @@ skipped**; tabs 406 PASS, smoke 155 PASS, slop 0 FAIL/1 WARN,
 arch exit 0. Shape 1,327 routes/111 modules/182 tables/
 Alembic 66/155 JS/485 test files/65 tools. Leftovers and
 gates as in RESUME Phase 22 section. Phase 23 next, non-stop.
+## Phase 23 P23-RAG-EXTRACT (2026-12-14)
+
+Branch `phase23/rag` (base `cfbe1150`), local only, no push.
+Closes both closable P22 leftovers: two-accent keyword misses —
+fragment `$contains` clauses (window with at most one accentable
+letter, accented/case/interior-capital forms) prefetch résumé for
+"resume" and GitHub/iPhone for lowercase queries, raw query tokens
+ride as typed, decomposed accents fold via NFC, citation quotes
+window around accented evidence; and the panel-local resume
+cursor — search-index refresh checkpoints cursor + failed list to
+account-scoped browser storage after every batch, restored with
+validation and a plain "paused after N files" note on next visit.
+Extraction honesty: a JS app shell (empty mount container or
+noscript notice + script) is `js_only` below 10 words even with
+one script, and warns "may be incomplete" at 10–149 words instead
+of presenting a shell as the whole page; no JS rendering claimed.
+No route/tool/step/table shape change. Record:
+`docs/planning/phase23/P23-RAG-EXTRACT.md`. Counts 729/4/0
+verified; language held; flagged untouched; coordinator merges.
+Evidence: new tests 6 failing-first + 1 guard -> 7 passed;
+neighbours 27 + 66 + 110 + 26 passed in sections (cached
+embeddings); modules 155/155, slop 0/1, ruff at base (3 B905),
+first-load 454,972 B gz. Leftovers: no-fragment-window
+two-accent/casing forms, ≥150-word shell teaser unwarned, resume
+per-browser not per-device, no JS rendering, live leg
+unexercised.

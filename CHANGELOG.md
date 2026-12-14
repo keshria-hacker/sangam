@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 23 P23-RAG-EXTRACT — accented search, resume that survives closing the tab (2026-12-14)
+
+- Searching "resume" now finds "résumé" in your files and memory,
+  and "github"/"iphone" find "GitHub"/"iPhone" — two-accent and
+  mixed-case words used to slip past the keyword search. Citation
+  quotes keep the accented evidence word instead of cutting it.
+- A paused search-index refresh now survives closing the tab:
+  reopen Files and it says where it paused and offers Resume,
+  with the failed-files list kept too. The saved place is tied
+  to your account on this browser, never shared with another.
+- A web page that only shows its real content after JavaScript
+  runs is now called out honestly: extraction warns the copy may
+  be incomplete instead of presenting a near-empty shell as the
+  whole page. Sangam still does not run page JavaScript.
+- Counts 729/4/0, local only.
+
 ### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
 
 - A spreadsheet saved as OpenDocument (.ods) now keeps its charts

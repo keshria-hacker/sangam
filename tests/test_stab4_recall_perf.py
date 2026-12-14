@@ -205,11 +205,14 @@ async def test_recall_zero_match_prefilter_falls_back_to_full_pool(monkeypatch):
     import backend.memory.retrieval as retrieval_mod
     from backend.memory import recall
 
-    # Pool doc contains the term only as mixed-case "GitHub".
+    # Pool doc contains the term only in a casing the prefilter
+    # still does not cover (P23-RAG-EXTRACT covers GitHub-style
+    # single interior capitals directly; several interior capitals
+    # remain the fallback's job).
     spy = _SpyCollection([
         ("vec-a", "General chat about the weather lately", _meta()),
         ("vec-b", "Something else entirely different", _meta()),
-        ("kw-g", "Weekend hiking plan, water, GitHub, map, boots.", _meta()),
+        ("kw-g", "Weekend hiking plan, water, gItHuB, map, boots.", _meta()),
     ])
     monkeypatch.setattr(retrieval_mod, "_get_collection", lambda: spy)
     results = await recall("github", user_id="alice", top_k=2, touch=False)
