@@ -387,10 +387,16 @@ async function loadExternal(bodyEl) {
     } catch (err) { say(`Could not connect: ${err?.message || err}`); }
   });
   box.querySelector('[data-wf-ext-disconnect]')?.addEventListener('click', async () => {
-    await apiFetch('/workflows/external/config', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ base_url: '' }),
-    }).catch(() => {});
+    try {
+      const res = await apiFetch('/workflows/external/config', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base_url: '' }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      say(`Could not disconnect: ${err?.message || err}. It is still configured.`);
+      return;
+    }
     void loadExternal(bodyEl);
   });
   box.querySelector('[data-wf-ext-submit]').addEventListener('click', async () => {

@@ -244,9 +244,10 @@ function initGlobalListeners() {
       e.preventDefault();
       const lastMsg = (workspace ? workspace.getMessages() : getMessages()).findLast((m) => m.role === 'assistant');
       if (lastMsg && lastMsg.content) {
-        navigator.clipboard.writeText(lastMsg.content).then(() => {
+        navigator.clipboard?.writeText(lastMsg.content).then(() => {
           showToast({ type: 'success', message: 'Last response copied to clipboard.' });
-        });
+        }).catch(() => showToast({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' }));
+        if (!navigator.clipboard) showToast({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' });
       } else {
         showToast({ type: 'info', message: 'No assistant message to copy.' });
       }
@@ -605,25 +606,25 @@ export async function startApplication() {
       }
     } catch { /* URL params are best-effort */ }
     // Voice: show mic/speak UI only when the backend flag is on.
-    import('./features/voice/voice.js').then((m) => m.initVoice()).catch(() => {});
+    import('./features/voice/voice.js').then((m) => m.initVoice()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Image generation: show the composer button only when the flag is on.
-    import('./features/image/image.js').then((m) => m.initImage()).catch(() => {});
+    import('./features/image/image.js').then((m) => m.initImage()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Agent teams: show the teams button only when the flag is on.
-    import('./features/teams/teams.js').then((m) => m.initTeams()).catch(() => {});
+    import('./features/teams/teams.js').then((m) => m.initTeams()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Learning mode: show the learn button only when the flag is on.
-    import('./features/learn/learn.js').then((m) => m.initLearn()).catch(() => {});
+    import('./features/learn/learn.js').then((m) => m.initLearn()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Analytics: show the usage button only when the flag is on.
-    import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => {});
+    import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // OPT-7 (D-OPT7-6): notifications bell (sidebar footer + mobile topbar).
-    import('./features/notifications/notifications.js').then((m) => m.initNotifications()).catch(() => {});
+    import('./features/notifications/notifications.js').then((m) => m.initNotifications()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // P7-17: /?q=… browser search-engine entry opens focused search.
-    import('./features/polish/polish.js').then((m) => m.initSearchEntry()).catch(() => {});
+    import('./features/polish/polish.js').then((m) => m.initSearchEntry()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // P3-72: approval strip under the tab strip (5s poll, live-runs interval).
-    import('./features/approvals/strip.js').then((m) => m.initApprovalStrip()).catch(() => {});
+    import('./features/approvals/strip.js').then((m) => m.initApprovalStrip()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Command palette (Ctrl+P).
-    import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => {});
+    import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Batch 1: guided first-run setup in Chat when no provider is ready.
-    import('./features/setup/setup.js').then((m) => m.maybeShowFirstRunSetup()).catch(() => {});
+    import('./features/setup/setup.js').then((m) => m.maybeShowFirstRunSetup()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Note: no "Connected" toast on every load — the topbar connection pulse
     // already shows backend status, and a toast here blocks mobile nav.
   } catch (err) {

@@ -120,8 +120,16 @@ export function renderPairPage() {
     body.querySelector('[data-pair-open]').addEventListener('click', () => {
       window.location.replace('/');
     });
-    body.querySelector('[data-pair-install]')?.addEventListener('click', async () => {
-      await installPrompt.prompt();
+    body.querySelector('[data-pair-install]')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      try {
+        await installPrompt.prompt();
+        const choice = await installPrompt.userChoice;
+        if (choice?.outcome !== 'accepted') btn.textContent = 'Install was not started — use your browser menu to install';
+      } catch {
+        btn.textContent = 'Install was not started — use your browser menu to install';
+      }
     });
   }
 

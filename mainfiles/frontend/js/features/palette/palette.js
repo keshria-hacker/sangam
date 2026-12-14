@@ -231,11 +231,17 @@ async function toggleWebSearch() {
 function copyLast() {
   const msgs = app().getMessages?.() || [];
   const last = msgs.slice().reverse().find((m) => m.role === 'assistant');
-  if (last?.content) {
-    navigator.clipboard.writeText(last.content).then(() => {
-      app().showToast?.({ type: 'success', message: 'Last response copied.' });
-    });
+  if (!last?.content) {
+    app().showToast?.({ type: 'info', message: 'No assistant message to copy.' });
+    return;
   }
+  if (!navigator.clipboard) {
+    app().showToast?.({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' });
+    return;
+  }
+  navigator.clipboard.writeText(last.content).then(() => {
+    app().showToast?.({ type: 'success', message: 'Last response copied.' });
+  }).catch(() => app().showToast?.({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' }));
 }
 
 function ensurePalette() {
