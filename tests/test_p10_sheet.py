@@ -321,7 +321,7 @@ def test_frontend_grid_surface():
     core = (js / "spreadsheet_core.js").read_text()
     hub = (js / "hub.js").read_text()
     for needle in ("Formula", "Insert row", "Delete row", "Insert column",
-                   "Delete column", "Fill down", "Import CSV or Excel",
+                   "Delete column", "Fill down", "Import CSV, Excel or ODS",
                    "Add sheet", "Currency", "Percent"):
         assert needle in grid, needle
     assert "mountSpreadsheet" in hub

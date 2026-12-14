@@ -64,7 +64,8 @@ MAX_TOTAL_BYTES = 200 * 1024 * 1024
 #: ``document.py`` plus the binary formats ``extract_text`` reads.
 #: Images are deliberately excluded (OCR per sync is slow/noisy).
 SYNCABLE_EXTENSIONS = frozenset(
-    PLAIN_TEXT_EXTENSIONS | {"pdf", "docx", "csv", "xlsx", "pptx"}
+    PLAIN_TEXT_EXTENSIONS | {"pdf", "docx", "csv", "xlsx", "pptx",
+                            "odt", "ods", "odp"}
 )
 
 #: P3-76 (D-P3-76-1): watched-source kinds. ``git`` is a local repo

@@ -47,7 +47,7 @@ export async function renderFilesWorkspace(body) {
         <summary>Upload files</summary>
         <form class="artifact-pages" data-file-upload>
           <label>Choose files <input type="file" required multiple
-            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r,.md,.png,.jpg,.jpeg,.gif,.webp"></label>
+            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.odt,.ods,.odp,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r,.md,.png,.jpg,.jpeg,.gif,.webp"></label>
           <label>Upload destination
             <select class="provider-key-input" data-upload-project aria-describedby="${destinationHintId}">
               <option value="">No project</option>

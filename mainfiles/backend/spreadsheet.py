@@ -1982,12 +1982,208 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
     return normalize_workbook({"sangam_sheet": 1, "sheets": sheets})
 
 
+def _ods_local(tag: object) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _ods_attr(element, name: str) -> str:
+    for key, value in element.attrib.items():
+        if _ods_local(key) == name:
+            return value
+    return ""
+
+
+def _ods_repeat(element, name: str) -> int:
+    try:
+        return max(1, min(int(_ods_attr(element, name) or 1), 10_000_000))
+    except ValueError:
+        return 1
+
+
+def _ods_cell(cell) -> tuple[str, str | None] | None:  # noqa: PLR0911 — one return per cell type
+    """(raw, fmt) for one ODS cell, or None when empty.
+
+    A formula cell imports as its formula (translated to Sangam's
+    syntax), exactly as XLSX import keeps Excel formulas; typed
+    values keep their type instead of their display text.
+    """
+    from .document import odf_formula_to_excel  # noqa: PLC0415 — lazy
+
+    if _ods_local(cell.tag) == "covered-table-cell":
+        return None  # merged-cell continuation
+    value_type = _ods_attr(cell, "value-type")
+    value = _ods_attr(cell, "value")
+    fmt = {"percentage": "percent", "currency": "currency",
+           "date": "date"}.get(value_type)
+    formula = _ods_attr(cell, "formula")
+    if formula:
+        return odf_formula_to_excel(formula), fmt
+    if value_type in ("float", "percentage", "currency") and value:
+        try:
+            number = float(value)
+        except ValueError:
+            return value, fmt
+        raw = str(int(number)) if number.is_integer() \
+            and abs(number) < 1e15 else repr(number)
+        return raw, fmt
+    if value_type == "date" and _ods_attr(cell, "date-value"):
+        return _ods_attr(cell, "date-value")[:10], "date"
+    if value_type == "boolean":
+        return ("TRUE" if _ods_attr(cell, "boolean-value") == "true"
+                else "FALSE"), None
+    paras = []
+    for node in cell.iter():
+        if _ods_local(node.tag) in ("p", "h"):
+            text = "".join(node.itertext()).strip()
+            if text:
+                paras.append(text)
+    if paras:
+        return "\n".join(paras), None
+    return None
+
+
+def _ods_sheet(table, fallback_name: str) -> dict:
+    """One ODS table -> one Sangam sheet, caps enforced honestly."""
+    cells: dict[str, dict] = {}
+    state = {"row_idx": 0, "row_count": 0, "col_count": 0}
+
+    def add_row(row_el) -> None:
+        entries = []  # (column, repeat, (raw, fmt) | None)
+        column = 0
+        for cell in row_el:
+            if _ods_local(cell.tag) not in ("table-cell",
+                                            "covered-table-cell"):
+                continue
+            repeat = _ods_repeat(cell, "number-columns-repeated")
+            entries.append((column, repeat, _ods_cell(cell)))
+            column += repeat
+        repeat_rows = _ods_repeat(row_el, "number-rows-repeated")
+        if not any(entry for _col, _rep, entry in entries):
+            state["row_idx"] += repeat_rows  # padding: position only
+            return
+        if state["row_idx"] + repeat_rows > MAX_ROWS:
+            raise SpreadsheetError(
+                "That ODS file has filled cells beyond "
+                f"row {MAX_ROWS:,} — move them and import again.")
+        for col, rep, entry in entries:
+            if entry and col + rep > MAX_COLS:
+                raise SpreadsheetError(
+                    "That ODS file has filled cells beyond "
+                    f"column {col_to_letters(MAX_COLS)} — move them "
+                    "and import again.")
+        filled = sum(rep for _col, rep, entry in entries if entry)
+        if len(cells) + filled * repeat_rows > MAX_CELLS_PER_SHEET:
+            raise SpreadsheetError(
+                "This file has too many filled cells to import.")
+        for offset in range(repeat_rows):
+            for col, rep, entry in entries:
+                if not entry:
+                    continue
+                raw, fmt = entry
+                for extra in range(rep):
+                    item = {"v": raw}
+                    if fmt:
+                        item["fmt"] = fmt
+                    cells[make_ref(state["row_idx"] + offset + 1,
+                                   col + extra + 1)] = item
+                    state["col_count"] = max(state["col_count"],
+                                             col + extra + 1)
+        state["row_idx"] += repeat_rows
+        state["row_count"] = max(state["row_count"], state["row_idx"])
+
+    def walk(element, depth: int = 0) -> None:
+        if depth > 20:
+            return
+        for child in element:
+            local = _ods_local(child.tag)
+            if local == "table-row":
+                add_row(child)
+            elif local in ("table-header-rows", "table-rows",
+                           "table-row-group"):
+                walk(child, depth + 1)
+
+    walk(table)
+    sheet = _empty_sheet(_clean_sheet_name(
+        _ods_attr(table, "name"), fallback_name))
+    sheet.update({"cells": cells,
+                  "rows": max(DEFAULT_ROWS, state["row_count"]),
+                  "cols": max(DEFAULT_COLS, state["col_count"])})
+    return sheet
+
+
+def import_ods(data: bytes) -> dict:
+    """ODS (OpenDocument spreadsheet) bytes -> workbook (P20-OFFICE).
+
+    Stdlib zip/XML only, same caps and honest refusals as XLSX
+    import: filled cells past the sheet limits refuse the file
+    instead of silently dropping data, while the million repeated
+    empty rows/columns every ODS declares as padding just advance
+    the position counters.
+    """
+    import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy
+    import zipfile  # noqa: PLC0415 — lazy, same reason
+
+    if len(data) > MAX_IMPORT_BYTES:
+        raise SpreadsheetError(
+            "That file is larger than 5 MB — split it and import again.")
+    content = None
+    too_big = False
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            infos = archive.infolist()
+            too_big = len(infos) > 1_000 or sum(
+                info.file_size for info in infos) > MAX_XLSX_UNCOMPRESSED
+            if not too_big and "content.xml" in archive.namelist():
+                content = archive.read("content.xml")
+    except Exception as exc:
+        raise SpreadsheetError("That ODS file could not be read.") from exc
+    if too_big:
+        raise SpreadsheetError(
+            "That ODS file expands to too much data to import safely.")
+    if content is None:
+        raise SpreadsheetError("That ODS file could not be read.")
+    try:
+        root = ET.fromstring(content)
+    except Exception as exc:
+        raise SpreadsheetError("That ODS file could not be read.") from exc
+    container = next(
+        (node for node in root.iter()
+         if _ods_local(node.tag) == "spreadsheet"), None)
+    tables = [child for child in container
+              if _ods_local(child.tag) == "table"] \
+        if container is not None else []
+    if not tables:
+        raise SpreadsheetError("That ODS file has no sheets.")
+    if len(tables) > MAX_SHEETS:
+        raise SpreadsheetError(
+            f"That ODS file has more than {MAX_SHEETS} sheets — "
+            "split it and import again.")
+    sheets = [_ods_sheet(table, f"Sheet{index + 1}")
+              for index, table in enumerate(tables)]
+    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets})
+
+
+def _is_ods(data: bytes) -> bool:
+    """True when a zip's stored mimetype member says ODS — so an
+    extensionless download still imports as a spreadsheet."""
+    import zipfile  # noqa: PLC0415 — lazy
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            return archive.read("mimetype").strip() == \
+                b"application/vnd.oasis.opendocument.spreadsheet"
+    except Exception:  # noqa: BLE001 — not a zip / no mimetype member
+        return False
+
+
 def import_sheet_file(filename: str, data: bytes) -> dict:
-    """CSV or XLSX bytes -> workbook, by extension (content-checked)."""
+    """CSV, XLSX or ODS bytes -> workbook, by extension (content-checked)."""
     name = (filename or "").lower()
+    if name.endswith(".ods") or (data[:2] == b"PK" and _is_ods(data)):
+        return import_ods(data)
     if name.endswith(".xlsx") or data[:2] == b"PK":
         return import_xlsx(data)
     if name.endswith((".csv", ".tsv", ".txt")):
         stem = re.sub(r"\.[^.]+$", "", filename or "Sheet1")
         return import_csv(data, stem or "Sheet1")
-    raise SpreadsheetError("Import a .csv or .xlsx file.")
+    raise SpreadsheetError("Import a .csv, .xlsx or .ods file.")
