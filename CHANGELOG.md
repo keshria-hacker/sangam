@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Phase 21 P21-EXTRACT — extraction / knowledge / search depth (2026-12-14)
+
+- Long paragraphs are no longer cut off in your knowledge:
+  everything past the first chunk of a big paragraph used to be
+  missing from search. Chunking now splits at sentence/word
+  boundaries with overlap, in every chunk mode.
+- Keyword search understands accented and non-English words
+  ("cafe" finds "café"; Hindi text is searchable), citation
+  quotes keep the evidence words, and knowledge search ranks
+  exact filename/title matches first and applies tag/type
+  filters before limiting, so matches are not crowded out.
+- Reading web pages handles pages that omit closing tags
+  (paragraphs, lists, tables, definitions), keeps
+  details/summary headings, abbreviation expansions, dates and
+  quote sources.
+- Saving pages is honest: different URLs that differ only in
+  their query no longer dedupe into one another, and a failed
+  index says so instead of reporting success.
+- Verified: 18 new failing-first tests pass; neighbours
+  76 + 207 + 37 passed in sections. Counts 729/4/0, local only.
+
 ### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
 
 - LibreOffice files open in Sangam: ODT/ODS/ODP documents,

@@ -181,14 +181,29 @@ def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
     separator pattern — a bad user regex falls back, never raises).
     """
     if mode == "sentence":
-        parts = re.split(r"(?<=[.!?])\s+", text.strip())
-        return [p.strip() for p in parts if p.strip()]
+        # P21-EXTRACT: abbreviation-aware ("Dr. Smith", "D.C. He"
+        # stay whole) instead of splitting on every period+space.
+        from .hybrid_retrieval import split_sentences  # noqa: PLC0415
+
+        return split_sentences(text) or None
     if mode == "heading":
         # Topic sections: each markdown heading starts a unit and
         # stays with its body; preamble before the first heading is
-        # its own unit.
-        parts = re.split(r"(?m)(?=^#{1,6}\s+)", text.strip())
-        return [p.strip() for p in parts if p.strip()]
+        # its own unit. P21-EXTRACT: "#" lines inside fenced code
+        # blocks are comments, not headings.
+        units: list[str] = []
+        current: list[str] = []
+        in_fence = False
+        for line in text.strip().splitlines():
+            if line.lstrip().startswith(("```", "~~~")):
+                in_fence = not in_fence
+            if not in_fence and re.match(r"#{1,6}\s+", line) and current:
+                units.append("\n".join(current).strip())
+                current = []
+            current.append(line)
+        if current:
+            units.append("\n".join(current).strip())
+        return [u for u in units if u] or None
     if mode == "separator" and separator:
         try:
             pattern = re.compile(separator[:200])
@@ -196,12 +211,80 @@ def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
             return None
         parts = pattern.split(text)
         units = [p.strip() for p in parts if p and p.strip()]
-        return units[:5000] or None
+        # P21-EXTRACT: no silent 5,000-unit cap dropping the tail of
+        # the document from the index; accrual bounds chunk size.
+        return units or None
     return None
 
 
-def _accrue_units(units: list[str], chunk_size: int,
-                  overlap: int) -> list[str]:
+def _split_oversized(  # noqa: PLR0912 — boundary preference ladder
+        unit: str, target_chars: int, overlap_chars: int) -> list[str]:
+    """Split one oversized unit into <=target pieces with overlap.
+
+    P21-EXTRACT: cuts prefer sentence/word boundaries in the back
+    half of the window (a hard mid-word cut only when the text has
+    no boundary at all, e.g. a base64 blob), and the overlap carry
+    starts on a word boundary so no chunk begins mid-word. Every
+    character of the unit lands in some piece — the old paragraph
+    path kept only the first window plus an overlap slice and
+    silently discarded the rest of the paragraph.
+    """
+    pieces: list[str] = []
+    start = 0
+    while len(unit) - start > target_chars:
+        window_end = start + target_chars
+        cut = window_end
+        # Sentence boundary, skipping abbreviation periods
+        # ("Prof. Jones" is not a cut point).
+        from .hybrid_retrieval import _SENTENCE_ABBREVS  # noqa: PLC0415
+
+        boundary = unit.rfind("\n", start, window_end)
+        probe = window_end
+        while True:
+            dot = unit.rfind(". ", start, probe)
+            if dot < 0:
+                break
+            word = unit[start:dot].rsplit(None, 1)[-1].casefold() \
+                if unit[start:dot].split() else ""
+            if word.rstrip(".") not in _SENTENCE_ABBREVS and len(word) > 1:
+                boundary = max(boundary, dot)
+                break
+            probe = dot
+        if boundary > start + target_chars // 2:
+            cut = boundary + 1
+        else:
+            space = unit.rfind(" ", start, window_end)
+            # Do not end a piece on an abbreviation ("... met
+            # Prof.") when an earlier word boundary exists.
+            while space > start + target_chars // 2:
+                word = unit[start:space].rsplit(None, 1)[-1].casefold()
+                if not (word.endswith(".") and (
+                        word.rstrip(".") in _SENTENCE_ABBREVS
+                        or len(word) == 2)):
+                    break
+                space = unit.rfind(" ", start, space)
+            if space > start + target_chars // 2:
+                cut = space
+        piece = unit[start:cut].strip()
+        if piece:
+            pieces.append(piece)
+        nxt = max(start + 1, cut - overlap_chars)
+        if overlap_chars:
+            # Snap back to a word start so the overlap carry never
+            # begins mid-word ("gton D.C. ...").
+            space = unit.rfind(" ", start, nxt)
+            if space >= start:
+                nxt = space + 1
+        start = nxt if nxt > start else cut
+    tail = unit[start:].strip()
+    if tail:
+        pieces.append(tail)
+    return pieces
+
+
+def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
+        units: list[str], chunk_size: int, overlap: int,
+        *, tail_carry: bool = False) -> list[str]:
     """Accrue units into ~chunk_size-token chunks with overlap carry."""
     target_chars = chunk_size * 4
     overlap_chars = overlap * 4
@@ -209,16 +292,18 @@ def _accrue_units(units: list[str], chunk_size: int,
     current: list[str] = []
     current_len = 0
     for unit in units:
-        # Oversized unit: hard-split, carry the tail as overlap.
-        while len(unit) > target_chars:
+        if len(unit) > target_chars:
+            # Oversized unit: flush, then boundary-split it whole —
+            # never stuff it into one giant chunk, never drop its
+            # tail (P21-EXTRACT; the paragraph path did both).
             if current:
                 chunks.append("\n\n".join(current))
                 current, current_len = [], 0
-            chunks.append(unit[:target_chars].strip())
-            unit = unit[target_chars - overlap_chars:].strip() \
-                if overlap_chars else unit[target_chars:].strip()
-            if len(unit) <= target_chars:
-                break
+            pieces = _split_oversized(unit, target_chars, overlap_chars)
+            chunks.extend(pieces[:-1])
+            if pieces:
+                current, current_len = [pieces[-1]], len(pieces[-1])
+            continue
         unit_len = len(unit) + 2
         if current_len + unit_len > target_chars and current:
             chunks.append("\n\n".join(current))
@@ -230,6 +315,16 @@ def _accrue_units(units: list[str], chunk_size: int,
                     carry_len += len(prev) + 2
                 else:
                     break
+            if tail_carry and not carry and overlap_chars and current:
+                # No whole unit fits the overlap: carry the tail of
+                # the last unit (word-snapped) so the next chunk
+                # still opens with its context instead of cold.
+                tail = current[-1][-overlap_chars:]
+                space = tail.find(" ")
+                if 0 <= space < len(tail) - 1:
+                    tail = tail[space + 1:]
+                if tail.strip():
+                    carry, carry_len = [tail.strip()], len(tail.strip())
             current, current_len = carry, carry_len
         if unit:
             current.append(unit)
@@ -277,56 +372,21 @@ def chunk_text(
     if mode in CHUNK_MODES and mode != "paragraph":
         units = _chunk_units(text, mode, separator)
         if units:
-            return _accrue_units(units, chunk_size, overlap)
+            return _accrue_units(units, chunk_size, overlap,
+                                 tail_carry=(mode == "sentence"))
 
-    target_chars = chunk_size * 4
-    overlap_chars = overlap * 4
-
-    # Split on paragraph boundaries first (double newline).
+    # Split on paragraph boundaries first (double newline), then
+    # accrue with the same machinery as the other modes.
+    # P21-EXTRACT: this path used to hard-split a lone oversized
+    # paragraph keeping only its first window + overlap slice
+    # (everything after ~2,000 chars of a long paragraph never
+    # reached the index), and stuffed an oversized paragraph whole
+    # into one giant chunk when a small paragraph preceded it.
     raw_paras = re.split(r"\n\s*\n", text)
     paragraphs = [p.strip() for p in raw_paras if p.strip()]
     if not paragraphs:
         return []
-
-    # ---- Accrue paragraphs into chunks with overlap carry-over ----
-    chunks: list[str] = []
-    current: list[str] = []      # paragraphs in the current chunk
-    current_len = 0               # char count of current (incl. "\n\n" sep)
-
-    for para in paragraphs:
-        para_len = len(para) + 2  # +2 for the "\n\n" that will join them
-
-        # Lone oversized paragraph → hard-split at target_chars.
-        if para_len > target_chars and not current:
-            chunks.append(para[:target_chars].strip())
-            carry = para[target_chars - overlap_chars:target_chars].strip()
-            if carry:
-                current, current_len = [carry], len(carry)
-            continue
-
-        # Does this paragraph push us over the limit?
-        if current_len + para_len > target_chars and current:
-            chunks.append("\n\n".join(current))
-
-            # Carry the tail of the just-finished chunk as overlap.
-            overlap_paras: list[str] = []
-            o_len = 0
-            for p in reversed(current):
-                pl = len(p) + 2
-                if o_len + pl <= overlap_chars:
-                    overlap_paras.insert(0, p)
-                    o_len += pl
-                else:
-                    break
-            current, current_len = overlap_paras, o_len
-
-        current.append(para)
-        current_len += para_len
-
-    if current:
-        chunks.append("\n\n".join(current))
-
-    return [c for c in chunks if c.strip()]
+    return _accrue_units(paragraphs, chunk_size, overlap, tail_carry=True)
 
 
 # ---------------------------------------------------------------------------

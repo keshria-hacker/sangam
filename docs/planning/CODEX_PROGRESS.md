@@ -6835,3 +6835,34 @@ Shape: 1,327 routes, 111 modules, 182 tables, Alembic 65,
 first-load 454,520 B gz. Counts 729/4/0; i18n held; flagged
 untouched; local only, no push. Full record: RESUME.md
 Phase 20 COMPLETE section.
+
+## Phase 21 P21-EXTRACT extraction/knowledge/search depth (2026-12-14)
+
+Branch `phase21/extract` (base `fd52bdd6`), local only, no push.
+Deepens P17/P18/P20-EXTRACT (credit A129 extended; no new
+reference names; Instagram remaining teams stay UNVERIFIED):
+fixed RAG chunking silently losing everything past the first
+~2,000 chars of an oversized paragraph (and stuffing oversized
+paragraphs whole after a small one, separator mode's silent
+5,000-unit cap, sentence splits on abbreviations, heading
+splits inside code fences) with boundary-aware splits and
+word-snapped overlap; BM25 tokenisation Unicode + Latin
+diacritic folding (was ASCII-only: "café"->"caf", Devanagari
+invisible), RRF duplicate-in-one-ranking counted once,
+citation quotes windowed around evidence; HTML5 omitted end
+tags implied in the extractor DOM (p/li/td/tr/dt/dd/option/a),
+details/summary + abbr/time/blockquote-cite kept, nested-table
+cell text; URL slug distinguishes query/long paths (dedupe
+collisions), index-failure (-1) reported honestly as
+indexed:false on ingest-url + extract-save; /knowledge/search
+ranks label score in SQL before limiting, tag/type/linked
+filters scan a 500 pool and cap after filtering, fuzzy merges
+when exact underfills. No route/tool/step shape change.
+Record: `docs/planning/phase21/P21-EXTRACT.md`. Counts 729/4/0
+verified; language held; flagged untouched; coordinator merges.
+Evidence: new tests 18 failing-first -> 18 passed; neighbours
+76 + 207 + 37 passed in sections (one combined run hit
+/dev/shm disk-full artifacts, rerun green); ruff 141 vs 144
+base on touched files. Leftovers: no JS rendering, folded-term
+prefilter gap, ASCII SQL lower(), existing index needs
+reindex to pick up chunking fix, live leg unexercised.
