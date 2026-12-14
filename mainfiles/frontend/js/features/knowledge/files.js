@@ -58,6 +58,20 @@ export async function renderFilesWorkspace(body) {
         <p id="${destinationHintId}" class="settings-hint" data-upload-destination aria-live="polite"></p>
         <p aria-live="polite" data-upload-status></p>
       </details>
+      <details data-search-index>
+        <summary>Search index</summary>
+        <p class="settings-hint">How your files are split for search and chat answers. Refreshing re-splits files with your current chunk settings; a file that fails keeps its old search entries.</p>
+        <p aria-live="polite" data-index-summary>Open to check the search index.</p>
+        <div class="artifact-pages">
+          <button class="btn-secondary" type="button" data-index-refresh-needed disabled>Refresh files that need it</button>
+          <button class="btn-secondary" type="button" data-index-refresh-all disabled>Refresh all files</button>
+          <button class="btn-secondary" type="button" data-index-stop hidden>Stop</button>
+          <button class="btn-secondary" type="button" data-index-resume hidden>Resume refreshing</button>
+          <button class="btn-secondary" type="button" data-index-retry-failed hidden>Retry failed files</button>
+        </div>
+        <progress data-index-progress hidden aria-label="Refreshing the search index"></progress>
+        <p aria-live="polite" data-index-status></p>
+      </details>
       <p role="status" data-file-status></p>
       <p aria-live="polite" data-file-action-status></p>
       <button class="btn-secondary" type="button" data-file-retry hidden>Retry loading files</button>
@@ -94,6 +108,7 @@ export async function renderFilesWorkspace(body) {
   const linkControls = new Map();
   let uploadTarget = null;
   let uploading = false;
+  let reindexRunning = false;
   let activeQuery = '';
   let confirmedPage = 0;
   let requestedPage = 0;
@@ -103,7 +118,7 @@ export async function renderFilesWorkspace(body) {
 
   function syncWorkspace() {
     setWorkspaceDraftStatus(section, Boolean(fileInput.files.length || linkDrafts.size));
-    section.toggleAttribute('data-workspace-pending-action', uploading || pendingLinks.size > 0 || pendingDeletions.size > 0);
+    section.toggleAttribute('data-workspace-pending-action', uploading || reindexRunning || pendingLinks.size > 0 || pendingDeletions.size > 0);
     fileInput.disabled = uploading;
     uploadProject.disabled = uploading;
     const targetId = uploadTarget?.id ?? scope.value;
@@ -651,6 +666,156 @@ export async function renderFilesWorkspace(body) {
     requestedPage = confirmedPage + 1;
     void showFiles();
   });
+  // P22-RAG-EXTRACT: search-index status + resumable refresh. The
+  // server processes a few files per request and returns a cursor;
+  // stopping (or a failed request) keeps the cursor here so Resume
+  // continues where it left off instead of starting over.
+  const indexPanel = body.querySelector('[data-search-index]');
+  const indexSummary = body.querySelector('[data-index-summary]');
+  const indexStatus = body.querySelector('[data-index-status]');
+  const indexProgress = body.querySelector('[data-index-progress]');
+  const refreshNeeded = body.querySelector('[data-index-refresh-needed]');
+  const refreshAll = body.querySelector('[data-index-refresh-all]');
+  const indexStop = body.querySelector('[data-index-stop]');
+  const indexResume = body.querySelector('[data-index-resume]');
+  const indexRetryFailed = body.querySelector('[data-index-retry-failed]');
+  let indexLoaded = false;
+  let reindexStopRequested = false;
+  let reindexResumeState = null;
+  let reindexFailed = [];
+
+  function syncIndexButtons(needsWork = null) {
+    refreshNeeded.disabled = reindexRunning || needsWork === 0;
+    refreshAll.disabled = reindexRunning;
+    indexStop.hidden = !reindexRunning;
+    indexResume.hidden = reindexRunning || !reindexResumeState;
+    indexRetryFailed.hidden = reindexRunning || !reindexFailed.length;
+  }
+
+  async function loadIndexStatus() {
+    try {
+      const data = await (await apiFetch('/knowledge/kb-status')).json();
+      if (!section.isConnected || accountSignal?.aborted) return;
+      indexLoaded = true;
+      const needsWork = (data.outdated_files || 0)
+        + (data.unindexed_count || 0);
+      const parts = [
+        `${data.files} ${data.files === 1 ? 'file' : 'files'}`,
+        `${data.indexed_files} searchable`,
+        `${data.total_chunks} search ${data.total_chunks === 1 ? 'entry' : 'entries'}`,
+      ];
+      if (data.outdated_files) {
+        parts.push(`${data.outdated_files} using an older split — refresh recommended`);
+      }
+      if (data.unindexed_count) {
+        parts.push(`${data.unindexed_count} not searchable yet`);
+      }
+      indexSummary.textContent = `${parts.join(' · ')}.`;
+      refreshNeeded.textContent = needsWork
+        ? `Refresh files that need it (${needsWork})`
+        : 'Refresh files that need it';
+      syncIndexButtons(needsWork);
+    } catch (error) {
+      if (!section.isConnected || accountSignal?.aborted) return;
+      indexSummary.textContent = `Could not check the search index. ${error.message}`;
+      syncIndexButtons();
+    }
+  }
+
+  async function runReindex(state) {
+    if (reindexRunning || accountSignal?.aborted) return;
+    reindexRunning = true;
+    reindexStopRequested = false;
+    reindexResumeState = null;
+    syncIndexButtons();
+    syncWorkspace();
+    let { after, onlyOutdated, processed, failed } = state;
+    indexProgress.hidden = false;
+    try {
+      for (;;) {
+        const params = new URLSearchParams({ limit: '5' });
+        if (after) params.set('after', after);
+        if (onlyOutdated) params.set('only_outdated', 'true');
+        const data = await (await apiPost(
+          `/knowledge/reindex?${params}`, {})).json();
+        if (!section.isConnected || accountSignal?.aborted) return;
+        processed += data.outcomes.length;
+        failed = failed.concat(
+          data.outcomes.filter((o) => o.status === 'failed'));
+        after = data.next_after || after;
+        indexProgress.max = Math.max(processed + data.remaining, 1);
+        indexProgress.value = processed;
+        if (data.done) {
+          indexStatus.textContent = failed.length
+            ? `Refreshing finished. ${failed.length} ${failed.length === 1 ? 'file' : 'files'} could not be refreshed and kept the old search entries: ${failed.map((f) => f.filename).join(', ')}.`
+            : `Refreshing finished. ${processed} ${processed === 1 ? 'file' : 'files'} checked.`;
+          reindexFailed = failed;
+          break;
+        }
+        indexStatus.textContent = `Refreshing… ${processed} of ${processed + data.remaining} files.`;
+        if (reindexStopRequested) {
+          reindexResumeState = { after, onlyOutdated, processed, failed };
+          indexStatus.textContent = `Stopped after ${processed} files. Resume continues from there — finished files are not redone.`;
+          break;
+        }
+      }
+    } catch (error) {
+      if (!section.isConnected || accountSignal?.aborted) return;
+      reindexResumeState = { after, onlyOutdated, processed, failed };
+      indexStatus.textContent = `Refreshing paused: ${error.message} Files already done stay refreshed; resume continues from there.`;
+    } finally {
+      reindexRunning = false;
+      syncIndexButtons();
+      syncWorkspace();
+      if (section.isConnected && !accountSignal?.aborted) loadIndexStatus();
+    }
+  }
+
+  indexPanel.addEventListener('toggle', () => {
+    if (indexPanel.open && !indexLoaded) loadIndexStatus();
+  });
+  refreshNeeded.addEventListener('click', () => runReindex(
+    { after: '', onlyOutdated: true, processed: 0, failed: [] }));
+  refreshAll.addEventListener('click', () => runReindex(
+    { after: '', onlyOutdated: false, processed: 0, failed: [] }));
+  indexStop.addEventListener('click', () => {
+    reindexStopRequested = true;
+    indexStatus.textContent = 'Stopping after the current files…';
+  });
+  indexResume.addEventListener('click', () => {
+    if (reindexResumeState) runReindex(reindexResumeState);
+  });
+  indexRetryFailed.addEventListener('click', async () => {
+    if (reindexRunning || accountSignal?.aborted) return;
+    const retrying = reindexFailed;
+    reindexFailed = [];
+    reindexRunning = true;
+    syncIndexButtons();
+    syncWorkspace();
+    const stillFailed = [];
+    try {
+      for (const [index, file] of retrying.entries()) {
+        indexStatus.textContent = `Retrying ${index + 1} of ${retrying.length}: ${file.filename}…`;
+        const data = await (await apiPost(
+          `/knowledge/reindex?file_id=${encodeURIComponent(file.file_id)}`,
+          {})).json();
+        if (data.failed) stillFailed.push(file);
+      }
+      reindexFailed = stillFailed;
+      indexStatus.textContent = stillFailed.length
+        ? `Still could not refresh: ${stillFailed.map((f) => f.filename).join(', ')}. Their old search entries are unchanged.`
+        : 'All failed files refreshed.';
+    } catch (error) {
+      reindexFailed = stillFailed.concat(retrying.slice(stillFailed.length));
+      indexStatus.textContent = `Retry paused: ${error.message}`;
+    } finally {
+      reindexRunning = false;
+      syncIndexButtons();
+      syncWorkspace();
+      if (section.isConnected && !accountSignal?.aborted) loadIndexStatus();
+    }
+  });
+
   syncWorkspace();
   await Promise.all([showFiles(), loadProjects()]);
 }

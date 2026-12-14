@@ -129,12 +129,14 @@ def test_kb_status_unreachable_store_is_honest_503(tmp_path, monkeypatch):
 
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
-    monkeypatch.setattr(rag_mod, "list_chunk_file_ids", lambda: None)
+    # P22-RAG-EXTRACT: kb-status reads chunk_index_summary now.
+    monkeypatch.setattr(rag_mod, "chunk_index_summary", lambda: None)
     resp = client.get("/api/knowledge/kb-status", headers=headers)
     assert resp.status_code == 503, resp.text
     assert "unavailable" in resp.text.lower()
 
-    monkeypatch.setattr(rag_mod, "list_chunk_file_ids", lambda: {})
+    monkeypatch.setattr(rag_mod, "chunk_index_summary",
+                        lambda: {"counts": {}, "outdated": set()})
     resp = client.get("/api/knowledge/kb-status", headers=headers)
     assert resp.status_code == 200, resp.text
     assert resp.json()["files"] == 0

@@ -17,6 +17,18 @@
 - Verified against real LibreOffice (charts draw, filtered rows
   stay hidden, print areas page correctly, crop shows exactly
   the chosen slice) plus 6 new tests; counts 729/4/0, local only.
+### Phase 22 P22-RAG-EXTRACT — search index refresh you can see and stop (2026-12-14)
+
+- Files now has a Search index panel: how many files are
+  searchable, how many still use an older split, and refresh
+  buttons with progress, Stop, Resume and Retry failed. A file
+  that fails keeps its old search entries — refreshing can no
+  longer leave a file unsearchable.
+- Refreshing uses your own chunk settings (it silently used
+  fixed defaults before), can refresh only the files that need
+  it, and works past the old silent 200-file cap in batches.
+- Searching "CAFÉ" finds "café", and an unaccented search word
+  now also finds accented text in documents.
 
 ### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
 

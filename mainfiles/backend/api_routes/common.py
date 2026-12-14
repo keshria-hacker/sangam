@@ -111,6 +111,26 @@ async def account_allows_pixel_rag(db: AsyncSession, user_id: str, request=None)
     return False
 
 
+def _case_variants(term: str) -> list[str]:
+    """Case forms of a search term for SQLite LIKE predicates.
+
+    P22-RAG-EXTRACT: SQLite LIKE/icontains folds ASCII case only,
+    so searching "CAFÉ" never matched "café.txt" (É ≠ é to LIKE)
+    even though every Python-side scorer treats them as equal.
+    For a non-ASCII term, OR the common case forms (lower / upper /
+    Capitalised / Title / casefold) — each form's ASCII letters
+    still fold through LIKE itself. Mixed-case occurrences beyond
+    these forms remain the documented residual (same class as the
+    keyword prefilter's). ASCII terms keep the single predicate,
+    byte-identical to before.
+    """
+    if term.isascii():
+        return [term]
+    return list(dict.fromkeys(
+        [term, term.lower(), term.upper(), term.capitalize(),
+         term.title(), term.casefold()]))
+
+
 def chat_text_matches(term: str):
     """Title-or-message substring match (the chat search predicate).
 
@@ -133,7 +153,10 @@ def chat_text_matches(term: str):
     search terms are the common case. The LIKE fallback keeps the
     EXISTS form: short terms match early and exit fast.
     """
-    if len(term) >= 3 and chat_fts_ready():
+    # P22: the FTS narrowing + single LIKE form would re-exclude the
+    # non-ASCII case variants, so non-ASCII terms take the plain
+    # variant-OR scan below.
+    if len(term) >= 3 and term.isascii() and chat_fts_ready():
         escaped = (term.replace("\\", "\\\\").replace("%", "\\%")
                    .replace("_", "\\_"))
         message_leg = text(
@@ -146,8 +169,10 @@ def chat_text_matches(term: str):
             chat_fts_pattern=f"%{escaped}%",
         )
         return or_(Chat.title.icontains(term, autoescape=True), message_leg)
-    return or_(Chat.title.icontains(term, autoescape=True),
-               Chat.messages.any(Message.content.icontains(term, autoescape=True)))
+    return or_(*(or_(Chat.title.icontains(variant, autoescape=True),
+                     Chat.messages.any(
+                         Message.content.icontains(variant, autoescape=True)))
+                 for variant in _case_variants(term)))
 
 
 _fts_clause_counter = 0
@@ -165,8 +190,10 @@ def _substring_matches(term: str, columns, *, source: str, fts: str,
     SQLite LIKE's ASCII-only case folding and literal %/_/\\.
     Otherwise (default: opt-in off) it is exactly the old scan.
     """
-    like = or_(*(c.icontains(term, autoescape=True) for c in columns))
-    if len(term) < 3 or not ready:
+    like = or_(*(c.icontains(variant, autoescape=True)
+                 for variant in _case_variants(term) for c in columns))
+    # P22: non-ASCII terms skip FTS narrowing (see chat_text_matches).
+    if len(term) < 3 or not term.isascii() or not ready:
         return like
     global _fts_clause_counter
     _fts_clause_counter += 1
