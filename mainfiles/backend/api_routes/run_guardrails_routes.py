@@ -465,9 +465,6 @@ async def decide_approval(approval_id: str, payload: DecideIn,
     if payload.plan_annotations:
         edited, plan_status = _gate_plan_direction(
             row, run, payload, edited)
-    live = resolve_approval(approval_id, payload.approved,
-                            reason=payload.reason or None, owner_id=user.id,
-                            edited_instruction=edited or None)
     row_reason = payload.reason or None
     if payload.approved and edited:
         # A free-text edit keeps its 500-char record cap; an annotated
@@ -475,10 +472,22 @@ async def decide_approval(approval_id: str, payload: DecideIn,
         # stage would silently follow half a plan after a restart.
         cap = 12000 if plan_status else 500
         row_reason = f"{EDITED_PREFIX}{edited[:cap]}"
-    await transition_approval_row(
+    # P21-AUTO-AGENT: claim the durable row first (exactly-once
+    # transition) and only then wake the live run — two concurrent
+    # decisions, or a decision racing the approval timeout, now
+    # produce one winner and one honest 409 instead of both
+    # "succeeding" with the record flipping to the loser.
+    claimed = await transition_approval_row(
         db, approval_id,
         "approved" if payload.approved else "denied",
         row_reason)
+    if not claimed:
+        raise HTTPException(
+            status_code=409,
+            detail="Approval already decided; decisions apply once")
+    live = resolve_approval(approval_id, payload.approved,
+                            reason=payload.reason or None, owner_id=user.id,
+                            edited_instruction=edited or None)
     with suppress(Exception):  # fan-out never breaks a decision
         publish_run_event(user.id, "approvals_changed", approval_id=approval_id)
     out = {"ok": True, "id": approval_id,

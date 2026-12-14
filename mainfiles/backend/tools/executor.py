@@ -554,9 +554,36 @@ class ToolExecutor:
                           else r for r in raw_reads[i]]})
         groups = plan_tool_calls(planned)
         results_by_index: dict[int, ToolResult] = {}
+        # P21-AUTO-AGENT: a call that declares it reads another call's
+        # result must not run when that result is a failure — the
+        # input it needs never arrived, so a dependent mutation would
+        # run blind. Blocked dependents (transitively) report an
+        # honest not-run error; independent siblings still execute.
+        dep_indices = [
+            [first_index_of[r] for r in raw_reads[i]
+             if r in first_index_of]
+            for i in range(len(calls))]
 
         def _index_of(planned_call) -> int:
             return int(planned_call.id[1:])
+
+        def _blocked_result(index: int) -> ToolResult | None:
+            for dep in dep_indices[index]:
+                dep_result = results_by_index.get(dep)
+                if dep_result is not None and dep_result.is_error:
+                    call = calls[index]
+                    return ToolResult(
+                        tool_call_id=call.id, name=call.name,
+                        content=(
+                            f"Error: {call.name} was not run: it reads "
+                            f"the result of call {calls[dep].id!r} "
+                            f"({calls[dep].name}), which failed, so "
+                            "the input it needs never arrived. Fix "
+                            "that call and retry."),
+                        error=(f"dependency {calls[dep].id!r} failed; "
+                               "call not run"),
+                        is_error=True)
+            return None
         # D-CODE-5 (SG-0260): context gathering before code changes.
         # Before the first group containing a mutating file call
         # executes, gather the targets' graph context (outline,
@@ -568,6 +595,14 @@ class ToolExecutor:
         # orphan tool_call_id would break strict providers.
         context_attached = False
         for group in groups:
+            runnable = []
+            for entry in group:
+                blocked = _blocked_result(_index_of(entry))
+                if blocked is not None:
+                    results_by_index[_index_of(entry)] = blocked
+                else:
+                    runnable.append(entry)
+            group = runnable
             pending_context = None
             if not context_attached and any(
                     calls[_index_of(c)].name in _MUTATING_FILE_TOOLS

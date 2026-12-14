@@ -135,7 +135,13 @@ def undo_descriptor(tool_name: str,
     if kind == "delete":
         created_id = _dig(result, locator or "")
         template = _DELETE_PATHS.get(tool_name)
-        if created_id and template:
+        # P21-AUTO-AGENT: only a real id (text or integer) builds a
+        # delete path — a dict/list/bool result value offered an
+        # Undo button pointing at a nonsense route.
+        if template and ((isinstance(created_id, str)
+                          and created_id.strip())
+                         or (isinstance(created_id, int)
+                             and not isinstance(created_id, bool))):
             return {"kind": "delete",
                     "path": template.format(
                         id=quote(str(created_id), safe="")),

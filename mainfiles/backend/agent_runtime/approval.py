@@ -24,6 +24,7 @@ invent its own audit trail.
 """
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -52,18 +53,70 @@ class DeferredApproval:
                 "source": self.source, "created_at": self.created_at}
 
 
-_SECRET_KEY_PARTS = ("password", "passwd", "secret", "token",
-                     "api_key", "apikey", "authorization",
-                     "credential", "private_key")
+# P21-AUTO-AGENT: secret-named keys in every spelling a model or an
+# API uses — segments (x-api-key, session_id, auth, cookie) and
+# joined forms (apiKey, private_key). Segment matching keeps
+# "author" readable while "auth" is redacted.
+_SECRET_KEY_SEGMENTS = frozenset({
+    "password", "passwd", "secret", "token", "authorization",
+    "credential", "credentials", "auth", "cookie", "session",
+    "bearer", "otp", "pin",
+})
+_SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
+                      "refreshtoken", "clientsecret")
+# Secrets also hide inside plain strings: a command line
+# (--token=… / --password …), a URL query (?api_key=…), a header
+# line (Authorization: …, Cookie: …), URL userinfo.
+_SECRET_IN_TEXT_RES = (
+    re.compile(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|"
+               r"password|passwd|secret|token|auth|credential|cookie|"
+               r"session)([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
+               r"auth)\s+)(\S+)"),
+    re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
+    re.compile(r"(?i)(Authorization\s*:\s*)(\S+(?:\s+\S+)?)"),
+    re.compile(r"(?i)\b(Cookie|Set-Cookie)(\s*:\s*)([^\n\r]+)"),
+)
+_URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
 
 
-def _redact_preview(value, key: str = ""):
-    if any(part in key.lower() for part in _SECRET_KEY_PARTS):
+def _is_secret_key(key: str) -> bool:
+    segments = [s for s in re.split(
+        r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", key) if s]
+    lowered = [s.lower() for s in segments]
+    if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
+        return True
+    joined = "".join(lowered)
+    return any(part in joined for part in _SECRET_KEY_JOINED)
+
+
+def _scrub_preview_text(text: str) -> str:
+    text = _URL_USERINFO_RE.sub(r"\1[redacted]\3", text)
+    for pattern in _SECRET_IN_TEXT_RES:
+        if pattern.groups == 3:
+            text = pattern.sub(
+                lambda m: m.group(1) + m.group(2) + "[redacted]", text)
+        else:
+            text = pattern.sub(
+                lambda m: m.group(1)
+                + ("" if m.group(1)[-1:] in " \t" else " ")
+                + "[redacted]", text)
+    return text
+
+
+def _redact_preview(value, key: str = "", depth: int = 0):
+    if key and _is_secret_key(key):
         return "[redacted]"
+    if depth > 6:
+        return "[...]"
     if isinstance(value, dict):
-        return {k: _redact_preview(v, str(k)) for k, v in value.items()}
+        return {k: _redact_preview(v, str(k), depth + 1)
+                for k, v in list(value.items())[:50]}
     if isinstance(value, (list, tuple)):
-        return [_redact_preview(v) for v in value]
+        return [_redact_preview(v, "", depth + 1)
+                for v in list(value)[:50]]
+    if isinstance(value, str):
+        return _scrub_preview_text(value)[:500]
     return value
 
 
@@ -132,6 +185,12 @@ class AsyncApprovalChannel:
         if not isinstance(approved, bool):
             return {"ok": False,
                     "error": "approved must be true or false"}
+        # P21-AUTO-AGENT: validate the reason before mutating — a
+        # non-text reason used to crash after the decision was
+        # applied, so the caller saw an error for a decision that
+        # had in fact landed.
+        if reason is not None and not isinstance(reason, str):
+            return {"ok": False, "error": "reason must be text"}
         item.status = "approved" if approved else "denied"
         item.decision = "allow" if approved else "deny"
         item.source = source

@@ -1011,15 +1011,22 @@ async def stream_response_events(
             # P9-AGENT-LIVE: delete/publish/spend calls wait for the
             # user's Allow (approval strip) before executing; denied
             # calls return an honest error result to the model.
+            # P21-AUTO-AGENT: reassemble by position, never by call
+            # id — a weaker model may reuse one id for two different
+            # calls, and keying by id returned the second result
+            # twice and lost the first (execute_planned already
+            # executes duplicates correctly and returns input order).
             approved_calls = []
+            approved_indices = []
             denied_results = {}
-            for _call in tool_calls_to_execute:
+            for _index, _call in enumerate(tool_calls_to_execute):
                 if await _chat_approval(_call, db=db, user_id=user_id):
                     approved_calls.append(_call)
+                    approved_indices.append(_index)
                 else:
                     from backend.tools.schemas import ToolResult as _ToolResult
 
-                    denied_results[_call.id] = _ToolResult(
+                    denied_results[_index] = _ToolResult(
                         tool_call_id=_call.id, name=_call.name,
                         content=("The user did not approve this action, "
                                  "so it was not done."),
@@ -1027,9 +1034,10 @@ async def stream_response_events(
                         error="not approved", is_error=True)
             executed = await executor.execute_planned(approved_calls) \
                 if approved_calls else []
-            _by_id = {r.tool_call_id: r for r in executed}
-            tool_results = [_by_id.get(c.id) or denied_results[c.id]
-                            for c in tool_calls_to_execute]
+            tool_results = [denied_results.get(i)
+                            for i in range(len(tool_calls_to_execute))]
+            for _index, _result in zip(approved_indices, executed):
+                tool_results[_index] = _result
             tool_results_for_model = []
             for tool_result in tool_results:
                 # SG-0378 (D-CR-7): see the chunk.tool_results site above.

@@ -38,6 +38,28 @@
   index says so instead of reporting success.
 - Verified: 18 new failing-first tests pass; neighbours
   76 + 207 + 37 passed in sections. Counts 729/4/0, local only.
+### Phase 21 P21-AUTO-AGENT — automation + agent reliability (2026-12-14; base `fd52bdd6`)
+
+- A planned tool call that needs another call's result no longer
+  runs when that call failed — it says plainly it was not run
+  instead of acting blind; calls with impossible dependencies
+  wait instead of proceeding during an approval.
+- A weaker model reusing one tool-call id for two calls now gets
+  both results back (the second no longer overwrites the first).
+- Approval previews hide secrets in every spelling
+  (`x-api-key`, `auth`, `cookie`, inside commands and URLs), an
+  approval decision is recorded exactly once and can no longer
+  be overwritten or flipped by a second decision, and the live
+  approval gate never approves on a truthy "false".
+- The same automation cannot run twice at the same time:
+  run-now racing the schedule is refused honestly ("already
+  running") instead of duplicating chats or model spend.
+- Argument repair never invents NaN/infinity numbers, and Undo
+  is only offered with a real id. Email still never auto-sends;
+  agent-drafted automations still never turn themselves on.
+- Verified: new suite 9 passed (8 failed before the fix);
+  isolated neighbours 112 + 229 passed. Counts 729/4/0,
+  local only.
 
 ### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
 

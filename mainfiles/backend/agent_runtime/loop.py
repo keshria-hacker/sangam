@@ -204,7 +204,22 @@ def independent_calls(calls: list[dict | PlannedCall],
     planned = []
     for c in calls or []:
         if isinstance(c, PlannedCall):
-            planned.append(c)
+            # Same weak-shape normalisation for a directly-built call:
+            # reads as one string is one dependency, anything else
+            # unusable is blocked, never iterated per character.
+            raw = c.reads
+            if raw is None:
+                reads = []
+            elif isinstance(raw, str):
+                reads = [raw]
+            elif isinstance(raw, (list, tuple)):
+                reads = [str(r) for r in raw]
+            else:
+                reads = ["\0blocked"]
+            planned.append(PlannedCall(
+                id=str(c.id or ""), name=str(c.name or ""),
+                args=dict(c.args) if isinstance(c.args, dict) else {},
+                reads=reads))
         elif isinstance(c, dict):
             raw_reads = c.get("reads")
             reads = [raw_reads] if isinstance(raw_reads, str) else \
@@ -218,6 +233,7 @@ def independent_calls(calls: list[dict | PlannedCall],
         else:
             planned.append(PlannedCall(id="", name="", reads=["\0blocked"]))
     blocked = set(blocked_ids or set())
+    blocked |= _unsatisfiable_ids(planned, blocked)
     # Transitive: a call reading a blocked call is itself blocked.
     changed = True
     while changed:
@@ -227,6 +243,39 @@ def independent_calls(calls: list[dict | PlannedCall],
                 blocked.add(call.id)
                 changed = True
     return [c for c in planned if c.id not in blocked]
+
+
+def _unsatisfiable_ids(planned: list[PlannedCall],
+                       blocked: set[str]) -> set[str]:
+    """Ids whose declared dependency can never be satisfied.
+
+    P21-AUTO-AGENT: unknown id, self-read, or a dependency cycle is
+    blocked, not independent — proceeding would run a call whose
+    declared input cannot arrive (the planner refuses these shapes
+    outright; the approval-wait path must be at least as careful).
+    Cycle members are found by pruning calls whose dependencies are
+    all satisfiable; whatever remains is in or downstream of a cycle
+    (or downstream of an already-blocked call).
+    """
+    known_ids = {c.id for c in planned if c.id}
+    bad = {c.id for c in planned
+           if not c.id or any(d not in known_ids or d == c.id
+                              for d in c.reads)}
+    satisfiable: set[str] = set()
+    remaining = [c for c in planned
+                 if c.id not in blocked and c.id not in bad]
+    progressed = True
+    while progressed:
+        progressed = False
+        still = []
+        for call in remaining:
+            if all(d in satisfiable for d in call.reads):
+                satisfiable.add(call.id)
+                progressed = True
+            else:
+                still.append(call)
+        remaining = still
+    return bad | {c.id for c in remaining}
 
 
 # ------------------------------------------------------------ turn contract

@@ -557,6 +557,11 @@ def resolve_approval(approval_id: str, approved: bool,
     dict and passes it into the stage as direction. It is only
     honoured on approval; a denial wins over any edit.
     """
+    # P21-AUTO-AGENT: a decision is a real boolean — a truthy
+    # "false" from a weak client must never approve a risky call
+    # (the deferred tray learned this in P20; the live gate had not).
+    if not isinstance(approved, bool):
+        return False
     gate = _approval_gates.get(approval_id)
     if gate is None or gate["owner_id"] != owner_id:
         return False
