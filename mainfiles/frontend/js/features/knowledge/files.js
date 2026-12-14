@@ -8,7 +8,15 @@ import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '..
 let nextFilesWorkspace = 0;
 
 export async function renderFilesWorkspace(body) {
-  const accountSignal = getSettingsAccount()?.signal;
+  const account = getSettingsAccount();
+  const accountSignal = account?.signal;
+  // P23-RAG-EXTRACT: a paused search-index refresh survives closing
+  // the tab. The storage key rides the settings cache key, which is
+  // already scoped to this server + account, so another account on
+  // this browser never inherits the cursor (resuming from it would
+  // silently skip their earlier files).
+  const reindexKey = account?.cacheKey
+    ? `sangam:reindex-resume:${account.cacheKey}` : null;
   const destinationHintId = `files-destination-${++nextFilesWorkspace}`;
   body.innerHTML = `
     <section class="library files-workspace">
@@ -668,8 +676,11 @@ export async function renderFilesWorkspace(body) {
   });
   // P22-RAG-EXTRACT: search-index status + resumable refresh. The
   // server processes a few files per request and returns a cursor;
-  // stopping (or a failed request) keeps the cursor here so Resume
+  // stopping (or a failed request) keeps the cursor so Resume
   // continues where it left off instead of starting over.
+  // P23-RAG-EXTRACT: the cursor (and the failed list) is also
+  // checkpointed to browser storage after every batch, so closing
+  // the tab mid-refresh no longer loses it.
   const indexPanel = body.querySelector('[data-search-index]');
   const indexSummary = body.querySelector('[data-index-summary]');
   const indexStatus = body.querySelector('[data-index-status]');
@@ -691,6 +702,48 @@ export async function renderFilesWorkspace(body) {
     indexResume.hidden = reindexRunning || !reindexResumeState;
     indexRetryFailed.hidden = reindexRunning || !reindexFailed.length;
   }
+
+  function saveReindexState() {
+    if (!reindexKey) return;
+    try {
+      if (!reindexResumeState && !reindexFailed.length) {
+        localStorage.removeItem(reindexKey);
+      } else {
+        localStorage.setItem(reindexKey, JSON.stringify(
+          { resume: reindexResumeState, failed: reindexFailed }));
+      }
+    } catch { /* storage unavailable: panel-local state still works */ }
+  }
+
+  // Restore a paused refresh from a previous visit. Saved state is
+  // validated field by field before it can drive a resume; anything
+  // unreadable is ignored and the panel starts fresh.
+  (function restoreReindexState() {
+    if (!reindexKey) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(reindexKey) || 'null');
+      const validFile = (f) => f && typeof f.file_id === 'string'
+        && f.file_id.length <= 200 && typeof f.filename === 'string'
+        && f.filename.length <= 500;
+      if (Array.isArray(saved?.failed)) {
+        reindexFailed = saved.failed.filter(validFile).slice(0, 200);
+      }
+      const r = saved?.resume;
+      if (r && typeof r.after === 'string' && r.after.length <= 200
+          && typeof r.onlyOutdated === 'boolean'
+          && Number.isSafeInteger(r.processed) && r.processed >= 0
+          && Array.isArray(r.failed)) {
+        reindexResumeState = {
+          after: r.after, onlyOutdated: r.onlyOutdated,
+          processed: r.processed,
+          failed: r.failed.filter(validFile).slice(0, 200),
+        };
+        indexStatus.textContent = `A refresh was paused after ${r.processed} ${r.processed === 1 ? 'file' : 'files'}. Resume continues from there — finished files are not redone.`;
+      }
+      indexResume.hidden = !reindexResumeState;
+      indexRetryFailed.hidden = !reindexFailed.length;
+    } catch { /* unreadable saved state: start fresh */ }
+  })();
 
   async function loadIndexStatus() {
     try {
@@ -727,6 +780,7 @@ export async function renderFilesWorkspace(body) {
     reindexRunning = true;
     reindexStopRequested = false;
     reindexResumeState = null;
+    saveReindexState();
     syncIndexButtons();
     syncWorkspace();
     let { after, onlyOutdated, processed, failed } = state;
@@ -750,11 +804,16 @@ export async function renderFilesWorkspace(body) {
             ? `Refreshing finished. ${failed.length} ${failed.length === 1 ? 'file' : 'files'} could not be refreshed and kept the old search entries: ${failed.map((f) => f.filename).join(', ')}.`
             : `Refreshing finished. ${processed} ${processed === 1 ? 'file' : 'files'} checked.`;
           reindexFailed = failed;
+          reindexResumeState = null;
+          saveReindexState();
           break;
         }
+        // Checkpoint after every batch: closing the tab now still
+        // resumes from here on the next visit.
+        reindexResumeState = { after, onlyOutdated, processed, failed };
+        saveReindexState();
         indexStatus.textContent = `Refreshing… ${processed} of ${processed + data.remaining} files.`;
         if (reindexStopRequested) {
-          reindexResumeState = { after, onlyOutdated, processed, failed };
           indexStatus.textContent = `Stopped after ${processed} files. Resume continues from there — finished files are not redone.`;
           break;
         }
@@ -762,6 +821,7 @@ export async function renderFilesWorkspace(body) {
     } catch (error) {
       if (!section.isConnected || accountSignal?.aborted) return;
       reindexResumeState = { after, onlyOutdated, processed, failed };
+      saveReindexState();
       indexStatus.textContent = `Refreshing paused: ${error.message} Files already done stay refreshed; resume continues from there.`;
     } finally {
       reindexRunning = false;
@@ -793,20 +853,27 @@ export async function renderFilesWorkspace(body) {
     syncIndexButtons();
     syncWorkspace();
     const stillFailed = [];
+    let retryAt = 0;
     try {
       for (const [index, file] of retrying.entries()) {
+        retryAt = index;
         indexStatus.textContent = `Retrying ${index + 1} of ${retrying.length}: ${file.filename}…`;
         const data = await (await apiPost(
           `/knowledge/reindex?file_id=${encodeURIComponent(file.file_id)}`,
           {})).json();
         if (data.failed) stillFailed.push(file);
+        // Checkpoint the remaining retry list per file.
+        reindexFailed = stillFailed.concat(retrying.slice(index + 1));
+        saveReindexState();
       }
       reindexFailed = stillFailed;
+      saveReindexState();
       indexStatus.textContent = stillFailed.length
         ? `Still could not refresh: ${stillFailed.map((f) => f.filename).join(', ')}. Their old search entries are unchanged.`
         : 'All failed files refreshed.';
     } catch (error) {
-      reindexFailed = stillFailed.concat(retrying.slice(stillFailed.length));
+      reindexFailed = stillFailed.concat(retrying.slice(retryAt));
+      saveReindexState();
       indexStatus.textContent = `Retry paused: ${error.message}`;
     } finally {
       reindexRunning = false;

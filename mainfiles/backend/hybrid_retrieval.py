@@ -103,10 +103,20 @@ def _case_variants(term: str) -> list[str]:
 # only occurrence is accented was never prefetched when some other
 # chunk matched the folded form literally (the empty-pool fallback
 # only rescues the all-accented case). Variants with one accented
-# letter cover café/naïve/façade-style words; a word carrying two
-# accents (résumé) is covered when the query itself is accented
-# (raw query tokens ride along below), and remains a documented
-# residual for an unaccented query.
+# letter cover café/naïve/façade-style words.
+#
+# P23-RAG-EXTRACT: two-accent words (résumé for "resume") and
+# mixed-case words (GitHub/iPhone for a lowercase query) are covered
+# by a fragment clause instead of enumerating accent combinations:
+# a window of the term holding at most one accentable letter, with
+# that letter's accented forms enumerated. However many accents the
+# document's occurrence carries outside the window, and whatever
+# casing its first letter uses (the window avoids position 0 when
+# it can), one enumerated window form is a substring of it. The
+# fragment is at least 3 chars so it stays distinctive in the
+# bounded pool; a term with no such window (naive: every 3-window
+# holds two accentable letters) relies on the one-accent variants,
+# which cover its realistic single-accent form (naïve).
 _ACCENT_VARIANTS = {
     "a": "áàâä", "e": "éèêë", "i": "íìîï", "o": "óòôö",
     "u": "úùûü", "y": "ýÿ", "n": "ñ", "c": "ç",
@@ -123,6 +133,55 @@ def _accent_variants(term: str) -> list[str]:
     return out
 
 
+def _fragment_variants(term: str) -> list[str]:
+    """Substring clauses covering multi-accent / mixed-case forms.
+
+    Only for Latin terms with at least two accentable letters (the
+    ones whose document form can differ from every case variant in
+    more than one place). Returns the plain window plus its
+    one-accent forms, lower and UPPER (plus Capitalised when the
+    window starts the term, where sentence case changes it).
+    """
+    if sum(ch in _ACCENT_VARIANTS for ch in term) < 2:
+        return []
+    if not all(ord(ch) < 0x250 for ch in term):
+        return []
+    # Prefer a window past the first letter (capitalisation cannot
+    # break it), then the longest, then the fewest accentable
+    # letters, then the latest start.
+    windows = [
+        ((start > 0, length,
+          -sum(ch in _ACCENT_VARIANTS for ch in term[start:start + length]),
+          start), start, term[start:start + length])
+        for length in range(3, len(term) + 1)
+        for start in range(len(term) - length + 1)
+        if sum(ch in _ACCENT_VARIANTS
+               for ch in term[start:start + length]) <= 1
+    ]
+    if not windows:
+        return []
+    _, start, window = max(windows)
+    forms = [window]
+    for i, ch in enumerate(window):
+        for accented in _ACCENT_VARIANTS.get(ch, ""):
+            forms.append(window[:i] + accented + window[i + 1:])
+    out: list[str] = []
+    for form in forms:
+        out.append(form)
+        out.append(form.upper())
+        if start == 0:
+            out.append(form.capitalize())
+    # P23: one interior capital in the plain window covers
+    # camelCase occurrences (GitHub contains "tHub", iPhone
+    # contains "Pho") that no lower/upper form matches. Accented
+    # forms skip this — a window that is both accented and
+    # camel-cased is not a realistic spelling.
+    for i, ch in enumerate(window):
+        if ch.isalpha():
+            out.append(window[:i] + ch.upper() + window[i + 1:])
+    return out
+
+
 def keyword_where_document(query: str) -> dict[str, object] | None:
     """A ``where_document`` clause matching docs BM25 could score > 0.
 
@@ -130,18 +189,19 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
     would score every candidate 0, so the keyword side contributes
     nothing and the caller should skip the pool fetch entirely).
     Otherwise an ``$or`` of ``$contains`` over the case variants of
-    each term (see ``_case_variants``), the raw (unfolded) query
-    tokens, and one-accent variants of the first few terms
-    (P22-RAG-EXTRACT; clause count capped).
+    each term (see ``_case_variants``), the raw query tokens as
+    typed, fragment clauses and one-accent variants of the first
+    few terms (P22/P23-RAG-EXTRACT; clause count capped).
 
     The clause is a SUPERSET filter for the BM25>0 set modulo the
-    documented gaps: a document whose only occurrence of a term is
-    in mixed case (``iPhone``) or carries two accents the query
-    lacks (``résumé`` for "resume") is missed by the keyword side.
-    The vector side is case/accent-insensitive (embedding), so such
-    a document is still found semantically unless it is also
-    outside the vector pool; and callers fall back to the
-    unfiltered pool when the prefilter matches nothing at all.
+    documented gaps: a term with no fragment window whose document
+    form carries two accents (``náïvé`` for "naive"), or a
+    mixed-case form whose interior casing also differs, can still
+    be missed by the keyword side. The vector side is
+    case/accent-insensitive (embedding), so such a document is
+    still found semantically unless it is also outside the vector
+    pool; and callers fall back to the unfiltered pool when the
+    prefilter matches nothing at all.
     """
     terms = list(dict.fromkeys(tokenize(query)))[:KEYWORD_PREFILTER_MAX_TERMS]
     if not terms:
@@ -158,12 +218,20 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
         for variant in _case_variants(term):
             add(variant)
     # Raw query tokens keep their accents ("résumé" typed with
-    # accents prefetches the accented chunk BM25 will score).
+    # accents prefetches the accented chunk BM25 will score) and
+    # their exact casing (P23: "GitHub"/"iPhone" as typed — the
+    # case variants of the folded form match neither).
     term_set = set(terms)
     for raw in _TOKEN_RE.findall(query):
         if _fold_token(raw) in term_set:
+            add(raw)
             for variant in _case_variants(raw.casefold()):
                 add(variant)
+    # Fragment clauses before one-accent enumeration, so the cap
+    # cannot starve a later term's multi-accent cover.
+    for term in terms[:_PREFILTER_ACCENT_TERMS]:
+        for variant in _fragment_variants(term):
+            add(variant)
     for term in terms[:_PREFILTER_ACCENT_TERMS]:
         for variant in _accent_variants(term):
             for cased in _case_variants(variant):
@@ -178,7 +246,11 @@ def _fold_token(token: str) -> str:
     """Case-fold one token; strip Latin diacritics so "cafe" finds
     "café" (and vice versa). Non-Latin scripts are left untouched —
     their combining marks are meaning, not decoration."""
-    folded = token.casefold()
+    # P23-RAG-EXTRACT: NFC first, so a decomposed accent
+    # (e + combining acute, as some filesystems/editors store it)
+    # composes to the Latin letter the fold below understands
+    # instead of failing the range check and staying unfolded.
+    folded = unicodedata.normalize("NFC", token.casefold())
     if all(ord(ch) < 0x250 for ch in folded):
         folded = "".join(
             ch for ch in unicodedata.normalize("NFKD", folded)
@@ -414,6 +486,30 @@ def rerank(
     return out
 
 
+def _folded_term_hits(query: str, text: str) -> list[int]:
+    """Origin offsets of query terms in *text*, accent-folded.
+
+    P23-RAG-EXTRACT: search the folded text (accents stripped the
+    way BM25 folds them), mapping each folded char back to its
+    origin, so "resume" finds "résumé" (composed or decomposed).
+    """
+    folded_chars: list[str] = []
+    origins: list[int] = []
+    for i, ch in enumerate(text):
+        if "\u0300" <= ch <= "\u036f":
+            continue  # decomposed Latin accent; its base letter folded
+        for folded_ch in _fold_token(ch):
+            folded_chars.append(folded_ch)
+            origins.append(i)
+    folded = "".join(folded_chars)
+    hits = []
+    for term in tokenize(query):
+        at = folded.find(term)
+        if at >= 0:
+            hits.append(origins[at])
+    return hits
+
+
 def best_quote(query: str, text: str) -> str:
     """Verbatim sentence of *text* covering the most query terms.
 
@@ -435,9 +531,7 @@ def best_quote(query: str, text: str) -> str:
             best, best_cov = sentence, cov
     if len(best) <= 500:
         return best
-    lowered = best.casefold()
-    hits = [lowered.find(term) for term in tokenize(query)]
-    hits = [h for h in hits if h >= 0]
+    hits = _folded_term_hits(query, best)
     if not hits:
         return best[:500]
     centre = min(hits)
