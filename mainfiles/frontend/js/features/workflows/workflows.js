@@ -13,7 +13,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] workflows.js loaded');
@@ -440,7 +440,7 @@ async function loadWorkflows(bodyEl) {
     if (!items.length) {
       box.innerHTML = '<p class="settings-hint">No workflows yet. Start from a ready-made template below, or create one from JSON.</p><button class="btn-primary btn-sm" id="wfStartTemplate" type="button">Start from a template</button>';
       box.querySelector('#wfStartTemplate')?.addEventListener('click', () => {
-        bodyEl.querySelector('#wfTemplates')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        bodyEl.querySelector('#wfTemplates')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
       });
       return;
     }
@@ -1277,7 +1277,8 @@ async function openCanvas(bodyEl, workflowId) {
           ${def.nodes.map((n) => {
             const st = lastResults?.[n.id]?.status || '';
             return `<div class="${nodeClass(n)}" data-node="${escapeHtml(n.id)}"
-              style="left:${n.x}px;top:${n.y}px" role="button" tabindex="0"
+              style="left:${n.x}px;top:${n.y}px" role="group" tabindex="0"
+              ${n.id === selectedId ? 'aria-current="true"' : ''}
               aria-label="Node ${escapeHtml(n.id)} (${escapeHtml(n.type)})">
               <span class="wf-port wf-port-in" data-port-in="${escapeHtml(n.id)}" title="Input"></span>
               <strong>${escapeHtml(n.id)}</strong><span>${escapeHtml(catalog.get(n.type)?.label || n.type)}</span>
@@ -1934,8 +1935,18 @@ async function openCanvas(bodyEl, workflowId) {
         render();
       });
       el.addEventListener('keydown', (event) => {
+        // The nested Connect port is a real button: its Enter/Space
+        // must reach it, not be swallowed as a node selection.
+        if (event.target.closest('[data-port-out]')) return;
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
+        if (event.shiftKey) {
+          if (multiSelected.has(el.dataset.node)) multiSelected.delete(el.dataset.node);
+          else multiSelected.add(el.dataset.node);
+          selectedId = el.dataset.node;
+          render();
+          return;
+        }
         selectedId = el.dataset.node;
         renderEditor();
       });

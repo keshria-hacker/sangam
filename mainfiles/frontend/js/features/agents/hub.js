@@ -100,8 +100,11 @@ async function wireDelegatePanel(bodyEl) {
     select.innerHTML = agents.length
       ? agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')
       : '<option value="">Create an agent first (above)</option>';
+    select.disabled = !agents.length;
   } catch {
     select.innerHTML = '<option value="">Could not load agents</option>';
+  } finally {
+    select.removeAttribute('aria-busy');
   }
   refreshRuns();
 
@@ -109,7 +112,8 @@ async function wireDelegatePanel(bodyEl) {
     ev.preventDefault();
     const agentId = select.value;
     const task = form.querySelector('[name="task"]').value.trim();
-    if (!agentId || !task) return;
+    if (!agentId) { status.textContent = 'Choose an agent first — if none is listed, create one above.'; return; }
+    if (!task) { status.textContent = 'Write the task first.'; return; }
     const btn = form.querySelector('[type="submit"]');
     btn.disabled = true;
     status.textContent = 'Handing it over…';
@@ -433,7 +437,7 @@ export async function renderAgentHub(bodyEl) {
         background with the agent's usual tools, budgets and approval rules — you can close this
         tab. The result lands in Runs and you get a notification when it finishes.</p>
         <form class="lib-form" data-delegate-form>
-          <label>Agent <select name="agent" data-delegate-agent required>
+          <label>Agent <select name="agent" data-delegate-agent required disabled aria-busy="true">
             <option value="">Loading your agents…</option></select></label>
           <label>Task <textarea name="task" rows="3" required maxlength="20000"
             placeholder="e.g. Research the three best local backup tools and summarise the trade-offs"></textarea></label>
@@ -1389,7 +1393,7 @@ async function openRunPanel(bodyEl, target) {
         <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
       </div>
       <label class="settings-hint">Model
-        <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run">
+        <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run" disabled aria-busy="true">
           <option value="">Loading models…</option>
         </select>
       </label>
@@ -1468,12 +1472,15 @@ async function openRunPanel(bodyEl, target) {
         if (first) modelSelect.value = first.id;
       }
     }
+    modelSelect.disabled = !models.length;
+    modelSelect.removeAttribute('aria-busy');
     syncModelNote();
   }).catch(() => {
     if (!modelSelect?.isConnected) return;
     runModels = [];
     modelSelect.replaceChildren(
       new Option('No model available — link a provider or start Ollama', ''));
+    modelSelect.removeAttribute('aria-busy');
     syncModelNote();
   });
   modelSelect.addEventListener('change', syncModelNote);

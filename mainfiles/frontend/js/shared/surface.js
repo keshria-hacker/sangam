@@ -1,16 +1,11 @@
 /**
- * Inside-tab surface composition (P8-UI-2).
- *
- * One shared layer that enforces the finish gate on every Work / Create /
- * Knowledge / Library / Settings surface, however it was rendered:
- * plain one-line explanations with the depth behind "Show details", one
- * clear primary action per panel, no duplicate title, designed empty and
- * loading states, raw JSON behind a disclosure. Nothing is removed —
- * long text stays in the DOM behind a real toggle button, buttons only
- * change emphasis, and a duplicate heading stays in the accessibility
- * tree (visually hidden, not display:none). Chat, composer and dialog
- * internals are never touched: tabs.js only observes tool containers.
+ * Inside-tab surface composition (P8-UI-2): one shared layer for
+ * plain explanations, one primary per panel, no duplicate title,
+ * designed empty/loading states, raw JSON behind a disclosure.
+ * Nothing is removed; chat/composer/dialog internals untouched.
  */
+
+import { prefersReducedMotion } from './utils.js';
 
 const PANEL_SELECTOR = [
   '.sg-panel', '.lib-section', '.kn-section', '.sp-custom-section',
@@ -57,13 +52,9 @@ function isMainCandidate(btn) {
 }
 
 /**
- * Every control has a name (P9-UI). Icon-only buttons whose only name
- * was a hover title, placeholder-only fields, and switches whose
- * label carried only a title were unnamed for screen readers and
- * voice control. Derive the accessible name from what the sighted
- * user already sees — title, then placeholder, then the card/row
- * heading for a switch — without changing anything visually.
- * Controls that already have a name are never touched.
+ * Every control has a name (P9-UI): derive it from title, then
+ * placeholder, then the card/panel heading. Named controls and
+ * visuals are never touched.
  */
 function fixLabels(root) {
   for (const btn of root.querySelectorAll('button')) {
@@ -178,7 +169,7 @@ function fixProse(root) {
     if ([...el.children].some((c) => !['BR', 'STRONG', 'EM', 'CODE', 'I', 'SPAN'].includes(c.tagName))) continue;
     const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length <= PROSE_LIMIT) continue;
-    if (/^loading\b/i.test(text)) continue;
+    if (LOADING_RE.test(text)) continue;
     const sentence = text.match(/^(.{40,160}?[.!?])\s+(.+)$/);
     let lead; let rest;
     if (sentence) {
@@ -242,7 +233,7 @@ function fixEmptyStates(root) {
   for (const el of root.querySelectorAll(EMPTY_SELECTOR)) {
     if (el.dataset.sgEmptyDone) continue;
     const text = (el.textContent || '').trim();
-    if (/^loading\b/i.test(text)) continue;
+    if (LOADING_RE.test(text)) continue;
     el.dataset.sgEmptyDone = '1';
     el.classList.add('sg-empty-designed');
     if (!el.hasAttribute('role')) el.setAttribute('role', 'status');
@@ -257,7 +248,7 @@ function fixEmptyStates(root) {
     action.dataset.sgEmptyAction = '1';
     action.textContent = buttonLabel(target);
     action.addEventListener('click', () => {
-      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      target.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
       target.focus({ preventScroll: true });
       target.click();
     });
@@ -268,37 +259,77 @@ function fixEmptyStates(root) {
   }
 }
 
-/** "Loading…" text → skeleton lines, status kept for screen readers. */
+// Loading semantics (P21-UI14, rationale in batch record): skeleton
+// aria-hidden, placeholder not live, region aria-busy, one delayed
+// coalesced summary; dedicated status lines keep role=status.
+const LOADING_ANNOUNCE_MS = 700;
+const LOADING_RE = /^loading\b/i;
+const loadingState = new WeakMap();
+const labelsOf = (root) => [...root.querySelectorAll('[data-sg-loading="1"] .sr-only')]
+  .map((sr) => sr.textContent.trim()).filter(Boolean);
+function reconcileLoading(root) {
+  for (const region of root.querySelectorAll('[data-sg-busy]')) {
+    if (!region.querySelector('[data-sg-loading] .sg-skeleton-line')) {
+      region.removeAttribute('aria-busy');
+      delete region.dataset.sgBusy;
+    }
+  }
+  let summary = root.querySelector(':scope > [data-sg-load-sum]');
+  if (!labelsOf(root).length) {
+    clearTimeout(loadingState.get(root));
+    loadingState.delete(root);
+    if (summary) { summary.textContent = ''; delete summary.dataset.announced; }
+    return;
+  }
+  if (!summary) {
+    summary = document.createElement('p');
+    summary.className = 'sr-only';
+    summary.dataset.sgLoadSum = '1';
+    summary.setAttribute('role', 'status');
+    root.append(summary);
+  }
+  if (summary.dataset.announced || loadingState.has(root)) return;
+  loadingState.set(root, setTimeout(() => {
+    loadingState.delete(root);
+    const distinct = [...new Set(labelsOf(root))];
+    if (!distinct.length || !summary.isConnected) return;
+    summary.dataset.announced = '1';
+    summary.textContent = distinct.length === 1 ? distinct[0] : 'Loading…';
+  }, LOADING_ANNOUNCE_MS));
+}
+/** "Loading…" text → skeleton lines, one summary per surface. */
 function fixLoading(root) {
-  for (const el of root.querySelectorAll('.settings-hint, .memory-empty, .kn-search-empty')) {
+  for (const el of root.querySelectorAll(
+    '.settings-hint, .loading, .cmp-muted, .memory-empty, .kn-search-empty')) {
     const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (el.dataset.sgLoading) {
-      if (!el.querySelector('.sg-skeleton-line') && !/^loading\b/i.test(text)) {
+      if (!el.querySelector('.sg-skeleton-line') && !LOADING_RE.test(text)) {
         el.classList.remove('sg-loading');
         delete el.dataset.sgLoading;
       }
       continue;
     }
-    if (!/^loading\b/i.test(text) || text.length > 60) continue;
+    if (!LOADING_RE.test(text) || text.length > 60) continue;
     if (el.querySelector('button, a, input')) continue;
-    el.dataset.sgLoading = '1';
+    if (el.getAttribute('role') === 'alert') continue;
+    const dedicated = el.role === 'status' && (el.id
+      || [...el.attributes].some((a) => a.name.startsWith('data-')));
+    el.dataset.sgLoading = dedicated ? 'dedicated' : '1';
     el.classList.add('sg-loading');
-    if (!el.hasAttribute('role')) el.setAttribute('role', 'status');
-    const sr = document.createElement('span');
-    sr.className = 'sr-only';
-    sr.textContent = text;
-    const lines = document.createElement('span');
-    lines.className = 'sg-skeleton sg-skeleton-inline';
-    lines.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 3; i += 1) {
-      const line = document.createElement('span');
-      line.className = 'sg-skeleton-line';
-      lines.append(line);
+    if (!dedicated) el.removeAttribute('role');
+    el.innerHTML = '<span class="sr-only"></span>'
+      + '<span class="sg-skeleton sg-skeleton-inline" aria-hidden="true">'
+      + '<span class="sg-skeleton-line"></span>'.repeat(3) + '</span>';
+    el.querySelector('.sr-only').textContent = text;
+    const region = el.closest(PANEL_SELECTOR) || el.closest('[role="region"]')
+      || el.parentElement;
+    if (region && !region.hasAttribute('aria-busy')) {
+      region.dataset.sgBusy = '1';
+      region.setAttribute('aria-busy', 'true');
     }
-    el.replaceChildren(sr, lines);
   }
+  reconcileLoading(root);
 }
-
 /** Bare raw-JSON dumps → Show details disclosure. */
 function fixRawJson(root) {
   for (const pre of root.querySelectorAll('pre')) {
