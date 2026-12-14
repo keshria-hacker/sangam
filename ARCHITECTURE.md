@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -3260,7 +3260,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3390,10 +3390,11 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-14 at Phase 18 close (milestone-verified: suite 6,794
-passed-equivalent / 0 genuine / 112 skipped of 6,906 collected,
-reconciled in sections, no single green full run claimed; smoke
-155 PASS, tabs 406 PASS; Phase 17 close was suite 6,728
+2026-12-14 at Phase 19 close (milestone-verified: suite 6,852
+passed-equivalent / 0 genuine / 112 skipped of 6,964 collected,
+reconciled in 24 sections + integration, no single green full run
+claimed; smoke 155 PASS, tabs 406 PASS; Phase 18 close was suite
+6,794 passed-equivalent of 6,906, Phase 17 close was suite 6,728
 passed-equivalent of 6,840, Phase 16 close was suite 6,642
 passed-equivalent of 6,754, Phase 15 close 6,601 of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
