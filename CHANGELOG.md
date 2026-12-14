@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 23 P23-PERF-STRESS — big files no longer stall checks (2026-12-14)
+
+- Checking a large generated JavaScript file for completeness,
+  listing its symbols, and scanning a long reply for robotic
+  rhythm were all quadratic — a 367 KB file took about 4.5 seconds
+  of CPU, and 2,000 nested functions (30 KB) over 4 seconds. All
+  now run in well under a tenth of that, with identical results
+  (fuzz-checked against the old code). A skill with a 20,000-item
+  validation checklist likewise checks instantly instead of
+  taking over 5 seconds.
+- Saving hive, council and cassette files no longer lets two
+  simultaneous saves overwrite each other's half-written
+  temporary file, and creating hive agents at the same time can
+  no longer silently lose one.
+- Cold start was re-profiled and honestly left as is: what
+  remains is distinct work, not repeats. Counts 729/4/0, local
+  only.
+
 ### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
 
 - A spreadsheet saved as OpenDocument (.ods) now keeps its charts

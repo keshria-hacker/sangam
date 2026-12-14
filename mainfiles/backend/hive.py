@@ -48,7 +48,9 @@ Routes (wired by the parent) call into it; tests drive it directly.
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -64,11 +66,27 @@ CLOSING_TIME_COMPLETE_SUBJECT = "COMPLETE"
 BREAKER_LEVELS = ["healthy", "steering", "constrained", "stopped"]
 
 
+# P23-PERF: registry read-modify-write (create/archive) is serialised
+# in-process — routes build a fresh Hive per request, so two
+# concurrent requests could each load, mutate and save, silently
+# losing the other's agent. One process-wide lock (hive registry
+# writes are rare); cross-process writers can still interleave,
+# recorded as a leftover.
+_REGISTRY_LOCK = threading.RLock()
+
+
 def _atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    # P23-PERF: unique tmp name — the fixed "<name>.tmp" let two
+    # concurrent writers to one file replace each other's
+    # half-written tmp (P22 leftover).
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
 
 
 def _new_id(prefix: str) -> str:
@@ -165,6 +183,11 @@ class Hive:
 
     def create_agent(self, agent_id: str, role: str, cwd: str = "",
                      session: str = "", identity: str = "") -> AgentRecord:
+        with _REGISTRY_LOCK:
+            return self._create_agent_locked(agent_id, role, cwd, session, identity)
+
+    def _create_agent_locked(self, agent_id: str, role: str, cwd: str = "",
+                             session: str = "", identity: str = "") -> AgentRecord:
         agent_id = (agent_id or "").strip()
         if not agent_id or "/" in agent_id or "\\" in agent_id or agent_id in (".", ".."):
             raise ValueError("agent_id must be a plain, non-empty name")
@@ -193,6 +216,10 @@ class Hive:
         return record
 
     def archive_agent(self, agent_id: str) -> AgentRecord:
+        with _REGISTRY_LOCK:
+            return self._archive_agent_locked(agent_id)
+
+    def _archive_agent_locked(self, agent_id: str) -> AgentRecord:
         registry = self.load_registry()
         record = registry.get(agent_id)
         if record is None:
