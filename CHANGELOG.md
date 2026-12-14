@@ -45,6 +45,19 @@
 - Shape: two lease columns on `automations`, Alembic 66
   (`p22auto1a2b3`); no new routes/tools/tables. Counts 729/4/0,
   local only.
+### Phase 22 P22-UI15 — slides and Create menus work by keyboard (2026-12-14)
+
+- Slide blocks are no longer mouse-only: Tab to a block, arrow
+  keys move it, Alt+arrows resize, Enter edits its words, and the
+  block tools appear on focus. Focus stays where you were when
+  slides move or re-render, a new block is focused ready to type,
+  and editing no longer selects (and risks wiping) all the words.
+- Create's New blank and Export menus now work like History:
+  arrows open and move, Escape closes back to the button, tabbing
+  away closes, and menus stay fully on a phone screen.
+- Verified: 4 new failing-first pins, 59 neighbour tests, modules
+  155/155, slop 0 FAIL, Chromium probe 15/15 (internal). Counts
+  729/4/0, local only.
 
 ### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
 

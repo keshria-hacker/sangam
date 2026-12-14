@@ -7049,3 +7049,25 @@ flagged untouched; local only, no push, not merged. Evidence:
 isolated new+P17–P21+behaviour+alembic 95 passed; deep-agent+
 P3-29+P3-72+P7-10+P18-plan 69 passed; ruff new files clean.
 Record: `docs/planning/phase22/P22-AUTO-AGENT.md`.
+
+## Phase 22 P22-UI15 (2026-12-14)
+
+Branch `phase22/ui`, base `807fb3b5`, not merged. UI round 15
+keyboard journeys inside tabs: slide canvas blocks were
+pointer-only (not focusable, double-click edit, 14px drag resize,
+tools unreachable by keyboard) — now Tab stops with plain names,
+focus selects, arrows move / Alt+arrows resize / Enter edits
+(poster pattern), focus restored across list/canvas re-renders
+(follows a moved slide, returns after keyboard edit finish, lands
+sensibly after delete, new block focused), edit cursor at end
+instead of select-all wiping words, 24px coarse resize handle.
+Create New/Export menus get the History menu pattern via one
+`wireMenuKeyboard` (arrows/Home/End/Escape/focus-leave close),
+New gains haspopup/expanded/menuitem, closeAllMenus resets every
+opener (Export expanded lied after click-away), menus capped +
+clamped on-screen at 360px (probe caught overflow both ways).
+New tests 4 failing-first; neighbours 59 passed (incl. first-load
+budget, funded by compacting new CSS); modules 155/155, slop
+0 FAIL/1 WARN, ruff clean; Chromium probe 15/15 (internal, none
+sent). Counts 729/4/0; i18n held; flagged untouched; local only,
+no push. Record: `docs/planning/phase22/P22-UI15.md`.

@@ -188,7 +188,71 @@ let docClickWired = false;
 function closeAllMenus() {
   document.querySelectorAll('.create-new-menu').forEach((menu) => {
     menu.classList.add('hidden');
-    menu.parentElement?.querySelector('#ceVersions')?.setAttribute('aria-expanded', 'false');
+    // P22-UI15: every opener, not only History — clicking elsewhere
+    // used to leave Export claiming aria-expanded="true" while shut.
+    menu.parentElement?.querySelector('[aria-expanded]')
+      ?.setAttribute('aria-expanded', 'false');
+  });
+}
+
+// P22-UI15: one menu keyboard pattern for Create (the History menu
+// already had it; New/Export claimed role=menu without it). Arrows
+// open and move, Home/End jump, Escape closes back to the button,
+// and tabbing away closes instead of leaving a menu floating open.
+// A menu anchored to a button that wrapped to the screen edge must
+// still land fully on screen (360px probe: right:0 from a left-edge
+// Export button pushed the menu off the left).
+function clampMenuToScreen(menu) {
+  menu.style.transform = '';
+  const rect = menu.getBoundingClientRect();
+  const shift = rect.left < 8 ? 8 - rect.left
+    : rect.right > window.innerWidth - 8
+      ? window.innerWidth - 8 - rect.right : 0;
+  if (shift) menu.style.transform = `translateX(${shift}px)`;
+}
+
+function wireMenuKeyboard(btn, menu, itemSelector) {
+  if (!btn || !menu) return;
+  const items = () => [...menu.querySelectorAll(itemSelector)]
+    .filter((el) => !el.disabled);
+  const isOpen = () => !menu.classList.contains('hidden');
+  const close = () => {
+    menu.classList.add('hidden');
+    btn.setAttribute('aria-expanded', 'false');
+  };
+  const open = (edge) => {
+    closeAllMenus();
+    menu.classList.remove('hidden');
+    btn.setAttribute('aria-expanded', 'true');
+    clampMenuToScreen(menu);
+    items().at(edge === 'ArrowUp' ? -1 : 0)?.focus();
+  };
+  btn.parentElement.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && isOpen()) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      btn.focus();
+    } else if (event.target === btn
+        && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      if (isOpen()) items().at(event.key === 'ArrowUp' ? -1 : 0)?.focus();
+      else open(event.key);
+    } else if (menu.contains(event.target)
+        && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      const list = items();
+      const index = list.indexOf(event.target);
+      if (index < 0) return;
+      event.preventDefault();
+      const step = event.key === 'ArrowUp' ? -1 : 1;
+      const next = event.key === 'Home' ? 0
+        : event.key === 'End' ? list.length - 1
+          : (index + step + list.length) % list.length;
+      list[next].focus();
+    }
+  });
+  btn.parentElement.addEventListener('focusout', (event) => {
+    if (isOpen() && !btn.parentElement.contains(event.relatedTarget)) close();
   });
 }
 
@@ -344,11 +408,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       <div class="create-hub">
         <div class="hub-header create-hub-header">
           <div class="create-new-wrap">
-            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus" aria-hidden="true"></i> New blank <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
-            <div class="create-new-menu hidden" id="createNewMenu" role="menu">
+            <button type="button" class="btn-primary btn-sm" id="createNewBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="createNewMenu"><i class="fa-solid fa-plus" aria-hidden="true"></i> New blank <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+            <div class="create-new-menu hidden" id="createNewMenu" role="menu" aria-label="New blank">
               <div class="settings-hint create-new-menu-head">Blank — start empty. Templates below are pre-filled starters.</div>
               ${Object.entries(TYPE_META).filter(([k]) => k !== 'poster').map(([k, m]) => `
-                <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}" aria-hidden="true"></i> ${m.label}</button>`).join('')}
+                <button type="button" role="menuitem" data-newtype="${k}"><i class="fa-solid ${m.icon}" aria-hidden="true"></i> ${m.label}</button>`).join('')}
             </div>
           </div>
         </div>
@@ -378,12 +442,18 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       e.stopPropagation();
       const wasHidden = menu.classList.contains('hidden');
       closeAllMenus();
-      if (wasHidden) menu.classList.remove('hidden');
+      if (wasHidden) {
+        menu.classList.remove('hidden');
+        btn.setAttribute('aria-expanded', 'true');
+        clampMenuToScreen(menu);
+      }
     });
+    wireMenuKeyboard(btn, menu, '[data-newtype]');
     menu.querySelectorAll('[data-newtype]').forEach((b) => {
       b.addEventListener('click', async (e) => {
         e.stopPropagation();
         menu.classList.add('hidden');
+        btn.setAttribute('aria-expanded', 'false');
         await createArtifact(b.dataset.newtype, '', '');
       });
     });
@@ -571,7 +641,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
           ${a.type === 'html' ? '<button type="button" class="btn-secondary btn-sm" id="ceRenderCheck"><i class="fa-solid fa-eye" aria-hidden="true"></i> Render check</button>' : ''}
           <div class="create-ver-wrap">
-            <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-expanded="false" aria-haspopup="menu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
+            <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-expanded="false" aria-haspopup="menu" aria-controls="ceExportMenu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
             <div class="create-new-menu hidden" id="ceExportMenu" role="menu" aria-label="Export as">
               ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['odt','OpenDocument text (.odt)'],['ods','OpenDocument sheet (.ods)'],['odp','OpenDocument slides (.odp)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
             </div>
@@ -666,8 +736,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       e.stopPropagation();
       const wasHidden = exportMenu.classList.contains('hidden');
       closeAllMenus();
-      if (wasHidden) { exportMenu.classList.remove('hidden'); exportBtn.setAttribute('aria-expanded', 'true'); }
+      if (wasHidden) { exportMenu.classList.remove('hidden'); exportBtn.setAttribute('aria-expanded', 'true'); clampMenuToScreen(exportMenu); }
     });
+    wireMenuKeyboard(exportBtn, exportMenu, '[data-export]');
     exportMenu?.querySelectorAll('[data-export]').forEach((b) => {
       b.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -1134,6 +1205,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       menu.innerHTML = '<span class="settings-hint" role="status" style="padding:var(--space-4)">Loading versions…</span>';
       menu.classList.remove('hidden');
       btn.setAttribute('aria-expanded', 'true');
+      clampMenuToScreen(menu);
       try {
         const data = await (await apiFetch(`/artifacts/${documentState.id}/versions`)).json();
         if (request !== listRequest || editing !== documentState || !btn.isConnected || !isOpen()) return;
@@ -1184,6 +1256,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       event.stopPropagation();
       if (isOpen()) close();
       else void open();
+    });
+    btn.parentElement.addEventListener('focusout', (event) => {
+      if (isOpen() && !btn.parentElement.contains(event.relatedTarget)) close();
     });
     btn.parentElement.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && isOpen()) {

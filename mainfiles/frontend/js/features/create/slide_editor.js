@@ -221,7 +221,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       <div class="slide-workspace">
         <ol class="slide-list" aria-label="Slides — drag to reorder"></ol>
         <div class="slide-stage">
-          <div class="slide-canvas" aria-label="Slide canvas. Drag blocks to move them; double-click text to type."></div>
+          <div class="slide-canvas" aria-label="Slide canvas. Drag blocks to move them, or Tab to a block: arrow keys move it, Enter edits its words."></div>
           <p class="settings-hint slide-count" role="status"></p>
           <label class="slide-notes-label">Speaker notes
             <textarea class="slide-notes" rows="3" placeholder="Notes only you see while presenting…" ${readOnly ? 'readonly' : ''}></textarea>
@@ -245,10 +245,33 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
   const selected = () => slide().blocks.find((b) => b.id === selectedId) || null;
   const emit = () => onChange(JSON.stringify(deck));
 
+  // P22-UI15: re-rendering must not drop keyboard focus to the page
+  // top. Remember which slide/block held focus and put it back.
+  function restoreListFocus(before) {
+    if (!before) return;
+    const thumb = listEl.querySelector(`[data-slide-id="${before.slideId}"]`);
+    if (!thumb) return;
+    const move = before.move
+      ? thumb.querySelector(`[data-move="${before.move}"]:not([disabled])`) : null;
+    (move || thumb).focus({ preventScroll: true });
+  }
+  function restoreCanvasFocus(blockId) {
+    if (!blockId) return;
+    canvasEl.querySelector(`[data-block="${blockId}"]`)
+      ?.focus({ preventScroll: true });
+  }
+  let refocusBlock = null;
+  let focusAfterDelete = null;
+
   function renderList() {
+    const active = document.activeElement;
+    const thumbEl = active?.closest?.('.slide-thumb');
+    const before = thumbEl && listEl.contains(thumbEl)
+      ? { slideId: thumbEl.dataset.slideId,
+          move: active.dataset?.move || null } : null;
     listEl.innerHTML = deck.slides.map((s, i) => `
       <li class="slide-thumb${i === current ? ' selected' : ''}" draggable="${readOnly ? 'false' : 'true'}"
-          data-index="${i}" tabindex="0" aria-label="Slide ${i + 1}${i === current ? ', current' : ''}. Drag to reorder, or use the arrow buttons.">
+          data-index="${i}" data-slide-id="${s.id}" tabindex="0" aria-current="${i === current}" aria-label="Slide ${i + 1}${i === current ? ', current' : ''}. Drag to reorder, or use the arrow buttons.">
         <span class="slide-thumb-num">${i + 1}</span>
         <span class="slide-thumb-stage" style="background:${theme().bg}">${slideHtml(s, theme())}</span>
         <span class="slide-thumb-move">
@@ -280,6 +303,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         moveSlide(Number(e.dataTransfer.getData('text/plain')), i);
       });
     });
+    restoreListFocus(before);
   }
 
   function moveSlide(from, to) {
@@ -291,18 +315,101 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     render(); emit();
   }
 
+  function blockLabel(block) {
+    const kind = block.kind === 'text' ? 'Text block'
+      : block.kind === 'image' ? `Picture${block.alt ? `: ${block.alt}` : ''}`
+        : block.kind === 'table' ? 'Table' : 'Shape';
+    const words = block.kind === 'text' && block.text
+      ? `: ${block.text.replace(/\s+/g, ' ').slice(0, 60)}` : '';
+    const edit = ['text', 'table'].includes(block.kind) ? ', Enter edits' : '';
+    return `${kind}${words}. Arrow keys move, Alt+arrow keys resize${edit}.`;
+  }
+
   function renderCanvas() {
+    const active = document.activeElement;
+    const focusedBlockId = active?.dataset?.block && canvasEl.contains(active)
+      ? active.dataset.block : null;
     canvasEl.style.setProperty('background', theme().bg);
     canvasEl.innerHTML = slideHtml(slide(), theme())
       + (selected() && !readOnly
-        ? `<div class="slide-resize" data-resize aria-label="Drag to resize"></div>` : '');
+        ? `<div class="slide-resize" data-resize aria-hidden="true" title="Drag to resize, or Alt+arrow keys on the block"></div>` : '');
     canvasEl.querySelectorAll('[data-block]').forEach((el) => {
       const block = slide().blocks.find((b) => b.id === el.dataset.block);
       if (!block) return;
       if (block.id === selectedId) el.classList.add('selected');
       el.addEventListener('pointerdown', (e) => startDrag(e, block, el));
       el.addEventListener('dblclick', () => editText(block, el));
+      if (readOnly) return;
+      // P22-UI15: blocks were pointer-only. Now each is a Tab stop:
+      // focus selects it (tools appear), arrows move, Alt+arrows
+      // resize, Enter/F2 edits words — the poster canvas pattern.
+      el.tabIndex = 0;
+      el.setAttribute('role', 'group');
+      el.setAttribute('aria-label', blockLabel(block));
+      if (block.id === selectedId) el.setAttribute('aria-current', 'true');
+      el.addEventListener('focus', () => {
+        if (selectedId === block.id) return;
+        selectedId = block.id;
+        canvasEl.querySelectorAll('[data-block]').forEach((other) => {
+          other.classList.toggle('selected', other === el);
+          if (other === el) other.setAttribute('aria-current', 'true');
+          else other.removeAttribute('aria-current');
+        });
+        const handle = canvasEl.querySelector('[data-resize]');
+        if (handle) {
+          handle.style.setProperty('left', `${block.x + block.w}%`);
+          handle.style.setProperty('top', `${block.y + block.h}%`);
+        }
+        renderBlockTools();
+      });
+      el.addEventListener('keydown', (event) => {
+        if (event.target.closest('textarea')) return;
+        const step = event.shiftKey ? 5 : 1;
+        const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0],
+          ArrowUp: [0, -step], ArrowDown: [0, step] };
+        if (moves[event.key]) {
+          event.preventDefault();
+          const [dx, dy] = moves[event.key];
+          if (event.altKey) {
+            block.w = clamp(block.w + dx, 3, 100 - block.x);
+            block.h = clamp(block.h + dy, 2, 100 - block.y);
+            el.style.setProperty('width', `${block.w}%`);
+            el.style.setProperty('height', `${block.h}%`);
+          } else {
+            block.x = clamp(block.x + dx, 0, 100 - block.w);
+            block.y = clamp(block.y + dy, 0, 100 - block.h);
+            el.style.setProperty('left', `${block.x}%`);
+            el.style.setProperty('top', `${block.y}%`);
+          }
+          const handle = canvasEl.querySelector('[data-resize]');
+          if (handle) {
+            handle.style.setProperty('left', `${block.x + block.w}%`);
+            handle.style.setProperty('top', `${block.y + block.h}%`);
+          }
+          emit();
+        } else if (['Enter', 'F2'].includes(event.key)
+            && ['text', 'table'].includes(block.kind)) {
+          event.preventDefault();
+          editText(block, el);
+        } else if (event.key === 'Escape') {
+          selectedId = null;
+          el.classList.remove('selected');
+          el.removeAttribute('aria-current');
+          renderBlockTools();
+        }
+      });
     });
+    restoreCanvasFocus(refocusBlock || focusedBlockId);
+    refocusBlock = null;
+    if (focusAfterDelete) {
+      const where = focusAfterDelete;
+      focusAfterDelete = null;
+      const next = where === 'slide'
+        ? listEl.querySelector('.slide-thumb.selected')
+        : canvasEl.querySelector('[data-block]')
+          || listEl.querySelector('.slide-thumb.selected');
+      next?.focus({ preventScroll: true });
+    }
     const handle = canvasEl.querySelector('[data-resize]');
     if (handle && selected()) {
       const b = selected();
@@ -312,7 +419,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     }
     notesEl.value = slide().notes || '';
     countEl.textContent = `Slide ${current + 1} of ${deck.slides.length}`
-      + (readOnly ? ' — read-only version' : ' — drag blocks to move, double-click text to type');
+      + (readOnly ? ' — read-only version' : ' — drag blocks, or Tab to one and use arrow keys');
     applyLayout.value = slide().layout || 'blank';
     renderBlockTools();
   }
@@ -414,6 +521,11 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         render(); emit();
       });
       area.addEventListener('pointerdown', (e) => e.stopPropagation());
+      area.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+          e.preventDefault(); refocusBlock = block.id; area.blur();
+        }
+      });
       return;
     }
     if (block.kind !== 'text') return;
@@ -423,10 +535,18 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     area.value = block.text || '';
     area.setAttribute('aria-label', 'Edit text');
     el.replaceChildren(area);
-    area.focus(); area.select();
+    area.focus();
+    // Cursor at the end, not select-all: the first keystroke must
+    // never wipe the words that were already there.
+    area.setSelectionRange(area.value.length, area.value.length);
     area.addEventListener('input', () => { block.text = area.value; emit(); });
     area.addEventListener('blur', () => { render(); emit(); });
     area.addEventListener('pointerdown', (e) => e.stopPropagation());
+    area.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+        e.preventDefault(); refocusBlock = block.id; area.blur();
+      }
+    });
   }
 
   canvasEl.addEventListener('pointerdown', (e) => {
@@ -463,6 +583,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           showToast({ type: 'info', title: 'A presentation needs at least one slide' });
           return;
         }
+        focusAfterDelete = 'slide';
         deck.slides.splice(current, 1);
         current = clamp(current, 0, deck.slides.length - 1);
         selectedId = null;
@@ -488,6 +609,11 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         return;
       }
       render(); emit();
+      // A block you just added is where your hands go next: focus it
+      // so Enter edits it and arrows place it, no hunting by Tab.
+      if (['add-text', 'add-shape', 'add-table'].includes(act)) {
+        restoreCanvasFocus(selectedId);
+      }
     });
   });
 
@@ -582,6 +708,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       } else if (act === 'delete') {
         slide().blocks = slide().blocks.filter((b) => b.id !== block.id);
         selectedId = null;
+        focusAfterDelete = 'block';
       }
       render(); emit();
     });
