@@ -6914,3 +6914,24 @@ only, no push, not merged. Evidence: isolated new+P17–P20+
 deep-agent+batch10 112 passed; behaviour clusters+P3-3+P3-11+
 P3-72+P7-10+P3-29+P18-plan 229 passed; ruff new files clean.
 Record: `docs/planning/phase21/P21-AUTO-AGENT.md`.
+## Phase 21 P21-UI14 (2026-12-14)
+
+Branch `phase21/ui14`, base `fd52bdd6`, not merged. UI round 14
++ loading placeholder semantics: one pattern in `surface.js`
+(skeleton aria-hidden, placeholder not a live region, region
+aria-busy reconciled, one delayed 700ms coalesced polite
+summary per surface, dedicated id/data status lines keep
+role=status uncounted, coverage widened to .loading/.cmp-muted)
+replacing both the ~87 no-semantics placeholders and the
+per-placeholder role=status pile-up; loading-only selects
+authored disabled+aria-busy in lazy modules (delegate, hub
+model, poster list, image style). Hunt fixes: workflow Connect
+port keyboard-dead (node role=group + aria-current, port keys
+reach port, Shift+Enter multi-select), last 3 hard-coded
+smooth-scrolls respect reduced motion, delegate submit without
+agent/task says so. New tests 5 failing-first; neighbours 62
+passed (incl. first-load budget 454,891 B gz <455,000, funded
+by compacting surface.js); modules 155/155, slop 0 FAIL/1
+WARN, ruff clean; Chromium probe 13/13 (internal, none sent).
+Counts 729/4/0; i18n held; flagged untouched; local only, no
+push. Record: `docs/planning/phase21/P21-UI14.md`.

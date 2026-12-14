@@ -60,6 +60,22 @@
 - Verified: new suite 9 passed (8 failed before the fix);
   isolated neighbours 112 + 229 passed. Counts 729/4/0,
   local only.
+### Phase 21 P21-UI14 — UI round 14, calm loading announcements (2026-12-14)
+
+- Loading placeholders now share one calm pattern everywhere:
+  skeleton lines for the eyes, the panel marked busy, and a
+  single quiet "Loading…" for screen readers only if the wait
+  is real — no pile of announcements when many sections load
+  together, and fast loads stay silent. Selects that are still
+  loading are properly disabled until their choices arrive.
+- The workflow canvas "Connect" port works from the keyboard
+  (it was swallowed by the node), selected nodes say so, and
+  Shift+Enter multi-selects. Smooth scrolling now respects
+  reduced-motion everywhere, and delegating without an agent
+  says what to do instead of doing nothing.
+- Verified: 62 targeted tests passed, frontend modules
+  155/155, design-slop 0 FAIL, Chromium probe 13/13, first
+  load 454,891 B gz. Counts 729/4/0, local only.
 
 ### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
 

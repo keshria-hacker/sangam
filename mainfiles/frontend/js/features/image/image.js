@@ -291,7 +291,7 @@ export async function renderImageTab(bodyEl) {
           <p id="studioHostedStatus" class="settings-hint" role="status"></p>
         </div>
         <div class="image-gen-row">
-          <select id="studioStyle" class="provider-key-input" aria-label="Style"><option value="none">Loading styles…</option></select>
+          <select id="studioStyle" class="provider-key-input" aria-label="Style" disabled aria-busy="true"><option value="none">Loading styles…</option></select>
           <select id="studioSize" class="provider-key-input" aria-label="Size">
             <option value="1024x1024">Square 1024</option>
             <option value="1792x1024">Wide 1792×1024</option>
@@ -517,6 +517,8 @@ export async function renderImageTab(bodyEl) {
       const previousStyle = styleEl.value;
       styleEl.replaceChildren(...(styles.length ? styles.map((style) => new Option(style.name, style.id))
         : [new Option('No style', 'none')]));
+      styleEl.disabled = false;
+      styleEl.removeAttribute('aria-busy');
       if (Array.from(styleEl.options).some((choice) => choice.value === previousStyle)) styleEl.value = previousStyle;
       if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
       updateDraft();
@@ -524,6 +526,8 @@ export async function renderImageTab(bodyEl) {
     } catch (error) {
       const previousStyle = styleEl.value;
       styleEl.replaceChildren(new Option('No style', 'none'));
+      styleEl.disabled = false;
+      styleEl.removeAttribute('aria-busy');
       if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
       updateDraft();
       availability.textContent = error instanceof ApiError && error.status === 404

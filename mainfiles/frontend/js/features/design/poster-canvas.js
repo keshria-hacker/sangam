@@ -265,7 +265,7 @@ export async function renderPosterSection(bodyEl) {
       </div>
       <div class="poster-open-row">
         <label class="poster-field">Open a saved poster
-          <select class="provider-key-input" data-poster-open-list aria-label="Saved posters">
+          <select class="provider-key-input" data-poster-open-list aria-label="Saved posters" disabled aria-busy="true">
             <option value="">Loading…</option>
           </select>
         </label>
@@ -1246,12 +1246,15 @@ export async function renderPosterSection(bodyEl) {
       select.innerHTML = posters.length
         ? posters.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`).join('')
         : '<option value="">No saved posters yet</option>';
+      select.disabled = !posters.length;
+      select.removeAttribute('aria-busy');
       if (artifactId) select.value = artifactId;
       const openBtn = $('[data-poster-open]');
       if (openBtn) openBtn.disabled = !posters.length;
     } catch {
       if (bodyEl.isConnected) {
         select.innerHTML = '<option value="">Saved posters unavailable</option>';
+        select.removeAttribute('aria-busy');
         const openBtn = $('[data-poster-open]');
         if (openBtn) openBtn.disabled = true;
       }
