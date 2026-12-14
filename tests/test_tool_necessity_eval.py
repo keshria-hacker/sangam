@@ -36,12 +36,12 @@ def test_eval_clears_all_thresholds():
 
 
 def test_eval_covers_the_whole_set():
-    assert len(EVAL_CASES) == 58
+    assert len(EVAL_CASES) == 94  # 58 + P9-AGENT-LIVE x20 + P10-AGENT x16
     result = evaluate_tool_necessity()
-    assert result["need_total"] == 58
+    assert result["need_total"] == 94
     # 5 code/artifact cases measure need only (selection N/A by design).
-    assert result["selection_total"] == 53
-    assert len(result["rows"]) == 58
+    assert result["selection_total"] == 89  # 53 + 20 + 16 feature cases
+    assert len(result["rows"]) == 94
 
 
 def test_no_tool_slice_offers_nothing():
@@ -121,22 +121,49 @@ def test_builtin_tool_names_match_the_registered_builtins():
     tests may extend with custom tools)."""
     from backend.capability_orchestration import BUILTIN_TOOL_NAMES
     from backend.tools.builtin import (
+        ask_user_tool,
+        calendar_create_event_tool,
+        calendar_delete_event_tool,
+        calendar_list_events_tool,
+        calendar_update_event_tool,
         code_map_tool,
+        diary_write_tool,
         edit_file_tool,
+        email_create_draft_tool,
+        email_list_messages_tool,
+        email_read_message_tool,
         execute_code_tool,
         generate_image_tool,
+        git_commit_tool,
+        git_diff_tool,
+        git_log_tool,
+        git_status_tool,
         list_files_tool,
+        programmatic_tools_tool,
         read_file_tool,
+        render_motion_scene_tool,
         run_bash_tool,
+        wait_timer_tool,
         web_search_tool,
         write_file_tool,
     )
     from backend.tools.calculator import arithmetic_tool
     from backend.tools.charts import bar_chart_tool, line_chart_tool
+    from backend.tools.feature_tools import FEATURE_TOOLS
 
     assert {t.name for t in (
         web_search_tool, arithmetic_tool, bar_chart_tool, line_chart_tool,
         read_file_tool, list_files_tool, execute_code_tool,
-        generate_image_tool, write_file_tool, edit_file_tool,
-        run_bash_tool, code_map_tool,
+        generate_image_tool, render_motion_scene_tool, write_file_tool,
+        edit_file_tool, run_bash_tool, code_map_tool,
+        # P7-8 calendar, P7-9 email, P7-10 programmatic (21)
+        calendar_list_events_tool, calendar_create_event_tool,
+        calendar_update_event_tool, calendar_delete_event_tool,
+        email_list_messages_tool, email_read_message_tool,
+        email_create_draft_tool, programmatic_tools_tool,
+        # P8-CODE-1 git x4 + P8-AGENT-2 x3 (28)
+        git_status_tool, git_diff_tool, git_log_tool, git_commit_tool,
+        ask_user_tool, wait_timer_tool, diary_write_tool,
+        # P9-AGENT-LIVE feature tools x20 (48 total)
+        *FEATURE_TOOLS,
     )} == set(BUILTIN_TOOL_NAMES)

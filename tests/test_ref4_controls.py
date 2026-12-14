@@ -204,7 +204,7 @@ def live_app(tmp_path_factory):
         "providers.fetch_ollama_models = AsyncMock(return_value=[]); "
         "model_discovery._ollama_reachable = AsyncMock(return_value=False); "
         "from backend.api_routes import chat_stream_routes; "
-        "chat_stream_routes.recall = AsyncMock(return_value=[]); "
+        "chat_stream_routes.recall_with_status = AsyncMock(return_value=([], {})); "
         "chat_stream_routes.extract_from_turn_background = lambda *a, **k: None; "
         "chat_stream_routes.extract_from_turn_llm_background = lambda *a, **k: None; "
         f"import uvicorn; uvicorn.run('backend.main:app', host='127.0.0.1', port={backend_port})"
@@ -268,6 +268,15 @@ def page(live_app):
             f"{json.dumps(live_app['backend_url'] + '/api')});")
         pg = context.new_page()
         pg.goto(live_app["frontend_url"], wait_until="domcontentloaded", timeout=60000)
+        # P9-FLOW: first screen is pure welcome; Begin reveals sign-in.
+        # Wait for the auth stage to render (welcome or sign-in)
+        # before deciding — checking is_visible() right after goto
+        # races the welcome panel's first paint.
+        pg.locator("#authBegin, #authUsername").first.wait_for(
+            state="visible", timeout=30000)
+        begin = pg.locator("#authBegin")
+        if begin.count() and begin.first.is_visible():
+            begin.first.click()
         pg.locator("#authUsername").fill(username)
         pg.locator("#authPassword").fill(password)
         pg.locator("#authSubmit").click()
@@ -318,8 +327,9 @@ def _toast_text(pg):
 # ------------------------------------------------------------------ D-REF-13
 
 
-def test_theme_toggle_cycles_all_four_with_toast(page):
-    """D-REF-13: Dark -> Light -> System -> High contrast, toast each time.
+def test_theme_toggle_cycles_all_five_with_toast(page):
+    """D-REF-13: Dark -> Light -> System -> High contrast -> OLED black
+    (P7-11b added OLED to the cycle), toast each time.
 
     D-SB-2: the sidebar-footer toggle is gone, so the cycle is driven
     through its surviving path — the Ctrl+Shift+T shortcut (same
@@ -329,7 +339,8 @@ def test_theme_toggle_cycles_all_four_with_toast(page):
     _set_setting(page, "theme", "dark")
     page.wait_for_timeout(1200)
     for expected, label in (("light", "Theme: Light"), ("system", "Theme: System"),
-                            ("contrast", "Theme: High contrast"), ("dark", "Theme: Dark")):
+                            ("contrast", "Theme: High contrast"),
+                            ("oled", "Theme: OLED black"), ("dark", "Theme: Dark")):
         page.keyboard.press("Control+Shift+T")
         page.wait_for_timeout(300)
         assert _get_setting(page, "theme") == expected
@@ -353,14 +364,14 @@ def test_theme_toggle_preserves_system_and_high_contrast(page):
     assert _get_setting(page, "theme") == "contrast"
     page.keyboard.press("Control+Shift+T")
     page.wait_for_timeout(300)
-    assert _get_setting(page, "theme") == "dark"
+    assert _get_setting(page, "theme") == "oled"  # P7-11b cycle member
     _set_setting(page, "theme", "contrast")
     page.wait_for_timeout(1200)
     assert page.evaluate(
         "document.documentElement.hasAttribute('data-high-contrast')") is True
     page.keyboard.press("Control+Shift+T")
     page.wait_for_timeout(300)
-    assert _get_setting(page, "theme") == "dark"
+    assert _get_setting(page, "theme") == "oled"
 
 
 # ------------------------------------------------------------------ D-REF-12
@@ -424,15 +435,15 @@ def test_library_capability_rows_are_read_only(page):
     """D-REF-14: capability rows have no toggle; flag-backed rows show
     the enforced On/Off state plus a link to Settings -> Features."""
     _open_library_extensions(page, kind="capability")
-    rows = page.locator(".lib-row")
+    rows = page.locator(".sg-card")  # P7-UI-2 card grid
     assert rows.count() == 7
-    assert page.locator(".lib-row input[data-toggle-ext]").count() == 0
-    voice = page.locator(".lib-row", has_text="capability:voice")
+    assert page.locator(".sg-card input[data-toggle-ext]").count() == 0
+    voice = page.locator(".sg-card", has_text="capability:voice")
     assert voice.locator("[data-capability-flag='voice']").text_content() == "On"
     assert voice.locator("[data-lib-features-link]").count() == 1
     assert voice.locator("[data-lib-features-link]").text_content() == \
-        "Managed in Settings → Features"
-    memory = page.locator(".lib-row", has_text="capability:memory")
+        "Settings → Features"
+    memory = page.locator(".sg-card", has_text="capability:memory")
     assert "Always on" in memory.text_content()
     assert "Not toggleable" in memory.text_content()
     assert memory.locator("[data-lib-features-link]").count() == 0
@@ -442,17 +453,22 @@ def test_library_capability_rows_are_read_only(page):
     assert page.locator(".sp-section-title", has_text="Features").count() >= 1
     assert page.locator("[data-feature='voice']").count() == 1
     # Toggling Voice in Features is reflected back in Library.
-    page.locator("[data-feature='voice']").click()
+    # The toggle is a label.switch wrapping the checkbox (a real user
+    # clicks the switch; clicking the input directly is intercepted by
+    # the label). Assert the checkbox state, not aria-pressed — that
+    # attribute belonged to the button-era toggle and is gone with the
+    # switch markup.
+    page.locator(".sp-setting-row", has_text="Voice").locator("label.switch").click()
     page.wait_for_timeout(800)
-    assert page.locator("[data-feature='voice']").get_attribute("aria-pressed") == "false"
+    assert page.locator("[data-feature='voice']").is_checked() is False
     _open_library_extensions(page, kind="capability")
-    voice = page.locator(".lib-row", has_text="capability:voice")
+    voice = page.locator(".sg-card", has_text="capability:voice")
     assert voice.locator("[data-capability-flag='voice']").text_content() == "Off"
     # Restore Voice so later tests in this module see the default flags.
     _open_settings(page, "agents")
-    page.locator("[data-feature='voice']").click()
+    page.locator(".sp-setting-row", has_text="Voice").locator("label.switch").click()
     page.wait_for_timeout(800)
-    assert page.locator("[data-feature='voice']").get_attribute("aria-pressed") == "true"
+    assert page.locator("[data-feature='voice']").is_checked() is True
 
 
 # ------------------------------------------------------------------ D-REF-15
@@ -469,6 +485,9 @@ def test_friendly_editor_only_rows_are_gone(page):
     assert page.locator(".sp-setting-row[data-key='customThemeTokens']").count() == 0
     _open_settings(page, "models")
     assert page.locator(".sp-setting-row[data-key='routingCostCapUsd']").count() == 0
+    # P7-UI-2 grouped settings: routing keys live in the Routing group.
+    page.locator("[data-settings-group='routing']").click()
+    page.wait_for_timeout(600)
     details = page.locator("details.advanced-section")
     assert details.count() == 1
     assert "Advanced: edit as JSON" in details.locator("summary").text_content()

@@ -223,6 +223,33 @@ def test_log_filter_redacts_arbitrary_logger_calls():
         logger.filters = []
 
 
+def test_log_filter_redacts_secret_in_message_string():
+    """P3-47 (mutation-driven): the pre-existing filter test only ever
+    put secrets in ``record.args`` (``%s`` form), so a mutant that
+    stopped redacting ``record.msg`` itself survived (log-redaction-m1).
+    A secret interpolated straight into the message string must be
+    redacted too — that is the msg branch's whole job."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger = logging.getLogger("sangam.p1_security_test_msg")
+    logger.handlers = [handler]
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    logger.addFilter(RedactingFilter())
+    try:
+        secret = FAKE_SECRETS["github"]
+        logger.warning(f"call failed, key was {secret}")
+        logger.error("plain message, no args, token " + FAKE_SECRETS["openai"])
+        out = stream.getvalue()
+        assert secret not in out and FAKE_SECRETS["openai"] not in out
+        assert "REDACTED" in out
+        assert "call failed, key was" in out  # the message itself survives
+    finally:
+        logger.handlers = []
+        logger.filters = []
+
+
 def test_log_filter_install_is_idempotent_and_global():
     """D-S2: installing twice adds one filter; main.py installs it at import."""
     install_redacting_filter()

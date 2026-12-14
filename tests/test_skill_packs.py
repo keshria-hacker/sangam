@@ -47,6 +47,12 @@ def test_list_packs_finds_bundled_packs(pack_state_tmp):
     assert set(packs["science-essentials"].skills) == {
         "literature-review", "data-analysis", "citation-hygiene",
         "science-lit-review", "citation-verify",
+        # P3-22: science-essentials extension (10 new skills).
+        "statistical-analysis", "network-analysis", "publication-figures",
+        "large-scale-processing", "exploratory-data-analysis",
+        "hypothesis-generation", "scientific-brainstorming",
+        "evidence-traceable-writing", "citation-management",
+        "scientific-document-processing",
     }
     assert packs["agent-loop"].skills == ["tool-discipline"]
     assert all(p.enabled is False for p in packs.values())

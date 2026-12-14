@@ -8,8 +8,6 @@ import importlib.util
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1]
 CSS = ROOT / "mainfiles/frontend/css/style.css"
 JS = ROOT / "mainfiles/frontend/js"
@@ -172,10 +170,15 @@ def test_r37b_security_forms_stacked():
 
 
 def test_r08_workflow_intro_short():
-    """D-POL-17 (R-08): the 16-node spec dump lives in the disclosure now."""
+    """D-POL-17 (R-08): no node spec dump in the intro.
+
+    P9-AUTO replaced the disclosure dump with a plain-language intro
+    (steps palette named in words); the dump must not come back.
+    """
     text = _read("mainfiles/frontend/js/features/workflows/workflows.js")
-    assert "Typed DAG nodes (16)" not in text
-    assert "Nodes (16):" in text
+    assert "Typed DAG nodes" not in text
+    assert "Nodes (17):" not in text
+    assert "Build automations step by step" in text
 
 
 def test_r09_diagram_descriptions_on_hover():
@@ -193,17 +196,25 @@ def test_r21_design_examples_and_preview_state():
 
 
 def test_r53_media_recent_jobs():
-    """D-POL-2 (R-53): the Create sub-tab shows recent jobs; the top hint
-    no longer sends the reader in a circle."""
+    """D-POL-2 (R-53), P7-UI-2: jobs collect in the Media lane gallery
+    on the same surface; no circular hint."""
     text = _read("mainfiles/frontend/js/features/media/media.js")
-    assert "mjRecentList" in text
+    assert "data-mj-gallery" in text
     assert "create it in the Create tab" not in text
 
 
 def test_r41_settings_sidebar_scroll_cue():
-    """D-POL-7 (R-41): the Settings category list has a fade + thin scrollbar."""
+    """D-POL-7 (R-41), completed by D-P4-A3-5 (F-P2-15): the Settings
+    category list fades on the scrolled edge only, driven by scroll
+    state — the static 20px fade never signalled anything once the
+    list was scrolled a full item."""
     text = CSS.read_text()
-    assert "mask-image:linear-gradient(180deg, transparent, black 20px" in text
+    assert '.sp-cats[data-overflow-top="1"]{mask-image:linear-gradient(180deg, transparent, black 24px, black 100%);}' in text
+    assert '.sp-cats[data-overflow-bottom="1"]{mask-image:linear-gradient(180deg, black, black calc(100% - 24px), transparent);}' in text
+    assert "scrollbar-width:thin" in text
+    settings = _read("mainfiles/frontend/js/features/settings/settings_page.js")
+    assert "syncCatsOverflow" in settings
+    assert "dataset.overflowTop" in settings
 
 
 def test_r44_new_chat_in_open_drawer():
@@ -211,9 +222,14 @@ def test_r44_new_chat_in_open_drawer():
     assert ".sidebar:not(.mobile-open) .new-chat-btn{display:none;}" in CSS.read_text()
 
 
-def test_r45_mobile_composer_one_row():
-    """D-POL-2 (R-45): mobile composer controls are one scrollable row."""
-    assert ".composer-controls{flex-wrap:nowrap; overflow-x:auto;" in CSS.read_text()
+def test_r45_mobile_composer_wraps():
+    """D-P4-A1-4 (supersedes D-POL-2, R-45/F-P1-15): the mobile composer
+    footer wraps instead of scrolling — the one-row horizontal scroller
+    hid Tune / Runs / the token counter behind an invisible scroll at
+    390px. The old nowrap rule must be gone."""
+    css = CSS.read_text()
+    assert ".composer-controls{flex-wrap:wrap; overflow-x:visible;}" in css
+    assert ".composer-controls{flex-wrap:nowrap; overflow-x:auto;" not in css
 
 
 def test_r56_changelog_available_flag():

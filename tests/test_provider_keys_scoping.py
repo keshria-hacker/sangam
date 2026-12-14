@@ -448,7 +448,8 @@ def test_oauth_callback_stores_user_and_disconnect_is_scoped(client, monkeypatch
     state = r.json()["state"]
     r = client.get(f"/api/connectors/github/callback?code=fake-code&state={state}")
     assert r.status_code == 200, r.text
-    assert r.json() == {"connected": True, "connector": "github"}
+    # P4-B1 (P1-5): the callback now reports tools_registered.
+    assert r.json() == {"connected": True, "connector": "github", "tools_registered": True}
     assert _key_rows("oauth:github") == [("oauth:github", _user_id("alice"))]
 
     r = client.get("/api/connectors", headers=alice)
@@ -506,9 +507,10 @@ def test_inventory_counts_owned_keys_known_and_legacy_unknown(tmp_path):
 
 
 def test_startup_pk_rebuild_upgrades_old_single_column_table(tmp_path):
-    """An existing DB with the old single-column PK gains the composite
-    PK on startup (``init_db``), so a second account can store a key
-    for the same provider. Rows copy verbatim."""
+    """An existing DB with the old single-column PK gains the P7-5
+    pool shape on startup (``init_db``), so a second account — and a
+    second key for the same account — can store a key for the same
+    provider. Rows copy verbatim."""
     from backend.database import _rebuild_provider_keys_pk
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
@@ -526,15 +528,22 @@ def test_startup_pk_rebuild_upgrades_old_single_column_table(tmp_path):
             await conn.execute(text(
                 "INSERT INTO provider_keys VALUES ('openai', x'00', NULL)"))
             await _rebuild_provider_keys_pk(conn)
-            # Two owners for the same provider, plus a legacy row.
-            await conn.execute(text(
-                "INSERT INTO provider_keys VALUES ('openai', 'aaaaaaaaaaaa', x'01', NULL)"))
-            await conn.execute(text(
-                "INSERT INTO provider_keys VALUES ('openai', 'bbbbbbbbbbbb', x'02', NULL)"))
+            # Two owners for the same provider, plus a legacy row,
+            # plus a second pool key for the first owner (P7-5).
+            for key_id, owner, blob in (
+                    ("keyaaaaaaaa1", "aaaaaaaaaaaa", "01"),
+                    ("keybbbbbbbb1", "bbbbbbbbbbbb", "02"),
+                    ("keyaaaaaaaa2", "aaaaaaaaaaaa", "03")):
+                await conn.execute(text(
+                    "INSERT INTO provider_keys (id, provider_id, user_id, "
+                    "api_key_encrypted, label, priority, enabled, "
+                    "consecutive_failures) VALUES "
+                    f"('{key_id}', 'openai', '{owner}', x'{blob}', '', 0, 1, 0)"))
             rows = (await conn.execute(
                 text("SELECT provider_id, user_id FROM provider_keys ORDER BY user_id")
             )).fetchall()
             return [(r[0], r[1]) for r in rows]
 
     rows = asyncio.run(_run())
-    assert rows == [("openai", None), ("openai", "aaaaaaaaaaaa"), ("openai", "bbbbbbbbbbbb")]
+    assert rows == [("openai", None), ("openai", "aaaaaaaaaaaa"),
+                    ("openai", "aaaaaaaaaaaa"), ("openai", "bbbbbbbbbbbb")]

@@ -119,7 +119,11 @@ def test_markdown_csp_carries_no_cdn_origin():
     assert "style-src 'self' 'unsafe-inline'" in text
     assert "font-src 'self' data:" in text
     # The theme swap must point at the vendored themes, not the CDN.
-    assert "const base = 'js/vendor/highlight/';" in text
+    # P4-B2 removed markdown.js's inline theme swap (the `const base =
+    # 'js/vendor/highlight/'` block); the swap now lives in
+    # features/settings/appearance.js via CODE_THEME_URLS in
+    # shared/constants.js — pinned by
+    # test_code_theme_urls_are_local_and_exist below.
 
 
 def test_code_theme_urls_are_local_and_exist():
@@ -142,9 +146,10 @@ def test_index_html_vendor_assets_exist_on_disk():
     text = INDEX_HTML.read_text(encoding="utf-8")
     refs = re.findall(r'(?:src|href)="(js/vendor/[^"]+)"', text)
     # OPT-8: mermaid + KaTeX (+ the dead auto-render) load lazily on first
-    # use via shared/markdown.js, so index.html carries only the 4 eager
-    # vendor refs (marked, highlight.js, DOMPurify, hljs theme CSS).
-    assert len(refs) == 4, f"expected 4 eager vendored refs in index.html, got {refs}"
+    # use via shared/markdown.js; P11-PERF made highlight.js lazy too, so
+    # index.html carries only the 3 eager vendor refs (marked, DOMPurify,
+    # hljs theme CSS).
+    assert len(refs) == 3, f"expected 3 eager vendored refs in index.html, got {refs}"
     for ref in refs:
         assert (FRONTEND / ref).is_file(), f"index.html references missing file: {ref}"
 

@@ -39,8 +39,13 @@ def test_knowledge_sections_content_first_utilities_last():
     # 'Memory tools'; the Reference catalogue left Knowledge entirely.
     knowledge = _read("features/knowledge/knowledge.js")
     ids = _section_ids(knowledge, "const SECTIONS = [")
-    assert ids == ["graph", "memories", "files", "research", "projects",
-                   "notebooks", "learn", "tools", "pack", "crawl"], ids
+    # P3-15 (2026-12-10): "learnings" joins the content sections after
+    # "memories" (11 sections; content-first order kept).
+    # P3-38 (2026-12-10): "sync" (Watched folders) joins last, after
+    # "crawl" (12 sections; utilities-last order kept).
+    assert ids == ["graph", "memories", "learnings", "files", "research",
+                   "projects", "notebooks", "learn", "tools", "pack",
+                   "crawl", "sync"], ids
     assert "{ id: 'catalogue'" not in knowledge
     assert "label: 'Memory tools'" in knowledge
     assert "label: 'Tools'" not in knowledge
@@ -48,11 +53,15 @@ def test_knowledge_sections_content_first_utilities_last():
 
 def test_knowledge_code_toggle_mounts_in_graph_panel():
     # D-TAB-5: the toggle is staged in the header template, then moved
-    # into the Graph panel next to the graph hint — it only affects the
-    # graph, so it must not stay in the page header.
+    # into the Graph panel — it only affects the graph, so it must not
+    # stay in the page header. The polish round (B3, 3ff7855d) removed
+    # the separate graphHint element and made the mount a multi-line
+    # append of the toggle, the graph row, the graph text and the empty
+    # state.
     knowledge = _read("features/knowledge/knowledge.js")
     assert "const codeToggle = bodyEl.querySelector('#knIncludeCode')?.closest('.kn-toggle')" in knowledge
-    assert "graphPanel.append(graphHint, ...(codeToggle ? [codeToggle] : [])" in knowledge
+    assert "graphPanel.append(...(codeToggle ? [codeToggle] : [])," in knowledge
+    assert "bodyEl.querySelector('.kn-graph-row')" in knowledge
     assert "loadCatalogue" not in knowledge
     assert "mrCatBtn" not in knowledge
 
@@ -70,11 +79,13 @@ def test_reference_catalogue_lives_in_library():
     assert "{ id: 'library.reference'" in features
     assert "Open Reference" not in features  # generated, never hand-listed
     tabs = _read("features/tabs/tabs.js")
-    assert "prompts, reference catalogue." in tabs
-    # D-TAB-4 follow-up: the visible subtitle is read from TOOL_DEFS —
-    # the second hardcoded copy in renderToolPanes went stale.
-    assert tabs.count("Reusable tools — skills, MCP servers, extensions, prompts, reference catalogue.") == 1
-    assert "TOOL_DEFS[dest]?.desc" in tabs
+    assert "extensions and prompts." in tabs  # P8-UI-1 plain desc
+    # D-TAB-4 follow-up: the desc has one source (TOOL_DEFS); P8-UI-2
+    # removed the visible destination subtitle as a duplicate title
+    # (audit F5) — the desc still serves picker/palette, never a
+    # second hardcoded copy in renderToolPanes.
+    assert tabs.count("Reusable tools — skills, tool servers, extensions and prompts.") == 1
+    assert "subtitle.classList.add('hidden')" in tabs
 
 
 def test_library_extensions_desc_is_not_a_toggle():
@@ -116,11 +127,19 @@ def test_tab_strip_scrolls_active_tab_into_view():
 def test_ia_counts_after_the_move():
     # D-TAB-4: feature tabs 24 -> 25, Knowledge sections 11 -> 10,
     # Library tabs 4 -> 5 (new library_tabs key).
+    # P3-6: Create sub-views 8 -> 9 (Writing Studio added).
+    # P3-15 (2026-12-10): Knowledge sections 10 -> 11 (Learnings added).
+    # P3-41 (2026-12-10): Create sub-views 9 -> 10 (Motion studio added).
+    # P7-8: feature tabs 25 -> 26, Work sections 8 -> 9 (Calendar).
+    # P7-9: feature tabs 26 -> 27, Work sections 9 -> 10 (Email).
+    # P9-EXIST: feature tabs 27 -> 28, Work sections 10 -> 11 (Automations).
+    # P10-DESIGN: feature tabs 28 -> 29, Create sub-views 9 -> 10 (Poster).
     import count_docs_numbers
     numbers = count_docs_numbers.count()
-    assert numbers["feature_tabs"] == 25, numbers["feature_tabs"]
-    assert numbers["knowledge_sections"] == 10, numbers["knowledge_sections"]
+    assert numbers["feature_tabs"] == 29, numbers["feature_tabs"]
+    assert numbers["knowledge_sections"] == 12, numbers["knowledge_sections"]
     assert numbers["library_tabs"] == 5, numbers["library_tabs"]
     assert numbers["top_level_destinations"] == 5
-    assert numbers["work_sections"] == 8
-    assert numbers["create_subviews"] == 8
+    assert numbers["work_sections"] == 11
+    # P7-UI-2: Media jobs + Pipeline merged into one Media lane.
+    assert numbers["create_subviews"] == 10

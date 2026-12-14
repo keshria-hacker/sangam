@@ -126,6 +126,19 @@ _SLOW_DEF = {
 }
 
 
+class _StreamResp:
+    """Streaming httpx response stand-in (P9-BACKEND capped fetch:
+    ``client.stream(...)`` + ``resp.aiter_bytes()``)."""
+
+    def __init__(self, content: bytes):
+        self.status_code = 200
+        self.headers: dict = {}
+        self.content = content
+
+    async def aiter_bytes(self):
+        yield self.content
+
+
 class _SlowClient:
     """httpx stand-in: one slow GET, counted, then a 200 page."""
 
@@ -145,6 +158,22 @@ class _SlowClient:
         await asyncio.sleep(4)
         return MagicMock(status_code=200, content=b"slow page")
 
+    def stream(self, *_a, **_k):
+        # The delay lives in __aenter__ so the run stays mid-flight
+        # (pause/cancel land during the fetch, as with .get() before).
+        client = self
+
+        class _Stream:
+            async def __aenter__(self):
+                type(client).calls += 1
+                await asyncio.sleep(4)
+                return _StreamResp(b"slow page")
+
+            async def __aexit__(self, *a):
+                return False
+
+        return _Stream()
+
 
 class _OkClient:
     """httpx stand-in: immediate 200 page, counted."""
@@ -163,6 +192,19 @@ class _OkClient:
     async def get(self, *_a, **_k):
         type(self).calls += 1
         return MagicMock(status_code=200, content=b"fetched page")
+
+    def stream(self, *_a, **_k):
+        client = self
+
+        class _Stream:
+            async def __aenter__(self):
+                type(client).calls += 1
+                return _StreamResp(b"fetched page")
+
+            async def __aexit__(self, *a):
+                return False
+
+        return _Stream()
 
 
 def _patch_fetch(monkeypatch, client_cls):
@@ -332,9 +374,10 @@ async def _start_slow_run(aclient, h, monkeypatch):
 
 async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypatch):
     """SG-0634 + SG-0635: live node status is readable mid-flight;
-    pause takes effect at the next node boundary, keeps the
-    checkpoint, and resume does NOT re-execute succeeded nodes (the
-    slow fetch ran exactly once across both runs)."""
+    P12-AUTO-AGENT: pause interrupts the slow fetch promptly (it
+    stays pending, marked interrupted), keeps the checkpoint, and
+    resume re-runs only the interrupted node — succeeded nodes are
+    never re-executed."""
     h = await _aauth(aclient)
     wid, run_id, _, task = await _start_slow_run(aclient, h, monkeypatch)
     await asyncio.sleep(1.0)
@@ -351,9 +394,11 @@ async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypa
     paused = r.json()
     assert paused["status"] == "paused"
     assert paused["node_results"]["a"]["status"] == "succeeded"
-    assert paused["node_results"]["b"]["status"] == "succeeded"  # finished its unit
+    # Interrupted mid-fetch: pending, honestly marked, not succeeded.
+    assert paused["node_results"]["b"]["status"] == "pending"
+    assert paused["node_results"]["b"]["interrupted"] is True
     assert paused["node_results"]["c"]["status"] == "pending"  # never ran
-    assert paused["summary"]["pending"] == 1
+    assert paused["summary"]["pending"] == 2
     r = await aclient.post(f"/api/workflows/{wid}/runs/{run_id}/resume", json={}, headers=h)
     assert r.status_code == 202, r.text
     new_id = r.json()["id"]
@@ -361,17 +406,19 @@ async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypa
     done = await _apoll_run(aclient, wid, new_id, h)
     assert done["status"] == "succeeded"
     assert done["output"]["c"] == "done Ada Hello Ada"
-    assert _SlowClient.calls == 1, "node b re-ran on resume; checkpoint was not reused"
+    # b was interrupted, so resume re-runs it exactly once more;
+    # succeeded node a is reused from the checkpoint.
+    assert _SlowClient.calls == 2, "interrupted node b should re-run once on resume"
     events = (await aclient.get(f"/api/workflows/{wid}/runs/{run_id}/events", headers=h)).json()["events"]
     assert [e["event"] for e in events] == ["run.started", "run.pause_requested", "run.paused"]
     resumed_events = (await aclient.get(
         f"/api/workflows/{wid}/runs/{new_id}/events", headers=h)).json()["events"]
     assert resumed_events[0]["event"] == "run.resumed"
-    assert "2 node(s) reused" in resumed_events[0]["detail"]
+    assert "1 node(s) reused" in resumed_events[0]["detail"]
 
 
 async def test_cancel_keeps_completed_outputs(aclient, monkeypatch):
-    """SG-0635: cancel stops at the next node boundary; completed
+    """SG-0635: cancel interrupts the slow step promptly; completed
     node outputs are kept and the run ends cancelled."""
     h = await _aauth(aclient)
     wid, run_id, _, task = await _start_slow_run(aclient, h, monkeypatch)
@@ -383,9 +430,43 @@ async def test_cancel_keeps_completed_outputs(aclient, monkeypatch):
     done = r.json()
     assert done["status"] == "cancelled"
     assert done["output"]["a"] == "Hello Ada"
+    assert done["node_results"]["b"]["status"] == "pending"
+    assert done["node_results"]["b"]["interrupted"] is True
     assert done["node_results"]["c"]["status"] == "pending"
     events = (await aclient.get(f"/api/workflows/{wid}/runs/{run_id}/events", headers=h)).json()["events"]
     assert [e["event"] for e in events] == ["run.started", "run.cancel_requested", "run.cancelled"]
+
+
+async def test_cancel_that_lands_before_refresh_is_202_not_409(aclient, tmp_path, monkeypatch):
+    """Phase 4 milestone regression: the D-OPT6-4 late-arrival check must
+    not 409 a cancel that already took effect. With instant nodes the
+    executor honours the cancel and marks the run cancelled between the
+    handler's commit and its re-read; that is the cancel succeeding, not
+    arriving too late (the adversarial probe caught the 409 live against
+    a run the same request had just cancelled). Simulated
+    deterministically by flipping the run row to cancelled inside the
+    patched cancel request — the executor winning the race."""
+    import sqlite3
+
+    import backend.api_routes.workflows_routes as wf_routes
+
+    h = await _aauth(aclient)
+    wid, run_id, _, task = await _start_slow_run(aclient, h, monkeypatch)
+    await asyncio.sleep(1.0)
+    real_request = wf_routes.request_workflow_run_cancel
+
+    def request_and_finish(rid):
+        real_request(rid)
+        con = sqlite3.connect(tmp_path / "wf-controls-async.db")
+        con.execute("UPDATE workflow_runs SET status='cancelled' WHERE id=?", (rid,))
+        con.commit()
+        con.close()
+
+    monkeypatch.setattr(wf_routes, "request_workflow_run_cancel", request_and_finish)
+    r = await aclient.post(f"/api/workflows/{wid}/runs/{run_id}/cancel", headers=h)
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "cancelled"
+    await asyncio.wait_for(task, timeout=20.0)
 
 
 async def test_redirect_changes_remaining_input(aclient, monkeypatch):

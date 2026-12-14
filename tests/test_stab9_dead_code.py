@@ -1,6 +1,6 @@
 """Stabilisation batch 9 (D-STAB9-1/D-STAB9-2/D-STAB9-3): dead-code removal guard.
 
-Twenty top-level definitions were deleted because two independent sweeps
+Nineteen top-level definitions were deleted because two independent sweeps
 (word-grep over backend + tests + frontend + docs, and a Repomix 1.19.0 pack
 of backend + tests + frontend JS) found zero references outside each
 definition's own line. These tests pin the deletions so a reintroduction —
@@ -15,6 +15,14 @@ re-growing dead code:
 - the reduced-motion CSS is exactly one merged block with the winning
   (.001ms) values, and the security.py comment states the correct
   Fernet construction.
+
+Nineteen, not twenty: ``feature_flags.clear_override`` was deleted here
+and deliberately re-added by P3-45 (setup presets need it — preset undo
+must restore a flag's prior override state, including "no override";
+see mainfiles/backend/feature_flags.py:145 and
+tests/test_p3_45_setup_presets.py::test_clear_override_restores_env_default).
+It is removed from DELETED below, not re-pinned as deleted — a live
+caller (setup_presets_routes.py:313) proves it is not dead code.
 
 Non-vacuity: on the stashed batch-8 baseline every test in this file fails
 (the names exist there, the CSS has two blocks, the comment says GCM).
@@ -37,13 +45,17 @@ _SECURITY_PY = _BACKEND / "security.py"
 DELETED = {
     "ratelimit.py": ["get_rate_limit_middleware"],
     "concurrency.py": ["try_acquire_upload"],
-    "mdns.py": ["stop_mdns"],
+    # P7-2b re-added mdns.stop_mdns (LAN pairing toggle stops the
+    # advertiser; wired in devices/settings routes + lan_pairing);
+    # deliberately live again, so it is NOT in this pin.
     "contracts.py": ["utcnow_iso"],
     "middleware/request_id.py": ["get_request_id"],
     "cassette.py": ["cassette_dir"],
     "diagrams.py": ["get_template"],
     "export_provenance.py": ["provenance_owner_matches"],
-    "feature_flags.py": ["clear_override"],
+    # P3-45 re-added feature_flags.clear_override (setup-preset undo);
+    # it was deleted here and is deliberately live again, so it is NOT
+    # in this pin — see the module docstring.
     "gateway_config.py": ["get_config_summary"],
     "providers/fallback_chain.py": ["reset_fallback_chain"],
     "providers/inaccessible.py": ["filter_inaccessible", "get_inaccessible_count"],
@@ -62,7 +74,7 @@ DELETED = {
 LIVE = {
     "ratelimit.py": ["RateLimitMiddleware"],
     "concurrency.py": ["try_acquire_generation", "acquire_or_raise"],
-    "mdns.py": ["start_mdns", "mdns_status"],
+    "mdns.py": ["start_mdns", "stop_mdns", "mdns_status"],
     "cassette.py": ["cassette_mode"],
     "diagrams.py": ["lint_mermaid"],
     "export_provenance.py": ["provenance_is_legacy", "chat_provenance"],
